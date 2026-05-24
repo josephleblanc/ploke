@@ -1,0 +1,331 @@
+# 2026-05-24 Daytona Serverless Risk Register
+
+Short active report for moving from a single Daytona workspace-test sandbox
+toward serverless `ploke-eval` workers. This synthesizes five read-only
+sub-agent passes plus local file checks in `/home/brasides/code/ploke_daytona`.
+
+Related:
+
+- [`2026-05-23_daytona-remote-eval-workflow.md`](2026-05-23_daytona-remote-eval-workflow.md)
+- Daytona sandboxes docs: <https://www.daytona.io/docs/en/sandboxes/>
+- Daytona snapshots docs: <https://www.daytona.io/docs/en/snapshots/>
+- Daytona volumes docs: <https://www.daytona.io/docs/en/volumes/>
+
+## Verdict
+
+A single Daytona sandbox is a reasonable next target for basic workspace-test
+smoke runs. The harder serverless boundary is not Nix by itself. It is that
+Prototype 1 currently assumes local mutable Git worktrees, local `cargo`
+builds, local child processes, and shared local artifact directories.
+
+Treat the first Daytona milestone as:
+
+1. start from a healthy snapshot;
+2. clone or sync the repo into `/workspace/ploke`;
+3. force all mutable state under per-worker scratch paths;
+4. run an offline build/test gate;
+5. only then turn on live provider routes.
+
+Do not put active eval homes, live DB files, child worktrees, `target/`, or
+sccache on the shared Daytona volume. Use the volume for read-mostly inputs or
+copy-at-end exports until contention and locking are measured.
+
+## Checked Inputs
+
+- Curie: filesystem assumptions, `$HOME`, XDG, backup DBs, eval home paths.
+- Pascal: Docker/Nix/Cargo/snapshot/cache risks.
+- Dewey: Git worktree, process, child runtime, and source identity risks.
+- Kierkegaard: provider secrets, live tests, loopback listeners, and network.
+- Lagrange: persistence, DB snapshots, artifact registry, and volume policy.
+- Local checks: `git status --short --branch`, `rg` over code/docs/config, and
+  the Daytona workflow doc.
+
+No tests were run for this report. It is an audit and setup watchlist, not a
+new validation pass.
+
+## Risk Register
+
+### 1. Snapshot And Nix Shell
+
+Risk: the Daytona image prewarms Nix, not Cargo.
+
+- Evidence: `Dockerfile.daytona-nix` copies only `flake.nix`, `flake.lock`, and
+  `rust-toolchain.toml`, then runs `nix develop .#eval -c true`.
+- Effect: a fresh sandbox may still spend significant time and disk fetching
+  Cargo dependencies or compiling test binaries.
+- Action: add a separate measured gate for `cargo fetch --locked` and possibly
+  `cargo test --workspace --no-run --locked`. Do not prebuild everything until
+  snapshot size and 10G runtime disk pressure are measured.
+
+Risk: some snapshot inputs are not fully pinned.
+
+- Evidence: `Dockerfile.daytona-nix` uses `nixos/nix:2.34.7` by tag and installs
+  bootstrap tools from moving `github:NixOS/nixpkgs/nixos-25.11#...` URLs, while
+  `flake.lock` itself is pinned.
+- Effect: rebuilding the same named snapshot can change the base image or
+  bootstrap tools.
+- Action: pin the base image by digest and install bootstrap tools through the
+  locked flake or a pinned nixpkgs revision.
+
+Risk: shell defaults still use `/tmp`.
+
+- Evidence: `flake.nix` defaults `CARGO_TARGET_DIR=/tmp/ploke-target` and
+  `SCCACHE_DIR=/tmp/ploke-sccache`.
+- Effect: this conflicts with the current setup policy to avoid `/tmp`; it also
+  hides disk pressure from the explicit `/workspace/.scratch/ploke` layout.
+- Action: default under `/workspace/.scratch/ploke` when `PWD` is under
+  `/workspace`, or require explicit `CARGO_TARGET_DIR` and `SCCACHE_DIR` in the
+  Daytona runbook.
+
+Risk: cache mount detection is too broad.
+
+- Evidence: `Dockerfile.daytona-nix` always creates `/mnt/ploke-cache`, and
+  `flake.nix` uses that path whenever it exists.
+- Effect: `PLOKE_CACHE` may point at a normal image directory, not a mounted
+  Daytona volume.
+- Action: detect `mountpoint -q /mnt/ploke-cache` or require an explicit
+  mounted-cache environment variable.
+
+### 2. Scratch, HOME, XDG, And Config
+
+Risk: tests and runtime paths change behavior when scratch is under `$HOME`.
+
+- Evidence: `crates/ploke-eval/src/target_registry.rs` rewrites display paths
+  under home as `~/...`; the current workspace-test failure was a test expecting
+  an absolute temp path.
+- Effect: tests can fail because of presentation changes, not because the repo
+  logic is wrong.
+- Action: fix those tests to accept the intended display contract, or set a fake
+  `HOME` outside the scratch path for that gate.
+
+Risk: config and registry defaults write under user config.
+
+- Evidence: TUI config defaults use `dirs::config_dir()` and
+  `XDG_CONFIG_HOME`; docs for RAG fixtures also point at
+  `$XDG_CONFIG_HOME/ploke/data` or `~/.config/ploke/data`.
+- Effect: workers sharing `HOME` or XDG config can share workspace registries,
+  provider config, and DB snapshots.
+- Action: set per-worker `XDG_CONFIG_HOME` and, where available,
+  `PLOKE_WORKSPACE_REGISTRY_PATH`.
+
+Risk: some tests mutate process-global env.
+
+- Evidence: XDG helpers and proposal-path integration tests mutate environment;
+  the proposal test helper sets `PLOKE_PROPOSALS_PATH` and
+  `PLOKE_CREATE_PROPOSALS_PATH` without a scoped restore.
+- Effect: parallel test execution can inherit deleted temp paths or wrong config.
+- Action: use scoped env guards and shared locks for env-mutating tests, or run
+  those gates in separate processes.
+
+### 3. Eval Home And Artifacts
+
+Risk: eval-home resolution is split.
+
+- Evidence: `crates/ploke-eval/src/layout.rs` honors `PLOKE_EVAL_HOME`, but
+  several Prototype 1 readers rebuild `~/.ploke-eval` from `HOME`.
+- Effect: a Daytona run may write to the intended per-worker eval home while
+  later review/replay code reads stale or missing host-home data.
+- Action: route all Prototype 1 artifact discovery through `ploke_eval_home()`
+  or explicit root args before treating serverless replay as reliable.
+
+Risk: hardcoded host artifacts remain in tests and diagnostics.
+
+- Evidence: some replay/introspection paths fall back to
+  `/home/brasides/.ploke-eval/...`.
+- Effect: fresh Daytona containers will not have those artifacts.
+- Action: check in minimal replay fixtures or gate host-artifact diagnostics
+  behind explicit env vars.
+
+Risk: copied partial artifacts lose authority.
+
+- Evidence: run identity is registry/run-root based; artifact refs include
+  execution logs, indexing status, DB snapshots, compressed records, traces, and
+  protocol artifacts.
+- Effect: copying only a final DB or single JSON is not enough for faithful
+  replay or review.
+- Action: define a compact run export format, or copy complete run directories
+  plus matching registry/protocol entries.
+
+### 4. Backup DB Fixtures
+
+Risk: checkout-local backup DBs are path-sensitive and ignored by Git.
+
+- Evidence: `.gitignore` ignores `tests/backup_dbs/`; fixture lookup prefers
+  `tests/backup_dbs/local/<stem>__root-<workspace-root-hash>.sqlite`; docs say
+  checkout-local fixtures can encode absolute roots.
+- Effect: moving from `/home/brasides/...` to `/workspace/...` changes the root
+  hash and invalidates local fixture caches.
+- Action: make Daytona setup run fixture verification/regeneration, or mount a
+  read-only fixture pack. Do not share mutable `tests/backup_dbs/local`.
+
+Risk: a few direct backup DB paths bypass fixture helpers.
+
+- Evidence: some code still names
+  `tests/backup_dbs/fixture_nodes_canonical_2026-03-20.sqlite` directly.
+- Effect: direct paths can use stale schema/data or fail when ignored fixtures
+  are absent.
+- Action: replace direct paths with the fixture registry or fresh fixture helper.
+
+### 5. Git, Worktrees, And Source Identity
+
+Risk: Prototype 1 assumes writable Git refs and `git worktree`.
+
+- Evidence: setup switches/creates branches, commits parent identity, creates
+  child workspaces with `git worktree add`, and discovers them with
+  `git worktree list --porcelain`.
+- Effect: detached, shallow, read-only, or source-only serverless checkouts will
+  fail. Shared Git metadata will race if multiple workers mutate it.
+- Action: keep `GitWorktreeBackend` for local/single-sandbox runs, but add a
+  non-worktree backend for serverless: clone/snapshot/copy-on-write workspace
+  creation with explicit artifact identity.
+
+Risk: `.git` shape is probed directly in places.
+
+- Evidence: some xtask/spec/registry paths check `.git` as a directory or
+  existence marker.
+- Effect: linked worktrees use a `.git` file, and source snapshots may omit Git
+  metadata entirely.
+- Action: replace layout probes with `git -C <path> rev-parse --show-toplevel
+  --absolute-git-dir --verify HEAD`, and add a first-class source-snapshot mode
+  for no-Git execution.
+
+Risk: broad-harness requests persist machine-local absolute paths.
+
+- Evidence: request artifact IDs and validation use displayed repository paths;
+  candidate workspaces live under the local campaign tree.
+- Effect: a Daytona child mounted at `/workspace/...` may not match the parent
+  path embedded in the request.
+- Action: store commit/tree/content IDs plus logical workspace IDs. Resolve
+  executor-local paths from a manifest at run time.
+
+Risk: eval runner mutates prepared repositories in place.
+
+- Evidence: runner checkout code uses `git reset --hard` and detached checkout.
+- Effect: shared repo caches or concurrent serverless workers can race, and
+  read-only snapshots will fail.
+- Action: materialize a per-attempt workspace from a source snapshot. Never
+  mutate shared repo caches.
+
+### 6. Provider, Network, And Tests
+
+Risk: live provider features are default features in important crates.
+
+- Evidence: `ploke-tui`, `ploke-eval`, and `ploke-embed` default-enable
+  `live_api_tests`.
+- Effect: ordinary `cargo test --workspace` can require provider credentials,
+  egress, quota, and route config.
+- Action: make the Daytona smoke gate explicit:
+  `cargo test --workspace --no-default-features --no-run --locked` first, then a
+  separate live gate with secrets intentionally injected.
+
+Risk: missing live setup is inconsistent.
+
+- Evidence: some Google/OpenRouter tests skip cleanly, while others panic or
+  treat missing route/auth as setup failure.
+- Effect: a provider-free workspace gate turns red for missing secrets.
+- Action: standardize on one live gate such as `PLOKE_RUN_LIVE_TESTS=1`; without
+  it, live tests should skip rather than fail.
+
+Risk: Google route config is ADC based.
+
+- Evidence: Google uses project/region and Application Default Credentials,
+  while the Dockerfile does not install `gcloud`.
+- Effect: `GOOGLE_API_KEY` alone is not enough for normal Google chat paths.
+- Action: use service-account ADC via `GOOGLE_APPLICATION_CREDENTIALS` plus
+  explicit `GOOGLE_PROJECT_ID` and `GOOGLE_REGION`.
+
+Risk: upload/build ignore rules can leak secrets.
+
+- Evidence: `.gitignore` ignores `.env`; `.gcloudignore` currently does not.
+- Effect: cloud build/upload contexts may include local secrets or credential
+  files even though Git does not.
+- Action: exclude `.env`, `.env.*`, service-account JSON, PEM files, and local
+  gcloud config before any gcloud packaging.
+
+Risk: local mock servers bind loopback.
+
+- Evidence: some tests use fixed `127.0.0.1:39181` / `39182`; others use
+  `httpmock::MockServer::start()` on random loopback ports.
+- Effect: fixed ports collide under parallelism; some sandboxes may restrict
+  listeners. In Codex, httpmock bind failures were sandbox-environment failures,
+  not application logic failures.
+- Action: bind `127.0.0.1:0`, pass the assigned address, and keep a loopback
+  capability gate in the Daytona smoke sequence.
+
+### 7. Volumes And Persistence
+
+Risk: Daytona volumes are not block storage.
+
+- Evidence: Daytona documents volumes as FUSE-backed S3-compatible mounts; they
+  persist across sandboxes and can be shared, but writes are not transactional
+  and volumes are slower than local sandbox storage.
+- Effect: active DB files, Git worktrees, `target/`, and sccache are poor
+  candidates for shared volumes.
+- Action: use the volume for read-only inputs, repo tarballs, curated fixture
+  packs, final run exports, and logs copied after completion.
+
+Risk: Cozo/SQLite snapshots and caches can couple to path/model/provider state.
+
+- Evidence: runtime DB is in-memory with backup files for persistence/import;
+  runner writes checkpoints, failure DBs, starting DB cache, and final snapshots.
+- Effect: sharing active DB writes across workers risks contention and confusing
+  cache reuse.
+- Action: keep DB writes local per worker, then copy final artifacts to the
+  volume after the worker finishes.
+
+### 8. Multi-Sandbox Execution Boundary
+
+Risk: local child-process handoff does not generalize to another sandbox.
+
+- Evidence: child build runs local `cargo check`/`cargo build`, copies a built
+  binary into the node dir, then spawns that binary with local cwd/artifact paths.
+- Effect: a child running in a different sandbox cannot rely on the parent
+  filesystem, Unix sockets, or parent-spawned local binaries.
+- Action: introduce an execution backend with declared image, env, input
+  artifacts, output artifacts, timeout, and transport. Local process execution
+  remains one backend.
+
+Risk: sockets need a real transport decision.
+
+- Same sandbox: local TCP loopback or Unix sockets are plausible.
+- Different sandboxes: assume TCP/HTTP/gRPC/WebSocket over Daytona-exposed
+  networking or an artifact/queue service. Do not assume Unix sockets or shared
+  filesystem visibility.
+- The protocol should pass logical artifact IDs and connection coordinates, not
+  parent-local paths.
+
+## Recommended Gates
+
+Run these in order, with scratch under `/workspace/.scratch/ploke` in Daytona
+and under `target/daytona-scratch` locally.
+
+1. Snapshot health: snapshot active, intended CPU/memory/disk, no stale image tag
+   drift surprises.
+2. No-op sandbox: start, `pwd; whoami; sleep 2; echo noop-ok`, stop, confirm
+   stopped.
+3. Volume smoke: mount volume, write/read a small file, delete sandbox, read from
+   a second sandbox. Do not test DBs or `target/` on the volume yet.
+4. Repo ingress: clone/sync repo into `/workspace/ploke`; verify `git status`,
+   branch, and `.git` shape.
+5. Nix shell: `nix develop .#eval -c true` with explicit scratch env.
+6. Cargo build gate: `cargo test --workspace --no-default-features --no-run
+   --locked`.
+7. Loopback gate: focused `httpmock` or local `TcpListener` test.
+8. Fixture gate: run fixture verification/regeneration inside the worker.
+9. Offline workspace gate: provider-free tests with per-worker `HOME`,
+   `TMPDIR`, `XDG_CONFIG_HOME`, `PLOKE_EVAL_HOME`, `CARGO_TARGET_DIR`, and
+   `SCCACHE_DIR`.
+10. Live provider gate: only after secrets, route config, quota, and egress are
+    intended parts of the test.
+
+## Open Decisions
+
+- Should `live_api_tests` stop being a default feature before Daytona becomes a
+  required workspace gate?
+- Should `PLOKE_EVAL_HOME` be mandatory in serverless mode rather than defaulting
+  to `~/.ploke-eval`?
+- What is the first non-worktree executor: repo tarball extraction, fresh clone,
+  or content-addressed source snapshot?
+- What is the artifact export shape for a complete eval run?
+- Should the shared Daytona volume be read-only by convention except for
+  per-worker copy-at-end subpaths?

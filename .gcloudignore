@@ -1,0 +1,10 @@
+# Keep my local git history on my machine, don't upload it to the cloud build
+.git
+
+# Don't upload the heavy target folder (the cloud will build its own)
+target/
+
+# Stop the crash by telling gcloud to ignore these internal container paths
+/proc
+/sys
+/dev

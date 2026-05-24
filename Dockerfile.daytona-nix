@@ -1,0 +1,40 @@
+FROM nixos/nix:2.34.7
+
+ENV PATH=/nix/var/nix/profiles/ploke-tools/bin:/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN printf '%s\n' \
+  'experimental-features = nix-command flakes' \
+  'accept-flake-config = true' \
+  'max-jobs = auto' \
+  'cores = 0' \
+  'substituters = https://cache.nixos.org' \
+  >> /etc/nix/nix.conf
+
+# Install bootstrap tools into a separate profile so we do not collide with
+# packages already present in the nixos/nix image default profile.
+RUN nix profile install \
+  --profile /nix/var/nix/profiles/ploke-tools \
+  github:NixOS/nixpkgs/nixos-25.11#bashInteractive \
+  github:NixOS/nixpkgs/nixos-25.11#coreutils \
+  github:NixOS/nixpkgs/nixos-25.11#cacert \
+  github:NixOS/nixpkgs/nixos-25.11#curl \
+  github:NixOS/nixpkgs/nixos-25.11#git \
+  github:NixOS/nixpkgs/nixos-25.11#jq \
+  github:NixOS/nixpkgs/nixos-25.11#rsync
+
+WORKDIR /tmp/ploke-env
+
+# If rust-toolchain.toml exists in your repo, keep this line.
+# If it does not exist yet, remove rust-toolchain.toml from this COPY.
+COPY flake.nix flake.lock rust-toolchain.toml ./
+
+# Pre-warm the Nix dev shell closure.
+RUN nix develop .#eval -c true
+
+RUN mkdir -p /workspace /mnt/ploke-cache \
+  && chmod 1777 /workspace /mnt/ploke-cache \
+  && rm -rf /tmp/ploke-env /root/.cache/nix
+
+WORKDIR /workspace
+
+ENTRYPOINT ["sleep", "infinity"]
