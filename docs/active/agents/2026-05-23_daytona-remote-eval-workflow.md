@@ -68,6 +68,14 @@ Use Daytona sandboxes as repeatable eval workers:
   tests passed when localhost binding was allowed. Their earlier failure in the
   Codex tool sandbox was caused by `httpmock` failing to bind
   `127.0.0.1:0`, not by provider parsing logic.
+- 2026-05-24 non-Google Daytona check: `ploke-nix-eval` can create/start a new
+  sandbox without a volume. Creating with the volume name
+  `ploke-cache:/...` failed with a Daytona internal error, but creating with the
+  volume ID `9fb9db2c-e605-4dca-adc3-a9e982ec4c74:/home/daytona/volume`
+  succeeded. A marker file persisted across deleting one volume-mounted sandbox
+  and reading it from a fresh volume-mounted sandbox.
+- 2026-05-24 CLI note: Daytona CLI `v0.179.0` reported an API version mismatch
+  with API `v0.180.0`.
 
 Do not paste provider or Daytona API key values into docs. This environment had
 provider/Daytona credential variables present during the probe, but the values
@@ -82,7 +90,7 @@ were intentionally not recorded here.
 | Daytona API | CLI v0.179.0 can list sandboxes, snapshots, and volumes when network access is allowed. `ploke-nix-eval` snapshot was active; `ploke-cache` volume was ready; two sandboxes were stopped. | API calls do not need repo scratch. Avoid recording secrets. | `daytona list -f json`, `daytona snapshot list -f json`, `daytona volume list -f json`. | Do not assume registry state from CLI; this CLI has no `daytona registry` command. |
 | Daytona no-op sandbox | Existing `dt-smoke-1779528830` started, executed `pwd; whoami; sleep 2; echo noop-ok`, and stopped successfully. | No repo scratch needed for the no-op check. | Start, exec a tiny command, stop, then confirm stopped/backup state. | Do not leave a sandbox running just because the exec worked. |
 | Daytona Rust sandbox | `ploke-nix-eval` snapshot is active and shaped for 4 vCPU, 8 GiB RAM, 10 GiB disk. It was built from `Dockerfile.daytona-nix`. | Inside the sandbox use `/workspace/.scratch/...`, not `/tmp`, for temp/cache/eval state. Keep `target/` and active DBs off shared volumes until measured. | Clone or sync repo, open Nix shell, run build gate, then run selected test gate. | Do not treat a snapshot being active as proof the current repo tests pass inside it. |
-| Daytona volume | `ploke-cache` exists and was ready. | Use only for read-mostly or copy-at-end artifacts until contention is tested. | Mount only after a single-sandbox baseline is known. | Do not put active `target/`, sccache, Cozo/SQLite DBs, or mutable child worktrees on it yet. |
+| Daytona volume | `ploke-cache` exists and was ready. Volume-mounted create worked only with the volume ID, not the name. | Use unique per-run/per-worker prefixes for mutable paths. | Mount with `9fb9db2c-e605-4dca-adc3-a9e982ec4c74:/home/daytona/volume`, write/read a marker, then clean up temporary sandboxes. | Do not infer name-based mount syntax works from the CLI help; it returned an internal error here. |
 
 ## Current Blockers
 
@@ -227,7 +235,7 @@ Run from the repo root inside a Daytona sandbox. Keep scratch under
 
 ```sh
 export PLOKE_SCRATCH=/workspace/.scratch/ploke
-export PLOKE_VOLUME_ROOT=/mnt/ploke-cache
+export PLOKE_VOLUME_ROOT=/home/daytona/volume
 export PLOKE_RUN_ID=${PLOKE_RUN_ID:-manual-run}
 export DAYTONA_WORKER_ID=${DAYTONA_WORKER_ID:-manual}
 mkdir -p "$PLOKE_SCRATCH"/{tmp,xdg,sccache}
@@ -272,10 +280,18 @@ set. Use it only when route/auth/quota are intended to be part of the gate.
      `daytona volume list -f json`.
    - Expected today: `ploke-nix-eval` active, `ploke-cache` ready, no running
      sandboxes unless intentionally started.
+   - Current CLI/API mismatch warning is acceptable for listing, but keep it in
+     mind if create/mount behavior is surprising.
 
 4. Daytona no-op check
    - Start a stopped smoke sandbox, execute a tiny sleep/echo command, stop it,
      and confirm it is stopped.
+   - For volume-mounted sandboxes, use the volume ID form:
+
+     ```sh
+     daytona create --snapshot ploke-nix-eval \
+       --volume 9fb9db2c-e605-4dca-adc3-a9e982ec4c74:/home/daytona/volume
+     ```
 
 5. Snapshot/Nix check
    - Use a `ploke-nix-eval` sandbox and confirm `nix develop .#eval -c true`

@@ -40,9 +40,18 @@ unique per-run/per-worker prefix so one worker owns its mutable subtree.
 - Lagrange: persistence, DB snapshots, artifact registry, and volume policy.
 - Local checks: `git status --short --branch`, `rg` over code/docs/config, and
   the Daytona workflow doc.
+- 2026-05-24 live Daytona checks, excluding Google auth:
+  - `ploke-nix-eval` is active and can create/start a new sandbox.
+  - `ploke-cache` volume is ready.
+  - Volume-mounted sandbox creation failed with volume name syntax but worked
+    with volume ID syntax:
+    `9fb9db2c-e605-4dca-adc3-a9e982ec4c74:/home/daytona/volume`.
+  - A marker persisted across deleting one volume-mounted sandbox and reading it
+    from a fresh one.
+  - Temporary smoke sandboxes were deleted afterward.
 
-No tests were run for this report. It is an audit and setup watchlist, not a
-new validation pass.
+The original report was an audit. The 2026-05-24 follow-up added local
+manifest/build validation and non-Google Daytona snapshot/volume smoke checks.
 
 ## Risk Register
 
@@ -270,6 +279,10 @@ Risk: Daytona volumes are not block storage.
   measure. Tighten to read-mostly inputs and copy-at-end exports after the
   single-worker path works.
 
+Operational note: in the current CLI/API combination, `--volume
+ploke-cache:/...` returned a Daytona internal error, while `--volume
+9fb9db2c-e605-4dca-adc3-a9e982ec4c74:/home/daytona/volume` worked.
+
 Risk: Cozo/SQLite snapshots and caches can couple to path/model/provider state.
 
 - Evidence: runtime DB is in-memory with backup files for persistence/import;
@@ -309,8 +322,9 @@ and under `target/daytona-scratch` locally.
    drift surprises.
 2. No-op sandbox: start, `pwd; whoami; sleep 2; echo noop-ok`, stop, confirm
    stopped.
-3. Volume smoke: mount volume, write/read a small file, delete sandbox, read from
-   a second sandbox. Do not test DBs or `target/` on the volume yet.
+3. Volume smoke: done on 2026-05-24 with volume ID syntax. Marker persisted
+   across deleting one sandbox and reading from another. Do not test DBs or
+   `target/` on the volume until repo ingress/build is ready.
 4. Repo ingress: clone/sync repo into `/workspace/ploke`; verify `git status`,
    branch, and `.git` shape.
 5. Nix shell: `nix develop .#eval -c true` with explicit scratch env.
