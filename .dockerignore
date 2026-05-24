@@ -1,0 +1,17 @@
+.git
+target/
+
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+.config/gcloud/
+
+.ploke-eval/
+.ploke-cache/
+tests/backup_dbs/local/
+
+/proc
+/sys
+/dev

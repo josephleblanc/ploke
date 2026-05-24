@@ -4,6 +4,17 @@
 # Don't upload the heavy target folder (the cloud will build its own)
 target/
 
+# Keep local secrets and generated eval/cache state out of cloud build contexts.
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+.config/gcloud/
+.ploke-eval/
+.ploke-cache/
+tests/backup_dbs/local/
+
 # Stop the crash by telling gcloud to ignore these internal container paths
 /proc
 /sys

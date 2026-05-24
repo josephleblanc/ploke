@@ -132,8 +132,8 @@ That historical failure involved `rust-minimal-1.95.0`, which was a symptom of
 `cargo test --workspace --no-run` is a build gate and currently passes here.
 It does not prove the exact workspace test run is green.
 
-Exact `cargo test --workspace` is currently a live-provider-sensitive gate
-because these crates enable `live_api_tests` by default:
+The local Daytona branch now removes `live_api_tests` from the default features
+for these crates:
 
 - `crates/ingest/ploke-embed/Cargo.toml`
 - `crates/ploke-tui/Cargo.toml`
@@ -143,12 +143,9 @@ One important live test in `crates/ploke-tui/src/app/commands/unit_tests/mod.rs`
 is intentionally not skip-gated when `live_api_tests` is enabled:
 `live_google_harness_router_command_runs_list_dir_through_llm_manager`.
 
-That means a clean, provider-free "offline workspace pass" is not the same as
-today's exact `cargo test --workspace`. To make exact workspace tests a
-non-live setup gate, we likely need a repo change that removes live API tests
-from default features or moves the no-skip live command-harness test behind an
-explicit ignored/strict-live invocation. Until then, exact `cargo test
---workspace` should be treated as a live route/auth/quota gate.
+That should make exact `cargo test --workspace` provider-free by default once
+the branch is used. Live provider checks should be invoked explicitly with
+`--features live_api_tests` and the relevant ignored/strict-live commands.
 
 ## Proposed Daytona Worker Layout
 
@@ -158,20 +155,23 @@ one 4 vCPU / 8 GiB / 10 GiB sandbox until the single-worker loop is stable.
 Suggested filesystem policy:
 
 - Keep repo checkout under `/workspace/ploke`.
-- Keep `CARGO_TARGET_DIR` on local sandbox storage or tmpfs, not on a Daytona
-  FUSE volume.
+- Prefer `CARGO_TARGET_DIR` on a unique volume-backed per-run/per-worker path
+  when the 10G sandbox disk is too small for workspace test binaries. The path
+  must not be shared by concurrent workers.
 - Keep `SCCACHE_DIR` local to the sandbox at first. A shared mutable sccache on
   a FUSE volume is more likely to create correctness and lock contention than
   useful speed.
-- Set a unique `PLOKE_EVAL_HOME` per worker, for example:
+- Set a unique `PLOKE_EVAL_HOME` per worker. For the first serverless path this
+  should be on the Daytona volume, with one mutable subtree per run/worker:
 
 ```sh
-export PLOKE_EVAL_HOME=/workspace/.ploke-eval/daytona-worker-${DAYTONA_WORKER_ID:-manual}
+export PLOKE_EVAL_HOME=/mnt/ploke-cache/eval-home/${PLOKE_RUN_ID:-manual-run}/${DAYTONA_WORKER_ID:-manual}
 ```
 
-Use a Daytona volume only for things that are either read-mostly or
-append/sync-at-end:
+Use a Daytona volume first for read-mostly inputs, copy-at-end outputs, and
+per-worker mutable subtrees with a single writer:
 
+- per-worker eval homes for the initial functional serverless path
 - durable campaign exports
 - compact run records selected for review
 - downloaded datasets or repo tarballs if we validate FUSE performance
@@ -179,8 +179,8 @@ append/sync-at-end:
 Do not put these on a shared volume until we test contention:
 
 - `target/`
-- live Cozo/SQLite/database files
-- active git worktrees being mutated by children
+- live Cozo/SQLite/database files shared by multiple workers
+- active git worktrees being mutated by multiple workers
 - sccache directories
 
 ## Candidate Setup Commands
@@ -227,16 +227,20 @@ Run from the repo root inside a Daytona sandbox. Keep scratch under
 
 ```sh
 export PLOKE_SCRATCH=/workspace/.scratch/ploke
-mkdir -p "$PLOKE_SCRATCH"/{tmp,xdg,eval-home,cargo-target,sccache}
+export PLOKE_VOLUME_ROOT=/mnt/ploke-cache
+export PLOKE_RUN_ID=${PLOKE_RUN_ID:-manual-run}
+export DAYTONA_WORKER_ID=${DAYTONA_WORKER_ID:-manual}
+mkdir -p "$PLOKE_SCRATCH"/{tmp,xdg,sccache}
 
 export TMPDIR="$PLOKE_SCRATCH/tmp"
 export XDG_CONFIG_HOME="$PLOKE_SCRATCH/xdg"
-export PLOKE_EVAL_HOME="$PLOKE_SCRATCH/eval-home"
-export CARGO_TARGET_DIR="$PLOKE_SCRATCH/cargo-target"
+export PLOKE_EVAL_HOME="$PLOKE_VOLUME_ROOT/eval-home/$PLOKE_RUN_ID/$DAYTONA_WORKER_ID"
+export CARGO_HOME="$PLOKE_VOLUME_ROOT/cargo-home"
+export CARGO_TARGET_DIR="$PLOKE_VOLUME_ROOT/cargo-target/$PLOKE_RUN_ID/$DAYTONA_WORKER_ID"
 export SCCACHE_DIR="$PLOKE_SCRATCH/sccache"
 
 nix --extra-experimental-features 'nix-command flakes' develop .#eval -c \
-  cargo test --workspace --no-run
+  cargo test --workspace --no-run --locked
 
 nix --extra-experimental-features 'nix-command flakes' develop .#eval -c \
   ./target/debug/ploke-eval doctor
@@ -279,21 +283,21 @@ set. Use it only when route/auth/quota are intended to be part of the gate.
    - If this fails, fix the snapshot/toolchain before workspace tests.
 
 6. Build gate
-   - Run `cargo test --workspace --no-run` inside the Daytona sandbox using
-     `/workspace/.scratch/ploke` for scratch state.
+   - Run `cargo test --workspace --no-run --locked` inside the Daytona sandbox
+     using `/workspace/.scratch/ploke` for local scratch and a unique
+     volume-backed target dir if needed.
    - This only proves test binaries build.
 
 7. Offline test gate
-   - Decide the exact command after default-feature/live-test policy is cleaned
-     up. Candidate:
+   - Run exact workspace tests after the build gate:
 
      ```sh
-     cargo test --workspace --no-default-features -- --test-threads=1
+     cargo test --workspace --locked -- --test-threads=1
      ```
 
 8. Exact workspace test gate
-   - Run `cargo test --workspace -- --test-threads=1` only when live
-     route/auth/quota are intended to be part of the gate.
+   - Run live provider tests only with explicit `live_api_tests` features and
+     route/auth/quota intentionally configured.
 
 9. Automation pass
    - Automate only steps that have stable success criteria and known scratch
@@ -305,8 +309,5 @@ set. Use it only when route/auth/quota are intended to be part of the gate.
 1. Rebuild the `ploke-nix-eval` snapshot after the worktree/toolchain updates,
    then confirm the Nix dev shell opens without materializing new Rust packages
    at sandbox runtime.
-2. Decide whether exact `cargo test --workspace` should be a live test by
-   design. If not, move `live_api_tests` out of default features before using
-   workspace tests as the pre-setup gate.
-3. For parallel `ploke-eval` loops, standardize per-worker `PLOKE_EVAL_HOME`
+2. For parallel `ploke-eval` loops, standardize per-worker `PLOKE_EVAL_HOME`
    and write only compact review artifacts to a shared volume.

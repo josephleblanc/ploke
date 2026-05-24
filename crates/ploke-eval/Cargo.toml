@@ -41,7 +41,7 @@ syn_parser = { workspace = true }
 ploke-error = { workspace = true }
 
 [features]
-default = ["convert_keyword_2015", "live_api_tests"]
+default = ["convert_keyword_2015"]
 convert_keyword_2015 = ["ploke-tui/convert_keyword_2015"]
 qwen_reasoning_fix = ["ploke-llm/qwen_reasoning_fix"]
 demo = ["ploke-tui/demo"]

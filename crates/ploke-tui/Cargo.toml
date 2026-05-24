@@ -115,7 +115,7 @@ proptest = "1.6"
 loom = "0.7"
 
 [features]
-default = ["tool_contracts", "test_harness", "live_api_tests", "ploke-llm-refactor"]
+default = ["tool_contracts", "test_harness", "ploke-llm-refactor"]
 tool_contracts = []
 flakey_test = ["live_api_tests"]
 # tests that wait a few seconds for a reply

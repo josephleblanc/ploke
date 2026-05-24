@@ -74,11 +74,26 @@
             export CARGO_INCREMENTAL=0
             export CARGO_BUILD_JOBS="''${CARGO_BUILD_JOBS:-2}"
 
-            # Keep target local to each sandbox. Do not put this on a Daytona volume.
-            export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-/tmp/ploke-target}"
+            if [ -z "''${PLOKE_SCRATCH:-}" ]; then
+              if [ "''${PWD#/workspace}" != "$PWD" ]; then
+                export PLOKE_SCRATCH=/workspace/.scratch/ploke
+              else
+                export PLOKE_SCRATCH="$PWD/target/daytona-scratch/nix-shell"
+              fi
+            fi
 
-            # Local per-worker sccache first. Shared local sccache is a footgun.
-            export SCCACHE_DIR="''${SCCACHE_DIR:-/tmp/ploke-sccache}"
+            if [ -n "''${PLOKE_VOLUME_ROOT:-}" ]; then
+              export PLOKE_CACHE="''${PLOKE_CACHE:-$PLOKE_VOLUME_ROOT/cache}"
+              export CARGO_HOME="''${CARGO_HOME:-$PLOKE_VOLUME_ROOT/cargo-home}"
+              export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$PLOKE_VOLUME_ROOT/cargo-target/''${PLOKE_RUN_ID:-manual-run}/''${DAYTONA_WORKER_ID:-manual}}"
+            else
+              export PLOKE_CACHE="''${PLOKE_CACHE:-$PLOKE_SCRATCH/cache}"
+              export CARGO_HOME="''${CARGO_HOME:-$PLOKE_SCRATCH/cargo-home}"
+              export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$PLOKE_SCRATCH/cargo-target}"
+            fi
+
+            # Local per-worker sccache first. Shared sccache on a FUSE volume is a footgun.
+            export SCCACHE_DIR="''${SCCACHE_DIR:-$PLOKE_SCRATCH/sccache}"
             export SCCACHE_CACHE_SIZE="''${SCCACHE_CACHE_SIZE:-2G}"
             export RUSTC_WRAPPER="''${RUSTC_WRAPPER:-sccache}"
             export SCCACHE_IGNORE_SERVER_IO_ERROR=1
@@ -88,25 +103,22 @@
             export CARGO_PROFILE_DEV_DEBUG="''${CARGO_PROFILE_DEV_DEBUG:-0}"
             export CARGO_PROFILE_TEST_DEBUG="''${CARGO_PROFILE_TEST_DEBUG:-0}"
 
-            if [ -d /mnt/ploke-cache ]; then
-              export PLOKE_CACHE=/mnt/ploke-cache
-            else
-              export PLOKE_CACHE="$PWD/.ploke-cache"
-            fi
-
             if [ -z "''${PLOKE_EVAL_HOME:-}" ]; then
-              if [ -n "''${DAYTONA_WORKER_ID:-}" ]; then
-                export PLOKE_EVAL_HOME="/workspace/.ploke-eval/daytona-worker-''${DAYTONA_WORKER_ID}"
-              elif [ "''${PWD#/workspace}" != "$PWD" ]; then
-                export PLOKE_EVAL_HOME="/workspace/.ploke-eval/daytona-worker-manual"
+              if [ -n "''${PLOKE_VOLUME_ROOT:-}" ]; then
+                export PLOKE_EVAL_HOME="$PLOKE_VOLUME_ROOT/eval-home/''${PLOKE_RUN_ID:-manual-run}/''${DAYTONA_WORKER_ID:-manual}"
+              elif [ "''${PLOKE_SERVERLESS:-0}" = "1" ]; then
+                echo "PLOKE_SERVERLESS=1 requires PLOKE_EVAL_HOME or PLOKE_VOLUME_ROOT" >&2
+                return 1
               fi
             fi
+
+            export TMPDIR="''${TMPDIR:-$PLOKE_SCRATCH/tmp}"
 
             if [ -n "''${PLOKE_EVAL_HOME:-}" ]; then
               mkdir -p "$PLOKE_EVAL_HOME"
             fi
 
-            mkdir -p "$CARGO_TARGET_DIR" "$SCCACHE_DIR" "$PLOKE_CACHE"
+            mkdir -p "$TMPDIR" "$CARGO_HOME" "$CARGO_TARGET_DIR" "$SCCACHE_DIR" "$PLOKE_CACHE"
           '';
         };
       in

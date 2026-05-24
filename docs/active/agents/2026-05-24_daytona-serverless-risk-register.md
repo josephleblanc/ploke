@@ -26,9 +26,10 @@ Treat the first Daytona milestone as:
 4. run an offline build/test gate;
 5. only then turn on live provider routes.
 
-Do not put active eval homes, live DB files, child worktrees, `target/`, or
-sccache on the shared Daytona volume. Use the volume for read-mostly inputs or
-copy-at-end exports until contention and locking are measured.
+Do not let multiple workers write the same eval home, DB path, child worktree,
+`target/`, or sccache directory. For the first functional serverless target,
+`PLOKE_EVAL_HOME` should be mandatory and volume-backed, but it must use a
+unique per-run/per-worker prefix so one worker owns its mutable subtree.
 
 ## Checked Inputs
 
@@ -67,24 +68,23 @@ Risk: some snapshot inputs are not fully pinned.
 - Action: pin the base image by digest and install bootstrap tools through the
   locked flake or a pinned nixpkgs revision.
 
-Risk: shell defaults still use `/tmp`.
+Risk: shell defaults used `/tmp`.
 
-- Evidence: `flake.nix` defaults `CARGO_TARGET_DIR=/tmp/ploke-target` and
-  `SCCACHE_DIR=/tmp/ploke-sccache`.
-- Effect: this conflicts with the current setup policy to avoid `/tmp`; it also
-  hides disk pressure from the explicit `/workspace/.scratch/ploke` layout.
-- Action: default under `/workspace/.scratch/ploke` when `PWD` is under
-  `/workspace`, or require explicit `CARGO_TARGET_DIR` and `SCCACHE_DIR` in the
-  Daytona runbook.
+- Evidence: the initial `flake.nix` defaulted `CARGO_TARGET_DIR` and
+  `SCCACHE_DIR` under `/tmp`.
+- Current local change: `flake.nix` now defaults local scratch under
+  `/workspace/.scratch/ploke` in Daytona, or `target/daytona-scratch/nix-shell`
+  outside Daytona. If `PLOKE_VOLUME_ROOT` is set, Cargo home and target default
+  under the volume with a per-run/per-worker target prefix.
+- Remaining action: rebuild the snapshot before relying on these defaults in
+  Daytona.
 
-Risk: cache mount detection is too broad.
+Risk: cache mount detection was too broad.
 
 - Evidence: `Dockerfile.daytona-nix` always creates `/mnt/ploke-cache`, and
-  `flake.nix` uses that path whenever it exists.
-- Effect: `PLOKE_CACHE` may point at a normal image directory, not a mounted
-  Daytona volume.
-- Action: detect `mountpoint -q /mnt/ploke-cache` or require an explicit
-  mounted-cache environment variable.
+  the first `flake.nix` used that path whenever it existed.
+- Current local change: `flake.nix` only uses the volume for cache/eval/target
+  defaults when `PLOKE_VOLUME_ROOT` is explicitly set.
 
 ### 2. Scratch, HOME, XDG, And Config
 
@@ -127,6 +127,11 @@ Risk: eval-home resolution is split.
   later review/replay code reads stale or missing host-home data.
 - Action: route all Prototype 1 artifact discovery through `ploke_eval_home()`
   or explicit root args before treating serverless replay as reliable.
+
+Decision: in serverless mode, `PLOKE_EVAL_HOME` should be mandatory and should
+point at a Daytona volume path, for example
+`/mnt/ploke-cache/eval-home/<run-id>/<worker-id>`. The important constraint is
+unique ownership, not local-only storage.
 
 Risk: hardcoded host artifacts remain in tests and diagnostics.
 
@@ -208,15 +213,14 @@ Risk: eval runner mutates prepared repositories in place.
 
 ### 6. Provider, Network, And Tests
 
-Risk: live provider features are default features in important crates.
+Risk: live provider features were default features in important crates.
 
-- Evidence: `ploke-tui`, `ploke-eval`, and `ploke-embed` default-enable
-  `live_api_tests`.
-- Effect: ordinary `cargo test --workspace` can require provider credentials,
-  egress, quota, and route config.
-- Action: make the Daytona smoke gate explicit:
-  `cargo test --workspace --no-default-features --no-run --locked` first, then a
-  separate live gate with secrets intentionally injected.
+- Evidence: `ploke-tui`, `ploke-eval`, and `ploke-embed` previously
+  default-enabled `live_api_tests`.
+- Current local change: those defaults were removed in this branch, so ordinary
+  `cargo test --workspace` should no longer opt into live provider tests.
+- Remaining action: keep live provider checks explicit with
+  `--features live_api_tests` and intentional route/auth/quota setup.
 
 Risk: missing live setup is inconsistent.
 
@@ -259,10 +263,12 @@ Risk: Daytona volumes are not block storage.
 - Evidence: Daytona documents volumes as FUSE-backed S3-compatible mounts; they
   persist across sandboxes and can be shared, but writes are not transactional
   and volumes are slower than local sandbox storage.
-- Effect: active DB files, Git worktrees, `target/`, and sccache are poor
-  candidates for shared volumes.
-- Action: use the volume for read-only inputs, repo tarballs, curated fixture
-  packs, final run exports, and logs copied after completion.
+- Effect: active DB files, Git worktrees, `target/`, and sccache are risky when
+  multiple workers write the same paths. They may still be acceptable for an
+  initial functional run if each worker owns a unique subtree.
+- Action: start with volume-backed per-worker directories where needed, then
+  measure. Tighten to read-mostly inputs and copy-at-end exports after the
+  single-worker path works.
 
 Risk: Cozo/SQLite snapshots and caches can couple to path/model/provider state.
 
@@ -308,8 +314,7 @@ and under `target/daytona-scratch` locally.
 4. Repo ingress: clone/sync repo into `/workspace/ploke`; verify `git status`,
    branch, and `.git` shape.
 5. Nix shell: `nix develop .#eval -c true` with explicit scratch env.
-6. Cargo build gate: `cargo test --workspace --no-default-features --no-run
-   --locked`.
+6. Cargo build gate: `cargo test --workspace --no-run --locked`.
 7. Loopback gate: focused `httpmock` or local `TcpListener` test.
 8. Fixture gate: run fixture verification/regeneration inside the worker.
 9. Offline workspace gate: provider-free tests with per-worker `HOME`,
@@ -318,14 +323,17 @@ and under `target/daytona-scratch` locally.
 10. Live provider gate: only after secrets, route config, quota, and egress are
     intended parts of the test.
 
-## Open Decisions
+## Decisions And Unknowns
 
-- Should `live_api_tests` stop being a default feature before Daytona becomes a
-  required workspace gate?
-- Should `PLOKE_EVAL_HOME` be mandatory in serverless mode rather than defaulting
-  to `~/.ploke-eval`?
-- What is the first non-worktree executor: repo tarball extraction, fresh clone,
-  or content-addressed source snapshot?
-- What is the artifact export shape for a complete eval run?
-- Should the shared Daytona volume be read-only by convention except for
-  per-worker copy-at-end subpaths?
+- Decision: `live_api_tests` should stop being a default feature before Daytona
+  becomes a required workspace gate. This is implemented locally for
+  `ploke-tui`, `ploke-eval`, and `ploke-embed`.
+- Decision: `PLOKE_EVAL_HOME` should be mandatory in serverless mode and should
+  be volume-backed under a unique per-run/per-worker prefix.
+- Decision: start by storing eval artifacts in the Daytona volume; define a
+  smaller export shape later.
+- Decision: do not require a read-only volume convention at the start. First get
+  the flow to function, then tighten the policy around measured contention.
+- Unknown: whether Git worktrees are sufficient beyond single-sandbox or
+  single-writer volume-backed execution. Keep them for the first functional
+  path, but add preflights for writable refs and path stability.
