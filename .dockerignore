@@ -1,5 +1,8 @@
 .git
 target/
+.scratch/
+local-target/
+crates/*/local-target/
 
 .env
 .env.*
