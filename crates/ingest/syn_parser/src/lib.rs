@@ -559,7 +559,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use ploke_common::{fixture_github_clones_dir, workspace_root};
+    use ploke_common::workspace_root;
     use ploke_error::DiagnosticInfo;
     use tempfile::tempdir;
 
@@ -995,8 +995,8 @@ edition = "2021"
 
     #[test]
     fn parse_workspace_config_handles_non_standard_root_without_duplicate_crate_roots() {
-        let workspace_root = fixture_github_clones_dir().join("serde");
-        let selected_member = Path::new("serde_derive_internals");
+        let workspace_root = committed_workspace_fixture_root("fixture_mock_serde");
+        let selected_member = Path::new("mock_serde_derive_internals");
 
         let parsed = parse_workspace_with_config(
             &workspace_root,
@@ -1005,7 +1005,7 @@ edition = "2021"
                 target_selector: None,
             },
         )
-        .expect("workspace-config parse should succeed for serde_derive_internals");
+        .expect("workspace-config parse should succeed for mock_serde_derive_internals");
 
         assert_eq!(parsed.crates.len(), 1, "expected selected member only");
 
@@ -1027,8 +1027,8 @@ edition = "2021"
         assert!(
             crate_root_modules[0]
                 .file_path()
-                .is_some_and(|path| path.ends_with("serde_derive_internals/lib.rs")),
-            "crate root should resolve to serde_derive_internals/lib.rs"
+                .is_some_and(|path| path.ends_with("mock_serde_derive_internals/lib.rs")),
+            "crate root should resolve to mock_serde_derive_internals/lib.rs"
         );
     }
 

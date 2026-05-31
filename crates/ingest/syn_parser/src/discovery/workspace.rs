@@ -117,25 +117,11 @@ pub fn resolve_workspace_version(crate_root: &Path) -> Result<String, DiscoveryE
 /// * [`DiscoveryError::WorkspaceManifestNotFound`] if no workspace manifests exist up to filesystem root.
 ///
 /// # Examples
-/// Demonstrate the missing-workspace error using a throwaway project tree:
+/// Demonstrate the missing-workspace error using a path with no ancestor manifest:
 /// ```
 /// use syn_parser::discovery::{locate_workspace_manifest, DiscoveryError};
-/// use tempfile::tempdir;
-/// use std::fs;
 ///
-/// let tmp = tempdir().unwrap();
-/// let crate_root = tmp.path().join("solo");
-/// fs::create_dir_all(crate_root.join("src")).unwrap();
-/// fs::write(
-///     crate_root.join("Cargo.toml"),
-///     r#"[package]
-/// name = "solo"
-/// version.workspace = true
-/// edition = "2021"
-/// "#,
-/// ).unwrap();
-///
-/// let err = locate_workspace_manifest(&crate_root).unwrap_err();
+/// let err = locate_workspace_manifest("/__ploke_no_workspace__/solo".as_ref()).unwrap_err();
 /// assert!(matches!(err, DiscoveryError::WorkspaceManifestNotFound { .. }));
 /// ```
 pub fn locate_workspace_manifest(

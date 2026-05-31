@@ -9,6 +9,8 @@ Related:
 - [`2026-05-23_daytona-remote-eval-workflow.md`](2026-05-23_daytona-remote-eval-workflow.md)
 - Daytona sandboxes docs: <https://www.daytona.io/docs/en/sandboxes/>
 - Daytona snapshots docs: <https://www.daytona.io/docs/en/snapshots/>
+- Daytona file operations docs: <https://www.daytona.io/docs/en/file-system-operations/>
+- Daytona process execution docs: <https://www.daytona.io/docs/en/process-code-execution/>
 - Daytona volumes docs: <https://www.daytona.io/docs/en/volumes/>
 
 ## Verdict
@@ -49,6 +51,21 @@ unique per-run/per-worker prefix so one worker owns its mutable subtree.
   - A marker persisted across deleting one volume-mounted sandbox and reading it
     from a fresh one.
   - Temporary smoke sandboxes were deleted afterward.
+- 2026-05-24 later live Daytona workspace-test attempt:
+  - Uploaded repo, source corpus, and an 80 MiB Hugging Face model-cache seed
+    through Daytona file upload.
+  - Imported source into `/workspace/ploke`, initialized it as a Git repo, and
+    mounted/symlinked source corpus from the volume.
+  - `cargo test -q --workspace --no-run --locked` passed with slim Cargo
+    settings and a local sandbox target dir.
+  - Checkout-local backup DB fixture regeneration and `cargo xtask
+    verify-backup-dbs` passed after seeding the local embedding model cache.
+  - Exact `cargo test -q --workspace --locked -- --test-threads=1` reached
+    `ploke-eval --lib` and failed on six tests: five missing Git author identity
+    failures and one hardcoded `/home/brasides/.ploke-eval` historical artifact.
+  - A focused `ploke-eval --lib` rerun after setting Git identity filled the
+    10 GiB disk while rebuilding `candle-transformers`; scratch target/cache
+    were cleaned afterward.
 
 The original report was an audit. The 2026-05-24 follow-up added local
 manifest/build validation and non-Google Daytona snapshot/volume smoke checks.
@@ -66,6 +83,15 @@ Risk: the Daytona image prewarms Nix, not Cargo.
 - Action: add a separate measured gate for `cargo fetch --locked` and possibly
   `cargo test --workspace --no-run --locked`. Do not prebuild everything until
   snapshot size and 10G runtime disk pressure are measured.
+
+Live measurement: with `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_TEST_DEBUG=0`, and
+`CARGO_PROFILE_TEST_STRIP=symbols`, `cargo test -q --workspace --no-run
+--locked` fit in the 10 GiB sandbox and left about 2.1 GiB free. The exact
+workspace run then fit far enough to expose real test failures. A later focused
+`ploke-eval --lib` rerun in the same sandbox filled the disk while compiling
+`candle-transformers`. Treat repeated/variant Cargo gates in one 10 GiB sandbox
+as unsafe unless the target dir is cleaned or moved to a unique measured volume
+path.
 
 Risk: some snapshot inputs are not fully pinned.
 
@@ -95,7 +121,7 @@ Risk: cache mount detection was too broad.
 - Current local change: `flake.nix` only uses the volume for cache/eval/target
   defaults when `PLOKE_VOLUME_ROOT` is explicitly set.
 
-### 2. Scratch, HOME, XDG, And Config
+### 2. Scratch, Home-Relative Display, And Config
 
 Risk: tests and runtime paths change behavior when scratch is under `$HOME`.
 
@@ -104,8 +130,8 @@ Risk: tests and runtime paths change behavior when scratch is under `$HOME`.
   an absolute temp path.
 - Effect: tests can fail because of presentation changes, not because the repo
   logic is wrong.
-- Action: fix those tests to accept the intended display contract, or set a fake
-  `HOME` outside the scratch path for that gate.
+- Action: fix those tests to accept the intended display contract. Do not hide
+  the issue by setting a fake `HOME` for the workspace gate.
 
 Risk: config and registry defaults write under user config.
 
@@ -114,8 +140,10 @@ Risk: config and registry defaults write under user config.
   `$XDG_CONFIG_HOME/ploke/data` or `~/.config/ploke/data`.
 - Effect: workers sharing `HOME` or XDG config can share workspace registries,
   provider config, and DB snapshots.
-- Action: set per-worker `XDG_CONFIG_HOME` and, where available,
-  `PLOKE_WORKSPACE_REGISTRY_PATH`.
+- Action: prefer explicit Ploke paths such as `PLOKE_EVAL_HOME` and
+  `PLOKE_WORKSPACE_REGISTRY_PATH` where available. Do not set per-worker
+  `HOME`, XDG, or Cargo paths by default; add them only for a narrow command
+  that proves it needs that isolation.
 
 Risk: some tests mutate process-global env.
 
@@ -139,13 +167,16 @@ Risk: eval-home resolution is split.
 
 Decision: in serverless mode, `PLOKE_EVAL_HOME` should be mandatory and should
 point at a Daytona volume path, for example
-`/mnt/ploke-cache/eval-home/<run-id>/<worker-id>`. The important constraint is
+`/home/daytona/volume/eval-home/<run-id>/<worker-id>`. The important constraint is
 unique ownership, not local-only storage.
 
 Risk: hardcoded host artifacts remain in tests and diagnostics.
 
 - Evidence: some replay/introspection paths fall back to
-  `/home/brasides/.ploke-eval/...`.
+  `/home/brasides/.ploke-eval/...`; the Daytona exact workspace run failed
+  `historical_trace_replay_marks_repeated_protected_ns_patch_before_staging`
+  trying to read
+  `/home/brasides/.ploke-eval/campaigns/p1-broad-batch-admission-20260518-2/...`.
 - Effect: fresh Daytona containers will not have those artifacts.
 - Action: check in minimal replay fixtures or gate host-artifact diagnostics
   behind explicit env vars.
@@ -172,6 +203,31 @@ Risk: checkout-local backup DBs are path-sensitive and ignored by Git.
 - Action: make Daytona setup run fixture verification/regeneration, or mount a
   read-only fixture pack. Do not share mutable `tests/backup_dbs/local`.
 
+Live measurement: local checkout DBs with root hash from `/home/brasides/...`
+were rejected in Daytona. Regenerating these five fixtures in `/workspace/ploke`
+passed and `cargo xtask verify-backup-dbs` reported all roundtrips ok:
+`fixture_nodes_canonical`, `fixture_nodes_local_embeddings`, `ploke_db_primary`,
+`ws_fixture_01_canonical`, and `ws_fixture_01_member_single`.
+
+Risk: local embedding fixture setup depends on a home-relative Hugging Face
+cache.
+
+- Evidence: `crates/ingest/ploke-embed/src/local/mod.rs` calls
+  `hf_hub::api::sync::Api::new()`. In `hf-hub 0.4.3`, that uses
+  `Cache::default()`, which resolves to `$HOME/.cache/huggingface/hub` through
+  `dirs::home_dir()` and does not honor `HF_HOME`.
+- Live failure: the first Daytona fixture-regeneration attempt failed while
+  downloading `sentence-transformers/all-MiniLM-L6-v2` from Hugging Face/Xet
+  with `Connection reset by peer`.
+- Live workaround: upload a tarball of the cached local
+  `models--sentence-transformers--all-MiniLM-L6-v2` directory to the Daytona
+  volume and extract it into `/root/.cache/huggingface/hub`.
+- Effect: serverless workers depend on the sandbox user identity and network
+  reachability unless this cache is preseeded.
+- Action: use `ApiBuilder::from_env()` or an explicit Ploke embedding-cache path,
+  and make setup seed that cache from the volume or snapshot before backup DB
+  regeneration.
+
 Risk: a few direct backup DB paths bypass fixture helpers.
 
 - Evidence: some code still names
@@ -179,6 +235,32 @@ Risk: a few direct backup DB paths bypass fixture helpers.
 - Effect: direct paths can use stale schema/data or fail when ignored fixtures
   are absent.
 - Action: replace direct paths with the fixture registry or fresh fixture helper.
+
+### 4.5 Source Corpus Fixtures
+
+Risk: parser/indexing tests depend on source corpora that are not checked into
+this worktree.
+
+- Evidence: a fresh `/home/brasides/code/ploke_daytona` checkout did not have
+  `tests/fixture_github_clones/corpus`. The exact workspace run reached
+  `syn_parser --test mod` and failed 17 default `full::github_clones` tests
+  looking for `corpus/serde` and `corpus/axum`.
+- Local validation: after symlinking
+  `tests/fixture_github_clones/corpus` to
+  `/home/brasides/code/github_clones/ploke-corpus`, the exact local command
+  `TMPDIR=$PWD/target/daytona-scratch/tmp cargo test -q --workspace --locked -- --test-threads=1`
+  passed outside the Codex tool sandbox.
+- Size check: the recovered `/home/brasides/code/ploke` checkout has
+  `corpus/serde` at 3.1 MiB and `corpus/axum` at 4.7 MiB; `corpus/tokio` is not
+  present there.
+- Effect: a fresh Daytona checkout can build all test binaries and still fail
+  the offline workspace gate because the parser fixture source inputs are
+  missing.
+- Action: store `fixture_github_clones/corpus/{serde,axum}` as read-only source
+  inputs on the Daytona volume and mount or symlink them to
+  `tests/fixture_github_clones/corpus` before running exact workspace tests.
+  Do not compile these fixture workspaces during setup; the tests parse/index
+  their source.
 
 ### 5. Git, Worktrees, And Source Identity
 
@@ -192,6 +274,16 @@ Risk: Prototype 1 assumes writable Git refs and `git worktree`.
 - Action: keep `GitWorktreeBackend` for local/single-sandbox runs, but add a
   non-worktree backend for serverless: clone/snapshot/copy-on-write workspace
   creation with explicit artifact identity.
+
+Risk: temp-repo tests assume a Git author identity.
+
+- Evidence: five Daytona `ploke-eval --lib` tests failed when temporary repos
+  tried `git commit --no-gpg-sign -m <message> -- <paths>` under `root` with no
+  configured `user.name` or `user.email`.
+- Effect: fresh sandboxes fail tests that pass on a developer machine with
+  global Git config.
+- Action: setup can set a throwaway sandbox identity, but the better test fix is
+  for temp-repo helpers to configure repo-local author identity.
 
 Risk: `.git` shape is probed directly in places.
 
@@ -327,14 +419,26 @@ and under `target/daytona-scratch` locally.
    `target/` on the volume until repo ingress/build is ready.
 4. Repo ingress: clone/sync repo into `/workspace/ploke`; verify `git status`,
    branch, and `.git` shape.
-5. Nix shell: `nix develop .#eval -c true` with explicit scratch env.
+5. Nix shell: `nix develop .#eval -c true` with `TMPDIR` under
+   `/workspace/.scratch/ploke/tmp`.
 6. Cargo build gate: `cargo test --workspace --no-run --locked`.
 7. Loopback gate: focused `httpmock` or local `TcpListener` test.
-8. Fixture gate: run fixture verification/regeneration inside the worker.
-9. Offline workspace gate: provider-free tests with per-worker `HOME`,
-   `TMPDIR`, `XDG_CONFIG_HOME`, `PLOKE_EVAL_HOME`, `CARGO_TARGET_DIR`, and
-   `SCCACHE_DIR`.
-10. Live provider gate: only after secrets, route config, quota, and egress are
+8. Source corpus gate: ensure
+   `tests/fixture_github_clones/corpus/{serde,axum}` is available from the
+   mounted volume.
+9. Local embedding model-cache gate: seed
+   `sentence-transformers/all-MiniLM-L6-v2` from the volume or snapshot before
+   fixture regeneration.
+10. Backup DB fixture gate: run fixture verification/regeneration inside the
+   worker.
+11. Git identity gate: set a throwaway sandbox identity or make temp-repo tests
+    configure repo-local identity.
+12. Offline workspace gate: provider-free tests with repo-local `TMPDIR`,
+    volume-backed `PLOKE_EVAL_HOME`, mounted source fixtures, and an explicit
+    cargo target/cache policy only when Daytona disk pressure requires it.
+13. Historical artifact gate: replace or explicitly skip host-only replay tests
+    that read `/home/brasides/.ploke-eval`.
+14. Live provider gate: only after secrets, route config, quota, and egress are
     intended parts of the test.
 
 ## Decisions And Unknowns

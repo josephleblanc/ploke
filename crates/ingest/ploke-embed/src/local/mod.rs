@@ -53,11 +53,27 @@ impl From<EmbeddingError> for PlokeError {
             // TODO: Not sure whether this makes sense, improve later when refactoring error
             // handling
             EmbeddingError::Io(_) =>
-                 error.into(),
+                 PlokeError::Internal(ploke_error::InternalError::embedder_error(error)),
             // All others as TransformError
             // TODO: Placeholder, improve later.
             _ => TransformError::Transformation(error.to_string()).into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn io_embedding_error_conversion_does_not_recurse() {
+        let error = EmbeddingError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing local embedding model file",
+        ));
+        let error: PlokeError = error.into();
+
+        assert!(matches!(error, PlokeError::Internal(_)));
     }
 }
 

@@ -4,6 +4,7 @@ use ploke_core::ArcStr;
 use ploke_core::rag_types::ApplyCodeEditResult;
 use ploke_core::tool_types::ToolName;
 use ploke_db::NodeType;
+use ploke_test_utils::workspace_root;
 use ploke_tui::{
     AppEvent, EventPriority,
     app_state::core::derive_edit_proposal_id,
@@ -233,10 +234,12 @@ async fn apply_code_edit_reports_ambiguous_method_targets_explicitly() {
     let wire = ToolErrorWire::parse(&error).expect("parse tool error wire payload");
     assert_eq!(wire.llm["code"].as_str(), Some("InvalidFormat"));
     let message = wire.llm["message"].as_str().expect("message string");
+    let expected_file = workspace_root().join("tests/fixture_crates/fixture_nodes/src/impls.rs");
     assert!(
-        message.starts_with(
-            "Ambiguous method target for canon=crate::impls::SimpleTrait::trait_method in file=/home/brasides/code/ploke/tests/fixture_crates/fixture_nodes/src/impls.rs;"
-        ),
+        message.starts_with(&format!(
+            "Ambiguous method target for canon=crate::impls::SimpleTrait::trait_method in file={};",
+            expected_file.display()
+        )),
         "unexpected ambiguity message: {message}"
     );
     assert!(

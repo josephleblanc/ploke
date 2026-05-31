@@ -326,15 +326,10 @@ mod tests {
         assert!(rendered.contains("repo status"));
         assert!(rendered.contains("sharkdp__fd"));
         assert!(rendered.contains("needs_fetch"));
+        let expected_repo_root = tilde_display_path(&repo_cache.path().join("sharkdp").join("fd"));
         assert!(
-            rendered.contains(
-                &repo_cache
-                    .path()
-                    .join("sharkdp")
-                    .join("fd")
-                    .display()
-                    .to_string()
-            )
+            rendered.contains(&expected_repo_root),
+            "rendered status did not contain expected repo root {expected_repo_root:?}:\n{rendered}"
         );
     }
 

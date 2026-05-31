@@ -734,6 +734,27 @@ fn init_indexed_repo(repo_root: &Path) {
         .status()
         .expect("git init");
     assert!(status.success(), "git init failed");
+    configure_test_git_identity(repo_root);
+}
+
+fn configure_test_git_identity(repo_root: &Path) {
+    let email = std::process::Command::new("git")
+        .current_dir(repo_root)
+        .args(["config", "user.email", "prototype1-test@example.invalid"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("git config user.email");
+    assert!(email.success(), "git config user.email failed");
+
+    let name = std::process::Command::new("git")
+        .current_dir(repo_root)
+        .args(["config", "user.name", "Prototype1 Test"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("git config user.name");
+    assert!(name.success(), "git config user.name failed");
 }
 
 fn index_repo(repo_root: &Path) {

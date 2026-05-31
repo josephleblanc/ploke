@@ -82,28 +82,47 @@ async fn simple_query_models() -> Result<()> {
 pub(crate) mod test_data {
     use once_cell::sync::Lazy;
 
-    use super::workspace_root;
+    use crate::request::models;
 
-    use super::{MODELS_JSON_ARCH, MODELS_JSON_PRICING, MODELS_TXT_IDS};
+    pub(crate) static MODELS_RAW_JSON_LAZY: Lazy<String> = Lazy::new(|| {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/all_raw.json"
+        ))
+        .to_string()
+    });
+
+    pub(crate) static MODELS_RESPONSE_LAZY: Lazy<models::Response> = Lazy::new(|| {
+        serde_json::from_str(&MODELS_RAW_JSON_LAZY)
+            .expect("tracked OpenRouter model catalog fixture should parse")
+    });
 
     pub(crate) static MODELS_IDS_TEXT_LAZY: Lazy<String> = Lazy::new(|| {
-        let mut p = workspace_root();
-        p.push(MODELS_TXT_IDS);
-        std::fs::read_to_string(&p)
-            .unwrap_or_else(|e| panic!("failed to read {}: {}", p.display(), e))
+        MODELS_RESPONSE_LAZY
+            .data
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
     });
 
     pub(crate) static MODELS_ARCH_JSON_LAZY: Lazy<String> = Lazy::new(|| {
-        let mut p = workspace_root();
-        p.push(MODELS_JSON_ARCH);
-        std::fs::read_to_string(&p)
-            .unwrap_or_else(|e| panic!("failed to read {}: {}", p.display(), e))
+        let architecture = MODELS_RESPONSE_LAZY
+            .data
+            .iter()
+            .map(|item| item.architecture.clone())
+            .collect::<Vec<_>>();
+        serde_json::to_string_pretty(&architecture)
+            .expect("tracked OpenRouter architecture fixture should serialize")
     });
 
     pub(crate) static MODELS_PRICING_JSON_LAZY: Lazy<String> = Lazy::new(|| {
-        let mut p = workspace_root();
-        p.push(MODELS_JSON_PRICING);
-        std::fs::read_to_string(&p)
-            .unwrap_or_else(|e| panic!("failed to read {}: {}", p.display(), e))
+        let pricing = MODELS_RESPONSE_LAZY
+            .data
+            .iter()
+            .map(|item| item.pricing)
+            .collect::<Vec<_>>();
+        serde_json::to_string_pretty(&pricing)
+            .expect("tracked OpenRouter pricing fixture should serialize")
     });
 }

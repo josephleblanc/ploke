@@ -39,6 +39,11 @@ use ploke_tui::app_state::core::{
 };
 use tokio::sync::RwLock;
 
+fn stable_snapshot_path() -> std::path::PathBuf {
+    // Keep terminal wrapping independent of the checkout's absolute path length.
+    std::path::PathBuf::from("<PWD>/crates/ploke-tui/Cargo.toml")
+}
+
 fn buffer_to_lines(term: &Terminal<TestBackend>) -> Vec<String> {
     let buffer = term.backend().buffer();
     let mut out = Vec::new();
@@ -309,7 +314,7 @@ fn approvals_overlay_renders_codeblocks_preview_and_selection() {
             id,
             DiffPreview::CodeBlocks {
                 per_file: vec![ploke_tui::app_state::core::BeforeAfter {
-                    file_path: std::env::current_dir().unwrap().join("Cargo.toml"),
+                    file_path: stable_snapshot_path(),
                     before: "fn a() {}\nfn b() {}".into(),
                     after: "fn a() {}\nfn c() {}".into(),
                 }],
@@ -349,7 +354,7 @@ fn approvals_overlay_renders_codeblocks_preview_expanded_includes_unchanged_line
             id,
             DiffPreview::CodeBlocks {
                 per_file: vec![ploke_tui::app_state::core::BeforeAfter {
-                    file_path: std::env::current_dir().unwrap().join("Cargo.toml"),
+                    file_path: stable_snapshot_path(),
                     before: "fn a() {}\nfn b() {}".into(),
                     after: "fn a() {}\nfn c() {}".into(),
                 }],

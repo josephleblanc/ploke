@@ -271,12 +271,24 @@ async fn setup_local_model_embedding_processor() -> Result<EmbeddingProcessor, p
 
 #[tokio::test]
 async fn test_local_model_config() -> Result<(), ploke_error::Error> {
+    if !should_run("test_local_model_config") {
+        eprintln!(
+            "skipping test_local_model_config (set PLOKE_EMBED_RUN_TEST_LOCAL_MODEL_CONFIG=1)"
+        );
+        return Ok(());
+    }
     setup_local_model_config("fixture_nodes").await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn test_local_model_embedding_processor() -> Result<(), ploke_error::Error> {
+    if !should_run("test_local_model_embedding_processor") {
+        eprintln!(
+            "skipping test_local_model_embedding_processor (set PLOKE_EMBED_RUN_TEST_LOCAL_MODEL_EMBEDDING_PROCESSOR=1)"
+        );
+        return Ok(());
+    }
     setup_local_model_embedding_processor().await?;
     Ok(())
 }

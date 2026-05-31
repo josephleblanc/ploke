@@ -4028,12 +4028,11 @@ mod tests {
     /// The historical run repeatedly attempted the same `non_semantic_patch`
     /// against workspace `Cargo.toml`, and the old tool response gave the
     /// model another generic path hint instead of recording that this was a
-    /// repeated protected write. This test reads the historical headless trace
-    /// through the typed `evidence::Summary` projection, extracts the first two
-    /// real provider-emitted `non_semantic_patch` requests, decodes them as
-    /// typed `NsPatchParamsOwned`, rebases only the old workspace root onto this
-    /// test's isolated workspace, and then wraps the recovered model output as
-    /// `RawFullResponseRecord` lines loaded through `load_recorded_response_tape`.
+    /// repeated protected write. Default test coverage uses an inline typed
+    /// replay fixture for that shape so fresh sandboxes do not need host-local
+    /// `/home/brasides/.ploke-eval` artifacts. Set
+    /// `PLOKE_EVAL_HISTORICAL_PROTECTED_NS_PATCH_TRACE` to opt into rebuilding
+    /// the replay from a real `.headless-tui.json` trace.
     ///
     /// The assertions pin the fixed contract: both protected attempts fail before
     /// staging, no success/completion is emitted for either call, the second
@@ -4498,9 +4497,33 @@ mod tests {
         workspace: &Path,
         count: usize,
     ) -> Vec<ploke_records::agent_turn::ToolRequestRecord> {
-        let trace_path = Path::new(
-            "/home/brasides/.ploke-eval/campaigns/p1-broad-batch-admission-20260518-2/prototype1/messages/edit-harness-result/node-01c9e8fdc70e3ee8.headless-tui.json",
-        );
+        if let Some(trace_path) = std::env::var_os("PLOKE_EVAL_HISTORICAL_PROTECTED_NS_PATCH_TRACE")
+        {
+            return historical_repeated_cargo_ns_patch_requests_from_trace(
+                &PathBuf::from(trace_path),
+                workspace,
+                count,
+            );
+        }
+
+        (0..count)
+            .map(|index| {
+                ns_patch_request(
+                    &format!("call_historical_protected_cargo_{index}"),
+                    workspace.join("Cargo.toml").display().to_string(),
+                    protected_cargo_toml_ns_patch_diff(),
+                    "Replay historical repeated protected Cargo.toml edit attempt",
+                    Some(0.90),
+                )
+            })
+            .collect()
+    }
+
+    fn historical_repeated_cargo_ns_patch_requests_from_trace(
+        trace_path: &Path,
+        workspace: &Path,
+        count: usize,
+    ) -> Vec<ploke_records::agent_turn::ToolRequestRecord> {
         let trace = fs::read_to_string(trace_path).unwrap_or_else(|source| {
             panic!(
                 "read historical headless trace {}: {source}",
@@ -4783,6 +4806,24 @@ mod tests {
  }}
 "#
         )
+    }
+
+    fn protected_cargo_toml_ns_patch_diff() -> String {
+        [
+            "--- a/Cargo.toml",
+            "+++ b/Cargo.toml",
+            "@@ -1,7 +1,8 @@",
+            " [package]",
+            " name = \"ploke-eval-live-tui-canary\"",
+            " version = \"0.1.0\"",
+            " edition = \"2024\"",
+            "+# protected edit attempt",
+            " ",
+            " [lib]",
+            " path = \"src/lib.rs\"",
+            "",
+        ]
+        .join("\n")
     }
 
     fn allowed_canary_ns_patch_diff() -> String {

@@ -102,6 +102,14 @@ pub fn resolve_index_target(
                     requested_path.display()
                 ))
             })?;
+            let is_workspace_target = requested_path == workspace.path
+                || workspace
+                    .members
+                    .iter()
+                    .any(|member_root| requested_path.starts_with(member_root));
+            if !is_workspace_target {
+                return Err(IndexTargetResolveError::NoCrateOrWorkspace { requested_path });
+            }
             let focused_root = workspace
                 .members
                 .first()
@@ -358,7 +366,9 @@ mod tests {
 
     #[test]
     fn resolve_index_target_reports_missing_crate_or_workspace() {
-        let dir = tempdir().unwrap();
+        let scratch_root = workspace_root().join("target/parser-tests");
+        std::fs::create_dir_all(&scratch_root).unwrap();
+        let dir = tempfile::tempdir_in(scratch_root).unwrap();
         let target = dir.path().join("not_a_cargo_target");
         std::fs::create_dir_all(&target).unwrap();
         let pwd = env::current_dir().unwrap();

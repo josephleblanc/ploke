@@ -469,14 +469,11 @@ mod tests {
 
     #[test]
     fn test_architecture_from_arch_file() {
-        use ploke_test_utils::workspace_root;
+        use crate::router_only::cli::test_data::MODELS_ARCH_JSON_LAZY;
 
-        let mut p = workspace_root();
-        p.push(MODELS_JSON_ARCH);
-        let data = std::fs::read_to_string(&p)
-            .unwrap_or_else(|e| panic!("failed to read {}: {}", p.display(), e));
+        let data = &*MODELS_ARCH_JSON_LAZY;
         let items: Vec<Architecture> = serde_json::from_str(&data)
-            .unwrap_or_else(|e| panic!("failed to parse {}: {}", p.display(), e));
+            .unwrap_or_else(|e| panic!("failed to parse {}: {}", MODELS_JSON_ARCH, e));
 
         let contains = |pred: &dyn Fn(&Architecture) -> bool| items.iter().any(pred);
 

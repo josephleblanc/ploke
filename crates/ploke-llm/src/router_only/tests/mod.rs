@@ -4,7 +4,7 @@ use crate::{
     error::LlmError,
     request::endpoint::FallbackMarker,
     router_only::{
-        cli::{MODELS_JSON_ID_NOT_NAME, MODELS_JSON_RAW},
+        cli::{MODELS_JSON_ID_NOT_NAME, test_data::MODELS_RAW_JSON_LAZY},
         openrouter::{MiddleOutMarker, OpenRouter, OpenRouterModelId, Transform},
     },
 };
@@ -192,12 +192,7 @@ async fn test_simple_query_models() -> Result<()> {
 
 #[test]
 fn test_names_vs_ids() -> Result<()> {
-    let mut in_file = workspace_root();
-    in_file.push(MODELS_JSON_RAW);
-    let mut out_file = workspace_root();
-    out_file.push(MODELS_JSON_ID_NOT_NAME);
-
-    let s = std::fs::read_to_string(in_file)?;
+    let s = &*MODELS_RAW_JSON_LAZY;
 
     let mr: models::Response = serde_json::from_str(&s)?;
 
@@ -206,9 +201,21 @@ fn test_names_vs_ids() -> Result<()> {
         .map(|i| (i.id.key.to_string(), i.name.as_str().to_string()))
         .filter(|(k, n)| k != n)
         .collect_vec();
-    let pretty = serde_json::to_string_pretty(&not_equal)?;
 
-    std::fs::write(out_file, pretty)?;
+    if matches!(std::env::var("WRITE_MODE").as_deref(), Ok("1" | "all")) {
+        let mut out_file = workspace_root();
+        out_file.push(MODELS_JSON_ID_NOT_NAME);
+        if let Some(parent) = out_file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let pretty = serde_json::to_string_pretty(&not_equal)?;
+        std::fs::write(out_file, pretty)?;
+    }
+
+    assert!(
+        !not_equal.is_empty(),
+        "tracked model fixture should contain at least one display name different from its model id"
+    );
     Ok(())
 }
 

@@ -305,11 +305,9 @@ pub struct EndpointKey {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::str::FromStr;
 
     use crate::ModelId;
-    use crate::router_only::cli::MODELS_TXT_IDS;
     use crate::types::model_types::ModelVariant;
 
     // TODO:
@@ -386,16 +384,9 @@ mod tests {
 
     #[test]
     fn test_model_ids_from_file() {
-        use ploke_test_utils::workspace_root;
+        use crate::router_only::cli::test_data::MODELS_IDS_TEXT_LAZY;
 
-        // text file with strings of serialized ModelId split by newlines
-        let text_file = MODELS_TXT_IDS;
-        // The file
-        // Add tests for `ModelId` for all items in the file
-        let mut path = workspace_root();
-        path.push(text_file);
-        let content = fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("failed to read {}: {}", path.display(), e));
+        let content = &*MODELS_IDS_TEXT_LAZY;
 
         for (idx, raw) in content.lines().enumerate() {
             let line = raw.trim();
