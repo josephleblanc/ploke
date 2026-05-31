@@ -1,0 +1,8 @@
+[package]
+name = "ploke-sandbox-ipc"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+description = "Minimal sandbox-to-sandbox communication smoke harness for ploke"
+
+[dependencies]
