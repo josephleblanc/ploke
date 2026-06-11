@@ -669,17 +669,34 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         }},
         not has_embedding[id]
 
-    batch[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
+    has_content_key[id, content_key] := *node_content_key {{
+            node_id: id,
+            content_key @ 'NOW'
+        }}
+
+    batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
         needs_embedding[id, name, hash, span],
         ancestor[id, mod_id],
         is_root_module[mod_id],
         *module{{ id: mod_id, tracking_hash: file_hash @ 'NOW' }},
         *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW' }},
+        has_content_key[id, content_key],
         to_string(id) > to_string($cursor),
         string_id = to_string(id)
 
-    ?[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
-        batch[id, name, file_path, file_hash, hash, span, namespace, string_id]
+    batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
+        needs_embedding[id, name, hash, span],
+        ancestor[id, mod_id],
+        is_root_module[mod_id],
+        *module{{ id: mod_id, tracking_hash: file_hash @ 'NOW' }},
+        *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW' }},
+        not has_content_key[id, _],
+        content_key = null,
+        to_string(id) > to_string($cursor),
+        string_id = to_string(id)
+
+    ?[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
+        batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id]
         :sort string_id
         :limit $limit
      "#,
@@ -2221,6 +2238,19 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
             "totals should line up"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn fixture_nodes_setup_populates_node_content_key() -> Result<(), PlokeError> {
+        let db = Database::new(setup_db()?);
+        let rows = db
+            .raw_query("?[node_id] := *node_content_key { node_id } :limit 1")
+            .map_err(DbError::from)?;
+        assert!(
+            !rows.rows.is_empty(),
+            "parsed fixture_nodes graph should populate node_content_key side relation"
+        );
         Ok(())
     }
 }

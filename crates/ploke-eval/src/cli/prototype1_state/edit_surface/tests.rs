@@ -1751,6 +1751,7 @@ fn tui_adapter_wraps_db_resolved_embedding_data() {
         end_byte: 40,
         node_tracking_hash: TrackingHash(Uuid::new_v4()),
         namespace: Uuid::new_v4(),
+        content_key: None,
     };
 
     let material = tui::MaterialSpan::from_embedding(target, "function", "crate::child", &data);

@@ -19,11 +19,17 @@ use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 use super::calculate_cfg_hash_bytes;
 use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
 
-use {crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::path::PathBuf, uuid::Uuid};
+use {
+    crate::parser::nodes::ParamData,
+    ploke_core::{ContentKey, TrackingHash},
+    std::path::PathBuf,
+    uuid::Uuid,
+};
 
 pub struct VisitorState {
     pub(crate) code_graph: CodeGraph,
     pub(crate) crate_namespace: Uuid, // Namespace for the crate being parsed
+    pub(crate) crate_root: PathBuf,   // Absolute path to the crate root directory
     pub(crate) current_file_path: PathBuf, // Path of the file being parsed by this visitor instance
     // --- End Conditional Fields ---
 
@@ -76,6 +82,7 @@ impl VisitorState {
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
+            crate_root: crate_context.root_path.clone(),
             current_file_path,
             // New fields are conditionally compiled out
             // type_map removed
@@ -101,6 +108,23 @@ impl VisitorState {
     ) -> TrackingHash {
         // Directly call the core generation function using state context
         TrackingHash::generate(self.crate_namespace, &self.current_file_path, item_tokens)
+    }
+
+    pub(crate) fn generate_content_key(
+        &self,
+        item_tokens: &proc_macro2::TokenStream,
+    ) -> ContentKey {
+        let crate_rel_path = self
+            .current_file_path
+            .strip_prefix(&self.crate_root)
+            .unwrap_or_else(|_| {
+                panic!(
+                    "current_file_path '{}' is not under crate root '{}'",
+                    self.current_file_path.display(),
+                    self.crate_root.display(),
+                )
+            });
+        ContentKey::generate(self.crate_namespace, crate_rel_path, item_tokens)
     }
 
     // --- End Conditional Methods ---
@@ -388,4 +412,67 @@ impl VisitorState {
         bound.ident.to_string()
     }
     // Move extract_docstring and extract_attributes to attribute_processing.rs
+}
+
+#[cfg(test)]
+mod content_key_tests {
+    use super::*;
+    use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
+    use ploke_core::CrateId;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    fn test_context(namespace: Uuid, crate_root: PathBuf) -> CrateContext {
+        CrateContext {
+            id: CrateId::from_root_path(&crate_root),
+            name: "content_key_test".into(),
+            version: "0.0.0".into(),
+            namespace,
+            root_path: crate_root.clone(),
+            files: vec![crate_root.join("src/foo.rs")],
+            targets: Vec::new(),
+            features: Features::default(),
+            dependencies: Dependencies::default(),
+            dev_dependencies: DevDependencies::default(),
+            workspace_path: None,
+        }
+    }
+
+    #[test]
+    fn generate_content_key_is_invariant_across_worktree_roots() {
+        let namespace = Uuid::new_v4();
+        let tokens: proc_macro2::TokenStream = "fn foo() {}".parse().expect("token stream");
+
+        let root_a = PathBuf::from("/worktree/a/my-crate");
+        let root_b = PathBuf::from("/worktree/b/my-crate");
+        let file_a = root_a.join("src/foo.rs");
+        let file_b = root_b.join("src/foo.rs");
+
+        let context_a = test_context(namespace, root_a);
+        let context_b = test_context(namespace, root_b);
+
+        let state_a = VisitorState::new(namespace, file_a, &context_a);
+        let state_b = VisitorState::new(namespace, file_b, &context_b);
+
+        assert_eq!(
+            state_a.generate_content_key(&tokens),
+            state_b.generate_content_key(&tokens),
+        );
+    }
+
+    #[test]
+    fn generate_content_key_differs_for_different_relative_paths() {
+        let namespace = Uuid::new_v4();
+        let tokens: proc_macro2::TokenStream = "fn foo() {}".parse().expect("token stream");
+        let root = PathBuf::from("/worktree/a/my-crate");
+        let context = test_context(namespace, root.clone());
+
+        let state_foo = VisitorState::new(namespace, root.join("src/foo.rs"), &context);
+        let state_bar = VisitorState::new(namespace, root.join("src/bar.rs"), &context);
+
+        assert_ne!(
+            state_foo.generate_content_key(&tokens),
+            state_bar.generate_content_key(&tokens),
+        );
+    }
 }

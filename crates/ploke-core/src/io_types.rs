@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::TrackingHash;
+use crate::{ContentKey, TrackingHash};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddingData {
@@ -15,6 +15,8 @@ pub struct EmbeddingData {
     pub end_byte: usize,
     pub node_tracking_hash: TrackingHash,
     pub namespace: Uuid,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
 }
 
 impl EmbeddingData {
@@ -33,6 +35,7 @@ pub struct EmbeddingDataBuilder {
     end_byte: Option<usize>,
     node_tracking_hash: Option<TrackingHash>,
     namespace: Option<Uuid>,
+    content_key: Option<ContentKey>,
 }
 
 impl EmbeddingDataBuilder {
@@ -73,6 +76,11 @@ impl EmbeddingDataBuilder {
 
     pub fn namespace(mut self, namespace: Uuid) -> Self {
         self.namespace = Some(namespace);
+        self
+    }
+
+    pub fn content_key(mut self, content_key: Option<ContentKey>) -> Self {
+        self.content_key = content_key;
         self
     }
 
@@ -121,6 +129,7 @@ impl EmbeddingDataBuilder {
             end_byte,
             node_tracking_hash,
             namespace,
+            content_key: self.content_key,
         })
     }
 }

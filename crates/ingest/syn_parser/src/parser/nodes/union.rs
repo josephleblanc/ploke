@@ -3,7 +3,7 @@
 
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
-use ploke_core::TrackingHash;
+use ploke_core::{ContentKey, TrackingHash};
 use serde::{Deserialize, Serialize};
 
 use super::*; // Keep for other node types, VisibilityKind etc.
@@ -28,6 +28,8 @@ pub struct UnionNode {
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
     pub cfgs: Vec<String>,
 }
 

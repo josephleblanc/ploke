@@ -56,7 +56,7 @@ use crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
-use meta::Bm25MetaSchema;
+use meta::{Bm25MetaSchema, NodeContentKeySchema};
 use secondary_nodes::*;
 use std::collections::BTreeMap;
 use subnode_variants::FileModuleNodeSchema;
@@ -137,6 +137,9 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- bm25_doc_meta --
     Bm25MetaSchema::create_and_insert_schema(db)?;
+
+    // -- node_content_key (embeddable-node content addressing) --
+    NodeContentKeySchema::create_and_insert_schema(db)?;
     Ok(())
 }
 
@@ -151,6 +154,18 @@ fn list_stored_relations(db: &Db<MemStorage>) -> Result<Vec<String>, TransformEr
 }
 
 /// Create `compilation_unit*` relations if missing (e.g. after loading a backup that predates them).
+
+pub fn ensure_node_content_key_relation(db: &Db<MemStorage>) -> Result<(), TransformError> {
+    let rels = list_stored_relations(db)?;
+    if rels
+        .iter()
+        .any(|name| name == NodeContentKeySchema::SCHEMA.relation)
+    {
+        return Ok(());
+    }
+    NodeContentKeySchema::create_and_insert_schema(db)
+}
+
 pub fn ensure_compilation_unit_relations(db: &Db<MemStorage>) -> Result<(), TransformError> {
     let rels = list_stored_relations(db)?;
     let has = |name: &str| rels.iter().any(|r| r == name);

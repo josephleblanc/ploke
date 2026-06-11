@@ -10,6 +10,7 @@
 use std::{collections::HashSet, str::FromStr, sync::Arc};
 
 use lazy_static::lazy_static;
+use ploke_llm::Router;
 use ploke_llm::router_only::{RouterVariants, google::Google};
 use ploke_test_utils::{FIXTURE_NODES_CANONICAL, fresh_backup_fixture_db};
 use tokio::sync::Mutex;
@@ -281,9 +282,33 @@ async fn test_model_router_parser_show_and_set() {
     }
 }
 
+#[cfg(feature = "live_api_tests")]
+async fn google_adc_live_or_skip(test_name: &str) -> bool {
+    if Google::route_config_available().is_err() || Google::auth_config_available().is_err() {
+        eprintln!("skipping {test_name}: missing Google route config or ADC auth");
+        return false;
+    }
+    if Google::resolve_bearer_token().await.is_err() {
+        let strict = std::env::var("PLOKE_RUN_LIVE_TESTS")
+            .ok()
+            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"));
+        assert!(
+            !strict,
+            "{test_name}: Google ADC token unavailable while PLOKE_RUN_LIVE_TESTS is set"
+        );
+        eprintln!("skipping {test_name}: Google ADC token unavailable");
+        return false;
+    }
+    true
+}
+
 #[tokio::test]
 #[cfg(feature = "live_api_tests")]
 async fn live_google_harness_router_command_runs_list_dir_through_llm_manager() {
+    const TEST_NAME: &str = "live_google_harness_router_command_runs_list_dir_through_llm_manager";
+    if !google_adc_live_or_skip(TEST_NAME).await {
+        return;
+    }
     // This test is the live command-harness surface:
     // `/model router google` -> `/model use google/...` -> `AddUserMessage` ->
     // `llm_manager` -> live Google -> EventBus tool dispatch -> `list_dir` ->

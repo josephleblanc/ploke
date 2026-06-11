@@ -1,7 +1,11 @@
 use crate::schema::primary_nodes_multi::StructNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, schema::secondary_nodes::FieldNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+    schema::secondary_nodes::FieldNodeSchema,
+};
 
 use super::{secondary_nodes::process_fields, *};
 
@@ -12,12 +16,14 @@ pub(super) fn transform_structs(
 ) -> Result<(), TransformError> {
     for strukt in structs.into_iter() {
         let struct_any_id = strukt.any_id();
+        let content_key = strukt.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &StructNodeSchema::SCHEMA;
         let strukt_params = strukt.cozo_btree();
 
         let script = schema.script_put(&strukt_params);
         db.run_script(&script, strukt_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, struct_any_id, content_key)?;
 
         let field_schema = &FieldNodeSchema::SCHEMA;
         // Add function parameters

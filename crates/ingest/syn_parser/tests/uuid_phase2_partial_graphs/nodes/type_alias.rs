@@ -64,6 +64,7 @@ lazy_static! {
             generic_params_count:0,attributes:vec![],
             docstring:None,
             tracking_hash_check:true,
+            content_key_check: true,
             cfgs:vec![],
             type_id_check: true,
         });
@@ -73,6 +74,7 @@ lazy_static! {
             attributes:vec![],
             docstring:None,
             tracking_hash_check:true,
+            content_key_check: true,
             cfgs:vec![],
             type_id_check: true
         });
@@ -82,7 +84,9 @@ lazy_static! {
             generic_params_count:1,
             attributes:vec![],
             docstring:None,
-            tracking_hash_check:true,cfgs:vec![],
+            tracking_hash_check:true,
+            content_key_check: true,
+            cfgs:vec![],
             type_id_check: true
         });
         m.insert("crate::type_alias::Mapping", ExpectedTypeAliasNode {
@@ -93,6 +97,7 @@ lazy_static! {
             attributes: vec![],           // usually empty, otherwise vec of &'static str
             docstring: None,                  // usually empty (None)
             tracking_hash_check: true,      // usually true, handle more specific checks in other tests
+            content_key_check: true,
             cfgs: vec![]                  // usually empty
         });
         m

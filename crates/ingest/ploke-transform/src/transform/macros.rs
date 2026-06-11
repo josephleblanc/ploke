@@ -1,7 +1,10 @@
 use crate::schema::primary_nodes_multi::MacroNodeSchema;
 use tracing::instrument;
 
-use crate::macro_traits::CommonFields;
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+};
 
 use super::*;
 
@@ -11,6 +14,8 @@ pub(super) fn transform_macros(
     macros: Vec<MacroNode>,
 ) -> Result<(), TransformError> {
     for macro_node in macros.into_iter() {
+        let node_id = macro_node.id.as_any();
+        let content_key = macro_node.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &MacroNodeSchema::SCHEMA;
         let mut macro_node_params = macro_node.cozo_btree();
@@ -36,6 +41,7 @@ pub(super) fn transform_macros(
 
         let script = schema.script_put(&macro_node_params);
         db.run_script(&script, macro_node_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, node_id, content_key)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;

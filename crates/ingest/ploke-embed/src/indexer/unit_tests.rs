@@ -14,7 +14,7 @@ use cozo::{CallbackOp, DataValue, MemStorage, NamedRows, UuidWrapper};
 use itertools::Itertools;
 use ploke_core::RetrievalScope;
 use ploke_db::{
-    CallbackManager, Database, DbError, NodeType,
+    CallbackManager, Database, DbError, NodeType, TypedEmbedData,
     bm25_index::{self, Bm25Indexer, bm25_service::Bm25Cmd},
     hnsw_all_types,
 };
@@ -33,13 +33,93 @@ use tokio::{
 use tracing::{Level, level_filters::LevelFilter};
 use tracing_subscriber::{EnvFilter, filter, fmt, prelude::*};
 
+use ploke_core::{ContentKey, EmbeddingData, TrackingHash};
+use uuid::Uuid;
+
 use crate::{
     cancel_token::CancellationToken,
     error::EmbedError,
-    indexer::{EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask, IndexingStatus},
+    indexer::{
+        EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask, IndexingStatus,
+        split_batch_by_content_cache,
+    },
     local::{EmbeddingConfig, EmbeddingError, LocalEmbedder},
     runtime::EmbeddingRuntime,
 };
+
+fn sample_embedding_data(id: Uuid, content_key: Option<ContentKey>) -> EmbeddingData {
+    EmbeddingData::builder()
+        .id(id)
+        .name("test_fn")
+        .file_path("src/lib.rs")
+        .file_tracking_hash(TrackingHash(Uuid::new_v4()))
+        .start_byte(0)
+        .end_byte(1)
+        .node_tracking_hash(TrackingHash(Uuid::new_v4()))
+        .namespace(Uuid::new_v4())
+        .content_key(content_key)
+        .build()
+        .expect("valid test embedding data")
+}
+
+#[test]
+fn split_batch_treats_missing_content_key_as_cache_miss() -> Result<(), EmbedError> {
+    let id = Uuid::new_v4();
+    let types = vec![NodeType::Function];
+    let data = vec![sample_embedding_data(id, None)];
+    let hits = std::collections::HashMap::new();
+
+    let split = split_batch_by_content_cache(types, data, &hits, 4)?;
+
+    assert!(split.cache_hit_updates.is_empty());
+    assert_eq!(split.miss_types.len(), 1);
+    assert_eq!(split.miss_data.len(), 1);
+    assert_eq!(split.miss_data[0].id, id);
+    assert!(split.miss_data[0].content_key.is_none());
+    Ok(())
+}
+
+#[test]
+fn split_batch_reuses_cached_vector_on_content_key_hit() -> Result<(), EmbedError> {
+    let hit_id = Uuid::new_v4();
+    let miss_id = Uuid::new_v4();
+    let hit_key = ContentKey(Uuid::new_v4());
+    let miss_key = ContentKey(Uuid::new_v4());
+    let cached_vector = vec![1.0, 2.0, 3.0, 4.0];
+
+    let types = vec![NodeType::Function, NodeType::Struct];
+    let data = vec![
+        sample_embedding_data(hit_id, Some(hit_key)),
+        sample_embedding_data(miss_id, Some(miss_key)),
+    ];
+    let hits = std::collections::HashMap::from([(hit_key, cached_vector.clone())]);
+
+    let split = split_batch_by_content_cache(types, data, &hits, 4)?;
+
+    assert_eq!(split.cache_hit_updates.len(), 1);
+    assert_eq!(split.cache_hit_updates[0].0, hit_id);
+    assert_eq!(split.cache_hit_updates[0].1, vec![1.0_f32, 2.0, 3.0, 4.0]);
+    assert_eq!(split.miss_data.len(), 1);
+    assert_eq!(split.miss_data[0].id, miss_id);
+    Ok(())
+}
+
+#[test]
+fn split_batch_rejects_cached_vector_with_wrong_dims() {
+    let id = Uuid::new_v4();
+    let key = ContentKey(Uuid::new_v4());
+    let types = vec![NodeType::Function];
+    let data = vec![sample_embedding_data(id, Some(key))];
+    let hits = std::collections::HashMap::from([(key, vec![1.0, 2.0])]);
+
+    match split_batch_by_content_cache(types, data, &hits, 4) {
+        Err(EmbedError::DimensionMismatch {
+            expected: 4,
+            actual: 2,
+        }) => {}
+        other => panic!("expected dimension mismatch, got {other:?}"),
+    }
+}
 
 #[test]
 fn shutdown_callback_manager_ignores_dropped_receiver() {
@@ -1035,4 +1115,171 @@ async fn test_batch_ss_test_utils() -> Result<(), Error> {
     }
     let _guard = init_test_tracing(Level::ERROR);
     test_next_batch_ss("crates/test-utils").await
+}
+
+async fn run_cache_aware_indexer(
+    db: &Arc<Database>,
+    cache: Arc<ploke_db::multi_embedding::ContentEmbeddingCache>,
+) -> Result<(), EmbedError> {
+    let io = IoManagerHandle::new();
+    let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
+        Arc::clone(&db.active_embedding_set),
+        EmbeddingProcessor::new_mock(),
+    ));
+    let (cancellation_token, cancel_handle) = CancellationToken::new();
+    let indexer = IndexerTask::new(
+        Arc::clone(db),
+        io,
+        embedding_runtime,
+        cancellation_token,
+        cancel_handle,
+        Some(8),
+    )
+    .with_content_cache(cache);
+
+    let num_not_proc = db.count_unembedded_nonfiles()?;
+    let mut processed = 0usize;
+    while let Some(batch) = indexer.next_batch(num_not_proc).await? {
+        let node_count = batch.iter().fold(0, |acc, typed| acc + typed.v.len());
+        indexer.process_batch(batch, |_, _| {}).await?;
+        processed += node_count;
+        if processed >= num_not_proc {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn first_content_key_row(db: &Database) -> Result<(Uuid, ContentKey), EmbedError> {
+    let rows =
+        db.raw_query("?[node_id, content_key] := *node_content_key { node_id, content_key }")?;
+    let row = rows
+        .rows
+        .first()
+        .ok_or_else(|| EmbedError::NotImplemented("expected node_content_key rows".into()))?;
+    let node_id = ploke_db::to_uuid(&row[0])?;
+    let content_key = ploke_db::to_uuid(&row[1])?;
+    Ok((node_id, ContentKey(content_key)))
+}
+
+fn sample_node_vectors(db: &Database) -> Result<Vec<(Uuid, Vec<f32>)>, EmbedError> {
+    use cozo::Vector;
+    use ploke_db::multi_embedding::schema::EmbeddingSetExt;
+
+    let set = db.with_active_set(|active| active.clone())?;
+    let script = format!(
+        "?[node_id, vector] := *{} {{ node_id, embedding_set_id, vector }} :limit 3",
+        set.rel_name()
+    );
+    let rows = db.raw_query(&script)?;
+    rows.rows
+        .iter()
+        .map(|row| {
+            let node_id = ploke_db::to_uuid(&row[0])?;
+            let vector = match &row[1] {
+                DataValue::Vec(Vector::F32(values)) => values.iter().copied().collect(),
+                other => {
+                    return Err(EmbedError::NotImplemented(format!(
+                        "unexpected embedding vector: {other:?}"
+                    )));
+                }
+            };
+            Ok((node_id, vector))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn content_cache_cold_seed_embeds_all_warm_seed_reuses_vectors() -> Result<(), EmbedError> {
+    use ploke_db::multi_embedding::ContentEmbeddingCache;
+
+    super::reset_mock_embed_snippet_calls();
+    let cache_path = std::env::temp_dir().join(format!(
+        "ploke-w7-content-cache-{}.cozo.sqlite",
+        Uuid::new_v4()
+    ));
+    let cache = Arc::new(ContentEmbeddingCache::open(&cache_path)?);
+
+    let cold_db = Arc::new(Database::new(
+        setup_db_full_multi_embedding("fixture_nodes")
+            .expect("fixture_nodes multi-embedding setup should succeed"),
+    ));
+    let initial_unembedded = cold_db.count_unembedded_nonfiles()?;
+    assert!(
+        initial_unembedded > 0,
+        "fixture should have unembedded nodes"
+    );
+    let edited_template = cold_db
+        .get_unembedded_node_data(1, 0)
+        .expect("expected at least one embeddable node")
+        .into_iter()
+        .next()
+        .expect("expected typed embed batch");
+
+    run_cache_aware_indexer(&cold_db, Arc::clone(&cache)).await?;
+    assert_eq!(cold_db.count_unembedded_nonfiles()?, 0);
+    let cold_embed_calls = super::mock_embed_snippet_calls();
+    assert_eq!(
+        cold_embed_calls, initial_unembedded,
+        "cold cache should embed every unembedded node"
+    );
+
+    let cold_vectors = sample_node_vectors(&cold_db)?;
+    assert!(
+        cold_vectors
+            .iter()
+            .all(|(_, vector)| vector.iter().any(|value| *value != 0.0)),
+        "mock vectors should be deterministic and non-zero"
+    );
+
+    super::reset_mock_embed_snippet_calls();
+    let warm_db = Arc::new(Database::new(
+        setup_db_full_multi_embedding("fixture_nodes")
+            .expect("fixture_nodes multi-embedding setup should succeed"),
+    ));
+    assert_eq!(warm_db.count_unembedded_nonfiles()?, initial_unembedded);
+    run_cache_aware_indexer(&warm_db, Arc::clone(&cache)).await?;
+    assert_eq!(warm_db.count_unembedded_nonfiles()?, 0);
+    assert_eq!(
+        super::mock_embed_snippet_calls(),
+        0,
+        "warm cache should reuse vectors without calling the embedder"
+    );
+
+    let warm_vectors = sample_node_vectors(&warm_db)?;
+    assert_eq!(
+        cold_vectors, warm_vectors,
+        "warm-run vectors should match cold-run cache hits"
+    );
+
+    let (edited_node_id, _old_key) = first_content_key_row(&warm_db)?;
+    let mut edited_item = edited_template.clone();
+    edited_item.v[0].id = edited_node_id;
+    edited_item.v[0].content_key = Some(ContentKey(Uuid::new_v4()));
+    let io = IoManagerHandle::new();
+    let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
+        Arc::clone(&warm_db.active_embedding_set),
+        EmbeddingProcessor::new_mock(),
+    ));
+    let (cancellation_token, cancel_handle) = CancellationToken::new();
+    let indexer = IndexerTask::new(
+        Arc::clone(&warm_db),
+        io,
+        embedding_runtime,
+        cancellation_token,
+        cancel_handle,
+        Some(8),
+    )
+    .with_content_cache(Arc::clone(&cache));
+
+    super::reset_mock_embed_snippet_calls();
+    indexer.process_batch(vec![edited_item], |_, _| {}).await?;
+    assert_eq!(
+        super::mock_embed_snippet_calls(),
+        1,
+        "edited content key should miss cache and invoke embedder once"
+    );
+
+    let _ = std::fs::remove_file(cache_path);
+    Ok(())
 }

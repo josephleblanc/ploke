@@ -180,6 +180,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "world".to_string(),
                 namespace,
+                content_key: None,
             },
             EmbeddingData {
                 file_path: file_path2.clone(),
@@ -191,6 +192,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "This".to_string(),
                 namespace,
+                content_key: None,
             },
             EmbeddingData {
                 file_path: file_path1.clone(),
@@ -202,6 +204,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "Hello".to_string(),
                 namespace,
+                content_key: None,
             },
         ];
 
@@ -236,6 +239,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "mismatched_hash".to_string(),
             namespace: Uuid::new_v4(),
+
+            content_key: None,
         }];
 
         let results = io_manager.get_snippets_batch(requests).await.unwrap();
@@ -268,6 +273,8 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "non_existent_file".to_string(),
                 namespace,
+
+                content_key: None,
             }])
             .await
             .unwrap();
@@ -303,6 +310,8 @@ pub(crate) mod tests {
                     id: Uuid::new_v4(),
                     name: format!("FILE_{}", i),
                     namespace,
+
+                    content_key: None,
                 }
             })
             .collect();
@@ -335,6 +344,8 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "seek_error".to_string(),
                 namespace,
+
+                content_key: None,
             }])
             .await
             .unwrap();
@@ -371,6 +382,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "zero_length".to_string(),
             namespace,
+
+            content_key: None,
         }];
 
         let results = io_manager.get_snippets_batch(requests).await.unwrap();
@@ -417,6 +430,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+                content_key: None,
             },
             // Invalid request: non-existent file
             EmbeddingData {
@@ -437,6 +451,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+                content_key: None,
             },
             // Valid request 2: "another"
             EmbeddingData {
@@ -449,6 +464,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+                content_key: None,
             },
             // Invalid request: content hash mismatch
             EmbeddingData {
@@ -460,6 +476,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+                content_key: None,
             },
             // Valid request 3: from file1 again
             EmbeddingData {
@@ -472,6 +489,7 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+                content_key: None,
             },
         ];
 
@@ -531,6 +549,8 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "any_name".to_string(),
                 namespace,
+
+                content_key: None,
             }])
             .await
             .unwrap();
@@ -560,6 +580,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "any_name".to_string(),
             namespace,
+
+            content_key: None,
         }];
 
         let results = io_manager.get_snippets_batch(requests).await.unwrap();
@@ -588,6 +610,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "any_name".to_string(),
             namespace,
+
+            content_key: None,
         }];
 
         let results = io_manager.get_snippets_batch(requests).await.unwrap();
@@ -618,6 +642,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "any_name".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         // Invalid snippet: partial multi-byte character
@@ -631,6 +657,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "any_name".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let requests = vec![valid_request, invalid_request];
@@ -663,6 +691,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "any_name".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         // Case 2: start_byte == end_byte (but file is shorter)
@@ -676,6 +706,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "name".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let requests = vec![reverse_request, equal_request];
@@ -727,6 +759,8 @@ pub(crate) mod tests {
                 id: Uuid::new_v4(),
                 name: "name".to_string(),
                 namespace,
+
+                content_key: None,
             });
         }
 
@@ -761,6 +795,8 @@ pub(crate) mod tests {
             id: Uuid::new_v4(),
             name: "main".to_string(),
             namespace,
+
+            content_key: None,
         }];
 
         let results = io_manager.get_snippets_batch(requests).await.unwrap();
@@ -800,6 +836,8 @@ pub(crate) mod tests {
             id: uuid::Uuid::new_v4(),
             name: "A_000100".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let results = io_manager.get_snippets_batch(vec![req]).await.unwrap();
@@ -837,6 +875,7 @@ pub(crate) mod tests {
                 id: uuid::Uuid::new_v4(),
                 name: "alpha".to_string(),
                 namespace,
+                content_key: None,
             },
             EmbeddingData {
                 file_path: file_path.clone(),
@@ -847,6 +886,7 @@ pub(crate) mod tests {
                 id: uuid::Uuid::new_v4(),
                 name: "beta".to_string(),
                 namespace,
+                content_key: None,
             },
         ];
 
@@ -876,6 +916,8 @@ pub(crate) mod tests {
             id: uuid::Uuid::new_v4(),
             name: "invalid".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let results = io_manager.get_snippets_batch(vec![req]).await.unwrap();
@@ -900,6 +942,8 @@ pub(crate) mod tests {
             id: uuid::Uuid::new_v4(),
             name: "rel".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let results = io_manager.get_snippets_batch(vec![req]).await.unwrap();
@@ -939,6 +983,8 @@ pub(crate) mod tests {
             id: uuid::Uuid::new_v4(),
             name: "inside".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let bad_req = EmbeddingData {
@@ -950,6 +996,8 @@ pub(crate) mod tests {
             id: uuid::Uuid::new_v4(),
             name: "bad".to_string(),
             namespace,
+
+            content_key: None,
         };
 
         let results = handle

@@ -7,7 +7,11 @@ use cozo::UuidWrapper;
 use syn_parser::utils::LogStyleDebug;
 use uuid::Uuid;
 
-use crate::{macro_traits::CommonFields, schema::subnode_variants::FileModuleNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+    schema::subnode_variants::FileModuleNodeSchema,
+};
 
 use super::*;
 
@@ -35,6 +39,8 @@ pub(super) fn transform_modules(
     namespace: Uuid,
 ) -> Result<(), TransformError> {
     for module in modules.into_iter() {
+        let node_id = module.id.as_any();
+        let content_key = module.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &ModuleNodeSchema::SCHEMA;
         let mut module_params = module.cozo_btree();
@@ -77,6 +83,7 @@ pub(super) fn transform_modules(
                 );
                 schema.log_create_script();
             })?;
+        insert_node_content_key(db, node_id, content_key)?;
     }
 
     Ok(())

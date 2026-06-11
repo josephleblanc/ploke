@@ -1,7 +1,7 @@
 # Backup DB Fixtures
 
-Last reviewed: 2026-05-25
-Last updated: 2026-05-25
+Last reviewed: 2026-06-11
+Last updated: 2026-06-11
 
 This document is the current inventory for backup database fixtures under
 the shared DB snapshot fixture directory. It records which source targets
@@ -228,6 +228,7 @@ impl Drop for FixtureRestoreGuard {
     coverage
   - primary HNSW index must be created after import by the caller
   - no embedding model contract is assumed by default
+  - `node_content_key` side relation populated for embeddable nodes
   - used as the canonical parsed graph fixture for `fixture_nodes`
 - Tests using this fixture:
   - `ploke-db`
@@ -257,6 +258,7 @@ impl Drop for FixtureRestoreGuard {
     - dims: `384`
     - dtype: `f32`
   - vectors must be present for the default local set
+  - `node_content_key` side relation populated for embeddable nodes
   - callers generally rebuild the primary index after import
   - recreation currently forces CPU device selection but still uses the default
     local model revision

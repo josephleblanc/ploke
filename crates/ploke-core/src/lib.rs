@@ -493,6 +493,13 @@ mod ids {
     }
     #[allow(clippy::from_over_into)]
     #[cfg(feature = "cozo")]
+    impl Into<DataValue> for ContentKey {
+        fn into(self) -> DataValue {
+            DataValue::Uuid(UuidWrapper(self.0))
+        }
+    }
+    #[allow(clippy::from_over_into)]
+    #[cfg(feature = "cozo")]
     impl Into<DataValue> for CanonId {
         fn into(self) -> DataValue {
             DataValue::Uuid(UuidWrapper(self.uuid()))
@@ -552,6 +559,115 @@ mod ids {
             TrackingHash(hash_uuid)
         }
     }
+
+    /// Location-independent content key for embeddable code items.
+    ///
+    /// Unlike [`TrackingHash`], paths are crate-relative so identical items at the same
+    /// crate-relative path produce the same key across worktree roots.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    pub struct ContentKey(pub Uuid);
+
+    impl ContentKey {
+        /// Generates a ContentKey from crate namespace, crate-relative path, and item tokens.
+        pub fn generate(
+            crate_namespace: Uuid,
+            crate_rel_path: &Path,
+            item_tokens: &proc_macro2::TokenStream,
+        ) -> Self {
+            let rel_path_bytes = crate_rel_path.as_os_str().as_encoded_bytes();
+            let item_string = item_tokens.to_string();
+
+            let content_data: Vec<u8> = crate_namespace
+                .as_bytes()
+                .iter()
+                .chain(b"::REL_FILE::")
+                .chain(rel_path_bytes)
+                .chain(b"::CONTENT::")
+                .chain(item_string.as_bytes())
+                .copied()
+                .collect();
+
+            let hash_uuid = uuid::Uuid::new_v5(&PROJECT_NAMESPACE_UUID, &content_data);
+
+            ContentKey(hash_uuid)
+        }
+    }
+
+    #[cfg(test)]
+    mod content_key_tests {
+        use super::*;
+        use proc_macro2::TokenStream;
+        use std::path::Path;
+        use uuid::Uuid;
+
+        fn manual_content_key(
+            crate_namespace: Uuid,
+            crate_rel_path: &Path,
+            item_tokens: &TokenStream,
+        ) -> Uuid {
+            let rel_path_bytes = crate_rel_path.as_os_str().as_encoded_bytes();
+            let item_string = item_tokens.to_string();
+            let content_data: Vec<u8> = crate_namespace
+                .as_bytes()
+                .iter()
+                .chain(b"::REL_FILE::")
+                .chain(rel_path_bytes)
+                .chain(b"::CONTENT::")
+                .chain(item_string.as_bytes())
+                .copied()
+                .collect();
+            Uuid::new_v5(&PROJECT_NAMESPACE_UUID, &content_data)
+        }
+
+        #[test]
+        fn same_content_at_different_absolute_roots_equal_key() {
+            let namespace = Uuid::new_v4();
+            let rel_path = Path::new("src/foo.rs");
+            let tokens: TokenStream = "fn foo() {}".parse().expect("token stream");
+
+            let key_a = ContentKey::generate(namespace, rel_path, &tokens);
+            let key_b = ContentKey::generate(namespace, rel_path, &tokens);
+
+            assert_eq!(key_a, key_b);
+        }
+
+        #[test]
+        fn different_crate_relative_paths_produce_different_keys() {
+            let namespace = Uuid::new_v4();
+            let tokens: TokenStream = "fn foo() {}".parse().expect("token stream");
+
+            let key_a = ContentKey::generate(namespace, Path::new("src/foo.rs"), &tokens);
+            let key_b = ContentKey::generate(namespace, Path::new("src/bar.rs"), &tokens);
+
+            assert_ne!(key_a, key_b);
+        }
+
+        #[test]
+        fn matches_manual_uuid_v5_reconstruction() {
+            let namespace = Uuid::new_v4();
+            let rel_path = Path::new("src/lib.rs");
+            let tokens: TokenStream = "struct Widget { id: u32 }".parse().expect("token stream");
+
+            let key = ContentKey::generate(namespace, rel_path, &tokens);
+            let expected = manual_content_key(namespace, rel_path, &tokens);
+
+            assert_eq!(key.0, expected);
+        }
+
+        #[test]
+        fn differs_from_tracking_hash_for_absolute_paths() {
+            let namespace = Uuid::new_v4();
+            let rel_path = Path::new("src/lib.rs");
+            let abs_path = Path::new("/worktree/a/my-crate/src/lib.rs");
+            let tokens: TokenStream = "fn main() {}".parse().expect("token stream");
+
+            let content_key = ContentKey::generate(namespace, rel_path, &tokens);
+            let tracking_hash = TrackingHash::generate(namespace, abs_path, &tokens);
+
+            assert_ne!(content_key.0, tracking_hash.0);
+        }
+    }
+
     // Consider adding helper methods like `is_synthetic()` to NodeId if needed.
 
     /// Trait for generating resolved path-based IDs (CanonId, PubPathId).

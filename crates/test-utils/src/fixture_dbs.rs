@@ -1084,6 +1084,27 @@ pub fn validate_backup_fixture_contract(fixture: &FixtureDb, db: &Database) -> R
     }
 
     validate_fixture_path_scope(fixture, db)?;
+    validate_node_content_key_relation(fixture, db)?;
+    Ok(())
+}
+
+fn validate_node_content_key_relation(fixture: &FixtureDb, db: &Database) -> Result<(), Error> {
+    if fixture.path_scope != FixturePathScope::CheckoutLocal || fixture.parsed_targets.is_empty() {
+        return Ok(());
+    }
+
+    let rows = db
+        .raw_query("?[node_id] := *node_content_key { node_id } :limit 1")
+        .map_err(Error::from)?;
+    if rows.rows.is_empty() {
+        return Err(Error::from(DbError::Cozo(format!(
+            "Fixture {} at {} is missing `node_content_key` rows; regenerate with `cargo xtask recreate-backup-db --fixture {}`.",
+            fixture.id,
+            fixture.path().display(),
+            fixture.id
+        ))));
+    }
+
     Ok(())
 }
 

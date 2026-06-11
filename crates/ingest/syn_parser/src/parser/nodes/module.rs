@@ -1,7 +1,7 @@
 #![allow(unused_must_use)]
 // Needed to get rid of proc-macro induced warning for `ExpectedData`
 use derive_test_helpers::ExpectedData;
-use ploke_core::TrackingHash;
+use ploke_core::{ContentKey, TrackingHash};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -56,6 +56,8 @@ pub struct ModuleNode {
     pub span: (usize, usize),
     /// A hash representing the content relevant for tracking changes (currently experimental).
     pub tracking_hash: Option<TrackingHash>,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
     /// Specifies whether this node represents a file-based module, inline module, or declaration.
     pub module_def: ModuleKind,
     /// Conditional compilation flags (`#[cfg(...)]`) associated directly with this `mod` item.

@@ -115,6 +115,7 @@ fn snippet_context_nodes(
                     node_tracking_hash,
                     file_tracking_hash,
                     namespace,
+                    content_key: None,
                 },
                 NodePaths {
                     file: file_path_str,

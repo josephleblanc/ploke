@@ -123,6 +123,10 @@ impl<'a> CodeVisitor<'a> {
                 self.state
                     .generate_tracking_hash(&item_const.to_token_stream()),
             ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_const.to_token_stream()),
+            ),
             cfgs: item_cfgs,
         }
     }
@@ -166,6 +170,10 @@ impl<'a> CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_const.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_const.to_token_stream()),
             ),
             cfgs: item_cfgs,
         }
@@ -219,6 +227,10 @@ impl<'a> CodeVisitor<'a> {
                 self.state
                     .generate_tracking_hash(&item_type.to_token_stream()),
             ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_type.to_token_stream()),
+            ),
             cfgs: item_cfgs,
         })
     }
@@ -265,6 +277,10 @@ impl<'a> CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_type.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_type.to_token_stream()),
             ),
             cfgs: item_cfgs,
         }
@@ -828,6 +844,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 body,
                 span,
                 tracking_hash: Some(self.state.generate_tracking_hash(&func.to_token_stream())),
+                content_key: Some(self.state.generate_content_key(&func.to_token_stream())),
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
@@ -920,6 +937,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 docstring,
                 body,
                 tracking_hash: Some(self.state.generate_tracking_hash(&func.to_token_stream())),
+                content_key: Some(self.state.generate_content_key(&func.to_token_stream())),
                 cfgs: item_cfgs,
             };
             self.state.code_graph.functions.push(function_node);
@@ -1049,6 +1067,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_struct.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_struct.to_token_stream()),
             ),
             cfgs: item_cfgs.clone(), // Store struct's own cfgs
         };
@@ -1199,6 +1221,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 self.state
                     .generate_tracking_hash(&item_struct.to_token_stream()),
             ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_struct.to_token_stream()),
+            ),
             cfgs: item_cfgs.clone(), // Store struct's own cfgs
         };
 
@@ -1305,6 +1331,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_type.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_type.to_token_stream()),
             ),
             cfgs: item_cfgs,
         };
@@ -1447,6 +1477,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_union.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_union.to_token_stream()),
             ),
             cfgs: item_cfgs,
         };
@@ -1714,6 +1748,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 self.state
                     .generate_tracking_hash(&item_enum.to_token_stream()),
             ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_enum.to_token_stream()),
+            ),
             cfgs: item_cfgs.clone(),
         };
 
@@ -1921,6 +1959,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         body,
                         tracking_hash: Some(
                             self.state.generate_tracking_hash(&method.to_token_stream()),
+                        ),
+                        content_key: Some(
+                            self.state.generate_content_key(&method.to_token_stream()),
                         ),
                         cfgs: method_item_cfgs,
                     };
@@ -2146,6 +2187,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                             self.state
                                 .generate_tracking_hash(&method.clone().to_token_stream()),
                         ),
+                        content_key: Some(
+                            self.state
+                                .generate_content_key(&method.clone().to_token_stream()),
+                        ),
                         cfgs: method_item_cfgs,
                     };
                     methods.push(method_node);
@@ -2261,6 +2306,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_trait.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_trait.to_token_stream()),
             ),
             cfgs: item_cfgs.clone(),
         };
@@ -2380,6 +2429,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             exports: Vec::new(), // Exports handled during resolution phase
             span,
             tracking_hash: Some(self.state.generate_tracking_hash(&module.to_token_stream())),
+            content_key: Some(self.state.generate_content_key(&module.to_token_stream())),
             module_def,
             cfgs: item_cfgs,
         };
@@ -2747,6 +2797,10 @@ use statement ident: {:?}
                 self.state
                     .generate_tracking_hash(&item_const.to_token_stream()),
             ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_const.to_token_stream()),
+            ),
             cfgs: item_cfgs,
         };
 
@@ -2834,6 +2888,10 @@ use statement ident: {:?}
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_static.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_static.to_token_stream()),
             ),
             cfgs: item_cfgs,
         };
@@ -2943,6 +3001,10 @@ use statement ident: {:?}
             tracking_hash: Some(
                 self.state
                     .generate_tracking_hash(&item_macro.to_token_stream()),
+            ),
+            content_key: Some(
+                self.state
+                    .generate_content_key(&item_macro.to_token_stream()),
             ),
             cfgs: item_cfgs,
         };

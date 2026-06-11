@@ -28,6 +28,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
                 // Note: `value` field from ConstNode/StaticNode is not applicable here.
                 // Note: `type_id_check` from ConstNode/StaticNode is not applicable here.
@@ -43,6 +44,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -56,6 +58,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -69,6 +72,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -86,6 +90,7 @@ lazy_static! {
                 }],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -99,6 +104,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("This is a documented struct"),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );

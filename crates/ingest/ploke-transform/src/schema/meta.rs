@@ -15,3 +15,10 @@ define_schema!(Bm25MetaSchema {
     tokenizer_version: "String",
     token_length: "Int",
 });
+
+// Location-independent content key for embeddable nodes (side relation; keyed by node_id).
+define_schema!(NodeContentKeySchema {
+    "node_content_key",
+    node_id: "Uuid",
+    content_key: "Uuid",
+});

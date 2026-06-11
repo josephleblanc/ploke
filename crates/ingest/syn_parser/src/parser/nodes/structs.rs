@@ -5,7 +5,7 @@ use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
-use ploke_core::TrackingHash;
+use ploke_core::{ContentKey, TrackingHash};
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -28,6 +28,8 @@ pub struct StructNode {
     pub attributes: Vec<Attribute>, // Replace Vec<String>
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
     pub cfgs: Vec<String>,
 }
 

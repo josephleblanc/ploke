@@ -8,7 +8,8 @@ use std::time::Duration;
 use ploke_db::Database;
 use ploke_db::bm25_index::bm25_service::Bm25Status;
 use ploke_db::multi_embedding::db_ext::EmbeddingExt;
-use ploke_embed::indexer::{EmbeddingProcessor, IndexStatus, IndexingStatus};
+use ploke_embed::cancel_token::CancellationToken;
+use ploke_embed::indexer::{EmbeddingProcessor, IndexStatus, IndexerTask, IndexingStatus};
 use ploke_llm::request::models::ResponseItem;
 use ploke_llm::router_only::{
     HasEndpoint,
@@ -53,6 +54,8 @@ pub(crate) const HEADLESS_TUI_TOOL_CHAIN_LIMIT: usize = 500;
 pub(crate) const HEADLESS_TUI_REPAIR_ATTEMPT_LIMIT: u32 = 128;
 pub(crate) const HEADLESS_TUI_LLM_TIMEOUT_SECS: u64 = 900;
 pub(crate) const OPENROUTER_CODESTRAL_MODEL: &str = "mistralai/codestral-embed-2505";
+pub(crate) const HEADLESS_DENSE_SEED_ENV: &str = "PLOKE_EVAL_HEADLESS_DENSE_SEED";
+pub(crate) const HEADLESS_DENSE_RAG_ENV: &str = "PLOKE_EVAL_HEADLESS_DENSE_RAG";
 pub(crate) const STARTING_DB_CACHE_VERSION: u32 = 3;
 pub(crate) const VALIDATION_AUDIT_SCHEMA_V2: &str = "agent-validation-audit.v2";
 pub(crate) const VALIDATION_AUDIT_FILE: &str = "validation-audit.json";
@@ -389,7 +392,17 @@ pub(crate) async fn setup_workspace_tui_runtime_with_read_roots(
     })?;
     let config_guard = XdgConfigHomeGuard::set_to(config_home.path());
 
-    let embedding_processor = sparse_headless_embedding_processor();
+    let dense_seed = headless_dense_seed_enabled();
+    let embedding_selection = if dense_seed {
+        Some(resolve_eval_embedding_selection(None, None).await?)
+    } else {
+        None
+    };
+    let embedding_processor = if let Some(selection) = embedding_selection.as_ref() {
+        eval_embedding_processor(selection)?
+    } else {
+        sparse_headless_embedding_processor()
+    };
     let runtime = TestRuntime::new_with_embedding_processor_and_bm25_timeout(
         &runtime_db,
         embedding_processor,
@@ -420,8 +433,14 @@ pub(crate) async fn setup_workspace_tui_runtime_with_read_roots(
             })?;
     let state = runtime.state_arc();
 
-    configure_sparse_strict_rag(&state).await;
+    configure_headless_rag(&state).await;
+    if let Some(selection) = embedding_selection.as_ref() {
+        activate_eval_embedding_runtime(&state, selection)?;
+    }
     prepare_sparse_workspace(&state, workspace_root, extra_read_roots).await?;
+    if dense_seed {
+        run_cache_aware_workspace_index(&state).await?;
+    }
 
     let (mut app, actor_guard) = runtime
         .into_app_with_state_pwd_and_actor_guard(workspace_root.to_path_buf())
@@ -503,11 +522,66 @@ pub(crate) async fn setup_workspace_tui_prompt_runtime(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeadlessDenseRagMode {
+    Dense,
+    Hybrid,
+}
+
+pub(crate) fn headless_dense_seed_enabled() -> bool {
+    match std::env::var_os(HEADLESS_DENSE_SEED_ENV) {
+        None => false,
+        Some(value) => {
+            let value = value.to_string_lossy();
+            !matches!(
+                value.as_ref(),
+                "" | "0" | "false" | "False" | "FALSE" | "no" | "No" | "NO"
+            )
+        }
+    }
+}
+
+pub(crate) fn headless_dense_rag_mode() -> HeadlessDenseRagMode {
+    match std::env::var(HEADLESS_DENSE_RAG_ENV)
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("dense") => HeadlessDenseRagMode::Dense,
+        _ => HeadlessDenseRagMode::Hybrid,
+    }
+}
+
+pub(crate) async fn configure_headless_rag(state: &Arc<AppState>) {
+    if headless_dense_seed_enabled() {
+        configure_dense_hybrid_rag(state, headless_dense_rag_mode()).await;
+    } else {
+        configure_sparse_strict_rag(state).await;
+    }
+}
+
 pub(crate) async fn configure_sparse_strict_rag(state: &Arc<AppState>) {
     let mut cfg = state.config.write().await;
+    apply_headless_chat_timeouts(&mut cfg);
     cfg.rag.strategy = RetrievalStrategyUser::Sparse { strict: true };
     cfg.rag.strict_bm25_by_default = true;
     cfg.rag.bm25_timeout_ms = HEADLESS_TUI_BM25_TIMEOUT_MS;
+}
+
+pub(crate) async fn configure_dense_hybrid_rag(state: &Arc<AppState>, mode: HeadlessDenseRagMode) {
+    let mut cfg = state.config.write().await;
+    apply_headless_chat_timeouts(&mut cfg);
+    let rrf = cfg.rag.rrf;
+    let mmr = cfg.rag.mmr;
+    cfg.rag.strategy = match mode {
+        HeadlessDenseRagMode::Dense => RetrievalStrategyUser::Dense,
+        HeadlessDenseRagMode::Hybrid => RetrievalStrategyUser::Hybrid { rrf, mmr },
+    };
+    cfg.rag.strict_bm25_by_default = false;
+    cfg.rag.bm25_timeout_ms = HEADLESS_TUI_BM25_TIMEOUT_MS;
+}
+
+fn apply_headless_chat_timeouts(cfg: &mut RuntimeConfig) {
     cfg.llm_timeout_secs = HEADLESS_TUI_LLM_TIMEOUT_SECS;
     cfg.chat_policy.tool_call_timeout_secs = HEADLESS_TUI_LLM_TIMEOUT_SECS;
     cfg.chat_policy.tool_call_chain_limit = HEADLESS_TUI_TOOL_CHAIN_LIMIT;
@@ -524,6 +598,133 @@ pub(crate) fn sparse_headless_embedding_processor() -> EmbeddingProcessor {
     // It still needs an EmbeddingProcessor to construct the TUI runtime, but it
     // should not spend remote embedding quota before a sparse-only splice run.
     EmbeddingProcessor::new_mock()
+}
+
+/// One-time dense seed for a child workspace: parse, then cache-aware indexing.
+///
+/// Warms the shared content embedding cache so later headless retries and sibling
+/// worktrees reuse vectors for unchanged items. No-op when dense seed is disabled.
+pub(crate) async fn seed_child_workspace_dense_embeddings(
+    workspace_root: &Path,
+) -> Result<(), PrepareError> {
+    if !headless_dense_seed_enabled() {
+        return Ok(());
+    }
+
+    info!(
+        workspace = %workspace_root.display(),
+        rag_mode = ?headless_dense_rag_mode(),
+        "dense seed: warming content cache for child workspace"
+    );
+
+    let runtime_db = init_runtime_db()?;
+    let embedding_selection = resolve_eval_embedding_selection(None, None).await?;
+    let embedding_processor = eval_embedding_processor(&embedding_selection)?;
+    let runtime = TestRuntime::new_with_embedding_processor_and_bm25_timeout(
+        &runtime_db,
+        embedding_processor,
+        HEADLESS_TUI_BM25_TIMEOUT_MS,
+    )
+    .spawn_file_manager()
+    .spawn_state_manager()
+    .spawn_event_bus();
+    let state = runtime.state_arc();
+
+    activate_eval_embedding_runtime(&state, &embedding_selection)?;
+    prepare_sparse_workspace(&state, workspace_root, &[]).await?;
+    run_cache_aware_workspace_index(&state).await?;
+
+    Ok(())
+}
+
+pub(crate) fn seed_child_workspace_dense_embeddings_sync(
+    workspace_root: &Path,
+) -> Result<(), PrepareError> {
+    if !headless_dense_seed_enabled() {
+        return Ok(());
+    }
+    let workspace_root = workspace_root.to_path_buf();
+    std::thread::Builder::new()
+        .name("ploke-dense-seed".into())
+        .spawn(move || {
+            tokio::runtime::Runtime::new()
+                .expect("dense seed runtime")
+                .block_on(seed_child_workspace_dense_embeddings(&workspace_root))
+        })
+        .map_err(|err| PrepareError::DatabaseSetup {
+            phase: "dense_seed_thread",
+            detail: err.to_string(),
+        })?
+        .join()
+        .map_err(|_| PrepareError::DatabaseSetup {
+            phase: "dense_seed_thread",
+            detail: "dense seed thread panicked".to_string(),
+        })?
+}
+
+pub(crate) async fn run_cache_aware_workspace_index(
+    state: &Arc<AppState>,
+) -> Result<(), PrepareError> {
+    let existing = state
+        .indexer_task
+        .as_ref()
+        .ok_or_else(|| PrepareError::DatabaseSetup {
+            phase: "cache_aware_indexer",
+            detail: "missing indexer task in app state".to_string(),
+        })?;
+    let bm25_tx = existing
+        .bm25_tx
+        .clone()
+        .ok_or_else(|| PrepareError::DatabaseSetup {
+            phase: "cache_aware_indexer",
+            detail: "missing bm25 channel on indexer task".to_string(),
+        })?;
+
+    let (cancellation_token, cancellation_handle) = CancellationToken::new();
+    let task = IndexerTask::new(
+        Arc::clone(&state.db),
+        state.io_handle.clone(),
+        Arc::clone(&state.embedder),
+        cancellation_token,
+        cancellation_handle,
+        existing.batch_size_override,
+    )
+    .with_bm25_tx(bm25_tx)
+    .with_default_content_cache()
+    .map_err(|err| PrepareError::DatabaseSetup {
+        phase: "cache_aware_indexer_content_cache",
+        detail: err.to_string(),
+    })?;
+
+    let unembedded =
+        state
+            .db
+            .count_unembedded_nonfiles()
+            .map_err(|err| PrepareError::DatabaseSetup {
+                phase: "cache_aware_indexer_count",
+                detail: err.to_string(),
+            })?;
+    if unembedded == 0 {
+        info!("cache-aware indexing skipped: workspace already fully embedded");
+        return Ok(());
+    }
+
+    info!(
+        unembedded_nodes = unembedded,
+        "cache-aware indexing started for headless dense seed"
+    );
+
+    let (progress_tx, _progress_rx) = broadcast::channel::<IndexingStatus>(16);
+    let (_control_tx, control_rx) = mpsc::channel(4);
+    task.run(Arc::new(progress_tx), control_rx)
+        .await
+        .map_err(|err| PrepareError::DatabaseSetup {
+            phase: "cache_aware_indexer_run",
+            detail: err.to_string(),
+        })?;
+
+    info!("cache-aware indexing completed for headless dense seed");
+    Ok(())
 }
 
 pub(crate) async fn prepare_sparse_workspace(

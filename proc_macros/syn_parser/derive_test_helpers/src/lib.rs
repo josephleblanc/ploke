@@ -619,6 +619,27 @@ check
                 find_node_by_values_filters
                     .push(quote! { .filter(|n| self.#check_method_name_ident(n)) });
             }
+            "content_key" => {
+                expected_fields_defs.push(quote! { pub content_key_check: bool });
+                inherent_check_method_impls.push(quote! {
+                    pub fn #check_method_name_ident(&self, node: &crate::parser::nodes::#node_struct_name) -> bool {
+                        let actual_check_passes = node.content_key.is_some();
+                        let check = self.content_key_check == actual_check_passes;
+                        log::debug!(target: #log_target,
+                            "   {: <23} {} | Expected check pass '{}' == Actual check pass '{}'",
+                            "ContentKey Check Match?".to_string().log_step(), check.log_bool(),
+                            self.content_key_check.log_name_debug(),
+                            actual_check_passes.log_name_debug()
+                        );
+                        check
+                    }
+                });
+                check_all_fields_logics.push(quote! {
+                    if !self.#check_method_name_ident(node) { all_passed = false; }
+                });
+                find_node_by_values_filters
+                    .push(quote! { .filter(|n| self.#check_method_name_ident(n)) });
+            }
             "type_id" => {
                 // The field in Expected*Data is type_id_check: bool
                 expected_fields_defs.push(quote! { pub type_id_check: bool });

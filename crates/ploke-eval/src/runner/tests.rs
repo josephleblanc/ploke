@@ -48,6 +48,7 @@ mod tests {
     use ploke_tui::tools::ToolVerbosity;
     use ploke_tui::tools::{FunctionMarker, ToolCall, ToolName};
     use ploke_tui::user_config::CommandStyle;
+    use std::ffi::OsString;
     use std::path::PathBuf;
     use std::sync::Arc;
     use tempfile::tempdir;
@@ -3008,6 +3009,60 @@ mod tests {
         assert!(detail.contains("/tmp/embedding-models-openrouter.json"));
         assert!(detail.contains("openai/text-embedding-3-small"));
         assert!(detail.contains("do not mix embedding models"));
+    }
+
+    #[test]
+    fn headless_dense_seed_disabled_by_default() {
+        let _guard = crate::test_support::env_guard_os(vec![
+            (HEADLESS_DENSE_SEED_ENV, OsString::new()),
+            (HEADLESS_DENSE_RAG_ENV, OsString::new()),
+        ]);
+        assert!(!headless_dense_seed_enabled());
+        assert_eq!(headless_dense_rag_mode(), HeadlessDenseRagMode::Hybrid);
+    }
+
+    #[test]
+    fn headless_dense_seed_env_parses_truthy_and_rag_mode() {
+        let _guard = crate::test_support::env_guard_os(vec![
+            (HEADLESS_DENSE_SEED_ENV, OsString::from("1")),
+            (HEADLESS_DENSE_RAG_ENV, OsString::from("dense")),
+        ]);
+        assert!(headless_dense_seed_enabled());
+        assert_eq!(headless_dense_rag_mode(), HeadlessDenseRagMode::Dense);
+    }
+
+    #[tokio::test]
+    async fn configure_headless_rag_selects_dense_hybrid_when_seed_enabled() {
+        let state = Arc::new(create_mock_app_state());
+        let _guard = crate::test_support::env_guard_os(vec![
+            (HEADLESS_DENSE_SEED_ENV, OsString::from("yes")),
+            (HEADLESS_DENSE_RAG_ENV, OsString::from("hybrid")),
+        ]);
+
+        configure_headless_rag(&state).await;
+        let cfg = state.config.read().await;
+        assert!(matches!(
+            cfg.rag.strategy,
+            ploke_tui::user_config::RetrievalStrategyUser::Hybrid { .. }
+        ));
+        assert!(!cfg.rag.strict_bm25_by_default);
+    }
+
+    #[tokio::test]
+    async fn configure_headless_rag_keeps_sparse_strict_by_default() {
+        let state = Arc::new(create_mock_app_state());
+        let _guard = crate::test_support::env_guard_os(vec![
+            (HEADLESS_DENSE_SEED_ENV, OsString::new()),
+            (HEADLESS_DENSE_RAG_ENV, OsString::new()),
+        ]);
+
+        configure_headless_rag(&state).await;
+        let cfg = state.config.read().await;
+        assert!(matches!(
+            cfg.rag.strategy,
+            ploke_tui::user_config::RetrievalStrategyUser::Sparse { strict: true }
+        ));
+        assert!(cfg.rag.strict_bm25_by_default);
     }
 
     #[cfg(feature = "live_api_tests")]

@@ -1,4 +1,4 @@
-use ploke_core::{TrackingHash, TypeId};
+use ploke_core::{ContentKey, TrackingHash, TypeId};
 use syn_parser::parser::{
     nodes::{Attribute, ConstNode, ConstNodeId, VisibilityKind},
     utils::ExtractSpan, // Assuming ExtractSpan is needed or relevant
@@ -16,6 +16,7 @@ pub struct ConstNodeBuilder {
     attributes: Vec<Attribute>,          // Defaults to empty vec
     docstring: Option<String>,           // Optional docstring
     tracking_hash: Option<TrackingHash>, // Optional hash
+    content_key: Option<ContentKey>,
 }
 
 impl ConstNodeBuilder {
@@ -79,6 +80,11 @@ impl ConstNodeBuilder {
         self
     }
 
+    pub fn content_key(mut self, key: ContentKey) -> Self {
+        self.content_key = Some(key);
+        self
+    }
+
     /// Builds the `ConstNode`.
     ///
     /// # Errors
@@ -102,6 +108,7 @@ impl ConstNodeBuilder {
             attributes: self.attributes,
             docstring: self.docstring,
             tracking_hash: self.tracking_hash,
+            content_key: self.content_key,
         })
     }
 }

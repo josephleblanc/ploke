@@ -8,8 +8,10 @@ use crate::providers::openrouter::OpenRouterBackend;
 use crate::runtime::EmbeddingRuntime;
 use crate::{config::CozoConfig, error::truncate_string};
 use cozo::{CallbackOp, DataValue, NamedRows};
+use ploke_core::ContentKey;
 use ploke_core::EmbeddingData;
 use ploke_core::embeddings::EmbeddingSet;
+use ploke_db::multi_embedding::ContentEmbeddingCache;
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
@@ -17,6 +19,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
+
+#[cfg(test)]
+thread_local! {
+    static MOCK_EMBED_SNIPPET_CALLS: AtomicUsize = AtomicUsize::new(0);
+}
+
+#[cfg(test)]
+pub(crate) fn reset_mock_embed_snippet_calls() {
+    MOCK_EMBED_SNIPPET_CALLS.with(|counter| counter.store(0, Ordering::SeqCst));
+}
+
+#[cfg(test)]
+pub(crate) fn mock_embed_snippet_calls() -> usize {
+    MOCK_EMBED_SNIPPET_CALLS.with(|counter| counter.load(Ordering::SeqCst))
+}
 use tokio::sync::Mutex;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::{self, Instant};
@@ -167,6 +184,9 @@ impl CozoBackend {
 
     pub async fn compute_batch(&self, snippets: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
         if self.endpoint.starts_with("mock://") {
+            #[cfg(test)]
+            MOCK_EMBED_SNIPPET_CALLS
+                .with(|counter| counter.fetch_add(snippets.len(), Ordering::SeqCst));
             return Ok(snippets
                 .iter()
                 .map(|snippet| mock_embedding(snippet, self.dimensions))
@@ -255,6 +275,8 @@ pub struct IndexerTask {
     /// When `None`, DB fetch size is derived from [`EmbeddingRuntime::snippet_batch_size`].
     pub batch_size_override: Option<usize>,
     pub bm25_tx: Option<mpsc::Sender<bm25_service::Bm25Cmd>>,
+    /// Optional persistent cache for content-keyed embedding reuse across worktrees.
+    pub content_cache: Option<Arc<ContentEmbeddingCache>>,
     pub cursors: Mutex<HashMap<NodeType, Uuid>>,
     pub total_processed: AtomicUsize,
 }
@@ -276,6 +298,7 @@ impl IndexerTask {
             cancellation_handle,
             batch_size_override,
             bm25_tx: None,
+            content_cache: None,
             cursors: Mutex::new(HashMap::new()),
             total_processed: AtomicUsize::new(0),
         }
@@ -284,6 +307,16 @@ impl IndexerTask {
     pub fn with_bm25_tx(mut self, bm25_tx: mpsc::Sender<bm25_service::Bm25Cmd>) -> Self {
         self.bm25_tx = Some(bm25_tx);
         self
+    }
+
+    pub fn with_content_cache(mut self, cache: Arc<ContentEmbeddingCache>) -> Self {
+        self.content_cache = Some(cache);
+        self
+    }
+
+    pub fn with_default_content_cache(self) -> Result<Self, EmbedError> {
+        let cache = Arc::new(ContentEmbeddingCache::open_default().map_err(EmbedError::Database)?);
+        Ok(self.with_content_cache(cache))
     }
 
     fn effective_batch_size(&self) -> usize {
@@ -828,11 +861,54 @@ impl IndexerTask {
             .flat_map(|n| n.v.into_iter().map(move |emb| (n.ty, emb)))
             .unzip();
         let num_to_embed = emb_vec.len();
+        let dims = self.embedding_runtime.dimensions()?;
+
+        let cache_hits = self.lookup_content_cache(&emb_vec)?;
+        let mut cache_hit_updates = Vec::new();
+        let mut miss_ty = Vec::new();
+        let mut miss_emb = Vec::new();
+
+        for (ty, emb) in ty_vec.into_iter().zip(emb_vec) {
+            counter += 1;
+            report_progress(counter, node_count);
+
+            if let Some(content_key) = emb.content_key {
+                if let Some(vector_f64) = cache_hits.get(&content_key) {
+                    if vector_f64.len() != dims {
+                        return Err(EmbedError::DimensionMismatch {
+                            expected: dims,
+                            actual: vector_f64.len(),
+                        });
+                    }
+                    let vector_f32: Vec<f32> =
+                        vector_f64.iter().map(|&value| value as f32).collect();
+                    cache_hit_updates.push((emb.id, vector_f32));
+                    continue;
+                }
+            }
+            miss_ty.push(ty);
+            miss_emb.push(emb);
+        }
+
+        if !cache_hit_updates.is_empty() {
+            tracing::debug!(
+                target: "embed-pipeline",
+                cache_hits = cache_hit_updates.len(),
+                cache_misses = miss_emb.len(),
+                "Applying content-cache hits"
+            );
+            self.db.update_embeddings_batch(cache_hit_updates)?;
+        }
+
+        if miss_emb.is_empty() {
+            tracing::info!("Finished processing batch");
+            return Ok(());
+        }
         let snippet_results = self
             .io
-            .get_snippets_batch(emb_vec.clone())
+            .get_snippets_batch(miss_emb.clone())
             .await
-            .inspect_err(|e| {
+            .inspect_err(|_e| {
                 tracing::error!(
                     "Error processing batch, with start node {:#?}\nend node {:#?}",
                     nodes.first(),
@@ -847,12 +923,10 @@ impl IndexerTask {
         let mut valid_data = Vec::new();
         let mut valid_snippets = Vec::new();
 
-        for (ty, (emb, snippet_result)) in ty_vec
+        for (ty, (emb, snippet_result)) in miss_ty
             .into_iter()
-            .zip(emb_vec.into_iter().zip(snippet_results))
+            .zip(miss_emb.into_iter().zip(snippet_results))
         {
-            counter += 1;
-            report_progress(counter, node_count);
             match snippet_result {
                 Ok(snippet) => {
                     valid_nodes.push(ty);
@@ -934,7 +1008,6 @@ impl IndexerTask {
             embeddings.first().map(|v| v.len())
         );
 
-        let dims = self.embedding_runtime.dimensions()?;
         for embedding in &embeddings {
             if embedding.len() != dims {
                 return Err(EmbedError::DimensionMismatch {
@@ -945,17 +1018,93 @@ impl IndexerTask {
         }
 
         let updates = valid_data
-            .into_iter()
-            .zip(embeddings)
-            .zip(valid_nodes.into_iter())
-            .map(|((embs, embedding), ty)| (embs.id, embedding))
-            .collect();
+            .iter()
+            .zip(embeddings.iter())
+            .map(|(embs, embedding)| (embs.id, embedding.clone()))
+            .collect::<Vec<_>>();
 
         tracing::info!("Updating database... ");
         self.db.update_embeddings_batch(updates)?;
+
+        if let (Some(cache), Some(set)) = (&self.content_cache, active_set.as_ref()) {
+            let cache_entries = valid_data
+                .iter()
+                .zip(embeddings.iter())
+                .filter_map(|(emb, vector)| {
+                    emb.content_key
+                        .map(|key| (key, vector.iter().map(|&value| f64::from(value)).collect()))
+                })
+                .collect::<Vec<_>>();
+            if !cache_entries.is_empty() {
+                cache
+                    .put_batch(set, &cache_entries)
+                    .map_err(EmbedError::Database)?;
+            }
+        }
+
         tracing::info!("Finished processing batch");
         Ok(())
     }
+
+    fn lookup_content_cache(
+        &self,
+        data: &[EmbeddingData],
+    ) -> Result<HashMap<ContentKey, Vec<f64>>, EmbedError> {
+        let Some(cache) = &self.content_cache else {
+            return Ok(HashMap::new());
+        };
+        let set = self.embedding_runtime.current_active_set()?;
+        let keys = data
+            .iter()
+            .filter_map(|emb| emb.content_key)
+            .collect::<Vec<_>>();
+        if keys.is_empty() {
+            return Ok(HashMap::new());
+        }
+        cache.get_batch(&set, &keys).map_err(EmbedError::Database)
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct BatchCacheSplit {
+    pub cache_hit_updates: Vec<(Uuid, Vec<f32>)>,
+    pub miss_types: Vec<NodeType>,
+    pub miss_data: Vec<EmbeddingData>,
+}
+
+pub(super) fn split_batch_by_content_cache(
+    types: Vec<NodeType>,
+    data: Vec<EmbeddingData>,
+    cache_hits: &HashMap<ContentKey, Vec<f64>>,
+    expected_dims: usize,
+) -> Result<BatchCacheSplit, EmbedError> {
+    debug_assert_eq!(types.len(), data.len());
+
+    let mut split = BatchCacheSplit {
+        cache_hit_updates: Vec::new(),
+        miss_types: Vec::new(),
+        miss_data: Vec::new(),
+    };
+
+    for (ty, emb) in types.into_iter().zip(data) {
+        if let Some(content_key) = emb.content_key {
+            if let Some(vector_f64) = cache_hits.get(&content_key) {
+                if vector_f64.len() != expected_dims {
+                    return Err(EmbedError::DimensionMismatch {
+                        expected: expected_dims,
+                        actual: vector_f64.len(),
+                    });
+                }
+                let vector_f32: Vec<f32> = vector_f64.iter().map(|&value| value as f32).collect();
+                split.cache_hit_updates.push((emb.id, vector_f32));
+                continue;
+            }
+        }
+        split.miss_types.push(ty);
+        split.miss_data.push(emb);
+    }
+
+    Ok(split)
 }
 
 fn record_embed_span_metadata(

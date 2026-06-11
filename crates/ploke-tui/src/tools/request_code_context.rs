@@ -387,6 +387,13 @@ mod gat_tests {
                 .await
                 .map_err(color_eyre::eyre::Report::from)?,
         );
+        if db.has_typed_type_graph_relations()? {
+            db.raw_query_mut(
+                r#"?[parent_type_id, child_type_id, kind, position, at] :=
+                    *type_contains { parent_type_id, child_type_id, kind, position, at @ 'NOW' }
+                :rm type_contains { parent_type_id, child_type_id => kind, position, at }"#,
+            )?;
+        }
         assert!(
             !db.has_typed_type_graph_relations()?,
             "stale plain starting-db restore must lack typed-graph relations for this regression"

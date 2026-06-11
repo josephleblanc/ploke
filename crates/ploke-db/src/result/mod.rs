@@ -6,7 +6,7 @@ mod snippet;
 use std::path::PathBuf;
 
 pub use formatter::ResultFormatter;
-use ploke_core::{EmbeddingData, FileData, TrackingHash, rag_types::CanonPath};
+use ploke_core::{ContentKey, EmbeddingData, FileData, TrackingHash, rag_types::CanonPath};
 pub use snippet::CodeSnippet;
 use uuid::Uuid;
 pub mod typed_rows;
@@ -98,6 +98,13 @@ impl QueryResult {
                     .map_err(map_err)?;
 
                 let (start_byte, end_byte) = get_byte_offsets(&span_slice);
+                let content_key = if self.headers.iter().any(|h| h == "content_key") {
+                    row.get::<Option<Uuid>>("content_key")
+                        .map_err(map_err)?
+                        .map(ContentKey)
+                } else {
+                    None
+                };
 
                 Ok(EmbeddingData {
                     id,
@@ -108,6 +115,7 @@ impl QueryResult {
                     node_tracking_hash,
                     file_tracking_hash,
                     namespace,
+                    content_key,
                 })
             })
             .collect::<Result<Vec<_>, ploke_error::Error>>()?;

@@ -331,6 +331,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -345,6 +346,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -359,6 +361,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -373,6 +376,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Documented public trait"),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -387,6 +391,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -401,6 +406,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -415,6 +421,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -429,6 +436,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -443,6 +451,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -457,6 +466,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -471,6 +481,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -485,6 +496,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -499,6 +511,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -517,6 +530,7 @@ lazy_static! {
                 }],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -531,6 +545,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -545,6 +560,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -559,6 +575,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -573,6 +590,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -587,6 +605,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -601,6 +620,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );

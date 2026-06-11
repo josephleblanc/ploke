@@ -2,6 +2,7 @@ use cozo::Num;
 use itertools::Itertools;
 use tracing::instrument;
 // crate-local imports
+use crate::node_content_key::{EmbeddableContentKey, insert_node_content_key};
 use crate::schema::primary_nodes_multi::FunctionNodeSchema;
 
 use crate::schema::secondary_nodes::{AttributeNodeSchema, ParamNodeSchema};
@@ -19,12 +20,14 @@ pub(super) fn transform_functions(
     tracing::trace!("{}", "transform_functions".log_step());
     for mut function in functions.into_iter() {
         let function_any_id = function.id.as_any();
+        let content_key = function.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &FunctionNodeSchema::SCHEMA;
         let func_params = process_func(tree, &mut function, schema);
 
         let script = script_put(&func_params, schema.relation);
         db.run_script(&script, func_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, function_any_id, content_key)?;
 
         let param_schema = &ParamNodeSchema::SCHEMA;
         // Add function parameters

@@ -1,7 +1,11 @@
 use crate::schema::primary_nodes_multi::ConstNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, utils::log_db_error};
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+    utils::log_db_error,
+};
 
 use super::*;
 
@@ -12,6 +16,8 @@ pub(super) fn transform_consts(
     consts: Vec<ConstNode>,
 ) -> Result<(), TransformError> {
     for consta in consts.into_iter() {
+        let node_id = consta.id.as_any();
+        let content_key = consta.embeddable_content_key();
         let schema = &ConstNodeSchema::SCHEMA;
         let mut consta_params = consta.cozo_btree();
 
@@ -25,6 +31,7 @@ pub(super) fn transform_consts(
 
         let script = schema.script_put(&consta_params);
         db.run_script_log(&script, consta_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, node_id, content_key)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;

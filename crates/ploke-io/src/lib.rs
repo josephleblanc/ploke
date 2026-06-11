@@ -57,6 +57,7 @@
 //!     end_byte: end,
 //!     node_tracking_hash: TrackingHash(Uuid::new_v4()),
 //!     namespace: PROJECT_NAMESPACE_UUID,
+//!     content_key: None,
 //! };
 //!
 //! # tokio::runtime::Runtime::new().unwrap().block_on(async {

@@ -1573,6 +1573,14 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         let db = Database::create_new_backup_default(&path)
             .await
             .map_err(Error::from)?;
+        if db.has_typed_type_graph_relations().map_err(Error::from)? {
+            db.raw_query_mut(
+                r#"?[parent_type_id, child_type_id, kind, position, at] :=
+                    *type_contains { parent_type_id, child_type_id, kind, position, at @ 'NOW' }
+                :rm type_contains { parent_type_id, child_type_id => kind, position, at }"#,
+            )
+            .map_err(Error::from)?;
+        }
         Ok(Arc::new(db))
     }
 

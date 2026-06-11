@@ -396,13 +396,18 @@ async fn workspace_load_crates_restores_removed_member_and_snapshot_metadata() {
     workspace_remove_for_test(&state, &event_bus, member_root.display().to_string())
         .await
         .expect("workspace remove should succeed");
+    assert_eq!(
+        state.with_system_read(|sys| sys.focused_crate_root()).await,
+        Some(nested_root.clone()),
+        "remove should move focus to the remaining loaded crate"
+    );
 
     write_current_schema_workspace_snapshot(&registry_snapshot);
     write_workspace_registry_entry(
         &registry_snapshot,
         &workspace_root,
         vec![member_root.clone(), nested_root.clone()],
-        Some(member_root.clone()),
+        Some(nested_root.clone()),
     );
     state
         .db

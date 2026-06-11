@@ -4,6 +4,7 @@
 )]
 pub mod error;
 pub mod macro_traits;
+pub mod node_content_key;
 pub mod schema;
 pub mod tests;
 pub mod transform;

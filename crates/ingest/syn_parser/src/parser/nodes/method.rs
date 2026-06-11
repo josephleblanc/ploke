@@ -5,7 +5,7 @@
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
-use ploke_core::TrackingHash;
+use ploke_core::{ContentKey, TrackingHash};
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -26,6 +26,8 @@ pub struct MethodNode {
     pub docstring: Option<String>,
     pub body: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
     pub cfgs: Vec<String>,
 }
 

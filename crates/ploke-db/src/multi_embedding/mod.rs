@@ -1,7 +1,10 @@
+pub mod content_cache;
 pub mod db_ext;
 pub mod debug;
 pub mod hnsw_ext;
 pub mod schema;
+
+pub use content_cache::{ContentEmbeddingCache, default_cache_db_path};
 
 #[cfg(test)]
 mod test_utils {

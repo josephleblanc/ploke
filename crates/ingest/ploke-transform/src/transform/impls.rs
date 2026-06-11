@@ -1,7 +1,11 @@
 use crate::schema::primary_nodes_multi::ImplNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, schema::assoc_nodes::MethodNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+    schema::assoc_nodes::MethodNodeSchema,
+};
 
 use super::*;
 
@@ -24,6 +28,8 @@ pub(super) fn transform_impls(
         // using vec for now, switch to iterator later.
         let mut method_ids: Vec<DataValue> = Vec::new();
         for method in imple.methods.into_iter() {
+            let method_any_id = method.id.as_any();
+            let content_key = method.embeddable_content_key();
             method_ids.push(method.cozo_id());
             let method_params = process_methods(imple_any_id, method);
             let script = method_schema.script_put(&method_params);
@@ -35,6 +41,7 @@ pub(super) fn transform_impls(
                 method_params
             );
             db.run_script(&script, method_params, ScriptMutability::Mutable)?;
+            insert_node_content_key(db, method_any_id, content_key)?;
         }
 
         imple_params.insert(schema.methods().to_string(), DataValue::List(method_ids));

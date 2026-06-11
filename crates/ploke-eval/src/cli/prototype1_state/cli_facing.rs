@@ -5436,6 +5436,9 @@ pub(crate) fn run_planned_child(
         }
         Outcome::Rejected(never) => match never {},
     };
+    crate::runner::seed_child_workspace_dense_embeddings_sync(&c2.artifact.repo_root).map_err(
+        |err| prototype1_state_transition_error("prototype1_state_dense_seed", format!("{err:?}")),
+    )?;
     let mut report_node = c2.node().clone();
     let mut report_resolved = c2.resolved().clone();
 

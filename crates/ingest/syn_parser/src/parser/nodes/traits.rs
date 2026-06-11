@@ -5,7 +5,7 @@ use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
-use ploke_core::TrackingHash;
+use ploke_core::{ContentKey, TrackingHash};
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -35,6 +35,8 @@ pub struct TraitNode {
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
+    #[serde(default)]
+    pub content_key: Option<ContentKey>,
     pub cfgs: Vec<String>,
     // Associated const/type ownership is represented by TraitAssociatedItem relations.
 }

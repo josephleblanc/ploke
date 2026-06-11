@@ -1,7 +1,11 @@
 use crate::schema::primary_nodes_multi::UnionNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, schema::secondary_nodes::FieldNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
+    schema::secondary_nodes::FieldNodeSchema,
+};
 
 use super::{secondary_nodes::process_fields, *};
 
@@ -13,12 +17,14 @@ pub(super) fn transform_unions(
     // union->onion (rust keywords)
     for onion in unions.into_iter() {
         let union_any_id = onion.any_id();
+        let content_key = onion.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &UnionNodeSchema::SCHEMA;
         let onion_params = onion.cozo_btree();
 
         let script = schema.script_put(&onion_params);
         db.run_script(&script, onion_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, union_any_id, content_key)?;
 
         let field_schema = &FieldNodeSchema::SCHEMA;
         // Add function parameters

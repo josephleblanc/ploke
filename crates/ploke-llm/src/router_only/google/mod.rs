@@ -552,6 +552,22 @@ mod tests {
     }
 
     #[cfg(feature = "live_api_tests")]
+    async fn live_google_live_or_skip(test_name: &str) -> Result<bool> {
+        if !live_google_env_or_skip(test_name) {
+            return Ok(false);
+        }
+        if let Err(err) = Google::resolve_bearer_token().await {
+            let message = format!("skipping {test_name}: Google ADC token unavailable ({err})");
+            if strict_live_tests_requested() {
+                return Err(err.into());
+            }
+            eprintln!("{message}");
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    #[cfg(feature = "live_api_tests")]
     fn live_google_env_or_skip(test_name: &str) -> bool {
         let route_config_available = Google::route_config_available().is_ok();
         let auth_config_available = Google::auth_config_available().is_ok();
@@ -1322,7 +1338,7 @@ mod tests {
     #[cfg(feature = "live_api_tests")]
     async fn live_google_chat_completions_smoke_success_or_quota() -> Result<()> {
         const TEST_NAME: &str = "live_google_chat_completions_smoke_success_or_quota";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1555,7 +1571,7 @@ mod tests {
     #[ignore = "requires Google ADC, GOOGLE_PROJECT_ID, GOOGLE_REGION, a live Google model with tool support, and quota"]
     async fn live_google_chat_step_forced_tool_call_success_or_quota() -> Result<()> {
         const TEST_NAME: &str = "live_google_chat_step_forced_tool_call_success_or_quota";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1607,7 +1623,7 @@ mod tests {
     async fn live_google_forced_tool_call_gemini_25_pro_success_or_quota() -> Result<()> {
         const TEST_NAME: &str = "live_google_forced_tool_call_gemini_25_pro_success_or_quota";
         const MODEL_ID: &str = "google/gemini-2.5-pro";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1710,7 +1726,7 @@ answer in prose and do not ask for more information."
         const TEST_NAME: &str =
             "live_google_low_token_budget_multiline_patch_reproduces_malformed_or_quota";
         const MODEL_ID: &str = "google/gemini-2.5-flash";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1762,7 +1778,7 @@ answer in prose and do not ask for more information."
         // Mirror the production floor from
         // `ploke-tui::llm::model_overrides::google_gemini::MAX_TOKENS_FLOOR`.
         const FLOOR_MAX_TOKENS: u32 = 16384;
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1814,7 +1830,7 @@ answer in prose and do not ask for more information."
     #[cfg(feature = "live_api_tests")]
     async fn live_google_thinking_request_returns_reasoning_success_or_quota() -> Result<()> {
         const TEST_NAME: &str = "live_google_thinking_request_returns_reasoning_success_or_quota";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 
@@ -1869,7 +1885,7 @@ answer in prose and do not ask for more information."
     #[cfg(feature = "live_api_tests")]
     async fn live_google_cached_content_reaches_provider_as_rejected_resource() -> Result<()> {
         const TEST_NAME: &str = "live_google_cached_content_reaches_provider_as_rejected_resource";
-        if !live_google_env_or_skip(TEST_NAME) {
+        if !live_google_live_or_skip(TEST_NAME).await? {
             return Ok(());
         }
 

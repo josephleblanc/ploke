@@ -709,6 +709,7 @@ fn analyze_file_phase2_syn1(
         path: logical_module_path.clone(),
         span: (0, file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
+        content_key: Some(state.generate_content_key(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
@@ -849,6 +850,7 @@ pub fn analyze_file_phase2(
         path: logical_module_path.clone(), // Use derived path
         span: (0, file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
+        content_key: Some(state.generate_content_key(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
@@ -934,6 +936,7 @@ pub fn analyze_file_phase2(
     file_path: PathBuf,
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
+    crate_context: &crate::discovery::CrateContext,
 ) -> Result<ParsedCodeGraph, syn::Error> {
     // Consider a more specific Phase2Error later
 
@@ -954,7 +957,8 @@ pub fn analyze_file_phase2(
     let file = syn::parse_file(&file_content)?;
 
     // 1. Create VisitorState with the provided context
-    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf());
+    let mut state =
+        state::VisitorState::new(crate_namespace, file_path.to_path_buf(), crate_context);
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
 
@@ -1015,6 +1019,7 @@ pub fn analyze_file_phase2(
         path: logical_module_path.clone(), // Use derived path
         span: (0, file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
+        content_key: Some(state.generate_content_key(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
@@ -1201,7 +1206,7 @@ pub fn analyze_files_parallel(
                     input.file_path.clone(),
                     crate_context.namespace,
                     input.logical_path, // Pass the derived path
-
+                    crate_context,
                 )
                 .map(|pg| set_root_context(crate_context, &selected_roots, pg))
                 .map_err(|e| SynParserError::syn_parse_in_file(input.file_path.clone(), e))

@@ -3,6 +3,7 @@ use tracing::instrument;
 
 use crate::{
     macro_traits::CommonFields,
+    node_content_key::{EmbeddableContentKey, insert_node_content_key},
     schema::secondary_nodes::{FieldNodeSchema, VariantNodeSchema},
 };
 
@@ -15,6 +16,7 @@ pub(super) fn transform_enums(
 ) -> Result<(), TransformError> {
     for enm in enums.into_iter() {
         let enm_any_id = enm.any_id();
+        let content_key = enm.embeddable_content_key();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &EnumNodeSchema::SCHEMA;
         let mut enm_params = enm.cozo_btree();
@@ -56,6 +58,7 @@ pub(super) fn transform_enums(
         let script = schema.script_put(&enm_params);
         tracing::trace!("  {} {}", "enum put:".log_step(), script);
         db.run_script(&script, enm_params, ScriptMutability::Mutable)?;
+        insert_node_content_key(db, enm_any_id, content_key)?;
 
         // Add generic parameters
         for (i, generic_param) in enm.generic_params.into_iter().enumerate() {

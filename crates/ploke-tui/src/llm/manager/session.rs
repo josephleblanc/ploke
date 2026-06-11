@@ -3087,9 +3087,34 @@ mod tests {
         );
     }
 
+    async fn google_adc_live_or_skip(test_name: &str) -> bool {
+        if Google::route_config_available().is_err() || Google::auth_config_available().is_err() {
+            eprintln!("skipping {test_name}: missing Google route config or ADC auth");
+            return false;
+        }
+        if Google::resolve_bearer_token().await.is_err() {
+            let strict = std::env::var("PLOKE_RUN_LIVE_TESTS")
+                .ok()
+                .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"));
+            assert!(
+                !strict,
+                "{test_name}: Google ADC token unavailable while PLOKE_RUN_LIVE_TESTS is set"
+            );
+            eprintln!("skipping {test_name}: Google ADC token unavailable");
+            return false;
+        }
+        true
+    }
+
     #[tokio::test]
     #[cfg(feature = "live_api_tests")]
     async fn live_google_chat_session_executes_list_dir_tool_call_success_or_quota() {
+        const TEST_NAME: &str =
+            "live_google_chat_session_executes_list_dir_tool_call_success_or_quota";
+        if !google_adc_live_or_skip(TEST_NAME).await {
+            return;
+        }
+
         let db = Arc::new(Database::new_init().expect("database initializes"));
         let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
             Arc::clone(&db.active_embedding_set),

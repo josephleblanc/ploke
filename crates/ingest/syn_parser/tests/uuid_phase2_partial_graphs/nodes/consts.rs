@@ -137,6 +137,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("A top-level private constant with a simple integer type."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::doc_attr_const", ExpectedConstNode {
@@ -151,6 +152,7 @@ lazy_static! {
             ],
             docstring: Some("This is a documented constant."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::TOP_LEVEL_BOOL", ExpectedConstNode {
@@ -161,6 +163,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("A top-level public constant with a boolean type."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::inner_mod::INNER_CONST", ExpectedConstNode {
@@ -171,6 +174,7 @@ lazy_static! {
             attributes: vec![],
             docstring: None, // No doc comment
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::ARRAY_CONST", ExpectedConstNode {
@@ -181,6 +185,7 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::STRUCT_CONST", ExpectedConstNode {
@@ -191,6 +196,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("Constant struct instance."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::ALIASED_CONST", ExpectedConstNode {
@@ -201,6 +207,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("Constant using a type alias."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::EXPR_CONST", ExpectedConstNode {
@@ -211,6 +218,7 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::FN_CALL_CONST", ExpectedConstNode {
@@ -221,6 +229,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("Constant initialized with a call to a const function."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         // Add more const examples if needed

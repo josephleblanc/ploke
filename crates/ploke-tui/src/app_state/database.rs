@@ -1976,7 +1976,10 @@ pub(super) async fn load_workspace_crates(
         .export_namespace(source_target.namespace)
         .map_err(ploke_error::Error::from)?;
     let imported_root = PathBuf::from(&artifact.crate_context.root_path);
-    let preferred_focus = focused_root.clone().or(Some(imported_root.clone()));
+    let preferred_focus = match &focused_root {
+        Some(root) if root != &imported_root => focused_root.clone(),
+        _ => focused_root.or(Some(imported_root.clone())),
+    };
 
     let NamespaceImportResult {
         imported_namespace,

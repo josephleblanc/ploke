@@ -136,6 +136,8 @@ async fn test_actor_shutdown_during_ops() {
                     id: Uuid::new_v4(),
                     name: "any_name".to_string(),
                     namespace,
+
+                    content_key: None,
                 }])
                 .await
         })

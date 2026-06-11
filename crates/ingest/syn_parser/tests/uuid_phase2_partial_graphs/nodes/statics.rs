@@ -118,6 +118,7 @@ lazy_static! {
             attributes: vec![],
             docstring: Some("A top-level public mutable static counter."),
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
          m.insert("crate::const_static::DOC_ATTR_STATIC", ExpectedStaticNode {
@@ -129,6 +130,7 @@ lazy_static! {
             attributes: vec![], // cfg is handled separately
             docstring: Some("This is a documented static variable."),
             tracking_hash_check: true,
+            content_key_check: true,
             // Note: cfg string includes quotes as parsed by syn
             cfgs: vec!["target_os = \"linux\"".to_string()], // Store expected cfgs here
         });
@@ -143,6 +145,7 @@ lazy_static! {
             ],
             docstring: None,
             tracking_hash_check: true,
+            content_key_check: true,
             cfgs: vec![],
         });
         // Add more static examples if needed

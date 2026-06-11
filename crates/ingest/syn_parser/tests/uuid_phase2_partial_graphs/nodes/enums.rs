@@ -221,6 +221,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("An enum demonstrating struct-like variants."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -234,6 +235,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("A simple public enum with unit-like variants."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -247,6 +249,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("An enum demonstrating variants with unnamed (tuple) data."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -260,6 +263,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("An enum with a doc comment.\nThis is a documented enum"),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -274,6 +278,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -287,6 +292,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -307,6 +313,7 @@ lazy_static! {
                 }],
                 docstring: Some("Enum with `#[repr]` attribute and explicit discriminants."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -323,6 +330,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum with various variant kinds for detailed field parsing (though not fully checked by ExpectedEnumNode yet)."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -337,6 +345,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing type generics."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -350,6 +359,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing lifetime generics."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -363,6 +373,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing const generics."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -376,6 +387,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing a simple where clause."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -390,6 +402,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field tuple variants."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );
@@ -403,6 +416,7 @@ lazy_static! {
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field struct variants."),
                 tracking_hash_check: true,
+                content_key_check: true,
                 cfgs: vec![],
             },
         );

@@ -16,8 +16,11 @@ use crate::schema::primary_nodes_multi::{
     StaticNodeSchema, StructNodeSchema, TraitNodeSchema, TypeAliasNodeSchema, UnionNodeSchema,
 };
 
+use crate::error::TransformError;
+use crate::node_content_key::{EmbeddableContentKey, insert_node_content_key};
 use crate::schema::secondary_nodes::AttributeNodeSchema; // For join() functionality
-//
+use cozo::{Db, MemStorage};
+
 pub trait CommonFields
 where
     Self: HasAnyNodeId,
@@ -59,6 +62,13 @@ where
     }
 
     fn cozo_btree(&self) -> BTreeMap<String, DataValue>;
+
+    fn put_content_key_side_relation(&self, db: &Db<MemStorage>) -> Result<(), TransformError>
+    where
+        Self: EmbeddableContentKey,
+    {
+        insert_node_content_key(db, self.any_id(), self.embeddable_content_key())
+    }
 }
 
 // NOTE: WIP, turn this into macro for, e.g. FunctionNodeId, StructNodeId, etc
@@ -145,6 +155,12 @@ macro_rules! common_fields {
                         vis_path.unwrap_or(DataValue::Null),
                     ),
                 ])
+            }
+        }
+
+        impl EmbeddableContentKey for $node {
+            fn embeddable_content_key(&self) -> Option<ploke_core::ContentKey> {
+                self.content_key
             }
         }
     }

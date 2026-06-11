@@ -597,6 +597,7 @@ pub enum WorkspaceFreshness {
 #[derive(Debug, Default)]
 pub struct SystemStatus {
     pub(crate) loaded_workspace: Option<LoadedWorkspaceState>,
+    pub(crate) focused_crate_id: Option<CrateId>,
     pub(crate) loaded_crates: BTreeMap<CrateId, LoadedCrateState>,
     pub(crate) crate_versions: HashMap<CrateId, u64>,
     pub(crate) crate_deps: HashMap<CrateId, Vec<CrateId>>,
@@ -664,6 +665,11 @@ impl SystemStatus {
     /// Backward-compatible accessor: returns the first loaded crate's context.
     /// Callers that need a specific crate should use `loaded_crate(id)`.
     pub fn focused_crate(&self) -> Option<&CrateContext> {
+        if let Some(id) = self.focused_crate_id {
+            if let Some(state) = self.loaded_crates.get(&id) {
+                return Some(&state.context);
+            }
+        }
         self.loaded_crates.values().next().map(|lc| &lc.context)
     }
 
@@ -744,7 +750,8 @@ impl SystemStatus {
         }
 
         self.loaded_workspace = Some(loaded_workspace);
-        focus_id
+        self.focused_crate_id = focus_id.or_else(|| self.loaded_crates.keys().next().copied());
+        self.focused_crate_id
     }
 
     pub fn set_extra_read_roots(&mut self, roots: Vec<PathBuf>) {
@@ -783,6 +790,7 @@ impl SystemStatus {
                     },
                 },
             );
+            self.focused_crate_id = Some(id);
             return id;
         }
 
@@ -818,6 +826,7 @@ impl SystemStatus {
         self.crate_versions.entry(id).or_insert(0);
         self.workspace_freshness
             .insert(id, WorkspaceFreshness::Fresh);
+        self.focused_crate_id = Some(id);
         id
     }
 
@@ -1287,6 +1296,23 @@ mod tests {
             policy.roots.contains(&evidence),
             "extra read roots must be visible to workspace tools"
         );
+    }
+
+    #[test]
+    #[test]
+    fn set_loaded_workspace_honors_explicit_focus_among_multiple_members() {
+        let mut status = SystemStatus::default();
+        let workspace_root = std::env::temp_dir().join("ploke_test_workspace_explicit_focus");
+        let member_a = workspace_root.join("crate_a");
+        let member_b = workspace_root.join("crate_b");
+
+        status.set_loaded_workspace(
+            workspace_root,
+            vec![member_a.clone(), member_b.clone()],
+            Some(member_b.clone()),
+        );
+
+        assert_eq!(status.focused_crate_root(), Some(member_b));
     }
 
     #[test]
