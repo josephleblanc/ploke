@@ -235,9 +235,14 @@ pub trait EmbeddingExt {
 
 impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
     fn count_pending_embeddings(&self, embedding_set: &EmbeddingSet) -> Result<usize, DbError> {
+        let emb_vec_rel = embedding_set.rel_name();
         let pending_nodes_rhs = self.script_pending_nodes_rhs(embedding_set);
 
-        let query = format!("?[count(id)] := {}", pending_nodes_rhs);
+        // `script_pending_nodes_rhs` negates the derived `has_live_embedding` rule, so it must be
+        // defined here. `vector @ 'NOW'` excludes retracted rows -> retracted nodes are pending.
+        let query = format!(
+            "has_live_embedding[id] := *{emb_vec_rel}{{ node_id: id, vector @ 'NOW' }}\n?[count(id)] := {pending_nodes_rhs}"
+        );
         debug!(target: "cozo-script", ?query);
 
         let result = self
@@ -265,12 +270,15 @@ impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
     }
 
     fn count_unembedded_files(&self, embedding_set: &EmbeddingSet) -> Result<usize, DbError> {
-        // Use anti-join to find file modules that do NOT have embeddings yet
-        // Note: Don't include validity constraint in anti-join - just check node_id presence
+        // Anti-join to find file modules that do NOT have a *live* embedding.
+        // Cozo forbids `@ 'NOW'` on a value field inside a negated stored-relation atom, so we
+        // first derive `has_live_embedding` (which excludes retracted rows via `vector @ 'NOW'`)
+        // and negate that, mirroring `get_rel_with_cursor`. This keeps retracted nodes pending.
         let query = format!(
             r#"
+has_live_embedding[id] := *{embed_rel}{{ node_id: id, vector @ 'NOW' }}
 unembedded_file_mod[id] := *module{{id @ 'NOW'}}, *file_mod{{owner_id: id @ 'NOW'}},
-not *{embed_rel}{{node_id: id}}
+not has_live_embedding[id]
 
 ?[count(id)] := unembedded_file_mod[id]
 "#,
@@ -393,10 +401,12 @@ not *{embed_rel}{{node_id: id}}
 
     fn script_pending_nodes_rhs(&self, embedding_set: &EmbeddingSet) -> String {
         let emb_now_rhs = Self::script_embeddable_nodes_now_rhs();
-        let emb_vec_rel = embedding_set.rel_name();
-        // Use anti-join to find nodes that do NOT have embeddings yet
-        // Note: Don't include validity constraint in anti-join - just check node_id presence
-        let script = format!(r#"( {emb_now_rhs} ), not *{emb_vec_rel} {{node_id: id}}"#);
+        // Anti-join to find nodes that do NOT have a *live* embedding. The negated
+        // `has_live_embedding` rule (defined by the caller, e.g. `count_pending_embeddings`)
+        // filters retracted rows via `vector @ 'NOW'`, so retracted nodes become pending again.
+        // This indirection is required because cozo rejects `@ 'NOW'` on a value field inside a
+        // negated stored-relation atom.
+        let script = format!(r#"( {emb_now_rhs} ), not has_live_embedding[id]"#);
         debug!(script_pending_nodes_rhs = ?script);
         script
     }
@@ -429,7 +439,10 @@ ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc
 # Root module check inline
 is_root_module[id] := *module{{id}}, *file_mod{{owner_id: id}}
 
-# Extended pending nodes: (primary nodes OR methods reaching root) without embeddings
+# Live embeddings only (`vector @ 'NOW'` excludes retracted rows). Negated below.
+has_live_embedding[id] := *{emb_vec_rel}{{ node_id: id, vector @ 'NOW' }}
+
+# Extended pending nodes: (primary nodes OR methods reaching root) without a live embedding
 (
     ({primary_nodes_rhs})
     or
@@ -439,7 +452,7 @@ is_root_module[id] := *module{{id}}, *file_mod{{owner_id: id}}
         is_root_module[root_id]
     )
 ),
-not *{emb_vec_rel}{{node_id: id}}
+not has_live_embedding[id]
 "#,
             method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE
         );
@@ -478,8 +491,11 @@ embeddable_method[id] := *method{{id}}, ancestor[id, root_id], is_root_module[ro
 embeddable_extended[id] := {primary_nodes_rhs}
 embeddable_extended[id] := embeddable_method[id]
 
-# Pending extended: embeddable nodes without embeddings
-pending_extended[id] := embeddable_extended[id], not *{emb_vec_rel}{{node_id: id}}
+# Live embeddings only (`vector @ 'NOW'` excludes retracted rows). Negated below.
+has_live_embedding[id] := *{emb_vec_rel}{{ node_id: id, vector @ 'NOW' }}
+
+# Pending extended: embeddable nodes without a live embedding (retracted -> pending again)
+pending_extended[id] := embeddable_extended[id], not has_live_embedding[id]
 
 # Query: count pending extended nodes
 ?[count(id)] := pending_extended[id]
@@ -792,12 +808,14 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     ancestor[desc, asc] := parent_of[desc, asc]
     ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
 
+    has_live_embedding[id] := *{embed_rel} {{ node_id: id, vector @ 'NOW' }}
+
     needs_embedding[id, name, hash, span] := *{node_relation_name} {{
             id,
             name,
             tracking_hash: hash,
             span,
-         }}, not *{embed_rel} {{node_id: id}}
+         }}, not has_live_embedding[id]
 
     is_root_module[id] := *module{{ id }}, *file_mod {{owner_id: id}}
 
@@ -950,7 +968,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     ) -> Result<bool, DbError> {
         let set_id = embedding_set.hash_id().into_inner() as i64;
         let rel_name = embedding_set.rel_name();
-        let get_rel_name_script = format!("?[count( node_id)] := *{rel_name}{{ node_id @ 'NOW'}}");
+        let get_rel_name_script =
+            format!("?[count( node_id)] := *{rel_name}{{ node_id, vector @ 'NOW'}}");
         let result = self
             .run_script(
                 &get_rel_name_script,
@@ -1045,7 +1064,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         let rel_name = &embedding_set.rel_name;
         let emb_now_rhs = Self::script_embeddable_nodes_now_rhs();
         let emb_vec_rel = embedding_set.rel_name();
-        let script = format!(r#"( {emb_now_rhs} ), *{emb_vec_rel} {{node_id: id, at: 'NOW'}}"#);
+        let script =
+            format!(r#"( {emb_now_rhs} ), *{emb_vec_rel} {{node_id: id, vector @ 'NOW'}}"#);
         debug!(script_complete_nodes_rhs = ?script);
         script
     }
@@ -1054,7 +1074,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         let rel_name = embedding_set.rel_name();
         let set_id = embedding_set.hash_id().into_inner() as i64;
         format!(
-            "*{rel_name}{{embedding_set_id, node_id @ 'NOW'}},
+            "*{rel_name}{{embedding_set_id, node_id, vector @ 'NOW'}},
     embedding_set_id = {set_id}"
         )
     }
@@ -2252,6 +2272,96 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
             !rows.rows.is_empty(),
             "parsed fixture_nodes graph should populate node_content_key side relation"
         );
+        Ok(())
+    }
+
+    /// Helper: collect up to `limit` live function ids from the fixture.
+    fn live_function_ids(db: &Database, limit: usize) -> Result<Vec<Uuid>, PlokeError> {
+        let rows = db
+            .raw_query(&format!(
+                "?[id] := *function {{ id @ 'NOW' }} :limit {limit}"
+            ))
+            .map_err(DbError::from)?;
+        Ok(rows
+            .rows
+            .iter()
+            .filter_map(|row| row.first())
+            .filter_map(|v| {
+                if let DataValue::Uuid(UuidWrapper(u)) = v {
+                    Some(*u)
+                } else {
+                    None
+                }
+            })
+            .collect())
+    }
+
+    /// Regression for the re-index finalization path: after embeddings are retracted (as happens
+    /// when a file is edited) the "complete embeddings" stat query must (a) not panic and (b)
+    /// report the same count as `count_embeddings_for_set`.
+    ///
+    /// Before the fix, `script_complete_nodes_rhs` bound `at: 'NOW'` (a literal-string compare
+    /// against the `Validity` column) instead of `vector @ 'NOW'`, so `count_complete_embeddings`
+    /// always returned 0 regardless of how many embeddings existed. The original
+    /// `get_rel_with_cursor` regression test did not exercise this finalization query, so it gave
+    /// false confidence while the re-index stat path stayed broken.
+    #[test]
+    fn complete_count_tracks_embeddings_across_retract_and_reembed() -> Result<(), PlokeError> {
+        let cozo_db = setup_db()?;
+        let db = Database::new(cozo_db);
+        db.ensure_default_relation_set()?;
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+
+        let ids = live_function_ids(&db, 4)?;
+        assert!(ids.len() >= 2, "fixture must contain >=2 function ids");
+
+        let updates: Vec<(Uuid, Vec<f32>)> =
+            ids.iter().map(|id| (*id, vec![0.1f32; 384])).collect();
+        db.update_embeddings_batch(updates)?;
+
+        // After embedding, the "complete" stat must match the raw embedded-row count.
+        // (Pre-fix: count_complete_embeddings == 0 here, so this assertion fails.)
+        let embedded = db.count_embeddings_for_set(&embedding_set)?;
+        assert_eq!(embedded, ids.len(), "all inserted vectors should be live");
+        assert_eq!(
+            db.count_complete_embeddings(&embedding_set)?,
+            embedded,
+            "count_complete_embeddings must match count_embeddings_for_set after embedding"
+        );
+
+        // Retract a single node's embedding (the per-file edit case).
+        let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
+        let target = ids[0];
+        let retract_one = format!(
+            r#"
+?[node_id, embedding_set_id, vector, at] :=
+    *{embed_rel} {{ node_id, embedding_set_id, vector @ 'NOW' }},
+    node_id = to_uuid("{target}"),
+    at = 'RETRACT'
+:put {embed_rel} {{ node_id, embedding_set_id, vector, at }}
+"#
+        );
+        db.raw_query_mut(&retract_one).map_err(DbError::from)?;
+
+        // The finalization stat queries must exclude the retracted row (no panic, correct count).
+        let after_retract = db.count_embeddings_for_set(&embedding_set)?;
+        assert_eq!(after_retract, embedded - 1, "one row retracted");
+        assert_eq!(
+            db.count_complete_embeddings(&embedding_set)?,
+            after_retract,
+            "count_complete_embeddings must follow retraction, not over- or under-count"
+        );
+
+        // Re-embed the retracted node (the re-index recompute step) and confirm the stat recovers.
+        db.update_embeddings_batch(vec![(target, vec![0.2f32; 384])])?;
+        let reembedded = db.count_embeddings_for_set(&embedding_set)?;
+        assert_eq!(reembedded, embedded, "re-embedding restores the row");
+        assert_eq!(
+            db.count_complete_embeddings(&embedding_set)?,
+            reembedded,
+            "count_complete_embeddings must recover after re-embedding"
+        );
+
         Ok(())
     }
 

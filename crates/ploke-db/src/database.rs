@@ -2636,7 +2636,7 @@ root[id] := *file_mod {{ owner_id: id, namespace @ 'NOW' }}, namespace = to_uuid
 parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
 desc[id] := root[id]
 desc[id] := parent_of[id, parent], desc[parent]
-embedded_node[id] := desc[id], *{embedding_rel} {{ node_id: id @ 'NOW' }}
+embedded_node[id] := desc[id], *{embedding_rel} {{ node_id: id, vector @ 'NOW' }}
 ?[count(id)] := embedded_node[id]
 "#
         ))?;

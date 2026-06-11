@@ -1189,6 +1189,128 @@ fn sample_node_vectors(db: &Database) -> Result<Vec<(Uuid, Vec<f32>)>, EmbedErro
         .collect()
 }
 
+/// Deterministic offline gate for the edit -> retract -> re-index cycle.
+///
+/// This replaces the flaky live `prototype1-step` loop gate (which depended on OpenRouter and a
+/// SQLite starting-db snapshot) with a fully offline reproduction over a `FixtureDb` and the mock
+/// embedder. It drives the real indexer pipeline (`next_batch` -> `process_batch`), the production
+/// `retract_embedded_files` path, and the re-index finalization stat queries.
+///
+/// It guards against the regression where re-index finalization stat queries
+/// (`count_complete_embeddings`) bound the temporal embedding relation incorrectly and reported 0
+/// after a retract+reindex cycle. Before the fix this asserts unequal counts and fails; after the
+/// fix the cycle completes, retracted nodes are recomputed, unchanged content is reused from the
+/// content cache, and the stat queries agree.
+#[tokio::test]
+async fn reindex_after_retract_recomputes_changed_reuses_unchanged() -> Result<(), EmbedError> {
+    use ploke_db::multi_embedding::ContentEmbeddingCache;
+    use ploke_db::multi_embedding::db_ext::EmbeddingExt as _;
+
+    super::reset_mock_embed_snippet_calls();
+    let cache_path = std::env::temp_dir().join(format!(
+        "ploke-retract-reindex-gate-{}.cozo.sqlite",
+        Uuid::new_v4()
+    ));
+    let cache = Arc::new(ContentEmbeddingCache::open(&cache_path)?);
+
+    let db = Arc::new(Database::new(
+        setup_db_full_multi_embedding("fixture_nodes")
+            .expect("fixture_nodes multi-embedding setup should succeed"),
+    ));
+    let active_set = db.with_active_set(|set| set.clone())?;
+
+    // Cold seed: embed every unembedded node, populating both the DB and the content cache.
+    let initial_unembedded = db.count_unembedded_nonfiles()?;
+    assert!(
+        initial_unembedded > 0,
+        "fixture should have unembedded nodes"
+    );
+    run_cache_aware_indexer(&db, Arc::clone(&cache)).await?;
+    assert_eq!(
+        db.count_unembedded_nonfiles()?,
+        0,
+        "cold seed should embed every unembedded node"
+    );
+
+    let seeded_complete = db.count_complete_embeddings(&active_set)?;
+    let seeded_rows = db.count_embeddings_for_set(&active_set)?;
+    assert!(
+        seeded_complete > 0,
+        "cold seed should record complete embeddings"
+    );
+    assert_eq!(
+        seeded_complete, seeded_rows,
+        "after cold seed the complete-embedding stat must match the embedded-row count"
+    );
+
+    // Edit a file: retract every primary node embedding under one file module, exactly as the
+    // production scan-for-change path does before re-indexing.
+    let file_mod_id = db
+        .get_file_data()?
+        .first()
+        .map(|file| file.id)
+        .ok_or_else(|| {
+            EmbedError::NotImplemented("fixture should have at least one file".into())
+        })?;
+    let mut retracted_any = false;
+    for node_ty in NodeType::primary_nodes() {
+        let res = db
+            .retract_embedded_files(file_mod_id, node_ty)
+            .map_err(EmbedError::from)?;
+        retracted_any |= !res.rows.is_empty();
+    }
+    assert!(
+        retracted_any,
+        "retracting a seeded file should remove embedding rows"
+    );
+
+    let after_retract_rows = db.count_embeddings_for_set(&active_set)?;
+    assert!(
+        after_retract_rows < seeded_rows,
+        "retraction must drop embedded rows ({after_retract_rows} < {seeded_rows})"
+    );
+    // The finalization stat query must agree with the raw row count (pre-fix it returned 0).
+    assert_eq!(
+        db.count_complete_embeddings(&active_set)?,
+        after_retract_rows,
+        "complete-embedding stat must track retraction, not panic or report 0"
+    );
+    let pending_after_retract = db.count_unembedded_nonfiles()?;
+    assert!(
+        pending_after_retract > 0,
+        "retracted nodes should become pending again ({pending_after_retract})"
+    );
+
+    // Re-index: the retracted nodes share their content_key (content unchanged), so the indexer
+    // should reuse cached vectors without calling the embedder.
+    super::reset_mock_embed_snippet_calls();
+    run_cache_aware_indexer(&db, Arc::clone(&cache)).await?;
+
+    assert_eq!(
+        db.count_unembedded_nonfiles()?,
+        0,
+        "re-index must complete with no remaining unembedded nodes"
+    );
+    let reindexed_rows = db.count_embeddings_for_set(&active_set)?;
+    assert_eq!(
+        reindexed_rows, seeded_rows,
+        "re-index must restore every embedding row"
+    );
+    assert_eq!(
+        db.count_complete_embeddings(&active_set)?,
+        reindexed_rows,
+        "complete-embedding stat must equal the embedded-row count after re-index"
+    );
+    assert_eq!(
+        super::mock_embed_snippet_calls(),
+        0,
+        "unchanged content must be reused from the content cache during re-index"
+    );
+
+    let _ = std::fs::remove_file(cache_path);
+    Ok(())
+}
+
 #[tokio::test]
 async fn content_cache_cold_seed_embeds_all_warm_seed_reuses_vectors() -> Result<(), EmbedError> {
     use ploke_db::multi_embedding::ContentEmbeddingCache;
