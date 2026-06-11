@@ -566,7 +566,7 @@ pending_extended[id] := embeddable_extended[id], not *{emb_vec_rel}{{node_id: id
                     r#"
 has_embedding[id, name, hash, span] :=
     *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}},
-    *{embed_rel}{{ embedding_set_id: set_id, node_id: id @ 'NOW' }},
+    *{embed_rel}{{ node_id: id, embedding_set_id: set_id, vector @ 'NOW' }},
     set_id = $embedding_set_id
 "#,
                     rel = ty.relation_str(),
@@ -656,8 +656,9 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 {root_module_rule}
 
     has_embedding[id] := *{embed_rel} {{
+            node_id: id,
             embedding_set_id: set_id,
-            node_id: id @ 'NOW'
+            vector @ 'NOW'
         }},
         set_id = $embedding_set_id
 
@@ -670,8 +671,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         not has_embedding[id]
 
     has_content_key[id, content_key] := *node_content_key {{
-            content_key,
-            node_id: id @ 'NOW'
+            node_id: id,
+            content_key @ 'NOW'
         }}
 
     batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
@@ -2255,10 +2256,23 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
     }
 
     #[test]
-    fn get_rel_with_cursor_ignores_retracted_node_content_key() -> Result<(), PlokeError> {
+    fn get_rel_with_cursor_ignores_retracted_embedding_rows() -> Result<(), PlokeError> {
         let cozo_db = setup_db()?;
         let db = Database::new(cozo_db);
         db.ensure_default_relation_set()?;
+
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
+        let retract_embeddings = format!(
+            r#"
+?[node_id, embedding_set_id, vector, at] :=
+    *{embed_rel} {{ node_id, embedding_set_id, vector @ 'NOW' }},
+    at = 'RETRACT'
+:put {embed_rel} {{ node_id, embedding_set_id, vector, at }}
+"#
+        );
+        db.raw_query_mut(&retract_embeddings)
+            .map_err(DbError::from)?;
 
         db.raw_query_mut(
             r#"
@@ -2274,7 +2288,7 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
             let result = db.get_rel_with_cursor(node_type, 16, Uuid::nil());
             assert!(
                 result.is_ok(),
-                "get_rel_with_cursor failed for {:?} after retracting node_content_key rows: {:?}",
+                "get_rel_with_cursor failed for {:?} after retracting embedding/content_key rows: {:?}",
                 node_type,
                 result.err()
             );
