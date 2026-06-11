@@ -681,7 +681,7 @@ pub(crate) async fn run_cache_aware_workspace_index(
         })?;
 
     let (cancellation_token, cancellation_handle) = CancellationToken::new();
-    let task = IndexerTask::new(
+    let mut task_builder = IndexerTask::new(
         Arc::clone(&state.db),
         state.io_handle.clone(),
         Arc::clone(&state.embedder),
@@ -689,12 +689,16 @@ pub(crate) async fn run_cache_aware_workspace_index(
         cancellation_handle,
         existing.batch_size_override,
     )
-    .with_bm25_tx(bm25_tx)
-    .with_default_content_cache()
-    .map_err(|err| PrepareError::DatabaseSetup {
-        phase: "cache_aware_indexer_content_cache",
-        detail: err.to_string(),
-    })?;
+    .with_bm25_tx(bm25_tx);
+    if headless_dense_seed_enabled() {
+        task_builder = task_builder.with_default_content_cache().map_err(|err| {
+            PrepareError::DatabaseSetup {
+                phase: "cache_aware_indexer_content_cache",
+                detail: err.to_string(),
+            }
+        })?;
+    }
+    let task = task_builder;
 
     let unembedded =
         state
@@ -705,7 +709,13 @@ pub(crate) async fn run_cache_aware_workspace_index(
                 detail: err.to_string(),
             })?;
     if unembedded == 0 {
-        info!("cache-aware indexing skipped: workspace already fully embedded");
+        if headless_dense_seed_enabled() {
+            info!(
+                "cache-aware indexing skipped: workspace already fully embedded; dense seed content cache is ready"
+            );
+        } else {
+            info!("cache-aware indexing skipped: workspace already fully embedded");
+        }
         return Ok(());
     }
 

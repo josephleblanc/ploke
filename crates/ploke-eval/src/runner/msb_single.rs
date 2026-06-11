@@ -222,6 +222,10 @@ impl RunMsbSingleRequest {
                 );
                 seed_loaded_workspace_from_repo(&state, &prepared).await?;
                 steps.push("seed_loaded_workspace_from_repo".to_string());
+                if headless_dense_seed_enabled() {
+                    run_cache_aware_workspace_index(&state).await?;
+                    steps.push("dense_seed_cache_aware_index_on_snapshot".to_string());
+                }
                 app.pump_pending_events().await;
                 steps.push("pump_post_cached_workspace_events".to_string());
             } else {
@@ -698,6 +702,10 @@ impl RunMsbAgentSingleRequest {
                 );
                 seed_loaded_workspace_from_repo(&state, &prepared).await?;
                 steps.push("seed_loaded_workspace_from_repo".to_string());
+                if headless_dense_seed_enabled() {
+                    run_cache_aware_workspace_index(&state).await?;
+                    steps.push("dense_seed_cache_aware_index_on_snapshot".to_string());
+                }
                 app.pump_pending_events().await;
                 steps.push("pump_post_cached_workspace_events".to_string());
             } else {

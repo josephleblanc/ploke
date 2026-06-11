@@ -566,7 +566,7 @@ pending_extended[id] := embeddable_extended[id], not *{emb_vec_rel}{{node_id: id
                     r#"
 has_embedding[id, name, hash, span] :=
     *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}},
-    *{embed_rel}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
+    *{embed_rel}{{ embedding_set_id: set_id, node_id: id @ 'NOW' }},
     set_id = $embedding_set_id
 "#,
                     rel = ty.relation_str(),
@@ -656,22 +656,22 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 {root_module_rule}
 
     has_embedding[id] := *{embed_rel} {{
-            node_id: id,
-            embedding_set_id: set_id @ 'NOW'
+            embedding_set_id: set_id,
+            node_id: id @ 'NOW'
         }},
         set_id = $embedding_set_id
 
     needs_embedding[id, name, hash, span] := *{node_relation_name} {{
-            id,
             name,
             tracking_hash: hash,
-            span @ 'NOW'
+            span,
+            id @ 'NOW'
         }},
         not has_embedding[id]
 
     has_content_key[id, content_key] := *node_content_key {{
-            node_id: id,
-            content_key @ 'NOW'
+            content_key,
+            node_id: id @ 'NOW'
         }}
 
     batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
@@ -2251,6 +2251,35 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
             !rows.rows.is_empty(),
             "parsed fixture_nodes graph should populate node_content_key side relation"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn get_rel_with_cursor_ignores_retracted_node_content_key() -> Result<(), PlokeError> {
+        let cozo_db = setup_db()?;
+        let db = Database::new(cozo_db);
+        db.ensure_default_relation_set()?;
+
+        db.raw_query_mut(
+            r#"
+?[node_id, at, content_key] :=
+    *node_content_key { node_id, content_key @ 'NOW' },
+    at = 'RETRACT'
+:put node_content_key { node_id, at => content_key }
+"#,
+        )
+        .map_err(DbError::from)?;
+
+        for node_type in NodeType::primary_nodes() {
+            let result = db.get_rel_with_cursor(node_type, 16, Uuid::nil());
+            assert!(
+                result.is_ok(),
+                "get_rel_with_cursor failed for {:?} after retracting node_content_key rows: {:?}",
+                node_type,
+                result.err()
+            );
+        }
+
         Ok(())
     }
 }
