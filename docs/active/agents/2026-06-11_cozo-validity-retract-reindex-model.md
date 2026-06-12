@@ -313,3 +313,91 @@ the Validity fix.
   (`#[ignore]`, env-gated historical replay over a real snapshot).
 - Temporary `probe_*` scaffolding tests added to `db_ext.rs` during this investigation were reverted;
 their findings are captured in §2. Do not re-commit them.
+
+## 13. 2026-06-12 — REAL-PATH live re-run: Validity FIXED, but a NEW Cozo panic surfaces [VERIFIED]
+
+Ran a fresh, cost-bounded prototype1 loop **through the real gate path** that the
+abandoned `p1-contentkey-gate-final-20260611-224900` campaign used:
+
+- Campaign `p1-contentkey-fix-verify-20260612`, instance `BurntSushi__ripgrep-2295`,
+  model `google/gemini-3.5-flash` via OpenRouter; binary built at HEAD (with the
+  content-key decoupling + Fix B commits).
+- `PLOKE_EVAL_HEADLESS_DENSE_SEED=1 PLOKE_EVAL_HEADLESS_DENSE_RAG=hybrid`.
+- Confirmed the loop **took the restore path** (not fresh parse):
+  `runner phase: restoring cached starting db snapshot snapshot=.../starting-dbs/a5f6eb16…`,
+  `cached starting db present, skipping indexing`,
+  `workspace already fully embedded; dense seed content cache is ready`.
+
+### What happened (fail-before, real path)
+
+1. The original **`Expected Uuid, found Validity { retracted: true }`** panic **did NOT
+   occur** — `rg` of the full run log shows **zero** occurrences. The content-key
+   decoupling fix (§"THE FIX") holds on the real restore path. **Validity panic: FIXED.**
+2. A **different** Cozo panic surfaced during the post-patch reindex, on **worker
+   threads**, then poisoned the in-memory store:
+
+   ```
+   thread '<unnamed>' panicked at cozo-0.7.6/src/query/ra.rs:728:37:
+   index out of bounds: the len is 3 but the index is 3
+   thread 'tokio-rt-worker' / 'main' panicked at cozo-0.7.6/src/storage/mem.rs:53:42:
+   called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+   ```
+
+   `ra.rs:728` is `ReorderRA::iter` (`old[*i]` where a reorder index of 3 exceeds a
+   3-element tuple). The 3-column relation is **`live_file_mod[owner_id, file_path,
+   namespace]`** in the `get_rel_with_cursor` join. This is a Cozo 0.7.6 query-planner
+   **column-reorder/arity** bug — same *class* as the Validity coercion (planner
+   mishandling a complex join over temporal history), different *symptom*. The
+   `mem.rs:53` `PoisonError`s are downstream of the worker-thread panic, not independent.
+
+### Relationship between the two errors (per mandate)
+
+- `Cannot find requested stored relation 'node_content_key'` (§10) and the
+  `ReorderRA` panic are **independent**. Fix B (`ensure_node_content_key_relation` on
+  restore) means the missing-relation error no longer precedes/masks anything: the
+  restore now provisions `node_content_key`, the reindex proceeds, and *then* the
+  planner reorder panic fires. So Fix B was necessary but **not sufficient**.
+
+### Why the existing replay test is GREEN ON THE WRONG PATH (again)
+
+`snapshot_retract_reindex_finalization_no_validity_panic` restores the **same**
+`a5f6eb16` snapshot and stresses `get_rel_with_cursor` 8× per type — and **passes**.
+The difference vs the live path: the test **retracts only**; it never **re-parses**.
+The live loop, before reindex, runs `apply_semantic_edit` which **re-ingests the edited
+file(s)** (two edits in this run: `efc2e880…`, `75387aea…`; `Non-unique node id`
+warnings from `app_state/database.rs:1704`). Each re-parse asserts **new function node
+ids + new `Contains` syntax_edges** and additional temporal `module`/`file_mod`
+versions. That accumulated multi-version temporal history expands the recursive
+`ancestor` set and changes the join plan — which is what trips `ReorderRA`. A
+retract-only replay cannot create that state, and re-asserting `module`/`file_mod` rows
+in a unit test does **not** reproduce it either, because the derived `live_*` rules read
+`@ 'NOW'` (latest version only) and dedupe the doubled rows.
+
+**Conclusion:** a faithful deterministic repro must drive the **production re-parse +
+merge** path (ploke-tui `app_state::database` update / ploke-embed indexer re-ingest)
+over a restored snapshot, then run reindex — it cannot live as a pure ploke-db unit
+test over the snapshot alone.
+
+### Honest goal status
+
+- **NOT achieved.** The real-path live loop is **not green**: it panics in the
+  post-patch reindex (`ReorderRA`) and poisons the store.
+- Verified gains this turn: (a) the Validity panic is gone on the real restore path;
+  (b) Fix B is exercised on the real path; (c) the true remaining blocker is a *distinct*
+  Cozo planner reorder bug, with a precise trigger localized.
+
+### Next step (for the fix iteration)
+
+1. Build a faithful integration repro: restore `a5f6eb16` → drive the production
+   re-parse/merge of an edited file (real `apply_semantic_edit`/indexer path, not a
+   ploke-db `:put` simulation) → run reindex → assert no `ReorderRA`/Poison panic.
+   Capture a `RUST_BACKTRACE=full` worker-thread backtrace to confirm the exact rule.
+2. Fix by **rewriting `get_rel_with_cursor` to avoid the planner reorder path** — most
+   likely by eliminating the recursive-`ancestor` × multi-column `live_file_mod` join
+   shape that Cozo 0.7.6 mis-reorders (e.g. resolve module→file_path/namespace via a
+   pre-materialized single-relation lookup, mirroring the content-key decoupling), WITHOUT
+   weakening correctness (AGENTS.md guardrails). Do **not** make queries tolerate missing
+   data.
+3. Prove fail-before/pass-after on the integration repro, then re-run the bounded
+   dense-seed prototype1 loop and require a no-panic post-patch reindex before claiming
+   the goal.
