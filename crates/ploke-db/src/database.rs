@@ -2468,6 +2468,7 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
         new_db.restore_backup(&path).map_err(DbError::from)?;
         crate::type_graph::fixed_rules::register_ploke_fixed_rules(&new_db)
             .map_err(DbError::from)?;
+        Self::ensure_restored_side_relations(&new_db)?;
         Ok(Self {
             db: new_db,
             active_embedding_set: Arc::new(RwLock::new(DEFAULT_EMBEDDING_SET.clone())),
@@ -2481,10 +2482,22 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
         new_db.restore_backup(&path).map_err(DbError::from)?;
         crate::type_graph::fixed_rules::register_ploke_fixed_rules(&new_db)
             .map_err(DbError::from)?;
+        Self::ensure_restored_side_relations(&new_db)?;
         Ok(Self {
             db: new_db,
             active_embedding_set: Arc::new(RwLock::new(active_embedding_set)),
         })
+    }
+
+    /// Ensure side relations that the restore/dense-seed reindex path requires but that snapshots
+    /// predating those features do not contain. This explicitly creates the schema (non-permissive:
+    /// reindex reads still fail loudly if a *required* relation is genuinely absent and was not
+    /// created here). `node_content_key` is the proven gap — restored nodes simply have no known
+    /// content key until a re-parse populates it, so they embed fresh (no silent data skipping).
+    fn ensure_restored_side_relations(db: &Db<MemStorage>) -> Result<(), PlokeError> {
+        ploke_transform::schema::ensure_node_content_key_relation(db)
+            .map_err(|e| DbError::Cozo(format!("ensure node_content_key on restore: {e}")))?;
+        Ok(())
     }
 
     pub fn iter_relations(&self) -> Result<impl IntoIterator<Item = String>, PlokeError> {

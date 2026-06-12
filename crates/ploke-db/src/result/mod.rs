@@ -99,8 +99,13 @@ impl QueryResult {
 
                 let (start_byte, end_byte) = get_byte_offsets(&span_slice);
                 let content_key = if self.headers.iter().any(|h| h == "content_key") {
+                    // The query emits the nil UUID as the "no content key" sentinel (a literal
+                    // `null` in that datalog rule can be coerced to a `Validity` over temporal
+                    // data with retracted rows; the nil UUID avoids that type confusion). Content
+                    // keys are content hashes and are never nil, so nil safely maps to `None`.
                     row.get::<Option<Uuid>>("content_key")
                         .map_err(map_err)?
+                        .filter(|u| !u.is_nil())
                         .map(ContentKey)
                 } else {
                     None

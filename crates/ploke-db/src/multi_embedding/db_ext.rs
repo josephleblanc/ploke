@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, ops::Deref};
 
 use cozo::{DataValue, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
-use ploke_core::EmbeddingData;
+use ploke_core::{ContentKey, EmbeddingData};
 use ploke_core::embeddings::{
     EmbRelName, EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingSetId,
     EmbeddingShape, HnswRelName,
@@ -45,10 +45,6 @@ pub const METHOD_NODE_ANCESTOR_RULE: &str = r#"
 # Note: In syntax_edge, source is parent (impl/trait), target is child (associated item)
 parent_of[item_id, impl_id] := *syntax_edge{source_id: impl_id, target_id: item_id, relation_kind: "ImplAssociatedItem" @ 'NOW'}
 parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: item_id, relation_kind: "TraitAssociatedItem" @ 'NOW'}
-"#;
-
-const ROOT_MODULE_RULE: &str = r#"
-is_root_module[id] := *module{id}, *file_mod {owner_id: id}
 "#;
 
 /// Trait used to extend the database with embeddings-aware methods
@@ -665,11 +661,26 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         let node_relation_name = node_type.relation_str();
         let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
 
+        // IMPORTANT (Validity-coercion hardening): every temporal stored-relation read goes
+        // through a derived `live_*` rule that binds a value column under `@ 'NOW'` and projects
+        // ONLY non-`Validity` columns. The `batch` join then operates exclusively on derived
+        // relations (no `at` column in scope), so cozo's planner cannot route a `Validity` key
+        // into a `Uuid` output slot regardless of join order.
+        //
+        // `content_key` is intentionally NOT part of this join. Carrying it here required either a
+        // `content_key = null` default for nodes without a key or a `content_key @ 'NOW'` value
+        // bind unioned with the rest; over snapshot history with retracted rows cozo coerced a
+        // `Validity` into the `content_key` output column (the live `p1-contentkey-gate` panic
+        // `Expected Uuid, found Validity { retracted: true }`). Content keys are fetched in a
+        // separate, simple single-relation query below and merged in Rust.
         let script = format!(
             r#"
 {ancestor_rules}
 {method_ancestor_rule}
-{root_module_rule}
+
+    live_module[id, mod_hash] := *module {{ id, tracking_hash: mod_hash @ 'NOW' }}
+    live_file_mod[owner_id, file_path, namespace] := *file_mod {{ owner_id, file_path, namespace @ 'NOW' }}
+    is_root_module[id] := live_module[id, _], live_file_mod[id, _, _]
 
     has_embedding[id] := *{embed_rel} {{
             node_id: id,
@@ -686,40 +697,22 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         }},
         not has_embedding[id]
 
-    has_content_key[id, content_key] := *node_content_key {{
-            node_id: id,
-            content_key @ 'NOW'
-        }}
-
-    batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
+    batch[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
         needs_embedding[id, name, hash, span],
         ancestor[id, mod_id],
         is_root_module[mod_id],
-        *module{{ id: mod_id, tracking_hash: file_hash @ 'NOW' }},
-        *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW' }},
-        has_content_key[id, content_key],
+        live_module[mod_id, file_hash],
+        live_file_mod[mod_id, file_path, namespace],
         to_string(id) > to_string($cursor),
         string_id = to_string(id)
 
-    batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
-        needs_embedding[id, name, hash, span],
-        ancestor[id, mod_id],
-        is_root_module[mod_id],
-        *module{{ id: mod_id, tracking_hash: file_hash @ 'NOW' }},
-        *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW' }},
-        not has_content_key[id, _],
-        content_key = null,
-        to_string(id) > to_string($cursor),
-        string_id = to_string(id)
-
-    ?[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id] :=
-        batch[id, name, file_path, file_hash, hash, span, namespace, content_key, string_id]
+    ?[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
+        batch[id, name, file_path, file_hash, hash, span, namespace, string_id]
         :sort string_id
         :limit $limit
      "#,
             ancestor_rules = ANCESTOR_RULES_NOW,
             method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE,
-            root_module_rule = ROOT_MODULE_RULE,
             node_relation_name = node_relation_name,
             embed_rel = embed_rel,
         );
@@ -754,6 +747,35 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         );
         let mut v = QueryResult::from(query_result).to_embedding_nodes()?;
         v.truncate(limit.min(count_less_flat));
+
+        // Attach content keys via a separate, simple single-relation query (no joins / null
+        // defaults / negation), then merge in Rust. This keeps content-key reuse working without
+        // exposing the join above to the `content_key` Validity-coercion described in the comment.
+        // A missing `node_content_key` relation is a real schema-drift error and is propagated
+        // (the restore/dense-seed path ensures the relation before reindex; see
+        // `ensure_node_content_key_relation`).
+        if !v.is_empty() {
+            let ck_result = self
+                .run_script(
+                    "?[node_id, content_key] := *node_content_key { node_id, content_key @ 'NOW' }",
+                    BTreeMap::new(),
+                    cozo::ScriptMutability::Immutable,
+                )
+                .map_err(|e| DbError::Cozo(e.to_string()))?;
+            let mut content_keys: std::collections::HashMap<Uuid, Uuid> =
+                std::collections::HashMap::with_capacity(ck_result.rows.len());
+            for row in &ck_result.rows {
+                if let (Some(DataValue::Uuid(UuidWrapper(node_id))), Some(DataValue::Uuid(UuidWrapper(ck)))) =
+                    (row.first(), row.get(1))
+                {
+                    content_keys.insert(*node_id, *ck);
+                }
+            }
+            for emb in v.iter_mut() {
+                emb.content_key = content_keys.get(&emb.id).copied().map(ContentKey);
+            }
+        }
+
         tracing::debug!(
             target: "ploke-db::get_rel_with_cursor",
             rel = %node_relation_name,
@@ -2279,6 +2301,21 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
             return Ok(());
         };
         let db = Database::create_new_backup_default(&snapshot).await?;
+        // Fix B: the restore path (`create_new_backup_default`) must ensure `node_content_key`
+        // exists even for snapshots that predate it, so the dense-seed reindex cannot hard-crash
+        // with `Cannot find requested stored relation 'node_content_key'`.
+        let existing = db
+            .raw_query("::relations")
+            .map_err(DbError::from)?
+            .rows
+            .iter()
+            .filter_map(|r| r.first().and_then(|v| v.get_str().map(str::to_string)))
+            .collect::<Vec<_>>();
+        assert!(
+            existing.iter().any(|r| r == "node_content_key"),
+            "restore must ensure node_content_key relation (Fix B); relations: {existing:?}"
+        );
+
         let set = db.with_active_set(|s| s.clone())?;
         let baseline_complete = db.count_complete_embeddings(&set)?;
         let baseline_pending = db.count_unembedded_nonfiles()?;
@@ -2297,14 +2334,32 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
         }
         eprintln!("[replay] retracted {retracted} embedding rows under file {file_id}");
 
-        // Finalization queries that previously panicked with `Expected Uuid, found Validity`.
-        for ty in NodeType::primary_nodes() {
-            let _ = db.get_rel_with_cursor(ty, 64, Uuid::nil())?;
+        // The production indexer's pending/next-batch + finalization path. This is where the live
+        // loop panicked with `Expected Uuid, found Validity { retracted: true }` at HEAD `6f1bf388`.
+        // The coercion is plan-sensitive over the snapshot's retracted temporal history, so we
+        // stress each node type to defeat any "passed once by luck" outcome.
+        let mut errors: Vec<String> = Vec::new();
+        for _ in 0..8 {
+            for ty in NodeType::primary_nodes() {
+                if let Err(e) = db.get_rel_with_cursor(ty, 64, Uuid::nil()) {
+                    let msg = format!("{ty:?}: {e}");
+                    if !errors.contains(&msg) {
+                        eprintln!("[replay] get_rel_with_cursor {msg}");
+                        errors.push(msg);
+                    }
+                }
+            }
         }
+        assert!(
+            errors.is_empty(),
+            "get_rel_with_cursor must not coerce Validity on snapshot temporal data; errors: {errors:?}"
+        );
+
         let after_complete = db.count_complete_embeddings(&set)?;
         let after_pending = db.count_unembedded_nonfiles()?;
+        let pending_incl_methods = db.count_pending_embeddings_including_methods(&set)?;
         eprintln!(
-            "[replay] PASS no Validity panic: after_complete={after_complete} after_pending={after_pending}"
+            "[replay] PASS no Validity panic: after_complete={after_complete} after_pending={after_pending} pending_incl_methods={pending_incl_methods}"
         );
         assert!(
             after_complete <= baseline_complete,

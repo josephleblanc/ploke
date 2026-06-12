@@ -8,6 +8,93 @@
   - walkthrough `docs/active/agents/2026-06-02_prototype1-state-loop-walkthrough/README.md`
   - fix commits in HEAD: `79923b63`, `8e448db4`, `04c0d254`
 
+## UPDATE 2026-06-11 (late) — panic REPRODUCED on the real snapshot path; cache-plan trigger [VERIFIED]
+
+The owner was right: the prior "fix present in HEAD, can't reproduce" conclusion was a
+**green-on-the-wrong-path** result. The final live gate
+(`p1-contentkey-gate-final-20260611-224900`, log `ploke_eval_20260611_225019_990212.log`)
+hit `Expected Uuid, found Validity { ... retracted: ... }` at HEAD `6f1bf388` **with all
+fix commits present**, during the **post-patch reindex** ("Starting indexing with 34
+unembedded nodes", `indexer/mod.rs:563`) over a **restored cached starting-db snapshot**
+(`~/.ploke-eval/cache/starting-dbs/a5f6eb16…sqlite`, codestral set, created Jun 8).
+
+**Deterministic reproduction (real path):**
+`crates/ploke-db/src/multi_embedding/db_ext.rs::snapshot_retract_reindex_finalization_no_validity_panic`
+restores that snapshot and calls the production `Database::get_rel_with_cursor` per primary
+node type. **Only `Function` errors** with the exact signature; all other types pass. The
+retracted-row timestamp in the panic (`Reverse(1780977062383164)` ≈ Jun 8) is **baked into
+the snapshot**, not produced by the test's retract.
+
+**The real trigger is a cozo query-plan-cache effect, not a missing `@ 'NOW'`:**
+- Running the *byte-identical* `get_rel_with_cursor` script + params via `run_script`
+  **once** returns OK (64 rows). Running the **same text a second time** in the same
+  process returns the Validity error. (Proven: an in-function re-exec of the identical
+  script returns OK immediately before the real run returns ERR.)
+- A hand-built copy of the same query with *different whitespace* always passes — different
+  script text ⇒ fresh plan-cache key ⇒ compiled fresh ⇒ OK.
+- So: the **first** compilation of a given script text plans correctly; a **cached** plan
+  for the same text, over temporal data containing retracted rows, can route a `Validity`
+  key column into a `Uuid` output slot. The live loop calls `get_rel_with_cursor`
+  repeatedly (`next_batch`), so it hits the cached (bad) plan — which is why fresh-parse and
+  isolated single-shot probes never reproduced it.
+
+**Relationship between the two errors:** the `Cannot find requested stored relation
+'node_content_key'` error and the Validity panic are **independent and sequential**, not
+masking the same fault. On a pre-content-key snapshot, a reindex that runs *before* any
+re-parse hits the missing-relation error first (dense-seed-on-restore). In the live loop the
+post-patch **re-parse creates+populates `node_content_key`** (via `insert_node_content_key`)
+*before* the reindex, so the missing-relation error never surfaces and the Validity panic
+fires instead. The gate's log shows exactly this: no missing-relation error, Validity panic
+during post-patch reindex.
+
+**Consequence:** the committed value-binding fix (§7) is correct and necessary but **not
+sufficient** — it did not cover the shape that still trips on `function`.
+
+### FINAL VERIFIED ROOT CAUSE (corrects the cache hypothesis above) [VERIFIED]
+
+Deeper bisection (column-level inspection of the returned rows, not just Ok/Err of
+`run_script`) showed the cozo query **succeeds**; the `Expected Uuid, found Validity` error is
+raised by **`QueryResult::to_embedding_nodes()`** (`crates/ploke-db/src/result/mod.rs`) when
+`row.get::<Uuid>(...)` reads a column that cozo filled with a `Validity`. The offending column
+is **`content_key`** (col 7), and the leaked `Validity` timestamps match the **`function`
+relation's retracted `at`** rows.
+
+`get_rel_with_cursor` carried `content_key` as an output column of the big temporal join, with
+two batch rules: one binding `content_key @ 'NOW'` from `node_content_key`, and one defaulting
+`content_key = null` for nodes with no key. Over snapshot history with retracted rows, cozo
+coerces a `Validity` into that `content_key` column — and it does so for **every** row when
+`node_content_key` is empty/sparse (the stale-snapshot + dense-seed-on-restore case the gate
+hit). Neither moving temporal reads into derived `live_*` rules nor swapping the `null` literal
+for a nil-UUID sentinel removed the leak: the `content_key` column of *that join* is
+intrinsically poisoned. The plan-sensitivity observed earlier (1st-run OK / 2nd-run ERR,
+whitespace-dependent) was a symptom of this same coercion under different cozo query plans.
+
+**This is why only `Function` failed in the replay:** `function` is the relation whose
+retracted-row history was rich enough for cozo to route its `at` into `content_key`; other
+primary relations did not (on this snapshot).
+
+### THE FIX (verified fail-before → pass-after on the real snapshot path) [VERIFIED]
+
+1. **Remove `content_key` from the `get_rel_with_cursor` join entirely.** The batch query now
+   returns 8 columns (no `content_key`), built only from derived `live_module` / `live_file_mod`
+   / `needs_embedding` rules (each binds a value under `@ 'NOW'`, projecting no `at`).
+2. **Fetch content keys in a separate, simple single-relation query**
+   (`?[node_id, content_key] := *node_content_key { node_id, content_key @ 'NOW' }`) and merge
+   them onto the `EmbeddingData` rows in Rust. A simple single-relation `value @ 'NOW'` read is
+   the blessed pattern (same shape as `vector @ 'NOW'`) and does not coerce. A **missing**
+   `node_content_key` relation is propagated as an error (non-permissive), not swallowed.
+3. **Fix B (restore guard):** `Database::create_new_backup_default` / `create_new_backup` now
+   call `ensure_node_content_key_relation` so a snapshot predating the relation cannot hard-crash
+   the dense-seed reindex. Restored nodes simply have no known content key until a re-parse
+   populates it (embed fresh; no silent skipping).
+
+Evidence: `snapshot_retract_reindex_finalization_no_validity_panic` over the gate's real
+snapshot (`a5f6eb16…sqlite`) **fails-before** (`Expected Uuid, found Validity { … retracted }`
+on `get_rel_with_cursor(Function)`) and **passes-after** the fix, across an 8× stress loop over
+all primary node types. Content-key reuse regression test
+`reindex_after_retract_recomputes_changed_reuses_unchanged` still passes; full `ploke-db` lib
+suite (105 tests) green.
+
 ## 0. TL;DR (true root cause)
 
 The panic `Expected Uuid, found Validity { retracted: true }` came from re-index /
