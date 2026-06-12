@@ -294,6 +294,33 @@ pub fn setup_db_full_multi_embedding(
     setup_db_create_multi_embeddings(db)
 }
 
+/// Path-based variant of [`setup_db_full_multi_embedding`].
+///
+/// Parses, transforms, and seeds the multi-embedding schema for an arbitrary crate
+/// directory rather than a fixture name under `tests/fixture_crates`. This lets callers
+/// copy a target crate to a different absolute root (e.g. a temp dir simulating a second
+/// worktree checkout) and build a DB from that root, so content-key reuse across roots
+/// can be exercised end to end.
+pub fn setup_db_full_multi_embedding_at_path(
+    crate_path: &Path,
+) -> Result<cozo::Db<MemStorage>, ploke_error::Error> {
+    let db = cozo::Db::new(MemStorage::default()).expect("Failed to create database");
+    db.initialize().expect("Failed to initialize database");
+    ploke_transform::schema::create_schema_all(&db)?;
+
+    let discovery_output = run_discovery_phase(None, &[crate_path.to_path_buf()])?;
+    let results_with_errors = analyze_files_parallel(&discovery_output, 0);
+    let mut successful_graphs = Vec::with_capacity(results_with_errors.len());
+    for result in results_with_errors {
+        successful_graphs.push(result?);
+    }
+    let mut merged = ParsedCodeGraph::merge_new(successful_graphs)?;
+    let tree = merged.build_tree_and_prune()?;
+    ploke_transform::transform::transform_parsed_graph(&db, merged, &tree)?;
+
+    setup_db_create_multi_embeddings(db)
+}
+
 #[cfg(feature = "test_setup")]
 pub fn setup_db_full_workspace_fixture(
     fixture: &'static str,

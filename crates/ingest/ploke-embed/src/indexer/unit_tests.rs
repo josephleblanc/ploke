@@ -1405,3 +1405,518 @@ async fn content_cache_cold_seed_embeds_all_warm_seed_reuses_vectors() -> Result
     let _ = std::fs::remove_file(cache_path);
     Ok(())
 }
+
+/// Live, real-provider proof that content-keyed dense embedding reuse works end to end.
+///
+/// Unlike the mock-based gates above, this hits the REAL OpenRouter embeddings API through the
+/// production `IndexerTask` + `ContentEmbeddingCache` path. It is `#[ignore]`d (real spend) and
+/// additionally no-ops unless `OPENROUTER_API_KEY` is present and `OPENROUTER_EMBEDDINGS_URL` is
+/// unset, so it only runs when explicitly invoked with `--ignored`.
+///
+/// Run with:
+/// `OPENROUTER_API_KEY=... cargo test -p ploke-embed --features live_api_tests \
+///   live_content_keyed_embedding_reuse_end_to_end -- --ignored --nocapture`
+mod live_content_key_reuse {
+    use std::collections::{HashMap, HashSet};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use cozo::{DataValue, Vector};
+    use ploke_core::embeddings::{
+        EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
+    };
+    use ploke_core::{ContentKey, RetrievalScope};
+    use ploke_db::{Database, NodeType};
+    use ploke_db::multi_embedding::ContentEmbeddingCache;
+    use ploke_db::multi_embedding::db_ext::EmbeddingExt as _;
+    use ploke_db::multi_embedding::hnsw_ext::HnswExt as _;
+    use ploke_db::multi_embedding::schema::EmbeddingSetExt as _;
+    use ploke_io::IoManagerHandle;
+    use ploke_test_utils::{
+        fixtures_crates_dir, setup_db_full_multi_embedding,
+        setup_db_full_multi_embedding_at_path,
+    };
+    use uuid::Uuid;
+
+    use crate::cancel_token::CancellationToken;
+    use crate::config::{OpenRouterConfig, TruncatePolicy};
+    use crate::error::EmbedError;
+    use crate::indexer::{EmbeddingProcessor, EmbeddingSource, IndexerTask};
+    use crate::providers::openrouter::OpenRouterBackend;
+    use crate::runtime::EmbeddingRuntime;
+
+    const FIXTURE: &str = "fixture_tracking_hash";
+    const MODEL: &str = "mistralai/codestral-embed-2505";
+    const DIMS: usize = 1536;
+
+    fn live_gate_satisfied() -> bool {
+        let key_ok = std::env::var("OPENROUTER_API_KEY")
+            .ok()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        let url_unset = std::env::var("OPENROUTER_EMBEDDINGS_URL").is_err();
+        key_ok && url_unset
+    }
+
+    fn openrouter_processor() -> EmbeddingProcessor {
+        let cfg = OpenRouterConfig {
+            model: MODEL.to_string(),
+            dimensions: Some(DIMS),
+            request_dimensions: None,
+            snippet_batch_size: 100,
+            max_in_flight: 2,
+            requests_per_second: None,
+            max_attempts: 4,
+            initial_backoff_ms: 500,
+            max_backoff_ms: 10_000,
+            input_type: Some("code-snippet".into()),
+            provider_order: None,
+            allow_fallbacks: None,
+            timeout_secs: 40,
+            truncate_policy: TruncatePolicy::Truncate,
+        };
+        EmbeddingProcessor::new(EmbeddingSource::OpenRouter(
+            OpenRouterBackend::new(&cfg).expect("OpenRouter backend init"),
+        ))
+    }
+
+    fn openrouter_set() -> EmbeddingSet {
+        EmbeddingSet::new(
+            EmbeddingProviderSlug::new_from_str("openrouter"),
+            EmbeddingModelId::new_from_str(MODEL),
+            EmbeddingShape::new_dims_default(DIMS as u32),
+        )
+    }
+
+    /// Build a runtime over the DB's shared active-set handle and activate the OpenRouter set so
+    /// the DB vector relation and the runtime agree (production hot-swap path).
+    fn activate_openrouter(db: &Arc<Database>) -> Result<Arc<EmbeddingRuntime>, EmbedError> {
+        let runtime = Arc::new(EmbeddingRuntime::from_shared_set(
+            Arc::clone(&db.active_embedding_set),
+            openrouter_processor(),
+        ));
+        runtime.activate(db, openrouter_set(), Arc::new(openrouter_processor()))?;
+        Ok(runtime)
+    }
+
+    /// Drive the production indexer (`next_batch` -> `process_batch`) to completion against a real
+    /// provider runtime and the supplied persistent content cache.
+    async fn run_real_index(
+        db: &Arc<Database>,
+        runtime: Arc<EmbeddingRuntime>,
+        cache: Arc<ContentEmbeddingCache>,
+    ) -> Result<(), EmbedError> {
+        let io = IoManagerHandle::new();
+        let (cancellation_token, cancel_handle) = CancellationToken::new();
+        let indexer = IndexerTask::new(
+            Arc::clone(db),
+            io,
+            runtime,
+            cancellation_token,
+            cancel_handle,
+            Some(64),
+        )
+        .with_content_cache(cache);
+
+        let total = db.count_unembedded_nonfiles()?;
+        let mut processed = 0usize;
+        while let Some(batch) = indexer.next_batch(total).await? {
+            let node_count = batch.iter().fold(0, |acc, typed| acc + typed.v.len());
+            indexer.process_batch(batch, |_, _| {}).await?;
+            processed += node_count;
+            if processed >= total {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Content keys of the nodes pending embedding, enumerated through the exact
+    /// `get_rel_with_cursor` path the indexer's `next_batch` draws from (which populates
+    /// `content_key`). Fails loudly if any pending node lacks a content key, since that would
+    /// otherwise force a real provider call on the warm run.
+    fn unembedded_content_keys(db: &Database) -> Result<Vec<ContentKey>, EmbedError> {
+        let mut keys = Vec::new();
+        for node_type in NodeType::primary_nodes() {
+            let batch = db
+                .get_rel_with_cursor(node_type, 100_000, Uuid::nil())
+                .map_err(EmbedError::from)?;
+            for emb in batch.v {
+                let key = emb.content_key.ok_or_else(|| {
+                    EmbedError::NotImplemented(format!(
+                        "pending node {} ({}) has no content key",
+                        emb.id, emb.name
+                    ))
+                })?;
+                keys.push(key);
+            }
+        }
+        Ok(keys)
+    }
+
+    fn db_content_keys(db: &Database) -> Result<HashSet<ContentKey>, EmbedError> {
+        let rows = db.raw_query("?[content_key] := *node_content_key { content_key }")?;
+        let mut keys = HashSet::new();
+        for row in rows.rows {
+            keys.insert(ContentKey(ploke_db::to_uuid(&row[0])?));
+        }
+        Ok(keys)
+    }
+
+    /// Map every stored node vector back to its content key for cross-run vector comparison.
+    fn db_vectors_by_content_key(
+        db: &Database,
+        set: &EmbeddingSet,
+    ) -> Result<HashMap<ContentKey, Vec<f32>>, EmbedError> {
+        let script = format!(
+            "?[content_key, vector] := *node_content_key {{ node_id, content_key }}, \
+             *{} {{ node_id, vector }}",
+            set.rel_name()
+        );
+        let rows = db.raw_query(&script)?;
+        let mut out = HashMap::new();
+        for row in rows.rows {
+            let key = ContentKey(ploke_db::to_uuid(&row[0])?);
+            let vector = match &row[1] {
+                DataValue::Vec(Vector::F32(values)) => values.iter().copied().collect(),
+                other => {
+                    return Err(EmbedError::NotImplemented(format!(
+                        "unexpected embedding vector: {other:?}"
+                    )));
+                }
+            };
+            out.insert(key, vector);
+        }
+        Ok(out)
+    }
+
+    fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            let from = entry.path();
+            let to = dst.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_dir_recursive(&from, &to)?;
+            } else {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn vectors_equal(a: &[f32], b: &[f32]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "live OpenRouter embedding spend; run explicitly with --ignored"]
+    async fn live_content_keyed_embedding_reuse_end_to_end() -> Result<(), EmbedError> {
+        if !live_gate_satisfied() {
+            eprintln!(
+                "SKIP live_content_keyed_embedding_reuse_end_to_end: set OPENROUTER_API_KEY and \
+                 unset OPENROUTER_EMBEDDINGS_URL to run the real-provider proof"
+            );
+            return Ok(());
+        }
+
+        let set = openrouter_set();
+        let cache_path = std::env::temp_dir().join(format!(
+            "ploke-live-content-key-reuse-{}.cozo.sqlite",
+            Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&cache_path);
+        let cache = Arc::new(ContentEmbeddingCache::open(&cache_path)?);
+        eprintln!("[live] cold content cache: {}", cache_path.display());
+
+        // ---------- Criterion 1: COLD index with real embeddings populates the cache ----------
+        let cold_db = Arc::new(Database::new(
+            setup_db_full_multi_embedding(FIXTURE)
+                .expect("cold fixture multi-embedding setup"),
+        ));
+        let cold_runtime = activate_openrouter(&cold_db)?;
+        let cold_unembedded = cold_db.count_unembedded_nonfiles()?;
+        assert!(cold_unembedded > 0, "fixture must have unembedded nodes");
+
+        run_real_index(&cold_db, Arc::clone(&cold_runtime), Arc::clone(&cache)).await?;
+        assert_eq!(
+            cold_db.count_unembedded_nonfiles()?,
+            0,
+            "cold real index must embed every node"
+        );
+
+        // The embedded universe is the set of content keys that actually received a stored vector
+        // (not every node_content_key row: file/module-scoped nodes carry content keys but are not
+        // embedded as non-file nodes).
+        let cold_embedded = db_vectors_by_content_key(&cold_db, &set)?;
+        let embedded_universe: Vec<ContentKey> = cold_embedded.keys().copied().collect();
+        assert!(
+            !embedded_universe.is_empty(),
+            "cold run must embed at least one content-keyed node"
+        );
+        let cold_cache_hits = cache.get_batch(&set, &embedded_universe)?;
+        assert_eq!(
+            cold_cache_hits.len(),
+            embedded_universe.len(),
+            "every embedded content key must be present in the cache after the cold run"
+        );
+        for (key, vector) in &cold_cache_hits {
+            assert_eq!(vector.len(), DIMS, "cached vector for {key:?} must be 1536-d");
+            assert!(
+                vector.iter().any(|v| *v != 0.0),
+                "cached vector for {key:?} must contain real non-zero values"
+            );
+        }
+        let cold_cache_count = cold_cache_hits.len();
+        let cold_keys = db_content_keys(&cold_db)?;
+        assert!(cache_path.exists(), "content cache file must exist on disk");
+        eprintln!(
+            "[live] PASS criterion 1: cold embedded {} nodes; cache has {} real 1536-d vectors \
+             ({} total content keys parsed)",
+            cold_unembedded,
+            cold_cache_count,
+            cold_keys.len()
+        );
+
+        // ---------- Criterion 2: WARM index at a DIFFERENT absolute root reuses with 0 calls ----
+        let warm_root = std::env::temp_dir().join(format!("ploke-live-warm-root-{}", Uuid::new_v4()));
+        copy_dir_recursive(&fixtures_crates_dir().join(FIXTURE), &warm_root.join(FIXTURE))
+            .expect("copy fixture crate to second root");
+        let warm_db = Arc::new(Database::new(
+            setup_db_full_multi_embedding_at_path(&warm_root.join(FIXTURE))
+                .expect("warm fixture multi-embedding setup at second root"),
+        ));
+        let warm_runtime = activate_openrouter(&warm_db)?;
+        let warm_unembedded = warm_db.count_unembedded_nonfiles()?;
+        assert!(warm_unembedded > 0, "warm db must start unembedded");
+
+        let warm_keys = db_content_keys(&warm_db)?;
+        assert_eq!(
+            warm_keys, cold_keys,
+            "content keys must be identical across absolute roots (path-independent reuse)"
+        );
+        // Airtight 'zero provider calls' precondition: enumerate EXACTLY the nodes the warm indexer
+        // will process (the same `get_unembedded_node_data` path `next_batch` draws from) and assert
+        // every one already has its content key cached. With no misses, `process_batch` never calls
+        // the provider.
+        let warm_to_embed = unembedded_content_keys(&warm_db)?;
+        assert!(
+            !warm_to_embed.is_empty(),
+            "warm db must have nodes pending embedding"
+        );
+        let warm_precache_hits = cache.get_batch(&set, &warm_to_embed)?;
+        assert_eq!(
+            warm_precache_hits.len(),
+            warm_to_embed.len(),
+            "every warm node pending embedding must be a cache hit before indexing \
+             (=> zero provider calls): {}/{} cached",
+            warm_precache_hits.len(),
+            warm_to_embed.len()
+        );
+
+        run_real_index(&warm_db, Arc::clone(&warm_runtime), Arc::clone(&cache)).await?;
+        assert_eq!(
+            warm_db.count_unembedded_nonfiles()?,
+            0,
+            "warm index must finish fully embedded purely from cache"
+        );
+        // Cache universe must be unchanged: warm embedded the same content-key set as cold.
+        let warm_cache_after = cache.get_batch(&set, &embedded_universe)?;
+        assert_eq!(
+            warm_cache_after.len(),
+            cold_cache_count,
+            "warm run must not change the embedded cache universe"
+        );
+        // Reused vectors must match the cold-run vectors exactly.
+        let cold_vectors = db_vectors_by_content_key(&cold_db, &set)?;
+        let warm_vectors = db_vectors_by_content_key(&warm_db, &set)?;
+        assert_eq!(
+            warm_vectors.len(),
+            cold_vectors.len(),
+            "warm db must store one vector per content key"
+        );
+        for (key, warm_vec) in &warm_vectors {
+            let cold_vec = cold_vectors
+                .get(key)
+                .expect("warm content key must exist in cold run");
+            assert!(
+                vectors_equal(warm_vec, cold_vec),
+                "reused vector for {key:?} must exactly match the cold-run vector"
+            );
+        }
+        eprintln!(
+            "[live] PASS criterion 2: warm root {} reused {} vectors, 0 new cache rows, exact match",
+            warm_root.display(),
+            warm_vectors.len()
+        );
+
+        // ---------- Criterion 3: editing ONE item's content key incurs exactly one real embed ----
+        // Capture a real, fully-populated embeddable node (valid file path + byte span) from a
+        // fresh DB, then simulate an edit by giving it a brand-new content key. Processing only
+        // that one item must miss the cache and trigger exactly one real provider embedding.
+        let edit_db = Arc::new(Database::new(
+            setup_db_full_multi_embedding(FIXTURE).expect("edit fixture setup"),
+        ));
+        let edit_runtime = activate_openrouter(&edit_db)?;
+        let mut edited_batch = edit_db
+            .get_unembedded_node_data(1, 0)?
+            .into_iter()
+            .next()
+            .expect("expected at least one embeddable node");
+        let edited_key = ContentKey(Uuid::new_v4());
+        edited_batch.v.truncate(1);
+        edited_batch.v[0].content_key = Some(edited_key);
+
+        assert!(
+            cache
+                .get_batch(&set, &[edited_key])?
+                .is_empty(),
+            "freshly-minted edited content key must be absent from the cache"
+        );
+
+        let io = IoManagerHandle::new();
+        let (cancel_token, cancel_handle) = CancellationToken::new();
+        let edit_indexer = IndexerTask::new(
+            Arc::clone(&edit_db),
+            io,
+            Arc::clone(&edit_runtime),
+            cancel_token,
+            cancel_handle,
+            Some(8),
+        )
+        .with_content_cache(Arc::clone(&cache));
+        edit_indexer
+            .process_batch(vec![edited_batch], |_, _| {})
+            .await?;
+
+        let edited_hit = cache.get_batch(&set, &[edited_key])?;
+        assert_eq!(
+            edited_hit.len(),
+            1,
+            "edited content key must be embedded and cached exactly once"
+        );
+        assert!(
+            edited_hit
+                .get(&edited_key)
+                .is_some_and(|v| v.len() == DIMS && v.iter().any(|x| *x != 0.0)),
+            "edited item must receive a real non-zero 1536-d vector"
+        );
+        // Unchanged items remain reusable: the cold universe is still fully cached and unchanged.
+        let after_edit_universe =
+            cache.get_batch(&set, &cold_keys.iter().copied().collect::<Vec<_>>())?;
+        assert_eq!(
+            after_edit_universe.len(),
+            cold_cache_count,
+            "unchanged content keys must remain cached and reusable after the edit"
+        );
+        eprintln!(
+            "[live] PASS criterion 3: edited key {edited_key:?} triggered exactly one real embed; \
+             unchanged items still reuse"
+        );
+
+        // ---------- Criterion 4: real edit->retract->reindex completes with NO Cozo panic --------
+        let active_set = cold_db.with_active_set(|s| s.clone())?;
+        let seeded_rows = cold_db.count_embeddings_for_set(&active_set)?;
+        let file_id = cold_db
+            .get_file_data()?
+            .first()
+            .map(|file| file.id)
+            .expect("fixture must contain at least one file");
+        let mut retracted_any = false;
+        for node_ty in NodeType::primary_nodes() {
+            let res = cold_db
+                .retract_embedded_files(file_id, node_ty)
+                .map_err(EmbedError::from)?;
+            retracted_any |= !res.rows.is_empty();
+        }
+        assert!(retracted_any, "retracting a seeded file must drop embedding rows");
+
+        let after_retract_rows = cold_db.count_embeddings_for_set(&active_set)?;
+        assert!(
+            after_retract_rows < seeded_rows,
+            "retraction must reduce embedded rows ({after_retract_rows} < {seeded_rows})"
+        );
+        // The finalization stat query is the one that previously panicked with
+        // `Expected Uuid, found Validity`; it must agree with the raw row count.
+        assert_eq!(
+            cold_db.count_complete_embeddings(&active_set)?,
+            after_retract_rows,
+            "complete-embedding stat must track retraction without a Cozo Validity panic"
+        );
+        assert!(
+            cold_db.count_unembedded_nonfiles()? > 0,
+            "retracted nodes must become pending again"
+        );
+
+        // Reindex: content is unchanged so every retracted node reuses its cached vector.
+        run_real_index(&cold_db, Arc::clone(&cold_runtime), Arc::clone(&cache)).await?;
+        assert_eq!(
+            cold_db.count_unembedded_nonfiles()?,
+            0,
+            "reindex after retract must complete with no remaining unembedded nodes"
+        );
+        let reindexed_rows = cold_db.count_embeddings_for_set(&active_set)?;
+        assert_eq!(
+            reindexed_rows, seeded_rows,
+            "reindex must restore every embedding row"
+        );
+        assert_eq!(
+            cold_db.count_complete_embeddings(&active_set)?,
+            reindexed_rows,
+            "complete-embedding stat must equal the embedded-row count after reindex"
+        );
+        eprintln!(
+            "[live] PASS criterion 4: retract({seeded_rows}->{after_retract_rows}) + reindex(->{reindexed_rows}) \
+             completed with no Cozo Validity panic"
+        );
+
+        // ---------- Criterion 5: a dense query returns plausibly relevant results ----------------
+        cold_db.create_embedding_index(&active_set)?;
+        let query = "function that doubles an integer by multiplying it by two";
+        let query_vec = cold_runtime
+            .generate_embeddings(vec![query.to_string()])
+            .await?
+            .into_iter()
+            .next()
+            .expect("query embedding");
+        assert_eq!(query_vec.len(), DIMS, "query embedding must be 1536-d");
+
+        let results = cold_db.search_similar_for_set(
+            &active_set,
+            NodeType::Function,
+            RetrievalScope::LoadedWorkspace,
+            query_vec,
+            5,
+            16,
+            5,
+            None,
+        )?;
+        assert!(
+            !results.typed_data.v.is_empty(),
+            "dense query must return at least one function"
+        );
+        assert_eq!(
+            results.typed_data.v.len(),
+            results.dist.len(),
+            "distances must align with returned nodes"
+        );
+        let ranked: Vec<(String, f64)> = results
+            .typed_data
+            .v
+            .iter()
+            .zip(results.dist.iter())
+            .map(|(node, dist)| (node.name.clone(), *dist))
+            .collect();
+        eprintln!("[live] dense query ranking for {query:?}: {ranked:?}");
+        assert!(
+            ranked.iter().any(|(name, _)| name == "function_one"),
+            "the relevant `function_one` (a * 2) must appear in dense results, got {ranked:?}"
+        );
+        eprintln!("[live] PASS criterion 5: dense retrieval returned relevant results");
+
+        // Cleanup (best-effort).
+        let _ = std::fs::remove_file(&cache_path);
+        let _ = std::fs::remove_dir_all(&warm_root);
+        Ok(())
+    }
+}
