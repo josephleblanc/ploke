@@ -167,16 +167,62 @@ drives the genuine indexer + `retract_embedded_files` + finalization stat querie
   `get_rel_with_cursor` still **passed** on fresh-parse fixture data. The
   `Expected Uuid, found Validity` signature needs snapshot data (§6).
 
-## 9. Status / open items
+## 9. Live validation (Phase 5) [VERIFIED]
 
-- Model: built and corroborated. The **value-binding** invariant is the true fix class.
-- The exact panic remains provable only on the live snapshot path; a fresh live
-  prototype1 loop that actually reaches post-patch re-index is the decisive check.
+- **Live OpenRouter content-key e2e** `live_content_keyed_embedding_reuse_end_to_end`
+  (`--features live_api_tests --ignored`, real provider) **passed**, including
+  **Criterion 4: retract(3→0) + reindex(→3) completed with no Cozo Validity panic**,
+  plus cross-worktree cache reuse, single-embed-on-edit, and dense retrieval. This
+  exercises the real production indexer + content cache + `retract_embedded_files` +
+  finalization stat path against the live embedding provider. Binary/test built at HEAD.
+
+## 10. NEW BLOCKER — snapshot schema drift on `node_content_key` [VERIFIED]
+
+A deterministic historical replay over a **real cached starting-db snapshot**
+(`crates/ploke-db/src/multi_embedding/db_ext.rs::snapshot_retract_reindex_finalization_no_validity_panic`,
+env-gated on `PLOKE_REPLAY_SNAPSHOT`) surfaced a different, currently-live failure:
+
+```
+Error: Cannot find requested stored relation 'node_content_key'
+```
+
+Cause: **every cached snapshot under `~/.ploke-eval/cache/starting-dbs/` predates the
+`node_content_key` relation** (newest `.sqlite` is Jun 9; the content-key feature is
+newer on this branch). `ensure_node_content_key_relation` is called **only** from
+`insert_node_content_key` (fresh parse/transform). The restore + dense-seed path
+(`create_new_backup_default` → `run_cache_aware_workspace_index` → `get_rel_with_cursor`,
+which references `*node_content_key`) **never creates the relation**, so the fixed
+finalization query fails on a stale snapshot.
+
+Impact: this **blocks the requested dense-seed live loop**
+(`PLOKE_EVAL_HEADLESS_DENSE_SEED=1`) on any pre-content-key snapshot, and is the more
+likely current failure surface than the original Validity panic. It is independent of
+the Validity fix.
+
+**Guardrail decision required (do not fix silently — AGENTS.md backup-fixture rules):**
+- Option A (preferred per AGENTS.md): regenerate the starting-db snapshots on this
+  branch so they contain `node_content_key`.
+- Option B (explicit migration): ensure an empty `node_content_key` relation on restore
+  (non-permissive: restored nodes simply have no known content key → embed fresh).
+- Option C (rejected): make the finalization query tolerate the missing relation —
+  this weakens behavior and is disallowed without explicit approval.
+
+## 11. Status / open items
+
+- Model: built and corroborated. The **value-binding** invariant is the true fix class
+  and is in HEAD.
+- Exact `Expected Uuid, found Validity` panic: **not reproducible** in any
+  fresh-parse/synthetic/real-snapshot harness available here (snapshots predate the
+  content-key schema, and fresh-parse data does not trigger the planner coercion even
+  with the original buggy binding). The Validity fix is sound hardening regardless.
+- Fresh dense-seed live loop: **blocked** by §10 snapshot drift pending owner decision.
 - The abandoned campaign `p1-contentkey-gate-final-20260611-224900` "loaded cached
   starting db snapshot and **skipped reindexing**", so it does **not** itself prove the
-  panic; it is preserved as evidence only.
+  panic; preserved as evidence only.
 
-## 10. Probe cleanup
+## 12. Test artifacts / cleanup
 
-Temporary `probe_*` tests added to `db_ext.rs` during this investigation were reverted;
+- Kept (committed): `snapshot_retract_reindex_finalization_no_validity_panic`
+  (`#[ignore]`, env-gated historical replay over a real snapshot).
+- Temporary `probe_*` scaffolding tests added to `db_ext.rs` during this investigation were reverted;
 their findings are captured in §2. Do not re-commit them.

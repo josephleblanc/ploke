@@ -2262,6 +2262,57 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
         Ok(())
     }
 
+    /// Historical replay over a REAL cached starting-db snapshot (full temporal history) that the
+    /// live prototype1 loop restores via `Database::create_new_backup_default`. Drives the
+    /// production retract -> reindex-finalization query path (`retract_embedded_files` +
+    /// `get_rel_with_cursor` + `count_complete_embeddings` + `count_unembedded_nonfiles`) and
+    /// asserts NO Cozo `Expected Uuid, found Validity` panic.
+    ///
+    /// Gated on `PLOKE_REPLAY_SNAPSHOT` (a `~/.ploke-eval/cache/starting-dbs/<sha>.sqlite` path)
+    /// because snapshots are machine-local and not in-repo. Run with:
+    /// `PLOKE_REPLAY_SNAPSHOT=<path> cargo test -p ploke-db --lib snapshot_retract_reindex_finalization_no_validity_panic -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "requires a machine-local PLOKE_REPLAY_SNAPSHOT snapshot path"]
+    async fn snapshot_retract_reindex_finalization_no_validity_panic() -> Result<(), PlokeError> {
+        let Ok(snapshot) = std::env::var("PLOKE_REPLAY_SNAPSHOT") else {
+            eprintln!("SKIP: set PLOKE_REPLAY_SNAPSHOT to a starting-db .sqlite path");
+            return Ok(());
+        };
+        let db = Database::create_new_backup_default(&snapshot).await?;
+        let set = db.with_active_set(|s| s.clone())?;
+        let baseline_complete = db.count_complete_embeddings(&set)?;
+        let baseline_pending = db.count_unembedded_nonfiles()?;
+        eprintln!(
+            "[replay] restored snapshot active_set={} baseline_complete={baseline_complete} baseline_pending={baseline_pending}",
+            set.rel_name()
+        );
+
+        let files = db.get_file_data()?;
+        let file_id = files.first().map(|f| f.id).expect("snapshot should have a file module");
+
+        let mut retracted = 0usize;
+        for ty in NodeType::primary_nodes() {
+            let res = db.retract_embedded_files(file_id, ty)?;
+            retracted += res.rows.len();
+        }
+        eprintln!("[replay] retracted {retracted} embedding rows under file {file_id}");
+
+        // Finalization queries that previously panicked with `Expected Uuid, found Validity`.
+        for ty in NodeType::primary_nodes() {
+            let _ = db.get_rel_with_cursor(ty, 64, Uuid::nil())?;
+        }
+        let after_complete = db.count_complete_embeddings(&set)?;
+        let after_pending = db.count_unembedded_nonfiles()?;
+        eprintln!(
+            "[replay] PASS no Validity panic: after_complete={after_complete} after_pending={after_pending}"
+        );
+        assert!(
+            after_complete <= baseline_complete,
+            "retraction must not increase complete count ({after_complete} <= {baseline_complete})"
+        );
+        Ok(())
+    }
+
     #[test]
     fn fixture_nodes_setup_populates_node_content_key() -> Result<(), PlokeError> {
         let db = Database::new(setup_db()?);
