@@ -218,9 +218,10 @@ In `parser/visitor/type_processing.rs`:
 - Const arguments are ignored, so `A<3>` and `A<4>` in one scope share a type ID.
 - `impl !Trait for X` is stored without the `!`.
 
-**F33. The 2015 converter hides failures.** `parser/utils.rs:146` turns an unknown type
+**F33. The 2015 converter hides failures.** **Fixed.** `parser/utils.rs:146` turns an unknown type
 into `{}` tokens, a const argument that does not parse becomes `_`, and
 `attribute_processing_syn1.rs` drops attributes that fail to convert, including `cfg`.
+Such a file now fails with the location and text of the type or attribute (`visitor/supported_syntax.rs`).
 
 **F34. Macro calls that produce items leave no trace.** The sample has 5,664 at module
 level, 597 in impls and 80 in traits. Expanding them is out of scope for `syn`, but
@@ -229,9 +230,10 @@ This spreads: a macro can hide `mod` lines, and with them whole files. `serde_co
 with no functions, impls or traits, and `tokio` keeps 45 of 286 files. See
 [compilation-model.md](compilation-model.md).
 
-**F35. `TypeNode::Unknown` is never used in practice.** 0 of 1,005,609 type nodes across
-674 published crates. It can become an error without failing any of them. It also has
-its own database relation, `UnknownTypeSchema`.
+**F35. `TypeNode::Unknown` is never used in practice.** **Fixed: removed.** 0 of 1,005,609 type nodes across
+674 published crates. An unsupported type is now an error, and the `unknown_type` table is gone. Of 936 published crates, 920 finished
+within 10 seconds, with the same result before and after. Still dropped silently: trait bounds `syn` cannot classify, such as
+`~const Trait`, and `use<..>` captures.
 
 Smaller: `src/mod.rs` is skipped when the library root is outside `src/`, even if a
 `#[path]` uses it (`build_parse_inputs`; probably why `serde_derive_internals` keeps

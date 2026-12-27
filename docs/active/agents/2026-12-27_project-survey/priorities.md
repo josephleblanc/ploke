@@ -21,7 +21,7 @@ Backup fixtures can be regenerated when the schema changes (owner, 2026-12-27).
 | ~~Valid crates that cannot be stored~~ | F36 | done |
 | ~~Table keys~~ | F38 | done; old saved databases must be rebuilt |
 | Count unresolved imports and types by cause | F30, F31 | medium |
-| Turn unused fallbacks into errors | F33, F35 | small |
+| ~~Turn unused fallbacks into errors~~ | F33, F35 | done |
 | `?Sized`, const arguments | F32 | small |
 | Edition 2015 gaps | F10 | medium |
 
