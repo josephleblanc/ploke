@@ -72,6 +72,6 @@
 
 - [~] 5.1 Working definition of `syn_parser` and the code graph: drafted, needs the owner's corrections
 - [x] 5.2 Index of past designs ([design-history.md](design-history.md)). `docs/archive/agents/2026-04` was mostly not read
-- [~] 5.3 Macro expansion experiment (local branch `nomon/mbe-experiment`)
-- [ ] 5.4 Fixes that do not depend on the design: F36, F38, F33, F35
+- [x] 5.3 Macro expansion experiment: 99.4% of files found, results in [compilation-model.md](compilation-model.md) (local branch `nomon/mbe-experiment`)
+- [~] 5.4 Fixes that do not depend on the design: F36 and F38 in progress, then F33 and F35
 - [ ] 5.5 Design for targets, `cfg`, macros and re-exports, from the results of 5.1 and 5.3

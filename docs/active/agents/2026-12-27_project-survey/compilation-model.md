@@ -112,17 +112,59 @@ These are two features:
   missing files. Re-exports explain some of them; the share is not measured. serde needs it as well.
 - **Shortest public path** is a query on top, for telling a model what to import. Nothing outside tests calls it.
 
-## Direction this suggests, to be tested
+## Experiment: finding files the way rustc does
+
+Question: if ploke removes inactive items, expands macros and loads files in one loop, how many of the files
+rustc compiled does it find? Measured on 881 published crates (11,877 files), using the features, custom
+`cfg`s and file lists from real builds on this machine.
+
+| Expanded | Files found | Crates complete |
+|---|---:|---:|
+| Nothing | 10,735 (90.4%) | 814 |
+| Wrappers only | 11,653 (98.1%) | 831 |
+| All local `macro_rules!` | 11,750 (98.9%) | 844 |
+| All local, plus `cfg_if!` | 11,801 (99.4%) | 862 |
+| Same, plus `include!` | 11,867 (99.9%) | 874 |
+
+No run included a file that rustc had not compiled. The totals were recomputed from the raw results.
+
+- **Named crates:** with local macros expanded, `serde`, `serde_core`, `reqwest`, `tokio`, `hyper` and `libc` are all complete.
+  Wrappers alone recover nothing in `serde`, `serde_core` or `libc`.
+- **Items, checked for `serde_core` only:** all 23 traits, 600 impls and 1,682 methods match rustc by name. The
+  24 derived impls are not produced.
+- **Features matter as much as macros.** On ploke's 398 crates, today's parser finds 4,003 files. The loop with real features and no
+  expansion finds 4,313, and with everything local 4,715 of 4,724. With default features it finds 4,234. That last
+  row is a different configuration from the one rustc built, so it is not a failure rate. It does show that the
+  right configuration has to come from Cargo, not from a guess.
+- **Failing on what cannot be expanded is affordable.** Rejecting a crate when an unexpanded macro may hide a module
+  would reject 34 of 881 crates (3.9%), or 13 with `include!`. With no expansion it would reject 325. This is an
+  estimate from a text scan. It would miss a `mod` inside a function body (`getrandom`) and a file `syn` cannot parse
+  (`signal-hook-registry`).
+- **Cost:** about 10 ms for a typical crate, about 0.1 s at the 90th percentile, a few seconds at worst.
+  The prototype re-parses everything on each pass.
+
+What is still not expanded: macros from other crates (1,849 calls in 121 crates), procedural macros (327 calls), and
+macros inside function bodies, which were not counted. The matcher has no hygiene and accepts slightly more than rustc.
+
+What it would change in `syn_parser` (from reading, not tried):
+- Finding files must come first, in source order and per target. Visiting them can stay parallel.
+- Files that no target reaches would never be parsed, so pruning after the fact mostly goes away.
+- IDs need the macro call site and a position within the expansion. Impl IDs use the byte span today.
+- A generated item needs two locations, the call and the definition, and must not be editable as ordinary source.
+
+Code: local branch `nomon/mbe-experiment`, commit `e5802871d`. It is a measurement, not a design.
+
+## Direction this suggests
 
 Make one compilation unit correct first: configure, expand and load files in a loop, then link. Use
 rustc's own file list and expanded source as the check. Treat other configurations as further units, or
 as unlinked text for search, only after that works.
 
 Open questions, in the order they should be answered:
-1. How many of the missing files does expanding only wrappers and local `macro_rules!` recover?
+1. How many of the missing files does expanding wrappers and local `macro_rules!` recover? **Nearly all; see above.**
 2. What does linking one more configuration cost, in time and rows, and how much of it is shared?
 3. What should ingestion do when a macro that may hide modules cannot be expanded?
-   Failing is safest. The data for question 1 will show how many crates that rejects.
+   Failing is safest, and would reject about 4% of crates. Whether the TUI should also reject is a question for the owner.
 4. Could rustc or rust-analyzer provide the expansion, and at what cost in setup and source locations?
 
 Tools: `tools/reach_audit.rs`, `tools/targets_audit.rs`.
