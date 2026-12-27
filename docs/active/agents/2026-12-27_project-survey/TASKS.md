@@ -1,0 +1,47 @@
+# Survey tasks
+
+`[ ]` not started, `[~]` in progress, `[x]` done, `[!]` blocked or needs a decision.
+
+## Phase 1: whole-project map
+
+- [x] 1.1 Crate dependency map
+- [~] 1.2 Test baseline for every crate: pass, fail, ignored, needs network
+- [~] 1.3 Feature flags: which are default, dead, or no longer compile when off
+- [~] 1.4 Reachability from each binary; unused crates and modules
+- [ ] 1.5 One-page status for each subsystem, with a capability table
+- [ ] 1.6 **Check in with the user**
+
+## Phase 2: ingestion pipeline and core data model
+
+- [ ] 2.1 `syn_parser`: stages from discovery to merged graph, and public API
+- [ ] 2.2 Core data model: node types, IDs, relations, and their invariants
+- [ ] 2.3 Module tree, imports and path resolution
+- [ ] 2.4 Trait resolution: what exists, what it gets wrong (known weak)
+- [ ] 2.5 Call resolution: what is on this branch and what is only in PR 74 (known weak)
+- [ ] 2.6 `ploke-transform` and the database schema, compared with the parser's model
+- [ ] 2.7 `ploke-db`, `ploke-embed` and `ploke-rag` as users of that schema
+- [ ] 2.8 Test inventory: old and new test styles, duplicates, gaps
+- [ ] 2.9 Dead code behind temporary flags that are now default
+- [ ] 2.10 Run the pipeline on real crates and record results
+- [ ] 2.11 Write the ingestion docs; list proposed fixes in order
+
+## Phase 3: self-improvement loop
+
+- [ ] 3.1 Map the loop as the code runs it; check evalnomicon invariants
+- [ ] 3.2 `ploke-eval` database schema (known weak)
+- [ ] 3.3 Logs and records: every file written, who reads it, overlaps (known weak)
+- [ ] 3.4 UI crate performance: `ploke-egui`, `ploke-walk-ui` (known weak)
+- [!] 3.5 Live loop run: needs a model key, deferred by the user
+
+## Phase 4: documentation and priorities
+
+- [ ] 4.1 Publish the new doc set
+- [ ] 4.2 Remove stale docs in separate commits
+- [ ] 4.3 Ranked list: fix, finish, simplify, delete
+
+## Log
+
+- 2026-12-27: Branch created. GitNexus rules removed. `cargo check --workspace
+  --all-targets --locked` passes with default features. Tests not run yet.
+- 2026-12-27: Crate map written. Findings F1 to F9 logged. Feature flags compared
+  with their uses in code; turning each flag off is still to be tried.
