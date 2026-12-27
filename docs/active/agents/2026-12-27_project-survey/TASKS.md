@@ -74,4 +74,6 @@
 - [x] 5.2 Index of past designs ([design-history.md](design-history.md)). `docs/archive/agents/2026-04` was mostly not read
 - [x] 5.3 Macro expansion experiment: 99.4% of files found, results in [compilation-model.md](compilation-model.md) (local branch `nomon/mbe-experiment`)
 - [x] 5.4 Fixes that do not depend on the design: F36, F38, F33 and F35 done
-- [ ] 5.5 Design for targets, `cfg`, macros and re-exports, from the results of 5.1 and 5.3
+- [~] 5.5 Design for targets, `cfg`, macros and re-exports: proposed in [ingestion-design.md](ingestion-design.md), needs the owner
+- 2026-12-27: Small fixes finished (F33, F35, F36, F38). Measured what build scripts change, and proposed the ingestion design:
+  [ingestion-design.md](ingestion-design.md). Building waits for the owner.

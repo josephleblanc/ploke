@@ -336,4 +336,8 @@ nothing is lost, but the column is wrong. *Read.*
 **F50. The committed seed `ws_fixture_01_canonical_2026-03-21.sqlite` is out of date.** The registry names a
 `2026-05-17` file, and the seed lacks `trait_bound_type`. Nothing loads it. *Proved.*
 
+**F51. Impl IDs change when anything above the impl changes.** `name_impl` in `code_visitor.rs` adds the byte span to the
+impl's name, which is hashed into its ID, and methods hash the impl as their parent. Adding a comment at the top of a file
+changed the IDs of an impl and its method; a free function kept its ID. *Proved.*
+
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).
