@@ -5,7 +5,7 @@ use crate::define_schema;
 //  - param_index (could be rolled into the name? might be better here.)
 // TODO: Test and evaluate with queries.
 define_schema!(ParamNodeSchema {
-    "param",
+    "param" keyed_by [param_index],
     function_id: "Uuid",
     is_mutable: "Bool",
     is_self: "Bool",
@@ -53,7 +53,7 @@ define_schema!(FieldNodeSchema {
 //  - owner_id (AnyNodeId)
 //  - attr_index (possibly, could actually be useful)
 define_schema!(AttributeNodeSchema {
-    "attribute",
+    "attribute" keyed_by [index],
     name: "String",
     owner_id: "Uuid",
     index: "Int",
@@ -86,7 +86,7 @@ define_schema!(GenericLifetimeNodeSchema {
     owner_id: "Uuid",
     param_index: "Int",
     kind: "String",
-    bounds: "[Uuid]",
+    bounds: "[String]",
 });
 
 define_schema!(GenericConstNodeSchema {

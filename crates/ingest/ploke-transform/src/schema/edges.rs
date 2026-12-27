@@ -17,7 +17,7 @@ use syn_parser::resolve::Colorize;
 use syn_parser::utils::{LogStyle, LogStyleDebug};
 
 define_schema!(SyntacticRelationSchema {
-    "syntax_edge",
+    "syntax_edge" keyed_by [relation_kind],
     source_id: "Uuid",
     target_id: "Uuid",
     relation_kind: "String",

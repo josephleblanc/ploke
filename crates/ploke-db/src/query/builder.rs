@@ -544,7 +544,6 @@ impl Default for QueryBuilder {
         Self::new()
     }
 }
-use ploke_transform::schema::ID_KEYWORDS;
 
 macro_rules! define_static_fields {
     (
@@ -577,13 +576,21 @@ macro_rules! define_static_fields {
                     ),+
                 }
             }
-            /// Re-implementation of original in macro found in ploke-transform/src/schema/mod.rs
             pub fn keys(self) -> impl Iterator<Item = &'static str > {
-                self.fields().iter().filter(|f| ID_KEYWORDS.contains(f)).copied()
+                let keys: Vec<_> = match self {
+                    $(
+                        NodeType::$node_type => <$schema>::SCHEMA.keys().copied().collect()
+                    ),+
+                };
+                keys.into_iter()
             }
-            /// Re-implementation of original in macro found in ploke-transform/src/schema/mod.rs
             pub fn vals(self) -> impl Iterator<Item = &'static str > {
-                self.fields().iter().filter(|f| !ID_KEYWORDS.contains(f)).copied()
+                let vals: Vec<_> = match self {
+                    $(
+                        NodeType::$node_type => <$schema>::SCHEMA.vals().copied().collect()
+                    ),+
+                };
+                vals.into_iter()
             }
             // NOTE: Seems like there should be a way to make this a &'static str, look into it.
             pub fn identity(self) -> String {

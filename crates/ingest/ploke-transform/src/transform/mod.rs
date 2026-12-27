@@ -204,7 +204,7 @@ fn transform_defined_types(
 
 #[cfg(test)]
 mod tests {
-    use cozo::{Db, MemStorage, ScriptMutability};
+    use cozo::{DataValue, Db, MemStorage, ScriptMutability};
     use ploke_test_utils::test_run_phases_and_collect;
     use std::collections::BTreeMap;
     use syn_parser::parser::ParsedCodeGraph;
@@ -254,5 +254,72 @@ mod tests {
         );
 
         Ok(())
+    }
+
+    /// Stores a one-file crate and returns the rows of `query`.
+    fn stored_rows(source: &str, query: &str) -> Vec<Vec<DataValue>> {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("src")).unwrap();
+        std::fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[package]\nname = \"stored\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join("src/lib.rs"), source).unwrap();
+
+        let mut output = syn_parser::try_run_phases_and_merge(tmp.path()).expect("crate parses");
+        let graph = output.extract_merged_graph().expect("merged graph");
+        let tree = output.extract_module_tree().expect("module tree");
+        let db = Db::new(MemStorage::default()).expect("Failed to create database");
+        db.initialize().expect("Failed to initialize database");
+        create_schema_all(&db).expect("schema");
+        transform_parsed_graph(&db, graph, &tree).expect("crate is stored");
+        db.run_script(query, BTreeMap::new(), ScriptMutability::Immutable)
+            .expect("query")
+            .rows
+    }
+
+    #[test]
+    fn every_parameter_is_stored() {
+        let rows = stored_rows(
+            "pub fn f(a: i32, b: i32, c: u8) {}\n",
+            "?[param_index, name] := *param { param_index, name @ 'NOW' }",
+        );
+        let expected = [(0, "a"), (1, "b"), (2, "c")]
+            .map(|(index, name)| vec![DataValue::from(index), DataValue::from(name)]);
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
+    fn every_attribute_is_stored() {
+        let rows = stored_rows(
+            "#[must_use]\n#[inline]\npub fn f() -> i32 { 0 }\n",
+            "?[index, name] := *attribute { index, name @ 'NOW' }",
+        );
+        let expected = [(0, "must_use"), (1, "inline")]
+            .map(|(index, name)| vec![DataValue::from(index), DataValue::from(name)]);
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
+    fn import_keeps_both_edges_from_its_module() {
+        let rows = stored_rows(
+            "pub struct S;\npub mod m { use crate::S; pub fn f(_: S) {} }\n",
+            r#"?[relation_kind] := *import { id @ 'NOW' },
+                *syntax_edge { target_id: id, relation_kind, source_kind: "Module" @ 'NOW' }"#,
+        );
+        let expected = ["Contains", "ModuleImports"].map(|kind| vec![DataValue::from(kind)]);
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
+    fn lifetime_bounds_are_stored_as_names() {
+        let rows = stored_rows(
+            "pub struct S<'a, 'b: 'a>(pub &'a u8, pub &'b u8);\n",
+            "?[param_index, bounds] := *generic_lifetime { param_index, bounds @ 'NOW' }",
+        );
+        let expected = [(0, vec![]), (1, vec![DataValue::from("a")])]
+            .map(|(index, bounds)| vec![DataValue::from(index), DataValue::List(bounds)]);
+        assert_eq!(rows, expected);
     }
 }

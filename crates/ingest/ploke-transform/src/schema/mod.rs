@@ -182,16 +182,6 @@ pub const ID_KEYWORDS: [&str; 8] = [
     "cu_id",
     "node_id",
 ];
-pub const ID_VAL_KEYWORDS: [&str; 8] = [
-    "id: Uuid",
-    "function_id: Uuid",
-    "owner_id: Uuid",
-    "source_id: Uuid",
-    "target_id: Uuid",
-    "type_id: Uuid",
-    "cu_id: Uuid",
-    "node_id: Uuid",
-];
 
 /// Example
 /// define_schema!(FunctionNodeSchema {
@@ -200,10 +190,17 @@ pub const ID_VAL_KEYWORDS: [&str; 8] = [
 ///     docstring: "String?",
 ///     tracking_hash: "Uuid"
 /// });
+///
+/// Columns named in `ID_KEYWORDS` form the key. A table whose rows are not unique by those columns
+/// lists the others it needs, otherwise later rows replace earlier ones:
+/// define_schema!(ParamNodeSchema {
+///     "param" keyed_by [param_index],
+///     ...
+/// });
 #[macro_export]
 macro_rules! define_schema {
     ($schema_name:ident {
-        $relation:literal,
+        $relation:literal $(keyed_by [$($key_field:ident),+])?,
         $($field_name:ident: $dv:literal),+
         $(,)?
     }) => {
@@ -225,6 +222,13 @@ macro_rules! define_schema {
             pub const SCHEMA_FIELDS: &'static [&'static str] = &[
                 $( stringify!($field_name) ),+
             ];
+
+            /// Key columns besides those in `ID_KEYWORDS`.
+            const EXTRA_KEYS: &'static [&'static str] = &[$($(Self::SCHEMA.$key_field.st),+)?];
+
+            fn is_key(field: &str) -> bool {
+                ID_KEYWORDS.contains(&field) || Self::EXTRA_KEYS.contains(&field)
+            }
         }
 
         impl $schema_name {
@@ -232,14 +236,14 @@ macro_rules! define_schema {
             /// of the => symbol in cozo)
             /// e.g. `id`, `owner_id`, etc, not including `at`
             pub fn keys(&self) -> impl Iterator<Item = &&'static str> {
-                Self::SCHEMA_FIELDS.iter().filter(|f| ID_KEYWORDS.contains(f))
+                Self::SCHEMA_FIELDS.iter().filter(|f| Self::is_key(f))
             }
 
             /// An iterator over the values for a given schema (the fields for the scheme on the right
             /// of the => symbol in cozo)
             /// e.g. `name`, `items`, etc
             pub fn vals(&self) -> impl Iterator<Item = &&'static str> {
-                Self::SCHEMA_FIELDS.iter().filter(|f| !ID_KEYWORDS.contains(f))
+                Self::SCHEMA_FIELDS.iter().filter(|f| !Self::is_key(f))
             }
 
             pub fn script_identity(&self) -> String {
@@ -248,35 +252,32 @@ macro_rules! define_schema {
                             format!("{}", self.$field_name.st())
                     ),+
                 ];
-                let keys = fields.iter().filter(|f| ID_KEYWORDS.contains(&f.as_str())).join(", ");
-                let vals = fields.iter().filter(|f| !ID_KEYWORDS.contains(&f.as_str())).join(", ");
+                let keys = fields.iter().filter(|f| Self::is_key(f)).join(", ");
+                let vals = fields.iter().filter(|f| !Self::is_key(f)).join(", ");
                     format!("{} {{ {keys}, at => {vals} }}", $relation)
             }
 
             pub fn script_create(&self) -> String {
-                let fields = vec![
-                    $(
-                            format!("{}: {}", self.$field_name.st(), self.$field_name.dv())
-                    ),+
-                ];
-                let keys = fields.iter().filter(|f| ID_VAL_KEYWORDS.contains(&f.as_str())).join(", ");
-                let vals = fields.iter().filter(|f| !ID_VAL_KEYWORDS.contains(&f.as_str())).join(", ");
+                let fields = [$((self.$field_name.st(), self.$field_name.dv())),+];
+                let column = |(name, ty): &(&str, &str)| format!("{name}: {ty}");
+                let keys = fields.iter().filter(|(name, _)| Self::is_key(name)).map(column).join(", ");
+                let vals = fields.iter().filter(|(name, _)| !Self::is_key(name)).map(column).join(", ");
                 format!(":create {} {{ {}, at: Validity => {} }}", $relation, keys, vals)
             }
 
             pub fn script_put(&self, params: &BTreeMap<String, cozo::DataValue>) -> String {
                 let lhs_keys = params.keys()
-                        .filter(|k| ID_KEYWORDS.contains(&k.as_str()))
+                        .filter(|k| Self::is_key(k))
                         .join(", ");
                 let lhs_entries = params.keys()
-                        .filter(|k| !ID_KEYWORDS.contains(&k.as_str()))
+                        .filter(|k| !Self::is_key(k))
                         .join(", ");
                 let rhs_keys = params.keys()
-                        .filter(|k| ID_KEYWORDS.contains(&k.as_str()))
+                        .filter(|k| Self::is_key(k))
                         .map(|k| format!("${}", k))
                         .join(", ");
                 let rhs_entries = params.keys()
-                        .filter(|k| !ID_KEYWORDS.contains(&k.as_str()))
+                        .filter(|k| !Self::is_key(k))
                         .map(|k| format!("${}", k))
                         .join(", ");
                 let script = format!(

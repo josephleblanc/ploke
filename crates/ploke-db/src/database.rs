@@ -453,12 +453,12 @@ target[id] := input[id_str], id = to_uuid(id_str)
         &self,
         ids: &BTreeSet<Uuid>,
     ) -> Result<RelationExportRows, DbError> {
-        let key_fields = vec!["source_id".to_string(), "target_id".to_string()];
-        let val_fields = vec![
+        let key_fields = vec![
+            "source_id".to_string(),
+            "target_id".to_string(),
             "relation_kind".to_string(),
-            "source_kind".to_string(),
-            "target_kind".to_string(),
         ];
+        let val_fields = vec!["source_kind".to_string(), "target_kind".to_string()];
         if ids.is_empty() {
             return Ok(RelationExportRows {
                 relation: "syntax_edge".to_string(),
@@ -1024,7 +1024,7 @@ target[id] := input[id_str], id = to_uuid(id_str)
     (target[source_id] or target[target_id]),
     at = 'RETRACT'
 
-:put syntax_edge {{ source_id, target_id, at => relation_kind, source_kind, target_kind }}
+:put syntax_edge {{ source_id, target_id, relation_kind, at => source_kind, target_kind }}
 "#
         );
         self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
@@ -2316,6 +2316,35 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
         Ok(None)
     }
 
+    /// Copies rows of `relations` from a saved database into this one.
+    ///
+    /// Cozo copies the stored bytes without comparing columns, so rows saved under another layout
+    /// would be misread. This refuses them instead, and hides the unchecked method of the inner
+    /// `Db`.
+    pub fn import_from_backup(
+        &self,
+        backup: impl AsRef<Path>,
+        relations: &[String],
+    ) -> Result<(), DbError> {
+        let backup = backup.as_ref();
+        let saved = cozo::new_cozo_sqlite(backup)?;
+        // Names with a colon are indices, which Cozo rejects itself.
+        for relation in relations.iter().filter(|name| !name.contains(':')) {
+            let script = format!("::columns {relation}");
+            let immutable = cozo::ScriptMutability::Immutable;
+            let saved_columns = saved.run_script(&script, BTreeMap::new(), immutable)?;
+            let columns = self.db.run_script(&script, BTreeMap::new(), immutable)?;
+            if saved_columns.rows != columns.rows {
+                return Err(DbError::BackupLayout {
+                    path: backup.to_path_buf(),
+                    relation: relation.clone(),
+                });
+            }
+        }
+        self.db.import_from_backup(backup, relations)?;
+        Ok(())
+    }
+
     /// Import a backup in two passes so embedding-set metadata is read first, allowing per-set
     /// vector relations to be created before vector rows are imported.
     pub fn import_backup_with_embeddings(&self, backup: &Path) -> Result<(), DbError> {
@@ -2349,18 +2378,13 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
         // Pass 1: import embedding_set (and active metadata if present) to discover sets.
         let first_pass: Vec<String> = vec![EmbeddingSet::RELATION_NAME.to_string()];
 
-        self.db
-            .import_from_backup(backup, &first_pass)
-            .map_err(DbError::from)?;
+        self.import_from_backup(backup, &first_pass)?;
 
         let sets = self.list_embedding_sets()?;
 
         // Attempt to import active_embedding_set metadata if present in the backup; ignore missing
         // relation errors for legacy backups.
-        if let Err(e) = self
-            .db
-            .import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()])
-        {
+        if let Err(e) = self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
             let msg = e.to_string();
             if msg.contains("Cannot find requested stored relation")
                 || msg.contains("No relations specified")
@@ -2369,7 +2393,7 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
                     "active_embedding_set relation not found in backup; continuing without metadata"
                 );
             } else {
-                return Err(DbError::from(e));
+                return Err(e);
             }
         }
 
@@ -2408,9 +2432,7 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
         let mut uniq = HashSet::new();
         relations.retain(|r| uniq.insert(r.clone()));
 
-        self.db
-            .import_from_backup(backup, &relations)
-            .map_err(DbError::from)?;
+        self.import_from_backup(backup, &relations)?;
 
         self.ensure_compilation_unit_relations()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
@@ -3745,6 +3767,39 @@ mod tests {
             !has_typed_graph,
             "fresh schema may register typed graph relations, but empty relations should not enable type-context expansion"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn import_rejects_rows_saved_in_another_layout() -> Result<(), PlokeError> {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("current.sqlite");
+        let source = Database::init_with_schema()?;
+        source.ensure_embedding_set_relation()?;
+        source.write_backup_to_path(&current)?;
+
+        // The layout of `param` before its key included `param_index`.
+        source.raw_query_mut("::remove param")?;
+        source.raw_query_mut(
+            ":create param { function_id: Uuid, type_id: Uuid, at: Validity => \
+             is_mutable: Bool, is_self: Bool, name: String?, param_index: Int }",
+        )?;
+        let old = dir.path().join("old.sqlite");
+        source.write_backup_to_path(&old)?;
+
+        let target = Database::init_with_schema()?;
+        let relations = target.prior_rels_for_current_schema_backup_import()?;
+        target.import_from_backup(&current, &relations)?;
+        let error = target.import_from_backup(&old, &relations).unwrap_err();
+        assert!(
+            matches!(&error, DbError::BackupLayout { relation, .. } if relation == "param"),
+            "unexpected error: {error}"
+        );
+        // The path that loads a saved workspace must refuse it too.
+        let error = Database::init_with_schema()?
+            .import_backup_with_embeddings(&old)
+            .unwrap_err();
+        assert!(matches!(error, DbError::BackupLayout { .. }), "{error}");
         Ok(())
     }
 

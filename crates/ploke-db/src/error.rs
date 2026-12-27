@@ -3,6 +3,7 @@
 //! Error types for ploke-db
 
 use std::panic::Location;
+use std::path::PathBuf;
 
 use ploke_core::embeddings::{EmbRelName, HnswRelName};
 use ploke_error::PrettyDebug;
@@ -28,6 +29,12 @@ pub enum DbError {
         line: u32,
         column: u32,
     },
+
+    #[error(
+        "Saved database '{}' stores '{relation}' in a different layout than this version of ploke. \
+         Index the code again to replace it.", .path.display()
+    )]
+    BackupLayout { path: PathBuf, relation: String },
 
     #[error("Query execution error: {0}")]
     QueryExecution(String),
