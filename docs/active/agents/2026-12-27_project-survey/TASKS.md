@@ -62,3 +62,6 @@
   rows (F38). Eval storage and UI speed surveyed by reading. Priorities drafted.
 - 2026-12-27: Loop mapped. Two design claims are contradicted by the code (edit surface, parent check).
   Survey complete apart from live runs. Waiting on the owner: priorities and doc removal.
+- 2026-12-27: Reran `ploke-db`, `ploke-rag`, `ploke-tui`, `ploke-eval` and `xtask` tests after the F23
+  fix: no new failures. One F17 socket test failed this time; it varies between runs. Snapshots
+  were not regenerated, so tests that read them do not exercise the fix.
