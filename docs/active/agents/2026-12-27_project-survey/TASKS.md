@@ -45,3 +45,5 @@
   --all-targets --locked` passes with default features. Tests not run yet.
 - 2026-12-27: Crate map written. Findings F1 to F9 logged. Feature flags compared
   with their uses in code; turning each flag off is still to be tried.
+- 2026-12-27: Workspace test build passes (71 test binaries). Baseline run started.
+  Findings F10 to F15 logged.
