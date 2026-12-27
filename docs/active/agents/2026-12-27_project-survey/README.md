@@ -18,6 +18,7 @@ what the project does today, then use them to set priorities.
 - [improvement-loop.md](improvement-loop.md): how the loop runs, and which design claims hold.
 - [ui-performance.md](ui-performance.md): why the UIs are slow.
 - [priorities.md](priorities.md): proposed order of work.
+- [design-history.md](design-history.md): what was decided, tried and dropped, with sources. Read before proposing a design.
 - [stale-docs.md](stale-docs.md): old documents proposed for removal.
 - [findings.md](findings.md): problems found along the way, with evidence.
 
