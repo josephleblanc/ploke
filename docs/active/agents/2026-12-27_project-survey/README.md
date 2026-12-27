@@ -10,6 +10,11 @@ what the project does today, then use them to set priorities.
 - [crate-map.md](crate-map.md): how the crates depend on each other.
 - [test-baseline.md](test-baseline.md): what passes, what fails and why.
 - [parser-corpus.md](parser-corpus.md): parser results on 936 published crates.
+- [ingestion.md](ingestion.md): how a crate becomes a graph, and where code is lost.
+- [test-triage.md](test-triage.md): what to do with the disabled `syn_parser` tests.
+- [eval-storage.md](eval-storage.md): what `ploke-eval` stores and who reads it.
+- [ui-performance.md](ui-performance.md): why the UIs are slow.
+- [priorities.md](priorities.md): proposed order of work.
 - [findings.md](findings.md): problems found along the way, with evidence.
 
 ## Rules for this survey
@@ -17,7 +22,7 @@ what the project does today, then use them to set priorities.
 - Code and command output are evidence. Existing docs are claims to check.
 - The evalnomicon book and the `prototype1_state` doc comments are the best record
   of intent. They are still checked against code before being repeated as fact.
-- Bugs are logged, not fixed, until priorities are agreed.
+- Bugs are logged, not fixed, until priorities are agreed. F23 was fixed by agreement.
 - No live model calls. Anything that needs one is marked untested.
 
 ## Status words

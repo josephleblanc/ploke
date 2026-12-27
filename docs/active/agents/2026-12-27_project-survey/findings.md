@@ -244,3 +244,75 @@ list for each type, which is quadratic per file.
    PR 74 already does this for calls (F30, F31).
 4. Replace the remaining fallbacks with errors (F33, F35). For syntax ploke chooses not
    to model, record "not modelled" with a location rather than nothing (F29, F34).
+
+## Resolution, storage and search
+
+Items marked *proved* were reproduced on a small crate (tool: `tools/db_audit.rs`).
+*Read* means the code was read at both ends but not run.
+
+**F36. Some valid crates parse but cannot be stored.** The whole crate fails. *Proved.*
+- `use name;` with one segment, as in edition-2015 `mod s { use V; }`, links the import
+  to itself. Type resolution then stops with "import chain depth limit of 100".
+  `base64`, `proc-macro2`, `cassowary` and `basic-cookies` fail this way.
+- A local module and a glob import with the same name count as ambiguous. Rust prefers
+  the local one.
+- `struct S<'a, 'b: 'a>`: the lifetime bound is a name, written to a column of UUIDs. The
+  pattern appears in about 49 of 936 published crates (text search).
+
+In the 300-crate sample, 6 of the 185 crates that got as far as type resolution failed there.
+The third cause comes later and is not in that count.
+
+**F37. Trait resolution is mostly right for direct paths and has one clear gap.** *Proved.*
+19 probe crates cover same module, paths, `use`, rename, globs, re-exports, bounds, `where`,
+supertraits, `dyn`, `impl Trait` and associated bounds. 18 of the 19 resolve.
+The failure: `pub use a::*;` at the root, then `use crate::Tr`. In the sample, 1,499 of 1,564
+impls whose trait name matches one local trait resolve (96%). Some misses are correct, such as
+`StdError` in `anyhow`, which is an alias for a standard trait.
+What does not exist: finding which impl satisfies a bound, which trait a method call
+uses, or anything across crates.
+
+**F38. Table keys discard rows.** The last write wins. *Proved.*
+`schema/mod.rs:185` makes keys only from a fixed list of ID column names.
+- `param`: `fn f(a: i32, b: i32)` stores only `b`.
+- `attribute`: an item with two attributes stores one.
+- `syntax_edge`: each import's `Contains` row is replaced by its `ModuleImports` row.
+
+**F39. Re-export and import links are not stored.** `ImportedBy`, `ResolvesToDefinition` and
+`CustomPath` stay in the in-memory `ModuleTree`. `ReExports` is never built: the call to
+`process_export_rels` is commented out (`parsed_graph.rs:495`). *Read.*
+
+**F40. Methods lose most of their detail.** The `method` table has no parameters, generics or
+attributes. Traits and type aliases lose their generics. *Method proved; others read.*
+
+**F41. Methods are never embedded.** The indexer loops over `primary_nodes()`
+(`ploke-embed/src/indexer/mod.rs:721`), which leaves out `Method`
+(`ploke-db/src/query/builder.rs:158`). Dense search still queries methods and gets
+nothing. *Read.*
+
+**F42. Keyword search in the TUI indexes names, not code.** The indexer fills one BM25 service
+(`ploke-tui/src/lib.rs:184`). `RagService::new_full` starts a second, empty one and
+searches that. Only a manual `bm25 rebuild` fills it, from item names. While empty, search
+falls back to dense. *Read.*
+
+**F43. Edited items may keep their old embedding.** A rescan retracts the vector, but the
+"needs embedding" query ignores time, so retracted rows still count. *Read; needs a run.*
+
+**F44. Storing is not atomic, and nothing checks it afterwards.** Rescans retract old rows, then
+write new ones one script at a time. No check looks for edges to missing rows; the audit
+found 230 type edges pointing at generic parameters with no row, in 25 of 43 crates.
+
+**F45. Call resolution in PR 74.** It resolves 24% of 29,149 calls in 85 sample crates: 58%
+unsupported, 10% unresolved, 7% external, 0.5% ambiguous. It counts every outcome and adds no
+guessed targets, which fits the project's rule. About 21,000 of its 160,000 added lines
+are parser source. It also needs the F23 fix, and inherits F27, F28 and F36.
+
+**F46. 114 disabled tests, not 103** (corrects F4). See [test-triage.md](test-triage.md).
+
+**F47. The eval owner database can lose rows.** Each write loads the whole file, changes it and
+renames a new copy into place, under a lock that covers one process
+(`eval_store/cozo_store.rs:344`). Parent, child and walk server all write to it. *Read; loss not observed.*
+
+**F48. A run can be marked complete without its record.** If writing `record.json.gz` fails, the
+runner logs a warning and marks the run completed (`runner/msb_single.rs:458`). *Read.*
+
+See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

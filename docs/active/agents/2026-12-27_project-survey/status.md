@@ -3,7 +3,8 @@
 As of 2026-12-27, branch `nomon/project-survey`. Status words are defined in the
 [README](README.md). Numbered findings are in [findings.md](findings.md).
 
-Evidence so far is the test suite, compiler checks, and parsing 936 published crates.
+Evidence is the test suite, compiler checks, 936 published crates, small probe crates, and
+code reading. "Read only" marks claims that were not run.
 Nothing has been run against a live model, and no UI has been opened.
 
 ## Core: used by both the TUI and the improvement loop
@@ -15,12 +16,12 @@ Nothing has been run against a live model, and no UI has been opened.
 | Parse a crate, edition 2015 | partly works | Lost files fixed (F23). Generic parameters and associated items are still missing (F10) |
 | Parse a workspace | partly works | Parses ploke itself without an error, but keeps almost nothing of its main crates (F27). One failing member fails everything (F13) |
 | Resolve type names to definitions | partly works | Misses are not reported (F31). Tests pass on fixtures. Five real-crate snapshots could not be tested here |
-| Trait resolution | not surveyed | Owner reports it is poor. Phase 2 |
-| Call resolution | not on this branch | Only in PR 74. Owner reports it is poor |
-| Write the graph to the database | works | `ploke-transform`: 33 of 33 tests pass |
+| Trait resolution | partly works | Names resolve in 18 of 19 probe shapes; one glob re-export case fails (F37). Matching impls to bounds or method calls does not exist |
+| Call resolution | not on this branch | PR 74 resolves 24% of calls on real crates and counts the rest honestly (F45) |
+| Write the graph to the database | partly works | Tests pass, but some valid crates cannot be stored (F36) and table keys discard rows (F38) |
 | Query the database | works on fixtures | `ploke-db`: 171 pass. 34 of 35 failures need missing real-crate snapshots |
-| Local embeddings | works | Built a fixture database with a local model. Many tests skip silently |
-| Search and context building | works on fixtures | `ploke-rag`: 44 pass, 8 fail; 7 need missing snapshots, 1 is out of date |
+| Local embeddings | partly works | A fixture database builds with a local model. Methods are never embedded (F41, read only). Many tests skip silently |
+| Search and context building | works on fixtures | In the TUI, keyword search sees names only (F42, read only). `ploke-rag`: 44 pass, 8 fail; 7 need missing snapshots, 1 is out of date |
 | Checked file reads and edits | works | `ploke-io`: 40 of 40 pass |
 
 ## TUI
@@ -37,9 +38,9 @@ Nothing has been run against a live model, and no UI has been opened.
 | Loop state machine, records, history | works in tests | `ploke-eval`: 1,524 pass, 22 fail, mostly missing local data |
 | Local walk server | partly works | Socket ownership check is unreliable (F17) |
 | A full generation of the loop | untested | Needs a key |
-| Eval database schema | not surveyed | About 70 relations. Owner reports it is poor. Phase 3 |
-| Logs and record files | not surveyed | Dozens of file types named in code. Phase 3 |
-| `ploke-egui`, `ploke-walk-ui` | untested as apps | Unit tests pass (96 and 68). Not opened; speed not measured |
+| Eval database schema | partly works | 77 relations; contents of 30 are used. Concurrent writers can lose rows (F47, read only). See [eval-storage.md](eval-storage.md) |
+| Logs and record files | partly works | At least 40 kinds, with duplicate and unread ones. See [eval-storage.md](eval-storage.md) |
+| `ploke-egui`, `ploke-walk-ui` | untested as apps | Unit tests pass (96 and 68). Not opened. Slow loading has a likely cause: [ui-performance.md](ui-performance.md) |
 
 ## Unused
 

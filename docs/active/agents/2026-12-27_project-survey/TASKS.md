@@ -13,33 +13,33 @@
 
 ## Phase 2: ingestion pipeline and core data model
 
-- [~] 2.1 `syn_parser`: stages from discovery to merged graph, and public API
-- [ ] 2.2 Core data model: node types, IDs, relations, and their invariants
-- [~] 2.3 Module tree, imports and path resolution
-- [~] 2.4 Trait resolution: what exists, what it gets wrong (known weak)
-- [~] 2.5 Call resolution: what is on this branch and what is only in PR 74 (known weak)
-- [ ] 2.6 `ploke-transform` and the database schema, compared with the parser's model
-- [ ] 2.7 `ploke-db`, `ploke-embed` and `ploke-rag` as users of that schema
-- [ ] 2.8 Test inventory: old and new test styles, duplicates, gaps
-- [ ] 2.9 Dead code behind temporary flags that are now default
+- [x] 2.1 `syn_parser`: stages from discovery to merged graph, and public API
+- [x] 2.2 Core data model: node types, IDs, relations, and their invariants
+- [x] 2.3 Module tree, imports and path resolution
+- [x] 2.4 Trait resolution: what exists, what it gets wrong (known weak)
+- [x] 2.5 Call resolution: what is on this branch and what is only in PR 74 (known weak)
+- [x] 2.6 `ploke-transform` and the database schema, compared with the parser's model
+- [x] 2.7 `ploke-db`, `ploke-embed` and `ploke-rag` as users of that schema
+- [x] 2.8 Test inventory: old and new test styles, duplicates, gaps
+- [x] 2.9 Dead code behind temporary flags that are now default
 - [x] 2.12 Fix F23: edition-2015 crates (`a55248e4e`)
 - [x] 2.13 Audit of code lost without an error (F27 to F35)
-- [~] 2.10 Run the pipeline on real crates: parsing done ([parser-corpus.md](parser-corpus.md)); database and search still to do
-- [ ] 2.11 Write the ingestion docs; list proposed fixes in order
+- [x] 2.10 Run the pipeline on real crates: parsing ([parser-corpus.md](parser-corpus.md)), resolution and storage (F36 to F44). Search on real crates not run
+- [x] 2.11 Write the ingestion docs; list proposed fixes in order
 
 ## Phase 3: self-improvement loop
 
-- [ ] 3.1 Map the loop as the code runs it; check evalnomicon invariants
-- [ ] 3.2 `ploke-eval` database schema (known weak)
-- [ ] 3.3 Logs and records: every file written, who reads it, overlaps (known weak)
-- [ ] 3.4 UI crate performance: `ploke-egui`, `ploke-walk-ui` (known weak)
+- [~] 3.1 Map the loop as the code runs it; check evalnomicon invariants
+- [x] 3.2 `ploke-eval` database schema (known weak)
+- [x] 3.3 Logs and records: every file written, who reads it, overlaps (known weak)
+- [x] 3.4 UI crate performance: `ploke-egui`, `ploke-walk-ui` (known weak). Read only, not run
 - [!] 3.5 Live loop run: needs a model key, deferred by the user
 
 ## Phase 4: documentation and priorities
 
-- [ ] 4.1 Publish the new doc set
+- [~] 4.1 Publish the new doc set
 - [ ] 4.2 Remove stale docs in separate commits
-- [ ] 4.3 Ranked list: fix, finish, simplify, delete
+- [~] 4.3 Ranked list: proposed in [priorities.md](priorities.md), needs the owner
 
 ## Log
 
@@ -58,3 +58,5 @@
 - 2026-12-27: F23 fixed, with a multi-file test. The user asked for ingestion to fail
   early instead of using catchalls. Audited 674 crates: the named catchall is never used,
   but code is lost in other ways. Worst: packages with both a library and a binary (F27).
+- 2026-12-27: Phase 2 done. Some valid crates cannot be stored (F36) and table keys discard
+  rows (F38). Eval storage and UI speed surveyed by reading. Priorities drafted.
