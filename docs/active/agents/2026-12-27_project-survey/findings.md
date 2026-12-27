@@ -225,6 +225,9 @@ into `{}` tokens, a const argument that does not parse becomes `_`, and
 **F34. Macro calls that produce items leave no trace.** The sample has 5,664 at module
 level, 597 in impls and 80 in traits. Expanding them is out of scope for `syn`, but
 the graph does not say that code is missing there.
+This spreads: a macro can hide `mod` lines, and with them whole files. `serde_core` parses "successfully"
+with no functions, impls or traits, and `tokio` keeps 45 of 286 files. See
+[compilation-model.md](compilation-model.md).
 
 **F35. `TypeNode::Unknown` is never used in practice.** 0 of 1,005,609 type nodes across
 674 published crates. It can become an error without failing any of them. It also has

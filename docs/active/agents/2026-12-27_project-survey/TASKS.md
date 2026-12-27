@@ -65,3 +65,5 @@
 - 2026-12-27: Reran `ploke-db`, `ploke-rag`, `ploke-tui`, `ploke-eval` and `xtask` tests after the F23
   fix: no new failures. One F17 socket test failed this time; it varies between runs. Snapshots
   were not regenerated, so tests that read them do not exercise the fix.
+- 2026-12-27: Owner rejected the first three decision options as premature. Studied `cfg` history, macros and
+  targets against rustc: [compilation-model.md](compilation-model.md). Priorities rewritten to match.

@@ -11,7 +11,7 @@ Nothing has been run against a live model, and no UI has been opened.
 
 | Capability | Status | Evidence |
 |---|---|---|
-| Parse a crate | partly works | 918 of 936 published crates parse without an error, but code is lost silently: most `cfg` conditions (F28), `extern` blocks (F29), macro calls (F34) |
+| Parse a crate | partly works | 918 of 936 published crates parse without an error, but that hides large losses: `serde_core` comes out empty and `tokio` keeps 45 of 286 files. Against rustc, 85% of files are kept ([compilation-model.md](compilation-model.md)) |
 | Parse a package with a library and a binary | **broken** | The library is dropped, including in `ploke-tui` and `ploke-eval` (F27) |
 | Parse a crate, edition 2015 | partly works | Lost files fixed (F23). Generic parameters and associated items are still missing (F10) |
 | Parse a workspace | partly works | Parses ploke itself without an error, but keeps almost nothing of its main crates (F27). One failing member fails everything (F13) |
