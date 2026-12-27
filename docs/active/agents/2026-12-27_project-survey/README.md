@@ -7,6 +7,7 @@ what the project does today, then use them to set priorities.
 
 - [TASKS.md](TASKS.md): task list and progress log. Start here.
 - [crate-map.md](crate-map.md): how the crates depend on each other.
+- [test-baseline.md](test-baseline.md): what passes, what fails and why.
 - [findings.md](findings.md): problems found along the way, with evidence.
 
 ## Rules for this survey

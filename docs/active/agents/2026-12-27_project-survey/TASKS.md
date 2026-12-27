@@ -5,7 +5,7 @@
 ## Phase 1: whole-project map
 
 - [x] 1.1 Crate dependency map
-- [~] 1.2 Test baseline for every crate: pass, fail, ignored, needs network
+- [x] 1.2 Test baseline for every crate: [test-baseline.md](test-baseline.md). Follow-up: rerun with snapshots
 - [~] 1.3 Feature flags: which are default, dead, or no longer compile when off
 - [~] 1.4 Reachability from each binary; unused crates and modules
 - [ ] 1.5 One-page status for each subsystem, with a capability table
@@ -47,3 +47,6 @@
   with their uses in code; turning each flag off is still to be tried.
 - 2026-12-27: Workspace test build passes (71 test binaries). Baseline run started.
   Findings F10 to F15 logged.
+- 2026-12-27: Baseline recorded: 3,325 passed, 274 failed, 109 ignored. Each
+  `syn_parser` flag tried on and off. Findings F16 to F22 logged. Building the
+  missing snapshots next.
