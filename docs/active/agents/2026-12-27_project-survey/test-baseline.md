@@ -4,7 +4,9 @@ Run on 2026-12-27 at `b4bad0a45`, on a fresh Linux machine (4 cores, 7.8 GB) wit
 model keys. Binaries came from `cargo test --workspace --no-run --locked`. Tests ran
 with a separate `HOME`. Every failure was run again on its own.
 
-**3,325 passed, 274 failed, 109 ignored.** No test hung.
+**First run: 3,325 passed, 274 failed, 109 ignored.**
+**With four snapshots generated locally: 3,488 passed, 111 failed, 109 ignored.**
+No test hung. The tables below describe the first run; see the last section for the second.
 
 ## Why tests failed
 
@@ -20,8 +22,7 @@ with a separate `HOME`. Every failure was run again on its own.
 | Flaky: pass alone, fail together (F18) | 2 |
 | Caused by this test setup | 1 |
 
-A passing or failing count for the 208 snapshot tests is not known until they can
-run. They cover most of `ploke-rag` and much of `ploke-tui` and `ploke-db`.
+The 208 snapshot tests cover most of `ploke-rag` and much of `ploke-tui` and `ploke-db`.
 
 ## By crate
 
@@ -48,6 +49,24 @@ run. They cover most of `ploke-rag` and much of `ploke-tui` and `ploke-db`.
 | ploke-walk-ui | 68 | 0 | 0 |
 | syn_parser | 497 | 20 | 12 |
 | xtask (integration only, see F19) | 45 | 4 | 0 |
+
+## Second run, with snapshots
+
+The snapshots came from `cargo xtask recreate-backup-db`. They are ignored by git.
+
+| Crate | Passed | Failed | Ignored |
+|---|---:|---:|---:|
+| ploke-db | 171 | 35 | 17 |
+| ploke-eval | 1,524 | 22 | 28 |
+| ploke-rag | 44 | 8 | 0 |
+| ploke-tui | 429 | 3 | 12 |
+| ploke-test-utils | 9 | 2 | 0 |
+| xtask (integration only) | 48 | 1 | 0 |
+
+Of the 111 failures, 41 still need snapshots of real crates, 18 need a provider, 17
+have hard-coded paths and 25 need other local data. The rest are F17, F18, F26, two
+`ploke-test-utils` tests that expect a file the generator no longer writes, and one
+caused by this test setup.
 
 ## Limits of these numbers
 

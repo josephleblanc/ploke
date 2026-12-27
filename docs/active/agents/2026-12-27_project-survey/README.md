@@ -6,8 +6,10 @@ Goal: replace unreliable documentation with a short set of documents that descri
 what the project does today, then use them to set priorities.
 
 - [TASKS.md](TASKS.md): task list and progress log. Start here.
+- [status.md](status.md): what works today, by area.
 - [crate-map.md](crate-map.md): how the crates depend on each other.
 - [test-baseline.md](test-baseline.md): what passes, what fails and why.
+- [parser-corpus.md](parser-corpus.md): parser results on 936 published crates.
 - [findings.md](findings.md): problems found along the way, with evidence.
 
 ## Rules for this survey

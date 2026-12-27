@@ -6,10 +6,10 @@
 
 - [x] 1.1 Crate dependency map
 - [x] 1.2 Test baseline for every crate: [test-baseline.md](test-baseline.md). Follow-up: rerun with snapshots
-- [~] 1.3 Feature flags: which are default, dead, or no longer compile when off
-- [~] 1.4 Reachability from each binary; unused crates and modules
-- [ ] 1.5 One-page status for each subsystem, with a capability table
-- [ ] 1.6 **Check in with the user**
+- [x] 1.3 Feature flags: `syn_parser` and `ploke-transform` tried on and off (F4 to F8, F16). Other crates: uses counted only
+- [x] 1.4 Unused crates and code, by compiler check (F3, F14, F15)
+- [x] 1.5 Status of each area: [status.md](status.md)
+- [~] 1.6 **Check in with the user**
 
 ## Phase 2: ingestion pipeline and core data model
 
@@ -22,7 +22,7 @@
 - [ ] 2.7 `ploke-db`, `ploke-embed` and `ploke-rag` as users of that schema
 - [ ] 2.8 Test inventory: old and new test styles, duplicates, gaps
 - [ ] 2.9 Dead code behind temporary flags that are now default
-- [ ] 2.10 Run the pipeline on real crates and record results
+- [~] 2.10 Run the pipeline on real crates: parsing done ([parser-corpus.md](parser-corpus.md)); database and search still to do
 - [ ] 2.11 Write the ingestion docs; list proposed fixes in order
 
 ## Phase 3: self-improvement loop
@@ -50,3 +50,6 @@
 - 2026-12-27: Baseline recorded: 3,325 passed, 274 failed, 109 ignored. Each
   `syn_parser` flag tried on and off. Findings F16 to F22 logged. Building the
   missing snapshots next.
+- 2026-12-27: Second test run with snapshots: 3,488 passed, 111 failed. Parsed 936
+  published crates: 918 succeeded. Found that edition-2015 crates lose every file but
+  the root (F23). Status page written. Phase 1 ready for review.

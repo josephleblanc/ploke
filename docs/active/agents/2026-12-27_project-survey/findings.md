@@ -85,8 +85,10 @@ code and not a cause of failures.
 **F14. Dead-code warnings are switched off for whole crates.** `ploke-tui`,
 `ploke-db`, `ploke-rag`, `ploke-embed` and `ploke-transform` have `#![allow(dead_code)]` at the top.
 In `ploke-eval`, many `prototype1_state` modules do the same, two of them with
-"REMOVE BY" dates in April 2026 (`authority.rs`, `workspace.rs`). Removing these
-temporarily would show what is unused.
+"REMOVE BY" dates in April 2026 (`authority.rs`, `workspace.rs`). With the
+suppressions overridden, the compiler reports 633 unused items in `ploke-eval` and 153
+in the other library crates. Items used only by tests are counted as unused. Unused
+public items are not detected.
 
 **F15. Source files that no module includes:**
 `ploke-transform/src/schema/assoc_nodes_single.rs` and `primary_nodes_single.rs`,
@@ -121,3 +123,32 @@ older than the one the registry asks for.
 
 **F22. Tests edit tracked fixture files and then restore them**, in `fixture_nodes`,
 `fixture_update_embed` and `ws_fixture_01`. An interrupted run can leave them changed.
+
+## Found by running on real code
+
+See [parser-corpus.md](parser-corpus.md) and [status.md](status.md).
+
+**F23. Edition-2015 crates keep only their root file. No error is given.**
+A two-file crate keeps all 8 relations in editions 2018 and 2021, but 2 of 8 in 2015.
+In published crates, `bincode` 1.3.3 drops from 735 relations to 35.
+Cause: `analyze_file_phase2_syn1` puts a `crate_context` on every file
+(`visitor/mod.rs`, end of the function). `partition_by_selected_roots` treats any file
+with a `crate_context` as a crate root (`parsed_graph.rs:141`), and `merge_for_root`
+then keeps just one root. The normal path sets it only on real roots.
+The TUI uses this path by default for crates and workspaces, and so does anything in
+the loop that indexes through it. A crate with no `edition` line counts as 2015.
+Existing 2015 tests use a single file and stop before the merge, so they miss it.
+The union mode (`PLOKE_COMPILATION_UNION`, off by default) merges all roots.
+
+**F24. The parser can crash the program.** `typenum` overflows the stack, which aborts
+the process. `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
+(`parsed_graph.rs:793`).
+
+**F25. Modules that differ only by `cfg` cause most parse failures.** Seven of 18
+failures are two modules with the same path. This includes `libc` and `rustix`.
+Module tree errors are also reported as "Feature not implemented".
+
+**F26. Two tests for databases without typed data no longer test anything.** They
+expect a fixture without type-graph rows, but ingestion has always written them since
+`2bda59c9b` (2026-06-07). Both fail during setup: `ploke-rag/src/core/unit_tests.rs:1659`
+and `ploke-tui/src/tools/request_code_context.rs:390`.
