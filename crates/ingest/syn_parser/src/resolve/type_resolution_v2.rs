@@ -351,12 +351,17 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(idx)
     }
 
+    /// Visits what `segment` can mean in a module. `sink` returns whether it accepts a candidate.
+    ///
+    /// A name declared or imported explicitly shadows the same name from a glob import.
     fn visit_scope_candidates(
         &self,
         module_id: ModuleNodeId,
         segment: &str,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<(), SynParserError>,
+        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
     ) -> Result<(), SynParserError> {
+        let mut bound = false;
+        let mut globs = Vec::new();
         for relation in self
             .tree
             .get_iter_relations_from(&module_id.as_any())
@@ -372,13 +377,19 @@ impl<'a> TypeRelationResolver<'a> {
             };
 
             if node.name() == segment {
-                self.visit_binding_terminals(target_any, 0, sink)?;
+                bound |= self.visit_binding_terminals(target_any, 0, sink)?;
             }
 
             if let Some(import_node) = node.as_import()
                 && import_node.is_glob
             {
-                self.visit_glob_candidates(import_node.id, segment, sink)?;
+                globs.push(import_node.id);
+            }
+        }
+
+        if !bound {
+            for import_id in globs {
+                self.visit_glob_candidates(import_id, segment, sink)?;
             }
         }
 
@@ -389,7 +400,7 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         import_id: ImportNodeId,
         segment: &str,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<(), SynParserError>,
+        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
     ) -> Result<(), SynParserError> {
         for relation in self.tree.get_iter_relations_to(&import_id.as_any()) {
             let SyntacticRelation::ImportedBy { source, target } = relation.rel() else {
@@ -410,23 +421,29 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(())
     }
 
+    /// Follows imports from `start` to definitions. Returns whether the name is bound here: either a
+    /// definition was accepted, or the import leads outside the graph and its kind is unknown.
     fn visit_binding_terminals(
         &self,
         start: AnyNodeId,
         depth: usize,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<(), SynParserError>,
-    ) -> Result<(), SynParserError> {
+        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
+    ) -> Result<bool, SynParserError> {
         if depth > MAX_IMPORT_CHAIN_DEPTH {
             return Err(SynParserError::InternalState(format!(
                 "type resolution exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {start}"
             )));
         }
 
+        if matches!(start, AnyNodeId::Unresolved(_)) {
+            return Ok(true);
+        }
         let Ok(import_id) = ImportNodeId::try_from(start) else {
             return sink(start);
         };
 
         let mut had_sources = false;
+        let mut bound = false;
         for relation in self.tree.get_iter_relations_to(&import_id.as_any()) {
             let SyntacticRelation::ImportedBy { source, target } = relation.rel() else {
                 continue;
@@ -435,19 +452,13 @@ impl<'a> TypeRelationResolver<'a> {
                 continue;
             }
             had_sources = true;
-            self.visit_binding_terminals(source.as_any(), depth + 1, sink)?;
+            bound |= self.visit_binding_terminals(source.as_any(), depth + 1, sink)?;
         }
 
-        if had_sources {
-            return Ok(());
+        if !had_sources {
+            self.graph.get_import_checked(import_id)?;
         }
-
-        let import_node = self.graph.get_import_checked(import_id)?;
-        if self.is_external_root(import_node.source_path().first().map(String::as_str)) {
-            return Ok(());
-        }
-
-        Ok(())
+        Ok(bound || !had_sources)
     }
 
     fn resolve_module_segment(
@@ -458,7 +469,7 @@ impl<'a> TypeRelationResolver<'a> {
         let mut resolved_module = None;
         self.visit_scope_candidates(module_id, segment, &mut |candidate| {
             let Ok(candidate_module) = ModuleNodeId::try_from(candidate) else {
-                return Ok(());
+                return Ok(false);
             };
             if let Some(existing) = resolved_module
                 && existing != candidate_module
@@ -468,7 +479,7 @@ impl<'a> TypeRelationResolver<'a> {
                 )));
             }
             resolved_module = Some(candidate_module);
-            Ok(())
+            Ok(true)
         })?;
         Ok(resolved_module)
     }
@@ -490,8 +501,9 @@ impl<'a> TypeRelationResolver<'a> {
                     )));
                 }
                 resolved_target = Some((candidate, target));
+                return Ok(true);
             }
-            Ok(())
+            Ok(false)
         })?;
 
         match resolved_target {

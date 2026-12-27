@@ -134,7 +134,7 @@ fn crate_effective_edition(
 }
 
 // Unconditional version for dual-syn dispatch
-fn crate_effective_edition_inner(
+pub(crate) fn crate_effective_edition_inner(
     crate_context: &crate::discovery::CrateContext,
 ) -> Option<cargo_toml::Edition> {
     let manifest_path = crate_context.root_path.join("Cargo.toml");

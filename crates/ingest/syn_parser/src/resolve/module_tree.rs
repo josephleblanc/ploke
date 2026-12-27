@@ -8,6 +8,7 @@ use crate::parser::nodes::{
 };
 
 use crate::parser::types::VisibilityKind;
+use crate::parser::visitor::crate_effective_edition_inner;
 
 use super::*;
 
@@ -1106,15 +1107,30 @@ impl ModuleTree {
                 .unwrap_or(0)
         );
         self.ensure_definition_index(graph)?;
+        let paths_from_root = graph
+            .crate_context
+            .as_ref()
+            .and_then(crate_effective_edition_inner)
+            == Some(cargo_toml::Edition::E2015);
         let pending_private_imports = self.pending_imports.clone();
         let pending_public_imports = self.pending_exports.as_ref().cloned().unwrap_or_default();
 
         for pending in pending_private_imports {
-            self.try_link_single_import(pending.containing_mod_id(), pending.import_node(), graph)?;
+            self.try_link_single_import(
+                pending.containing_mod_id(),
+                pending.import_node(),
+                paths_from_root,
+                graph,
+            )?;
         }
 
         for pending in pending_public_imports {
-            self.try_link_single_import(pending.containing_mod_id(), pending.export_node(), graph)?;
+            self.try_link_single_import(
+                pending.containing_mod_id(),
+                pending.export_node(),
+                paths_from_root,
+                graph,
+            )?;
         }
 
         Ok(())
@@ -1125,6 +1141,7 @@ impl ModuleTree {
         &mut self,
         source_mod_id: ModuleNodeId,
         import_node: &ImportNode,
+        paths_from_root: bool,
         graph: &ParsedCodeGraph,
     ) -> Result<(), ModuleTreeError> {
         let path_segments = import_node.source_path();
@@ -1142,6 +1159,13 @@ impl ModuleTree {
             return Ok(());
         }
 
+        // In edition 2015, `use` paths start at the crate root unless they begin with a path keyword.
+        let lookup_mod_id = match trimmed_segments[0].as_str() {
+            "crate" | "self" | "super" => source_mod_id,
+            _ if paths_from_root => self.root(),
+            _ => source_mod_id,
+        };
+
         let leading_global = start_idx > 0;
         let starts_with_crate = trimmed_segments
             .first()
@@ -1157,7 +1181,7 @@ impl ModuleTree {
                 },
             )
         } else {
-            (source_mod_id, trimmed_segments)
+            (lookup_mod_id, trimmed_segments)
         };
 
         if import_node.is_glob {
@@ -1167,7 +1191,7 @@ impl ModuleTree {
                 import_node.visible_name
             );
             if let Some(target_primary_id) =
-                self.lookup_definition_by_segments(source_mod_id, trimmed_segments)?
+                self.lookup_definition_by_segments(lookup_mod_id, trimmed_segments)?
             {
                 if let Ok(target_module_id) = ModuleNodeId::try_from(target_primary_id) {
                     log::debug!(
@@ -1183,8 +1207,10 @@ impl ModuleTree {
             return self.link_glob_import(import_node, base_module_id, segments_to_resolve, graph);
         }
 
-        if let Some(target_primary_id) =
-            self.lookup_definition_by_segments(source_mod_id, trimmed_segments)?
+        // The index also holds imports, so `use name;` can find itself.
+        if let Some(target_primary_id) = self
+            .lookup_definition_by_segments(lookup_mod_id, trimmed_segments)?
+            .filter(|target| target.as_any() != import_node.id.as_any())
         {
             let relation = SyntacticRelation::ImportedBy {
                 source: target_primary_id,
@@ -1225,8 +1251,8 @@ impl ModuleTree {
             segments_to_resolve,
             graph,
         ) {
-            Ok(id) => id,
-            Err(e) => {
+            Ok(id) if id != import_node.id.as_any() => id,
+            other => {
                 // Create an UnresolvedNode for this failed resolution
                 // This commonly happens with items from include! macros that weren't expanded
                 let unresolved_id = self.create_unresolved_node(
@@ -1245,11 +1271,11 @@ impl ModuleTree {
                 self.add_rel(relation.into());
 
                 tracing::debug!(
-                    "link_definition_imports: created UnresolvedNode {} for import {:?} in module {:?}: {}",
+                    "link_definition_imports: created UnresolvedNode {} for import {:?} in module {:?}: {:?}",
                     unresolved_id,
                     path_segments,
                     source_mod_id,
-                    e
+                    other
                 );
                 return Ok(());
             }

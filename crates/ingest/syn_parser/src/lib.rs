@@ -681,6 +681,87 @@ edition = "2021"
         assert_eq!(merged_multi_file_items(""), expected);
     }
 
+    /// Parses a one-file crate and returns the sorted names its type uses resolve to.
+    #[cfg(feature = "typed_type_graph")]
+    fn resolved_type_names(edition: &str, source: &str) -> Vec<String> {
+        use crate::parser::nodes::AsAnyNodeId;
+        use crate::parser::relations::TypeRelation;
+        use crate::resolve::type_resolution_v2::resolve_type_relations_after_tree;
+
+        let tmp = tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("src")).unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            format!("[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n"),
+        )
+        .unwrap();
+        fs::write(tmp.path().join("src/lib.rs"), source).unwrap();
+
+        let mut output = try_run_phases_and_merge(tmp.path()).expect("crate parses");
+        let graph = output.extract_merged_graph().expect("merged graph");
+        let tree = output.extract_module_tree().expect("module tree");
+        let report = resolve_type_relations_after_tree(&graph, &tree).expect("types resolve");
+        let mut names = report
+            .relations
+            .iter()
+            .map(|relation| match relation {
+                TypeRelation::Ordinary { target, .. } => target.as_any(),
+                TypeRelation::Trait { target, .. } => target.as_any(),
+            })
+            .map(|target| graph.find_node_unique(target).unwrap().name().to_string())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    #[test]
+    #[cfg(feature = "typed_type_graph")]
+    fn single_segment_import_does_not_resolve_to_itself() {
+        // Edition 2015 paths start at the crate root, so this imports the root `V`.
+        let source = "pub struct V;\npub mod s { use V; pub fn f(_: V) {} }\n";
+        assert_eq!(resolved_type_names("2015", source), ["V"]);
+
+        // An external crate imported by name has no definition in this graph.
+        let source = "pub mod m { use other; pub fn f(_: other::T) {} }\n";
+        assert!(resolved_type_names("2021", source).is_empty());
+
+        let source =
+            "extern crate std as mystd;\npub mod m { use mystd; pub fn f(_: mystd::T) {} }\n";
+        assert!(resolved_type_names("2015", source).is_empty());
+    }
+
+    #[test]
+    #[cfg(feature = "typed_type_graph")]
+    fn edition_2015_import_paths_start_at_the_crate_root() {
+        let source = "pub mod a { pub struct Root; }\n\
+                      pub mod s { pub mod a { pub struct Nested; } use a::Root; pub fn f(_: Root) {} }\n";
+        assert_eq!(resolved_type_names("2015", source), ["Root"]);
+    }
+
+    #[test]
+    #[cfg(feature = "typed_type_graph")]
+    fn explicit_name_shadows_glob_import() {
+        // Module: `g` is the local module, not the one from `o::*`.
+        let source = "pub mod o { pub mod g { pub struct Z; } }\n\
+                      pub mod g { pub struct Q; }\npub use o::*;\npub fn f(_: g::Q) {}\n";
+        assert_eq!(resolved_type_names("2021", source), ["Q"]);
+
+        // Type: the glob offers `Z` under the name `T`, and a local `T` hides it.
+        let glob =
+            "pub struct Z;\npub mod o { pub use crate::Z as T; }\nuse o::*;\npub fn f(_: T) {}\n";
+        assert_eq!(resolved_type_names("2021", glob), ["Z"]);
+        let source = format!("{glob}pub struct T;\n");
+        assert_eq!(resolved_type_names("2021", &source), ["T"]);
+
+        // A name imported from another crate also shadows the glob; its target is not in the graph.
+        let source = "pub mod o { pub struct T; }\nuse std::any::TypeId as T;\nuse o::*;\npub fn f(_: T) {}\n";
+        assert!(resolved_type_names("2021", source).is_empty());
+
+        // A value does not shadow a type.
+        let source = "pub mod o { pub struct T; }\n#[allow(non_snake_case)]\npub fn T() {}\nuse o::*;\npub fn f(_: T) {}\n";
+        assert_eq!(resolved_type_names("2021", source), ["T"]);
+    }
+
     #[test]
     fn parse_workspace_defaults_to_all_members() {
         let tmp = create_workspace_fixture();
