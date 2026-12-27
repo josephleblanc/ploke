@@ -421,8 +421,11 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(())
     }
 
-    /// Follows imports from `start` to definitions. Returns whether the name is bound here: either a
-    /// definition was accepted, or the import leads outside the graph and its kind is unknown.
+    /// Follows imports from `start` to definitions. Returns whether the name is bound here as a type,
+    /// trait or module: a definition was accepted, or the import names something in std.
+    ///
+    /// A name imported from any other crate may be a macro, such as a derive that shares its trait's
+    /// name, so it does not count as bound.
     fn visit_binding_terminals(
         &self,
         start: AnyNodeId,
@@ -436,14 +439,17 @@ impl<'a> TypeRelationResolver<'a> {
         }
 
         if matches!(start, AnyNodeId::Unresolved(_)) {
-            return Ok(true);
+            return Ok(false);
         }
         let Ok(import_id) = ImportNodeId::try_from(start) else {
             return sink(start);
         };
 
-        let mut had_sources = false;
-        let mut bound = false;
+        let import_node = self.graph.get_import_checked(import_id)?;
+        let mut bound = import_node
+            .source_path()
+            .first()
+            .is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
         for relation in self.tree.get_iter_relations_to(&import_id.as_any()) {
             let SyntacticRelation::ImportedBy { source, target } = relation.rel() else {
                 continue;
@@ -451,14 +457,10 @@ impl<'a> TypeRelationResolver<'a> {
             if *target != import_id {
                 continue;
             }
-            had_sources = true;
             bound |= self.visit_binding_terminals(source.as_any(), depth + 1, sink)?;
         }
 
-        if !had_sources {
-            self.graph.get_import_checked(import_id)?;
-        }
-        Ok(bound || !had_sources)
+        Ok(bound)
     }
 
     fn resolve_module_segment(

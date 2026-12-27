@@ -753,9 +753,13 @@ edition = "2021"
         let source = format!("{glob}pub struct T;\n");
         assert_eq!(resolved_type_names("2021", &source), ["T"]);
 
-        // A name imported from another crate also shadows the glob; its target is not in the graph.
+        // A name imported from std also shadows the glob; its target is not in the graph.
         let source = "pub mod o { pub struct T; }\nuse std::any::TypeId as T;\nuse o::*;\npub fn f(_: T) {}\n";
         assert!(resolved_type_names("2021", source).is_empty());
+
+        // A derive macro may share its trait's name, so it does not hide the trait.
+        let source = "pub mod o { pub trait T {} }\npub use other_derive::T;\npub use o::*;\npub struct S;\nimpl T for S {}\n";
+        assert_eq!(resolved_type_names("2021", source), ["S", "T"]);
 
         // A value does not shadow a type.
         let source = "pub mod o { pub struct T; }\n#[allow(non_snake_case)]\npub fn T() {}\nuse o::*;\npub fn f(_: T) {}\n";
