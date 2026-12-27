@@ -29,7 +29,7 @@
 
 ## Phase 3: self-improvement loop
 
-- [~] 3.1 Map the loop as the code runs it; check evalnomicon invariants
+- [x] 3.1 Map the loop as the code runs it; check evalnomicon invariants
 - [x] 3.2 `ploke-eval` database schema (known weak)
 - [x] 3.3 Logs and records: every file written, who reads it, overlaps (known weak)
 - [x] 3.4 UI crate performance: `ploke-egui`, `ploke-walk-ui` (known weak). Read only, not run
@@ -38,7 +38,7 @@
 ## Phase 4: documentation and priorities
 
 - [~] 4.1 Publish the new doc set
-- [ ] 4.2 Remove stale docs in separate commits
+- [!] 4.2 Remove stale docs in separate commits. Listed in [stale-docs.md](stale-docs.md), waiting for approval
 - [~] 4.3 Ranked list: proposed in [priorities.md](priorities.md), needs the owner
 
 ## Log
@@ -60,3 +60,5 @@
   but code is lost in other ways. Worst: packages with both a library and a binary (F27).
 - 2026-12-27: Phase 2 done. Some valid crates cannot be stored (F36) and table keys discard
   rows (F38). Eval storage and UI speed surveyed by reading. Priorities drafted.
+- 2026-12-27: Loop mapped. Two design claims are contradicted by the code (edit surface, parent check).
+  Survey complete apart from live runs. Waiting on the owner: priorities and doc removal.

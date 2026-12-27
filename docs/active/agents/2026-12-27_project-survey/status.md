@@ -37,7 +37,7 @@ Nothing has been run against a live model, and no UI has been opened.
 |---|---|---|
 | Loop state machine, records, history | works in tests | `ploke-eval`: 1,524 pass, 22 fail, mostly missing local data |
 | Local walk server | partly works | Socket ownership check is unreliable (F17) |
-| A full generation of the loop | untested | Needs a key |
+| A full generation of the loop | untested here | A July review records three generations and two handoffs. See [improvement-loop.md](improvement-loop.md) |
 | Eval database schema | partly works | 77 relations; contents of 30 are used. Concurrent writers can lose rows (F47, read only). See [eval-storage.md](eval-storage.md) |
 | Logs and record files | partly works | At least 40 kinds, with duplicate and unread ones. See [eval-storage.md](eval-storage.md) |
 | `ploke-egui`, `ploke-walk-ui` | untested as apps | Unit tests pass (96 and 68). Not opened. Slow loading has a likely cause: [ui-performance.md](ui-performance.md) |

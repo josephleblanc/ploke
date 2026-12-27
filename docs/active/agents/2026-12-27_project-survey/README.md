@@ -13,8 +13,10 @@ what the project does today, then use them to set priorities.
 - [ingestion.md](ingestion.md): how a crate becomes a graph, and where code is lost.
 - [test-triage.md](test-triage.md): what to do with the disabled `syn_parser` tests.
 - [eval-storage.md](eval-storage.md): what `ploke-eval` stores and who reads it.
+- [improvement-loop.md](improvement-loop.md): how the loop runs, and which design claims hold.
 - [ui-performance.md](ui-performance.md): why the UIs are slow.
 - [priorities.md](priorities.md): proposed order of work.
+- [stale-docs.md](stale-docs.md): old documents proposed for removal.
 - [findings.md](findings.md): problems found along the way, with evidence.
 
 ## Rules for this survey
