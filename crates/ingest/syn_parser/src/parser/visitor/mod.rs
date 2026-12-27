@@ -738,7 +738,8 @@ fn analyze_file_phase2_syn1(
         file_path,
         graph: state.code_graph,
         crate_namespace,
-        crate_context: Some(crate_context.clone()),
+        // Only target roots carry the context; `set_root_context` adds it to them.
+        crate_context: None,
     })
 }
 

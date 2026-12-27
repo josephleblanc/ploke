@@ -634,6 +634,53 @@ edition = "2021"
         workspace_root().join("tests/fixture_workspace").join(name)
     }
 
+    /// Parses one multi-file crate, with `edition_line` in its manifest, and returns the sorted
+    /// function names and module paths left in the merged graph.
+    fn merged_multi_file_items(edition_line: &str) -> (Vec<String>, Vec<Vec<String>>) {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("src");
+        fs::create_dir_all(src.join("outer")).unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            format!("[package]\nname = \"multi_file\"\nversion = \"0.1.0\"\n{edition_line}\n"),
+        )
+        .unwrap();
+        fs::write(src.join("lib.rs"), "pub mod outer;\npub fn root_fn() {}\n").unwrap();
+        fs::write(
+            src.join("outer/mod.rs"),
+            "pub mod inner;\npub fn outer_fn() {}\n",
+        )
+        .unwrap();
+        fs::write(src.join("outer/inner.rs"), "pub fn inner_fn() {}\n").unwrap();
+
+        let mut output = try_run_phases_and_merge(tmp.path()).expect("multi-file crate parses");
+        let merged = output.extract_merged_graph().expect("merged graph");
+        let mut functions = merged
+            .functions()
+            .iter()
+            .map(|function| function.name.clone())
+            .collect::<Vec<_>>();
+        functions.sort();
+        let mut modules = merged
+            .modules()
+            .iter()
+            .map(|module| module.path.clone())
+            .collect::<Vec<_>>();
+        modules.sort();
+        (functions, modules)
+    }
+
+    #[test]
+    fn merge_keeps_every_file_in_each_edition() {
+        let expected = merged_multi_file_items("edition = \"2021\"");
+        assert_eq!(expected.0, ["inner_fn", "outer_fn", "root_fn"]);
+
+        assert_eq!(merged_multi_file_items("edition = \"2018\""), expected);
+        assert_eq!(merged_multi_file_items("edition = \"2015\""), expected);
+        // Cargo treats a missing `edition` as 2015.
+        assert_eq!(merged_multi_file_items(""), expected);
+    }
+
     #[test]
     fn parse_workspace_defaults_to_all_members() {
         let tmp = create_workspace_fixture();
