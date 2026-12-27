@@ -18,7 +18,7 @@ Nothing has been run against a live model, and no UI has been opened.
 | Resolve type names to definitions | partly works | Misses are not reported (F31). Tests pass on fixtures. Five real-crate snapshots could not be tested here |
 | Trait resolution | partly works | Names resolve in 18 of 19 probe shapes; one glob re-export case fails (F37). Matching impls to bounds or method calls does not exist |
 | Call resolution | not on this branch | PR 74 resolves 24% of calls on real crates and counts the rest honestly (F45) |
-| Write the graph to the database | partly works | Tests pass, but some valid crates cannot be stored (F36) and table keys discard rows (F38) |
+| Write the graph to the database | partly works | Tests pass, and F36 and F38 are fixed. Many kinds of edge are still not stored (F39, F40) |
 | Query the database | works on fixtures | `ploke-db`: 171 pass. 34 of 35 failures need missing real-crate snapshots |
 | Local embeddings | partly works | A fixture database builds with a local model. Methods are never embedded (F41, read only). Many tests skip silently |
 | Search and context building | works on fixtures | In the TUI, keyword search sees names only (F42, read only). `ploke-rag`: 44 pass, 8 fail; 7 need missing snapshots, 1 is out of date |

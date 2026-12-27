@@ -47,7 +47,6 @@ names and missing type IDs are errors.
 | Types and traits that do not resolve | no | F31 |
 | `?Sized`, const arguments, negative impls | no | F32 |
 | Generics and associated items, edition 2015 | no | F10 |
-| Repeated parameter types, extra attributes, import edges | no | F38 |
 | Method parameters and generics | no | F40 |
 
 `unsafe`, `async`, `const` and `extern "C"` on functions have no field in the model.

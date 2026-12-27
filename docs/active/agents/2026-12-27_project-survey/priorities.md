@@ -1,6 +1,6 @@
 # Proposed order of work
 
-For the owner to change. Nothing here is started. "Size" is a rough guess at the change.
+For the owner to change. Finished items are struck through. "Size" is a rough guess at the change.
 
 ## Design work needed first
 
@@ -18,8 +18,8 @@ Backup fixtures can be regenerated when the schema changes (owner, 2026-12-27).
 | Fix | Finding | Size |
 |---|---|---|
 | Targets, `cfg`, macros, `extern` blocks | F27, F28, F29, F34 | large: design first |
-| Valid crates that cannot be stored | F36 | small, three separate fixes |
-| Table keys | F38 | small, but changes the schema and every fixture |
+| ~~Valid crates that cannot be stored~~ | F36 | done |
+| ~~Table keys~~ | F38 | done; old saved databases must be rebuilt |
 | Count unresolved imports and types by cause | F30, F31 | medium |
 | Turn unused fallbacks into errors | F33, F35 | small |
 | `?Sized`, const arguments | F32 | small |

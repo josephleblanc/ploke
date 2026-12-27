@@ -253,7 +253,7 @@ list for each type, which is quadratic per file.
 Items marked *proved* were reproduced on a small crate (tool: `tools/db_audit.rs`).
 *Read* means the code was read at both ends but not run.
 
-**F36. Some valid crates parse but cannot be stored.** The whole crate fails. *Proved.*
+**F36. Some valid crates parse but cannot be stored.** **Fixed.** The whole crate failed. *Proved.*
 - `use name;` with one segment, as in edition-2015 `mod s { use V; }`, links the import
   to itself. Type resolution then stops with "import chain depth limit of 100".
   `base64`, `proc-macro2`, `cassowary` and `basic-cookies` fail this way.
@@ -265,6 +265,10 @@ Items marked *proved* were reproduced on a small crate (tool: `tools/db_audit.rs
 In the 300-crate sample, 6 of the 185 crates that got as far as type resolution failed there.
 The third cause comes later and is not in that count.
 
+All three are fixed. On 184 of those crates, the six failures are gone, no link was lost, and `ena` gained 23.
+One gap remains: a type imported by name from another crate does not hide the same name from a glob, because
+it could be a derive macro (`bytemuck` does this). Telling them apart needs the other crate's items.
+
 **F37. Trait resolution is mostly right for direct paths and has one clear gap.** *Proved.*
 19 probe crates cover same module, paths, `use`, rename, globs, re-exports, bounds, `where`,
 supertraits, `dyn`, `impl Trait` and associated bounds. 18 of the 19 resolve.
@@ -274,11 +278,16 @@ impls whose trait name matches one local trait resolve (96%). Some misses are co
 What does not exist: finding which impl satisfies a bound, which trait a method call
 uses, or anything across crates.
 
-**F38. Table keys discard rows.** The last write wins. *Proved.*
+**F38. Table keys discard rows.** **Fixed.** The last write won. *Proved.*
 `schema/mod.rs:185` makes keys only from a fixed list of ID column names.
-- `param`: `fn f(a: i32, b: i32)` stores only `b`.
+- `param`: `fn f(a: i32, b: i32)` stores only `b`, because both have the same type.
 - `attribute`: an item with two attributes stores one.
 - `syntax_edge`: each import's `Contains` row is replaced by its `ModuleImports` row.
+
+The three tables now include `param_index`, `index` and `relation_kind` in their keys. Keeping the `Contains` edge also means
+that `retract_file_descendants` now reaches the imports of a changed file, which it used to leave behind (read, not tested).
+Saved databases from before this change are refused with a message (`DbError::BackupLayout`), because Cozo
+would load them and misread the columns. Eval starting databases are rebuilt (cache version 4).
 
 **F39. Re-export and import links are not stored.** `ImportedBy`, `ResolvesToDefinition` and
 `CustomPath` stay in the in-memory `ModuleTree`. `ReExports` is never built: the call to
@@ -317,5 +326,12 @@ renames a new copy into place, under a lock that covers one process
 
 **F48. A run can be marked complete without its record.** If writing `record.json.gz` fails, the
 runner logs a warning and marks the run completed (`runner/msb_single.rs:458`). *Read.*
+
+**F49. Lifetime and const parameters are stored with `kind: "Type"`.**
+`transform/secondary_nodes.rs`, in all three branches of `process_generic_params`. Each kind has its own table, so
+nothing is lost, but the column is wrong. *Read.*
+
+**F50. The committed seed `ws_fixture_01_canonical_2026-03-21.sqlite` is out of date.** The registry names a
+`2026-05-17` file, and the seed lacks `trait_bound_type`. Nothing loads it. *Proved.*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).
