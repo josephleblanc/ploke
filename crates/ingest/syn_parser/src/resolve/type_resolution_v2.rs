@@ -1618,10 +1618,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 self.push_ordinary_children_rev(&node.parameters);
                 Ok(None)
             }
-            TypeNode::Never(_)
-            | TypeNode::Inferred(_)
-            | TypeNode::Macro(_)
-            | TypeNode::Unknown(_) => Ok(None),
+            TypeNode::Never(_) | TypeNode::Inferred(_) | TypeNode::Macro(_) => Ok(None),
             TypeNode::RawPointer(node) => {
                 self.push(TypeWorkItem::Ordinary(node.pointee));
                 Ok(None)

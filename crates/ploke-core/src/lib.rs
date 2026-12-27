@@ -979,7 +979,4 @@ pub enum TypeKind {
         tokens: String, // Macro tokens as string
     },
     //ANCHOR_END: ItemMacro
-    Unknown {
-        type_str: String, // Fallback string representation
-    },
 }

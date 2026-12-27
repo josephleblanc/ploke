@@ -21,10 +21,7 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
             let elem = convert_type_syn1_to_syn2(&arr.elem);
             let len_tokens = arr.len.to_token_stream();
             // Parse the stringified expression as syn2 Expr
-            let len: syn::Expr = syn::parse2(len_tokens).unwrap_or_else(|_| {
-                // Fallback to a placeholder if parsing fails
-                syn::parse_quote!(0)
-            });
+            let len: syn::Expr = syn::parse2(len_tokens).expect("checked by `supported_syntax`");
             syn::Type::Array(syn::TypeArray {
                 bracket_token: syn::token::Bracket::default(),
                 elem: Box::new(elem),
@@ -129,8 +126,6 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
             elems: tuple.elems.iter().map(convert_type_syn1_to_syn2).collect(),
         }),
 
-        syn1::Type::Verbatim(tokens) => syn::Type::Verbatim(tokens.clone()),
-
         syn1::Type::Infer(_infer) => syn::Type::Infer(syn::TypeInfer {
             underscore_token: syn::token::Underscore::default(),
         }),
@@ -142,8 +137,7 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
             elem: Box::new(convert_type_syn1_to_syn2(&ptr.elem)),
         }),
 
-        // Handle unexpected variants gracefully
-        _ => syn::Type::Verbatim(quote::quote!({})),
+        _ => unreachable!("`supported_syntax` rejects other types before conversion"),
     }
 }
 
@@ -201,10 +195,7 @@ fn convert_generic_argument_syn1_to_syn2(arg: &syn1::GenericArgument) -> syn::Ge
         syn1::GenericArgument::Const(expr) => {
             // Stringify the const expression and parse as syn2 Expr
             let expr_tokens = expr.to_token_stream();
-            let expr: syn::Expr = syn::parse2(expr_tokens).unwrap_or_else(|_| {
-                // Fallback to a placeholder underscore if parsing fails
-                syn::parse_quote!(_)
-            });
+            let expr: syn::Expr = syn::parse2(expr_tokens).expect("checked by `supported_syntax`");
             syn::GenericArgument::Const(expr)
         }
         syn1::GenericArgument::Binding(binding) => {

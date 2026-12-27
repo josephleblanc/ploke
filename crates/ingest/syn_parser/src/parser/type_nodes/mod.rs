@@ -13,7 +13,7 @@
 use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
     NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
-    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId, UnknownTypeId,
+    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,6 @@ pub enum TypeNode {
     TraitBound(TraitBoundTypeNode),
     Paren(ParenTypeNode),
     Macro(MacroTypeNode),
-    Unknown(UnknownTypeNode),
 }
 
 impl TypeNode {
@@ -60,7 +59,6 @@ impl TypeNode {
             Self::TraitBound(node) => node.id.into(),
             Self::Paren(node) => node.id.into(),
             Self::Macro(node) => node.id.into(),
-            Self::Unknown(node) => node.id.into(),
         }
     }
 
@@ -74,9 +72,7 @@ impl TypeNode {
             Self::Array(node) => ChildTypeIds::single_ordinary(node.element),
             Self::Tuple(node) => ChildTypeIds::ordinary_slice(&node.elements),
             Self::Function(node) => ChildTypeIds::function(&node.parameters, node.return_type),
-            Self::Never(_) | Self::Inferred(_) | Self::Macro(_) | Self::Unknown(_) => {
-                ChildTypeIds::empty()
-            }
+            Self::Never(_) | Self::Inferred(_) | Self::Macro(_) => ChildTypeIds::empty(),
             Self::RawPointer(node) => ChildTypeIds::single_ordinary(node.pointee),
             Self::TraitObject(node) => ChildTypeIds::trait_slice(&node.bounds),
             Self::ImplTrait(node) => ChildTypeIds::trait_slice(&node.bounds),
@@ -362,15 +358,6 @@ pub struct MacroTypeNode {
 }
 
 impl_type_node_from!(MacroTypeNode, Macro);
-
-/// Fallback type syntax that could not be structurally classified.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnknownTypeNode {
-    pub id: UnknownTypeId,
-    pub type_str: String,
-}
-
-impl_type_node_from!(UnknownTypeNode, Unknown);
 
 #[cfg(test)]
 mod tests {

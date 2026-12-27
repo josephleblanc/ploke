@@ -15,6 +15,7 @@ pub use cfg_evaluator::ActiveCfg;
 mod code_visitor;
 mod code_visitor_syn1;
 mod state;
+mod supported_syntax;
 mod type_processing;
 mod type_processing_syn1;
 
@@ -660,6 +661,7 @@ fn analyze_file_phase2_syn1(
             format!("syn1 parse error: {}", e),
         )
     })?;
+    supported_syntax::check_file_syn1(&file)?;
 
     // Create VisitorState
     let mut state =
@@ -788,6 +790,7 @@ pub fn analyze_file_phase2(
         try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
+    supported_syntax::check_file(&file)?;
 
     // 1. Create VisitorState with the provided context
     let mut state =
@@ -955,6 +958,7 @@ pub fn analyze_file_phase2(
         )
     })?;
     let file = syn::parse_file(&file_content)?;
+    supported_syntax::check_file(&file)?;
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf());

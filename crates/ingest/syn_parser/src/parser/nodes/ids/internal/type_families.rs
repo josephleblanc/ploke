@@ -35,7 +35,6 @@
 //!   ∪ TraitBoundTypeId
 //!   ∪ ParenTypeId
 //!   ∪ MacroTypeId
-//!   ∪ UnknownTypeId
 //!
 //! OrdinaryTypeUseId =
 //!     AnyTypeId ∖ TraitBoundTypeId
@@ -132,7 +131,6 @@ use super::{
     ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId, NeverTypeId, ParenTypeId,
     RawPointerTypeId, ReferenceTypeId, SliceTypeId, StructNodeId, TraitBoundTypeId, TraitNodeId,
     TraitObjectTypeId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId,
-    UnknownTypeId,
 };
 use crate::parser::nodes::ids::StructuralTypeId;
 use ploke_core::{IdTrait, ItemKind, TypeId};
@@ -639,7 +637,6 @@ define_structural_type_family!(
         (TraitBound, TraitBoundTypeId),
         (Paren, ParenTypeId),
         (Macro, MacroTypeId),
-        (Unknown, UnknownTypeId),
     ]
 );
 
@@ -679,7 +676,6 @@ define_structural_type_family!(
         (ImplTrait, ImplTraitTypeId),
         (Paren, ParenTypeId),
         (Macro, MacroTypeId),
-        (Unknown, UnknownTypeId),
     ]
 );
 
@@ -700,7 +696,6 @@ impl From<OrdinaryTypeUseId> for AnyTypeId {
             OrdinaryTypeUseId::ImplTrait(id) => AnyTypeId::ImplTrait(id),
             OrdinaryTypeUseId::Paren(id) => AnyTypeId::Paren(id),
             OrdinaryTypeUseId::Macro(id) => AnyTypeId::Macro(id),
-            OrdinaryTypeUseId::Unknown(id) => AnyTypeId::Unknown(id),
         }
     }
 }
@@ -725,7 +720,6 @@ impl TryFrom<AnyTypeId> for OrdinaryTypeUseId {
             AnyTypeId::TraitBound(_) => Err(TryFromOrdinaryTypeUseError),
             AnyTypeId::Paren(id) => Ok(Self::Paren(id)),
             AnyTypeId::Macro(id) => Ok(Self::Macro(id)),
-            AnyTypeId::Unknown(id) => Ok(Self::Unknown(id)),
         }
     }
 }

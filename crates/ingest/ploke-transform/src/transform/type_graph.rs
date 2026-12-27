@@ -922,10 +922,7 @@ fn transform_type_contains(
                     )?;
                 }
             }
-            TypeNode::Never(_)
-            | TypeNode::Inferred(_)
-            | TypeNode::Macro(_)
-            | TypeNode::Unknown(_) => {}
+            TypeNode::Never(_) | TypeNode::Inferred(_) | TypeNode::Macro(_) => {}
             TypeNode::RawPointer(node) => {
                 insert_type_contains(
                     db,

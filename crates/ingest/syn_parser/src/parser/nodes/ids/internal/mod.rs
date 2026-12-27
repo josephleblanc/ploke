@@ -226,7 +226,7 @@ pub(in crate::parser) use type_ids::StructuralTypeId;
 pub use type_ids::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
     NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError, UnknownTypeId,
+    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
 };
 
 // NOTE: WIP, turn this into macro for, e.g. FunctionNodeId, StructNodeId, etc

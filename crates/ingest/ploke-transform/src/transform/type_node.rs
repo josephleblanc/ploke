@@ -204,17 +204,6 @@ pub(super) fn transform_types(
                 ]);
                 (schema.script_put(&params), params)
             }
-            TypeNode::Unknown(node) => {
-                let schema = UnknownTypeSchema::SCHEMA;
-                let params = BTreeMap::from([
-                    (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
-                    (
-                        schema.type_str().to_string(),
-                        DataValue::Str((&node.type_str).into()),
-                    ),
-                ]);
-                (schema.script_put(&params), params)
-            }
         };
 
         db.run_script(&script, params, ScriptMutability::Mutable)?;

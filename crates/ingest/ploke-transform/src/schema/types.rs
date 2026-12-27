@@ -19,7 +19,6 @@ pub fn create_and_insert_types(db: &Db<MemStorage>) -> Result<(), TransformError
     TraitBoundTypeSchema::SCHEMA.create_and_insert(db)?;
     ParenTypeSchema::SCHEMA.create_and_insert(db)?;
     MacroTypeSchema::SCHEMA.create_and_insert(db)?;
-    UnknownTypeSchema::SCHEMA.create_and_insert(db)?;
 
     Ok(())
 }
@@ -121,12 +120,4 @@ define_schema!(MacroTypeSchema {
     type_id: "Uuid",
     name: "String",
     tokens: "String",
-});
-
-// fallback type, only temporary and as a fallback until more types are implemented, but it should
-// be helpful for debugging and expanding the currently available types.
-define_schema!(UnknownTypeSchema {
-    "unknown_type",
-    type_id: "Uuid",
-    type_str: "String",
 });

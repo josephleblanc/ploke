@@ -4,13 +4,12 @@ use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
     NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
     StructuralTypeId as _, TraitBoundTypeId, TraitObjectTypeId, TraitTypeSourceId, TupleTypeId,
-    UnknownTypeId,
 };
 use crate::parser::type_nodes::{
     ArrayTypeNode, FunctionTypeNode, ImplTraitTypeNode, InferredTypeNode, MacroTypeNode,
     NamedTypeNode, NeverTypeNode, ParenTypeNode, RawPointerTypeNode, ReferenceTypeNode,
     SliceTypeNode, TraitBoundTypeNode, TraitObjectTypeNode, TupleTypeNode,
-    TypeNode as TypedTypeNode, UnknownTypeNode,
+    TypeNode as TypedTypeNode,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use ploke_core::TypeId;
@@ -427,16 +426,7 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
             id.into()
         }
         Type::Group(type_group) => process_typed_type(state, &type_group.elem),
-        _ => {
-            let type_str = ty.to_token_stream().to_string();
-            let kind = TypeKind::Unknown {
-                type_str: type_str.clone(),
-            };
-            let id = UnknownTypeId::try_refine(state.generate_type_id(&kind, &[]), &kind)
-                .expect("unknown TypeKind must refine to UnknownTypeId");
-            let _ = insert_typed_type_node(state, UnknownTypeNode { id, type_str }.into());
-            id.into()
-        }
+        _ => unreachable!("`supported_syntax` rejects other types before the visitor runs"),
     }
 }
 

@@ -24,7 +24,7 @@ pub use internal::{
 pub use internal::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
     NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError, UnknownTypeId,
+    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
 };
 pub use internal::{
     ConstGenericParamNodeId, ConstNodeId, EnumNodeId, FieldNodeId, FunctionNodeId,

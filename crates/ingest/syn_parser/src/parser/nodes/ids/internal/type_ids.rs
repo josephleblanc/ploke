@@ -25,7 +25,6 @@ fn type_kind_name(kind: &TypeKind) -> &'static str {
         TypeKind::TraitBound { .. } => "TraitBound",
         TypeKind::Paren { .. } => "Paren",
         TypeKind::Macro { .. } => "Macro",
-        TypeKind::Unknown { .. } => "Unknown",
     }
 }
 
@@ -219,4 +218,3 @@ define_structural_type_id!(ImplTraitTypeId, ImplTrait { .. });
 define_structural_type_id!(TraitBoundTypeId, TraitBound { .. });
 define_structural_type_id!(ParenTypeId, Paren { .. });
 define_structural_type_id!(MacroTypeId, Macro { .. });
-define_structural_type_id!(UnknownTypeId, Unknown { .. });

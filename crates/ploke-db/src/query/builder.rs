@@ -18,7 +18,7 @@ use ploke_transform::schema::secondary_nodes::{
 use ploke_transform::schema::types::{
     ArrayTypeSchema, FunctionTypeSchema, ImplTraitTypeSchema, InferredTypeSchema, MacroTypeSchema,
     NamedTypeSchema, NeverTypeSchema, ParenTypeSchema, RawPointerTypeSchema, ReferenceTypeSchema,
-    SliceTypeSchema, TraitObjectTypeSchema, TupleTypeSchema, UnknownTypeSchema,
+    SliceTypeSchema, TraitObjectTypeSchema, TupleTypeSchema,
 };
 use serde::{Deserialize, Serialize};
 use tracing;
@@ -109,12 +109,11 @@ pub enum NodeType {
     ImplTraitType,
     ParenType,
     MacroType,
-    UnknownType,
     SyntaxEdge,
 }
 
 impl NodeType {
-    pub fn all_variants() -> [Self; 35] {
+    pub fn all_variants() -> [Self; 34] {
         use NodeType::*;
         [
             Function,
@@ -150,7 +149,6 @@ impl NodeType {
             ImplTraitType,
             ParenType,
             MacroType,
-            UnknownType,
             SyntaxEdge,
         ]
     }
@@ -650,7 +648,6 @@ define_static_fields!(
     (IMPL_TRAIT_TYPE_FIELDS, ImplTraitTypeSchema, ImplTraitType),
     (PAREN_TYPE_FIELDS, ParenTypeSchema, ParenType),
     (MACRO_TYPE_FIELDS, MacroTypeSchema, MacroType),
-    (UNKNOWN_TYPE_FIELDS, UnknownTypeSchema, UnknownType),
     (SYNTAX_EDGE_FIELDS, SyntacticRelationSchema, SyntaxEdge)
 );
 

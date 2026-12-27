@@ -31,7 +31,6 @@ pub enum TypeShapeKind {
     Never,
     Inferred,
     Macro,
-    Unknown,
     Paren,
 }
 
@@ -883,7 +882,5 @@ static NO_TARGET_TYPE_SHAPE_CASES: &[TypeShapeNoTargetCase] = &[
     },
 ];
 
-static ABSENT_TYPE_SHAPE_CASES: &[(TypeShapeKind, &str)] = &[
-    (TypeShapeKind::Inferred, "inferred_type"),
-    (TypeShapeKind::Unknown, "unknown_type"),
-];
+static ABSENT_TYPE_SHAPE_CASES: &[(TypeShapeKind, &str)] =
+    &[(TypeShapeKind::Inferred, "inferred_type")];
