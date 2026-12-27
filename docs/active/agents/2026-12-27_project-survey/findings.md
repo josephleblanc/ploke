@@ -1,6 +1,6 @@
 # Findings
 
-Each entry says what was seen and how. Nothing here has been fixed yet.
+Each entry says what was seen and how. Fixed entries say so; the rest are only logged.
 
 ## Structure
 
@@ -128,7 +128,7 @@ older than the one the registry asks for.
 
 See [parser-corpus.md](parser-corpus.md) and [status.md](status.md).
 
-**F23. Edition-2015 crates keep only their root file. No error is given.**
+**F23. Edition-2015 crates keep only their root file. No error is given.** *Fixed in `a55248e4e`.*
 A two-file crate keeps all 8 relations in editions 2018 and 2021, but 2 of 8 in 2015.
 In published crates, `bincode` 1.3.3 drops from 735 relations to 35.
 Cause: `analyze_file_phase2_syn1` puts a `crate_context` on every file
@@ -152,3 +152,95 @@ Module tree errors are also reported as "Feature not implemented".
 expect a fixture without type-graph rows, but ingestion has always written them since
 `2bda59c9b` (2026-06-07). Both fail during setup: `ploke-rag/src/core/unit_tests.rs:1659`
 and `ploke-tui/src/tools/request_code_context.rs:390`.
+
+## Code that ingestion loses without an error
+
+The project's rule is that ingestion is correct by construction and fails early.
+F27 to F35 are the places that break it. Evidence: small test crates, plus an audit
+that counts items with `syn` and compares them with the merged graph, on a random
+sample of 300 published crates (294 parsed, 4 timed out, 2 failed). "Active" below
+means active on x86-64 Linux with default features.
+
+**F27. A package with both `lib.rs` and `main.rs` loses its library.**
+`root_selection_key` (`parser/graph/parsed_graph.rs:79`) ranks `main.rs` first, and
+`merge_for_root` keeps one root. Modules declared only in `lib.rs` are then pruned as
+unlinked. Success is reported. ploke's own crates have this layout:
+
+| Crate | Functions in source | Kept |
+|---|---:|---:|
+| `ploke-eval` | 5,390 | 5 |
+| `ploke-tui` | 1,068 | 1 |
+| `ploke-egui` | 682 | 0 |
+| `xtask` | 378 | 373 (its `main.rs` declares the same modules) |
+
+Introduced in `49257c860` (March 2026). Default crate and workspace indexing in the TUI
+both use it. Union mode is not a way out: it fails with "Duplicate definition path
+'crate'", because both roots get the same path. A library and a binary are separate
+crates in Rust, so the full fix is one root and one path space per Cargo target.
+Ranking `lib.rs` first would be a small stopgap that loses the binary instead.
+
+**F28. Items behind most `cfg` conditions are dropped, active or not.**
+`parse_single_meta` (`parser/visitor/attribute_processing.rs`) understands only
+`feature` and `target_os`. Anything else returns `None`, which `should_include_item`
+treats as "exclude".
+- Dropped although active: `unix`, `target_family = "unix"`, `target_arch = "x86_64"`,
+  `target_pointer_width = "64"`, `not(target_arch = "wasm32")`, `any(unix, windows)`,
+  `feature = "default"`.
+- Kept although inactive: `all(target_os = "linux", target_arch = "wasm32")`, because
+  unknown parts inside `all` and `any` are skipped rather than evaluated.
+- Enabled features are taken to be every feature named by any other feature, not
+  the default set.
+
+In the sample, 359 active items were dropped (61 crates) and 582 inactive ones kept
+(59 crates). A dropped `mod` loses its whole file. The module's own header lists
+this limit.
+
+**F29. `extern` blocks are not visited.** 12 of 294 sample crates have them, with 113
+functions. The graph has no node for them and nothing is reported.
+
+**F30. Failed imports are recorded and then lost.**
+`link_definition_imports` runs after pruning has already taken the `unresolved_nodes`
+list (`resolve/module_tree.rs:2316`), so the list callers get is always empty, and the
+transform never writes these nodes. The label is also wrong: outside the root module,
+imports from `std` and dependencies are marked unresolved. In the sample, of 15,138
+unresolved links about 11,400 are external and 1,865 are local paths, in 93 crates.
+Local causes seen: a module and a function with the same name, enum variants,
+re-exports, and targets dropped by F28.
+
+**F31. Type resolution reports only successes.**
+`TypeRelationSummary` has one field, `resolved`. Names that are external, unsupported or
+simply missed all return `Ok(None)` (`resolve/type_resolution_v2.rs`). The caller cannot
+tell a gap from a correct answer.
+
+**F32. Some type information is dropped or reversed.**
+In `parser/visitor/type_processing.rs`:
+- `T: ?Sized` is stored as the bound `Sized`, the opposite of its meaning.
+- Const arguments are ignored, so `A<3>` and `A<4>` in one scope share a type ID.
+- `impl !Trait for X` is stored without the `!`.
+
+**F33. The 2015 converter hides failures.** `parser/utils.rs:146` turns an unknown type
+into `{}` tokens, a const argument that does not parse becomes `_`, and
+`attribute_processing_syn1.rs` drops attributes that fail to convert, including `cfg`.
+
+**F34. Macro calls that produce items leave no trace.** The sample has 5,664 at module
+level, 597 in impls and 80 in traits. Expanding them is out of scope for `syn`, but
+the graph does not say that code is missing there.
+
+**F35. `TypeNode::Unknown` is never used in practice.** 0 of 1,005,609 type nodes across
+674 published crates. It can become an error without failing any of them. It also has
+its own database relation, `UnknownTypeSchema`.
+
+Smaller: `src/mod.rs` is skipped when the library root is outside `src/`, even if a
+`#[path]` uses it (`build_parse_inputs`; probably why `serde_derive_internals` keeps
+0 of 49 functions). Type nodes are not pruned with their items, so `ploke-eval`'s
+graph has 5 functions and 47,426 type nodes. `insert_typed_type_node` scans the whole
+list for each type, which is quadratic per file.
+
+### Proposal (not started)
+
+1. Give each Cargo target its own root (F27).
+2. Evaluate every `cfg` key, with "unknown" as a real answer that is reported (F28).
+3. Give imports and types a counted outcome: resolved, external, unsupported or failed.
+   PR 74 already does this for calls (F30, F31).
+4. Replace the remaining fallbacks with errors (F33, F35). For syntax ploke chooses not
+   to model, record "not modelled" with a location rather than nothing (F29, F34).

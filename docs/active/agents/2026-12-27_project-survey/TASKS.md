@@ -9,19 +9,21 @@
 - [x] 1.3 Feature flags: `syn_parser` and `ploke-transform` tried on and off (F4 to F8, F16). Other crates: uses counted only
 - [x] 1.4 Unused crates and code, by compiler check (F3, F14, F15)
 - [x] 1.5 Status of each area: [status.md](status.md)
-- [~] 1.6 **Check in with the user**
+- [x] 1.6 Check in with the user. Agreed: fix F23, then continue; review after the phases
 
 ## Phase 2: ingestion pipeline and core data model
 
-- [ ] 2.1 `syn_parser`: stages from discovery to merged graph, and public API
+- [~] 2.1 `syn_parser`: stages from discovery to merged graph, and public API
 - [ ] 2.2 Core data model: node types, IDs, relations, and their invariants
-- [ ] 2.3 Module tree, imports and path resolution
-- [ ] 2.4 Trait resolution: what exists, what it gets wrong (known weak)
-- [ ] 2.5 Call resolution: what is on this branch and what is only in PR 74 (known weak)
+- [~] 2.3 Module tree, imports and path resolution
+- [~] 2.4 Trait resolution: what exists, what it gets wrong (known weak)
+- [~] 2.5 Call resolution: what is on this branch and what is only in PR 74 (known weak)
 - [ ] 2.6 `ploke-transform` and the database schema, compared with the parser's model
 - [ ] 2.7 `ploke-db`, `ploke-embed` and `ploke-rag` as users of that schema
 - [ ] 2.8 Test inventory: old and new test styles, duplicates, gaps
 - [ ] 2.9 Dead code behind temporary flags that are now default
+- [x] 2.12 Fix F23: edition-2015 crates (`a55248e4e`)
+- [x] 2.13 Audit of code lost without an error (F27 to F35)
 - [~] 2.10 Run the pipeline on real crates: parsing done ([parser-corpus.md](parser-corpus.md)); database and search still to do
 - [ ] 2.11 Write the ingestion docs; list proposed fixes in order
 
@@ -53,3 +55,6 @@
 - 2026-12-27: Second test run with snapshots: 3,488 passed, 111 failed. Parsed 936
   published crates: 918 succeeded. Found that edition-2015 crates lose every file but
   the root (F23). Status page written. Phase 1 ready for review.
+- 2026-12-27: F23 fixed, with a multi-file test. The user asked for ingestion to fail
+  early instead of using catchalls. Audited 674 crates: the named catchall is never used,
+  but code is lost in other ways. Worst: packages with both a library and a binary (F27).

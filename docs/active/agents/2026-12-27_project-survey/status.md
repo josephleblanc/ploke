@@ -10,10 +10,11 @@ Nothing has been run against a live model, and no UI has been opened.
 
 | Capability | Status | Evidence |
 |---|---|---|
-| Parse a crate, edition 2018 and later | works, with gaps | 850 of 865 published crates parse. Modules declared inside macros are missed (KL-007) |
-| Parse a crate, edition 2015 | **broken** | Only the root file is kept, with no error (F23) |
-| Parse a workspace | partly works | Parses ploke itself. One failing member fails everything (F13) |
-| Resolve type names to definitions | partly works | Tests pass on fixtures. Five real-crate snapshots could not be tested here |
+| Parse a crate | partly works | 918 of 936 published crates parse without an error, but code is lost silently: most `cfg` conditions (F28), `extern` blocks (F29), macro calls (F34) |
+| Parse a package with a library and a binary | **broken** | The library is dropped, including in `ploke-tui` and `ploke-eval` (F27) |
+| Parse a crate, edition 2015 | partly works | Lost files fixed (F23). Generic parameters and associated items are still missing (F10) |
+| Parse a workspace | partly works | Parses ploke itself without an error, but keeps almost nothing of its main crates (F27). One failing member fails everything (F13) |
+| Resolve type names to definitions | partly works | Misses are not reported (F31). Tests pass on fixtures. Five real-crate snapshots could not be tested here |
 | Trait resolution | not surveyed | Owner reports it is poor. Phase 2 |
 | Call resolution | not on this branch | Only in PR 74. Owner reports it is poor |
 | Write the graph to the database | works | `ploke-transform`: 33 of 33 tests pass |
