@@ -5,6 +5,7 @@ Started 2026-12-27 on branch `nomon/project-survey`, from `feature/ploke-loop` a
 Goal: replace unreliable documentation with a short set of documents that describe
 what the project does today, then use them to set priorities.
 
+- [working-definition.md](working-definition.md): what `syn_parser` and the code graph are for (draft for the owner).
 - [TASKS.md](TASKS.md): task list and progress log. Start here.
 - [status.md](status.md): what works today, by area.
 - [crate-map.md](crate-map.md): how the crates depend on each other.

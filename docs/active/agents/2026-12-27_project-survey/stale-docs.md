@@ -4,6 +4,10 @@ There are about 2,000 Markdown files, 1,502 of them in `docs/`. Nothing has been
 Everything stays in git history. No code reads the files in batch 1: the tests that mention
 `docs/archive` create their own copy. 24 other documents link into it.
 
+**On hold, 2026-12-27.** Batch 1b was described wrongly: it also holds design reasoning, such as the macro
+expansion notes and the `cfg` options. An index of past designs (`design-history.md`) comes first.
+`docs/archive` is also in `.gitignore`, so other checkouts may hold files that were never committed.
+
 | Batch | Files | Proposal |
 |---|---:|---|
 | 1a. `.orchestrator.archive*` (2 folders) | 67 | Remove: worker logs and boards from May |

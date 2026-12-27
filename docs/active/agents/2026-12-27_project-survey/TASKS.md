@@ -67,3 +67,11 @@
   were not regenerated, so tests that read them do not exercise the fix.
 - 2026-12-27: Owner rejected the first three decision options as premature. Studied `cfg` history, macros and
   targets against rustc: [compilation-model.md](compilation-model.md). Priorities rewritten to match.
+
+## Phase 5: shared direction and ingestion design
+
+- [~] 5.1 Working definition of `syn_parser` and the code graph: drafted, needs the owner's corrections
+- [~] 5.2 Index of past designs, before any docs are deleted
+- [~] 5.3 Macro expansion experiment (local branch `nomon/mbe-experiment`)
+- [ ] 5.4 Fixes that do not depend on the design: F36, F38, F33, F35
+- [ ] 5.5 Design for targets, `cfg`, macros and re-exports, from the results of 5.1 and 5.3
