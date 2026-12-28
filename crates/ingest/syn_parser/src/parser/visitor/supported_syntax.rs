@@ -4,13 +4,13 @@
 //! every type and attribute being one they handle, so nothing is replaced or left out silently.
 
 use cfg_expr::Expression;
-use proc_macro2::TokenStream;
+use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 
 use super::cfg_evaluator::parse_condition;
 use crate::parser::utils::convert_attribute_syn1_to_syn2;
 
-/// Keeps the first error found, and the `cfg` conditions on items.
+/// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
 struct Check {
     error: Option<syn::Error>,
@@ -33,12 +33,21 @@ impl Check {
     }
 
     fn check_cfg(&mut self, attribute: &syn::Attribute) {
-        if !attribute.path().is_ident("cfg") {
+        let has_attributes = attribute.path().is_ident("cfg_attr");
+        if !attribute.path().is_ident("cfg") && !has_attributes {
             return;
         }
         let parsed = match &attribute.meta {
-            syn::Meta::List(list) => parse_condition(&list.tokens.to_string()),
-            _ => Err("expected `cfg(...)`".to_string()),
+            syn::Meta::List(list) => {
+                let is_end = |token: &TokenTree| {
+                    has_attributes
+                        && matches!(token, TokenTree::Punct(punct) if punct.as_char() == ',')
+                };
+                let tokens = list.tokens.clone().into_iter();
+                let condition: TokenStream = tokens.take_while(|token| !is_end(token)).collect();
+                parse_condition(&condition.to_string())
+            }
+            _ => Err("expected `(...)`".to_string()),
         };
         match parsed {
             Ok(condition) if self.block_depth == 0 => self.conditions.push(condition),

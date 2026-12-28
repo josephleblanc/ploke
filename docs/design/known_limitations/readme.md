@@ -58,7 +58,7 @@ is visible without reading the full note.
 - discovered: **2026-03-29**
 - reproduced: **2026-03-30** ([`file_links_report.md`](../../active/agents/2026-03-30_syn_parser_repro_rca/reports/2026-03-30_file_links_report.md))
 - deferred: **N/A**
-- resolved: **N/A**
+- resolved: **2026-12-28**
 
 **KL-005** — [`KL-005-manifest-stricter-than-cargo-defaults.md`](KL-005-manifest-stricter-than-cargo-defaults.md)
 

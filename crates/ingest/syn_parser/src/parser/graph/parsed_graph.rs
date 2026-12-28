@@ -3,9 +3,7 @@ use crate::parser::diagnostics::emit_json_diagnostic;
 use crate::{
     discovery::DependencyMap as _,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
-    resolve::{
-        ModuleTreeError, PruningResult, TreeRelation, UnlinkedModuleInfo, module_tree::ModuleTree,
-    },
+    resolve::{PruningResult, TreeRelation, module_files::ModuleFiles, module_tree::ModuleTree},
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -223,20 +221,32 @@ impl ParsedCodeGraph {
         }
 
         let mut merged = Self::merge_union_from_partition(&partition)?;
-        let unreached = merged.files_outside_trees(&trees);
-        merged.prune(unreached)?;
+        let reached = trees.iter().flat_map(|tree| tree.modules().keys());
+        merged.prune(merged.files_outside(&reached.copied().collect()))?;
+        merged.take_module_paths(&trees);
         unique::check_unique(&merged)?;
         Ok((merged, trees))
     }
 
-    /// Lists the file modules that no tree contains and, separately, what is defined in them.
-    fn files_outside_trees(&self, trees: &[ModuleTree]) -> PruningResult {
+    /// Gives each module the path that its declarations give it. A file that is in several targets
+    /// under different paths gets the one of the first target.
+    fn take_module_paths(&mut self, trees: &[ModuleTree]) {
+        for module in self.modules_mut() {
+            let in_tree = trees.iter().find_map(|tree| tree.modules().get(&module.id));
+            if let Some(in_tree) = in_tree {
+                module.set_path(&in_tree.path);
+            }
+        }
+    }
+
+    /// Lists the file modules that are not in `reached` and, separately, what is defined in them.
+    fn files_outside(&self, reached: &HashSet<ModuleNodeId>) -> PruningResult {
         let pruned_module_ids: HashSet<ModuleNodeId> = self
             .modules()
             .iter()
             .filter(|module| module.is_file_based())
             .map(|module| module.id)
-            .filter(|id| !trees.iter().any(|tree| tree.modules().contains_key(id)))
+            .filter(|id| !reached.contains(id))
             .collect();
 
         let mut children: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
@@ -456,105 +466,44 @@ impl ParsedCodeGraph {
         root_module: &ModuleNode,
     ) -> Result<(ModuleTree, PruningResult), SynParserError> {
         info!(module_name = root_module.name);
+        // 1. Follow the `mod` declarations from the root to the files they stand for.
+        let files = ModuleFiles::find(root_module, self.modules(), self.relations())?;
+        let outside = self.files_outside(&files.reached());
+
+        // 2. Register the modules under the paths that their declarations give them.
         let mut tree = ModuleTree::new_from_root(root_module)?;
-        // 1: Register all modules with their containment info
         for module in self.modules() {
             log_build_tree_processing_module(module);
-            // Populates:
-            //  - imports/reexports.
-            //  - module declaration index
-            //  - path_index for reverse lookup
-            //  - checks for duplicate paths/ids, causes early return on error.
-            tree.add_module(module.clone())?;
-        }
-
-        // ANCHOR: build_module_tree_relations_and_links
-        // 2: Copies all relations, stores them as TreeRelation for type safety
-        //      - Notably, includes `Contains` relations between parent definition module and all
-        //      child elements, e.g. other module declarations. Includes file--contains-->items.
-        //      - Does not include inter-file links, due to parallel parsing with no cross-channel
-        //      communication.
-        //      TODO: Add validation step for relations before adding them.
-        tree.extend_relations(self.relations().iter().copied().map_into::<TreeRelation>());
-
-        // 3: Build syntactic links
-        //      - Creates `Relation::ResolvesToDefinition` link from
-        //          module declaration --ResolvesToDefinition--> file-based module
-        //      - Does not process `#[path = "..."]` attributes (see 4 below)
-        if let Err(module_tree_error) = tree.link_mods_syntactic(self.modules()) {
-            match module_tree_error {
-                // Warn on this specific error, but it is safe to continue.
-                // Indicates file-level module is not linked to the module tree through a parent.
-                // The unlinked file-level module will either be processed by `#[path]` processing
-                // below, or we return an error that the graph is inconsistend due to orphaned
-                // module definitions.
-                ModuleTreeError::FoundUnlinkedModules(unlinked_infos) => {
-                    self.handle_unlinked_modules(unlinked_infos);
+            let Some(path) = files.path(module.id) else {
+                if outside.contains(module.id) {
+                    continue;
                 }
-                // All other erros fatal, meaning abort resolution but do not panic.
-                _ => return Err(SynParserError::from(module_tree_error)),
-            }
+                return Err(SynParserError::InternalState(format!(
+                    "module `{}` ({}) is in no file and no other module",
+                    module.path.join("::"),
+                    module.id
+                )));
+            };
+            let mut module = module.clone();
+            module.set_path(path);
+            tree.add_module(module)?;
         }
 
-        // 4: Process `#[path]` attributes, form `CustomPath` links
-        //  - module declaration (with `#[path]`) --CustomPath--> file-based module
-        //  - must run in this order:
-        //      - resolve_pending_path_attrs
-        //      - process_path_attributes
-        //  - NOTE: consider moving these into a single method to remove the possibility of running
-        //      them in the incorrect order.
-        tree.resolve_pending_path_attrs()?;
-        tree.process_path_attributes()?;
+        // 3. Copy the relations of these files, and add the links from declarations to files.
+        let outside_relations: HashSet<_> = outside.pruned_relations.iter().collect();
+        tree.extend_relations(
+            self.relations()
+                .iter()
+                .chain(files.links())
+                .copied()
+                .map_into::<TreeRelation>()
+                .filter(|relation| !outside_relations.contains(relation)),
+        );
 
-        // 5: Update tree.path_index using `CustomPath` relations to determine the canonical path
-        //    of file-based modules with module declarations that have the `#[path]` attribute.
-        //    NOTE: Decide on a best way to store and propogate the original mappings from
-        //    file-system derived NodePath to canonical NodePath for use in processing incremental
-        //    updates later. See method comments for more info.
-        tree.update_path_index_for_custom_paths()?;
-        #[cfg(feature = "validate")]
-        tree.debug_validate_staging_after_custom_path_reindex();
-
-        // WARNING: This logic has moved. We are now creating ReExports after the ModuleTree is
-        // built and we have resolved Ids to Cannonical Ids. Delete this code once we have
-        // implementation of reexport in a new place.
-        //
-        // Old Code for reference:
-        // 6: Process re-export relationships beween `pub use` statements and the **modules** they
-        //    are re-exporting (does not cover other items like structs, functions, etc)
-        //    - should be reexport --ReExports--> item definition
-        //    All errors here indicate we should abort, handle these in caller:
-        //      ModuleTreeError::NodePathValidation(Box::new(e))
-        //      ModuleTreeError::ConflictingReExportPath
-        // tree.process_export_rels(self)?; // Re-exports processed after ID resolution
-
-        // 6. Prune unlinked file modules from the ModuleTree state
-        let pruned_items = tree.prune_unlinked_file_modules()?; // Call prune, graph is not modified
-        #[cfg(feature = "validate")]
-        tree.debug_validate_staging_empty_after_prune();
-        if !pruned_items.pruned_module_ids.is_empty() {
-            debug!(target: LOG_TARGET_MOD_TREE_BUILD, "Pruned {} unlinked modules, {} associated items, and {} relations from ModuleTree.",
-                pruned_items.pruned_module_ids.len(),
-                pruned_items.pruned_item_ids.len(),
-                pruned_items.pruned_relations.len()
-            );
-            // TODO: Decide if/how to use pruned_items later (e.g., for diagnostics, incremental updates)
-        }
-        // 7. Link definitions to the import sites that bring them into scope (internal only).
+        // 4. Link definitions to the imports that bring them into scope (internal only).
+        //    Type resolution runs after this.
         tree.link_definition_imports(self)?;
-        // 8. Future post-merge type resolution should run after this point.
-        //    By now the pass can rely on:
-        //      - canonical module-tree structure
-        //      - `#[path]` reconciliation
-        //      - pruned file-module view
-        //      - `ImportedBy` / `ReExports`-aware name visibility
-        //    That is the earliest point where `TypeKind::Named` can be resolved without guessing.
-        // ANCHOR_END: build_module_tree_relations_and_links
-        // By the time we are finished, we should have all the necessary relations to form the path
-        // of all defined items by ModuleTree's shortest_public_path method.
-        //  - Contains: Module --> contained items
-        //  - Imports:
-        Ok((tree, pruned_items))
+        Ok((tree, outside))
     }
 
     fn select_default_root_module(&self) -> Result<&ModuleNode, SynParserError> {
@@ -570,7 +519,7 @@ impl ParsedCodeGraph {
     /// Removes every node and relation that belongs to a module that was pruned
     /// from the `ModuleTree`.
     ///
-    /// After `ModuleTree::prune_unlinked_file_modules` is executed it returns a
+    /// `build_module_tree` returns a
     /// `PruningResult` that lists the module IDs, item IDs and relation IDs that
     /// are no longer part of the tree.
     /// This method uses that list to delete the corresponding data from the
@@ -700,6 +649,7 @@ impl ParsedCodeGraph {
             .entered();
             self.prune(pruned_items)?;
         }
+        self.take_module_paths(std::slice::from_ref(&tree));
         unique::check_unique(self)?;
         Ok(tree)
     }
@@ -723,28 +673,9 @@ impl ParsedCodeGraph {
             .entered();
             self.prune(pruned_items)?;
         }
+        self.take_module_paths(std::slice::from_ref(&tree));
         unique::check_unique(self)?;
         Ok(tree)
-    }
-
-    #[allow(clippy::boxed_local, clippy::box_collection)]
-    fn handle_unlinked_modules(&self, unlinked_infos: Vec<UnlinkedModuleInfo>) {
-        if !unlinked_infos.is_empty() {
-            debug!(
-                "Warning: Found {} unlinked module file(s) (no corresponding 'mod' declaration):",
-                unlinked_infos.len()
-            );
-            for info in unlinked_infos.iter() {
-                // Iterate over the Boxed Vec
-                debug!("  - Path: {}, ID: {}", info.definition_path, info.module_id);
-                // Optionally include the absolute file path
-                if let Some(module_node) = self.get_module(info.module_id) {
-                    if let Some(file_path) = module_node.file_path() {
-                        debug!("    File: {}", file_path.display());
-                    }
-                }
-            }
-        }
     }
 
     pub fn crate_context(&self) -> Option<&CrateContext> {
@@ -951,17 +882,16 @@ mod tests {
         let merged = ParsedCodeGraph::merge_new(parsed_graphs)?;
         #[cfg(feature = "validate")]
         assert!(merged.validate_unique_rels());
-        let root_module = merged.get_root_module_checked()?;
-        let mut tree = ModuleTree::new_from_root(root_module)?;
-        // 1: Register all modules with their containment info
+        let (tree, outside) = merged.build_module_tree()?;
         for module in merged.modules() {
-            log_build_tree_processing_module(module);
-            tree.add_module(module.clone())?;
-        }
-        assert_eq!(merged.modules().len(), tree.modules().len());
-        for module in merged.modules() {
-            // Sanity check: all modules make it into the tree's map
-            assert!(tree.modules().get(&module.id).is_some());
+            assert_ne!(
+                tree.modules().contains_key(&module.id),
+                outside.contains(module.id),
+                "a module is in the tree or outside it"
+            );
+            if outside.contains(module.id) {
+                continue;
+            }
 
             // Check all imports make it in as well:
             for import in &module.imports {
@@ -984,61 +914,6 @@ mod tests {
             }
         }
 
-        // 2: Copies all relations, stores them as TreeRelation for type safety
-        tree.extend_relations(
-            merged
-                .relations()
-                .iter()
-                .copied()
-                .map_into::<TreeRelation>(),
-        );
-
-        // 3: Build syntactic links
-        if let Err(module_tree_error) = tree.link_mods_syntactic(merged.modules()) {
-            match module_tree_error {
-                // Warn on this specific error, but it is safe to continue.
-                ModuleTreeError::FoundUnlinkedModules(unlinked_infos) => {
-                    merged.handle_unlinked_modules(unlinked_infos);
-                }
-                // All other erros fatal, meaning abort resolution but do not panic.
-                _ => return Err(SynParserError::from(module_tree_error).into()),
-            }
-        }
-
-        // 4: Process `#[path]` attributes, form `CustomPath` links
-        tree.resolve_pending_path_attrs()?;
-        tree.process_path_attributes()?;
-
-        // 5: Update tree.path_index using `CustomPath` relations to determine the canonical path
-        //    of file-based modules with module declarations that have the `#[path]` attribute.
-        tree.update_path_index_for_custom_paths()?;
-
-        // 6. Prune unlinked file modules from the ModuleTree state
-        let pruning_result = tree.prune_unlinked_file_modules()?; // Call prune, graph is not modified
-        if !pruning_result.pruned_module_ids.is_empty() {
-            debug!(target: LOG_TARGET_MOD_TREE_BUILD, "Pruned {} unlinked modules, {} associated items, and _fill me in_ relations from ModuleTree.",
-                pruning_result.pruned_module_ids.len(),
-                pruning_result.pruned_item_ids.len(),
-                // pruning_result.pruned_relations.len()
-            );
-        }
-        // Modules nested in a pruned file are listed with the other pruned items.
-        let nested_in_pruned = pruning_result
-            .pruned_item_ids
-            .iter()
-            .filter_map(|id| ModuleNodeId::try_from(*id).ok());
-        let all_mod_ids_with_pruned: Vec<ModuleNodeId> = tree
-            .modules()
-            .keys()
-            .chain(pruning_result.pruned_module_ids.iter())
-            .copied()
-            .chain(nested_in_pruned)
-            .collect();
-        assert_eq!(
-            merged.modules().len(),
-            all_mod_ids_with_pruned.len(),
-            "Expect all modules to be accounted for post-pruning"
-        );
         Ok(())
     }
 

@@ -1,5 +1,7 @@
 # KL-004 Duplicate module paths from nested `main.rs` logical-path derivation
 
+**Resolved 2026-12-28**: a module's path comes from its `mod` declarations ([ADR-026](../adrs/proposed/ADR-026-follow-mod-declarations-to-files.md)). The rest of this page describes the state before.
+
 ## Description
 
 `syn_parser` assigns each parsed file a **logical module path** (see
@@ -39,9 +41,9 @@ See [syn_parser known limitations — L2](../syn_parser_known_limitations.md).
 
 ## Repro tests (`syn_parser`)
 
-- [`repro_duplicate_cli_binary_module_merge_error`](../../../crates/ingest/syn_parser/tests/repro/fail/file_links.rs) —
+- [`a_program_beside_a_module_of_the_library`](../../../crates/ingest/syn_parser/tests/repro/success/file_links.rs) —
   fixture `tests/fixture_workspace/ws_fixture_03_cli_collision/member_cli_collision`
-- [`repro_duplicate_scheduler_queue_mod_merge_error`](../../../crates/ingest/syn_parser/tests/repro/fail/file_links.rs) —
+- [`a_module_named_main`](../../../crates/ingest/syn_parser/tests/repro/success/file_links.rs) —
   fixture `tests/fixture_workspace/ws_fixture_02_assoc_local_enum_ids/member_scheduler_queue_repro`
 
 ## Possible future resolution paths

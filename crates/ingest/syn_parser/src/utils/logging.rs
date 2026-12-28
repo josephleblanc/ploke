@@ -97,10 +97,7 @@ pub use colored::Colorize;
 
 use colored::{Color, ColoredString};
 use log::debug;
-use std::{
-    fmt::Debug,
-    path::{Path, PathBuf},
-};
+use std::fmt::Debug;
 
 use crate::parser::{
     nodes::{GraphNode, ModuleKind, ModuleNode, ModuleNodeId},
@@ -320,25 +317,6 @@ pub trait LogDataStructure {
         );
     }
 
-    fn log_unlinked_module(&self, module: &ModuleNode, path: &[String]) {
-        self.log_path_resolution(module, path, "Unlinked", Some("No declaration found"));
-    }
-
-    fn log_path_processing(&self, ctx: &PathProcessingContext, step: &str, result: Option<&str>) {
-        debug!(target: LOG_TARGET_PATH_ATTR,
-            "{} {} {} | Attr: {} | Resolved: {} | {} | {}",
-            "PathAttr".log_header(),
-            ctx.module_name.log_name(),
-            format!("({})", ctx.module_id).log_id(),
-            ctx.attr_value.unwrap_or("-").log_path(),
-            ctx.resolved_path
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "-".to_string())
-                .log_path(),
-            step.log_name(),
-            result.unwrap_or("✓").log_vis()
-        );
-    }
     fn log_relation(&self, relation: SyntacticRelation, note: Option<&str>) {
         debug!(target: LOG_TARGET_PATH_ATTR,
             "{} | {} | {}",
@@ -346,121 +324,6 @@ pub trait LogDataStructure {
             relation,
             note.map(|n| format!("({})", n)).unwrap_or_default().log_vis()
         );
-    }
-
-    fn log_module_error(&self, module_id: ModuleNodeId, message: &str) {
-        debug!(target: LOG_TARGET_PATH_ATTR,
-            "{} {} {} | {}",
-            "Error".log_error(),
-            "module".log_name(),
-            format!("({})", module_id).log_id(),
-            message.log_vis()
-        );
-    }
-
-    /// Logs the entry or exit point of the path attribute resolution process.
-    fn log_resolve_entry_exit(&self, is_entry: bool) {
-        let action = if is_entry { "Entering" } else { "Finished" };
-        // Simplified format
-        debug!(target: LOG_TARGET_PATH_ATTR, "{} {}",
-            action.log_header(),
-            "resolve_pending_path_attrs path attribute resolution.".log_name()
-        );
-    }
-
-    /// Logs the status of pending path attributes found.
-    fn log_resolve_pending_status(&self, count: Option<usize>) {
-        let header = "Pending".log_header();
-        match count {
-            Some(n) => {
-                // Simplified format
-                debug!(target: LOG_TARGET_PATH_ATTR, "{} | Found {} pending path attribute IDs.",
-                    header,
-                    n.to_string().log_id()
-                );
-            }
-            None => {
-                // Simplified format
-                debug!(target: LOG_TARGET_PATH_ATTR, "{} | No pending path attributes found (list was None or empty).",
-                    header
-                );
-            }
-        }
-    }
-
-    /// Logs a specific step during the resolution of a single module's path attribute.
-    fn log_resolve_step(&self, module_id: ModuleNodeId, step: &str, outcome: &str, is_error: bool) {
-        let status_indicator = if is_error {
-            "Error".log_error()
-        } else {
-            "Step".log_header()
-        };
-        let outcome_styled = if is_error {
-            outcome.log_error()
-        } else {
-            outcome.log_vis()
-        };
-        let id_str = format!("({})", module_id).log_id();
-        let step_str = step.log_name();
-
-        // Reordered format, removed padding
-        log::trace!(target: LOG_TARGET_PATH_ATTR, "{: <12} {: <20} {} | {}",
-            status_indicator,
-            step_str,
-            id_str,
-            outcome_styled
-        );
-    }
-
-    /// Logs the successful insertion of a resolved path attribute.
-    fn log_resolve_insert(module_id: ModuleNodeId, resolved_path: &Path) {
-        let header = "Insert".log_header();
-        let id_str = format!("({})", module_id).log_id();
-        let action_str = "Resolved Path".log_name();
-        let path_str = resolved_path.display().to_string().log_path();
-
-        // Reordered format, removed padding
-        debug!(target: LOG_TARGET_PATH_ATTR, "{: <12} {: <20} {} | {}",
-            header,
-            action_str,
-            id_str,
-            path_str
-        );
-    }
-
-    /// Logs the detection of a duplicate path attribute entry.
-    fn log_resolve_duplicate(&self, module_id: ModuleNodeId, existing: &Path, conflicting: &Path) {
-        let header = "Duplicate".log_error();
-        let id_str = format!("({})", module_id).log_id();
-        let existing_str = existing.display().to_string().log_path();
-        let conflicting_str = conflicting.display().to_string().log_path();
-
-        // Reordered format, removed padding
-        debug!(target: LOG_TARGET_PATH_ATTR, "{} {} | Existing: {} | Conflicting: {}",
-            header,
-            id_str,
-            existing_str,
-            conflicting_str
-        );
-    }
-
-    /// Logs when a module with a path attribute is identified and added to the pending list.
-    fn log_add_pending_path(&self, module_id: ModuleNodeId, module_name: &str) {
-        let header = "Pending Path".log_header();
-        let name_str = module_name.log_name();
-        let id_str = format!("({})", module_id).log_id();
-        let detail_str = "Added to pending list".log_vis();
-
-        // Reordered format, removed padding, similar to log_path_resolution
-        debug!(target: LOG_TARGET_PATH_ATTR, "{: <12} {: <20} {} | {}",
-            header,
-            name_str,
-            id_str,
-            detail_str
-        );
-    }
-    fn log_path_attr_not_found(module_id: ModuleNodeId) {
-        log::error!(target: LOG_TARGET_BUILD, "Inconsistent ModuleTree: Parent not found for module {} processed with path attribute during file dir search.", module_id);
     }
 
     // --- Private Logging Helpers for resolve_path_relative_to ---
@@ -629,22 +492,6 @@ pub trait LogDataStructure {
         log::error!(target: LOG_TARGET_MOD_TREE_BUILD, "Inconsistent ModuleTree: Parent not found for module {} during file dir search.", current_id.to_string().log_id());
     }
 
-    // --- Logging Helpers for process_path_attributes ---
-
-    fn log_path_attr_external_not_found(&self, decl_module_id: ModuleNodeId, resolved_path: &Path) {
-        log::warn!(
-            target: LOG_TARGET_PATH_ATTR,
-            "{} {} | {}",
-            "External Path".yellow().bold(), // Use yellow for warning
-            format!("({})", decl_module_id).log_id(),
-            format!(
-                "Target file outside src dir not found: {}",
-                resolved_path.display()
-            )
-            .log_vis()
-        );
-    }
-
     // --- Logging Helpers for resolve_single_export ---
 
     fn log_resolve_single_export_external(&self, segments_to_resolve: &[String]) {
@@ -670,97 +517,6 @@ pub trait LogDataStructure {
                 }), // Handle potential error in path conversion for error reporting
             },
         }
-    }
-
-    // --- Logging Helpers for update_path_index_for_custom_paths ---
-
-    fn log_update_path_index_entry_exit(&self, is_entry: bool) {
-        let action = if is_entry { "Entering" } else { "Finished" };
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} {}",
-            action.log_header(),
-            "update_path_index_for_custom_paths.".log_name()
-        );
-    }
-
-    fn log_update_path_index_status(&self, count: Option<usize>) {
-        match count {
-            Some(n) => {
-                debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Found {} modules with path attributes to process for index update.",
-                    "Update Path Index:".log_header(),
-                    n.to_string().log_id()
-                );
-            }
-            None => {
-                debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} No path attributes found, skipping index update.",
-                    "Update Path Index:".log_header()
-                );
-            }
-        }
-    }
-
-    fn log_update_path_index_remove(&self, original_path: &NodePath, def_mod_id: ModuleNodeId) {
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  {} Removed old path index entry: {} -> {}",
-            "✓".log_green(),
-            original_path.to_string().log_path(),
-            def_mod_id.to_string().log_id()
-        );
-    }
-
-    fn log_update_path_index_remove_inconsistency(
-        &self,
-        removed_id: ModuleNodeId,
-        original_path: &NodePath,
-        expected_def_mod_id: ModuleNodeId,
-    ) {
-        log::error!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Path index inconsistency: Removed ID {} for original path {} but expected definition ID {}. This indicates a major inconsistency if the removed ID doesn't match",
-            "Error:".log_error(),
-            removed_id.to_string().log_id(),
-            original_path.to_string().log_path(),
-            expected_def_mod_id.to_string().log_id()
-        );
-    }
-
-    fn log_update_path_index_remove_missing(
-        &self,
-        original_path: &NodePath,
-        def_mod_id: ModuleNodeId,
-    ) {
-        log::warn!(target: LOG_TARGET_MOD_TREE_BUILD, "  {} Original path {} not found in path_index for removal (Def Mod ID: {}). This might indicate an earlier indexing issue.",
-            "Warning:".log_yellow(),
-            original_path.to_string().log_path(),
-            def_mod_id.to_string().log_id()
-        );
-    }
-
-    fn log_update_path_index_insert(&self, canonical_path: &NodePath, def_mod_id: ModuleNodeId) {
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  {} Inserted new path index entry: {} -> {}",
-            "✓".log_green(),
-            canonical_path.to_string().log_path(),
-            def_mod_id.to_string().log_id()
-        );
-    }
-
-    fn log_update_path_index_reinsert(&self, canonical_path: &NodePath, def_mod_id: ModuleNodeId) {
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  {} Re-inserted path index entry (idempotent): {} -> {}",
-            "Info:".log_comment(),
-            canonical_path.to_string().log_path(),
-            def_mod_id.to_string().log_id()
-        );
-    }
-
-    fn log_update_path_index_insert_conflict(
-        &self,
-        canonical_path: &NodePath,
-        def_mod_id: ModuleNodeId,
-        existing_id: ModuleNodeId,
-    ) {
-        log::error!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Path index conflict: Tried to insert canonical path {} -> {} but path already mapped to {}. {}",
-            "Error:".log_error(),
-            canonical_path.to_string().log_path(),
-            def_mod_id.to_string().log_id(),
-            existing_id.to_string().log_id(),
-            "This implies a non-unique canonical path was generated or indexed incorrectly.".log_comment()
-        );
     }
 }
 
@@ -908,14 +664,6 @@ pub fn get_module_def_kind_str(module: &ModuleNode) -> &'static str {
         ModuleKind::Inline { .. } => "Inline",
         ModuleKind::Declaration { .. } => "Decl",
     }
-}
-
-/// Helper struct to hold context for path attribute logging.
-pub struct PathProcessingContext<'a> {
-    pub module_id: ModuleNodeId,
-    pub module_name: &'a str,
-    pub attr_value: Option<&'a str>,
-    pub resolved_path: Option<&'a PathBuf>,
 }
 
 /// Helper struct to hold context for path attribute logging.

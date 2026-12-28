@@ -9,7 +9,7 @@ use crate::{
     utils::{LogStyle, LogStyleDebug},
 };
 
-use super::{TreeRelation, UnlinkedModuleInfo};
+use super::TreeRelation;
 
 // Define the new ModuleTreeError enum
 #[derive(thiserror::Error, Debug, Clone)]
@@ -23,15 +23,6 @@ pub enum ModuleTreeError {
         existing_id: AnyNodeId,
         conflicting_id: AnyNodeId,
     },
-    #[error(
-        "Duplicate definition module_id '{module_id}' found in module tree. Existing path attribute: {existing_path}, Conflicting path attribute: {conflicting_path}"
-    )]
-    DuplicatePathAttribute {
-        module_id: ModuleNodeId,
-        existing_path: PathBuf,
-        conflicting_path: PathBuf,
-    },
-
     #[error("Duplicate module ID found in module tree for ModuleNode: {0:?}")]
     DuplicateModuleId(Box<ModuleNode>), // Box the large ModuleNode
 
@@ -44,11 +35,6 @@ pub enum ModuleTreeError {
 
     #[error("Containing module not found for node ID: {0}")]
     ContainingModuleNotFound(AnyNodeId), // Added error variant
-
-    // NEW: Variant holding a collection of UnlinkedModuleInfo
-    // Corrected format string - the caller logs the count/details
-    #[error("Found unlinked module file(s) (no corresponding 'mod' declaration).")]
-    FoundUnlinkedModules(Vec<UnlinkedModuleInfo>),
 
     #[error("Item with ID {0} is not publicly accessible from the crate root.")]
     ItemNotPubliclyAccessible(AnyNodeId), // New error variant for SPP
@@ -82,15 +68,10 @@ pub enum ModuleTreeError {
     )]
     ReExportChainTooLong { start_node_id: AnyNodeId },
 
-    #[error("Implement me!")]
-    UnresolvedPathAttr(Box<ModuleTreeError>), // Placeholder, fill in with contextual information
-
     #[error("ModuleId not found in ModuleTree.modules: {0}")]
     ModuleNotFound(ModuleNodeId),
 
-    // --- NEW VARIANTS for process_path_attributes ---
-    #[error("Duplicate module definitions found for path attribute target: {0}")]
-    DuplicateDefinition(String), // Store detailed message
+    // --- For `#[path]` ---
     #[error("Module definition not found for path attribute target: {0}")]
     ModuleKindinitionNotFound(String), // Store detailed message
 

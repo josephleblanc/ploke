@@ -1,6 +1,6 @@
 # `syn_parser` known limitations
 
-This document records behaviors that are **expected today**: valid Rust that `rustc` accepts for a given configuration may still fail module-tree merge with `DuplicatePath`, may include fields, variants and associated items from multiple cfg branches at once, or may omit module declarations hidden behind pre-expansion macros. **Pre-expansion parsing** uses `syn::parse_file` per file; sources that never compile, that only compile after proc-macro expansion, or that expose important module declarations only through macro expansion may fail parsing, produce partial-parse errors, or produce an incomplete reachable module graph. See [ADR-025](adrs/accepted/ADR-025-module-tree-staged-file-duplicate-definitions.md) for file-vs-inline staging; the items below include issues **outside** that ADR’s scope.
+This document records behaviors that are **expected today**: valid Rust that `rustc` accepts for a given configuration may still fail module-tree merge with `DuplicatePath`, may include fields, variants and associated items from multiple cfg branches at once, or may omit module declarations hidden behind pre-expansion macros. **Pre-expansion parsing** uses `syn::parse_file` per file; sources that never compile, that only compile after proc-macro expansion, or that expose important module declarations only through macro expansion may fail parsing, produce partial-parse errors, or produce an incomplete reachable module graph. See [ADR-026](adrs/proposed/ADR-026-follow-mod-declarations-to-files.md) for how files are found.
 
 **Manifest discovery** uses `cargo_toml` with on-disk completion; the former KL-005 gap (stricter deserialization than Cargo) is **resolved** — see [KL-005](known_limitations/KL-005-manifest-stricter-than-cargo-defaults.md) for history and regression tests.
 
@@ -17,21 +17,13 @@ This document records behaviors that are **expected today**: valid Rust that `ru
 
 ---
 
-## L2 — Duplicate file-backed module paths from nested `main.rs` logical-path rules
+## L2 — Duplicate file-backed module paths from nested `main.rs` logical-path rules *(resolved)*
 
 **KL index:** [KL-004](known_limitations/KL-004-nested-main-rs-logical-path.md).
 
-**Symptom:** Merge fails with `Failed to build module tree` and  
-`Duplicate definition path 'crate::…'` for layouts that **Cargo accepts**, e.g. a lib `mod cli` next to a bin rooted at `src/cli/main.rs`, or `mod main;` beside `queue/mod.rs` with a nested `queue/main.rs`.
+Since 2026-12-28 a module's path comes from its `mod` declarations and not from the place of its file.
 
-**Cause:** Logical paths treat **any** `main.rs` like a directory module root (same stripping as `mod.rs` / crate-root `main.rs`), so nested `**/main.rs` files can be keyed to the **parent** module’s `NodePath` and collide with the real module file at that path. This is **not** the same as L1 (cfg duplicate inline mods) and is **not** fixed by ADR-025 file-vs-inline staging when **both** sides are file-backed definitions at one path.
-
-**Workarounds (future):** Refine logical-path derivation so only **target root** `main.rs` files get the special-case mapping; consider per-target or per-compilation-unit namespaces when merging graphs.
-
-**Repro tests / fixtures** (`crates/ingest/syn_parser`):
-
-- `repro_duplicate_cli_binary_module_merge_error` — `tests/fixture_workspace/ws_fixture_03_cli_collision/member_cli_collision`
-- `repro_duplicate_scheduler_queue_mod_merge_error` — `tests/fixture_workspace/ws_fixture_02_assoc_local_enum_ids/member_scheduler_queue_repro`
+**Tests** (`crates/ingest/syn_parser/tests/repro`): `success/file_links.rs`.
 
 ---
 

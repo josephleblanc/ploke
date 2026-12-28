@@ -1,6 +1,3 @@
-use std::collections::hash_map::Entry;
-
-use crate::parser::diagnostics::{TRACE_TARGET_PRUNE, emit_json_diagnostic};
 use crate::parser::graph::{GraphAccess, GraphNode};
 use crate::parser::nodes::{ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
@@ -69,7 +66,6 @@ pub struct ModuleTree {
     // ModuleNodeId of the root file-level module, e.g. `main.rs`, `lib.rs`, used to initialize the
     // ModuleTree.
     pub(super) root: ModuleNodeId,
-    root_file: PathBuf,
     /// Index of all modules in the merged `CodeGraph`, in a HashMap for efficient lookup
     modules: HashMap<ModuleNodeId, ModuleNode>,
     /// Temporary storage for unresolved imports (e.g. `use` statements)
@@ -81,21 +77,7 @@ pub struct ModuleTree {
     /// HashMap appropriate for many -> few possible mapping
     /// Contains all `NodeId` items except module declarations due to
     /// path collision with defining module.
-    ///
-    /// **Staging:** While building the tree, a file-based definition may temporarily have no entry
-    /// here at its filesystem-derived [`NodePath`] when it loses to an inline definition at the
-    /// same path (see [`ModuleTree::add_module`]). Those modules are listed in
-    /// [`staged_file_definition_collisions`] until `#[path]` reindexing and/or pruning.
     pub(super) path_index: HashMap<NodePath, AnyNodeId>,
-    /// File-based definition modules that do not have a `path_index` entry at their
-    /// filesystem-derived path because an inline definition at the same path occupied the key
-    /// (or this module was displaced when an inline was added second). Cleared when indexed under
-    /// a canonical path or when the module is pruned.
-    staged_file_definition_collisions: Vec<ModuleNodeId>,
-    /// Maps declaration module IDs with `#[path]` attributes pointing outside the crate's
-    /// `src` directory to the resolved absolute external path. These paths do not have
-    /// corresponding `ModuleNode` definitions within the analyzed crate context.
-    external_path_attrs: HashMap<ModuleNodeId, PathBuf>,
     /// Separate HashMap for module declarations.
     /// Reverse lookup, but can't be in the same HashMap as the modules that define them, since
     /// they both have the same `path`. This should be the only case in which two items have the
@@ -104,16 +86,6 @@ pub struct ModuleTree {
     tree_relations: Vec<TreeRelation>,
     /// re-export index for faster lookup during visibility resolution.
     reexport_index: HashMap<NodePath, ReexportNodeId>,
-    /// Stores resolved absolute paths for modules declared with `#[path]` attributes
-    /// that point to files *within* the crate's `src` directory.
-    /// Key: ID of the declaration module (`mod foo;`).
-    /// Value: Resolved absolute `PathBuf` of the target file.
-    found_path_attrs: HashMap<ModuleNodeId, PathBuf>,
-    /// Temporarily stores the IDs of module declarations that have a `#[path]` attribute.
-    /// Used during the initial tree building phase before paths are fully resolved.
-    /// Wrapped in `Option` to allow taking ownership via `take()` during processing.
-    pending_path_attrs: Option<Vec<ModuleNodeId>>,
-
     /// Index mapping a source `NodeId` to a list of indices
     /// into the `tree_relations` vector where that ID appears as the source.
     /// Used for efficient lookup of outgoing relations.
@@ -153,9 +125,7 @@ impl ModuleTree {
     ///      `is_inherited_use()` to `pending_imports`.
     ///    * Adds all re-exports (`pub use`, `pub(crate) use`, `pub(in path) use`) identified by
     ///      `is_any_reexport()` to `pending_exports`.
-    /// 4. **Tracks Path Attributes:** If the module has a `#[path]` attribute, its ID is added to
-    ///    `pending_path_attrs` for later resolution.
-    /// 5. **Checks for Duplicate IDs:** Returns `ModuleTreeError::DuplicateModuleId` if a module
+    /// 4. **Checks for Duplicate IDs:** Returns `ModuleTreeError::DuplicateModuleId` if a module
     ///    with the same ID already exists in the `modules` map.
     ///
     /// # Arguments
@@ -225,55 +195,11 @@ impl ModuleTree {
         } else {
             match self.path_index.entry(node_path.clone()) {
                 std::collections::hash_map::Entry::Occupied(entry) => {
-                    let existing_any = *entry.get();
-                    let existing_mod_id = ModuleNodeId::try_from(existing_any).map_err(|_| {
-                        ModuleTreeError::InternalState(format!(
-                            "path_index entry for {node_path} is not a ModuleNodeId: {existing_any:?}"
-                        ))
-                    })?;
-                    let existing_mod = self.modules.get(&existing_mod_id).ok_or_else(|| {
-                        ModuleTreeError::InternalState(format!(
-                            "path_index references missing module {existing_mod_id} at {node_path}"
-                        ))
-                    })?;
-
-                    let incoming_is_file = module.is_file_based();
-                    let existing_is_file = existing_mod.is_file_based();
-
-                    // Eligible for staging only when exactly one side is file-based and the other is inline.
-                    if incoming_is_file == existing_is_file {
-                        log::error!(target: "debug_dup", "Duplicate path detected for module:\n{module:#?}");
-                        return Err(ModuleTreeError::DuplicatePath {
-                            path: node_path,
-                            existing_id: existing_any,
-                            conflicting_id: conflicting_id.as_any(),
-                        });
-                    }
-
-                    if incoming_is_file {
-                        // Incoming file, existing inline: keep inline in path_index; file has no key yet.
-                        debug!(
-                            target: LOG_TARGET_MOD_TREE_BUILD,
-                            "Staged file module {} at path {} (path_index retained by inline {})",
-                            conflicting_id.to_string().log_id(),
-                            node_path.to_string().log_path(),
-                            existing_mod_id.to_string().log_id()
-                        );
-                        self.staged_file_definition_collisions.push(conflicting_id);
-                    } else {
-                        // Incoming inline, existing file: inline wins path_index; displaced file is staged.
-                        entry.remove();
-                        self.path_index
-                            .insert(node_path.clone(), conflicting_id.as_any());
-                        debug!(
-                            target: LOG_TARGET_MOD_TREE_BUILD,
-                            "Staged file module {} at path {} (displaced from path_index by inline {})",
-                            existing_mod_id.to_string().log_id(),
-                            node_path.to_string().log_path(),
-                            conflicting_id.to_string().log_id()
-                        );
-                        self.staged_file_definition_collisions.push(existing_mod_id);
-                    }
+                    return Err(ModuleTreeError::DuplicatePath {
+                        path: node_path,
+                        existing_id: *entry.get(),
+                        conflicting_id: conflicting_id.as_any(),
+                    });
                 }
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(conflicting_id.as_any());
@@ -283,17 +209,6 @@ impl ModuleTree {
 
         // Assign new Id wrapper for modules for better type-safety
         self.log_module_insert(&module);
-
-        // Store path attribute if present
-        // Index `#[path = "dir/to/file.rs"]` for later processing in `resolve_pending_path_attrs`
-        // and `process_path_attributes`
-        if module.has_path_attr() {
-            self.log_add_pending_path(module.id, &module.name);
-            self.pending_path_attrs
-                .as_mut()
-                .expect("Invariant: pending_path_attrs should always be Some before take()")
-                .push(module.id); // clarity. This should be invariant, however.
-        }
 
         // Finally, if no error have been encountered, we insert all modules of any kind to a
         // shared index of ModuleId->ModuleNode for lookup later.
@@ -338,44 +253,6 @@ impl ModuleTree {
         &self.path_index
     }
 
-    /// Debug invariant: after [`ModuleTree::update_path_index_for_custom_paths`], no file
-    /// definition that is the `CustomPath` target of an in-crate `#[path]` declaration should
-    /// still appear in [`staged_file_definition_collisions`]. (Entries may remain for duplicates
-    /// that are only cleared during [`ModuleTree::prune_unlinked_file_modules`].)
-    ///
-    /// Call from `ParsedCodeGraph::build_module_tree_from_root_module` immediately after
-    /// `update_path_index_for_custom_paths` when `feature = "validate"` is enabled.
-    #[cfg(feature = "validate")]
-    pub(crate) fn debug_validate_staging_after_custom_path_reindex(&self) {
-        for &decl_id in self.found_path_attrs.keys() {
-            if self.external_path_attrs.contains_key(&decl_id) {
-                continue;
-            }
-            let Ok(def_id) = self.find_custom_path_target(decl_id) else {
-                continue;
-            };
-            debug_assert!(
-                !self.staged_file_definition_collisions.contains(&def_id),
-                "definition {def_id:?} for #[path] decl {decl_id:?} must not remain staged after update_path_index_for_custom_paths"
-            );
-        }
-    }
-
-    /// Debug invariant: after [`ModuleTree::prune_unlinked_file_modules`], staging must be
-    /// drained. Prune removes unlinked staged scan roots and `retain` drops ids for removed
-    /// modules; any surviving entry would indicate inconsistent `path_index` / staging state.
-    ///
-    /// Call from `ParsedCodeGraph::build_module_tree_from_root_module` immediately after a
-    /// successful `prune_unlinked_file_modules` when `feature = "validate"` is enabled.
-    #[cfg(feature = "validate")]
-    pub(crate) fn debug_validate_staging_empty_after_prune(&self) {
-        debug_assert!(
-            self.staged_file_definition_collisions.is_empty(),
-            "staged_file_definition_collisions must be empty after prune_unlinked_file_modules, got {:?}",
-            self.staged_file_definition_collisions
-        );
-    }
-
     /// Returns a slice of the relations relevant to the module tree structure.
     pub fn tree_relations(&self) -> &[TreeRelation] {
         &self.tree_relations
@@ -396,23 +273,18 @@ impl ModuleTree {
 
     pub fn new_from_root(root: &ModuleNode) -> Result<Self, ModuleTreeError> {
         let root_id = root.id;
-        let root_file = root
-            .file_path()
-            .ok_or(ModuleTreeError::RootModuleNotFileBased(root_id))?;
+        if !root.is_file_based() {
+            return Err(ModuleTreeError::RootModuleNotFileBased(root_id));
+        }
         Ok(Self {
             root: root_id,
-            root_file: root_file.to_path_buf(),
             modules: HashMap::new(),
             pending_imports: vec![],
             pending_exports: Some(vec![]), // Initialize with Some(empty_vec)
             path_index: HashMap::new(),
-            staged_file_definition_collisions: Vec::new(),
             decl_index: HashMap::new(),
             tree_relations: vec![],
             reexport_index: HashMap::new(),
-            found_path_attrs: HashMap::new(),
-            external_path_attrs: HashMap::new(), // Initialize the new field
-            pending_path_attrs: Some(Vec::new()),
             relations_by_source: HashMap::new(),
             relations_by_target: HashMap::new(),
             definition_index: HashMap::new(),
@@ -648,106 +520,6 @@ impl ModuleTree {
         }
     }
 
-    pub fn resolve_pending_path_attrs(&mut self) -> Result<(), ModuleTreeError> {
-        self.log_resolve_entry_exit(true); // Log entry
-
-        let module_ids: Vec<ModuleNodeId> = match self.pending_path_attrs.take() {
-            // Changed: Type annotation
-            Some(pending_ids) => {
-                if pending_ids.is_empty() {
-                    self.log_resolve_pending_status(None);
-                    self.log_resolve_entry_exit(false); // Log exit
-                    return Ok(());
-                }
-                self.log_resolve_pending_status(Some(pending_ids.len()));
-                pending_ids
-            }
-            None => {
-                self.log_resolve_pending_status(None);
-                self.log_resolve_entry_exit(false); // Log exit
-                return Ok(()); // TODO: This should return error. It means the invariant of the
-                // pending path attrs always being `Some` outside of this function is not being
-                // respected.
-            }
-        };
-
-        for module_id in module_ids {
-            // Log which ID we are starting to process
-            self.log_resolve_step(module_id, "Processing ID", &module_id.to_string(), false);
-
-            let base_dir = match self.get_file_declaring_dir(module_id) {
-                Ok(dir) => {
-                    self.log_resolve_step(
-                        module_id,
-                        "Find Base Dir",
-                        &dir.display().to_string(),
-                        false,
-                    );
-                    dir
-                }
-                Err(e) => {
-                    self.log_resolve_step(module_id, "Find Base Dir", &format!("{:?}", e), true);
-                    Self::log_path_attr_not_found(module_id);
-                    // Continue processing other IDs, maybe collect errors later?
-                    // For now, let's return the first error encountered to halt processing.
-                    return Err(ModuleTreeError::UnresolvedPathAttr(Box::new(e)));
-                }
-            };
-
-            let module = match self.get_module_checked(&module_id) {
-                Ok(m) => m,
-                Err(e) => {
-                    self.log_resolve_step(module_id, "Get Module Node", &format!("{:?}", e), true);
-                    continue; // Skip this ID if module node not found
-                }
-            };
-
-            let path_val = match extract_path_attr_from_node(module) {
-                Some(val) => {
-                    self.log_resolve_step(module_id, "Extract Attr Value", val, false);
-                    val
-                }
-                None => {
-                    self.log_resolve_step(
-                        module_id,
-                        "Extract Attr Value",
-                        "Attribute value not found",
-                        true,
-                    );
-                    continue; // Skip if attribute value missing
-                }
-            };
-
-            let resolved = base_dir.join(path_val).normalize();
-
-            self.log_resolve_step(
-                module_id,
-                "Normalize Path",
-                &resolved.display().to_string(),
-                false,
-            );
-
-            match self.found_path_attrs.entry(module_id) {
-                std::collections::hash_map::Entry::Occupied(entry) => {
-                    let existing_path = entry.get().clone();
-                    self.log_resolve_duplicate(module_id, &existing_path, &resolved);
-                    return Err(ModuleTreeError::DuplicatePathAttribute {
-                        module_id,
-                        existing_path,
-                        conflicting_path: resolved,
-                    });
-                }
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    Self::log_resolve_insert(module_id, &resolved);
-                    entry.insert(resolved);
-                }
-            };
-        }
-
-        self.log_resolve_entry_exit(false); // Log exit
-        Ok(())
-    }
-
     pub fn get_module_checked(
         &self,
         module_id: &ModuleNodeId,
@@ -755,72 +527,6 @@ impl ModuleTree {
         self.modules
             .get(module_id)
             .ok_or(ModuleTreeError::ModuleNotFound(*module_id))
-    }
-
-    /// Links modules (declaration/definition) syntactically by building relations between them and
-    /// adding the relations to the module tree's `tree_relation` field.
-    /// Builds 'ResolvesToDefinition' relations between module declarations and their file-based definitions.
-    /// Assumes the `path_index` and `decl_index` have been populated correctly by `add_module`.
-    /// Returns `Ok(())` on complete success.
-    /// Returns `Err(ModuleTreeError::FoundUnlinkedModules)` if only unlinked modules are found.
-    /// Returns other `Err(ModuleTreeError)` variants on fatal errors (e.g., path validation).
-    pub(crate) fn link_mods_syntactic(
-        &mut self,
-        modules: &[ModuleNode],
-    ) -> Result<(), ModuleTreeError> {
-        // Return Ok(()) or Err(ModuleTreeError)
-        let mut new_relations: Vec<TreeRelation> = Vec::new();
-        let mut collected_unlinked: Vec<UnlinkedModuleInfo> = Vec::new(); // Store only unlinked info
-        let root_id = self.root();
-
-        for module in modules
-            .iter()
-            .filter(|m| m.is_file_based() && m.id != root_id)
-        {
-            // This is ["crate", "renamed_path", "actual_file"] for the file node
-            let path = module.path();
-
-            // Log the attempt to find a declaration matching the *file's* definition path
-            self.log_path_resolution(module, path, "Checking", Some("decl_index..."));
-
-            match self.decl_index.get(path.as_slice()) {
-                Some(decl_id) => {
-                    // Found declaration, create relation
-                    let resolves_to_rel = SyntacticRelation::ResolvesToDefinition {
-                        source: *decl_id,  // Declaration Node (NodeId)
-                        target: module.id, // Definition Node (NodeId)
-                    };
-                    self.log_relation(resolves_to_rel, None);
-                    new_relations.push(resolves_to_rel.into());
-                }
-                None => {
-                    // No declaration found matching the file's definition path.
-                    self.log_unlinked_module(module, path);
-                    let node_path = NodePath::try_from(path.clone()) // Use the file's path
-                        .map_err(|e| ModuleTreeError::NodePathValidation(Box::new(e)))?;
-
-                    // If path conversion succeeded, collect the unlinked info.
-                    collected_unlinked.push(UnlinkedModuleInfo {
-                        module_id: module.id,
-                        definition_path: node_path,
-                    });
-                }
-            }
-        }
-
-        // Append relations regardless of whether unlinked modules were found.
-        // We only skip appending if a fatal error occurred earlier (which would have returned Err).
-        for relation in new_relations.into_iter() {
-            self.add_rel(relation);
-        }
-
-        // Check if any unlinked modules were collected
-        if collected_unlinked.is_empty() {
-            Ok(()) // Complete success
-        } else {
-            // Only non-fatal "unlinked" issues occurred. Return the specific error variant.
-            Err(ModuleTreeError::FoundUnlinkedModules(collected_unlinked))
-        }
     }
 
     // Helper needed for visibility check upwards (simplified version of ModuleTree::is_accessible)
@@ -1100,10 +806,6 @@ impl ModuleTree {
         graph: &ParsedCodeGraph, // Need graph access
     ) -> Result<AnyNodeId, ModuleTreeError> {
         resolve_path_relative_to(self, base_module_id, path_segments, graph)
-    }
-
-    pub fn resolve_custom_path(&self, module_id: ModuleNodeId) -> Option<&PathBuf> {
-        self.found_path_attrs.get(&module_id)
     }
 
     /// Adds backlinks from definition nodes to the ImportNodes that bring them into scope.
@@ -1753,628 +1455,6 @@ impl ModuleTree {
         is_accessible(self, source, target)
     }
 
-    // Proposed new function signature and implementation
-    fn get_file_declaring_dir(&self, module_id: ModuleNodeId) -> Result<PathBuf, ModuleTreeError> {
-        let mut current_id = module_id;
-
-        while let Some(current_node) = self.modules.get(&current_id) {
-            // Get the current node, returning error if not found in the tree
-
-            // Check if the current node is file-based
-            if let Some(file_path) = current_node.file_path() {
-                // Found a file-based ancestor. Get its parent directory.
-                return file_path
-                    .parent()
-                    .map(|p| p.to_path_buf())
-                    // Return error if the file path has no parent (e.g., it's just "/")
-                    .ok_or_else(|| ModuleTreeError::FilePathMissingParent(file_path.clone()));
-            }
-
-            // Check if we have reached the root *without* finding a file-based node
-            if current_id == self.root {
-                // This indicates an invalid state - the root must be file-based.
-                return Err(ModuleTreeError::RootModuleNotFileBased(self.root));
-            }
-
-            // If not file-based and not the root, move up to the parent.
-            // Return error if the parent link is missing (inconsistent tree).
-            current_id = self.get_parent_module_id(current_id).ok_or_else(|| {
-                self.log_find_decl_dir_missing_parent(current_id);
-                ModuleTreeError::ContainingModuleNotFound(current_id.as_any()) // Use AnyNodeId in error
-                // Re-use existing error
-            })?;
-        }
-        Err(ModuleTreeError::ContainingModuleNotFound(
-            current_id.as_any(), // Use AnyNodeId in error
-        ))
-    }
-    /// Resolves a path string (either relative or absolute) relative to a base directory.
-    ///
-    /// # Arguments
-    /// * `base_dir` - The base directory to resolve relative paths from
-    /// * `relative_or_absolute` - The path string to resolve (can be relative like "../foo" or absolute "/bar")
-    ///
-    /// # Returns
-    /// The resolved absolute PathBuf
-    pub fn resolve_relative_path(
-        base_dir: &std::path::Path,
-        relative_or_absolute: &str,
-    ) -> PathBuf {
-        let path = PathBuf::from(relative_or_absolute);
-
-        if path.is_absolute() {
-            // If absolute, return as-is (normalized)
-            path
-        } else {
-            // If relative, join with base_dir and normalize
-            base_dir.join(path).normalize()
-        }
-    }
-
-    pub fn resolve_path_for_module(
-        &self,
-        module_id: ModuleNodeId,
-        path: &str,
-    ) -> Result<PathBuf, ModuleTreeError> {
-        let base_dir = self.get_file_declaring_dir(module_id)?;
-        Ok(Self::resolve_relative_path(&base_dir, path))
-    }
-
-    pub(crate) fn process_path_attributes(&mut self) -> Result<(), ModuleTreeError> {
-        let mut internal_relations = Vec::new();
-        let mut external_path_files: Vec<(ModuleNodeId, PathBuf)> = Vec::new();
-
-        for (decl_module_id, resolved_path) in self.found_path_attrs.iter() {
-            let ctx = PathProcessingContext {
-                module_id: *decl_module_id,
-                module_name: "?", // Temporary placeholder
-                attr_value: None,
-                resolved_path: Some(resolved_path),
-            };
-            let decl_module_node = self.modules.get(decl_module_id).ok_or_else(|| {
-                self.log_path_processing(&ctx, "Error", Some("Module not found"));
-                ModuleTreeError::ContainingModuleNotFound(decl_module_id.as_any())
-                // Use as_any()
-            })?;
-
-            // Update context with module info
-            let ctx = PathProcessingContext {
-                module_name: &decl_module_node.name,
-                attr_value: extract_path_attr_from_node(decl_module_node),
-                ..ctx
-            };
-            self.log_path_processing(&ctx, "Processing", None);
-
-            let mut targets_iter = self.modules.values().filter(|m| {
-                m.is_file_based() && m.file_path().is_some_and(|fp| fp == resolved_path)
-            });
-            let target_defn = targets_iter.next();
-
-            match target_defn {
-                Some(target_defn_node) => {
-                    // 2. Found the target file definition node. Create the relation.
-                    let target_defn_id = target_defn_node.id; // Get ModuleNodeId
-                    let relation = SyntacticRelation::CustomPath {
-                        source: *decl_module_id, // Use ModuleNodeId directly
-                        target: target_defn_id,  // Use ModuleNodeId directly
-                    };
-                    self.log_relation(relation, None);
-                    // NOTE: Edge Case
-                    // It is actually valid to have a case of duplicate definitions. We'll
-                    // need to consider how to handle this case, since it is possible to have an
-                    // inline module with the `#[path]` attribute that contains items which shadow
-                    // the items in the linked file, in which case the shadowed items are ignored.
-                    // For now, just throw error.
-                    if let Some(dup) = targets_iter.next() {
-                        // Use ModuleNodeId directly for display, as it implements Display
-                        return Err(ModuleTreeError::DuplicateDefinition(format!(
-                            "Duplicate module definition for path attribute target '{}' {}:\ndeclaration: {:#?}\nfirst: {:#?},\nsecond: {:#?}",
-                            decl_module_node.id,
-                            resolved_path.display(),
-                            &decl_module_node,
-                            &target_defn_node, // Use the found node
-                            &dup
-                        )));
-                    }
-                    internal_relations.push(relation); // Push SyntacticRelation
-                }
-                None => {
-                    // 3. Handle case where the target file node wasn't found.
-                    // This indicates an inconsistency - the path resolved, but thecorresponding
-                    // module node isn't in the map.
-                    // Either the file is outside the target directory, and we return a warning,
-                    // since we don't want to do a second parse, or if the path is inside the
-                    // directory, we abort the process of resolving the tree because the parsed
-                    // files are inconsistent.
-
-                    // Determine the crate's src directory
-                    let src_dir = match self.root_file.parent() {
-                        Some(dir) => dir,
-                        None => {
-                            // Should be rare, but handle if root file has no parent
-                            self.log_module_error(
-                                *decl_module_id,
-                                &format!(
-                                    "Could not determine src directory from root file: {}",
-                                    self.root_file.display()
-                                ),
-                            );
-                            return Err(ModuleTreeError::FilePathMissingParent(
-                                self.root_file.clone(),
-                            ));
-                        }
-                    };
-
-                    // Check if the resolved path is outside the src directory
-                    if !resolved_path.starts_with(src_dir) {
-                        // External path target not found - Log a warning.
-                        // This is not an error that will result in an invalid state, only a
-                        // slightly pruned one. Unavoidable without having complete access to the
-                        // user's filesystem, which we don't want for security reasons.
-                        self.log_path_attr_external_not_found(*decl_module_id, resolved_path);
-                        external_path_files.push((*decl_module_id, resolved_path.clone()))
-                    } else {
-                        // Path is inside src, but module node not found - this is an error
-                        self.log_module_error(
-                            *decl_module_id,
-                            &format!(
-                                "Path attribute target file not found in modules map: {}",
-                                resolved_path.display(),
-                            ),
-                        );
-                        return Err(ModuleTreeError::ModuleKindinitionNotFound(format!(
-                            "Module definition for path attribute target '{}' not found for declaration {}:\n{:#?}",
-                            resolved_path.display(),
-                            decl_module_node.id,
-                            &decl_module_node,
-                        )));
-                    }
-                }
-            }
-        }
-        self.external_path_attrs.extend(external_path_files);
-        // Add relations one by one using add_rel which takes TreeRelation
-        for rel in internal_relations {
-            self.add_rel(rel.into());
-        }
-        Ok(())
-    }
-
-    /// Updates the `path_index` to use canonical paths for modules affected by `#[path]` attributes.
-    ///
-    /// This function iterates through modules that had a `#[path]` attribute (identified via
-    /// `found_path_attrs`). For each such module declaration, it finds the corresponding
-    /// definition module (linked by `RelationKind::CustomPath`). It then:
-    /// 1. Removes the `path_index` entry based on the definition module's original file-system path.
-    /// 2. Inserts a new `path_index` entry using the declaration module's canonical path as the key
-    ///    and the definition module's ID as the value.
-    ///
-    /// This ensures that lookups in `path_index` using canonical paths will correctly resolve
-    /// to the definition module, even when `#[path]` is used.
-    ///
-    /// This function assumes it's called after `process_path_attributes` has run and created
-    /// the necessary `CustomPath` relations. It does *not* yet handle updating paths for items
-    /// *contained within* the modules affected by `#[path]`.
-    pub(crate) fn update_path_index_for_custom_paths(&mut self) -> Result<(), ModuleTreeError> {
-        // assert!(self.validate_unique_rels());
-        #[cfg(feature = "validate")]
-        if !self.validate_unique_rels() {
-            log::warn!(target: "debug_dup", "Before pruning: Detected duplicate relations");
-            assert!(self.validate_nonunique_rels());
-            log::warn!(target: "debug_dup","Before pruning: Validated non-unique relations");
-        }
-        self.log_update_path_index_entry_exit(true);
-        // Collect keys to avoid borrowing issues while modifying the map inside the loop.
-        // We iterate based on the declarations found to have path attributes.
-        let decl_ids_with_path_attrs: Vec<ModuleNodeId> =
-            self.found_path_attrs.keys().copied().collect();
-
-        if decl_ids_with_path_attrs.is_empty() {
-            self.log_update_path_index_status(None);
-            self.log_update_path_index_entry_exit(false);
-            return Ok(());
-        }
-
-        self.log_update_path_index_status(Some(decl_ids_with_path_attrs.len()));
-
-        for decl_mod_id in decl_ids_with_path_attrs {
-            self.log_update_path_index_processing(decl_mod_id);
-
-            // 1. Find the definition module ID using the CustomPath relation
-            let def_mod_id = match self.find_custom_path_target(decl_mod_id) {
-                Ok(id) => id,
-                Err(e) => {
-                    self.log_update_path_index_target_error(decl_mod_id, &e);
-                    if self.external_path_attrs.contains_key(&decl_mod_id) {
-                        // Log a warning using the helper method, but continue processing.
-                        self.log_update_path_index_skip_external(decl_mod_id);
-                        continue; // Skip to the next decl_mod_id
-                    } else {
-                        // Log the fatal error using the helper method and abort.
-                        self.log_update_path_index_abort_inconsistent(decl_mod_id);
-                        return Err(e);
-                    }
-                }
-            };
-            self.log_update_path_index_found_target(decl_mod_id, def_mod_id);
-
-            // 2. Get paths (convert Vec<String> to NodePath)
-            // We need the nodes temporarily to get their paths, but avoid cloning them.
-            let canonical_path = {
-                let decl_mod = self.get_module_checked(&decl_mod_id)?;
-                NodePath::try_from(decl_mod.path.clone())? // Clone path Vec, not whole node
-            };
-            let original_path = {
-                let def_mod = self.get_module_checked(&def_mod_id)?;
-                NodePath::try_from(def_mod.path.clone())? // Clone path Vec, not whole node
-            };
-
-            // 3. Log using IDs
-            self.log_update_path_index_paths(
-                decl_mod_id,
-                def_mod_id,
-                &canonical_path,
-                &original_path,
-            );
-
-            // 4. Remove the old path index entry for the definition module **only** when that
-            // entry still points at this `#[path]` file definition. If the filesystem stem is held
-            // by another definition (typically an inline module) while the file def is listed in
-            // `staged_file_definition_collisions`, do not remove the stem — `HashMap::remove` would
-            // drop the wrong module from `path_index` (see ADR-025 stem-collision tests).
-            let def_mod_any_id = def_mod_id.as_any(); // Get AnyNodeId
-            match self.path_index.entry(original_path.clone()) {
-                Entry::Occupied(occ) => {
-                    if *occ.get() == def_mod_any_id {
-                        occ.remove();
-                        self.log_update_path_index_remove(&original_path, def_mod_id);
-                    } else if self.staged_file_definition_collisions.contains(&def_mod_id) {
-                        let held = *occ.get();
-                        debug!(
-                            target: LOG_TARGET_MOD_TREE_BUILD,
-                            "path_index at {} held {:?} while reindexing staged def {} (stem collision); leaving stem unchanged",
-                            original_path.to_string().log_path(),
-                            held,
-                            def_mod_id.to_string().log_id()
-                        );
-                        // Leave the stem entry as-is: the inline (or other) definition keeps
-                        // `path_index` at the filesystem-derived path.
-                    } else {
-                        let removed_id = *occ.get();
-                        let rem_id = removed_id.try_into()?;
-                        self.log_update_path_index_remove_inconsistency(
-                            rem_id,
-                            &original_path,
-                            def_mod_id,
-                        );
-                        return Err(ModuleTreeError::InternalState(format!(
-                            "Path index inconsistency during removal for path {}: expected {}, found {}. This suggests the path_index was corrupted earlier.",
-                            original_path, def_mod_any_id, removed_id
-                        )));
-                    }
-                }
-                Entry::Vacant(_) => {
-                    self.log_update_path_index_remove_missing(&original_path, def_mod_id);
-                }
-            }
-
-            #[cfg(feature = "validate")]
-            if self.staged_file_definition_collisions.contains(&def_mod_id) {
-                let stem_holder = self.path_index.get(&original_path).copied();
-                debug_assert!(
-                    stem_holder.is_some_and(|id| id != def_mod_any_id),
-                    "path_index stem `{}` must remain keyed to the non-`#[path]` definition while the `#[path]` file definition {:?} is staged",
-                    original_path,
-                    def_mod_id
-                );
-            }
-
-            // 5. Insert the new path index entry using the canonical path
-            // Use the canonical_path (from the declaration) as the key, mapping to the definition ID (as AnyNodeId).
-            if let Some(existing_id) = self
-                .path_index
-                .insert(canonical_path.clone(), def_mod_any_id)
-            // Insert AnyNodeId
-            {
-                if existing_id != def_mod_any_id {
-                    // Compare AnyNodeId
-                    let ex_id = existing_id.try_into()?;
-                    self.log_update_path_index_insert_conflict(
-                        &canonical_path,
-                        def_mod_id,
-                        ex_id, // This is AnyNodeId
-                    );
-                    log::error!(target: "debug_dup", "Duplicate path detected for module:\n{:#?}", self.get_module_checked( def_mod_any_id.try_into().as_ref().unwrap()));
-                    return Err(ModuleTreeError::DuplicatePath {
-                        path: canonical_path,
-                        existing_id,                    // AnyNodeId
-                        conflicting_id: def_mod_any_id, // AnyNodeId
-                    });
-                }
-                self.log_update_path_index_reinsert(&canonical_path, def_mod_id);
-                self.staged_file_definition_collisions
-                    .retain(|&id| id != def_mod_id);
-            } else {
-                self.log_update_path_index_insert(&canonical_path, def_mod_id);
-                self.staged_file_definition_collisions
-                    .retain(|&id| id != def_mod_id);
-            }
-        }
-
-        self.log_update_path_index_entry_exit(false);
-
-        // assert!(self.validate_unique_rels());
-        #[cfg(feature = "validate")]
-        if !self.validate_unique_rels() {
-            log::warn!(target: "debug_dup", "After pruning: Detected duplicate relations");
-            assert!(self.validate_nonunique_rels());
-            log::warn!(target: "debug_dup","After pruning: Validated non-unique relations");
-        }
-        Ok(())
-    }
-
-    // Helper function to find the target of a CustomPath relation
-    // (Ensure this exists or add it if it doesn't)
-    fn find_custom_path_target(
-        &self,
-        decl_mod_id: ModuleNodeId,
-    ) -> Result<ModuleNodeId, ModuleTreeError> {
-        self.relations_by_source
-         .get(&decl_mod_id.into()) // Changed: Use .into() to get AnyNodeId for lookup
-         .and_then(|indices| {
-             indices.iter().find_map(|&index| {
-                 // Use .get() for safe access and .rel() to get inner Relation
-                 let relation = self.tree_relations.get(index)?.rel();
-                 // Match on the specific variant to get the correctly typed target
-                 match relation {
-                     SyntacticRelation::CustomPath { target, .. } => Some(*target), // Target is already ModuleNodeId
-                     _ => None,
-                 }
-             })
-         })
-         .ok_or_else(|| {
-             log::error!(target: LOG_TARGET_MOD_TREE_BUILD, "CustomPath relation target not found for declaration module {}", decl_mod_id);
-             // Use a more specific error if available, otherwise adapt ModuleKindinitionNotFound
-             ModuleTreeError::ModuleKindinitionNotFound(format!(
-                 "Definition module for declaration {} (via CustomPath relation) not found",
-                 decl_mod_id
-             ))
-         })
-    }
-
-    /// Removes unlinked file-based modules and their contained items from the tree state.
-    ///
-    /// This should be called after linking (`link_mods_syntactic`) and path attribute
-    /// processing (`process_path_attributes`, `update_path_index_for_custom_paths`)
-    /// are complete.
-    ///
-    /// It identifies file-based modules (excluding the root) that are not targeted by
-    /// either a `ResolvesToDefinition` or `CustomPath` relation. These modules, along
-    /// with the items they contain, are removed from the `ModuleTree`'s state
-    /// (`modules`, `path_index`, `tree_relations`). The relation indices are rebuilt after pruning.
-    ///
-    /// Note: This function currently does *not* modify the underlying `ParsedCodeGraph`.
-    ///
-    /// # Returns
-    /// A `Result` containing `PruningResult` which lists the IDs of the pruned modules,
-    /// all contained items, and the relations that were removed, or a `ModuleTreeError`
-    /// if an issue occurs during processing.
-    #[tracing::instrument(target = TRACE_TARGET_PRUNE, skip_all, fields(root = %self.root))]
-    pub(crate) fn prune_unlinked_file_modules(&mut self) -> Result<PruningResult, ModuleTreeError> {
-        #[cfg(feature = "validate")]
-        let _rels_before = self.validate_unique_rels(); // Store result to avoid unused warning
-
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Starting pruning of unlinked file modules from ModuleTree...", "Begin".log_header());
-
-        // --- Step 1: Initial Identification of Unlinked File Modules ---
-        let mut initial_prunable_module_ids: HashSet<ModuleNodeId> = HashSet::new();
-        let root_any_id = self.root.as_any(); // Get AnyNodeId for comparison
-
-        // for debugging
-        let root_module = self.get_module_checked(&self.root)?;
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Root module identified: {} ({}) path: {}", root_module.name.log_name(), root_module.id.to_string().log_id(), root_module.path().join("::").log_path());
-
-        // 1. Identify prunable module IDs
-        for (mod_id, module_node) in self.modules.iter() {
-            // Skip root and non-file-based modules
-            // Said another way - Only targets inline or declaration modules
-            if module_node.id.as_any() == root_any_id || !module_node.is_file_based() {
-                continue;
-            }
-
-            // Check for incoming ResolvesToDefinition or CustomPath relations using
-            // get_relations_to with AnyNodeId
-            let is_linked = self
-                .get_iter_relations_to(&mod_id.as_any()) // Use AnyNodeId
-                .any(|tr| {
-                    matches!(
-                        tr.rel(), // Use rel() to get SyntacticRelation
-                        SyntacticRelation::ResolvesToDefinition { .. }
-                            | SyntacticRelation::CustomPath { .. }
-                    )
-                });
-
-            if !is_linked {
-                debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Marking initially unlinked module for pruning: {} ({})", module_node.name.log_name(), mod_id.to_string().log_id());
-                initial_prunable_module_ids.insert(*mod_id);
-            }
-        }
-
-        if initial_prunable_module_ids.is_empty() {
-            debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} No unlinked modules found to prune.", "Info".log_comment());
-            self.staged_file_definition_collisions
-                .retain(|id| self.modules.contains_key(id));
-            return Ok(PruningResult::default()); // Return empty PruningResult
-        }
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Identified {} initially unlinked modules.", initial_prunable_module_ids.len().to_string().log_id());
-
-        // --- Step 2: Recursively Collect All Items Defined Within Unlinked Files ---
-        // Changed: Use AnyNodeId for the set and queue
-        let mut all_prunable_item_ids: HashSet<AnyNodeId> = initial_prunable_module_ids
-            .iter()
-            .map(|id| id.as_any()) // Convert ModuleNodeId to AnyNodeId
-            .collect();
-        // Queue for BFS traversal, starting with the initial unlinked module IDs as AnyNodeId
-        let mut queue: VecDeque<AnyNodeId> = all_prunable_item_ids.iter().copied().collect();
-
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Recursively finding items contained within unlinked modules...");
-        while let Some(current_any_id) = queue.pop_front() {
-            // Find items directly contained by the current node using AnyNodeId
-            if let Some(contained_relations) = self.get_iter_relations_from(&current_any_id) {
-                for rel in contained_relations {
-                    // Get target AnyNodeId using the helper method
-                    let target_any_id = rel.rel().target();
-                    // If this target item is newly discovered as prunable...
-                    if all_prunable_item_ids.insert(target_any_id) {
-                        // ...add it to the queue to explore its contents
-                        // (Important if it's an inline module defined within the unlinked file)
-                        queue.push_back(target_any_id);
-                    }
-                }
-            }
-        }
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Collected {} total item IDs (including modules) to prune via containment.", all_prunable_item_ids.len().to_string().log_id());
-
-        // --- Step 3: Identify Relations to Prune ---
-        let mut relations_to_prune_indices = HashSet::new();
-        for (index, tr) in self.tree_relations.iter().enumerate() {
-            // Get source and target AnyNodeIds using helper methods
-            let source_any_id = tr.rel().source();
-            let target_any_id = tr.rel().target();
-
-            // Check if either source or target is in the set of prunable AnyNodeIds
-            let source_is_pruned = all_prunable_item_ids.contains(&source_any_id);
-            let target_is_pruned = all_prunable_item_ids.contains(&target_any_id);
-
-            if source_is_pruned || target_is_pruned {
-                relations_to_prune_indices.insert(index);
-            }
-        }
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Identified {} relations to prune.", relations_to_prune_indices.len());
-
-        // --- Step 4: Prune ModuleTree state ---
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruning ModuleTree structures...");
-        // A file declared inside a pruned file is unreachable too, so use the full set of pruned IDs
-        let modules_before = self.modules.len();
-        self.modules
-            .retain(|id, _| !all_prunable_item_ids.contains(&id.as_any()));
-        let modules_after = self.modules.len();
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned modules map: {} -> {} (removed {})", modules_before, modules_after, modules_before - modules_after);
-
-        // Prune path_index: Remove entries whose VALUE (AnyNodeId) is in the full prunable item set
-        let path_index_before = self.path_index.len();
-        self.path_index
-            .retain(|_path, any_node_id| !all_prunable_item_ids.contains(any_node_id)); // Use AnyNodeId directly
-        let path_index_after = self.path_index.len();
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned path_index: {} -> {} (removed {})", path_index_before, path_index_after, path_index_before - path_index_after);
-
-        // Prune decl_index: Remove entries whose VALUE (ModuleNodeId) corresponds to an AnyNodeId in the prunable set
-        let decl_index_before = self.decl_index.len();
-        self.decl_index.retain(|_path, module_node_id| {
-            !all_prunable_item_ids.contains(&module_node_id.as_any())
-        }); // Convert to AnyNodeId for check
-        let decl_index_after = self.decl_index.len();
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned decl_index: {} -> {} (removed {})", decl_index_before, decl_index_after, decl_index_before - decl_index_after);
-
-        // Collect the actual relations being pruned before modifying tree_relations
-        let pruned_relations: Vec<TreeRelation> = relations_to_prune_indices
-            .iter()
-            .filter_map(|&index| self.tree_relations.get(index).copied()) // Copy the TreeRelation
-            .collect();
-
-        // Filter tree_relations: Keep only those whose index is NOT in relations_to_prune_indices
-        let original_relation_count = self.tree_relations.len();
-        let mut i = 0;
-        self.tree_relations.retain(|_| {
-            let keep = !relations_to_prune_indices.contains(&i);
-            i += 1;
-            keep
-        });
-        let removed_relation_count = original_relation_count - self.tree_relations.len();
-        // Sanity check
-        if removed_relation_count != pruned_relations.len() {
-            let _ = emit_json_diagnostic(
-                "module_tree_pruned_relation_count_mismatch",
-                &serde_json::json!({
-                    "function": "ModuleTree::prune_unlinked_file_modules",
-                    "removed_relation_count": removed_relation_count,
-                    "collected_pruned_relations": pruned_relations.len(),
-                    "root_module_id": self.root.to_string(),
-                }),
-            );
-        }
-        assert_eq!(
-            removed_relation_count,
-            pruned_relations.len(),
-            "Mismatch between counted pruned relations and collected pruned relations"
-        );
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Removed {} relations involving pruned items.", removed_relation_count);
-
-        // --- Step 5: Rebuild relation indices ---
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Rebuilding relation indices...");
-        self.relations_by_source.clear();
-        self.relations_by_target.clear();
-        // Iterate over the *filtered* tree_relations
-        for (index, tr) in self.tree_relations.iter().enumerate() {
-            // Use AnyNodeId keys for indices by calling helper methods
-            self.relations_by_source
-                .entry(tr.rel().source()) // Use AnyNodeId directly
-                .or_default()
-                .push(index);
-            self.relations_by_target
-                .entry(tr.rel().target()) // Use AnyNodeId directly
-                .or_default()
-                .push(index);
-        }
-
-        // --- Step 6: Drop pending (re-)exports belonging to pruned modules ---
-        if !initial_prunable_module_ids.is_empty() {
-            let pending_imports_before = self.pending_imports.len();
-            self.pending_imports.retain(|pending| {
-                !all_prunable_item_ids.contains(&pending.containing_mod_id().as_any())
-            });
-            let pending_imports_after = self.pending_imports.len();
-            debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned pending_imports: {} -> {} (removed {})",
-                pending_imports_before,
-                pending_imports_after,
-                pending_imports_before - pending_imports_after
-            );
-
-            if let Some(exports) = self.pending_exports.as_mut() {
-                let pending_exports_before = exports.len();
-                exports.retain(|pending| {
-                    !all_prunable_item_ids.contains(&pending.containing_mod_id().as_any())
-                });
-                let pending_exports_after = exports.len();
-                debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned pending_exports: {} -> {} (removed {})",
-                    pending_exports_before,
-                    pending_exports_after,
-                    pending_exports_before - pending_exports_after
-                );
-            }
-        }
-
-        for module_id in &initial_prunable_module_ids {
-            all_prunable_item_ids.remove(&module_id.as_any());
-        }
-
-        self.staged_file_definition_collisions
-            .retain(|id| self.modules.contains_key(id));
-
-        // --- Step 7: Prepare return data ---
-        let result_data = PruningResult {
-            pruned_module_ids: initial_prunable_module_ids, // Return the IDs of the modules that triggered pruning
-            pruned_item_ids: all_prunable_item_ids, // Return all items that were pruned as a result (as AnyNodeId)
-            pruned_relations,                       // Return the actual relations removed
-        };
-
-        debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Finished pruning ModuleTree state. Pruned {} modules, {} total items, and {} relations.", "End".log_header(), result_data.pruned_module_ids.len(), result_data.pruned_item_ids.len(), result_data.pruned_relations.len());
-
-        #[cfg(feature = "validate")]
-        assert!(self.validate_unique_rels());
-        Ok(result_data)
-    }
-
     /// Checks for duplicates among all relations
     #[cfg(feature = "validate")]
     pub(crate) fn validate_unique_rels(&self) -> bool {
@@ -2429,7 +1509,7 @@ impl ModuleTree {
     }
 }
 // Extension trait for Path normalization
-trait PathNormalize {
+pub(super) trait PathNormalize {
     fn normalize(&self) -> PathBuf;
 }
 

@@ -84,6 +84,15 @@ impl ModuleNode {
         &self.path
     }
 
+    /// Sets the path, and the name with it: a file mounted with `#[path]` has the name of its
+    /// declaration.
+    pub(crate) fn set_path(&mut self, path: &[String]) {
+        self.path = path.to_vec();
+        if let Some(name) = path.last() {
+            self.name = name.clone();
+        }
+    }
+
     /// Returns `true` if this module node represents a definition stored in a separate file
     /// (e.g., `mod foo;` pointing to `foo.rs` or `foo/mod.rs`).
     pub fn is_file_based(&self) -> bool {

@@ -2,7 +2,7 @@
 
 ## Status
 
-ACCEPTED (2026-03-30)
+ACCEPTED (2026-03-30). [ADR-026](../proposed/ADR-026-follow-mod-declarations-to-files.md) proposes to replace its mechanism and is built on `nomon/ingestion-fixes`.
 
 ## Context
 

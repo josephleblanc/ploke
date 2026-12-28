@@ -1,6 +1,7 @@
 mod error;
 pub mod id_resolver;
 mod logging;
+pub(crate) mod module_files;
 pub mod module_tree;
 mod path_resolver;
 mod relation_indexer;
@@ -37,14 +38,8 @@ use std::collections::VecDeque;
 
 use crate::{
     error::SynParserError,
-    parser::{
-        ParsedCodeGraph,
-        nodes::{ModuleNode, extract_path_attr_from_node},
-    }, // Removed GraphNode import
-    utils::{
-        LOG_TARGET_MOD_TREE_BUILD, LOG_TARGET_VIS, LogStyle,
-        logging::{LogDataStructure, PathProcessingContext},
-    },
+    parser::{ParsedCodeGraph, nodes::ModuleNode}, // Removed GraphNode import
+    utils::{LOG_TARGET_MOD_TREE_BUILD, LOG_TARGET_VIS, LogStyle, logging::LogDataStructure},
 };
 
 #[cfg(test)]
@@ -75,27 +70,9 @@ impl From<SyntacticRelation> for TreeRelation {
     }
 }
 
-// Struct to hold info about unlinked modules
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnlinkedModuleInfo {
-    pub module_id: ModuleNodeId,
-    pub definition_path: NodePath, // Store the path that couldn't be linked
-}
-
-impl std::fmt::Display for UnlinkedModuleInfo {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Unlinked module with path {} ({})",
-            self.definition_path, self.module_id
-        )
-    }
-}
-
 /// Holds the IDs and relations pruned from the ModuleTree.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PruningResult {
-    // Renamed struct
     /// IDs of the top-level file ModuleNodes that were pruned because they were unlinked.
     pub pruned_module_ids: HashSet<ModuleNodeId>,
     /// IDs of all items (including the modules themselves and items they contained)
@@ -103,6 +80,12 @@ pub struct PruningResult {
     pub pruned_item_ids: HashSet<AnyNodeId>, // Changed: Use AnyNodeId
     /// The actual TreeRelation instances that were removed from the ModuleTree.
     pub pruned_relations: Vec<TreeRelation>,
+}
+
+impl PruningResult {
+    pub(crate) fn contains(&self, module: ModuleNodeId) -> bool {
+        self.pruned_module_ids.contains(&module) || self.pruned_item_ids.contains(&module.as_any())
+    }
 }
 
 // Add near other public structs/enums related to ModuleTree resolution

@@ -12,6 +12,8 @@ use tracing::instrument;
 mod assoc_items;
 mod attribute_processing;
 mod attribute_processing_syn1;
+#[cfg(feature = "cfg_eval")]
+mod cfg_attr;
 mod cfg_evaluator;
 #[cfg(feature = "cfg_eval")]
 pub use cfg_evaluator::ActiveCfg;
@@ -687,19 +689,23 @@ use {
     uuid::Uuid,
 };
 
-/// The configuration to check items against, and the names in `conditions` it cannot decide.
+/// The configuration to check items against.
 #[cfg(feature = "cfg_eval")]
 fn active_configuration(
     crate_context: &crate::discovery::CrateContext,
+) -> Result<ActiveCfg, syn::Error> {
+    ActiveCfg::from_crate_context(crate_context)
+        .map_err(|e| syn::Error::new(proc_macro2::Span::call_site(), e))
+}
+
+/// The names in `conditions` that the configuration cannot decide.
+#[cfg(feature = "cfg_eval")]
+fn undecided_names(
+    active_cfg: &ActiveCfg,
     conditions: &[cfg_expr::Expression],
-) -> Result<(ActiveCfg, BTreeSet<String>), syn::Error> {
-    let active_cfg = ActiveCfg::from_crate_context(crate_context)
-        .map_err(|e| syn::Error::new(proc_macro2::Span::call_site(), e))?;
-    let undecided = conditions
-        .iter()
-        .flat_map(|condition| active_cfg.undecided(condition))
-        .collect();
-    Ok((active_cfg, undecided))
+) -> BTreeSet<String> {
+    let names = |condition| active_cfg.undecided(condition);
+    conditions.iter().flat_map(names).collect()
 }
 
 /// Analyze a file using syn1 (for Rust 2015 edition)
@@ -726,8 +732,10 @@ fn analyze_file_phase2_syn1(
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
         file = parse(&blanked)?;
     }
+    let active_cfg = active_configuration(crate_context)?;
+    cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file_syn1(&file)?;
-    let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
+    let undecided_cfgs = undecided_names(&active_cfg, &conditions);
 
     // Create VisitorState
     let mut state = state::VisitorState::new(crate_namespace, package_path, active_cfg);
@@ -863,8 +871,10 @@ pub fn analyze_file_phase2(
     }
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
+    let active_cfg = active_configuration(crate_context)?;
+    cfg_attr::syn2_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file(&file)?;
-    let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
+    let undecided_cfgs = undecided_names(&active_cfg, &conditions);
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(crate_namespace, package_path, active_cfg);
@@ -1342,14 +1352,8 @@ struct ParseInput {
 
 fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<ParseInput> {
     let src_dir = crate_context.root_path.join("src");
-    let src_mod_rs = src_dir.join("mod.rs");
     let mut parse_inputs: Vec<ParseInput> = Vec::new();
     let mut seen_files = std::collections::HashSet::<PathBuf>::new();
-    let exclude_crate_root_relative_src_mod = crate_context.targets.iter().any(|target| {
-        matches!(target.kind, TargetKind::Lib)
-            && !target.root.starts_with(&src_dir)
-            && target.root.file_name() == Some("lib.rs".as_ref())
-    });
 
     let has_primary_target = crate_context
         .targets
@@ -1389,13 +1393,6 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
                 }
                 for file_path in &crate_context.files {
                     if !file_path.starts_with(&src_dir) {
-                        continue;
-                    }
-                    if exclude_crate_root_relative_src_mod && file_path == &src_mod_rs {
-                        // Non-standard root lib crates can legitimately keep src/mod.rs as an
-                        // implementation file via #[path], but parsing it as a separate root
-                        // would collide with the actual lib root at logical path ["crate"].
-                        // Restrict this exclusion to the crate-root-relative src/mod.rs only.
                         continue;
                     }
                     if !seen_files.insert(file_path.clone()) {

@@ -224,7 +224,7 @@ pub enum SynParserError {
         "Relation not found in ModuleTree during resolution: {0}\nNode with no relations found: {1}"
     )]
     ModuletreeRelationNotFound(AnyNodeId, String),
-    // Removed ModuleKindinitionNotFound - covered by ModuleTreeError::FoundUnlinkedModules
+    // Removed ModuleKindinitionNotFound
     // #[error("Module definition not found for path: {0}")]
     // ModuleKindinitionNotFound(String), // Store path string representation
     /// An error occurred during relation conversion.
@@ -313,16 +313,6 @@ impl From<ModuleTreeError> for ploke_error::Error {
                 conflicting_id: conflicting_id.to_string(),
             }
             .into(),
-            ModuleTreeError::FoundUnlinkedModules(unlinked_infos) => {
-                ploke_error::WarningError::UnlinkedModules {
-                    modules: unlinked_infos
-                        .into_iter()
-                        .map(|info| info.to_string())
-                        .collect(),
-                    // backtrace: Backtrace::capture(), // requires nightly
-                }
-                .into()
-            }
             _ => ploke_error::Error::Internal(ploke_error::InternalError::CompilerError(
                 format!("Unhandled ModuleTreeError: {}", err),
                 // Backtrace::capture(), // requires nightly
@@ -372,14 +362,6 @@ impl From<ModuleTreeError> for SynParserError {
             ModuleTreeError::ContainingModuleNotFound(node_id) => SynParserError::InternalState(
                 format!("Containing module not found for node ID: {}", node_id),
             ),
-            ModuleTreeError::FoundUnlinkedModules(_) => {
-                // This conversion shouldn't usually happen if handled in the caller.
-                // If it does, it indicates an unexpected flow.
-                SynParserError::InternalState(
-                    "FoundUnlinkedModules error encountered unexpectedly during conversion."
-                        .to_string(),
-                )
-            }
             ModuleTreeError::ItemNotPubliclyAccessible(node_id) => {
                 SynParserError::InternalState(format!(
                     "Item {} is not publicly accessible.", // Keep error message simple
@@ -433,31 +415,10 @@ impl From<ModuleTreeError> for SynParserError {
                     start_node_id
                 ))
             }
-            ModuleTreeError::DuplicatePathAttribute {
-                module_id,
-                existing_path,
-                conflicting_path,
-            } => SynParserError::InternalState(format!(
-                "Duplicate path attribute found for module {}. Existing: '{}', Conflicting: '{}'",
-                module_id,
-                existing_path.display(),
-                conflicting_path.display()
-            )),
-            ModuleTreeError::UnresolvedPathAttr(inner_err) => {
-                // Recursively convert the inner error, then wrap in InternalState
-                let syn_err: SynParserError = (*inner_err).into(); // Convert Box<ModuleTreeError>
-                SynParserError::InternalState(format!(
-                    "Failed to resolve path attribute: {}",
-                    syn_err // Display the converted inner error
-                ))
-            }
             ModuleTreeError::ModuleNotFound(module_id) => SynParserError::InternalState(format!(
                 "Module with ID {} not found in ModuleTree.modules map.",
                 module_id
             )),
-            ModuleTreeError::DuplicateDefinition(msg) => {
-                SynParserError::InternalState(format!("ModuleTree processing error: {}", msg))
-            }
             ModuleTreeError::ModuleKindinitionNotFound(msg) => {
                 SynParserError::InternalState(format!("ModuleTree processing error: {}", msg))
             }
