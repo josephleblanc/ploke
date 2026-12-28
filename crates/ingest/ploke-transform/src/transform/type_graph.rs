@@ -506,6 +506,8 @@ fn transform_type_uses(db: &Db<MemStorage>, graph: &CodeGraph) -> Result<(), Tra
         for method in &trait_node.methods {
             transform_method_type_uses(db, method, &graph.type_graph)?;
         }
+        transform_assoc_const_type_uses(db, &trait_node.assoc_consts)?;
+        transform_assoc_type_type_uses(db, &trait_node.assoc_types, &graph.type_graph)?;
     }
 
     for impl_node in &graph.impls {
@@ -527,6 +529,8 @@ fn transform_type_uses(db: &Db<MemStorage>, graph: &CodeGraph) -> Result<(), Tra
         for method in &impl_node.methods {
             transform_method_type_uses(db, method, &graph.type_graph)?;
         }
+        transform_assoc_const_type_uses(db, &impl_node.assoc_consts)?;
+        transform_assoc_type_type_uses(db, &impl_node.assoc_types, &graph.type_graph)?;
     }
 
     for const_node in &graph.consts {
@@ -567,6 +571,38 @@ fn transform_method_type_uses(
     }
     if let Some(return_type) = method.return_type {
         insert_type_use(db, TypeUseRecord::method_return(method.id, return_type))?;
+    }
+    Ok(())
+}
+
+fn transform_assoc_const_type_uses(
+    db: &Db<MemStorage>,
+    consts: &[syn_parser::parser::nodes::AssocConstNode],
+) -> Result<(), TransformError> {
+    for node in consts {
+        insert_type_use(db, TypeUseRecord::const_type(node.id, node.type_id))?;
+    }
+    Ok(())
+}
+
+fn transform_assoc_type_type_uses(
+    db: &Db<MemStorage>,
+    types: &[syn_parser::parser::nodes::AssocTypeNode],
+    type_graph: &[TypeNode],
+) -> Result<(), TransformError> {
+    for node in types {
+        let owner = node.id.as_any();
+        transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
+        transform_where_predicate_type_uses(
+            db,
+            owner,
+            &node.generic_params,
+            &node.where_predicates,
+            type_graph,
+        )?;
+        if let Some(type_id) = node.type_id {
+            insert_type_use(db, TypeUseRecord::type_alias_target(node.id, type_id))?;
+        }
     }
     Ok(())
 }

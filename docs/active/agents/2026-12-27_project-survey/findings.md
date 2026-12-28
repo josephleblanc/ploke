@@ -440,7 +440,9 @@ A table, `id_crate`, records which crate owns each ID, so "the rows of this crat
 index after each kind of change.
 
 **F64. A trait's `type Item;` has no node.** `trait_associated_type_node` returns nothing if there is no default. The bounds are kept on the trait, but the
-name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_probe.rs`.*
+name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_probe.rs`.* *Fixed 2026-12-28*: associated consts and types have their own IDs, nodes and tables (`assoc_const`,
+`assoc_type`), and a type without a default has a node without a type. On 936 packages 8,891 consts and 11,731 types moved out of the free lists, and 1,339 items have a node that had none, those of edition 2015 included. Keyword
+search now covers them, and `Self` in an associated const is linked. Test file: `associated_items.rs`.
 
 **F65. Three queries in `ploke-db` leave out `@ 'NOW'`.** `ANCESTOR_RULES`, `get_embed_rel` and `get_nodes_by_file_with_cursor` in `database.rs`.
 None of them runs: the only caller of `get_embed_rel`, `get_embedded_node_data`, has no callers itself. *Read.*
@@ -538,9 +540,12 @@ share a name, as in `use crate::algo::astar::*`. An index of paths hid this for 
 `an_import_path_goes_through_file_modules`. Left: `use crate::EitherOrBoth::*` in `itertools`, where the enum is itself imported.
 
 **F89. In edition 2015, generic parameters were never stored.** `process_generics_syn1` was a TODO that returned nothing, so each use of `T` was a name that nobody defines. *Fixed 2026-12-28*: 2,816 more type links in 49 packages. Test:
-`both_editions_have_the_same_generic_parameters`. **Associated consts and types are missing there too**, with their own TODOs; that is part of task 6.
+`both_editions_have_the_same_generic_parameters`. Associated consts and types were missing there too; fixed with F64.
 
 **F90. `extern "C" { .. }` blocks are not visited.** Functions, statics and types declared there have no node and no message. rustc has them as items of the kinds `ForeignItemFn`, `Static` and `ForeignTy`. *Read by a reviewer. Not fixed.*
 
 **F91. `use a::*` links only `pub` and `pub(crate)` items.** rustc takes everything the importing module may see, so `use super::*` in a child module also brings the parent's private items and imports. ploke leaves these out without a message
 if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the importing module may see, also for `pub(super)` and `pub(in path)`. On 936 packages 235 more imports and 1,340 more type paths have a link, none fewer. Test: `a_glob_brings_in_what_the_importing_module_may_see`.
+
+**F92. A dense search returns bare associated items before better matches.** `type Output;` is embedded as that text alone, without its trait, so it is near any short generic query. The test for `GenericUnion` found the union among the first 10
+results and now finds it at place 13, behind two such types. Trait methods without a body have the same problem. *Proved with `test_search_unions`, which now asks for 15.* Not fixed: what to embed for a short item is a design question.

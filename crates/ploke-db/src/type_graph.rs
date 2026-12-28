@@ -1151,9 +1151,10 @@ impl Database {
         params.insert("id".to_string(), DataValue::Uuid(UuidWrapper(node_id)));
 
         let rows = self.run_script(
-            r#"?[id] :=
-                id = $id,
-                *type_alias { id @ 'NOW' }"#,
+            r#"
+            alias[id] := *type_alias { id @ 'NOW' }
+            alias[id] := *assoc_type { id @ 'NOW' }
+            ?[id] := id = $id, alias[id]"#,
             params,
             ScriptMutability::Immutable,
         )?;

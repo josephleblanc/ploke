@@ -27,10 +27,11 @@ pub use internal::{
     TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
 };
 pub use internal::{
-    ConstGenericParamNodeId, ConstNodeId, EnumNodeId, FieldNodeId, FunctionNodeId,
-    GenericParamNodeId, ImplNodeId, ImportNodeId, LifetimeGenericParamNodeId, MacroNodeId,
-    MethodNodeId, ModuleNodeId, ParamNodeId, ReexportNodeId, StaticNodeId, StructNodeId,
-    TraitNodeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
+    AssocConstNodeId, AssocTypeNodeId, ConstGenericParamNodeId, ConstNodeId, EnumNodeId,
+    FieldNodeId, FunctionNodeId, GenericParamNodeId, ImplNodeId, ImportNodeId,
+    LifetimeGenericParamNodeId, MacroNodeId, MethodNodeId, ModuleNodeId, ParamNodeId,
+    ReexportNodeId, StaticNodeId, StructNodeId, TraitNodeId, TypeAliasNodeId,
+    TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
 };
 // --- traits ---
 // Re-export marker traits (adjust list as needed)

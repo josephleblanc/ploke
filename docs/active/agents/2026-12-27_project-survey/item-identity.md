@@ -11,10 +11,10 @@ Every item has its own ID type, grouped into sets. Relations accept only the set
 | Set (`ids/internal/mod.rs:1200`) | Members | Owned through |
 |---|---|---|
 | `PrimaryNodeId` | function, struct, enum, union, type alias, trait, impl, const, static, macro, import, module (and unresolved) | `Contains`: module → primary |
-| `AssociatedItemNodeId` | method, type alias, const | `ImplAssociatedItem`: impl → item; `TraitAssociatedItem`: trait → item |
+| `AssociatedItemNodeId` | method, associated type, associated const | `ImplAssociatedItem`: impl → item; `TraitAssociatedItem`: trait → item |
 | `SecondaryNodeId` | variant, field, generic parameter | `EnumVariant`, `StructField`, `UnionField`, `VariantField` |
 
-- `const` and `type alias` are in two sets. The ID type does not say which one applies; the edge does.
+- Until 2026-12-28 `const` and `type alias` were in two sets, and only the edge said which one applied. Associated ones now have their own ID types, so each kind is in one set.
 - An impl has no `name` field. Its ID uses its text (generics, trait, self type) plus its position in the file.
 - An item's ID is a hash of: crate namespace, file, module path, enclosing item, kind, name, and `cfg`. The enclosing item is why two
   `new` methods in one module have different IDs. The same method ID cannot be rebuilt from `crate::m::Lamp::new`, because the impl's position is needed.
@@ -28,7 +28,7 @@ Every item has its own ID type, grouped into sets. Relations accept only the set
 | Free function | `function` | `module_id` | `Contains` |
 | Struct, enum, union, trait, static, macro | own table | none | `Contains` |
 | Free const, free type alias | `const`, `type_alias` | none | `Contains` |
-| Associated const, associated type | **the same** `const`, `type_alias` | none | `ImplAssociatedItem`, `TraitAssociatedItem` |
+| Associated const, associated type | `assoc_const`, `assoc_type` (since 2026-12-28; before, `const` and `type_alias`) | `owner_id` | `ImplAssociatedItem`, `TraitAssociatedItem` |
 | Method | `method` | `owner_id` (marked temporary) | `ImplAssociatedItem`, `TraitAssociatedItem` |
 | Impl | `impl`: no name; `self_type`, `trait_type` point into the type tables | none | `Contains` |
 | Module | `module`: `path` includes its own name; `file_mod` has a row only if it is a file | none | `Contains` |
@@ -63,9 +63,9 @@ Known mistakes with these rules:
 |---|---|---|
 | Edit tool | Ignored the type in a method path (F58) | fixed `b59560aed` |
 | `snippet_nodes_in_modules` | Dropped associated consts and types | caused by `b59560aed`, fixed `f1ec33813` |
-| `collect_rebuild_sources` (`bm25_index/mod.rs:732`) | Uses the second rule only for methods, so keyword search never finds an associated const or type by itself. Skips rows it cannot read | open; missing consts proved with a small package, skipped rows read only |
+| `collect_rebuild_sources` (`bm25_index/mod.rs:732`) | Uses the second rule only for methods, so keyword search never finds an associated const or type by itself. Skips rows it cannot read | all associated items covered since 2026-12-28; skipped rows open |
 | Path lookups | Match enclosing modules (F59) | open |
-| Shown paths | Use the impl's module, not the type's; no owner for associated consts and types (F60) | open |
+| Shown paths | Use the impl's module, not the type's; (F60) | open; associated consts and types show their owner since 2026-12-28 |
 
 The first three have the same cause: which set an item belongs to is not in the query's result or its Rust type, so each query has to
 remember it.

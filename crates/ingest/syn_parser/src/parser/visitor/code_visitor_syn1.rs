@@ -8,6 +8,7 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn1::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn1::ImplItemConst)
 
+use super::assoc_items::AssocItem;
 use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
@@ -87,7 +88,7 @@ use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
 use crate::error::CodeVisitorError; // Import the new error type
-use crate::parser::utils::convert_generics_syn1_to_syn2;
+use crate::parser::utils::{convert_generics_syn1_to_syn2, convert_type_syn1_to_syn2};
 use crate::utils::LogStyleDebug;
 use crate::utils::logging::LogErrorConversion as _;
 use colored::*;
@@ -168,6 +169,26 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
+    /// The part that associated consts and associated types share. `item` is the whole of one.
+    fn assoc_item(
+        &self,
+        name: &syn1::Ident,
+        attrs: &[syn1::Attribute],
+        visibility: VisibilityKind,
+        item: &(impl ToTokens + syn1::spanned::Spanned),
+    ) -> AssocItem {
+        let bytes = item.span().byte_range();
+        AssocItem {
+            name: name.to_string(),
+            span: (bytes.start, bytes.end),
+            visibility,
+            attributes: extract_attributes(attrs),
+            docstring: extract_docstring(attrs),
+            cfgs: extract_cfg_strings(attrs),
+            tracking_hash: self.state.generate_tracking_hash(&item.to_token_stream()),
+        }
+    }
+
     fn process_generics_syn1(&mut self, generics: &syn1::Generics) -> Vec<GenericParamNode> {
         let generics = convert_generics_syn1_to_syn2(generics);
         self.state.process_generics(&generics)
@@ -177,37 +198,8 @@ impl<'a> CodeVisitor<'a> {
         &mut self,
         generics: &syn1::Generics,
     ) -> Vec<TypeWherePredicate> {
-        let Some(where_clause) = &generics.where_clause else {
-            return Vec::new();
-        };
-
-        where_clause
-            .predicates
-            .iter()
-            .filter_map(|predicate| match predicate {
-                syn1::WherePredicate::Type(predicate) => {
-                    let bounds: Vec<TraitTypeUseId> = predicate
-                        .bounds
-                        .iter()
-                        .filter_map(|bound| match bound {
-                            syn1::TypeParamBound::Trait(trait_bound) => {
-                                Some(get_or_create_trait_bound_type(self.state, trait_bound))
-                            }
-                            syn1::TypeParamBound::Lifetime(_) => None,
-                        })
-                        .collect();
-                    if bounds.is_empty() {
-                        return None;
-                    }
-                    Some(TypeWherePredicate {
-                        subject: get_or_create_type(self.state, &predicate.bounded_ty),
-                        bounds,
-                    })
-                }
-                syn1::WherePredicate::Lifetime(_) => None,
-                syn1::WherePredicate::Eq(_) => None,
-            })
-            .collect()
+        let generics = convert_generics_syn1_to_syn2(generics);
+        self.state.process_where_predicates(&generics)
     }
 
     // Helper method to extract path segments from a use tree
@@ -1781,8 +1773,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             get_or_create_trait_bound_type(self.state, &trait_bound)
         });
 
-        // Process methods
+        // Process associated items
         let mut methods = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
         for item in &item_impl.items {
             // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
             //     // NOTE: There are NO other match arms or if-let chains here
@@ -1895,16 +1889,21 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             if let syn1::ImplItem::Macro(call) = item {
                 self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
             }
-            // TODO: Handle syn1::ImplItem::Const and syn1::ImplItem::Type here
-            // 1. Generate base ID for ConstNode/TypeAliasNode
-            // 2. Create the ConstNode/TypeAliasNode
-            // 3. Store the node (e.g., in separate Vecs or a shared collection)
-            // 4. Add the node's typed ID to a list of associated items for this impl
+            if let syn1::ImplItem::Const(item) = item {
+                let visibility = convert_visibility_syn1(&item.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                let value = Some(item.expr.to_token_stream().to_string());
+                assoc_consts.push(self.state.assoc_const(common, &ty, value));
+            }
+            if let syn1::ImplItem::Type(item) = item {
+                let visibility = convert_visibility_syn1(&item.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let generics = convert_generics_syn1_to_syn2(&item.generics);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                assoc_types.push(self.state.assoc_type(common, &generics, Some(&ty)));
+            }
         }
-
-        // Placeholder for other associated items (consts, types)
-        let associated_consts: Vec<ConstNode> = Vec::new(); // TODO: Populate this
-        let associated_types: Vec<TypeAliasNode> = Vec::new(); // TODO: Populate this
 
         // Process generic parameters for impl block
         let generic_params = self.process_generics_syn1(&item_impl.generics);
@@ -1917,6 +1916,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             self_type: self_type_id,
             trait_type: trait_type_id,
             methods, // Pass the collected MethodNode Vec
+            assoc_consts,
+            assoc_types,
             generic_params,
             where_predicates,
             cfgs: item_cfgs,
@@ -1937,19 +1938,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             self.state.code_graph.relations.push(relation);
         }
-        for const_node in &associated_consts {
-            // TODO: Populate associated_consts
+        for assoc_const in &impl_node.assoc_consts {
             let relation = SyntacticRelation::ImplAssociatedItem {
                 source: typed_impl_id,
-                target: AssociatedItemNodeId::from(const_node.const_id()),
+                target: AssociatedItemNodeId::from(assoc_const.id),
             };
             self.state.code_graph.relations.push(relation);
         }
-        for type_node in &associated_types {
-            // TODO: Populate associated_types
+        for assoc_type in &impl_node.assoc_types {
             let relation = SyntacticRelation::ImplAssociatedItem {
                 source: typed_impl_id,
-                target: AssociatedItemNodeId::from(type_node.type_alias_id()),
+                target: AssociatedItemNodeId::from(assoc_type.id),
             };
             self.state.code_graph.relations.push(relation);
         }
@@ -2010,8 +2009,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             &provisional_effective_cfgs,
         );
 
-        // Process methods
+        // Process associated items
         let mut methods = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
         for item in &item_trait.items {
             if let syn1::TraitItem::Method(method) = item {
                 let method_name = method.sig.ident.to_string();
@@ -2113,16 +2114,23 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             if let syn1::TraitItem::Macro(call) = item {
                 self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
             }
-            // TODO: Handle syn1::TraitItem::Const and syn1::TraitItem::Type here
-            // 1. Generate base ID for ConstNode/TypeAliasNode
-            // 2. Create the ConstNode/TypeAliasNode
-            // 3. Store the node
-            // 4. Add the node's typed ID to a list of associated items for this trait
+            if let syn1::TraitItem::Const(item) = item {
+                let visibility = convert_visibility_syn1(&item_trait.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                let value = item.default.as_ref().map(|(_, value)| value);
+                let value = value.map(|value| value.to_token_stream().to_string());
+                assoc_consts.push(self.state.assoc_const(common, &ty, value));
+            }
+            if let syn1::TraitItem::Type(item) = item {
+                let visibility = convert_visibility_syn1(&item_trait.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let generics = convert_generics_syn1_to_syn2(&item.generics);
+                let ty = item.default.as_ref();
+                let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
+                assoc_types.push(self.state.assoc_type(common, &generics, ty.as_ref()));
+            }
         }
-
-        // Placeholder for other associated items (consts, types)
-        let associated_consts: Vec<ConstNode> = Vec::new(); // TODO: Populate this
-        let associated_types: Vec<TypeAliasNode> = Vec::new(); // TODO: Populate this
 
         // Process generic parameters
         let generic_params = self.process_generics_syn1(&item_trait.generics);
@@ -2195,6 +2203,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             span: item_trait.extract_span_bytes(),
             visibility: convert_visibility_syn1(&item_trait.vis),
             methods, // Use collected methods
+            assoc_consts,
+            assoc_types,
             generic_params,
             where_predicates,
             super_traits: super_traits.clone(),
@@ -2217,19 +2227,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             self.state.code_graph.relations.push(relation);
         }
-        for const_node in &associated_consts {
-            // TODO: Populate associated_consts
+        for assoc_const in &trait_node.assoc_consts {
             let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id, // Use typed trait ID
-                target: AssociatedItemNodeId::from(const_node.const_id()),
+                source: trait_typed_id,
+                target: AssociatedItemNodeId::from(assoc_const.id),
             };
             self.state.code_graph.relations.push(relation);
         }
-        for type_node in &associated_types {
-            // TODO: Populate associated_types
+        for assoc_type in &trait_node.assoc_types {
             let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id, // Use typed trait ID
-                target: AssociatedItemNodeId::from(type_node.type_alias_id()),
+                source: trait_typed_id,
+                target: AssociatedItemNodeId::from(assoc_type.id),
             };
             self.state.code_graph.relations.push(relation);
         }

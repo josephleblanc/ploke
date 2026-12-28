@@ -171,7 +171,7 @@ pub(super) fn type_alias_row_by_name(db: &Database, name: &str) -> Result<(Uuid,
     Ok((to_uuid(&rows.rows[0][0])?, to_uuid(&rows.rows[0][1])?))
 }
 
-pub(super) fn associated_type_alias_row_by_owner_name(
+pub(super) fn assoc_type_row_by_owner_name(
     db: &Database,
     owner_id: Uuid,
     relation_kind: &str,
@@ -179,7 +179,7 @@ pub(super) fn associated_type_alias_row_by_owner_name(
 ) -> Result<(Uuid, Uuid), DbError> {
     let rows = db.raw_query(&format!(
         r#"?[id, type_id] :=
-            *type_alias {{ id, name: "{name}", ty_id: type_id @ 'NOW' }},
+            *assoc_type {{ id, name: "{name}", ty_id: type_id @ 'NOW' }},
             *syntax_edge {{
                 source_id: to_uuid("{owner_id}"),
                 target_id: id,
@@ -189,7 +189,7 @@ pub(super) fn associated_type_alias_row_by_owner_name(
     assert_eq!(
         rows.rows.len(),
         1,
-        "expected exactly one associated type alias named {name} for owner {owner_id}, rows: {:#?}",
+        "expected exactly one associated type named {name} for owner {owner_id}, rows: {:#?}",
         rows.rows
     );
     Ok((to_uuid(&rows.rows[0][0])?, to_uuid(&rows.rows[0][1])?))
@@ -203,7 +203,7 @@ pub(super) fn associated_const_row_by_owner_name(
 ) -> Result<(Uuid, Uuid), DbError> {
     let rows = db.raw_query(&format!(
         r#"?[id, type_id] :=
-            *const {{ id, name: "{name}", ty_id: type_id @ 'NOW' }},
+            *assoc_const {{ id, name: "{name}", ty_id: type_id @ 'NOW' }},
             *syntax_edge {{
                 source_id: to_uuid("{owner_id}"),
                 target_id: id,

@@ -7,7 +7,7 @@ use crate::QueryResult;
 use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
-use crate::helpers::method_owner;
+use crate::helpers::assoc_owner;
 use crate::multi_embedding::db_ext::{EmbeddingExt, METHOD_NODE_ANCESTOR_RULE};
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2763,24 +2763,28 @@ desc[id] := parent_of[id, parent], desc[parent]
     }
 
     /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
-    /// method includes its type or trait: `crate::lamps::Lamp::new`.
+    /// associated item includes its type or trait: `crate::lamps::Lamp::new`.
     pub fn get_snippet_context_nodes_ordered(
         &self,
         nodes: Vec<Uuid>,
     ) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
         let ids = nodes.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
         let params = BTreeMap::from([("ids".to_string(), DataValue::List(ids.collect()))]);
-        let script = "?[id] := id in $ids, *method{id @ 'NOW'}";
-        let methods = self
+        let script = r#"
+?[id] := id in $ids, *method{id @ 'NOW'}
+?[id] := id in $ids, *assoc_const{id @ 'NOW'}
+?[id] := id in $ids, *assoc_type{id @ 'NOW'}
+"#;
+        let associated = self
             .run_script(script, params, ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        let methods = methods.rows.iter().map(|row| to_uuid(&row[0]));
-        let methods = methods.collect::<Result<HashSet<Uuid>, _>>()?;
+        let associated = associated.rows.iter().map(|row| to_uuid(&row[0]));
+        let associated = associated.collect::<Result<HashSet<Uuid>, _>>()?;
 
         let mut found = self.snippet_nodes_in_modules(nodes)?;
         for (node, paths) in &mut found {
-            if methods.contains(&node.id) {
-                let owner = method_owner(self, node.id)?;
+            if associated.contains(&node.id) {
+                let owner = assoc_owner(self, node.id)?;
                 let module = &paths.canon[..paths.canon.len() - node.name.len()];
                 paths.canon = format!("{module}{owner}::{}", node.name);
             }

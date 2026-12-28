@@ -55,8 +55,8 @@
 //!
 //! AssociatedItemNodeId =
 //!     MethodNodeId
-//!   ∪ TypeAliasNodeId
-//!   ∪ ConstNodeId
+//!   ∪ AssocTypeNodeId
+//!   ∪ AssocConstNodeId
 //!
 //! GenericParamOwnerId =
 //!     FunctionNodeId
@@ -67,6 +67,7 @@
 //!   ∪ ImplNodeId
 //!   ∪ MethodNodeId
 //!   ∪ TypeAliasNodeId
+//!   ∪ AssocTypeNodeId
 //!
 //! TypeUseOwnerId =
 //!     FunctionNodeId
@@ -77,6 +78,8 @@
 //!   ∪ ImplNodeId
 //!   ∪ ConstNodeId
 //!   ∪ StaticNodeId
+//!   ∪ AssocTypeNodeId
+//!   ∪ AssocConstNodeId
 //!   ∪ GenericParamNodeId
 //!
 //! SelfScopeOwnerId =
@@ -335,6 +338,8 @@ pub mod test_ids {
     make_id_testable!(ModuleNodeId);
     // Associated Items
     make_id_testable!(MethodNodeId);
+    make_id_testable!(AssocConstNodeId);
+    make_id_testable!(AssocTypeNodeId);
     // Secondary Nodes
     make_id_testable!(FieldNodeId);
     make_id_testable!(VariantNodeId);
@@ -448,6 +453,8 @@ impl GeneratesAnyNodeId for VisitorState {
         match item_kind {
             ItemKind::Function => FunctionNodeId(node_id).into(),
             ItemKind::Method => MethodNodeId(node_id).into(),
+            ItemKind::AssocConst => AssocConstNodeId(node_id).into(),
+            ItemKind::AssocType => AssocTypeNodeId(node_id).into(),
             ItemKind::Struct => StructNodeId(node_id).into(),
             ItemKind::Enum => EnumNodeId(node_id).into(),
             ItemKind::Union => UnionNodeId(node_id).into(),
@@ -870,6 +877,17 @@ define_internal_node_id!(
     }
 ); // For associated functions/methods
 // ANCHOR_END: method_node_id_marker
+// Consts and types in an impl or a trait. Free ones are `ConstNodeId` and `TypeAliasNodeId`.
+define_internal_node_id!(
+    struct AssocConstNodeId {
+        markers: [AssociatedItemNodeIdTrait],
+    }
+);
+define_internal_node_id!(
+    struct AssocTypeNodeId {
+        markers: [AssociatedItemNodeIdTrait],
+    }
+);
 define_internal_node_id!(
     struct ImplNodeId {
         markers: [PrimaryNodeIdTrait],
@@ -895,13 +913,21 @@ define_internal_node_id!(
         markers: [PrimaryNodeIdTrait],
     }
 );
-define_internal_node_id!(struct TypeAliasNodeId { markers: [PrimaryNodeIdTrait, AssociatedItemNodeIdTrait] }); // Can be both primary and associated
+define_internal_node_id!(
+    struct TypeAliasNodeId {
+        markers: [PrimaryNodeIdTrait],
+    }
+);
 define_internal_node_id!(
     struct UnionNodeId {
         markers: [PrimaryNodeIdTrait],
     }
 );
-define_internal_node_id!(struct ConstNodeId { markers: [PrimaryNodeIdTrait, AssociatedItemNodeIdTrait] }); // Can be both primary and associated
+define_internal_node_id!(
+    struct ConstNodeId {
+        markers: [PrimaryNodeIdTrait],
+    }
+);
 define_internal_node_id!(
     struct StaticNodeId {
         markers: [PrimaryNodeIdTrait],
@@ -1220,8 +1246,8 @@ define_category_enum!(
     ItemKind,
     [
         (Method, MethodNodeId, ItemKind::Method),
-        (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias), // Associated types use TypeAliasNodeId
-        (Const, ConstNodeId, ItemKind::Const),             // Associated consts use ConstNodeId
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
+        (AssocConst, AssocConstNodeId, ItemKind::AssocConst),
     ]
 );
 
@@ -1239,6 +1265,7 @@ define_category_enum!(
         (Impl, ImplNodeId, ItemKind::Impl),
         (Method, MethodNodeId, ItemKind::Method),
         (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
     ]
 );
 
@@ -1256,6 +1283,8 @@ define_category_enum!(
         (Impl, ImplNodeId, ItemKind::Impl),
         (Const, ConstNodeId, ItemKind::Const),
         (Static, StaticNodeId, ItemKind::Static),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
+        (AssocConst, AssocConstNodeId, ItemKind::AssocConst),
         (GenericParam, GenericParamNodeId, ItemKind::GenericParam),
     ]
 );
@@ -1305,6 +1334,8 @@ pub enum AnyNodeId {
     Module(ModuleNodeId),
     // Associated Items (using their specific IDs)
     Method(MethodNodeId),
+    AssocConst(AssocConstNodeId),
+    AssocType(AssocTypeNodeId),
     // Secondary Nodes
     Field(FieldNodeId),
     Variant(VariantNodeId),
@@ -1343,6 +1374,8 @@ impl AnyNodeId {
             AnyNodeId::Module(id) => id.base_id(),
             // Associated Items
             AnyNodeId::Method(id) => id.base_id(),
+            AnyNodeId::AssocConst(id) => id.base_id(),
+            AnyNodeId::AssocType(id) => id.base_id(),
             // Secondary Nodes
             AnyNodeId::Field(id) => id.base_id(),
             AnyNodeId::Variant(id) => id.base_id(),
@@ -1372,6 +1405,8 @@ impl Display for AnyNodeId {
             AnyNodeId::Module(id) => write!(f, "AnyNodeId::Module({})", id),
             // Associated Items
             AnyNodeId::Method(id) => write!(f, "AnyNodeId::Method({})", id),
+            AnyNodeId::AssocConst(id) => write!(f, "AnyNodeId::AssocConst({})", id),
+            AnyNodeId::AssocType(id) => write!(f, "AnyNodeId::AssocType({})", id),
             // Secondary Nodes
             AnyNodeId::Field(id) => write!(f, "AnyNodeId::Field({})", id),
             AnyNodeId::Variant(id) => write!(f, "AnyNodeId::Variant({})", id),
@@ -1463,6 +1498,18 @@ impl From<MethodNodeId> for AnyNodeId {
     #[inline]
     fn from(id: MethodNodeId) -> Self {
         AnyNodeId::Method(id)
+    }
+}
+impl From<AssocConstNodeId> for AnyNodeId {
+    #[inline]
+    fn from(id: AssocConstNodeId) -> Self {
+        AnyNodeId::AssocConst(id)
+    }
+}
+impl From<AssocTypeNodeId> for AnyNodeId {
+    #[inline]
+    fn from(id: AssocTypeNodeId) -> Self {
+        AnyNodeId::AssocType(id)
     }
 }
 // Secondary Nodes
@@ -1833,6 +1880,8 @@ impl_try_from_any_node_id!(ImportNodeId, Import);
 impl_try_from_any_node_id!(ModuleNodeId, Module);
 // Associated Items
 impl_try_from_any_node_id!(MethodNodeId, Method);
+impl_try_from_any_node_id!(AssocConstNodeId, AssocConst);
+impl_try_from_any_node_id!(AssocTypeNodeId, AssocType);
 // Secondary Nodes
 impl_try_from_any_node_id!(FieldNodeId, Field);
 impl_try_from_any_node_id!(VariantNodeId, Variant);

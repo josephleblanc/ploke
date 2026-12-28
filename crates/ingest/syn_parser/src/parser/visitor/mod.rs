@@ -9,6 +9,7 @@ use std::{
 };
 use syn::visit::Visit;
 use tracing::instrument;
+mod assoc_items;
 mod attribute_processing;
 mod attribute_processing_syn1;
 mod cfg_evaluator;
@@ -420,6 +421,23 @@ fn remap_offset_to_original(offset: usize, insertion_points: &[usize]) -> usize 
 }
 
 #[cfg(feature = "convert_keyword_2015")]
+fn normalize_assoc_items(
+    consts: &mut [crate::parser::nodes::AssocConstNode],
+    types: &mut [crate::parser::nodes::AssocTypeNode],
+    insertion_points: &[usize],
+) {
+    for node in consts {
+        node.span = remap_span_to_original(node.span, insertion_points);
+        normalize_rewritten_name(&mut node.name);
+    }
+    for node in types {
+        node.span = remap_span_to_original(node.span, insertion_points);
+        normalize_rewritten_name(&mut node.name);
+        normalize_generic_params(&mut node.generic_params);
+    }
+}
+
+#[cfg(feature = "convert_keyword_2015")]
 fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_points: &[usize]) {
     for function in &mut graph.functions {
         function.span = remap_span_to_original(function.span, insertion_points);
@@ -478,6 +496,11 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
             normalize_rewritten_name(&mut method.name);
             normalize_generic_params(&mut method.generic_params);
         }
+        normalize_assoc_items(
+            &mut impl_node.assoc_consts,
+            &mut impl_node.assoc_types,
+            insertion_points,
+        );
     }
 
     for trait_node in &mut graph.traits {
@@ -489,6 +512,11 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
             normalize_rewritten_name(&mut method.name);
             normalize_generic_params(&mut method.generic_params);
         }
+        normalize_assoc_items(
+            &mut trait_node.assoc_consts,
+            &mut trait_node.assoc_types,
+            insertion_points,
+        );
     }
 
     for module in &mut graph.modules {

@@ -127,3 +127,6 @@ One entry for each session: date, task, result, commit, what is next.
 - 2026-12-28: Tests for task 6 part one and the review fixes. Sixteen suites match the baseline. Five parser tests failed that passed before, all for changes made on purpose, and their expected values are corrected. Two
   spelled out the old ID of `extern crate`. Three listed what `use super::*` brings into a child module and had only the public items; F91 adds the 33 private modules, and rustc accepts private names there too (checked with a small file).
   The three lists are compared as exact sets of IDs, and pass.
+- 2026-12-28: **Task 6, part two done.** On 936 packages 8,891 consts and 11,731 types left the free lists, each now a node of its impl or trait, and 1,339 associated items have a node that had none. 1,944 more type links, no package with fewer. rustc
+  comparison: each `type Item;` that was missing is there, nothing new is extra. The four local test databases were made again with the two new tables. Suites match the baseline except for tests that I corrected: two counts of the nodes in `fixture_nodes`
+  (four more, its four `type X;` lines), one test that counted methods as the only associated items, a wrong expectation in a new test, and one dense search whose match fell from the first 10 to place 13 (F92).

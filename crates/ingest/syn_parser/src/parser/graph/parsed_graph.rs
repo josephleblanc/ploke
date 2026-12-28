@@ -613,6 +613,8 @@ impl ParsedCodeGraph {
                     && !matches!(id, AnyNodeId::Param(_))
                     && !matches!(id, AnyNodeId::GenericParam(_))
                     && !matches!(id, AnyNodeId::Method(_))
+                    && !matches!(id, AnyNodeId::AssocConst(_))
+                    && !matches!(id, AnyNodeId::AssocType(_))
             })
             .chain(pruned_items.pruned_module_ids.iter().map(|id| id.as_any()))
             .collect();

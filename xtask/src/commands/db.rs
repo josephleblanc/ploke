@@ -292,6 +292,7 @@ impl Command for CountNodes {
                     ("Enum", "enum"),
                     ("Union", "union"),
                     ("TypeAlias", "type_alias"),
+                    ("AssocType", "assoc_type"),
                 ] {
                     if let Ok(n) = count_relation_rows(&db, rel) {
                         if n > 0 {
@@ -708,6 +709,8 @@ fn node_relation_pairs() -> &'static [(&'static str, &'static str)] {
         ("Enum", "enum"),
         ("Trait", "trait"),
         ("Impl", "impl"),
+        ("AssocConst", "assoc_const"),
+        ("AssocType", "assoc_type"),
         ("Const", "const"),
         ("Static", "static"),
         ("Macro", "macro"),

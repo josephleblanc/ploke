@@ -2,8 +2,9 @@ use crate::schema::primary_nodes_multi::TraitNodeSchema;
 use tracing::instrument;
 
 use crate::{
-    macro_traits::CommonFields, schema::assoc_nodes::MethodNodeSchema,
-    transform::impls::process_methods,
+    macro_traits::CommonFields,
+    schema::assoc_nodes::MethodNodeSchema,
+    transform::impls::{process_methods, transform_assoc_consts, transform_assoc_types},
 };
 
 use super::*;
@@ -45,6 +46,8 @@ pub(super) fn transform_traits(
             );
             db.run_script(&script, method_params, ScriptMutability::Mutable)?;
         }
+        transform_assoc_consts(db, trayt_any_id, trayt.assoc_consts)?;
+        transform_assoc_types(db, trayt_any_id, trayt.assoc_types)?;
         let cozo_methods = if method_ids.is_empty() {
             DataValue::Null
         } else {
@@ -67,7 +70,8 @@ mod tests {
     use syn_parser::parser::ParsedCodeGraph;
 
     use crate::schema::{
-        assoc_nodes::MethodNodeSchema, primary_nodes::TraitNodeSchema,
+        assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
+        primary_nodes::TraitNodeSchema,
         secondary_nodes::AttributeNodeSchema,
     };
 
@@ -90,6 +94,8 @@ mod tests {
         AttributeNodeSchema::create_and_insert_schema(&db)?;
         // create and insert method schema
         MethodNodeSchema::create_and_insert_schema(&db)?;
+        AssocConstNodeSchema::create_and_insert_schema(&db)?;
+        AssocTypeNodeSchema::create_and_insert_schema(&db)?;
         // create and insert trait schema
         TraitNodeSchema::create_and_insert_schema(&db)?;
 

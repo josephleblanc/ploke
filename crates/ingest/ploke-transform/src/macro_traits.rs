@@ -4,12 +4,13 @@ use cozo::{DataValue, Num};
 use itertools::Itertools;
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, Attribute, ConstNode, EnumNode, FunctionNode, MacroNode, MethodNode,
-    ModuleNode, StaticNode, StructNode, ToCozoUuid, TraitNode, TypeAliasNode, UnionNode,
+    AnyNodeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, Attribute, ConstNode, EnumNode,
+    FunctionNode, MacroNode, MethodNode, ModuleNode, StaticNode, StructNode, ToCozoUuid, TraitNode,
+    TypeAliasNode, UnionNode,
 };
 use syn_parser::parser::types::VisibilityKind;
 
-use crate::schema::assoc_nodes::MethodNodeSchema;
+use crate::schema::assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema};
 
 use crate::schema::primary_nodes_multi::{
     ConstNodeSchema, EnumNodeSchema, FunctionNodeSchema, MacroNodeSchema, ModuleNodeSchema,
@@ -155,6 +156,8 @@ common_fields!(FunctionNode, FunctionNodeSchema::SCHEMA);
 common_fields!(StructNode, StructNodeSchema::SCHEMA);
 common_fields!(EnumNode, EnumNodeSchema::SCHEMA);
 common_fields!(MethodNode, MethodNodeSchema::SCHEMA);
+common_fields!(AssocConstNode, AssocConstNodeSchema::SCHEMA);
+common_fields!(AssocTypeNode, AssocTypeNodeSchema::SCHEMA);
 common_fields!(StaticNode, StaticNodeSchema::SCHEMA);
 common_fields!(UnionNode, UnionNodeSchema::SCHEMA);
 common_fields!(TypeAliasNode, TypeAliasNodeSchema::SCHEMA);

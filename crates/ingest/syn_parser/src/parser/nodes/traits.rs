@@ -23,6 +23,8 @@ pub struct TraitNode {
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
+    pub assoc_consts: Vec<AssocConstNode>,
+    pub assoc_types: Vec<AssocTypeNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     pub where_predicates: Vec<TypeWherePredicate>,
@@ -36,13 +38,20 @@ pub struct TraitNode {
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
-    // Associated const/type ownership is represented by TraitAssociatedItem relations.
 }
 
 impl TraitNode {
     /// Returns the typed ID for this trait node.
     pub fn trait_id(&self) -> TraitNodeId {
         self.id
+    }
+
+    /// The methods, consts and types in the braces.
+    pub fn associated_items(&self) -> impl Iterator<Item = &dyn GraphNode> {
+        let methods = self.methods.iter().map(|n| n as &dyn GraphNode);
+        let consts = self.assoc_consts.iter().map(|n| n as &dyn GraphNode);
+        let types = self.assoc_types.iter().map(|n| n as &dyn GraphNode);
+        methods.chain(consts).chain(types)
     }
 }
 

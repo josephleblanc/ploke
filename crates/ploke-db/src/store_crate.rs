@@ -130,8 +130,7 @@ mod tests {
 
     const MANIFEST: &str = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     const LIB: &str = "pub mod other;\npub fn kept(a: u8) -> Option<u8> { None }\n";
-    const OTHER: &str =
-        "pub mod doomed;\npub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn lit() {}\n";
+    const OTHER: &str = "pub mod doomed;\npub struct Lamp;\nimpl Lamp { pub const WATT: u8 = 1; pub fn glow(&self) {} }\npub trait Shape { type Unit; }\npub fn lit() {}\n";
 
     fn package() -> TempDir {
         let dir = tempfile::tempdir().expect("temporary folder");
@@ -348,6 +347,8 @@ mod tests {
             "id_crate",
             "type_use",
             "method",
+            "assoc_const",
+            "assoc_type",
             "syntax_edge",
             "crate_context",
         ] {

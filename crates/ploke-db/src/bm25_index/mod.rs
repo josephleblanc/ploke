@@ -738,9 +738,9 @@ pub(crate) fn collect_rebuild_sources(
     for node in NodeType::primary_and_assoc_nodes().iter() {
         let rel = node.relation_str();
 
-        // For Method nodes, include METHOD_NODE_ANCESTOR_RULE to connect methods
+        // For associated items, include METHOD_NODE_ANCESTOR_RULE to connect them
         // to their impl/trait owners and eventually to root modules (Option B)
-        let ancestor_rules = if node == &NodeType::Method {
+        let ancestor_rules = if node.is_assoc() {
             format!("{}\n{}", ANCESTOR_RULES_NOW, METHOD_NODE_ANCESTOR_RULE)
         } else {
             ANCESTOR_RULES_NOW.to_string()
@@ -1264,6 +1264,22 @@ fn hello() { println!(\"hi\"); }",
             "SUCCESS: collect_rebuild_sources includes {} Method nodes",
             method_triples.len()
         );
+    }
+
+    #[test]
+    fn keyword_search_covers_every_associated_const_and_type() {
+        let db = TEST_DB_NODES.as_ref().expect("test db init").clone();
+        let sources = collect_rebuild_sources(db.as_ref()).expect("sources");
+        for table in ["assoc_const", "assoc_type"] {
+            let script = format!("?[id] := *{table} {{ id @ 'NOW' }}");
+            let rows = db.raw_query(&script).expect("items").rows;
+            assert!(!rows.is_empty(), "the fixture has none in `{table}`");
+            for row in rows {
+                let id = crate::to_uuid(&row[0]).expect("an ID");
+                let found = sources.iter().any(|(source, ..)| *source == id);
+                assert!(found, "{id} in `{table}` is not searched");
+            }
+        }
     }
 }
 

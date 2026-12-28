@@ -32,13 +32,15 @@ measuring, on a developer's machine. ploke itself never runs rustc. Build script
 
 The first run also counted items of a package's programs and methods that only a test build has. That added three to "extra" and is corrected here.
 
+After associated consts and types got their own nodes (F64, the same day), "missing" is smaller by one for each `type Item;` in a trait, and "extra" is the same: anyhow 4, hyper 12, indexmap 216, itertools 470, petgraph 576, rustix 404, syn 2077,
+thiserror 1, tokio 117.
+
 ## Why
 
 - **Macros (F34)** cause almost all of "missing". `reqwest` has nearly its whole library inside one macro call, `if_hyper!`. `syn` writes its node types with `ast_struct!`, and its `Debug` and `Clone`
   impls with others. `itertools`, `petgraph` and `indexmap` repeat impls with a local `macro_rules!`.
 - **`cfg` set by a build script (F28):** `rustix` loses its whole `backend` module. `anyhow` takes the other branch for `Backtrace` and lacks two functions.
 - **Code written by a build script:** `thiserror` includes a module, `__private18`, from a file that its build script writes.
-- **`type Item;` in a trait without a default has no node (F64).** One for each such line, in most crates.
 - **`cfg` on an associated item is ignored (F28).** Most of "extra", such as `Incoming::ffi` in `hyper`.
 - **A file mounted with `#[path]` is stored under the wrong path (F69).** `syn` has `crate::parse::discouraged`; ploke has `crate::discouraged`. This is counted in both columns.
 

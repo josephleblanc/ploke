@@ -2,7 +2,7 @@ use std::path::Path;
 
 use ploke_core::EmbeddingData;
 use ploke_core::tool_types::ToolName;
-use ploke_db::helpers::{graph_resolve_exact, keep_methods_of};
+use ploke_db::helpers::{graph_resolve_exact, keep_items_of};
 use ploke_db::{Database, DbError};
 
 use crate::rag::utils::NodeKind;
@@ -75,7 +75,7 @@ pub(super) struct Found {
     pub module_path: Vec<String>,
 }
 
-/// Finds items by module path and name. For a method, the path may also end with its type or trait,
+/// Finds items by module path and name. For an associated item, the path may also end with its type or trait,
 /// as in the paths that search shows.
 pub(super) fn find_items(
     db: &Database,
@@ -88,11 +88,11 @@ pub(super) fn find_items(
         graph_resolve_exact(db, kind.as_relation(), file_path, module, item_name)
     };
     let nodes = find(&module_path)?;
-    if let (true, NodeKind::Method, [module @ .., owner]) =
-        (nodes.is_empty(), kind, module_path.as_slice())
+    if let (true, true, [module @ .., owner]) =
+        (nodes.is_empty(), kind.is_assoc(), module_path.as_slice())
     {
         return Ok(Found {
-            nodes: keep_methods_of(db, find(module)?, owner)?,
+            nodes: keep_items_of(db, find(module)?, owner)?,
             module_path: module.to_vec(),
         });
     }

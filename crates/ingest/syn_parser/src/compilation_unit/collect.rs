@@ -37,6 +37,15 @@ pub fn collect_all_node_uuids_in_graph(graph: &ParsedCodeGraph) -> HashSet<Uuid>
                 insert_any(&mut out, gp.id.into());
             }
         }
+        for c in &t.assoc_consts {
+            insert_any(&mut out, c.any_id());
+        }
+        for ty in &t.assoc_types {
+            insert_any(&mut out, ty.any_id());
+            for gp in &ty.generic_params {
+                insert_any(&mut out, gp.id.into());
+            }
+        }
         for gp in &t.generic_params {
             insert_any(&mut out, gp.id.into());
         }
@@ -50,6 +59,15 @@ pub fn collect_all_node_uuids_in_graph(graph: &ParsedCodeGraph) -> HashSet<Uuid>
                 out.insert(p.type_id.uuid());
             }
             for gp in &m.generic_params {
+                insert_any(&mut out, gp.id.into());
+            }
+        }
+        for c in &i.assoc_consts {
+            insert_any(&mut out, c.any_id());
+        }
+        for ty in &i.assoc_types {
+            insert_any(&mut out, ty.any_id());
+            for gp in &ty.generic_params {
                 insert_any(&mut out, gp.id.into());
             }
         }

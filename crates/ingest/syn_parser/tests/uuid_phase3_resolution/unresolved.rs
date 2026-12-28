@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use syn_parser::parser::nodes::{AsAnyNodeId, GraphNode, MacroCallOwner, TypeDefNode};
+use syn_parser::parser::nodes::{AsAnyNodeId, MacroCallOwner, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;

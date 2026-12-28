@@ -330,7 +330,7 @@ fn convert_bound_lifetimes_syn1_to_syn2(bl: &syn1::BoundLifetimes) -> syn::Bound
     }
 }
 
-/// Converts the parameters of syn1::Generics. The `where` clause and the default of a const are left out.
+/// Converts syn1::Generics to syn::Generics. The default of a const is left out.
 pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::Generics {
     let lifetime = |lifetime: &syn1::Lifetime| {
         syn::Lifetime::new(
@@ -367,8 +367,39 @@ pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::G
             default: None,
         }),
     });
+    let conditions = generics.where_clause.iter().flat_map(|w| &w.predicates);
+    let conditions = conditions.filter_map(|predicate| match predicate {
+        syn1::WherePredicate::Type(predicate) => {
+            Some(syn::WherePredicate::Type(syn::PredicateType {
+                lifetimes: predicate
+                    .lifetimes
+                    .as_ref()
+                    .map(convert_bound_lifetimes_syn1_to_syn2),
+                bounded_ty: convert_type_syn1_to_syn2(&predicate.bounded_ty),
+                colon_token: Default::default(),
+                bounds: predicate
+                    .bounds
+                    .iter()
+                    .map(convert_type_param_bound_syn1_to_syn2)
+                    .collect(),
+            }))
+        }
+        syn1::WherePredicate::Lifetime(predicate) => {
+            Some(syn::WherePredicate::Lifetime(syn::PredicateLifetime {
+                lifetime: lifetime(&predicate.lifetime),
+                colon_token: Default::default(),
+                bounds: predicate.bounds.iter().map(lifetime).collect(),
+            }))
+        }
+        // `where A = B` is not Rust yet, and syn 2 cannot hold it.
+        syn1::WherePredicate::Eq(_) => None,
+    });
     syn::Generics {
         params: params.collect(),
+        where_clause: generics.where_clause.as_ref().map(|_| syn::WhereClause {
+            where_token: Default::default(),
+            predicates: conditions.collect(),
+        }),
         ..Default::default()
     }
 }

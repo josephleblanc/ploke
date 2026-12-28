@@ -8,6 +8,7 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn::ImplItemConst)
 
+use super::assoc_items::AssocItem;
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::state::VisitorState;
 use super::type_processing::{
@@ -17,8 +18,8 @@ use crate::parser::graph::GraphAccess;
 use crate::parser::nodes::{FunctionNodeId, GeneratesAnyNodeId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
-    ConstNodeId, EnumNodeId, FieldNodeId, ImplNodeId, ImportNodeId, MethodNodeId, ModuleNodeId,
-    StaticNodeId, StructNodeId, TraitNodeId, TypeAliasNodeId, UnionNodeId, VariantNodeId,
+    EnumNodeId, FieldNodeId, ImplNodeId, ImportNodeId, MethodNodeId, ModuleNodeId, StaticNodeId,
+    StructNodeId, TraitNodeId, TypeAliasNodeId, UnionNodeId, VariantNodeId,
 };
 // Wrapper enums for catogories of individual node id wrapper types.
 use crate::parser::nodes::{AnyNodeId, AssociatedItemNodeId, PrimaryNodeId, SecondaryNodeId};
@@ -76,197 +77,23 @@ impl<'a> CodeVisitor<'a> {
         self.state.code_graph.relations()
     }
 
-    fn trait_associated_const_node(
-        &mut self,
-        item_const: &syn::TraitItemConst,
-        inherited_visibility: VisibilityKind,
-    ) -> ConstNode {
-        let const_name = item_const.ident.to_string();
-        let item_cfgs = extract_cfg_strings(&item_const.attrs);
-        let effective_cfgs = self
-            .state
-            .current_scope_cfgs
-            .iter()
-            .cloned()
-            .chain(item_cfgs.iter().cloned())
-            .collect::<Vec<_>>();
-        let cfg_bytes = calculate_cfg_hash_bytes(&effective_cfgs);
-        let any_id = self.state.generate_synthetic_node_id(
-            &const_name,
-            ItemKind::Const,
-            cfg_bytes.as_deref(),
-        );
-        self.debug_new_id(&const_name, any_id);
-
-        let const_id: ConstNodeId = any_id.try_into().unwrap();
-        self.push_assoc_scope(
-            &const_name,
-            AssociatedItemNodeId::from(const_id),
-            &self.state.current_scope_cfgs.clone(),
-        );
-        let type_id = get_or_create_type(self.state, &item_const.ty);
-        self.pop_assoc_scope(&const_name);
-
-        ConstNode {
-            id: const_id,
-            name: const_name,
-            span: item_const.extract_span_bytes(),
-            visibility: inherited_visibility,
-            type_id,
-            value: item_const
-                .default
-                .as_ref()
-                .map(|(_, expr)| expr.to_token_stream().to_string()),
-            attributes: extract_attributes(&item_const.attrs),
-            docstring: extract_docstring(&item_const.attrs),
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_const.to_token_stream()),
-            ),
-            cfgs: item_cfgs,
-        }
-    }
-
-    fn impl_associated_const_node(&mut self, item_const: &syn::ImplItemConst) -> ConstNode {
-        let const_name = item_const.ident.to_string();
-        let item_cfgs = extract_cfg_strings(&item_const.attrs);
-        let effective_cfgs = self
-            .state
-            .current_scope_cfgs
-            .iter()
-            .cloned()
-            .chain(item_cfgs.iter().cloned())
-            .collect::<Vec<_>>();
-        let cfg_bytes = calculate_cfg_hash_bytes(&effective_cfgs);
-        let any_id = self.state.generate_synthetic_node_id(
-            &const_name,
-            ItemKind::Const,
-            cfg_bytes.as_deref(),
-        );
-        self.debug_new_id(&const_name, any_id);
-
-        let const_id: ConstNodeId = any_id.try_into().unwrap();
-        self.push_assoc_scope(
-            &const_name,
-            AssociatedItemNodeId::from(const_id),
-            &self.state.current_scope_cfgs.clone(),
-        );
-        let type_id = get_or_create_type(self.state, &item_const.ty);
-        self.pop_assoc_scope(&const_name);
-
-        ConstNode {
-            id: const_id,
-            name: const_name,
-            span: item_const.extract_span_bytes(),
-            visibility: self.state.convert_visibility(&item_const.vis),
-            type_id,
-            value: Some(item_const.expr.to_token_stream().to_string()),
-            attributes: extract_attributes(&item_const.attrs),
-            docstring: extract_docstring(&item_const.attrs),
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_const.to_token_stream()),
-            ),
-            cfgs: item_cfgs,
-        }
-    }
-
-    fn trait_associated_type_node(
-        &mut self,
-        item_type: &syn::TraitItemType,
-        inherited_visibility: VisibilityKind,
-    ) -> Option<TypeAliasNode> {
-        let (_, default_type) = item_type.default.as_ref()?;
-        let type_name = item_type.ident.to_string();
-        let item_cfgs = extract_cfg_strings(&item_type.attrs);
-        let effective_cfgs = self
-            .state
-            .current_scope_cfgs
-            .iter()
-            .cloned()
-            .chain(item_cfgs.iter().cloned())
-            .collect::<Vec<_>>();
-        let cfg_bytes = calculate_cfg_hash_bytes(&effective_cfgs);
-        let any_id = self.state.generate_synthetic_node_id(
-            &type_name,
-            ItemKind::TypeAlias,
-            cfg_bytes.as_deref(),
-        );
-        self.debug_new_id(&type_name, any_id);
-
-        let type_alias_id: TypeAliasNodeId = any_id.try_into().unwrap();
-        self.push_assoc_scope(
-            &type_name,
-            AssociatedItemNodeId::from(type_alias_id),
-            &self.state.current_scope_cfgs.clone(),
-        );
-        let type_id = get_or_create_type(self.state, default_type);
-        let generic_params = self.state.process_generics(&item_type.generics);
-        let where_predicates = self.state.process_where_predicates(&item_type.generics);
-        self.pop_assoc_scope(&type_name);
-
-        Some(TypeAliasNode {
-            id: type_alias_id,
-            name: type_name,
-            span: item_type.extract_span_bytes(),
-            visibility: inherited_visibility,
-            type_id,
-            generic_params,
-            where_predicates,
-            attributes: extract_attributes(&item_type.attrs),
-            docstring: extract_docstring(&item_type.attrs),
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_type.to_token_stream()),
-            ),
-            cfgs: item_cfgs,
-        })
-    }
-
-    fn impl_associated_type_node(&mut self, item_type: &syn::ImplItemType) -> TypeAliasNode {
-        let type_name = item_type.ident.to_string();
-        let item_cfgs = extract_cfg_strings(&item_type.attrs);
-        let effective_cfgs = self
-            .state
-            .current_scope_cfgs
-            .iter()
-            .cloned()
-            .chain(item_cfgs.iter().cloned())
-            .collect::<Vec<_>>();
-        let cfg_bytes = calculate_cfg_hash_bytes(&effective_cfgs);
-        let any_id = self.state.generate_synthetic_node_id(
-            &type_name,
-            ItemKind::TypeAlias,
-            cfg_bytes.as_deref(),
-        );
-        self.debug_new_id(&type_name, any_id);
-
-        let type_alias_id: TypeAliasNodeId = any_id.try_into().unwrap();
-        self.push_assoc_scope(
-            &type_name,
-            AssociatedItemNodeId::from(type_alias_id),
-            &self.state.current_scope_cfgs.clone(),
-        );
-        let type_id = get_or_create_type(self.state, &item_type.ty);
-        let generic_params = self.state.process_generics(&item_type.generics);
-        let where_predicates = self.state.process_where_predicates(&item_type.generics);
-        self.pop_assoc_scope(&type_name);
-
-        TypeAliasNode {
-            id: type_alias_id,
-            name: type_name,
-            span: item_type.extract_span_bytes(),
-            visibility: self.state.convert_visibility(&item_type.vis),
-            type_id,
-            generic_params,
-            where_predicates,
-            attributes: extract_attributes(&item_type.attrs),
-            docstring: extract_docstring(&item_type.attrs),
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_type.to_token_stream()),
-            ),
-            cfgs: item_cfgs,
+    /// The part that associated consts and associated types share. `item` is the whole of one.
+    fn assoc_item(
+        &self,
+        name: &syn::Ident,
+        attrs: &[syn::Attribute],
+        visibility: VisibilityKind,
+        item: &(impl ToTokens + syn::spanned::Spanned),
+    ) -> AssocItem {
+        let bytes = item.span().byte_range();
+        AssocItem {
+            name: name.to_string(),
+            span: (bytes.start, bytes.end),
+            visibility,
+            attributes: extract_attributes(attrs),
+            docstring: extract_docstring(attrs),
+            cfgs: extract_cfg_strings(attrs),
+            tracking_hash: self.state.generate_tracking_hash(&item.to_token_stream()),
         }
     }
 
@@ -1845,8 +1672,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process associated items
         let mut methods = Vec::new();
-        let mut associated_consts = Vec::new();
-        let mut associated_types = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
         for item in &item_impl.items {
             // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
             //     // NOTE: There are NO other match arms or if-let chains here
@@ -1958,18 +1785,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     methods.push(method_node);
                     // ANCHOR_END: method_from_impl_node
                 }
-                syn::ImplItem::Const(item_const) => {
-                    let const_node = self.impl_associated_const_node(item_const);
-                    self.state.code_graph.consts.push(const_node.clone());
-                    associated_consts.push(const_node);
+                syn::ImplItem::Const(item) => {
+                    let visibility = self.state.convert_visibility(&item.vis);
+                    let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                    let value = Some(item.expr.to_token_stream().to_string());
+                    assoc_consts.push(self.state.assoc_const(common, &item.ty, value));
                 }
-                syn::ImplItem::Type(item_type) => {
-                    let type_node = self.impl_associated_type_node(item_type);
-                    self.state
-                        .code_graph
-                        .defined_types
-                        .push(TypeDefNode::TypeAlias(type_node.clone()));
-                    associated_types.push(type_node);
+                syn::ImplItem::Type(item) => {
+                    let visibility = self.state.convert_visibility(&item.vis);
+                    let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                    let ty = Some(&item.ty);
+                    assoc_types.push(self.state.assoc_type(common, &item.generics, ty));
                 }
                 syn::ImplItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -1989,6 +1815,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             self_type: self_type_id,
             trait_type: trait_type_id,
             methods, // Pass the collected MethodNode Vec
+            assoc_consts,
+            assoc_types,
             generic_params,
             where_predicates,
             cfgs: item_cfgs,
@@ -2009,17 +1837,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             self.state.code_graph.relations.push(relation);
         }
-        for const_node in &associated_consts {
+        for assoc_const in &impl_node.assoc_consts {
             let relation = SyntacticRelation::ImplAssociatedItem {
                 source: typed_impl_id,
-                target: AssociatedItemNodeId::from(const_node.const_id()),
+                target: AssociatedItemNodeId::from(assoc_const.id),
             };
             self.state.code_graph.relations.push(relation);
         }
-        for type_node in &associated_types {
+        for assoc_type in &impl_node.assoc_types {
             let relation = SyntacticRelation::ImplAssociatedItem {
                 source: typed_impl_id,
-                target: AssociatedItemNodeId::from(type_node.type_alias_id()),
+                target: AssociatedItemNodeId::from(assoc_type.id),
             };
             self.state.code_graph.relations.push(relation);
         }
@@ -2082,8 +1910,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process associated items
         let mut methods = Vec::new();
-        let mut associated_consts = Vec::new();
-        let mut associated_types = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
         for item in &item_trait.items {
             match item {
                 syn::TraitItem::Fn(method) => {
@@ -2185,25 +2013,18 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     methods.push(method_node);
                     // ANCHOR_END: method_from_trait_node
                 }
-                syn::TraitItem::Const(item_const) => {
-                    let const_node = self.trait_associated_const_node(
-                        item_const,
-                        self.state.convert_visibility(&item_trait.vis),
-                    );
-                    self.state.code_graph.consts.push(const_node.clone());
-                    associated_consts.push(const_node);
+                syn::TraitItem::Const(item) => {
+                    let visibility = self.state.convert_visibility(&item_trait.vis);
+                    let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                    let value = item.default.as_ref().map(|(_, value)| value);
+                    let value = value.map(|value| value.to_token_stream().to_string());
+                    assoc_consts.push(self.state.assoc_const(common, &item.ty, value));
                 }
-                syn::TraitItem::Type(item_type) => {
-                    if let Some(type_node) = self.trait_associated_type_node(
-                        item_type,
-                        self.state.convert_visibility(&item_trait.vis),
-                    ) {
-                        self.state
-                            .code_graph
-                            .defined_types
-                            .push(TypeDefNode::TypeAlias(type_node.clone()));
-                        associated_types.push(type_node);
-                    }
+                syn::TraitItem::Type(item) => {
+                    let visibility = self.state.convert_visibility(&item_trait.vis);
+                    let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                    let ty = item.default.as_ref().map(|(_, ty)| ty);
+                    assoc_types.push(self.state.assoc_type(common, &item.generics, ty));
                 }
                 syn::TraitItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -2289,6 +2110,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             span: item_trait.extract_span_bytes(),
             visibility: self.state.convert_visibility(&item_trait.vis),
             methods, // Use collected methods
+            assoc_consts,
+            assoc_types,
             generic_params,
             where_predicates,
             super_traits: super_traits.clone(),
@@ -2311,17 +2134,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             self.state.code_graph.relations.push(relation);
         }
-        for const_node in &associated_consts {
+        for assoc_const in &trait_node.assoc_consts {
             let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id, // Use typed trait ID
-                target: AssociatedItemNodeId::from(const_node.const_id()),
+                source: trait_typed_id,
+                target: AssociatedItemNodeId::from(assoc_const.id),
             };
             self.state.code_graph.relations.push(relation);
         }
-        for type_node in &associated_types {
+        for assoc_type in &trait_node.assoc_types {
             let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id, // Use typed trait ID
-                target: AssociatedItemNodeId::from(type_node.type_alias_id()),
+                source: trait_typed_id,
+                target: AssociatedItemNodeId::from(assoc_type.id),
             };
             self.state.code_graph.relations.push(relation);
         }

@@ -352,7 +352,9 @@ fn diagnose_prune_counts_serde_github_clone() {
                     | AnyNodeId::Field(_)
                     | AnyNodeId::Param(_)
                     | AnyNodeId::GenericParam(_)
-                    | AnyNodeId::Method(_) // Methods are stored inside Impl/Trait nodes, not top-level
+                    | AnyNodeId::Method(_)
+                    | AnyNodeId::AssocConst(_)
+                    | AnyNodeId::AssocType(_) // Stored inside Impl/Trait nodes, not top-level
             )
         })
         .collect_vec();
@@ -570,7 +572,9 @@ fn diagnose_phantom_prune_ids_serde_github_clone() {
                     | AnyNodeId::Field(_)
                     | AnyNodeId::Param(_)
                     | AnyNodeId::GenericParam(_)
-                    | AnyNodeId::Method(_) // Methods are stored inside Impl/Trait nodes, not top-level
+                    | AnyNodeId::Method(_)
+                    | AnyNodeId::AssocConst(_)
+                    | AnyNodeId::AssocType(_) // Stored inside Impl/Trait nodes, not top-level
             )
         })
         .collect_vec();
@@ -615,6 +619,8 @@ fn diagnose_phantom_prune_ids_serde_github_clone() {
             AnyNodeId::Import(_) => "Import",
             AnyNodeId::Module(_) => "Module",
             AnyNodeId::Method(_) => "Method",
+            AnyNodeId::AssocConst(_) => "AssocConst",
+            AnyNodeId::AssocType(_) => "AssocType",
             AnyNodeId::Field(_) => "Field",
             AnyNodeId::Variant(_) => "Variant",
             AnyNodeId::Param(_) => "Param",
@@ -813,7 +819,9 @@ fn inspect_unmatched_non_method_ids_serde() {
                     | AnyNodeId::Field(_)
                     | AnyNodeId::Param(_)
                     | AnyNodeId::GenericParam(_)
-                    | AnyNodeId::Method(_) // handled via method-delta in prune
+                    | AnyNodeId::Method(_)
+                    | AnyNodeId::AssocConst(_)
+                    | AnyNodeId::AssocType(_) // handled via method-delta in prune
             )
         })
         .collect_vec();
@@ -1133,7 +1141,12 @@ fn diagnose_prune_counts_all_serde_members() {
             .iter()
             .copied()
             .filter(|id| !all_top_level.contains(id))
-            .filter(|id| !matches!(id, AnyNodeId::Method(_)))
+            .filter(|id| {
+                !matches!(
+                    id,
+                    AnyNodeId::Method(_) | AnyNodeId::AssocConst(_) | AnyNodeId::AssocType(_)
+                )
+            })
             .collect_vec();
 
         let total_simulated = funcs
@@ -1549,6 +1562,8 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Import(_) => "Import",
             AnyNodeId::Module(_) => "Module",
             AnyNodeId::Method(_) => "Method",
+            AnyNodeId::AssocConst(_) => "AssocConst",
+            AnyNodeId::AssocType(_) => "AssocType",
             AnyNodeId::Field(_) => "Field",
             AnyNodeId::Variant(_) => "Variant",
             AnyNodeId::Param(_) => "Param",
@@ -1604,6 +1619,8 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Import(_) => "Import",
             AnyNodeId::Module(_) => "Module",
             AnyNodeId::Method(_) => "Method",
+            AnyNodeId::AssocConst(_) => "AssocConst",
+            AnyNodeId::AssocType(_) => "AssocType",
             AnyNodeId::Field(_) => "Field",
             AnyNodeId::Variant(_) => "Variant",
             AnyNodeId::Param(_) => "Param",
@@ -1677,6 +1694,8 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Import(_) => "Import",
             AnyNodeId::Module(_) => "Module",
             AnyNodeId::Method(_) => "Method",
+            AnyNodeId::AssocConst(_) => "AssocConst",
+            AnyNodeId::AssocType(_) => "AssocType",
             AnyNodeId::Field(_) => "Field",
             AnyNodeId::Variant(_) => "Variant",
             AnyNodeId::Param(_) => "Param",
@@ -2746,6 +2765,8 @@ fn analyze_pruned_module_vs_item_ids_serde() {
             AnyNodeId::Import(_) => "Import",
             AnyNodeId::Module(_) => "Module",
             AnyNodeId::Method(_) => "Method",
+            AnyNodeId::AssocConst(_) => "AssocConst",
+            AnyNodeId::AssocType(_) => "AssocType",
             AnyNodeId::Field(_) => "Field",
             AnyNodeId::Variant(_) => "Variant",
             AnyNodeId::Param(_) => "Param",

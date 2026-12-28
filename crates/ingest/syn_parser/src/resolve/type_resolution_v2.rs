@@ -36,10 +36,11 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AnyTypeId, AsAnyNodeId, AssociatedItemNodeId, AssociatedItemOwnerId,
-            ConstNodeId, GenericParamOwnerId, ImportNodeId, MethodNodeId, ModuleNodeId,
-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, StaticNodeId,
-            TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
+            AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
+            AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamOwnerId,
+            ImportNodeId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeSourceId,
+            OrdinaryTypeTargetId, OrdinaryTypeUseId, StaticNodeId, TraitTypeSourceId,
+            TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
@@ -94,6 +95,7 @@ struct ResolutionContext {
 enum TypeResolutionScopeOwnerId {
     Generic(GenericParamOwnerId),
     Const(ConstNodeId),
+    AssocConst(AssocConstNodeId),
     Static(StaticNodeId),
 }
 
@@ -102,6 +104,7 @@ impl TypeResolutionScopeOwnerId {
         match self {
             Self::Generic(owner) => owner.as_any(),
             Self::Const(owner) => owner.as_any(),
+            Self::AssocConst(owner) => owner.as_any(),
             Self::Static(owner) => owner.as_any(),
         }
     }
@@ -109,7 +112,7 @@ impl TypeResolutionScopeOwnerId {
     fn generic_owner(self) -> Option<GenericParamOwnerId> {
         match self {
             Self::Generic(owner) => Some(owner),
-            Self::Const(_) | Self::Static(_) => None,
+            Self::Const(_) | Self::AssocConst(_) | Self::Static(_) => None,
         }
     }
 }
@@ -123,6 +126,12 @@ impl From<GenericParamOwnerId> for TypeResolutionScopeOwnerId {
 impl From<ConstNodeId> for TypeResolutionScopeOwnerId {
     fn from(owner: ConstNodeId) -> Self {
         Self::Const(owner)
+    }
+}
+
+impl From<AssocConstNodeId> for TypeResolutionScopeOwnerId {
+    fn from(owner: AssocConstNodeId) -> Self {
+        Self::AssocConst(owner)
     }
 }
 
@@ -684,13 +693,6 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    fn associated_owner_for_method(
-        &self,
-        method_id: MethodNodeId,
-    ) -> Option<AssociatedItemOwnerId> {
-        self.associated_owner_for_item(AssociatedItemNodeId::from(method_id))
-    }
-
     fn associated_owner_for_scope_owner(
         &self,
         owner: TypeResolutionScopeOwnerId,
@@ -699,11 +701,13 @@ impl<'a> TypeRelationResolver<'a> {
             TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Method(id)) => {
                 AssociatedItemNodeId::from(id)
             }
-            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::TypeAlias(id)) => {
+            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::AssocType(id)) => {
                 AssociatedItemNodeId::from(id)
             }
-            TypeResolutionScopeOwnerId::Const(id) => AssociatedItemNodeId::from(id),
-            TypeResolutionScopeOwnerId::Generic(_) | TypeResolutionScopeOwnerId::Static(_) => {
+            TypeResolutionScopeOwnerId::AssocConst(id) => AssociatedItemNodeId::from(id),
+            TypeResolutionScopeOwnerId::Generic(_)
+            | TypeResolutionScopeOwnerId::Const(_)
+            | TypeResolutionScopeOwnerId::Static(_) => {
                 return None;
             }
         };
@@ -732,22 +736,14 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         owner: TypeResolutionScopeOwnerId,
     ) -> Option<&'a crate::parser::nodes::ImplNode> {
-        match owner {
-            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Impl(id)) => {
-                self.graph.impls().iter().find(|node| node.id == id)
-            }
-            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Method(method_id)) => {
-                match self.associated_owner_for_method(method_id)? {
-                    AssociatedItemOwnerId::Impl(id) => {
-                        self.graph.impls().iter().find(|node| node.id == id)
-                    }
-                    AssociatedItemOwnerId::Trait(_) => None,
-                }
-            }
-            TypeResolutionScopeOwnerId::Generic(_)
-            | TypeResolutionScopeOwnerId::Const(_)
-            | TypeResolutionScopeOwnerId::Static(_) => None,
-        }
+        let id = match owner {
+            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Impl(id)) => id,
+            _ => match self.associated_owner_for_scope_owner(owner)? {
+                AssociatedItemOwnerId::Impl(id) => id,
+                AssociatedItemOwnerId::Trait(_) => return None,
+            },
+        };
+        self.graph.impls().iter().find(|node| node.id == id)
     }
 
     fn generic_owner_for_associated_owner(
@@ -773,6 +769,10 @@ impl<'a> TypeRelationResolver<'a> {
                 .map(|node| node.generic_params.as_slice()),
             GenericParamOwnerId::Method(id) => self
                 .find_method(id)
+                .map(|node| node.generic_params.as_slice()),
+            GenericParamOwnerId::AssocType(id) => self
+                .assoc_types()
+                .find(|node| node.id == id)
                 .map(|node| node.generic_params.as_slice()),
             GenericParamOwnerId::Struct(id) => {
                 self.graph
@@ -884,6 +884,10 @@ impl<'a> TypeRelationResolver<'a> {
                     .flat_map(|node| node.methods.iter())
                     .flat_map(|node| node.generic_params.iter()),
             )
+            .chain(
+                self.assoc_types()
+                    .flat_map(|node| node.generic_params.iter()),
+            )
             .find(|param| param.id == id)
     }
 
@@ -899,6 +903,12 @@ impl<'a> TypeRelationResolver<'a> {
                     .flat_map(|node| node.methods.iter()),
             )
             .find(|method| method.id == id)
+    }
+
+    fn assoc_types(&self) -> impl Iterator<Item = &'a AssocTypeNode> {
+        let in_impls = self.graph.impls().iter().flat_map(|n| &n.assoc_types);
+        let in_traits = self.graph.traits().iter().flat_map(|n| &n.assoc_types);
+        in_impls.chain(in_traits)
     }
 
     fn is_builtin_path(&self, path: &[String]) -> bool {
@@ -965,6 +975,26 @@ impl MethodIterState {
             where_state: WherePredicateIterState::new(),
             param_idx: 0,
             yielded_return: false,
+        }
+    }
+}
+
+/// Where the walk through the items of an impl or a trait is. The index counts within each kind.
+#[derive(Debug, Clone, Copy)]
+struct AssociatedIterState {
+    methods: usize,
+    consts: usize,
+    types: usize,
+    item: MethodIterState,
+}
+
+impl AssociatedIterState {
+    fn new() -> Self {
+        Self {
+            methods: 0,
+            consts: 0,
+            types: 0,
+            item: MethodIterState::new(),
         }
     }
 }
@@ -1046,8 +1076,7 @@ enum DirectTypeUseIter<'a> {
         where_state: WherePredicateIterState,
         super_idx: usize,
         associated_type_bound_idx: usize,
-        method_idx: usize,
-        method_state: MethodIterState,
+        associated: AssociatedIterState,
     },
     Impl {
         node: &'a crate::parser::nodes::ImplNode,
@@ -1056,8 +1085,7 @@ enum DirectTypeUseIter<'a> {
         where_state: WherePredicateIterState,
         yielded_self: bool,
         yielded_trait: bool,
-        method_idx: usize,
-        method_state: MethodIterState,
+        associated: AssociatedIterState,
     },
     Const {
         node: &'a crate::parser::nodes::ConstNode,
@@ -1134,8 +1162,7 @@ impl<'a> DirectTypeUseIter<'a> {
                     where_state: WherePredicateIterState::new(),
                     super_idx: 0,
                     associated_type_bound_idx: 0,
-                    method_idx: 0,
-                    method_state: MethodIterState::new(),
+                    associated: AssociatedIterState::new(),
                 }
             }
             TypeResolutionRoot::Impl(node) => {
@@ -1147,8 +1174,7 @@ impl<'a> DirectTypeUseIter<'a> {
                     where_state: WherePredicateIterState::new(),
                     yielded_self: false,
                     yielded_trait: false,
-                    method_idx: 0,
-                    method_state: MethodIterState::new(),
+                    associated: AssociatedIterState::new(),
                 }
             }
             TypeResolutionRoot::Const(node) => {
@@ -1303,8 +1329,7 @@ impl Iterator for DirectTypeUseIter<'_> {
                 where_state,
                 super_idx,
                 associated_type_bound_idx,
-                method_idx,
-                method_state,
+                associated,
             } => {
                 let owner = GenericParamOwnerId::from(node.id);
                 if let Some(site) =
@@ -1332,22 +1357,13 @@ impl Iterator for DirectTypeUseIter<'_> {
                         bound.bound_type_id,
                     ));
                 }
-                loop {
-                    let method = node.methods.get(*method_idx)?;
-                    if let Some(site) = next_callable_type_use(
-                        GenericParamOwnerId::from(method.id),
-                        *module,
-                        &method.generic_params,
-                        &method.where_predicates,
-                        &method.parameters,
-                        method.return_type,
-                        method_state,
-                    ) {
-                        return Some(site);
-                    }
-                    *method_idx += 1;
-                    *method_state = MethodIterState::new();
-                }
+                next_associated_type_use(
+                    *module,
+                    &node.methods,
+                    &node.assoc_consts,
+                    &node.assoc_types,
+                    associated,
+                )
             }
             Self::Impl {
                 node,
@@ -1356,8 +1372,7 @@ impl Iterator for DirectTypeUseIter<'_> {
                 where_state,
                 yielded_self,
                 yielded_trait,
-                method_idx,
-                method_state,
+                associated,
             } => {
                 let owner = GenericParamOwnerId::from(node.id);
                 if let Some(site) =
@@ -1387,22 +1402,13 @@ impl Iterator for DirectTypeUseIter<'_> {
                         return Some(trait_type_use_site(owner.into(), *module, type_id));
                     }
                 }
-                loop {
-                    let method = node.methods.get(*method_idx)?;
-                    if let Some(site) = next_callable_type_use(
-                        GenericParamOwnerId::from(method.id),
-                        *module,
-                        &method.generic_params,
-                        &method.where_predicates,
-                        &method.parameters,
-                        method.return_type,
-                        method_state,
-                    ) {
-                        return Some(site);
-                    }
-                    *method_idx += 1;
-                    *method_state = MethodIterState::new();
-                }
+                next_associated_type_use(
+                    *module,
+                    &node.methods,
+                    &node.assoc_consts,
+                    &node.assoc_types,
+                    associated,
+                )
             }
             Self::Const {
                 node,
@@ -1482,6 +1488,51 @@ fn next_callable_type_use(
                 type_id,
             ));
         }
+    }
+    None
+}
+
+fn next_associated_type_use(
+    module: Option<ModuleNodeId>,
+    methods: &[MethodNode],
+    consts: &[AssocConstNode],
+    types: &[AssocTypeNode],
+    state: &mut AssociatedIterState,
+) -> Option<TypeUseSite> {
+    while let Some(method) = methods.get(state.methods) {
+        if let Some(site) = next_callable_type_use(
+            GenericParamOwnerId::from(method.id),
+            module,
+            &method.generic_params,
+            &method.where_predicates,
+            &method.parameters,
+            method.return_type,
+            &mut state.item,
+        ) {
+            return Some(site);
+        }
+        state.methods += 1;
+        state.item = MethodIterState::new();
+    }
+    if let Some(node) = consts.get(state.consts) {
+        state.consts += 1;
+        return Some(ordinary_type_use_site(node.id.into(), module, node.type_id));
+    }
+    while let Some(node) = types.get(state.types) {
+        // The same parts as a function without parameters: generics, `where`, and one type.
+        if let Some(site) = next_callable_type_use(
+            GenericParamOwnerId::from(node.id),
+            module,
+            &node.generic_params,
+            &node.where_predicates,
+            &[],
+            node.type_id,
+            &mut state.item,
+        ) {
+            return Some(site);
+        }
+        state.types += 1;
+        state.item = MethodIterState::new();
     }
     None
 }

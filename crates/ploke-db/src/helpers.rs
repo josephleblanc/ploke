@@ -71,32 +71,34 @@ file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module
         .map_err(|e| DbError::Cozo(e.to_string()))
 }
 
-/// The name of the trait or type that a method belongs to, as written between the module and the
-/// method in a path: `Lamp` in `crate::lamps::Lamp::new`.
-pub fn method_owner(db: &Database, method_id: Uuid) -> Result<String, DbError> {
+/// The name of the trait or type that an associated item belongs to, as written between the module
+/// and the item in a path: `Lamp` in `crate::lamps::Lamp::new`.
+pub fn assoc_owner(db: &Database, item_id: Uuid) -> Result<String, DbError> {
     let script = r#"
 owner[owner_id] := id = $id, *method{id, owner_id @ 'NOW'}
+owner[owner_id] := id = $id, *assoc_const{id, owner_id @ 'NOW'}
+owner[owner_id] := id = $id, *assoc_type{id, owner_id @ 'NOW'}
 ?[kind, value] := owner[id], *trait{id, name: value @ 'NOW'}, kind = 'trait'
 ?[kind, value] := owner[id], *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
 "#;
-    let (kind, value) = one_by_id(db, script, method_id)?;
+    let (kind, value) = one_by_id(db, script, item_id)?;
     match kind.as_str() {
         "trait" => to_string(&value),
         _ => type_label(db, to_uuid(&value)?),
     }
 }
 
-/// Keeps the methods that belong to `owner`. Generic arguments in `owner` are ignored.
-pub fn keep_methods_of(
+/// Keeps the associated items that belong to `owner`. Generic arguments in `owner` are ignored.
+pub fn keep_items_of(
     db: &Database,
-    methods: Vec<EmbeddingData>,
+    items: Vec<EmbeddingData>,
     owner: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
     let mut kept = Vec::new();
-    for method in methods {
-        if method_owner(db, method.id)? == owner {
-            kept.push(method);
+    for item in items {
+        if assoc_owner(db, item.id)? == owner {
+            kept.push(item);
         }
     }
     Ok(kept)
@@ -858,10 +860,8 @@ mod tests {
         let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_nodes")?;
         let db = Database::new(cozo_db);
         let script = r#"
-            item[id] := *const{id @ 'NOW'}
-            item[id] := *type_alias{id @ 'NOW'}
-            ?[id] := item[id], *syntax_edge{target_id: id, relation_kind @ 'NOW'},
-                relation_kind in ['ImplAssociatedItem', 'TraitAssociatedItem']
+            ?[id] := *assoc_const{id @ 'NOW'}
+            ?[id] := *assoc_type{id @ 'NOW'}
         "#;
         let rows = db.raw_query(script)?.rows;
         let ids: Vec<_> = rows

@@ -46,7 +46,7 @@ pub mod subnode_variants;
 pub mod types;
 
 use crate::error::TransformError;
-use assoc_nodes::MethodNodeSchema;
+use assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema};
 use compilation_unit::{
     CompilationUnitEnabledEdgeSchema, CompilationUnitEnabledFileSchema,
     CompilationUnitEnabledNodeSchema, CompilationUnitMetaSchema, CompilationUnitSchema,
@@ -114,6 +114,8 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- associated nodes --
     MethodNodeSchema::create_and_insert_schema(db)?;
+    AssocConstNodeSchema::create_and_insert_schema(db)?;
+    AssocTypeNodeSchema::create_and_insert_schema(db)?;
 
     // -- type_nodes --
     create_and_insert_types(db)?;

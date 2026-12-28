@@ -5,7 +5,9 @@ use itertools::Itertools;
 use ploke_error::Error;
 use ploke_transform::schema::edges::SyntacticRelationSchema;
 
-use ploke_transform::schema::assoc_nodes::MethodNodeSchema;
+use ploke_transform::schema::assoc_nodes::{
+    AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema,
+};
 use ploke_transform::schema::primary_nodes::{
     ConstNodeSchema, EnumNodeSchema, FunctionNodeSchema, ImplNodeSchema, ImportNodeSchema,
     MacroNodeSchema, ModuleNodeSchema, StaticNodeSchema, StructNodeSchema, TraitNodeSchema,
@@ -89,6 +91,8 @@ pub enum NodeType {
     TypeAlias,
     Union,
     Method,
+    AssocConst,
+    AssocType,
     Param,
     Variant,
     Field,
@@ -113,7 +117,7 @@ pub enum NodeType {
 }
 
 impl NodeType {
-    pub fn all_variants() -> [Self; 34] {
+    pub fn all_variants() -> [Self; 36] {
         use NodeType::*;
         [
             Function,
@@ -129,6 +133,8 @@ impl NodeType {
             TypeAlias,
             Union,
             Method,
+            AssocConst,
+            AssocType,
             Param,
             Variant,
             Field,
@@ -170,7 +176,7 @@ impl NodeType {
             .any(|pn| pn.relation_str() == type_name)
     }
 
-    pub fn primary_and_assoc_nodes() -> [Self; 11] {
+    pub fn primary_and_assoc_nodes() -> [Self; 13] {
         use NodeType::*;
         [
             Function, Const, Enum,
@@ -178,8 +184,13 @@ impl NodeType {
             // reason?
             // Import,
             // Impl,
-            Macro, Module, Static, Struct, Trait, TypeAlias, Union, Method,
+            Macro, Module, Static, Struct, Trait, TypeAlias, Union, Method, AssocConst, AssocType,
         ]
+    }
+
+    /// Whether the item is in an impl or a trait, which is then its `owner_id`.
+    pub fn is_assoc(self) -> bool {
+        matches!(self, Self::Method | Self::AssocConst | Self::AssocType)
     }
 
     pub fn is_primary_or_assoc(type_name: &str) -> bool {
@@ -616,6 +627,8 @@ define_static_fields!(
     (TYPE_ALIAS_FIELDS, TypeAliasNodeSchema, TypeAlias),
     (UNION_FIELDS, UnionNodeSchema, Union),
     (METHOD_FIELDS, MethodNodeSchema, Method),
+    (ASSOC_CONST_FIELDS, AssocConstNodeSchema, AssocConst),
+    (ASSOC_TYPE_FIELDS, AssocTypeNodeSchema, AssocType),
     (PARAM_FIELDS, ParamNodeSchema, Param),
     (VARIANT_FIELDS, VariantNodeSchema, Variant),
     (FIELD_FIELDS, FieldNodeSchema, Field),

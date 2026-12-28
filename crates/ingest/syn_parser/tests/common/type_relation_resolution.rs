@@ -20,8 +20,9 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AnyTypeId, AsAnyNodeId, FieldNode, OrdinaryTypeSourceId, OrdinaryTypeTargetId,
-    OrdinaryTypeUseId, TraitTypeSourceId, TraitTypeTargetId, TypeDefNode, TypeGenericParamNodeId,
+    AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNode, AssocTypeNodeId, FieldNode,
+    OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitTypeSourceId,
+    TraitTypeTargetId, TypeDefNode, TypeGenericParamNodeId,
 };
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::types::{GenericParamNode, TypeNode, TypeWherePredicate};
@@ -700,7 +701,7 @@ impl<'a> FixtureGraphView<'a> {
                     trait_name,
                     ItemKind::Trait,
                 )?;
-                self.associated_item_by_owner(trait_id, name, ItemKind::TypeAlias)
+                self.associated_item_by_owner(trait_id, name, ItemKind::AssocType)
             }
             TypeUseOwnerSelector::ImplAssociatedType {
                 impl_selector,
@@ -708,7 +709,7 @@ impl<'a> FixtureGraphView<'a> {
             } => self.associated_item_by_owner(
                 self.impl_node(impl_selector)?.id.as_any(),
                 name,
-                ItemKind::TypeAlias,
+                ItemKind::AssocType,
             ),
             TypeUseOwnerSelector::TraitAssociatedConst {
                 module_path,
@@ -721,7 +722,7 @@ impl<'a> FixtureGraphView<'a> {
                     trait_name,
                     ItemKind::Trait,
                 )?;
-                self.associated_item_by_owner(trait_id, name, ItemKind::Const)
+                self.associated_item_by_owner(trait_id, name, ItemKind::AssocConst)
             }
             TypeUseOwnerSelector::ImplAssociatedConst {
                 impl_selector,
@@ -729,7 +730,7 @@ impl<'a> FixtureGraphView<'a> {
             } => self.associated_item_by_owner(
                 self.impl_node(impl_selector)?.id.as_any(),
                 name,
-                ItemKind::Const,
+                ItemKind::AssocConst,
             ),
         }
     }
@@ -824,6 +825,12 @@ impl<'a> FixtureGraphView<'a> {
                 self.field_by_owner(owner)?.type_id,
             )),
             TypeUseSourceSlot::TypeAliasTarget => {
+                if let AnyNodeId::AssocType(id) = owner {
+                    let type_id = self.assoc_type(id).type_id;
+                    return type_id.map(SourceSlotRoot::Ordinary).ok_or_else(|| {
+                        SynParserError::InternalState("associated type has no default".into())
+                    });
+                }
                 let AnyNodeId::TypeAlias(id) = owner else {
                     panic!("TypeAliasTarget source used with non-type-alias owner {owner:?}");
                 };
@@ -921,6 +928,14 @@ impl<'a> FixtureGraphView<'a> {
                 })))
             }
             TypeUseSourceSlot::ConstType => {
+                if let AnyNodeId::AssocConst(id) = owner {
+                    let impls = self.graph.impls().iter().flat_map(|n| &n.assoc_consts);
+                    let traits = self.graph.traits().iter().flat_map(|n| &n.assoc_consts);
+                    let mut consts = impls.chain(traits);
+                    let found = consts.find(|n| n.id == id);
+                    let found = found.expect("associated const owner should exist");
+                    return Ok(SourceSlotRoot::Ordinary(found.type_id));
+                }
                 let AnyNodeId::Const(id) = owner else {
                     panic!("ConstType source used with non-const owner {owner:?}");
                 };
@@ -1071,6 +1086,7 @@ impl<'a> FixtureGraphView<'a> {
 
     fn generic_params_for_owner(self, owner: AnyNodeId) -> Vec<&'a GenericParamNode> {
         match owner {
+            AnyNodeId::AssocType(id) => self.assoc_type(id).generic_params.iter().collect(),
             AnyNodeId::Function(id) => self
                 .graph
                 .functions()
@@ -1154,8 +1170,18 @@ impl<'a> FixtureGraphView<'a> {
         }
     }
 
+    fn assoc_type(self, id: AssocTypeNodeId) -> &'a AssocTypeNode {
+        let impls = self.graph.impls().iter().flat_map(|n| &n.assoc_types);
+        let traits = self.graph.traits().iter().flat_map(|n| &n.assoc_types);
+        impls
+            .chain(traits)
+            .find(|n| n.id == id)
+            .expect("associated type owner should exist")
+    }
+
     fn where_predicates_for_owner(self, owner: AnyNodeId) -> Vec<&'a TypeWherePredicate> {
         match owner {
+            AnyNodeId::AssocType(id) => self.assoc_type(id).where_predicates.iter().collect(),
             AnyNodeId::Function(id) => self
                 .graph
                 .functions()

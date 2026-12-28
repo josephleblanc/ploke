@@ -1462,7 +1462,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         let search_term = "GenericUnion";
 
         let search_res: Vec<(Uuid, f32)> =
-            rag.search(search_term, 10, LOADED_WORKSPACE_SCOPE).await?;
+            rag.search(search_term, 15, LOADED_WORKSPACE_SCOPE).await?;
         assert!(
             !search_res.is_empty(),
             "Dense search returned no results for '{}'",

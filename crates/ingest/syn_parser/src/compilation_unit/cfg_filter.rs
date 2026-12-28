@@ -74,20 +74,16 @@ fn cfgs_for_uuid(graph: &ParsedCodeGraph, id: Uuid) -> Option<&[String]> {
         if t.any_id().uuid() == id {
             return Some(GraphNode::cfgs(t));
         }
-        for m in &t.methods {
-            if m.any_id().uuid() == id {
-                return Some(m.cfgs());
-            }
+        if let Some(item) = t.associated_items().find(|n| n.any_id().uuid() == id) {
+            return Some(item.cfgs());
         }
     }
     for i in graph.impls() {
         if i.any_id().uuid() == id {
             return Some(i.cfgs());
         }
-        for m in &i.methods {
-            if m.any_id().uuid() == id {
-                return Some(m.cfgs());
-            }
+        if let Some(item) = i.associated_items().find(|n| n.any_id().uuid() == id) {
+            return Some(item.cfgs());
         }
     }
     for def in graph.defined_types() {

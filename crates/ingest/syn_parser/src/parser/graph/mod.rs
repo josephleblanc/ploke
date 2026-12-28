@@ -28,8 +28,8 @@ use uuid::Uuid;
 
 use crate::parser::{
     nodes::{
-        ConstNode, FunctionNode, ImplNode, ImportNode, MacroNode, MethodNode, ModuleNode,
-        StaticNode, TraitNode, TypeDefNode,
+        AssocConstNode, AssocTypeNode, ConstNode, FunctionNode, ImplNode, ImportNode, MacroNode,
+        MethodNode, ModuleNode, StaticNode, TraitNode, TypeDefNode,
     }, // Updated node types
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -537,14 +537,12 @@ pub trait GraphAccess {
         let mut all_ids: Vec<(&str, AnyNodeId)> = vec![];
         all_ids.extend(self.functions().iter().map(|n| (n.name(), n.id.as_any()))); // Standalone functions
         all_ids.extend(self.impls().iter().flat_map(|n| {
-            // Methods within impls
-            n.methods.iter().map(move |m| (m.name(), m.id.as_any()))
+            n.associated_items()
+                .map(|item| (item.name(), item.any_id()))
         }));
         all_ids.extend(self.traits().iter().flat_map(|n| {
-            // Methods within traits (if stored directly)
-            // Assuming TraitNode also has a 'methods' field similar to ImplNode
-            // If not, adjust accordingly or remove this part if methods aren't stored on TraitNode
-            n.methods.iter().map(move |m| (m.name(), m.id.as_any()))
+            n.associated_items()
+                .map(|item| (item.name(), item.any_id()))
         }));
         all_ids.extend(self.modules().iter().map(|n| (n.name(), n.id.as_any())));
         all_ids.extend(self.consts().iter().map(|n| (n.name(), n.id.as_any()))); // Use consts()
@@ -664,22 +662,16 @@ pub trait GraphAccess {
                     .map(|n| n as &dyn GraphNode)
             })
             .or_else(|| {
-                // Search Methods within Impls
-                self.impls().iter().find_map(|i| {
-                    i.methods
-                        .iter()
-                        .find(|m| m.id.as_any() == item_id)
-                        .map(|m| m as &dyn GraphNode) // Cast MethodNode
-                })
+                self.impls()
+                    .iter()
+                    .flat_map(|node| node.associated_items())
+                    .find(|item| item.any_id() == item_id)
             })
             .or_else(|| {
-                // Search Methods within Traits (assuming similar structure)
-                self.traits().iter().find_map(|t| {
-                    t.methods // Assuming TraitNode has 'methods' Vec<MethodNode>
-                        .iter()
-                        .find(|m| m.id.as_any() == item_id)
-                        .map(|m| m as &dyn GraphNode) // Cast MethodNode
-                })
+                self.traits()
+                    .iter()
+                    .flat_map(|node| node.associated_items())
+                    .find(|item| item.any_id() == item_id)
             })
             // --- Add ImportNode search ---
             .or_else(|| {
@@ -740,18 +732,18 @@ pub trait GraphAccess {
                     .filter(move |n| n.id.as_any() == item_id)
                     .map(|n| n as &dyn GraphNode),
             )
-            .chain(self.impls().iter().flat_map(move |i| {
-                i.methods
+            .chain(
+                self.impls()
                     .iter()
-                    .filter(move |m| m.id.as_any() == item_id)
-                    .map(|m| m as &dyn GraphNode)
-            }))
-            .chain(self.traits().iter().flat_map(move |t| {
-                t.methods
+                    .flat_map(|node| node.associated_items())
+                    .filter(move |item| item.any_id() == item_id),
+            )
+            .chain(
+                self.traits()
                     .iter()
-                    .filter(move |m| m.id.as_any() == item_id)
-                    .map(|m| m as &dyn GraphNode)
-            }))
+                    .flat_map(|node| node.associated_items())
+                    .filter(move |item| item.any_id() == item_id),
+            )
             .chain(
                 self.use_statements()
                     .iter()
@@ -813,18 +805,18 @@ pub trait GraphAccess {
             return self.modules().iter().find(|module| module.id == module_id);
         }
 
-        if let AnyNodeId::Method(method_id) = item_id {
-            let containing_primary = self
+        if AssociatedItemNodeId::try_from(item_id).is_ok() {
+            let in_impl = self
                 .impls()
                 .iter()
-                .find(|node| node.methods.iter().any(|method| method.id == method_id))
-                .map(|node| node.id.to_pid())
-                .or_else(|| {
-                    self.traits()
-                        .iter()
-                        .find(|node| node.methods.iter().any(|method| method.id == method_id))
-                        .map(|node| node.id.to_pid())
-                });
+                .find(|node| node.associated_items().any(|item| item.any_id() == item_id))
+                .map(|node| node.id.to_pid());
+            let containing_primary = in_impl.or_else(|| {
+                self.traits()
+                    .iter()
+                    .find(|node| node.associated_items().any(|item| item.any_id() == item_id))
+                    .map(|node| node.id.to_pid())
+            });
             if let Some(primary_id) = containing_primary
                 && let Some(module_id) = self.find_containing_mod_id(primary_id)
             {
@@ -1056,6 +1048,12 @@ pub trait GraphNode {
         // Associated function/method
         None
     }
+    fn as_assoc_const(&self) -> Option<&AssocConstNode> {
+        None
+    }
+    fn as_assoc_type(&self) -> Option<&AssocTypeNode> {
+        None
+    }
     fn as_struct(&self) -> Option<&StructNode> {
         None
     }
@@ -1095,6 +1093,8 @@ pub trait GraphNode {
         match kind {
             ItemKind::Function => self.as_function().is_some(), // Matches standalone functions
             ItemKind::Method => self.as_method().is_some(), // Matches associated functions/methods
+            ItemKind::AssocConst => self.as_assoc_const().is_some(),
+            ItemKind::AssocType => self.as_assoc_type().is_some(),
             ItemKind::Struct => self.as_struct().is_some(),
             ItemKind::Enum => self.as_enum().is_some(),
             ItemKind::Union => self.as_union().is_some(),
@@ -1134,6 +1134,10 @@ pub trait GraphNode {
         // Check for Method first as it might overlap with Function if not careful
         if self.as_method().is_some() {
             ItemKind::Method // Method is more specific
+        } else if self.as_assoc_const().is_some() {
+            ItemKind::AssocConst
+        } else if self.as_assoc_type().is_some() {
+            ItemKind::AssocType
         } else if self.as_function().is_some() {
             ItemKind::Function // Standalone function
         } else if self.as_struct().is_some() {
@@ -1236,6 +1240,12 @@ fn serialize_graph_node(node: &dyn GraphNode) -> serde_json::Value {
         serde_json::to_value(value)
             .unwrap_or_else(|err| json!({ "serialize_error": err.to_string() }))
     } else if let Some(value) = node.as_method() {
+        serde_json::to_value(value)
+            .unwrap_or_else(|err| json!({ "serialize_error": err.to_string() }))
+    } else if let Some(value) = node.as_assoc_const() {
+        serde_json::to_value(value)
+            .unwrap_or_else(|err| json!({ "serialize_error": err.to_string() }))
+    } else if let Some(value) = node.as_assoc_type() {
         serde_json::to_value(value)
             .unwrap_or_else(|err| json!({ "serialize_error": err.to_string() }))
     } else if let Some(value) = node.as_struct() {

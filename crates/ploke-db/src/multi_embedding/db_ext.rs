@@ -35,7 +35,7 @@ ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc
 /// This rule connects associated item IDs to their parent impl/trait owners via syntax_edge
 /// relations, allowing associated items to reach root modules (and thus `file_mod`).
 ///
-/// Methods, associated consts, and associated type aliases use `ImplAssociatedItem` /
+/// Methods, associated consts, and associated types use `ImplAssociatedItem` /
 /// `TraitAssociatedItem` edges from the parser.
 /// The rule composes with existing ANCESTOR_RULES_NOW by extending `parent_of`.
 ///
@@ -1340,7 +1340,7 @@ mod tests {
         },
     };
 
-    const EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT: usize = 193;
+    const EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT: usize = 197;
     const EXPECTED_FIXTURE_NODES_UNEMBEDDED_FILE_COUNT: usize = 10;
     const EXPECTED_FIXTURE_NODES_UNEMBEDDED_NONFILE_COUNT: usize =
         EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT - EXPECTED_FIXTURE_NODES_UNEMBEDDED_FILE_COUNT;

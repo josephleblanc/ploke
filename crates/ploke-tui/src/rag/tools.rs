@@ -477,19 +477,19 @@ fn diff_chunk_with_context(
 }
 
 fn owner_error(err: ploke_db::DbError) -> ToolError {
-    let err = format!("DB method owner lookup failed: {err}");
+    let err = format!("DB owner lookup failed: {err}");
     ToolError::new(ToolName::ApplyCodeEdit, ToolErrorCode::Internal, err)
 }
 
-fn owner_names(state: &AppState, methods: &[EmbeddingData]) -> Result<String, ToolError> {
-    let owners = methods
+fn owner_names(state: &AppState, items: &[EmbeddingData]) -> Result<String, ToolError> {
+    let owners = items
         .iter()
-        .map(|method| ploke_db::helpers::method_owner(&state.db, method.id));
+        .map(|item| ploke_db::helpers::assoc_owner(&state.db, item.id));
     let owners: BTreeSet<String> = owners.collect::<Result<_, _>>().map_err(owner_error)?;
     Ok(owners.into_iter().collect::<Vec<_>>().join(", "))
 }
 
-/// Leaves out methods of other types than the one `target` names.
+/// Leaves out associated items of other types than the one `target` names.
 fn keep_named_owner(
     state: &AppState,
     target: &SemanticCanonTarget,
@@ -498,7 +498,7 @@ fn keep_named_owner(
     let Some(owner) = target.owner_name() else {
         return Ok(nodes);
     };
-    ploke_db::helpers::keep_methods_of(&state.db, nodes, owner).map_err(owner_error)
+    ploke_db::helpers::keep_items_of(&state.db, nodes, owner).map_err(owner_error)
 }
 
 #[derive(Debug, Clone)]
@@ -507,7 +507,7 @@ enum SemanticCanonTarget {
         module_path: Vec<String>,
         item_name: String,
     },
-    Method {
+    Associated {
         module_path: Vec<String>,
         owner_name: String,
         item_name: String,
@@ -517,20 +517,20 @@ enum SemanticCanonTarget {
 impl SemanticCanonTarget {
     fn module_path(&self) -> &[String] {
         match self {
-            Self::Primary { module_path, .. } | Self::Method { module_path, .. } => module_path,
+            Self::Primary { module_path, .. } | Self::Associated { module_path, .. } => module_path,
         }
     }
 
     fn item_name(&self) -> &str {
         match self {
-            Self::Primary { item_name, .. } | Self::Method { item_name, .. } => item_name,
+            Self::Primary { item_name, .. } | Self::Associated { item_name, .. } => item_name,
         }
     }
 
     fn owner_name(&self) -> Option<&str> {
         match self {
             Self::Primary { .. } => None,
-            Self::Method { owner_name, .. } => Some(owner_name),
+            Self::Associated { owner_name, .. } => Some(owner_name),
         }
     }
 }
@@ -553,12 +553,12 @@ fn split_canon_for_semantic_target(
     }
 
     match node_type {
-        NodeType::Method => {
+        kind if kind.is_assoc() => {
             if segs.len() < 3 {
-                return Err(
-                    "Invalid 'canon': method targets must look like crate::module::Type::method"
-                        .to_string(),
-                );
+                let kind = kind.relation_str();
+                return Err(format!(
+                    "Invalid 'canon': {kind} targets must look like crate::module::Type::{kind}"
+                ));
             }
             let item_name = segs.last().expect("checked len").to_string();
             let owner_name = segs[segs.len() - 2].to_string();
@@ -567,12 +567,12 @@ fn split_canon_for_semantic_target(
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>();
             if owner_name.is_empty() {
-                return Err("Invalid 'canon': missing method owner type".to_string());
+                return Err("Invalid 'canon': missing owner type".to_string());
             }
             if item_name.is_empty() {
                 return Err("Invalid 'canon': missing item name".to_string());
             }
-            Ok(SemanticCanonTarget::Method {
+            Ok(SemanticCanonTarget::Associated {
                 module_path,
                 owner_name,
                 item_name,
@@ -598,17 +598,29 @@ fn split_canon_for_semantic_target(
     }
 }
 
-fn function_to_method_hint(
+/// The kind that an item of this kind has in an impl or a trait.
+fn assoc_counterpart(kind: NodeType) -> Option<NodeType> {
+    match kind {
+        NodeType::Function => Some(NodeType::Method),
+        NodeType::Const => Some(NodeType::AssocConst),
+        NodeType::TypeAlias => Some(NodeType::AssocType),
+        _ => None,
+    }
+}
+
+fn assoc_kind_hint(
     tool: ToolName,
+    [requested, suggested]: [NodeType; 2],
     canon: &str,
     file_path: &PathBuf,
     module_path: &[String],
     owner_name: Option<&str>,
     item_name: &str,
 ) -> ToolError {
+    let (requested, suggested) = (requested.relation_str(), suggested.relation_str());
     let retry_context = ToolRetryContext::new()
-        .field("requested_node_type", "function")
-        .field("suggested_node_type", "method")
+        .field("requested_node_type", requested)
+        .field("suggested_node_type", suggested)
         .field("file_path", file_path.display().to_string())
         .field("canon", canon)
         .field("module_path", module_path.to_vec())
@@ -616,27 +628,30 @@ fn function_to_method_hint(
         .field("item_name", item_name)
         .field(
             "reason",
-            "unique method target exists at the same coordinates",
+            format!("unique {suggested} target exists at the same coordinates"),
         );
 
     ToolError::new(
         tool,
         ToolErrorCode::WrongType,
         format!(
-            "No matching function target found for canon={} in file={}; the same coordinates resolve uniquely as a method target.",
+            "No matching {requested} target found for canon={} in file={}; the same coordinates resolve uniquely as a {suggested} target.",
             canon,
             file_path.display()
         ),
     )
     .field("node_type")
-    .expected("method")
-    .received("function")
-    .retry_hint("Retry with node_type=method for this canonical path.")
+    .expected(suggested)
+    .received(requested)
+    .retry_hint(format!(
+        "Retry with node_type={suggested} for this canonical path."
+    ))
     .retry_context(retry_context)
 }
 
-fn ambiguous_method_target_error(
+fn ambiguous_target_error(
     tool: ToolName,
+    kind: NodeType,
     canon: &str,
     file_path: &PathBuf,
     module_path: &[String],
@@ -644,8 +659,9 @@ fn ambiguous_method_target_error(
     item_name: &str,
     candidate_count: usize,
 ) -> ToolError {
+    let kind = kind.relation_str();
     let retry_context = ToolRetryContext::new()
-        .field("requested_node_type", "method")
+        .field("requested_node_type", kind)
         .field("file_path", file_path.display().to_string())
         .field("canon", canon)
         .field("module_path", module_path.to_vec())
@@ -654,14 +670,14 @@ fn ambiguous_method_target_error(
         .field("candidate_count", candidate_count)
         .field(
             "reason",
-            "multiple method targets matched after corrected method parsing",
+            format!("multiple {kind} targets matched after corrected {kind} parsing"),
         );
 
     ToolError::new(
         tool,
         ToolErrorCode::InvalidFormat,
         format!(
-            "Ambiguous method target for canon={} in file={}; {} candidates matched after method parsing.",
+            "Ambiguous {kind} target for canon={} in file={}; {} candidates matched after {kind} parsing.",
             canon,
             file_path.display(),
             candidate_count
@@ -873,10 +889,9 @@ pub async fn resolve_code_edit_request(
                         .collect();
                     let filtered = keep_named_owner(state, &semantic_target, same_name.clone())?;
                     if filtered.is_empty() {
-                        if matches!(node_type, NodeType::Function) {
+                        if let Some(assoc) = assoc_counterpart(*node_type) {
                             let method_target =
-                                match split_canon_for_semantic_target(canon_trim, NodeType::Method)
-                                {
+                                match split_canon_for_semantic_target(canon_trim, assoc) {
                                     Ok(target) => target,
                                     Err(e) => {
                                         return Err(ToolError::new(
@@ -888,22 +903,24 @@ pub async fn resolve_code_edit_request(
                                 };
                             let method_nodes = match ploke_db::helpers::graph_resolve_exact(
                                 &state.db,
-                                NodeType::Method.relation_str(),
+                                assoc.relation_str(),
                                 &abs_path,
                                 method_target.module_path(),
                                 method_target.item_name(),
                             ) {
                                 Ok(v) => v,
                                 Err(e) => {
-                                    let err = format!("DB method probe failed: {}", e);
+                                    let err =
+                                        format!("DB probe for associated items failed: {}", e);
                                     return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
                                 }
                             };
                             let method_nodes =
                                 keep_named_owner(state, &method_target, method_nodes)?;
                             if method_nodes.len() == 1 {
-                                return Err(function_to_method_hint(
+                                return Err(assoc_kind_hint(
                                     tool,
+                                    [*node_type, assoc],
                                     canon,
                                     &abs_path,
                                     method_target.module_path(),
@@ -911,8 +928,9 @@ pub async fn resolve_code_edit_request(
                                     method_target.item_name(),
                                 ));
                             } else if method_nodes.len() > 1 {
-                                return Err(ambiguous_method_target_error(
+                                return Err(ambiguous_target_error(
                                     tool,
+                                    assoc,
                                     canon,
                                     &abs_path,
                                     method_target.module_path(),
@@ -929,7 +947,10 @@ pub async fn resolve_code_edit_request(
                         );
                         if semantic_target.owner_name().is_some() && !same_name.is_empty() {
                             let owners = owner_names(state, &same_name)?;
-                            err.push_str(&format!("; types with a method `{item_name}`: {owners}"));
+                            err.push_str(&format!(
+                                "; types with a {} `{item_name}`: {owners}",
+                                node_type.relation_str()
+                            ));
                         }
                         return Err(ToolError::new(tool, ToolErrorCode::InvalidFormat, err));
                     }
@@ -950,8 +971,9 @@ pub async fn resolve_code_edit_request(
                     nodes = filtered;
                 }
                 if nodes.len() > 1 {
-                    return Err(ambiguous_method_target_error(
+                    return Err(ambiguous_target_error(
                         tool,
+                        *node_type,
                         canon,
                         &abs_path,
                         semantic_target.module_path(),

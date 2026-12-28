@@ -41,14 +41,14 @@ fn ids(graph: &ParsedCodeGraph) -> BTreeMap<String, AnyNodeId> {
     for node in graph.impls() {
         let methods: Vec<_> = node.methods.iter().map(|m| m.name.as_str()).collect();
         add(format!("impl with {}", methods.join(", ")), node.any_id());
-        for method in &node.methods {
-            add(format!("method {}", method.name), method.any_id());
+        for item in node.associated_items() {
+            add(format!("{:?} {}", item.kind(), item.name()), item.any_id());
         }
     }
     for node in graph.traits() {
         add(format!("trait {}", node.name), node.any_id());
-        for method in &node.methods {
-            add(format!("method {}", method.name), method.any_id());
+        for item in node.associated_items() {
+            add(format!("{:?} {}", item.kind(), item.name()), item.any_id());
         }
     }
     for node in graph.modules() {

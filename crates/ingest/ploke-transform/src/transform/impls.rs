@@ -1,7 +1,10 @@
 use crate::schema::primary_nodes_multi::ImplNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, schema::assoc_nodes::MethodNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    schema::assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
+};
 
 use super::*;
 
@@ -36,6 +39,9 @@ pub(super) fn transform_impls(
             );
             db.run_script(&script, method_params, ScriptMutability::Mutable)?;
         }
+
+        transform_assoc_consts(db, imple_any_id, imple.assoc_consts)?;
+        transform_assoc_types(db, imple_any_id, imple.assoc_types)?;
 
         imple_params.insert(schema.methods().to_string(), DataValue::List(method_ids));
         let script = schema.script_put(&imple_params);
@@ -118,12 +124,79 @@ pub(super) fn process_methods(
     params
 }
 
+/// Stores the consts of one impl or trait.
+pub(super) fn transform_assoc_consts(
+    db: &Db<MemStorage>,
+    owner: AnyNodeId,
+    consts: Vec<AssocConstNode>,
+) -> Result<(), TransformError> {
+    let schema = &AssocConstNodeSchema::SCHEMA;
+    for node in consts {
+        let mut params = node.cozo_btree();
+        let value = node
+            .value
+            .as_deref()
+            .map_or(DataValue::Null, DataValue::from);
+        params.insert(schema.value().to_string(), value);
+        params.insert(schema.ty_id().to_string(), node.type_id.to_cozo_uuid());
+        params.insert(schema.owner_id().to_string(), owner.to_cozo_uuid());
+        db.run_script(
+            &schema.script_put(&params),
+            params,
+            ScriptMutability::Mutable,
+        )?;
+        transform_assoc_attributes(db, node.id.as_any(), &node.attributes)?;
+    }
+    Ok(())
+}
+
+/// Stores the types of one impl or trait.
+pub(super) fn transform_assoc_types(
+    db: &Db<MemStorage>,
+    owner: AnyNodeId,
+    types: Vec<AssocTypeNode>,
+) -> Result<(), TransformError> {
+    let schema = &AssocTypeNodeSchema::SCHEMA;
+    for node in types {
+        let mut params = node.cozo_btree();
+        let ty_id = node.type_id.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+        params.insert(schema.ty_id().to_string(), ty_id);
+        params.insert(schema.owner_id().to_string(), owner.to_cozo_uuid());
+        db.run_script(
+            &schema.script_put(&params),
+            params,
+            ScriptMutability::Mutable,
+        )?;
+        transform_assoc_attributes(db, node.id.as_any(), &node.attributes)?;
+    }
+    Ok(())
+}
+
+fn transform_assoc_attributes(
+    db: &Db<MemStorage>,
+    owner: AnyNodeId,
+    attributes: &[Attribute],
+) -> Result<(), TransformError> {
+    let schema = AttributeNodeSchema::SCHEMA;
+    for (i, attribute) in attributes.iter().enumerate() {
+        let params = process_attributes(owner, i, attribute);
+        db.run_script(
+            &schema.script_put(&params),
+            params,
+            ScriptMutability::Mutable,
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
         schema::{
-            assoc_nodes::MethodNodeSchema, create_and_insert_generic_schema,
-            primary_nodes::ImplNodeSchema, secondary_nodes::AttributeNodeSchema,
+            assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
+            create_and_insert_generic_schema,
+            primary_nodes::ImplNodeSchema,
+            secondary_nodes::AttributeNodeSchema,
         },
         transform::impls::transform_impls,
     };
@@ -151,6 +224,8 @@ mod tests {
         create_and_insert_generic_schema(&db)?;
         // create and insert method schema
         MethodNodeSchema::create_and_insert_schema(&db)?;
+        AssocConstNodeSchema::create_and_insert_schema(&db)?;
+        AssocTypeNodeSchema::create_and_insert_schema(&db)?;
         // create and insert impl schema
         ImplNodeSchema::create_and_insert_schema(&db)?;
 

@@ -237,8 +237,6 @@ pub enum SyntacticRelation {
     /// Impl block contains an associated item (method, type, const).
     /// Source: ImplNodeId
     /// Target: AssociatedItemNodeId (Restricts target to valid associated item types)
-    // NOTE: Note yet implemented (2025-05-02)
-    //
     ImplAssociatedItem {
         source: ImplNodeId,
         target: AssociatedItemNodeId,
@@ -247,7 +245,6 @@ pub enum SyntacticRelation {
     /// Trait definition contains an associated item (method, type, const).
     /// Source: TraitNodeId
     /// Target: AssociatedItemNodeId (Restricts target to valid associated item types)
-    // NOTE: Note yet implemented (2025-05-02)
     TraitAssociatedItem {
         source: TraitNodeId,
         target: AssociatedItemNodeId,

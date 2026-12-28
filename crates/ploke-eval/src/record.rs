@@ -1146,6 +1146,8 @@ impl DbState {
             "enum",
             "trait",
             "method",
+            "assoc_const",
+            "assoc_type",
             "const",
             "static",
             "macro",

@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::{GraphAccess, GraphNode};
 use crate::error::SynParserError;
-use crate::parser::nodes::{AnyNodeId, AsAnyNodeId, MethodNode, TypeDefNode};
+use crate::parser::nodes::{
+    AnyNodeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, MethodNode, TypeDefNode,
+};
 use crate::parser::types::{GenericParamKind, GenericParamNode};
 
 /// One of two items with the same ID.
@@ -124,12 +126,16 @@ fn parts<'a>(graph: &'a impl GraphAccess) -> Vec<Part<'a>> {
         whole(&mut parts, node.id.as_any(), place);
         generics(&mut parts, place, None, &node.generic_params);
         methods(&mut parts, node.name.as_str(), &node.methods);
+        assoc_consts(&mut parts, node.name.as_str(), &node.assoc_consts);
+        assoc_types(&mut parts, node.name.as_str(), &node.assoc_types);
     }
     for node in graph.impls() {
         let place = (node.name(), node.span);
         whole(&mut parts, node.id.as_any(), place);
         generics(&mut parts, place, None, &node.generic_params);
         methods(&mut parts, node.name(), &node.methods);
+        assoc_consts(&mut parts, node.name(), &node.assoc_consts);
+        assoc_types(&mut parts, node.name(), &node.assoc_types);
     }
     let modules = graph
         .modules()
@@ -177,6 +183,22 @@ fn methods<'a>(parts: &mut Vec<Part<'a>>, owner: &'a str, methods: &'a [MethodNo
         let name = Some(method.name.as_str());
         parts.push(part(method.id.as_any(), place, [name, None]));
         generics(parts, place, name, &method.generic_params);
+    }
+}
+
+fn assoc_consts<'a>(parts: &mut Vec<Part<'a>>, owner: &'a str, nodes: &'a [AssocConstNode]) {
+    for node in nodes {
+        let name = Some(node.name.as_str());
+        parts.push(part(node.id.as_any(), (owner, node.span), [name, None]));
+    }
+}
+
+fn assoc_types<'a>(parts: &mut Vec<Part<'a>>, owner: &'a str, nodes: &'a [AssocTypeNode]) {
+    for node in nodes {
+        let place = (owner, node.span);
+        let name = Some(node.name.as_str());
+        parts.push(part(node.id.as_any(), place, [name, None]));
+        generics(parts, place, name, &node.generic_params);
     }
 }
 

@@ -710,6 +710,8 @@ mod ids {
             match id_info.item_kind() {
                 ItemKind::Function
                 | ItemKind::Method // Added Method
+                | ItemKind::AssocConst
+                | ItemKind::AssocType
                 | ItemKind::Struct
                 | ItemKind::Enum
                 | ItemKind::Union
@@ -798,6 +800,8 @@ mod ids {
             match id_info.item_kind() {
                 ItemKind::Function
                 | ItemKind::Method // Added Method
+                | ItemKind::AssocConst
+                | ItemKind::AssocType
                 | ItemKind::Struct
                 | ItemKind::Enum
                 | ItemKind::Union
@@ -889,8 +893,10 @@ pub enum IdConversionError {
 /// will generate distinct `NodeId`s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ItemKind {
-    Function, // Standalone function
-    Method,   // Associated function/method
+    Function,   // Standalone function
+    Method,     // Associated function/method
+    AssocConst, // `const` in an impl or a trait
+    AssocType,  // `type` in an impl or a trait
     Struct,
     Enum,
     Union,

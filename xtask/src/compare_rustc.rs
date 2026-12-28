@@ -5,19 +5,19 @@
 //!
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use itertools::Itertools;
+use ploke_core::ItemKind;
 use quote::ToTokens;
 use syn_parser::discovery::TargetKind;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, MethodNode, ModuleNode, ModuleNodeId,
-    TypeDefNode,
+    AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::visitor::ActiveCfg;
@@ -386,7 +386,6 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
 
     let mut parents: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
     let mut declarations: HashMap<ModuleNodeId, ModuleNodeId> = HashMap::new();
-    let mut owned: HashMap<AnyNodeId, HashSet<AnyNodeId>> = HashMap::new();
     // rustc's list is of the library. Programs of the same package are trees of their own.
     let library = context.targets.iter().find(|t| t.kind == TargetKind::Lib);
     let library = library.ok_or_else(|| failed(&package, "no library"))?;
@@ -403,18 +402,6 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             SyntacticRelation::Contains { source, target } => {
                 parents.insert(target.as_any(), *source);
             }
-            SyntacticRelation::ImplAssociatedItem { source, target } => {
-                owned
-                    .entry(source.as_any())
-                    .or_default()
-                    .insert(target.as_any());
-            }
-            SyntacticRelation::TraitAssociatedItem { source, target } => {
-                owned
-                    .entry(source.as_any())
-                    .or_default()
-                    .insert(target.as_any());
-            }
             // A file's module is contained by whatever contains its `mod` line.
             SyntacticRelation::ResolvesToDefinition { source, target }
             | SyntacticRelation::CustomPath { source, target } => {
@@ -430,22 +417,6 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         .map(|module| (module.id, module))
         .collect();
     let module_of = |id: AnyNodeId| parents.get(&id).and_then(|id| modules.get(id)).copied();
-
-    // Associated items share a list with free ones, so they are found by their owner.
-    let mut names: HashMap<AnyNodeId, (&str, &str)> = HashMap::new();
-    let consts = graph
-        .consts()
-        .iter()
-        .filter(|n| !only_in_tests(&n.cfgs))
-        .map(|n| (n.id.as_any(), ("assoc const", n.name.as_str())));
-    names.extend(consts);
-    for node in graph.defined_types() {
-        if let TypeDefNode::TypeAlias(node) = node
-            && !only_in_tests(&node.cfgs)
-        {
-            names.insert(node.id.as_any(), ("assoc type", &node.name));
-        }
-    }
 
     // Whether a module exists outside tests, and the file it is in.
     let place_of = |id: ModuleNodeId| {
@@ -466,7 +437,12 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         let (active, file) = place_of(module.id);
         (active && !only_in_tests(cfgs)).then(|| (module.path.join("::"), file))
     };
-    let included = |method: &&MethodNode| !only_in_tests(&method.cfgs);
+    let kind_of = |item: &dyn GraphNode| match item.kind() {
+        ItemKind::Method => "method",
+        ItemKind::AssocConst => "assoc const",
+        ItemKind::AssocType => "assoc type",
+        other => unreachable!("a {other:?} in an impl or a trait"),
+    };
     let mut items = Items::new();
     let mut add = |item: String| *items.entry(item).or_default() += 1;
 
@@ -507,12 +483,10 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             continue;
         };
         add(format!("trait {path}::{}", node.name));
-        for method in node.methods.iter().filter(included) {
-            add(format!("method {path}::{}::{}", node.name, method.name));
-        }
-        for part in owned.get(&node.id.as_any()).into_iter().flatten() {
-            if let Some((kind, name)) = names.get(part) {
-                add(format!("{kind} {path}::{}::{name}", node.name));
+        for item in node.associated_items() {
+            if !only_in_tests(item.cfgs()) {
+                let kind = kind_of(item);
+                add(format!("{kind} {path}::{}::{}", node.name, item.name()));
             }
         }
     }
@@ -531,12 +505,10 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         let parsed: syn::ItemImpl = syn::parse_str(text).map_err(|e| failed(file.display(), e))?;
         let label = impl_label(&parsed);
         add(format!("impl {path}::{label}"));
-        for method in node.methods.iter().filter(included) {
-            add(format!("method {path}::{label}::{}", method.name));
-        }
-        for part in owned.get(&node.id.as_any()).into_iter().flatten() {
-            if let Some((kind, name)) = names.get(part) {
-                add(format!("{kind} {path}::{label}::{name}"));
+        for item in node.associated_items() {
+            if !only_in_tests(item.cfgs()) {
+                let kind = kind_of(item);
+                add(format!("{kind} {path}::{label}::{}", item.name()));
             }
         }
     }

@@ -136,9 +136,9 @@ fn get_simple_struct_new_id(db: &ploke_db::Database) -> uuid::Uuid {
 // ============================================================================
 
 /// Phase 3 test: with nothing embedded yet, `count_pending_embeddings` counts every primary node and
-/// every method.
+/// every associated item.
 #[test]
-fn pending_counts_include_methods() {
+fn pending_counts_include_associated_items() {
     use ploke_core::embeddings::{
         EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
     };
@@ -170,9 +170,14 @@ fn pending_counts_include_methods() {
         .expect("should count pending embeddings");
 
     let primary_count = collect_legacy_embeddable_ids(&db).len();
-    let method_count = collect_method_ids(&db).len();
-    assert!(method_count > 0, "the fixture has methods");
-    assert_eq!(pending, primary_count + method_count);
+    let mut expected = primary_count;
+    for table in ["method", "assoc_const", "assoc_type"] {
+        let rows = db.raw_query(&format!("?[id] := *{table}{{ id @ 'NOW' }}"));
+        let count = rows.expect("should query ids").rows.len();
+        assert!(count > 0, "the fixture has rows in {table}");
+        expected += count;
+    }
+    assert_eq!(pending, expected);
 }
 
 /// Helper function to check if a DataValue is a string with expected content

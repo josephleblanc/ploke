@@ -1,3 +1,5 @@
+#[cfg(feature = "typed_type_graph")]
+pub mod associated_items;
 pub mod mod_tree_construction;
 
 pub mod canon_resolver;

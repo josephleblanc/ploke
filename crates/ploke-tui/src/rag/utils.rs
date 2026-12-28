@@ -77,6 +77,8 @@ pub enum Edit {
 pub enum NodeKind {
     Function,
     Method,
+    AssocConst,
+    AssocType,
     Const,
     Enum,
     Impl,
@@ -91,9 +93,11 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Function,
         Self::Method,
+        Self::AssocConst,
+        Self::AssocType,
         Self::Const,
         Self::Enum,
         Self::Impl,
@@ -115,6 +119,8 @@ impl NodeKind {
         match self {
             NodeKind::Function => "function",
             NodeKind::Method => "method",
+            NodeKind::AssocConst => "assoc_const",
+            NodeKind::AssocType => "assoc_type",
             NodeKind::Const => "const",
             NodeKind::Enum => "enum",
             NodeKind::Impl => "impl",
@@ -129,14 +135,14 @@ impl NodeKind {
         }
     }
 
-    pub fn allowed_values() -> [&'static str; 13] {
+    pub fn allowed_values() -> [&'static str; 15] {
         Self::ALL.map(|kind| kind.as_relation())
     }
 
     pub fn schema_description() -> String {
         let values = Self::allowed_values().join(", ");
         format!(
-            "The kind of code item this is. Use `method` for items defined inside `impl` or `trait` blocks and `function` for free functions. Must be one of: {values}"
+            "The kind of code item this is. Use `method`, `assoc_const` and `assoc_type` for items defined inside `impl` or `trait` blocks, and `function`, `const` and `type_alias` for free ones. Must be one of: {values}"
         )
     }
 
@@ -148,6 +154,11 @@ impl NodeKind {
         })
     }
 
+    /// Whether items of this kind are in an impl or a trait.
+    pub fn is_assoc(self) -> bool {
+        matches!(self, Self::Method | Self::AssocConst | Self::AssocType)
+    }
+
     pub fn lookup_hint(self) -> Option<&'static str> {
         match self {
             NodeKind::Function => Some(
@@ -155,6 +166,18 @@ impl NodeKind {
             ),
             NodeKind::Method => {
                 Some("Hint: if this item is a free function, retry with node_kind=function.")
+            }
+            NodeKind::Const => Some(
+                "Hint: if this item is defined inside an `impl` or `trait`, retry with node_kind=assoc_const.",
+            ),
+            NodeKind::AssocConst => {
+                Some("Hint: if this item is a free const, retry with node_kind=const.")
+            }
+            NodeKind::TypeAlias => Some(
+                "Hint: if this item is defined inside an `impl` or `trait`, retry with node_kind=assoc_type.",
+            ),
+            NodeKind::AssocType => {
+                Some("Hint: if this item is a free type alias, retry with node_kind=type_alias.")
             }
             _ => None,
         }
@@ -168,6 +191,8 @@ impl std::str::FromStr for NodeKind {
         match s {
             "function" => Ok(Self::Function),
             "method" => Ok(Self::Method),
+            "assoc_const" => Ok(Self::AssocConst),
+            "assoc_type" => Ok(Self::AssocType),
             "const" => Ok(Self::Const),
             "enum" => Ok(Self::Enum),
             "impl" => Ok(Self::Impl),

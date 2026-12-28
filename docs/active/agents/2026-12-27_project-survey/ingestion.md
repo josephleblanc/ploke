@@ -64,18 +64,17 @@ after step 5 (ADR-025).
 | Item | Where the parser keeps it | Edge from its owner |
 |---|---|---|
 | Function, struct, enum, union, type alias, trait, impl, const, static, macro, import, module | Its own list in the graph | `Contains`, from the module |
-| Method | **Only** inside `ImplNode.methods` or `TraitNode.methods` | `ImplAssociatedItem` or `TraitAssociatedItem` |
-| Associated const or type | In the general `consts` and `defined_types` lists, **with nothing on the impl or trait** | Same edges as methods |
+| Method, associated const, associated type | **Only** inside `ImplNode` or `TraitNode`: `methods`, `assoc_consts`, `assoc_types` | `ImplAssociatedItem` or `TraitAssociatedItem` |
 | Field, variant, generic parameter | Inside the owner's node | `StructField`, `EnumVariant` and similar |
 
-Methods and associated consts are stored differently, and easy to treat alike by mistake. Code that walks impls misses
-the consts; code that walks `consts` finds associated ones mixed with free ones. That mistake caused F61.
+`associated_items()` on an impl or a trait gives all three kinds. Until 2026-12-28 associated consts and types were in the lists of free ones, and code that expected them on the impl
+missed them, which caused F61.
 
-- `const` and `type alias` IDs belong to both the "primary" and the "associated" set. The edge says which one applies, not the ID type.
+- An associated const has an `AssocConstNodeId` and a free one a `ConstNodeId`, and the same for types. Each belongs to one set, so confusing the two does not compile. rustc separates them the same way (`AssocConst`, `AssocTy`).
 - `Contains` comes only from modules. The rescan panics if it finds another source.
 - `Contains` stops at a `mod foo;` line and does not continue into the file. About 15 queries in `ploke-db` climb `Contains` until
   they reach a file, and rely on this. A stored link from the line to its file needs a different relation.
-- A trait's `type Item;` without a default gets no node. Only its bounds are kept, on the trait. **Ran.** (F64)
+- A trait's `type Item;` without a default has a node without a type. Its bounds are kept on the trait, with the position and name of the item.
 - Functions defined inside a function body are not modelled (ADR-024). Items inside a const's value are, for example
   `const _: () = { impl … }`. Both are deliberate.
 - A `use` line outside a module is ignored, by decision (archived phase 2 note 9).
@@ -152,8 +151,8 @@ This matters most for the loop, which edits, rescans and then looks things up.
 |---|---|---|---|
 | 1 | An edge joins only the kinds it is meant for | Types | Yes |
 | 2 | Only the parser creates typed IDs | Types, but `ModuleNodeId::new_test` is public; since 2026-12-28 only tests use it | Almost |
-| 3 | Syntax the graph cannot represent fails the crate | Run time, for types and `cfg` only | No: F29, F32, F34, F64 |
-| 4 | Two items never share an ID | Nothing in a normal build | No: F52 |
+| 3 | Syntax the graph cannot represent fails the crate | Run time, for types and `cfg` only | No: F29, F32, F34 |
+| 4 | Two items never share an ID | Run time, after merging | Yes, since 2026-12-28 (F52) |
 | 5 | An associated item has exactly one owner edge | Nothing | In every run I did |
 | 6 | `Contains` comes only from modules and does not cross files | Types for the first half, nothing for the second | Yes |
 | 7 | Module tree steps run in order | Nothing | Yes |
