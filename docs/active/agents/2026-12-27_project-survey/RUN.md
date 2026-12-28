@@ -120,3 +120,10 @@ One entry for each session: date, task, result, commit, what is next.
   type, bounds such as `Iterator<Item: Bound>`), wrong causes (`::name`, dependencies for one platform, a program that names its own library), and that two `extern crate .. as _` in one module were refused by task 5. All fixed. Following them up led
   to F88 and F89, both fixed, F91, fixed, and F90, not yet. The entry for task 4 says five faults; it was four. My first correction of `compare-rustc` hid methods that ploke keeps although their `cfg` is off (F28); it now leaves out only what exists in no
   build but a test build.
+- 2026-12-28: Task 6, part two, plan. New kinds `AssocConst` and `AssocType` with IDs that belong only to `AssociatedItemNodeId`; `ConstNodeId` and `TypeAliasNodeId` belong only to `PrimaryNodeId`, so a free const and an associated one can no longer
+  be confused without a compiler error. The nodes are held by their impl or trait, next to `methods`, and get their own tables with an owner, as methods have. An associated type's aliased type is optional (F64).
+  Both editions. rustc's model: `AssocConst` and `AssocTy`, listed in the impl or trait. The bounds of an associated type stay where they are, on the trait with an
+  index and a name: queries and tests are built on that, and it works.
+- 2026-12-28: Tests for task 6 part one and the review fixes. Sixteen suites match the baseline. Five parser tests failed that passed before, all for changes made on purpose, and their expected values are corrected. Two
+  spelled out the old ID of `extern crate`. Three listed what `use super::*` brings into a child module and had only the public items; F91 adds the 33 private modules, and rustc accepts private names there too (checked with a small file).
+  The three lists are compared as exact sets of IDs, and pass.

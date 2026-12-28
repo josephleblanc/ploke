@@ -747,7 +747,7 @@ lazy_static! {
         m.insert("crate::imports::serde_extern", ParanoidArgs {
             fixture: "fixture_nodes",
             relative_file_path: "src/imports.rs",
-            ident: "serde",
+            ident: "serde as serde",
             expected_cfg: None,
             expected_path: &["crate", "imports"],
             item_kind: ItemKind::ExternCrate,
@@ -755,7 +755,7 @@ lazy_static! {
         m.insert("crate::imports::SerdeAlias", ParanoidArgs {
             fixture: "fixture_nodes",
             relative_file_path: "src/imports.rs",
-            ident: "SerdeAlias",
+            ident: "serde as SerdeAlias",
             expected_cfg: None,
             expected_path: &["crate", "imports"],
             item_kind: ItemKind::ExternCrate,

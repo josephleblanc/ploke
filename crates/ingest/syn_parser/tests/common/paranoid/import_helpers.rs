@@ -111,7 +111,13 @@ pub fn find_import_node_paranoid<'a>(
     //    Match `process_use_tree` / `visit_item_extern_crate`: full source path (or glob string),
     //    not the visible binding name alone.
     let id_gen_name: String = match import_node.kind {
-        syn_parser::parser::nodes::ImportKind::ExternCrate => import_node.visible_name.clone(),
+        syn_parser::parser::nodes::ImportKind::ExternCrate => {
+            format!(
+                "{} as {}",
+                import_node.source_path.join("::"),
+                import_node.visible_name
+            )
+        }
         syn_parser::parser::nodes::ImportKind::UseStatement(_) => {
             if import_node.is_glob {
                 import_node.visible_name.clone()

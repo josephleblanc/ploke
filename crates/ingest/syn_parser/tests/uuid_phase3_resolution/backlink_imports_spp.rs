@@ -91,6 +91,18 @@ macro_rules! inline_mod_src {
     };
 }
 
+macro_rules! inline_mod_src_cfg {
+    ($file:expr, $module_path:expr, $cfg:expr) => {
+        paranoid_module(ModuleParanoidArgs {
+            fixture: FIXTURE_NAME,
+            relative_file_path: $file,
+            expected_module_path: $module_path,
+            kind: ModuleParanoidKind::InlineDefinition,
+            expected_cfg: Some($cfg),
+        })
+    };
+}
+
 macro_rules! spp_import_case {
     ($name:ident, $target:expr, [$($expected_source:expr),* $(,)?]) => {
         paranoid_imported_by_case!(
@@ -1015,7 +1027,41 @@ spp_import_case!(
         ),
         inline_mod_src!(LIB_RS, &["crate", "inline_path_mod"]),
         decl_mod_src!(LIB_RS, &["crate", "logical_mod_1"]),
-        decl_mod_src!(LIB_RS, &["crate", "nested_path_1"])
+        decl_mod_src!(LIB_RS, &["crate", "nested_path_1"]),
+        // The private ones too: a child module may use them.
+        inline_mod_src!(LIB_RS, &["crate", "chain_a"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_d"]),
+        inline_mod_src!(LIB_RS, &["crate", "restricted_vis"]),
+        inline_mod_src!(LIB_RS, &["crate", "shadowing"]),
+        inline_mod_src!(LIB_RS, &["crate", "relative"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep1"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep2"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep3"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep4"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep5"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep6"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep7"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep8"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep9"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep10"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep11"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_source"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_a"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "private_intermediate"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_source"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_step1"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_step2"]),
+        inline_mod_src!(LIB_RS, &["crate", "a"]),
+        inline_mod_src_cfg!(LIB_RS, &["crate", "vis_tests"], &["test"]),
+        inline_mod_src_cfg!(LIB_RS, &["crate", "tests"], &["test"]),
+        decl_mod_src!(LIB_RS, &["crate", "logical_mod_2"]),
+        decl_mod_src!(LIB_RS, &["crate", "glob_target"]),
     ]
 );
 
@@ -1129,7 +1175,41 @@ spp_import_case!(
         ),
         inline_mod_src!(LIB_RS, &["crate", "inline_path_mod"]),
         decl_mod_src!(LIB_RS, &["crate", "logical_mod_1"]),
-        decl_mod_src!(LIB_RS, &["crate", "nested_path_1"])
+        decl_mod_src!(LIB_RS, &["crate", "nested_path_1"]),
+        // The private ones too: a child module may use them.
+        inline_mod_src!(LIB_RS, &["crate", "chain_a"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "chain_alt_d"]),
+        inline_mod_src!(LIB_RS, &["crate", "restricted_vis"]),
+        inline_mod_src!(LIB_RS, &["crate", "shadowing"]),
+        inline_mod_src!(LIB_RS, &["crate", "relative"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep1"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep2"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep3"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep4"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep5"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep6"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep7"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep8"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep9"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep10"]),
+        inline_mod_src!(LIB_RS, &["crate", "deep11"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_source"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_a"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_b"]),
+        inline_mod_src!(LIB_RS, &["crate", "private_intermediate"]),
+        inline_mod_src!(LIB_RS, &["crate", "branch_c"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_source"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_step1"]),
+        inline_mod_src!(LIB_RS, &["crate", "rename_step2"]),
+        inline_mod_src!(LIB_RS, &["crate", "a"]),
+        inline_mod_src_cfg!(LIB_RS, &["crate", "vis_tests"], &["test"]),
+        inline_mod_src_cfg!(LIB_RS, &["crate", "tests"], &["test"]),
+        decl_mod_src!(LIB_RS, &["crate", "logical_mod_2"]),
+        decl_mod_src!(LIB_RS, &["crate", "glob_target"]),
     ]
 );
 
