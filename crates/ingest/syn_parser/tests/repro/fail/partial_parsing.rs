@@ -73,6 +73,11 @@ impl Template {
 
     let err = try_run_phases_and_resolve(td.path())
         .expect_err("fixture should fail with partial parsing");
+    let text = err.to_string();
+    assert!(
+        text.contains("template.rs") && text.contains("expected one of"),
+        "the message should name the file and its error, got: {text}"
+    );
 
     match err {
         SynParserError::PartialParsing { successes, errors } => {

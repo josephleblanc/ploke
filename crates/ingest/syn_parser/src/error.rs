@@ -79,7 +79,7 @@ pub enum SynParserError {
     MultipleErrors(Vec<SynParserError>),
 
     /// Parsing succeeded for some files but failed for others.
-    #[error("Partial parsing success: {} succeeded, {} failed", .successes.0.len(), .errors.len())]
+    #[error("Partial parsing success: {} succeeded, {} failed:\n{}", .successes.0.len(), .errors.len(), .errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"))]
     PartialParsing {
         successes: PartialSuccess<Vec<ParsedCodeGraph>>,
         errors: Vec<SynParserError>,
