@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use syn_parser::parser::graph::GraphNode;
-use syn_parser::parser::nodes::TypeDefNode;
+use syn_parser::parser::nodes::{FieldNode, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::{GraphAccess, ParsedCodeGraph, try_run_phases_and_merge};
@@ -263,4 +263,100 @@ fn fields_keep_their_names_and_none_is_lost() {
         assert_eq!(fields("Either"), named(&["a", "b"]), "{edition}");
         assert_eq!(fields("Many").len(), 300, "{edition}");
     }
+}
+
+// Shapes from `hyper` 1.7.0 (methods) and `self_cell` 1.2.2 (two methods of one name).
+#[test]
+fn conditions_on_parts_of_items_are_applied() {
+    let lib = r#"
+pub struct Lamp { #[cfg(windows)] pub off: u8, #[cfg(unix)] pub on: u8, #[cfg(test)] pub tried: u8 }
+pub struct Pair(#[cfg(windows)] u8, u16);
+pub union Either { #[cfg(windows)] a: u8, b: i8 }
+pub enum Kind {
+    #[cfg(windows)] Off,
+    #[cfg_attr(unix, cfg(windows))] AlsoOff,
+    On { #[cfg(windows)] off: u8, on: u8 },
+    Tuple(#[cfg(windows)] u8, u16),
+}
+impl Lamp {
+    #[cfg(windows)] pub fn same(&self) -> u8 { 1 }
+    #[cfg(not(windows))] pub fn same(&self) -> u8 { 2 }
+    #[cfg(windows)] const OFF: u8 = 0;
+    #[cfg(windows)] make! {}
+}
+pub trait Glow {
+    #[cfg(windows)] type Off: Clone;
+    type On: Copy;
+    #[cfg(windows)] const OFF: u8;
+    #[cfg(windows)] fn off(&self);
+    fn on(&self);
+}
+impl Glow for Lamp { #[cfg(windows)] type Off = u8; type On = u8; fn on(&self) {} }
+"#;
+    for edition in ["2015", "2021"] {
+        let manifest =
+            format!("[package]\nname = \"files\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+        let (graph, _) = parse(&[("Cargo.toml", &manifest), ("src/lib.rs", lib)]);
+        let mut parts = Vec::new();
+        let of_fields = |parts: &mut Vec<String>, owner: &str, fields: &[FieldNode]| {
+            for field in fields {
+                let name = field.name.as_deref().unwrap_or("_");
+                parts.push(format!("{owner}.{name}"));
+            }
+        };
+        for node in graph.defined_types() {
+            match node {
+                TypeDefNode::Struct(node) => of_fields(&mut parts, &node.name, &node.fields),
+                TypeDefNode::Union(node) => of_fields(&mut parts, &node.name, &node.fields),
+                TypeDefNode::Enum(node) => {
+                    for variant in &node.variants {
+                        parts.push(format!("Kind::{}", variant.name));
+                        of_fields(&mut parts, &variant.name, &variant.fields);
+                    }
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let expected = [
+            "Lamp.on",
+            "Lamp.tried",
+            "Pair._",
+            "Either.b",
+            "Kind::On",
+            "On.on",
+            "Kind::Tuple",
+            "Tuple._",
+        ];
+        assert_eq!(parts, expected, "{edition}");
+
+        let mut parts = Vec::new();
+        for node in graph.impls() {
+            parts.extend(node.methods.iter().map(|item| item.name.as_str()));
+            parts.extend(node.assoc_consts.iter().map(|item| item.name.as_str()));
+            parts.extend(node.assoc_types.iter().map(|item| item.name.as_str()));
+        }
+        assert_eq!(parts, ["same", "on", "On"], "{edition}");
+        let node = &graph.traits()[0];
+        assert_eq!(node.methods.len(), 1, "{edition}");
+        assert_eq!(node.assoc_consts.len(), 0, "{edition}");
+        assert_eq!(node.assoc_types.len(), 1, "{edition}");
+        let bounds = node.associated_type_bounds.iter();
+        let bounds = bounds.map(|b| (b.associated_type_index, &*b.associated_type_name));
+        assert_eq!(bounds.collect::<Vec<_>>(), [(0, "On")], "{edition}");
+        assert_eq!(graph.macro_calls().len(), 0, "{edition}");
+    }
+}
+
+// The text of an inactive part belongs to the item, so a change in it changes the item's hash.
+#[test]
+fn a_change_in_an_inactive_part_is_noticed() {
+    let hash = |ty: &str| {
+        let lib = format!("pub struct Lamp {{ #[cfg(windows)] pub off: {ty}, pub on: u8 }}\n");
+        let (graph, _) = parse(&[("src/lib.rs", &lib)]);
+        match &graph.defined_types()[0] {
+            TypeDefNode::Struct(node) => node.tracking_hash,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(hash("u8"), hash("u16"));
 }

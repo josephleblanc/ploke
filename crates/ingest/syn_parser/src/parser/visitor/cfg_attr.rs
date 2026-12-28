@@ -4,8 +4,8 @@
 //! The `cfg_attr` stays where it is and the attributes follow it. So the text and the position of an
 //! item are as they were written, and whatever reads `cfg` or `path` finds them.
 //!
-//! This covers files and the items in modules, impls, traits and the block of a const, as in
-//! `const _: () = { impl .. };`.
+//! This covers files, the items in modules, impls, traits and the block of a const, as in
+//! `const _: () = { impl .. };`, and fields and variants.
 
 use proc_macro2::{TokenStream, TokenTree};
 
@@ -87,16 +87,34 @@ macro_rules! add_active_attributes {
                                 }
                             }
                         }
-                        Item::Enum(item) => add_to(&mut item.attrs, active)?,
+                        Item::Enum(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            for variant in &mut item.variants {
+                                add_to(&mut variant.attrs, active)?;
+                                for field in &mut variant.fields {
+                                    add_to(&mut field.attrs, active)?;
+                                }
+                            }
+                        }
                         Item::ExternCrate(item) => add_to(&mut item.attrs, active)?,
                         Item::Fn(item) => add_to(&mut item.attrs, active)?,
                         Item::ForeignMod(item) => add_to(&mut item.attrs, active)?,
                         Item::Macro(item) => add_to(&mut item.attrs, active)?,
                         Item::Static(item) => add_to(&mut item.attrs, active)?,
-                        Item::Struct(item) => add_to(&mut item.attrs, active)?,
+                        Item::Struct(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            for field in &mut item.fields {
+                                add_to(&mut field.attrs, active)?;
+                            }
+                        }
                         Item::TraitAlias(item) => add_to(&mut item.attrs, active)?,
                         Item::Type(item) => add_to(&mut item.attrs, active)?,
-                        Item::Union(item) => add_to(&mut item.attrs, active)?,
+                        Item::Union(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            for field in &mut item.fields.named {
+                                add_to(&mut field.attrs, active)?;
+                            }
+                        }
                         Item::Use(item) => add_to(&mut item.attrs, active)?,
                         Item::Mod(item) => {
                             add_to(&mut item.attrs, active)?;

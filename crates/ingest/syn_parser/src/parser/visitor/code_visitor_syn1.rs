@@ -525,6 +525,20 @@ impl<'a> CodeVisitor<'a> {
             stack
         );
     }
+    /// The parts of an item, such as its fields, that exist in the active configuration. As in rustc, the
+    /// others do not count: `struct Pair(#[cfg(off)] u8, u16)` has one field.
+    fn active<'part, T>(
+        &self,
+        parts: impl Iterator<Item = &'part T>,
+        attributes: fn(&T) -> &[syn1::Attribute],
+    ) -> std::vec::IntoIter<&'part T> {
+        let active = &self.state.active_cfg;
+        let parts = parts.filter(|part| {
+            super::attribute_processing_syn1::should_include_item(attributes(part), active)
+        });
+        parts.collect::<Vec<_>>().into_iter()
+    }
+
     fn record_macro_call(
         &mut self,
         attrs: &[syn1::Attribute],
@@ -943,7 +957,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (i, field) in item_struct.fields.iter().enumerate() {
+        for (i, field) in self
+            .active(item_struct.fields.iter(), |field| &field.attrs)
+            .enumerate()
+        {
             let field_name = field.ident.as_ref().map(|ident| ident.to_string());
             let field_key = field_name
                 .clone()
@@ -1092,7 +1109,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (i, field) in item_struct.fields.iter().enumerate() {
+        for (i, field) in self
+            .active(item_struct.fields.iter(), |field| &field.attrs)
+            .enumerate()
+        {
             let field_name = field.ident.as_ref().map(|ident| ident.to_string());
             let field_key = field_name
                 .clone()
@@ -1337,7 +1357,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (i, field) in item_union.fields.named.iter().enumerate() {
+        for (i, field) in self
+            .active(item_union.fields.named.iter(), |field| &field.attrs)
+            .enumerate()
+        {
             let field_name = field.ident.as_ref().map(|ident| ident.to_string());
             let field_key = field_name
                 .clone()
@@ -1480,7 +1503,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         // Process variants
         let mut variants = Vec::new();
 
-        for variant in &item_enum.variants {
+        for variant in self.active(item_enum.variants.iter(), |variant| &variant.attrs) {
             let variant_name = variant.ident.to_string();
 
             // --- CFG Handling for Variant (Raw Strings) ---
@@ -1519,7 +1542,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             let mut fields = Vec::new();
             match &variant.fields {
                 syn1::Fields::Named(fields_named) => {
-                    for (i, field) in fields_named.named.iter().enumerate() {
+                    for (i, field) in self
+                        .active(fields_named.named.iter(), |field| &field.attrs)
+                        .enumerate()
+                    {
                         let field_name = field.ident.as_ref().map(|ident| ident.to_string());
 
                         // --- CFG Handling for Variant Field (Raw Strings) ---
@@ -1564,7 +1590,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     }
                 }
                 syn1::Fields::Unnamed(fields_unnamed) => {
-                    for (index, field) in fields_unnamed.unnamed.iter().enumerate() {
+                    for (index, field) in self
+                        .active(fields_unnamed.unnamed.iter(), |field| &field.attrs)
+                        .enumerate()
+                    {
                         // Use index for unnamed fields
                         let field_name_placeholder =
                             format!("unnamed_field_{}_in_{}", index, variant_name);
@@ -1768,7 +1797,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
-        for item in &item_impl.items {
+        for item in self.active(
+            item_impl.items.iter(),
+            super::attribute_processing_syn1::impl_item_attributes,
+        ) {
             // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
             //     // NOTE: There are NO other match arms or if-let chains here
             //     //       to handle syn1::ImplItem::Const or syn1::ImplItem::Type
@@ -2004,7 +2036,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
-        for item in &item_trait.items {
+        for item in self.active(
+            item_trait.items.iter(),
+            super::attribute_processing_syn1::trait_item_attributes,
+        ) {
             if let syn1::TraitItem::Method(method) = item {
                 let method_name = method.sig.ident.to_string();
 
@@ -2128,9 +2163,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let where_predicates = self.process_where_predicates_syn1(&item_trait.generics);
 
         let mut next_associated_type_index = 0;
-        let associated_type_bounds: Vec<AssociatedTypeBound> = item_trait
-            .items
-            .iter()
+        let associated_type_bounds: Vec<AssociatedTypeBound> = self
+            .active(
+                item_trait.items.iter(),
+                super::attribute_processing_syn1::trait_item_attributes,
+            )
             .filter_map(|item| {
                 let syn1::TraitItem::Type(assoc_type) = item else {
                     return None;

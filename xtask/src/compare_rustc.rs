@@ -575,8 +575,6 @@ mod tests {
         std::fs::write(dir.path().join("src/main.rs"), program).expect("program");
         let mut expected = expected(PLAIN);
         expected.insert("impl crate::<Colour>".to_string(), 1);
-        // A fault of ploke that this command must show (F28).
-        expected.insert("method crate::<Colour>::nowhere".to_string(), 1);
         assert_eq!(ploke_items(dir.path()).expect("items"), expected);
     }
 

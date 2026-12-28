@@ -28,6 +28,28 @@ pub(crate) fn should_include_item(
     super::attribute_processing::should_include_item(&convert(attrs), active_cfg)
 }
 
+/// The attributes of an item in an impl.
+pub(crate) fn impl_item_attributes(item: &syn1::ImplItem) -> &[syn1::Attribute] {
+    match item {
+        syn1::ImplItem::Const(item) => &item.attrs,
+        syn1::ImplItem::Method(item) => &item.attrs,
+        syn1::ImplItem::Type(item) => &item.attrs,
+        syn1::ImplItem::Macro(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
+/// The attributes of an item in a trait.
+pub(crate) fn trait_item_attributes(item: &syn1::TraitItem) -> &[syn1::Attribute] {
+    match item {
+        syn1::TraitItem::Const(item) => &item.attrs,
+        syn1::TraitItem::Method(item) => &item.attrs,
+        syn1::TraitItem::Type(item) => &item.attrs,
+        syn1::TraitItem::Macro(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
 /// Extracts cfg strings from attributes.
 pub(crate) fn extract_cfg_strings(attrs: &[syn1::Attribute]) -> Vec<String> {
     super::attribute_processing::extract_cfg_strings(&convert(attrs))

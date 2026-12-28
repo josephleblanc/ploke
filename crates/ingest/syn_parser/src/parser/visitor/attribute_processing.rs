@@ -116,6 +116,28 @@ pub(crate) fn should_include_item(attrs: &[syn::Attribute], active_cfg: &ActiveC
     active_cfg.includes(&extract_cfg_strings(attrs))
 }
 
+/// The attributes of an item in an impl.
+pub(crate) fn impl_item_attributes(item: &syn::ImplItem) -> &[syn::Attribute] {
+    match item {
+        syn::ImplItem::Const(item) => &item.attrs,
+        syn::ImplItem::Fn(item) => &item.attrs,
+        syn::ImplItem::Type(item) => &item.attrs,
+        syn::ImplItem::Macro(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
+/// The attributes of an item in a trait.
+pub(crate) fn trait_item_attributes(item: &syn::TraitItem) -> &[syn::Attribute] {
+    match item {
+        syn::TraitItem::Const(item) => &item.attrs,
+        syn::TraitItem::Fn(item) => &item.attrs,
+        syn::TraitItem::Type(item) => &item.attrs,
+        syn::TraitItem::Macro(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
 /// Extracts the raw string content from `#[cfg(...)]` attributes.
 ///
 /// # Arguments
