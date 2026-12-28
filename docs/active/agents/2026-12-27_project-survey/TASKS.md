@@ -111,4 +111,5 @@ The order of unattended work is in [RUN.md](RUN.md).
 - [x] 7.9 Report every unresolved name, type and macro with its cause (F30, F31, F34, 2026-12-28): `cargo xtask unresolved`. It led to F80 to F82 and F84, fixed. F83 is half fixed
 - [x] 7.13 IDs from the path inside the package, and numbered impls (2026-12-28). A review of tasks 3 to 5 also led to F88, F89 and F91, fixed. F90 is left
 - [x] 7.14 Associated consts and types with their own IDs, nodes and tables (F64, 2026-12-28)
+- [x] 7.16 Design documents (2026-12-28): [macro expansion](design-macro-expansion.md), [call graph](design-call-graph.md), [parser as checker](design-parser-as-checker.md). They await the owner
 - [ ] 7.10 Call graph from scratch, not from PR 74 (owner, 2026-12-28). After macro expansion
