@@ -420,13 +420,20 @@ outside ploke is enough. ADR-017 describes this problem and its fix; ADR-018 ass
 
 **F63. Rescanning does not handle added or deleted files.** A function in a deleted file stayed in the database, even after indexing the crate
 again: only changed files are passed to `retract_file_descendants`, not removed ones. A function in a new file was not added by the scan, because
-only files already stored are kept; a code comment leaves that to a later indexing step. *Proved with `tools/rescan_probe.rs`; whether
-a later index adds the new file was not tested.*
+only files already stored are kept; a code comment leaves that to a later indexing step. A full index does add the new
+file. *Proved with `tools/rescan_probe.rs` and `tools/reindex_probe.rs`; not fixed.*
 
 **F64. A trait's `type Item;` has no node.** `trait_associated_type_node` returns nothing if there is no default. The bounds are kept on the trait, but the
 name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_probe.rs`.*
 
 **F65. Three queries in `ploke-db` leave out `@ 'NOW'`.** `ANCESTOR_RULES`, `get_embed_rel` and `get_nodes_by_file_with_cursor` in `database.rs`.
 None of them runs: the only caller of `get_embed_rel`, `get_embedded_node_data`, has no callers itself. *Read.*
+
+**F66. A full index never removes old rows.** It writes what it parses and retracts nothing. If code changed since the last index and no scan ran in
+between, deleted items stay, and an impl that moved is stored twice with its methods and consts, because its ID changed (F51). *Proved with `tools/reindex_probe.rs`; not fixed.*
+
+**F61, F63 and F66 are not time-travel mistakes.** Checked 2026-12-28 by reading every version of each row with `tools/hist_probe.rs`. The lost consts
+have an `ASSERT`, a `RETRACT` and no later `ASSERT`; a free const in the same file has one. The deleted file's function has no `RETRACT`. In F62 no row changes
+at all. One slip was found: `retract_relation_rows_by_id` reads without `@ 'NOW'`, so it can retract a row twice. That is harmless today.
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

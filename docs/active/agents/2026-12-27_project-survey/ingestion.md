@@ -140,6 +140,7 @@ I ran it on a small package:
 | Only a comment or formatting | **Not noticed.** All stored positions below it are wrong. Reading a function returned other code; an edit of `second` replaced `first` and reported success | F62 |
 | A file deleted | Its function stayed, even after indexing the crate again | F63 |
 | A file added | Its function was not added by the scan | F63 |
+| Code moved or deleted, then a full index without a scan | Old rows stay; a moved impl is stored twice | F66 |
 
 These matter most for the loop, which edits, rescans and then looks things up.
 
@@ -158,8 +159,8 @@ These matter most for the loop, which edits, rescans and then looks things up.
 | 7 | Module tree steps run in order | Nothing | Yes |
 | 8 | Two modules never share a path | Run time | Yes |
 | 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
-| 10 | Every parsed item is stored | Nothing | After a full index in my runs; not after a rescan (F61) |
-| 11 | Every edge points to a stored item | Nothing | Same as rule 10 |
+| 10 | The database holds exactly the items in the source | Nothing | No: F61, F63, F66 |
+| 11 | Every edge points to a stored item | Nothing | Not after a rescan (F61) |
 | 12 | A stored position matches the file on disk | Run time, with the wrong hash | No: F62 |
 | 13 | Both visitors produce the same graph for the same code | Nothing | No: F10 |
 
@@ -191,15 +192,17 @@ Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start 
 
 - `2026-04-17-generic-lifetime-transform-failure.md` is still marked active. The F36 fix has the same symptom and probably covers it.
 - `2026-04-17-nushell-duplicate-commands-module-path.md` is still active. I have not tried `nu-cli` again.
-- Whether a full index picks up a newly added file. I tested only the scan.
 - Rule 5 was checked on small packages and samples, not on the full set of 936.
 - I compared the two visitors by their functions, not line by line.
 
-## 8. Questions only you can answer
+## 8. Decisions (owner, 2026-12-28)
 
-1. **File check.** ADR-017 (hash the bytes) and ADR-018 (hash the tokens) disagree, and the code follows ADR-018. I recommend ADR-017 for
-   anything that uses positions, keeping the token hash for deciding what to embed again. Is there a reason it was not adopted?
-2. **Associated consts and types.** They are kept apart from their impl, unlike methods. Was that intended, or did they come later and land where free consts already were?
-3. **Impl IDs.** Is the logical impl from KL-001 still what you want? It decides whether a method keeps its ID when code above it changes.
-4. **IDs and folders.** The same code in two folders shares no IDs. Is that intended, or should IDs use the path inside the crate? It affects comparing eval worktrees.
-5. **`type Item;` in a trait.** Was leaving it without a node a decision?
+1. **File check.** No reason was recalled for not adopting ADR-017; `FileHash` was probably not carried far enough. The code agrees: a note of 2025-12-03 above
+   `get_crate_files` plans to store it on `file_mod`. Direction: finish that. Needs a new column.
+2. **Associated consts and types.** Kept apart for historical reasons: the visitor follows the Rust reference's grouping, and associated items came later. Leave them, and make
+   the rescan follow owner edges. `items_in_file` in `scan_for_change_target` already collects them, but the loop meant to use it is empty.
+3. **Impl IDs.** Follow rustc: each block is its own item, numbered instead of placed by position, and a type's impls are found by a query. Proposed: number only blocks
+   with the same header, so that adding an unrelated impl changes nothing.
+4. **Paths in IDs.** Prefer relative paths, so worktrees share IDs and embeddings. Different module paths must still give different IDs. To settle: two copies of one crate in one
+   database would clash, `#[path]` can point outside the crate, and `TrackingHash` contains the path too.
+5. **`type Item;`** was an oversight. `TypeAliasNode.type_id` is required, so the node needs a design.
