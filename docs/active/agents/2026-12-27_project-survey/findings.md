@@ -436,4 +436,15 @@ between, deleted items stay, and an impl that moved is stored twice with its met
 have an `ASSERT`, a `RETRACT` and no later `ASSERT`; a free const in the same file has one. The deleted file's function has no `RETRACT`. In F62 no row changes
 at all. One slip was found: `retract_relation_rows_by_id` reads without `@ 'NOW'`, so it can retract a row twice. That is harmless today.
 
+**F67. An array length that is not a plain number is lost.** The parser keeps the text (`[u8; N]` has size `N`), but `transform/type_node.rs` parses it as an
+integer and stores null if that fails, so `[u8; N]` and `[u8; M]` look the same in the database. *Read.*
+
+**F68. Code in `tests/`, `examples/` and `benches/` is not indexed** when a package has a library or binary (`build_parse_inputs`, "legacy parse mode", `49257c860`). Before that
+commit only `src/` was read. The owner calls this close to a dealbreaker, because an agent cannot find or edit those tests. 386 of 936 packages have `tests/*.rs`; ploke has
+about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021).
+
+**The uniqueness check, run on published packages.** `tools/dup_rels.rs` applies the `validate` rule in linear time. Of 936 packages, 931 could be checked and nine have repeated
+edges, the same nine as in F52. `ahash`, `matrixmultiply`, `portable-atomic`, `serde_with` and `term` already fail to index; `litrs`, `self_cell`, `sqlite` and `strum_macros` succeed, and one item
+replaces another. No repeated edge has an impl as its cause. *Proved, except the overwriting, which was read.*
+
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

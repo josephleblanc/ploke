@@ -23,7 +23,7 @@ How sure each statement is:
 | 4 | Remove files that no target reaches | `ParsedCodeGraph::prune` | Pruned graph |
 | 5 | Link type and trait names to local definitions | `resolve/type_resolution_v2.rs` | Type relations |
 | 6 | Write rows | `ploke-transform/src/transform/mod.rs` | Cozo tables |
-| 7 | Record which items belong to which target | `transform/union_crate_masks.rs` | `compilation_unit*` tables |
+| 7 | Only with `PLOKE_COMPILATION_UNION=1`: record which items belong to which target | `transform/union_crate_masks.rs` | `compilation_unit*` tables |
 
 Stages 5 and 6 both run in `transform_parsed_graph`. A crate can therefore parse and still fail to be stored.
 
@@ -96,7 +96,8 @@ An ID is a hash of: crate **name**, **absolute file path**, module path, enclosi
 | New version of the same crate | No, if the folder is the same |
 
 Two items get the same ID if all those inputs match, for example a macro defined twice in one module (F52). Nothing reports this
-in a normal build. The duplicate-edge check needs the `validate` feature, which is off by default. If the file is then pruned, the counts
+in a normal build. The duplicate-edge check needs the `validate` feature, off by default since `59bc120f6` (2026-03-31). It panics and is quadratic; a linear check
+that returns an error should replace it, once repeated macros have distinct IDs. If the file is then pruned, the counts
 disagree and the parser panics.
 
 ### Hashes
@@ -111,8 +112,9 @@ the token hash and says it detects formatting changes; it does not.
 
 ### Types
 
-A type node is a type as written in one place, so `T` in two functions gives two nodes. Resolution links a node to its definition only
-when both ends are proved. Unresolved, external and built-in types produce no row and no report (F31). That was deliberate, but a gap in ploke
+A use (`a: S`) has a `TypeId`; a definition (`struct S`) has a `NodeId`. Each use is a tree: `type_use` joins the owner and slot to the root type,
+`type_contains` joins a type to the types inside it, and `type_relation` joins a named type to its definition. The same type twice in one item is one node, and
+`type_use` records each place; another item gets its own node. Resolution links a node to its definition only when both ends are proved. Unresolved, external and built-in types produce no row and no report (F31). That was deliberate, but a gap in ploke
 and a type from `std` look the same.
 
 ### In the database
@@ -161,8 +163,8 @@ These matter most for the loop, which edits, rescans and then looks things up.
 | 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
 | 10 | The database holds exactly the items in the source | Nothing | No: F61, F63, F66 |
 | 11 | Every edge points to a stored item | Nothing | Not after a rescan (F61) |
-| 12 | A stored position matches the file on disk | Run time, with the wrong hash | No: F62 |
-| 13 | Both visitors produce the same graph for the same code | Nothing | No: F10 |
+| 12 | A stored position is used only if the file has not changed since it was stored | Run time, with the wrong hash | No: F62 |
+| 13 | Both visitors produce the same graph for code that both editions accept | Nothing | No: F10 |
 
 Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start there.
 
@@ -179,10 +181,12 @@ Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start 
 
 ## 6. Deliberate: do not "fix" without asking
 
+Reasons are in the Claude doc of this guide, under "Deliberate choices".
+
 - Each file is parsed alone, in parallel.
 - Function bodies are not modelled (ADR-024).
 - Items under `cfg(test)` are always kept (ADR-021).
-- All targets share one graph; the masks say which target has which item.
+- All targets share one graph, with a module tree each. By default the database does not record which target has which item.
 - Impl positions in IDs are a known stopgap (KL-001). Your note prefers a logical impl that joins several blocks and keeps each distinct.
 - `Self`, primitives, built-in and external types are never link targets.
 - Dependencies are not linked (ADR-003).
@@ -206,3 +210,13 @@ Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start 
 4. **Paths in IDs.** Prefer relative paths, so worktrees share IDs and embeddings. Different module paths must still give different IDs. To settle: two copies of one crate in one
    database would clash, `#[path]` can point outside the crate, and `TrackingHash` contains the path too.
 5. **`type Item;`** was an oversight. `TypeAliasNode.type_id` is required, so the node needs a design.
+
+## 9. Planned, not built (owner, 2026-12-28)
+
+Neither is a priority now, and both need design first.
+
+- **Smaller updates.** Rescanning a whole crate was a first step. The goal is to parse again only what changed and still be exactly right. One idea is a skeleton
+  of the crate made from its IDs, which shows changes without database queries or linking. It is about speed. Times from `xtask profile-ingest` (unoptimised): `ploke-tui`
+  parses in under 0.5 s, builds its module tree in 14.8 s and stores in 42.3 s. `ploke-db`: 0.9 s before storing, 10.9 s storing. `syn_parser`: 3.5 s and 22.0 s.
+- **Several build configurations**, chosen at query time. Partly built: `syn_parser/src/compilation_unit/`, `union_crate_masks.rs` and the `compilation_unit*` tables. A normal
+  index never runs it, and it cannot restore items the parser has already dropped. See [compilation-model.md](compilation-model.md).
