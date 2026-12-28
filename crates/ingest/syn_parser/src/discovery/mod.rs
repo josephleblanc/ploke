@@ -9,7 +9,7 @@ use std::{
 
 use cargo_toml::Manifest;
 pub use error::*;
-use ploke_core::CrateId;
+use ploke_core::{CrateId, file_hash::InputsHash};
 use serde::Serialize;
 pub use single_crate::*;
 use single_crate::{
@@ -225,6 +225,19 @@ pub fn run_discovery_phase_with_target(
             None
         };
 
+        // Everything the parse reads. Cargo looks for the workspace in the parent folders.
+        let build_file = crate_root_path.join("build.rs");
+        let manifests = crate_root_path
+            .ancestors()
+            .map(|dir| dir.join("Cargo.toml"));
+        let inputs = manifests
+            .chain([build_file])
+            .filter(|path| path.is_file())
+            .chain(files.iter().cloned())
+            .collect_vec();
+        // An unreadable file makes the parse fail, and that reports it.
+        let inputs_hash = InputsHash::of_files(inputs.iter().map(PathBuf::as_path)).ok();
+
         // --- Combine into CrateContext (Always created, might have empty files) ---
         let context = CrateContext {
             id: CrateId::from_root_path(&crate_root_path),
@@ -239,6 +252,7 @@ pub fn run_discovery_phase_with_target(
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             build_script,
+            inputs_hash,
         };
 
         // Removed: Initial Module Mapping section (scan_for_mods call)

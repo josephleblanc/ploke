@@ -16,7 +16,6 @@ use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::{EnvFilter, fmt, prelude::*};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-pub const SCAN_CHANGE: &str = "scan_change";
 /// A tracing target for items related to tracking messages in the conversation history, present
 /// in:
 ///     - app_state/handlers/chat.rs

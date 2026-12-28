@@ -52,6 +52,7 @@ async fn crate_focus_assigns_absolute_root_from_db() {
     params.insert("namespace".to_string(), DataValue::Uuid(UuidWrapper(ns)));
     params.insert("root_path".to_string(), DataValue::from(root_str.as_str()));
     params.insert("files".to_string(), DataValue::List(vec![]));
+    params.insert("inputs_hash".to_string(), DataValue::Null);
 
     let script =
         ploke_transform::schema::crate_node::CrateContextSchema::SCHEMA.script_put(&params);

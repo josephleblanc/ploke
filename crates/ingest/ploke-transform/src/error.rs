@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use ploke_error::InternalError;
 use thiserror::Error;
 
@@ -20,6 +22,17 @@ pub enum TransformError {
 
     #[error("Data transformation failed: {0}")]
     Transformation(String),
+
+    #[error(
+        "crate `{name}` is already loaded from {}, so it cannot be loaded from {} as well; remove it first",
+        stored.display(),
+        parsed.display()
+    )]
+    CrateInTwoPlaces {
+        name: String,
+        stored: PathBuf,
+        parsed: PathBuf,
+    },
 }
 
 impl From<cozo::Error> for TransformError {

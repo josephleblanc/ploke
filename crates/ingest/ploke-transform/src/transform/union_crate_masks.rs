@@ -10,18 +10,18 @@ use syn_parser::compilation_unit::{
 use syn_parser::parser::visitor::ActiveCfg;
 
 use crate::error::TransformError;
-use crate::transform::transform_parsed_graph;
 
-use super::insert_structural_compilation_unit_slice;
+use super::replace_crate::{CrateChange, empty_database, replace_crate};
+use super::{insert_structural_compilation_unit_slice, write_graph};
 
-/// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], [`transform_parsed_graph`]
+/// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], write the graph
 /// once, then persist one structural [`syn_parser::compilation_unit::StructuralCompilationUnitSlice`]
 /// per discovered target (same triple/profile/features baseline).
 pub fn transform_union_crate_and_structural_masks(
     db: &Db<MemStorage>,
     parsed_graphs: Vec<ParsedCodeGraph>,
     compilation_units: Option<Vec<CompilationUnitKey>>,
-) -> Result<(), TransformError> {
+) -> Result<CrateChange, TransformError> {
     if parsed_graphs.is_empty() {
         return Err(TransformError::Transformation(
             "transform_union_crate_and_structural_masks: empty parsed_graphs".into(),
@@ -40,7 +40,8 @@ pub fn transform_union_crate_and_structural_masks(
     let parsed_for_masks = parsed_graphs.clone();
     let (merged, trees) = ParsedCodeGraph::merge_targets(parsed_graphs)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
-    transform_parsed_graph(db, merged, &trees)?;
+    let parsed = empty_database()?;
+    write_graph(&parsed, merged, &trees)?;
 
     let keys = compilation_units.unwrap_or_else(|| {
         let dims = CompilationUnitDimensionRequest::from_env_or_default();
@@ -83,9 +84,9 @@ pub fn transform_union_crate_and_structural_masks(
             slice,
             &active_cfg,
         );
-        insert_structural_compilation_unit_slice(db, &cfg_refined)?;
+        insert_structural_compilation_unit_slice(&parsed, &cfg_refined)?;
     }
-    Ok(())
+    replace_crate(db, &parsed)
 }
 
 #[cfg(test)]

@@ -11,7 +11,6 @@ pub mod core;
 mod dispatcher;
 pub mod events;
 pub mod handlers;
-mod helpers;
 
 // Public re-exports to keep external API stable
 pub use commands::{

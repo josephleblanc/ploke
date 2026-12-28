@@ -164,6 +164,12 @@ impl From<DbError> for ploke_error::Error {
     }
 }
 
+impl From<DbError> for ploke_transform::error::TransformError {
+    fn from(value: DbError) -> Self {
+        Self::Database(value.to_string())
+    }
+}
+
 impl From<DbWarning> for ploke_error::WarningError {
     fn from(value: DbWarning) -> Self {
         ploke_error::WarningError::PlokeDb(value.to_string())

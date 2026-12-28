@@ -12,6 +12,7 @@ mod index;
 pub mod observability;
 mod query;
 mod result;
+mod store_crate;
 pub(crate) mod utils;
 
 pub mod tool_query;

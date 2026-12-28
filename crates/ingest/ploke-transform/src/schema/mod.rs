@@ -52,7 +52,7 @@ use compilation_unit::{
     CompilationUnitEnabledNodeSchema, CompilationUnitMetaSchema, CompilationUnitSchema,
 };
 use cozo::{Db, MemStorage, ScriptMutability};
-use crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
+use crate_node::{CrateContextSchema, IdCrateSchema, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
@@ -126,6 +126,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- crate_context --
     CrateContextSchema::create_and_insert_schema(db)?;
+    IdCrateSchema::create_and_insert_schema(db)?;
     WorkspaceMetadataSchema::create_and_insert_schema(db)?;
 
     // -- compilation_unit (structural masks; cfg follow-up) --
@@ -140,7 +141,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     Ok(())
 }
 
-fn list_stored_relations(db: &Db<MemStorage>) -> Result<Vec<String>, TransformError> {
+pub(crate) fn list_stored_relations(db: &Db<MemStorage>) -> Result<Vec<String>, TransformError> {
     let output = db.run_script("::relations", BTreeMap::new(), ScriptMutability::Immutable)?;
     Ok(Vec::from_iter(output.rows.into_iter().filter_map(|r| {
         r.first()

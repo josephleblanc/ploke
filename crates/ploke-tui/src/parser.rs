@@ -1,19 +1,19 @@
-use std::{env, fmt, path::PathBuf, sync::Arc};
+use std::{
+    env, fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
-use ploke_transform::transform::{
-    transform_parsed_graph, transform_parsed_workspace, transform_union_crate_and_structural_masks,
-};
+use ploke_transform::transform::CrateChange;
 use syn_parser::{
-    ManifestKind, ModuleTree, ParsedCodeGraph, ParserOutput,
+    ManifestKind,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{locate_workspace_manifest, try_parse_manifest},
     error::SynParserError,
-    merge_parsed_files, parse_workspace,
-    parser::analyze_files_parallel,
-    try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
+    parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
 
@@ -197,41 +197,11 @@ pub fn run_parse_resolved(
 
     match resolved.kind {
         IndexTargetKind::Crate => {
-            if compilation_union_ingest_enabled() {
-                let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
-                    &resolved.focused_root,
-                    &CompilationUnitDimensionRequest::from_env_or_default(),
-                )?;
-                let graphs = parser_output
-                    .extract_parsed_graphs_for_masks()
-                    .ok_or_else(|| {
-                        SynParserError::InternalState(
-                            "Missing parsed graphs for CU masks".to_string(),
-                        )
-                    })?;
-                let compilation_units = parser_output.extract_compilation_units();
-                transform_union_crate_and_structural_masks(&db, graphs, compilation_units)
-                    .map_err(|err| {
-                        SynParserError::InternalState(format!(
-                            "Failed union crate transform and CU masks: {err}"
-                        ))
-                    })?;
-            } else {
-                let mut parser_output = try_run_phases_and_merge(&resolved.focused_root)?;
-                let merged = parser_output.extract_merged_graph().ok_or_else(|| {
-                    SynParserError::InternalState("Missing parsed code graph".to_string())
-                })?;
-                let trees = parser_output.extract_module_trees();
-                transform_parsed_graph(&db, merged, &trees).map_err(|err| {
-                    SynParserError::InternalState(format!(
-                        "Failed to transform parsed graph: {err}"
-                    ))
-                })?;
-            }
+            parse_and_store_crate(&db, &resolved.focused_root)?;
         }
         IndexTargetKind::Workspace => {
             let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
-            transform_parsed_workspace(&db, parsed_workspace).map_err(|err| {
+            db.store_workspace(parsed_workspace).map_err(|err| {
                 SynParserError::InternalState(format!(
                     "Failed to transform parsed workspace: {err}"
                 ))
@@ -252,30 +222,50 @@ fn compilation_union_ingest_enabled() -> bool {
         .unwrap_or(false)
 }
 
-#[instrument(err, fields(target_dir), skip(db))]
-pub fn run_parse_no_transform(
-    db: Arc<Database>,
-    target_dir: Option<PathBuf>,
-    pwd: &std::path::Path,
-) -> Result<ParserOutput, SynParserError> {
-    use syn_parser::utils::LogStyle;
+/// Parses the crate at `root` and makes the rows of the database equal to it.
+pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, SynParserError> {
+    if compilation_union_ingest_enabled() {
+        let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
+            root,
+            &CompilationUnitDimensionRequest::from_env_or_default(),
+        )?;
+        let graphs = parser_output
+            .extract_parsed_graphs_for_masks()
+            .ok_or_else(|| {
+                SynParserError::InternalState("Missing parsed graphs for CU masks".to_string())
+            })?;
+        let compilation_units = parser_output.extract_compilation_units();
+        db.store_crate_with_units(graphs, compilation_units)
+            .map_err(|err| {
+                SynParserError::InternalState(format!(
+                    "Failed union crate transform and CU masks: {err}"
+                ))
+            })
+    } else {
+        let mut parser_output = try_run_phases_and_merge(root)?;
+        let merged = parser_output.extract_merged_graph().ok_or_else(|| {
+            SynParserError::InternalState("Missing parsed code graph".to_string())
+        })?;
+        let trees = parser_output.extract_module_trees();
+        db.store_crate(merged, &trees).map_err(|err| {
+            SynParserError::InternalState(format!("Failed to transform parsed graph: {err}"))
+        })
+    }
+}
 
-    let target = resolve_target_dir(target_dir, pwd)?;
-    tracing::info!(
-        "{}: run the parser on {}",
-        "Parse".log_step(),
-        target.display()
-    );
-
-    let discovery_output =
-        run_discovery_phase(None, &[target.clone()]).map_err(SynParserError::from)?;
-
-    let results: Vec<Result<ParsedCodeGraph, SynParserError>> =
-        analyze_files_parallel(&discovery_output, 0);
-
-    let graphs: Vec<_> = results.into_iter().collect::<Result<_, _>>()?;
-
-    merge_parsed_files(graphs)
+/// Whether the database holds the crate at `root` as its files are now. Reads the files but does not
+/// parse them.
+pub fn is_crate_current(db: &Database, root: &Path) -> Result<bool, ploke_error::Error> {
+    let root = root.to_path_buf();
+    let Ok(found) = run_discovery_phase(None, std::slice::from_ref(&root)) else {
+        // Whoever parses the crate next gets this error.
+        return Ok(false);
+    };
+    let Some(context) = found.get_crate_context(&root) else {
+        return Ok(false);
+    };
+    let stored = db.crate_inputs_hash(context.namespace)?;
+    Ok(stored.is_some() && stored == context.inputs_hash)
 }
 
 #[cfg(test)]

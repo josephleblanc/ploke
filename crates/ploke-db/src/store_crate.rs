@@ -1,0 +1,299 @@
+//! Storing a parsed crate in the place of what the database has of it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use cozo::{DataValue, ScriptMutability, UuidWrapper};
+use ploke_core::{CompilationUnitKey, file_hash::InputsHash};
+use ploke_transform::error::TransformError;
+use ploke_transform::transform::{
+    CrateChange, transform_parsed_graph, transform_parsed_workspace,
+    transform_union_crate_and_structural_masks,
+};
+use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedWorkspace};
+use uuid::Uuid;
+
+use crate::Database;
+use crate::database::to_uuid;
+use crate::error::DbError;
+use crate::multi_embedding::db_ext::METHOD_NODE_ANCESTOR_RULE;
+
+impl Database {
+    pub fn store_crate(
+        &self,
+        graph: ParsedCodeGraph,
+        trees: &[ModuleTree],
+    ) -> Result<CrateChange, TransformError> {
+        let change = transform_parsed_graph(self, graph, trees)?;
+        self.drop_search_rows(&change)?;
+        Ok(change)
+    }
+
+    /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
+    pub fn store_crate_with_units(
+        &self,
+        graphs: Vec<ParsedCodeGraph>,
+        units: Option<Vec<CompilationUnitKey>>,
+    ) -> Result<CrateChange, TransformError> {
+        let change = transform_union_crate_and_structural_masks(self, graphs, units)?;
+        self.drop_search_rows(&change)?;
+        Ok(change)
+    }
+
+    pub fn store_workspace(
+        &self,
+        workspace: ParsedWorkspace,
+    ) -> Result<Vec<CrateChange>, TransformError> {
+        let changes = transform_parsed_workspace(self, workspace)?;
+        for change in &changes {
+            self.drop_search_rows(change)?;
+        }
+        Ok(changes)
+    }
+
+    /// The hash of the files that the stored rows of a crate were parsed from, if it is known.
+    pub fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<InputsHash>, DbError> {
+        let params = BTreeMap::from([(
+            "namespace".to_string(),
+            DataValue::Uuid(UuidWrapper(namespace)),
+        )]);
+        let script =
+            "?[inputs_hash] := *crate_context { id, inputs_hash @ 'NOW' }, id = $namespace";
+        let found = self
+            .run_script(script, params, ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        match found.rows.first().map(|row| &row[0]) {
+            None | Some(DataValue::Null) => Ok(None),
+            Some(DataValue::Bytes(bytes)) => {
+                let hash = bytes.as_slice().try_into().map_err(|_| {
+                    DbError::QueryExecution(format!("inputs_hash has {} bytes", bytes.len()))
+                })?;
+                Ok(Some(InputsHash(hash)))
+            }
+            Some(other) => Err(DbError::QueryExecution(format!(
+                "inputs_hash is not bytes: {other:?}"
+            ))),
+        }
+    }
+
+    /// Removes the embeddings and keyword search rows that a change made outdated: those of removed
+    /// items and of every item in a changed file.
+    fn drop_search_rows(&self, change: &CrateChange) -> Result<(), DbError> {
+        let mut outdated = self.items_in_files(change.files.keys().copied().collect())?;
+        outdated.extend(&change.removed);
+        self.drop_search_rows_of(&outdated)
+    }
+
+    /// The files' modules and the items in them, without the items of other files below them.
+    fn items_in_files(&self, files: BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
+        if files.is_empty() {
+            return Ok(files);
+        }
+        let script = format!(
+            r#"
+root[id] <- $ids
+file_root[id] := *file_mod {{ owner_id: id @ 'NOW' }}
+parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
+{METHOD_NODE_ANCESTOR_RULE}
+item[id] := root[id]
+item[id] := parent_of[id, parent], item[parent], not file_root[id]
+?[id] := item[id]
+"#
+        );
+        self.run_script(
+            &script,
+            Self::ids_param(&files),
+            ScriptMutability::Immutable,
+        )
+        .map_err(DbError::from)?
+        .rows
+        .iter()
+        .map(|row| to_uuid(&row[0]))
+        .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use itertools::Itertools;
+    use ploke_transform::transform::{CrateRows, rows_of_crate};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::database::ImmutQuery;
+    use crate::multi_embedding::db_ext::EmbeddingExt;
+
+    const MANIFEST: &str = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    const LIB: &str = "pub mod other;\npub fn kept(a: u8) -> Option<u8> { None }\n";
+    const OTHER: &str =
+        "pub mod doomed;\npub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn lit() {}\n";
+
+    fn package() -> TempDir {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        std::fs::create_dir_all(dir.path().join("src/other")).expect("src");
+        write(dir.path(), "Cargo.toml", MANIFEST);
+        write(dir.path(), "src/lib.rs", LIB);
+        write(dir.path(), "src/other.rs", OTHER);
+        write(dir.path(), "src/other/doomed.rs", "pub fn doomed() {}\n");
+        dir
+    }
+
+    fn write(root: &Path, file: &str, text: &str) {
+        std::fs::write(root.join(file), text).expect("write file");
+    }
+
+    fn store(db: &Database, root: &Path) -> Result<CrateChange, TransformError> {
+        let mut output = syn_parser::try_run_phases_and_merge(root).expect("the package parses");
+        let trees = output.extract_module_trees();
+        db.store_crate(output.extract_merged_graph().expect("a graph"), &trees)
+    }
+
+    fn ids_by_name(db: &Database) -> BTreeMap<String, Uuid> {
+        let script = "?[name, id] := *function { id, name @ 'NOW' }\n\
+                      ?[name, id] := *method { id, name @ 'NOW' }";
+        let rows = db.raw_query(script).expect("items").rows;
+        rows.iter()
+            .map(|row| (row[0].get_str().unwrap().into(), to_uuid(&row[1]).unwrap()))
+            .collect()
+    }
+
+    fn embedded(db: &Database) -> BTreeSet<Uuid> {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let script = format!("?[node_id] := *{table} {{ node_id @ 'NOW' }}");
+        let rows = db.raw_query(&script).expect("embeddings").rows;
+        rows.iter().map(|row| to_uuid(&row[0]).unwrap()).collect()
+    }
+
+    fn namespace(db: &Database) -> Uuid {
+        let found = db.list_crate_context_rows().expect("crates");
+        found.iter().exactly_one().expect("one crate").namespace
+    }
+
+    fn stored_rows(db: &Database, namespace: Uuid) -> Vec<CrateRows> {
+        let rows = rows_of_crate(db, namespace).expect("rows");
+        rows.into_iter()
+            .filter(|table| !table.rows.is_empty())
+            .collect()
+    }
+
+    #[test]
+    fn embeddings_of_changed_and_removed_files_are_dropped() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let ids = ids_by_name(&db);
+        assert_eq!(ids.keys().join(" "), "doomed glow kept lit");
+        let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
+        let vectors = ids.values().map(|id| (*id, vec![0.5; dims])).collect();
+        db.update_embeddings_batch(vectors).expect("embedded");
+
+        write(package.path(), "src/other.rs", &OTHER.replace("lit", "dim"));
+        store(&db, package.path()).expect("stored again");
+        assert_eq!(embedded(&db), [ids["doomed"], ids["kept"]].into());
+
+        write(package.path(), "src/other.rs", "");
+        std::fs::remove_file(package.path().join("src/other/doomed.rs")).expect("removed");
+        store(&db, package.path()).expect("stored again");
+        assert_eq!(embedded(&db), [ids["kept"]].into());
+    }
+
+    #[test]
+    fn the_same_crate_from_another_folder_is_refused() {
+        let (first, second) = (package(), package());
+        let db = Database::init_with_schema().expect("database");
+        store(&db, first.path()).expect("stored");
+        let before = stored_rows(&db, namespace(&db));
+
+        let error = store(&db, second.path()).expect_err("already stored from the first folder");
+        assert!(
+            matches!(&error, TransformError::CrateInTwoPlaces { stored, parsed, .. }
+                if stored == first.path() && parsed == second.path()),
+            "{error}"
+        );
+        assert_eq!(stored_rows(&db, namespace(&db)), before);
+    }
+
+    #[test]
+    fn a_member_stored_alone_equals_one_stored_with_its_workspace() {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"lamp\", \"desk\"]\n",
+        );
+        for (name, text) in [("lamp", LIB), ("desk", "pub fn desk() {}\n")] {
+            std::fs::create_dir_all(root.join(name).join("src/other")).expect("folders");
+            write(
+                root,
+                &format!("{name}/Cargo.toml"),
+                &MANIFEST.replace("lamp", name),
+            );
+            write(root, &format!("{name}/src/lib.rs"), text);
+        }
+        write(root, "lamp/src/other.rs", OTHER);
+        write(root, "lamp/src/other/doomed.rs", "pub fn doomed() {}\n");
+        let index = |db: &Database| {
+            let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+            db.store_workspace(parsed).expect("stored");
+        };
+        let db = Database::init_with_schema().expect("database");
+        index(&db);
+
+        write(root, "lamp/src/other.rs", &OTHER.replace("glow", "shine"));
+        store(&db, &root.join("lamp")).expect("stored alone");
+
+        let fresh = Database::init_with_schema().expect("database");
+        index(&fresh);
+        let crates = fresh.list_crate_context_rows().expect("crates");
+        assert_eq!(crates.len(), 2);
+        for found in crates {
+            assert_eq!(
+                stored_rows(&db, found.namespace),
+                stored_rows(&fresh, found.namespace),
+                "rows of `{}`",
+                found.name
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_crate_can_be_removed_and_imported_without_loss() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let namespace = namespace(&db);
+        let before = stored_rows(&db, namespace);
+        let tables = before
+            .iter()
+            .map(|table| table.table.as_str())
+            .collect_vec();
+        for table in [
+            "id_crate",
+            "type_use",
+            "method",
+            "syntax_edge",
+            "crate_context",
+        ] {
+            assert!(tables.contains(&table), "no rows in `{table}`: {tables:?}");
+        }
+
+        let export = db.export_namespace(namespace).expect("exported");
+        db.remove_namespace(namespace).await.expect("removed");
+        for table in &tables {
+            let key = &before
+                .iter()
+                .find(|rows| rows.table == *table)
+                .unwrap()
+                .keys[0];
+            let left = db.raw_query(&format!("?[{key}] := *{table} {{ {key} @ 'NOW' }}"));
+            assert_eq!(left.expect("rows").rows.len(), 0, "rows left in `{table}`");
+        }
+
+        db.import_namespace(&export).await.expect("imported");
+        assert_eq!(stored_rows(&db, namespace), before);
+    }
+}

@@ -31,6 +31,7 @@ use impls::transform_impls;
 use imports::transform_imports;
 use macros::transform_macros;
 use module::transform_modules;
+use replace_crate::{empty_database, replace_crate};
 use statics::transform_statics;
 use std::collections::BTreeMap;
 use structs::transform_structs;
@@ -49,6 +50,8 @@ pub mod union_crate_masks;
 pub use compilation_unit::insert_structural_compilation_unit_slice;
 pub use union_crate_masks::transform_union_crate_and_structural_masks;
 mod crate_context;
+mod replace_crate;
+pub use replace_crate::{CrateChange, CrateRows, remove_crate, rows_of_crate};
 mod workspace;
 // -- primary nodes --
 mod consts;
@@ -128,6 +131,17 @@ pub fn transform_code_graph(
 /// Transforms a CodeGraph into CozoDB relations, inserts into the cozo database
 #[instrument(skip_all)]
 pub fn transform_parsed_graph(
+    db: &Db<MemStorage>,
+    parsed_graph: ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<CrateChange, TransformError> {
+    let parsed = empty_database()?;
+    write_graph(&parsed, parsed_graph, trees)?;
+    replace_crate(db, &parsed)
+}
+
+/// Writes a crate to a database that has nothing of it yet.
+fn write_graph(
     db: &Db<MemStorage>,
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],

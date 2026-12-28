@@ -9,16 +9,17 @@ use crate::error::TransformError;
 use crate::schema::crate_node::WorkspaceMetadataSchema;
 use tracing::instrument;
 
-use super::transform_parsed_graph;
+use super::{CrateChange, transform_parsed_graph};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
 #[instrument(skip_all, fields(crate_count = parsed_workspace.crates.len()))]
 pub fn transform_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
-) -> Result<(), TransformError> {
+) -> Result<Vec<CrateChange>, TransformError> {
     transform_workspace_metadata(db, &parsed_workspace.workspace)?;
 
+    let mut changes = Vec::new();
     for parsed_crate in parsed_workspace.crates {
         let mut parser_output = parsed_crate.parser_output;
         let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
@@ -28,10 +29,10 @@ pub fn transform_parsed_workspace(
         })?;
         let module_trees = parser_output.extract_module_trees();
 
-        transform_parsed_graph(db, merged_graph, &module_trees)?;
+        changes.push(transform_parsed_graph(db, merged_graph, &module_trees)?);
     }
 
-    Ok(())
+    Ok(changes)
 }
 
 pub(super) fn transform_workspace_metadata(

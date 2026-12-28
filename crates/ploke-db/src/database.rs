@@ -17,9 +17,10 @@ use itertools::Itertools;
 use lazy_static::lazy_static;
 use ploke_core::{EmbeddingData, FileData, TrackingHash, file_hash::FileHash};
 use ploke_error::Error as PlokeError;
-use ploke_transform::schema::assoc_nodes::MethodNodeSchema;
+use ploke_transform::error::TransformError;
+use ploke_transform::schema::crate_node::{IdCrateSchema, WorkspaceMetadataSchema};
 use ploke_transform::schema::meta::Bm25MetaSchema;
-use ploke_transform::schema::subnode_variants::FileModuleNodeSchema;
+use ploke_transform::transform::{remove_crate, rows_of_crate};
 use serde::{Deserialize, Serialize};
 use syn_parser::parser::nodes::{AnyNodeId, ToCozoUuid};
 use tracing::{debug, info, instrument, trace, warn};
@@ -264,6 +265,10 @@ impl ImmutQuery for Database {
 }
 
 /// Safely converts a Cozo DataValue to a Uuid.
+fn transform_failed(error: TransformError) -> DbError {
+    DbError::QueryExecution(error.to_string())
+}
+
 pub fn to_uuid(val: &DataValue) -> Result<uuid::Uuid, DbError> {
     if let DataValue::Uuid(UuidWrapper(uuid)) = val {
         Ok(*uuid)
@@ -353,210 +358,72 @@ pub struct FileInfo {
 }
 
 impl Database {
-    fn uuid_input_rows(ids: &BTreeSet<Uuid>) -> String {
-        ids.iter().map(|id| format!("[\"{id}\"]")).join(", ")
-    }
-
-    fn retract_relation_rows_by_id(
-        &self,
-        relation: &str,
-        key_fields: &[&str],
-        val_fields: &[&str],
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<(), DbError> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let lhs = key_fields
+    /// IDs as the query parameter `$ids`.
+    pub(crate) fn ids_param(ids: &BTreeSet<Uuid>) -> BTreeMap<String, DataValue> {
+        let rows = ids
             .iter()
-            .chain(val_fields.iter())
-            .copied()
-            .chain(std::iter::once("at"))
-            .join(", ");
-        let query_fields = key_fields
-            .iter()
-            .chain(val_fields.iter())
-            .copied()
-            .join(", ");
-        let put_keys = key_fields.join(", ");
-        let put_vals = val_fields.join(", ");
-        let key_match = key_fields
-            .iter()
-            .map(|field| format!("target[{field}]"))
-            .join(" or ");
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[id] := input[id_str], id = to_uuid(id_str)
-?[{lhs}] := *{relation} {{ {query_fields} }}, ({key_match}), at = 'RETRACT'
-
-:put {relation} {{ {put_keys}, at => {put_vals} }}
-"#
-        );
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(DbError::from)
-    }
-
-    fn collect_relation_rows_by_id(
-        &self,
-        relation: &str,
-        key_fields: &[&str],
-        val_fields: &[&str],
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<RelationExportRows, DbError> {
-        let key_fields_owned = key_fields
-            .iter()
-            .map(|field| (*field).to_string())
+            .map(|id| DataValue::List(vec![DataValue::Uuid(UuidWrapper(*id))]))
             .collect();
-        let val_fields_owned = val_fields
+        BTreeMap::from([("ids".to_string(), DataValue::List(rows))])
+    }
+
+    /// The tables that hold rows derived from items for search, with their columns: every table of
+    /// embeddings and the keyword search data. The first key column is the item.
+    fn search_tables(&self) -> Result<Vec<RelationExportRows>, DbError> {
+        let columns = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        let bm25 = &Bm25MetaSchema::SCHEMA;
+        let keywords = RelationExportRows {
+            relation: bm25.relation.to_string(),
+            key_fields: columns(&bm25.keys().copied().collect::<Vec<_>>()),
+            val_fields: columns(&bm25.vals().copied().collect::<Vec<_>>()),
+            rows: Vec::new(),
+        };
+        let vectors = self.list_embedding_vector_relations()?;
+        let vectors = vectors.into_iter().map(|relation| RelationExportRows {
+            relation,
+            key_fields: columns(&["node_id", "embedding_set_id"]),
+            val_fields: columns(&["vector"]),
+            rows: Vec::new(),
+        });
+        Ok(vectors.chain([keywords]).collect())
+    }
+
+    fn search_rows_of(&self, ids: &BTreeSet<Uuid>) -> Result<Vec<RelationExportRows>, DbError> {
+        let mut tables = self.search_tables()?;
+        for table in &mut tables {
+            let columns = table.key_fields.iter().chain(&table.val_fields).join(", ");
+            let script = format!(
+                "target[id] <- $ids\n?[{columns}] := target[{}], *{} {{ {columns} @ 'NOW' }}",
+                table.key_fields[0], table.relation
+            );
+            let found = self.run_script(&script, Self::ids_param(ids), ScriptMutability::Immutable);
+            table.rows = found.map_err(DbError::from)?.rows;
+        }
+        Ok(tables)
+    }
+
+    pub(crate) fn drop_search_rows_of(&self, ids: &BTreeSet<Uuid>) -> Result<(), DbError> {
+        self.write_rows(&self.search_rows_of(ids)?, "RETRACT")
+    }
+
+    /// Writes rows of several tables in one transaction. `at` is `ASSERT` or `RETRACT`.
+    fn write_rows(&self, tables: &[RelationExportRows], at: &str) -> Result<(), DbError> {
+        let writes = tables
             .iter()
-            .map(|field| (*field).to_string())
+            .filter(|table| !table.rows.is_empty())
+            .map(|table| {
+                let columns = table.key_fields.iter().chain(&table.val_fields).cloned();
+                let headers = columns.chain(["at".to_string()]).collect();
+                let rows = table.rows.iter();
+                let rows =
+                    rows.map(|row| row.iter().cloned().chain([DataValue::from(at)]).collect());
+                (
+                    table.relation.clone(),
+                    NamedRows::new(headers, rows.collect()),
+                )
+            })
             .collect();
-        if ids.is_empty() {
-            return Ok(RelationExportRows {
-                relation: relation.to_string(),
-                key_fields: key_fields_owned,
-                val_fields: val_fields_owned,
-                rows: Vec::new(),
-            });
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let query_fields = key_fields
-            .iter()
-            .chain(val_fields.iter())
-            .copied()
-            .join(", ");
-        let key_match = key_fields
-            .iter()
-            .map(|field| format!("target[{field}]"))
-            .join(" or ");
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[id] := input[id_str], id = to_uuid(id_str)
-?[{query_fields}] := *{relation} {{ {query_fields} @ 'NOW' }}, ({key_match})
-"#
-        );
-        let rows = self.raw_query(&script)?.rows;
-        Ok(RelationExportRows {
-            relation: relation.to_string(),
-            key_fields: key_fields_owned,
-            val_fields: val_fields_owned,
-            rows,
-        })
-    }
-
-    fn collect_syntax_edge_rows_for_ids(
-        &self,
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<RelationExportRows, DbError> {
-        let key_fields = vec![
-            "source_id".to_string(),
-            "target_id".to_string(),
-            "relation_kind".to_string(),
-        ];
-        let val_fields = vec!["source_kind".to_string(), "target_kind".to_string()];
-        if ids.is_empty() {
-            return Ok(RelationExportRows {
-                relation: "syntax_edge".to_string(),
-                key_fields,
-                val_fields,
-                rows: Vec::new(),
-            });
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[id] := input[id_str], id = to_uuid(id_str)
-?[source_id, target_id, relation_kind, source_kind, target_kind] :=
-    *syntax_edge {{ source_id, target_id, relation_kind, source_kind, target_kind @ 'NOW' }},
-    (target[source_id] or target[target_id])
-"#
-        );
-        Ok(RelationExportRows {
-            relation: "syntax_edge".to_string(),
-            key_fields,
-            val_fields,
-            rows: self.raw_query(&script)?.rows,
-        })
-    }
-
-    fn collect_vector_rows_for_ids(
-        &self,
-        relation: &str,
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<RelationExportRows, DbError> {
-        let key_fields = vec!["node_id".to_string(), "embedding_set_id".to_string()];
-        let val_fields = vec!["vector".to_string()];
-        if ids.is_empty() {
-            return Ok(RelationExportRows {
-                relation: relation.to_string(),
-                key_fields,
-                val_fields,
-                rows: Vec::new(),
-            });
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[node_id] := input[id_str], node_id = to_uuid(id_str)
-?[node_id, embedding_set_id, vector] :=
-    *{relation} {{ node_id, embedding_set_id, vector @ 'NOW' }},
-    target[node_id]
-"#
-        );
-        Ok(RelationExportRows {
-            relation: relation.to_string(),
-            key_fields,
-            val_fields,
-            rows: self.raw_query(&script)?.rows,
-        })
-    }
-
-    fn collect_bm25_doc_meta_for_ids(
-        &self,
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<RelationExportRows, DbError> {
-        self.collect_relation_rows_by_id(
-            "bm25_doc_meta",
-            &["id"],
-            &["tracking_hash", "tokenizer_version", "token_length"],
-            ids,
-        )
-    }
-
-    fn collect_crate_context_rows_for_namespace(
-        &self,
-        namespace: Uuid,
-    ) -> Result<RelationExportRows, DbError> {
-        let namespace_lit = namespace.to_string();
-        let script = format!(
-            r#"
-?[id, name, version, namespace, root_path, files] :=
-    *crate_context {{ id, name, version, namespace, root_path, files @ 'NOW' }},
-    namespace = to_uuid("{namespace_lit}")
-"#
-        );
-        Ok(RelationExportRows {
-            relation: "crate_context".to_string(),
-            key_fields: vec!["id".to_string()],
-            val_fields: vec![
-                "name".to_string(),
-                "version".to_string(),
-                "namespace".to_string(),
-                "root_path".to_string(),
-                "files".to_string(),
-            ],
-            rows: self.raw_query(&script)?.rows,
-        })
+        self.import_relations(writes).map_err(DbError::from)
     }
 
     fn collect_workspace_metadata_rows_for_root(
@@ -741,47 +608,6 @@ target[node_id] := input[id_str], node_id = to_uuid(id_str)
             })
     }
 
-    fn put_relation_export_rows(&self, export: &RelationExportRows) -> Result<(), DbError> {
-        if export.rows.is_empty() {
-            return Ok(());
-        }
-
-        let all_fields = export
-            .key_fields
-            .iter()
-            .chain(export.val_fields.iter())
-            .cloned()
-            .collect::<Vec<_>>();
-        let put_keys = export.key_fields.join(", ");
-        let put_vals = export.val_fields.join(", ");
-        let lhs = all_fields.join(", ");
-
-        for row in &export.rows {
-            let mut params = BTreeMap::new();
-            let rhs = row
-                .iter()
-                .enumerate()
-                .map(|(idx, value)| {
-                    let name = format!("f{idx}");
-                    params.insert(name.clone(), value.clone());
-                    format!("${name}")
-                })
-                .join(", ");
-            let script = format!(
-                r#"
-?[{lhs}, at] <- [[{rhs}, 'ASSERT']]
-
-:put {relation} {{ {put_keys}, at => {put_vals} }}
-"#,
-                relation = export.relation
-            );
-            self.run_script(&script, params, cozo::ScriptMutability::Mutable)
-                .map_err(DbError::from)?;
-        }
-
-        Ok(())
-    }
-
     fn validate_namespace_import_conflicts(
         &self,
         artifact: &NamespaceExportArtifact,
@@ -877,7 +703,7 @@ target[node_id] := input[id_str], node_id = to_uuid(id_str)
         )?;
 
         if current.rows.is_empty() {
-            self.put_relation_export_rows(workspace_export)?;
+            self.write_rows(std::slice::from_ref(workspace_export), "ASSERT")?;
             return Ok(true);
         }
         if current.rows.len() > 1 {
@@ -983,162 +809,6 @@ target[node_id] := input[id_str], node_id = to_uuid(id_str)
         self.run_script(script, params, cozo::ScriptMutability::Mutable)
             .map_err(DbError::from)?;
         Ok(true)
-    }
-
-    fn retract_syntax_edges_for_ids(&self, ids: &BTreeSet<Uuid>) -> Result<(), DbError> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[id] := input[id_str], id = to_uuid(id_str)
-?[source_id, target_id, relation_kind, source_kind, target_kind, at] :=
-    *syntax_edge {{ source_id, target_id, relation_kind, source_kind, target_kind }},
-    (target[source_id] or target[target_id]),
-    at = 'RETRACT'
-
-:put syntax_edge {{ source_id, target_id, relation_kind, at => source_kind, target_kind }}
-"#
-        );
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(DbError::from)
-    }
-
-    fn retract_vector_rows_for_ids(
-        &self,
-        relation: &str,
-        ids: &BTreeSet<Uuid>,
-    ) -> Result<(), DbError> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[node_id] := input[id_str], node_id = to_uuid(id_str)
-?[node_id, embedding_set_id, vector, at] :=
-    *{relation} {{ node_id, embedding_set_id, vector }},
-    target[node_id],
-    at = 'RETRACT'
-
-:put {relation} {{ node_id, embedding_set_id, at => vector }}
-"#
-        );
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(DbError::from)
-    }
-
-    fn retract_bm25_doc_meta_for_ids(&self, ids: &BTreeSet<Uuid>) -> Result<(), DbError> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-
-        let input_rows = Self::uuid_input_rows(ids);
-        let script = format!(
-            r#"
-input[id_str] <- [{input_rows}]
-target[id] := input[id_str], id = to_uuid(id_str)
-?[id, tracking_hash, tokenizer_version, token_length, at] :=
-    *bm25_doc_meta {{ id, tracking_hash, tokenizer_version, token_length }},
-    target[id],
-    at = 'RETRACT'
-
-:put bm25_doc_meta {{ id, at => tracking_hash, tokenizer_version, token_length }}
-"#
-        );
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(DbError::from)
-    }
-
-    pub fn retract_file_descendants(
-        &self,
-        file_mods: &BTreeSet<Uuid>,
-    ) -> Result<BTreeSet<Uuid>, DbError> {
-        if file_mods.is_empty() {
-            return Ok(BTreeSet::new());
-        }
-
-        let input_rows = Self::uuid_input_rows(file_mods);
-        let descendant_rows = self.raw_query(&format!(
-            r#"
-input[id_str] <- [{input_rows}]
-root[id] := input[id_str], id = to_uuid(id_str)
-file_root[id] := *file_mod {{ owner_id: id @ 'NOW' }}
-parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
-{method_ancestor_rule}
-desc[id] := root[root_id], parent_of[id, root_id], not file_root[id]
-desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
-?[id] := desc[id]
-"#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE
-        ))?;
-        let descendant_ids = descendant_rows
-            .rows
-            .iter()
-            .map(|row| {
-                row.first()
-                    .ok_or_else(|| DbError::QueryExecution("missing file descendant id".into()))
-                    .and_then(to_uuid)
-            })
-            .collect::<Result<BTreeSet<_>, _>>()?;
-
-        self.retract_syntax_edges_for_ids(&descendant_ids)?;
-
-        let mut descendant_relations = NodeType::all_variants()
-            .into_iter()
-            .filter(|ty| *ty != NodeType::SyntaxEdge)
-            .map(|ty| ty.relation_str().to_string())
-            .collect::<Vec<_>>();
-        descendant_relations.push("method".to_string());
-        descendant_relations.sort();
-        descendant_relations.dedup();
-
-        for relation in descendant_relations {
-            let node_type = NodeType::all_variants()
-                .into_iter()
-                .find(|ty| ty.relation_str() == relation)
-                .filter(|ty| *ty != NodeType::SyntaxEdge);
-            if let Some(node_type) = node_type {
-                let key_fields = node_type.keys().collect::<Vec<_>>();
-                let val_fields = node_type.vals().collect::<Vec<_>>();
-                self.retract_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &descendant_ids,
-                )?;
-            } else if relation == "method" {
-                let key_fields = MethodNodeSchema::SCHEMA
-                    .keys()
-                    .map(|field| *field)
-                    .collect::<Vec<_>>();
-                let val_fields = MethodNodeSchema::SCHEMA
-                    .vals()
-                    .map(|field| *field)
-                    .collect::<Vec<_>>();
-                self.retract_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &descendant_ids,
-                )?;
-            }
-        }
-
-        for relation in self.list_embedding_vector_relations()? {
-            self.retract_vector_rows_for_ids(&relation, &descendant_ids)?;
-        }
-        self.retract_bm25_doc_meta_for_ids(&descendant_ids)?;
-
-        Ok(descendant_ids)
     }
 
     fn list_embedding_vector_relations(&self) -> Result<Vec<String>, DbError> {
@@ -2730,81 +2400,8 @@ desc[id] := parent_of[id, parent], desc[parent]
         let removed_root_path = inventory.crate_context.root_path.clone();
         let removed_crate_name = inventory.crate_context.name.clone();
 
-        self.retract_syntax_edges_for_ids(&inventory.descendant_ids)?;
-
-        let mut descendant_relations = NodeType::all_variants()
-            .into_iter()
-            .filter(|ty| *ty != NodeType::SyntaxEdge)
-            .map(|ty| ty.relation_str().to_string())
-            .collect::<Vec<_>>();
-        descendant_relations.push("method".to_string());
-        descendant_relations.sort();
-        descendant_relations.dedup();
-
-        for relation in descendant_relations {
-            let node_type = NodeType::all_variants()
-                .into_iter()
-                .find(|ty| ty.relation_str() == relation)
-                .filter(|ty| *ty != NodeType::SyntaxEdge);
-            if let Some(node_type) = node_type {
-                let key_fields = node_type.keys().collect::<Vec<_>>();
-                let val_fields = node_type.vals().collect::<Vec<_>>();
-                self.retract_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &inventory.descendant_ids,
-                )?;
-            } else if relation == "method" {
-                let key_fields = MethodNodeSchema::SCHEMA
-                    .keys()
-                    .map(|field| *field)
-                    .collect::<Vec<_>>();
-                let val_fields = MethodNodeSchema::SCHEMA
-                    .vals()
-                    .map(|field| *field)
-                    .collect::<Vec<_>>();
-                self.retract_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &inventory.descendant_ids,
-                )?;
-            }
-        }
-
-        for relation in self.list_embedding_vector_relations()? {
-            self.retract_vector_rows_for_ids(&relation, &inventory.descendant_ids)?;
-        }
-
-        self.retract_bm25_doc_meta_for_ids(&inventory.descendant_ids)?;
-
-        let namespace_lit = namespace.to_string();
-        let file_mod = &FileModuleNodeSchema::SCHEMA;
-        self.retract_relation_rows_by_id(
-            file_mod.relation,
-            &file_mod.keys().copied().collect::<Vec<_>>(),
-            &file_mod.vals().copied().collect::<Vec<_>>(),
-            &inventory.file_module_owner_ids,
-        )?;
-
-        let crate_context_script = format!(
-            r#"
-?[id, name, version, namespace, root_path, files, at] :=
-    *crate_context {{ id, name, version, namespace, root_path, files }},
-    namespace = to_uuid("{namespace_lit}"),
-    at = 'RETRACT'
-
-:put crate_context {{ id, at => name, version, namespace, root_path, files }}
-"#
-        );
-        self.run_script(
-            &crate_context_script,
-            BTreeMap::new(),
-            cozo::ScriptMutability::Mutable,
-        )
-        .map_err(DbError::from)?;
-
+        let change = remove_crate(self, namespace).map_err(transform_failed)?;
+        self.drop_search_rows_of(&change.removed)?;
         self.retract_active_embedding_set_meta_for_crate_name(&removed_crate_name)?;
         let removed_workspace_member =
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
@@ -2825,62 +2422,30 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     pub fn export_namespace(&self, namespace: Uuid) -> Result<NamespaceExportArtifact, DbError> {
         let inventory = self.collect_namespace_inventory(namespace)?;
-        let file_mod = &FileModuleNodeSchema::SCHEMA;
-        let mut relation_exports = vec![
-            self.collect_crate_context_rows_for_namespace(namespace)?,
-            self.collect_relation_rows_by_id(
-                file_mod.relation,
-                &file_mod.keys().copied().collect::<Vec<_>>(),
-                &file_mod.vals().copied().collect::<Vec<_>>(),
-                &inventory.file_module_owner_ids,
-            )?,
-            self.collect_syntax_edge_rows_for_ids(&inventory.descendant_ids)?,
-            self.collect_bm25_doc_meta_for_ids(&inventory.descendant_ids)?,
-        ];
-
-        let mut descendant_relations = NodeType::all_variants()
+        let mut relation_exports = rows_of_crate(self, namespace)
+            .map_err(transform_failed)?
             .into_iter()
-            .filter(|ty| *ty != NodeType::SyntaxEdge)
-            .map(|ty| ty.relation_str().to_string())
-            .collect::<Vec<_>>();
-        descendant_relations.push("method".to_string());
-        descendant_relations.sort();
-        descendant_relations.dedup();
-
-        for relation in descendant_relations {
-            let node_type = NodeType::all_variants()
-                .into_iter()
-                .find(|ty| ty.relation_str() == relation)
-                .filter(|ty| *ty != NodeType::SyntaxEdge);
-            if let Some(node_type) = node_type {
-                let key_fields = node_type.keys().collect::<Vec<_>>();
-                let val_fields = node_type.vals().collect::<Vec<_>>();
-                relation_exports.push(self.collect_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &inventory.descendant_ids,
-                )?);
-            } else if relation == "method" {
-                let key_fields = MethodNodeSchema::SCHEMA.keys().copied().collect::<Vec<_>>();
-                let val_fields = MethodNodeSchema::SCHEMA.vals().copied().collect::<Vec<_>>();
-                relation_exports.push(self.collect_relation_rows_by_id(
-                    &relation,
-                    &key_fields,
-                    &val_fields,
-                    &inventory.descendant_ids,
-                )?);
-            }
-        }
-
-        let mut exported_embedding_rel_names = BTreeSet::new();
-        for relation in self.list_embedding_vector_relations()? {
-            let export = self.collect_vector_rows_for_ids(&relation, &inventory.descendant_ids)?;
-            if !export.rows.is_empty() {
-                exported_embedding_rel_names.insert(relation.clone());
-            }
-            relation_exports.push(export);
-        }
+            .map(|table| RelationExportRows {
+                relation: table.table,
+                key_fields: table.keys,
+                val_fields: table.vals,
+                rows: table.rows,
+            })
+            .collect_vec();
+        let owned = relation_exports
+            .iter()
+            .find(|export| export.relation == IdCrateSchema::SCHEMA.relation)
+            .into_iter()
+            .flat_map(|export| &export.rows)
+            .map(|row| to_uuid(&row[0]))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let search_exports = self.search_rows_of(&owned)?;
+        let mut exported_embedding_rel_names = search_exports
+            .iter()
+            .filter(|export| !export.rows.is_empty())
+            .map(|export| export.relation.clone())
+            .collect::<BTreeSet<_>>();
+        relation_exports.extend(search_exports);
 
         let active_embedding_meta =
             self.collect_active_embedding_set_rows_for_crate_name(&inventory.crate_context.name)?;
@@ -2918,7 +2483,7 @@ desc[id] := parent_of[id, parent], desc[parent]
 
         let embedding_set_export = Self::relation_export(artifact, EmbeddingSet::RELATION_NAME)
             .map_err(NamespaceImportError::from)?;
-        self.put_relation_export_rows(embedding_set_export)
+        self.write_rows(std::slice::from_ref(embedding_set_export), "ASSERT")
             .map_err(NamespaceImportError::from)?;
 
         for row in &embedding_set_export.rows {
@@ -2944,54 +2509,20 @@ desc[id] := parent_of[id, parent], desc[parent]
             .map_err(NamespaceImportError::from)?;
         self.ensure_active_embedding_relation()
             .map_err(NamespaceImportError::from)?;
-        self.put_relation_export_rows(active_embedding_export)
+        self.write_rows(std::slice::from_ref(active_embedding_export), "ASSERT")
             .map_err(NamespaceImportError::from)?;
 
-        for relation in [
-            "crate_context",
-            "file_mod",
-            "workspace_metadata",
-            "syntax_edge",
-            "bm25_doc_meta",
-        ] {
-            if relation == "workspace_metadata" {
-                self.merge_workspace_metadata_from_export(artifact)
-                    .map_err(NamespaceImportError::from)?;
-            } else {
-                let export = Self::relation_export(artifact, relation)
-                    .map_err(NamespaceImportError::from)?;
-                self.put_relation_export_rows(export)
-                    .map_err(NamespaceImportError::from)?;
-            }
-        }
-
-        let mut descendant_relations = NodeType::all_variants()
-            .into_iter()
-            .filter(|ty| *ty != NodeType::SyntaxEdge)
-            .map(|ty| ty.relation_str().to_string())
-            .collect::<Vec<_>>();
-        descendant_relations.push("method".to_string());
-        descendant_relations.sort();
-        descendant_relations.dedup();
-        for relation in descendant_relations {
-            let export =
-                Self::relation_export(artifact, &relation).map_err(NamespaceImportError::from)?;
-            self.put_relation_export_rows(export)
-                .map_err(NamespaceImportError::from)?;
-        }
-
-        let embedding_set_relations = embedding_set_export
-            .rows
-            .iter()
-            .filter_map(|row| row.get(5))
-            .filter_map(|value| value.get_str())
-            .collect::<BTreeSet<_>>();
-        for relation in embedding_set_relations {
-            let export =
-                Self::relation_export(artifact, relation).map_err(NamespaceImportError::from)?;
-            self.put_relation_export_rows(export)
-                .map_err(NamespaceImportError::from)?;
-        }
+        self.merge_workspace_metadata_from_export(artifact)
+            .map_err(NamespaceImportError::from)?;
+        let written_above = [
+            EmbeddingSet::RELATION_NAME,
+            ACTIVE_EMBEDDING_SET_REL,
+            WorkspaceMetadataSchema::SCHEMA.relation,
+        ];
+        let exports = artifact.relation_exports.iter();
+        let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
+        self.write_rows(&exports.cloned().collect_vec(), "ASSERT")
+            .map_err(NamespaceImportError::from)?;
 
         let hnsw_invalidated = self
             .invalidate_active_hnsw_index()
@@ -3010,19 +2541,6 @@ desc[id] := parent_of[id, parent], desc[parent]
                 .rows
                 .is_empty(),
         })
-    }
-    pub fn get_path_info(&self, path: &str) -> Result<QueryResult, PlokeError> {
-        let ty = NodeType::Module;
-        let rel = ty.relation_str();
-        let keys: String = ty.keys().join(", ");
-        let vals: String = ty.vals().join(", ");
-        let script = format!("?[target_path, {keys}, {vals}] := *file_mod{{owner_id: id, file_path: target_path, @ 'NOW' }},
-                        *module{{ {keys}, {vals} @ 'NOW' }},
-                        target_path = \"{path}\"
-        ");
-        tracing::info!(target: "file_hashes", "using script\n{}", &script);
-        let res = self.raw_query(&script)?;
-        Ok(res)
     }
     pub fn get_mod_info(&self, mod_id: Uuid) -> Result<QueryResult, PlokeError> {
         let ty = NodeType::Module;
@@ -3704,6 +3222,7 @@ mod tests {
         EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
     };
     use ploke_test_utils::fixture_dbs::FixtureDb;
+    use ploke_transform::schema::assoc_nodes::MethodNodeSchema;
     use ploke_transform::schema::create_schema_all;
     use tracing::error;
     use tracing::info;
@@ -4346,154 +3865,6 @@ mod tests {
         );
 
         // debug_print_counts(&db)?;
-        Ok(())
-    }
-
-    fn file_mod_id_by_suffix(db: &Database, suffix: &str) -> Result<Uuid, PlokeError> {
-        db.get_file_data()?
-            .into_iter()
-            .find(|file| file.file_path.to_string_lossy().ends_with(suffix))
-            .map(|file| file.id)
-            .ok_or_else(|| {
-                PlokeError::Internal(ploke_error::InternalError::CompilerError(format!(
-                    "missing file fixture suffix {suffix}"
-                )))
-            })
-    }
-
-    fn function_names_under_file(
-        db: &Database,
-        file_mod_id: Uuid,
-    ) -> Result<BTreeSet<String>, PlokeError> {
-        let rows = db.raw_query(&format!(
-            r#"
-parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-?[name] :=
-    *function {{ id, name @ 'NOW' }},
-    ancestor[id, to_uuid("{file_mod_id}")]
-"#
-        ))?;
-        rows.rows
-            .iter()
-            .map(|row| {
-                row.first()
-                    .and_then(|value| value.get_str())
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        PlokeError::Internal(ploke_error::InternalError::CompilerError(
-                            "missing function name".to_string(),
-                        ))
-                    })
-            })
-            .collect()
-    }
-
-    fn method_names_under_file(
-        db: &Database,
-        file_mod_id: Uuid,
-    ) -> Result<BTreeSet<String>, PlokeError> {
-        let rows = db.raw_query(&format!(
-            r#"
-parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
-{method_ancestor_rule}
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-?[name] :=
-    *method {{ id, name @ 'NOW' }},
-    ancestor[id, to_uuid("{file_mod_id}")]
-"#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE
-        ))?;
-        rows.rows
-            .iter()
-            .map(|row| {
-                row.first()
-                    .and_then(|value| value.get_str())
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        PlokeError::Internal(ploke_error::InternalError::CompilerError(
-                            "missing method name".to_string(),
-                        ))
-                    })
-            })
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn retract_file_descendants_removes_stale_primary_rows() -> Result<(), PlokeError> {
-        let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_update_embed")?;
-        let db = Database::new(cozo_db);
-        let main_file = file_mod_id_by_suffix(&db, "fixture_update_embed/src/main.rs")?;
-        let other_file = file_mod_id_by_suffix(&db, "fixture_update_embed/src/other_mod.rs")?;
-
-        let before_main = function_names_under_file(&db, main_file)?;
-        assert!(
-            before_main.contains("main") && before_main.contains("func_with_params"),
-            "fixture main.rs should have function descendants before retraction: {before_main:?}"
-        );
-        let before_other = function_names_under_file(&db, other_file)?;
-        assert!(
-            before_other.contains("simple_four"),
-            "sibling module should have function descendants before retraction: {before_other:?}"
-        );
-
-        let removed = db.retract_file_descendants(&BTreeSet::from([main_file]))?;
-        assert!(
-            !removed.is_empty(),
-            "changed file retraction should remove descendant ids"
-        );
-
-        let after_main = function_names_under_file(&db, main_file)?;
-        assert!(
-            after_main.is_empty(),
-            "stale function rows under changed main.rs should be retracted, got {after_main:?}"
-        );
-        let after_other = function_names_under_file(&db, other_file)?;
-        assert!(
-            after_other.contains("simple_four"),
-            "sibling file descendants must remain live after main.rs retraction: {after_other:?}"
-        );
-
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn retract_file_descendants_removes_associated_method_rows() -> Result<(), PlokeError> {
-        let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_nodes")?;
-        let db = Database::new(cozo_db);
-        let impls_file = file_mod_id_by_suffix(&db, "fixture_nodes/src/impls.rs")?;
-        let traits_file = file_mod_id_by_suffix(&db, "fixture_nodes/src/traits.rs")?;
-
-        let before_impls = method_names_under_file(&db, impls_file)?;
-        assert!(
-            before_impls.contains("new") && before_impls.contains("trait_method"),
-            "fixture impls.rs should have associated method descendants before retraction: {before_impls:?}"
-        );
-        let before_traits = method_names_under_file(&db, traits_file)?;
-        assert!(
-            before_traits.contains("required_method"),
-            "sibling traits.rs should have associated method descendants before retraction: {before_traits:?}"
-        );
-
-        let removed = db.retract_file_descendants(&BTreeSet::from([impls_file]))?;
-        assert!(
-            !removed.is_empty(),
-            "changed file retraction should remove associated method ids"
-        );
-
-        let after_impls = method_names_under_file(&db, impls_file)?;
-        assert!(
-            after_impls.is_empty(),
-            "stale method rows under changed impls.rs should be retracted, got {after_impls:?}"
-        );
-        let after_traits = method_names_under_file(&db, traits_file)?;
-        assert!(
-            after_traits.contains("required_method"),
-            "sibling file method descendants must remain live after impls.rs retraction: {after_traits:?}"
-        );
-
         Ok(())
     }
 

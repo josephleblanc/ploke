@@ -69,7 +69,7 @@ after step 5 (ADR-025).
 | Field, variant, generic parameter | Inside the owner's node | `StructField`, `EnumVariant` and similar |
 
 Methods and associated consts are stored differently, and easy to treat alike by mistake. Code that walks impls misses
-the consts; code that walks `consts` finds associated ones mixed with free ones. That mistake causes F61.
+the consts; code that walks `consts` finds associated ones mixed with free ones. That mistake caused F61.
 
 - `const` and `type alias` IDs belong to both the "primary" and the "associated" set. The edge says which one applies, not the ID type.
 - `Contains` comes only from modules. The rescan panics if it finds another source.
@@ -128,23 +128,22 @@ and a type from `std` look the same.
 
 `scan_for_change_target` in `ploke-tui/src/app_state/database.rs`:
 
-1. Compare each stored file's token hash with the file on disk.
-2. If one differs, parse the whole crate again.
-3. Keep only the primary items of the changed files.
-4. Remove the old rows below those file modules, write the new ones, then embed them again.
+1. Hash the crate's source files, build script and every `Cargo.toml` from its folder upwards, and compare the result with the hash stored at the last parse
+   (`crate_context.inputs_hash`). If they are equal, stop.
+2. Otherwise parse the whole crate and store it with the function a full index uses, `Database::store_crate`. It writes the parse to an empty database, compares that
+   with the crate's stored rows, and writes only the differences, in one transaction.
+3. Drop the embeddings and keyword rows of removed items and of all items in changed files, then ask for those to be made again.
 
-It relies on file modules keeping their IDs, and on step 3 keeping everything that step 4 removes. The second is not true today.
-I ran it on a small package:
+So after either one, the rows of the crate are those of a fresh index. Until 2026-12-28 the rescan worked out for itself which items to replace, and lost or kept the wrong ones:
 
-| Change | Result | Finding |
+| Change | What happened before | Finding |
 |---|---|---|
-| Any code change in a file | **Every associated const and type in that file disappears** from the graph. Indexing the crate again restores them | F61 |
-| Only a comment or formatting | Noticed since 2026-12-28. A read or edit with old positions is refused | F62 (fixed) |
-| A file deleted | Its function stayed, even after indexing the crate again | F63 |
-| A file added | Its function was not added by the scan | F63 |
-| Code moved or deleted, then a full index without a scan | Old rows stay; a moved impl is stored twice | F66 |
+| Any code change in a file | Every associated const and type in that file disappeared | F61 (fixed) |
+| Only a comment or formatting | Not noticed; an edit could hit the wrong code | F62 (fixed) |
+| A file deleted, or added | Its items stayed, or were not added | F63 (fixed) |
+| Code moved or deleted, then a full index without a scan | Old rows stayed; a moved impl was stored twice | F66 (fixed) |
 
-These matter most for the loop, which edits, rescans and then looks things up.
+This matters most for the loop, which edits, rescans and then looks things up.
 
 ## 4. Rules that must hold
 
@@ -153,7 +152,7 @@ These matter most for the loop, which edits, rescans and then looks things up.
 | # | Rule | Enforced by | Holds? |
 |---|---|---|---|
 | 1 | An edge joins only the kinds it is meant for | Types | Yes |
-| 2 | Only the parser creates typed IDs | Types, but `ModuleNodeId::new_test` is public and the rescan uses it | Almost |
+| 2 | Only the parser creates typed IDs | Types, but `ModuleNodeId::new_test` is public; since 2026-12-28 only tests use it | Almost |
 | 3 | Syntax the graph cannot represent fails the crate | Run time, for types and `cfg` only | No: F29, F32, F34, F64 |
 | 4 | Two items never share an ID | Nothing in a normal build | No: F52 |
 | 5 | An associated item has exactly one owner edge | Nothing | In every run I did |
@@ -161,8 +160,8 @@ These matter most for the loop, which edits, rescans and then looks things up.
 | 7 | Module tree steps run in order | Nothing | Yes |
 | 8 | Two modules never share a path | Run time | Yes |
 | 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
-| 10 | The database holds exactly the items in the source | Nothing | No: F61, F63, F66 |
-| 11 | Every edge points to a stored item | Nothing | Not after a rescan (F61) |
+| 10 | The database holds exactly the items in the source | One function for every write, and `rescan_equals_index.rs` | Yes, for indexed code. Not for a crate that left its workspace (F74) |
+| 11 | Every edge points to a stored item | Nothing | In every run I did |
 | 12 | A stored position is used only if the file has not changed since it was stored | Run time, by the hash of the bytes | Yes |
 | 13 | Both visitors produce the same graph for code that both editions accept | Nothing | No: F10 |
 

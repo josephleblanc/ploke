@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap},
     ops::ControlFlow,
     path::{Path, PathBuf},
     time::Instant,
@@ -7,9 +7,7 @@ use std::{
 
 use cozo::DataValue;
 use itertools::Itertools;
-use ploke_core::{
-    CrateId, CrateInfo, EmbeddingData, FileData, NodeId, RetrievalScope, WorkspaceInfo,
-};
+use ploke_core::{CrateId, CrateInfo, RetrievalScope, WorkspaceInfo};
 use ploke_db::{
     CrateContextRow, EmbedDataVerbose, NamespaceImportConflictReport, NamespaceImportError,
     NamespaceImportResult, NamespaceRemovalResult, NodeType, RestoredEmbeddingSet, SimilarArgs,
@@ -21,28 +19,14 @@ use ploke_embed::providers::openrouter::OpenRouterBackend;
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_error::DomainError;
 use ploke_rag::TokenBudget;
-use ploke_transform::transform::transform_parsed_graph;
 use serde::{Deserialize, Serialize};
-use syn_parser::{
-    ModuleTree, ParserOutput, TestIds,
-    discovery::workspace::try_parse_manifest,
-    error::SynParserError,
-    parser::{
-        nodes::{AnyNodeId, AsAnyNodeId as _, ModuleNodeId, PrimaryNodeId},
-        relations::SyntacticRelation,
-    },
-    resolve::{RelationIndexer, TreeRelation},
-};
+use syn_parser::{discovery::workspace::try_parse_manifest, error::SynParserError};
 use tokio::sync::oneshot;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
-    app_state::{
-        core::WorkspaceFreshness,
-        helpers::{print_module_set, printable_nodes},
-    },
-    parser::run_parse_no_transform,
-    tracing_setup::SCAN_CHANGE,
+    app_state::core::WorkspaceFreshness,
+    parser::{is_crate_current, parse_and_store_crate},
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{extract_nested_parser_diagnostics, format_parse_failure},
 };
@@ -587,22 +571,10 @@ async fn freshness_for_target(
     state: &Arc<AppState>,
     target: &LoadedCrateScanTarget,
 ) -> Result<WorkspaceFreshness, ploke_error::Error> {
-    let file_data = state.db.get_crate_files(&target.crate_name)?;
-    let (file_data, removed_file_data): (Vec<_>, Vec<_>) =
-        file_data.into_iter().partition(|f| f.file_path.exists());
-
-    let result = state
-        .io_handle
-        .scan_changes_batch(file_data)
-        .await
-        .inspect_err(|e| {
-            error!("Error in state.io_handle.scan_changes_batch: {e}");
-        })??;
-
-    if result.iter().any(|f| f.is_some()) || !removed_file_data.is_empty() {
-        Ok(WorkspaceFreshness::Stale)
-    } else {
+    if is_crate_current(&state.db, &target.root_path)? {
         Ok(WorkspaceFreshness::Fresh)
+    } else {
+        Ok(WorkspaceFreshness::Stale)
     }
 }
 
@@ -1396,66 +1368,17 @@ async fn scan_for_change_target(
         emit_reindex,
         "scan_for_change_target_start"
     );
-    // 2. get the files in the target project from the db, with hashes
-    let file_data = state.db.get_crate_files(&crate_name)?;
-    trace!(target: SCAN_CHANGE, "file_data: {:#?}", file_data);
-
-    // 2.5. Check for files that have been removed
-    let (file_data, removed_file_data): (Vec<_>, Vec<_>) =
-        file_data.into_iter().partition(|f| f.file_path.exists());
-
-    // 3. scan the files, returning a Vec<Option<FileData>>, where None indicates the file has not
-    //    changed.
-    //  - Note that this does not do anything for those files which may have been added, which will
-    //  be handled in parsing during the IndexFiles event process mentioned in step 5 below.
-    let result = state
-        .io_handle
-        .scan_changes_batch(file_data)
-        .await
-        .inspect_err(|e| {
-            error!("Error in state.io_handle.scan_changes_batch: {e}");
-        })?;
-    let vec_ok = result?;
-    let changed_file_count = vec_ok.iter().filter(|f| f.is_some()).count();
-    let removed_file_count = removed_file_data.len();
-    info!(
-        target: "ploke_tui::post_apply_refresh",
-        crate_name = %crate_name,
-        changed_file_count,
-        removed_file_count,
-        scan_io_ms = scan_started.elapsed().as_millis() as u64,
-        "scan_for_change_target_file_scan_done"
-    );
-
-    if changed_file_count == 0 && removed_file_data.is_empty() {
-        // 4. if no changes, send complete in oneshot
-        match scan_tx.send(None) {
-            Ok(()) => {
-                info!("No file changes detected");
-                info!(
-                    target: "ploke_tui::post_apply_refresh",
-                    crate_name = %crate_name,
-                    total_ms = scan_started.elapsed().as_millis() as u64,
-                    "scan_for_change_target_no_changes_done"
-                );
-            }
-            Err(e) => {
-                error!("Error sending parse oneshot from ScanForChange");
-            }
-        };
+    if is_crate_current(&state.db, &crate_path)? {
+        info!(
+            target: "ploke_tui::post_apply_refresh",
+            crate_name = %crate_name,
+            total_ms = scan_started.elapsed().as_millis() as u64,
+            "scan_for_change_target_no_changes_done"
+        );
+        if scan_tx.send(None).is_err() {
+            error!("Error sending parse oneshot from ScanForChange");
+        }
     } else {
-        // 5. if changes, send IndexFiles event (not yet made) or handle here.
-        //  Let's see how far we get handling it here first.
-        //  - Since we are parsing the whole target in any case, we might as well do it
-        //  concurrently. Test sequential approach first, then move to be parallel earlier.
-
-        // TODO: Move this into `syn_parser` probably
-        // WARN: Just going to use a quick and dirty approach for now to get proof of concept, then later
-        // on I'll do something more efficient.
-
-        // Extract pwd from SystemState before calling sync function
-        let pwd = state.with_system_read(|sys| sys.pwd().to_path_buf()).await;
-
         info!(
             target: "ploke_tui::post_apply_refresh",
             crate_name = %crate_name,
@@ -1463,7 +1386,7 @@ async fn scan_for_change_target(
         );
         let parse_started = Instant::now();
         let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            run_parse_no_transform(Arc::clone(&state.db), Some(crate_path.clone()), &pwd)
+            parse_and_store_crate(&state.db, &crate_path)
         }))
         .unwrap_or_else(|payload| {
             let detail = payload
@@ -1475,8 +1398,8 @@ async fn scan_for_change_target(
                 "Parser invariant panic while refreshing {crate_name}: {detail}"
             )))
         });
-        let mut parser_output = match parse_result {
-            Ok(output) => {
+        let change = match parse_result {
+            Ok(change) => {
                 info!(
                     target: "ploke_tui::post_apply_refresh",
                     crate_name = %crate_name,
@@ -1488,7 +1411,7 @@ async fn scan_for_change_target(
                         txn.record_parse_success();
                     })
                     .await;
-                output
+                change
             }
             Err(err) => {
                 let msg = format_parse_failure(&crate_path, &err);
@@ -1509,291 +1432,15 @@ async fn scan_for_change_target(
                 return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
             }
         };
-        let mut merged = match parser_output
-            .extract_merged_graph()
-            .ok_or(SynParserError::MergeError)
-        {
-            Ok(merged) => merged,
-            Err(err) => {
-                let msg = format_parse_failure(&crate_path, &err);
-                let diagnostics = extract_nested_parser_diagnostics(&err);
-                state
-                    .with_system_txn(|txn| {
-                        txn.record_parse_failure_with_diagnostics(
-                            crate_path.clone(),
-                            msg.clone(),
-                            diagnostics.clone(),
-                        );
-                    })
-                    .await;
-                event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-                    message: msg.clone(),
-                    severity: crate::error::ErrorSeverity::Error,
-                }));
-                return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
-            }
-        };
-        let trees = parser_output.extract_module_trees();
-
-        // get the changed (altered or removed) filenames to send through the oneshot
-        let changed_filenames = vec_ok
-            .iter()
-            .filter_map(|opt| opt.as_ref().map(|f| f.file_path.clone()))
-            .chain(removed_file_data.iter().map(|f| f.file_path.clone()))
-            .collect_vec();
-        for file in changed_filenames.iter() {
-            let filename = format!("{}", file.display());
-            info!(target:"file_hashes", "Checking for details on {}", filename);
-            let query_res = state.db.get_path_info(&filename)?;
-            info!(target:"file_hashes", "headers:\n{}", query_res.headers.iter().join(", ") );
-            let rows = query_res
-                .rows
-                .iter()
-                .map(|r| r.iter().join(", "))
-                .join("\n");
-            info!(target:"file_hashes", "rows:\n {}", rows);
-        }
-        // WARN: Half-assed implementation, this should be a recursive function instead of simple
-        // collection.
-        //  - coercing into ModuleNodeId with the test method escape hatch, do properly
-        let module_uuids = vec_ok
-            .into_iter()
-            .filter_map(|f| f.map(|i| i.id))
-            .collect::<BTreeSet<_>>();
-        let module_ids = module_uuids
-            .iter()
-            .copied()
-            .map(|uid| ModuleNodeId::new_test(NodeId::Synthetic(uid)));
-        // let module_ids = vec_ok.into_iter().filter_map(|f| f.map(|id|
-        //     ModuleNodeId::new_test(NodeId::Synthetic(id.id))));
-        let module_set: HashSet<ModuleNodeId> = module_ids.collect();
-
-        let any_node_mod_set: Vec<AnyNodeId> =
-            module_set.iter().map(|m_id| m_id.as_any()).collect();
-        let printable_union_items = printable_nodes(&merged, any_node_mod_set.iter());
-        info!(
-            "Nodes in file set has count: {}\nitems:\n{}",
-            module_set.len(),
-            printable_union_items
-        );
-
-        for tree in &trees {
-            print_module_set(&merged, tree, &module_set);
-        }
-
-        // NOTE: Better implementation to get all nodes in the target files that is recursive
-        let mut full_mod_set: HashSet<AnyNodeId> = HashSet::new();
-        for mod_id in module_set.iter() {
-            for tree in &trees {
-                full_mod_set = mods_in_file(*mod_id, full_mod_set, tree);
-            }
-            // full_mod_set.insert(mod_id.as_any());
-            let printable_nodes = printable_nodes(&merged, full_mod_set.iter());
-            trace!(
-                "recursive printable nodes for module_id:\n{}\n{}",
-                mod_id, printable_nodes
-            );
-        }
-        fn mods_in_file(
-            current: ModuleNodeId,
-            mut mods: HashSet<AnyNodeId>,
-            tree: &ModuleTree,
-        ) -> HashSet<AnyNodeId> {
-            // start_len is probably unneeded, try running tests and removing
-            let start_len = mods.len();
-            if let Some(tree_rels) = tree
-                .get_iter_relations_from(&current.as_any())
-                .map(|it| it.filter(|r| r.rel().is_contains()))
-            {
-                for tree_rel in tree_rels {
-                    let maybe_next = tree_rel.rel().target();
-                    mods.insert(maybe_next);
-                    if tree
-                        .get_iter_relations_from(&maybe_next)
-                        .is_some_and(|mut trels| trels.any(|tr| tr.rel().is_contains()))
-                    {
-                        let next_mod: ModuleNodeId = maybe_next.try_into()
-                            .expect("Invariant Violated: Contains should only be from ModuleNode -> PrimaryNode, found other");
-                        mods = mods_in_file(next_mod, mods, tree);
-                    }
-                }
-            }
-            mods
-        }
-
-        use SyntacticRelation::*;
-        let is_parent_filter = |tr: &TreeRelation| {
-            let r = tr.rel();
-            matches!(
-                r,
-                Contains { .. }
-                    | ModuleImports { .. }
-                    | ReExports { .. }
-                    | StructField { .. }
-                    | UnionField { .. }
-                    | VariantField { .. }
-                    | EnumVariant { .. }
-                    | ImplAssociatedItem { .. }
-                    | TraitAssociatedItem { .. }
-            )
-        };
-
-        // Gets all items that are contained by the modules.
-        //  - May be missing some of the secondary node types like params, etc
-        let item_set: HashSet<AnyNodeId> = module_set
-            .iter()
-            .flat_map(|id| trees.iter().filter_map(|tree| tree.modules().get(id)))
-            .filter_map(|m| m.items())
-            .flat_map(|items| items.iter().copied().map(|id| id.as_any()))
-            .collect();
-
-        // Goal: List all nodes (primary, secondary, all kinds) that have changed.
-        //
-        // 1. For nodes that have a tracking_hash (all primary_node types of relevance for vector
-        // embedding) this means checking the tracking_hash of the recently parsed (present state)
-        // against the last known tracking_hash stored in the db (past state).
-        //  - A) if past state != present state,
-        //      -> then the node has changed (and needs to be embedded)
-        //  - B) if past state DNE,
-        //      -> then the item is new (and needs to be embedded)
-        //  - C) if past state exists, but present state DNE,
-        //      -> then the item needs to be pruned from the database
-        //
-        // For case 1.A, we need to remove the previous item and insert the new item (see notes on
-        // using synthetic node ids in note on 2.A below)
-        //
-        // 2. For nodes that do not have a tracking_hash:
-        //  - A) if parent past state != present state,
-        //      -> then the node parent has changed (and the link pointing to the parent can stay)
-        //  - B) if past state DNE,
-        //      -> then the item is new (and will have been linked already)
-        //  - C) if past state exists, but present state DNE,
-        //      -> then the item needs to be pruned from the database
-        //
-        // NOTE: For case 2.C, because there is not a tracking_hash on the node that can be used to
-        // determine whether or not the item has changed, we need to rely on traversing the
-        // relations that indicate a parent-child relationship to find the 2.C items.
-        //
-        // NOTE: For case 2.A, since we do not know whether the item itself has changed or not, we
-        // cannot determine whether or not it needs to be replaced (at least based on the
-        // tracking_hash). Ideally, we would be able to use the NodeId as a heuristic to tell if
-        // the node has changed sufficiently to remove the previous node (and all the previous
-        // node's relations) and add a new one, or to update the previous node (leaving the
-        // identifier and other relations unchanged).
-        // At the time of writing (2025-12-07), we use synthetic nodes everywhere, and they are
-        // constructed from file_path, relative module path, item name, and span start/end.
-        // Therefore even if an item has not changed, but a newline has been added above that item,
-        // then the NodeId will have changed, and so the item must first be removed from the
-        // database before being added and linked again.
-
-        // initial set of node ids to iterate over
-        //
-        // module_set is the set of modules node ids that own the files which have changed.
-        let mut new_item_set_deq: VecDeque<AnyNodeId> =
-            module_set.iter().map(|m_id| m_id.as_any()).collect();
-        // hashset to hold unique ids of all node ids in the changed/removed files
-        let mut items_in_file: HashSet<AnyNodeId> = HashSet::new();
-
-        // recursively iterate over all items that may have changed in the target files by
-        // traversing all relations which indicate a parent (source) -> child (target) relation
-        // where the nodes in the changed set are the parent/source.
-        while let Some(source_id) = new_item_set_deq.pop_front() {
-            let is_unique = items_in_file.insert(source_id);
-            if !is_unique {
-                tracing::warn!("Non-unique node id: {source_id}");
-            }
-            let next_items = trees
-                .iter()
-                .filter_map(|tree| tree.get_relations_from(&source_id, is_parent_filter))
-                .flat_map(|v| v.into_iter())
-                .map(|tr| tr.rel().target());
-            new_item_set_deq.extend(next_items);
-        }
-
-        // 1. get all node ids in the database that are in a changed file
-        //  - call them db_nodes
-        // 2. compare db_node ids (previous state) to parsed node ids (present state)
-        //  -> if match, then compare to tracking_hash (aka TH)
-        //      -> if match, then
-        //          => no embedding, no update
-        //      -> if no TH match, then
-        //          => new embedding, update old node_id (unlikely given byte spans used in synth node id)
-        //  -> if no match, add node_id to a list to be removed from database
-        // 3.
-        for item in items_in_file {
-
-            // let is_db_tracking_hash = state.db;
-        }
-        // let new_item_set: HashSet<AnyNodeId> = module_set
-        //     .iter()
-        //     .filter_map();
-        let union = full_mod_set
-            .iter()
-            .copied()
-            .map(|m_id| m_id.as_any())
-            .chain(module_set.iter().copied().map(|m_id| m_id.as_any()))
-            .collect::<HashSet<AnyNodeId>>()
-            // let union = module_set.iter().copied().map(|m_id| m_id.as_any()).collect::<HashSet<AnyNodeId>>()
-            .union(&item_set)
-            .copied()
-            .collect::<HashSet<AnyNodeId>>();
-        // for now filter out anything that isn't one of the PrimaryNode types
-        let filtered_union = union
-            .into_iter()
-            .filter(|&id| PrimaryNodeId::try_from(id).is_ok())
-            // .filter(|&id| !matches!(id, AnyNodeId::Import(_)) || !matches!(id, AnyNodeId::Impl(_)))
-            .collect::<HashSet<AnyNodeId>>();
-
-        trace!("Nodes in union set:");
-        let printable_union_items = printable_nodes(&merged, filtered_union.iter());
-        trace!("prinable_union_items:\n{}", printable_union_items);
-        // filter relations
-        merged.graph.relations.retain(|r| {
-            filtered_union.contains(&r.source()) || filtered_union.contains(&r.target())
-        });
-        // filter nodes
-        merged.retain_all(filtered_union);
-
-        let retracted = state
-            .db
-            .retract_file_descendants(&module_uuids)
-            .inspect_err(|e| error!("Error retracting changed file descendants: {e}"))?;
-        if !retracted.is_empty() {
-            info!(
-                "Retracted {} stale descendants before partial graph update",
-                retracted.len()
-            );
-        }
-
-        let transform_started = Instant::now();
-        transform_parsed_graph(&state.db, merged, &trees).inspect_err(|e| {
-            error!("Error transforming partial graph into database:\n{e}");
-        })?;
+        let changed_filenames = change.files.into_values().collect_vec();
         info!(
             target: "ploke_tui::post_apply_refresh",
             crate_name = %crate_name,
-            module_count = module_uuids.len(),
-            retracted_count = retracted.len(),
-            transform_ms = transform_started.elapsed().as_millis() as u64,
-            "scan_for_change_target_transform_done"
+            changed_file_count = changed_filenames.len(),
+            removed_item_count = change.removed.len(),
+            changed_row_count = change.rows,
+            "scan_for_change_target_store_done"
         );
-
-        for file_id in module_uuids {
-            for node_ty in NodeType::primary_and_assoc_nodes() {
-                info!("Retracting type: {}", node_ty.relation_str());
-                let query_res = state
-                    .db
-                    .retract_embedded_files(file_id, node_ty)
-                    .inspect_err(|e| error!("Error in retract_embed_files: {e}"))?;
-                trace!("Raw return of retract_embedded_files:\n{:?}", query_res);
-                let to_print = query_res
-                    .rows
-                    .iter()
-                    .map(|r| r.iter().join(" | "))
-                    .join("\n");
-                info!("Return of retract_embedded_files:\n{}", to_print);
-            }
-        }
 
         if emit_reindex {
             trace!("Finishing scanning, sending message to reindex workspace");
@@ -2387,6 +2034,7 @@ mod tests {
             DataValue::from(crate_root.display().to_string()),
         );
         params.insert("files".to_string(), DataValue::List(vec![]));
+        params.insert("inputs_hash".to_string(), DataValue::Null);
         let script = CrateContextSchema::SCHEMA.script_put(&params);
         db.run_script(&script, params, ScriptMutability::Mutable)
             .expect("crate_context put");
@@ -2562,6 +2210,7 @@ mod tests {
             DataValue::from(workspace_root.display().to_string()),
         );
         params.insert("files".to_string(), DataValue::List(vec![]));
+        params.insert("inputs_hash".to_string(), DataValue::Null);
         let script = CrateContextSchema::SCHEMA.script_put(&params);
         db.run_script(&script, params, ScriptMutability::Mutable)
             .expect("crate_context put");
@@ -2652,6 +2301,7 @@ mod tests {
             DataValue::from(workspace_root.display().to_string()),
         );
         params.insert("files".to_string(), DataValue::List(vec![]));
+        params.insert("inputs_hash".to_string(), DataValue::Null);
         let script = CrateContextSchema::SCHEMA.script_put(&params);
         db.run_script(&script, params, ScriptMutability::Mutable)
             .expect("crate_context put");
@@ -2883,6 +2533,7 @@ pub struct BatchResult {
 mod test {
 
     use std::{ops::Index, path::PathBuf};
+    use syn_parser::parser::nodes::AnyNodeId;
 
     use cozo::DataValue;
     use ploke_core::embeddings::EmbeddingSet;

@@ -32,6 +32,8 @@ and validated before it is copied or staged.
 
 - `file_mod` gained the required column `file_hash` (`Bytes`, 32 bytes, blake3 of the file). A backup made before this
   date does not import; regenerate it. The import was not loosened.
+- The same day the schema gained the table `id_crate` and the column `crate_context.inputs_hash`, with the same consequence.
+  The four fixtures below were regenerated again.
 - Regenerated in this checkout with `recreate-backup-db`: `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`,
   `ws_fixture_01_canonical` and `ws_fixture_01_member_single`.
 - Not present on the machine that did this review, so not regenerated: `ploke_db_primary`, every `corpus_*` fixture and the

@@ -61,6 +61,11 @@ fn process_crate_context(
         ),
         (schema.root_path().to_string(), DataValue::from(root_file)),
         (schema.files().to_string(), DataValue::List(cozo_files)),
+        (
+            schema.inputs_hash().to_string(),
+            ctx.inputs_hash
+                .map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
+        ),
     ]);
 
     Ok(ctx_params)

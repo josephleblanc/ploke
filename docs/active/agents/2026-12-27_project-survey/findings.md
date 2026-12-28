@@ -414,7 +414,7 @@ Associated consts and types are shown without their owner. *Measured; not fixed.
 only items found through `Contains` and module lists. Associated consts and types are kept in the general lists and are reached only by their impl or trait
 edge, so `retain_all` removes them. Their old rows are retracted and the new ones never written. Their edges are written, so they point at nothing (5 from impls and 2
 from traits in the test package). Methods survive because they are inside the impl. Indexing the crate again restores them. *Proved with
-`tools/rescan_probe.rs`; not fixed.*
+`tools/rescan_probe.rs`. Fixed 2026-12-28, see F63.*
 
 **F62. Comment and formatting changes are not noticed, so edits can hit the wrong code.** The file check before reading, writing and rescanning
 hashes tokens, which leave out comments and whitespace, but the stored positions are in bytes. After one comment was added at the top of a file, the
@@ -427,7 +427,10 @@ hashes are different types, so neither can be passed for the other.
 **F63. Rescanning does not handle added or deleted files.** A function in a deleted file stayed in the database, even after indexing the crate
 again: only changed files are passed to `retract_file_descendants`, not removed ones. A function in a new file was not added by the scan, because
 only files already stored are kept; a code comment leaves that to a later indexing step. A full index does add the new
-file. *Proved with `tools/rescan_probe.rs` and `tools/reindex_probe.rs`; not fixed.*
+file. *Proved with `tools/rescan_probe.rs` and `tools/reindex_probe.rs`. Fixed 2026-12-28, with F61 and F66:* a rescan and a full index now take the same path (`Database::store_crate`). The parse
+is written to an empty database, compared with the stored rows of the crate, and only the differences are written, in one transaction (`ploke-transform/src/transform/replace_crate.rs`).
+A table, `id_crate`, records which crate owns each ID, so "the rows of this crate" is known and not worked out from edges. `rescan_equals_index.rs` compares every row with those of a fresh
+index after each kind of change.
 
 **F64. A trait's `type Item;` has no node.** `trait_associated_type_node` returns nothing if there is no default. The bounds are kept on the trait, but the
 name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_probe.rs`.*
@@ -436,11 +439,11 @@ name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_pro
 None of them runs: the only caller of `get_embed_rel`, `get_embedded_node_data`, has no callers itself. *Read.*
 
 **F66. A full index never removes old rows.** It writes what it parses and retracts nothing. If code changed since the last index and no scan ran in
-between, deleted items stay, and an impl that moved is stored twice with its methods and consts, because its ID changed (F51). *Proved with `tools/reindex_probe.rs`; not fixed.*
+between, deleted items stay, and an impl that moved is stored twice with its methods and consts, because its ID changed (F51). *Proved with `tools/reindex_probe.rs`. Fixed 2026-12-28, see F63.*
 
 **F61, F63 and F66 are not time-travel mistakes.** Checked 2026-12-28 by reading every version of each row with `tools/hist_probe.rs`. The lost consts
 have an `ASSERT`, a `RETRACT` and no later `ASSERT`; a free const in the same file has one. The deleted file's function has no `RETRACT`. In F62 no row changes
-at all. One slip was found: `retract_relation_rows_by_id` reads without `@ 'NOW'`, so it can retract a row twice. That is harmless today.
+at all. One slip was found: `retract_relation_rows_by_id` read without `@ 'NOW'`, so it could retract a row twice. That was harmless, and the function is gone since the fix of F63.
 
 **F67. An array length that is not a plain number is lost.** The parser keeps the text (`[u8; N]` has size `N`), but `transform/type_node.rs` parses it as an
 integer and stores null if that fails, so `[u8; N]` and `[u8; M]` look the same in the database. *Read.*
@@ -475,3 +478,10 @@ which some Windows editors add. *Fixed 2026-12-28 with F62:* both are replaced b
 rescan they also return deleted items and replaced file hashes. Only tests and `xtask` call them; indexing uses `get_rel_with_cursor`, which is correct. *Read; not fixed.*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).
+
+**F73. Removing or exporting a crate left its type rows out.** `remove_namespace` and `export_namespace` found rows by following `Contains` edges from the crate's files. Type rows, type uses, and
+associated consts and types are not reached that way, so a removed crate left them behind and an imported crate came back without them. *Read, then covered by
+`a_crate_can_be_removed_and_imported_without_loss`. Fixed 2026-12-28 with F63:* all three use the `id_crate` table.
+
+**F74. A crate that leaves a workspace keeps its rows.** Indexing a workspace replaces the rows of each current member. Nothing removes a former member. `workspace_drift_status` does report it.
+*Read; not fixed.*

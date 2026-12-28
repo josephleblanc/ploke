@@ -279,3 +279,21 @@ mod tests {
         assert_ne!(FileHash::from_bytes(a), FileHash::from_bytes(b));
     }
 }
+
+/// blake3 of the path and bytes of every file that a crate's parse depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputsHash(pub [u8; 32]);
+
+impl InputsHash {
+    pub fn of_files<'a>(paths: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
+        let mut hasher = blake3::Hasher::new();
+        for path in paths {
+            let bytes = std::fs::read(path)?;
+            for part in [path.as_os_str().as_encoded_bytes(), &bytes] {
+                hasher.update(&(part.len() as u64).to_le_bytes());
+                hasher.update(part);
+            }
+        }
+        Ok(Self(*hasher.finalize().as_bytes()))
+    }
+}

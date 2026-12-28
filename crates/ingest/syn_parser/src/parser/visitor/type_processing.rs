@@ -456,6 +456,7 @@ mod typed_tests {
             dev_dependencies: DevDependencies::default(),
             workspace_path: None,
             build_script: false,
+            inputs_hash: None,
         };
         let active_cfg = ActiveCfg::from_crate_context(&context).expect("known target");
         let mut state = VisitorState::new(namespace, root.join("src/lib.rs"), active_cfg);

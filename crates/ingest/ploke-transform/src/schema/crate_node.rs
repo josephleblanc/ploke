@@ -12,6 +12,15 @@ define_schema!(CrateContextSchema {
     namespace: "Uuid",
     root_path: "String",
     files: "[String]",
+    inputs_hash: "Bytes?",
+});
+
+// Which crate each ID belongs to. The first key column of every table of the code graph is such an ID, so this
+// gives the rows of a crate.
+define_schema!(IdCrateSchema {
+    "id_crate",
+    id: "Uuid",
+    namespace: "Uuid",
 });
 
 define_schema!(WorkspaceMetadataSchema {

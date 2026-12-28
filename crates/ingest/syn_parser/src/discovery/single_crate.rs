@@ -13,7 +13,7 @@
 //! These entry points are intentionally narrow so downstream phases can depend on strongly typed
 //! structs instead of re-reading `Cargo.toml` or the filesystem.
 
-use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID};
+use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -604,6 +604,10 @@ pub struct CrateContext {
     /// Whether the package has a build script, which can set `cfg` conditions ploke cannot see.
     #[serde(default)]
     pub build_script: bool,
+    /// Hash of the files this crate is parsed from, taken before parsing them. `None` if this did not come
+    /// from discovery or a file could not be read: then nothing is known about whether they changed.
+    #[serde(skip)]
+    pub inputs_hash: Option<InputsHash>,
 }
 
 impl CrateContext {

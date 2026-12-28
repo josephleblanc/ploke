@@ -90,3 +90,9 @@ One entry for each session: date, task, result, commit, what is next.
   empty database in memory, compare its rows with the crate's current rows, retract what is gone and write what is new. A full index takes the same path, so the two cannot differ.
 - 2026-12-28: **Task 1 done.** No new failures in twelve crates; the 936 packages parse exactly as before. Stored positions from before this change are not usable: saved workspaces must be indexed
   again, and an old backup is refused (`BackupLayout`). Next: task 2. Its plan gained one part: a table that records which crate owns each ID, so "the rows of this crate" is known, not worked out.
+- 2026-12-28: **Task 2 done.** A rescan and a full index store a crate through one function (`Database::store_crate`), which writes only the differences, in one transaction. Eleven kinds of change leave the rows a
+  fresh index would. No new failures. `new_test` is gone from the rescan with the code that used it, and nothing replaces it, because IDs are no longer rebuilt there. What changed for users: a rescan now notices added files,
+  new targets and manifest changes; a crate already stored from another folder is refused with `CrateInTwoPlaces`; removing or importing a crate covers its type rows (F73). Saved workspaces must be indexed again. Found and
+  left: a crate that leaves its workspace keeps its rows (F74); `Database::retract_embedded_files` is now used only by its own tests. Storing is slow for an old reason: the parse is written row by row (12.9 s for `ploke-db` in a debug
+  build); the comparison adds 0.5 s the first time and 0.8 s after that.
+- 2026-12-28: Task 3, plan. `cargo xtask compare-rustc` reads saved lists of items in `tests/rustc_items/`, one for each pinned crate from `Cargo.lock`, made once with `--record` from rustc's own expanded source. Comparing compiles nothing.
