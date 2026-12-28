@@ -1,0 +1,70 @@
+# Unattended work order
+
+Prepared 2026-12-28. **Not active until the owner says go.** Read this whole file at the start of every work session, after every context summary, and before choosing a task.
+Record state here and in [TASKS.md](TASKS.md), not only in the conversation.
+
+## What this is for
+
+ploke should let an agent work on Rust as structure, and in time let a self-editing loop run for a long time safely. The set of code an agent may not edit is defined on the
+code graph, so the graph has to be right, and has to say where it is not. Judge every task by two questions:
+
+1. Does it make the graph match what rustc sees more closely, or make a gap visible that was silent?
+2. Does it keep the current design: files parsed alone in parallel, typed IDs and edges, no "unknown" nodes, no rustc or rust-analyzer inside ploke?
+
+If the answer to either is no, do not do it. Write it down instead.
+
+## Queue
+
+Work from the top. A blocked task gets a note, and work moves to the next one that does not depend on it.
+
+| # | Task | Done when |
+|---|---|---|
+| 1 | Edits hit the wrong code (F62): `FileHash` on `file_mod`, checked before every read or edit by position, and by the rescan | A comment-only change is noticed; a stale edit is refused with a typed error; `stale_probe` cases are tests |
+| 2 | Rescan and full index keep the graph exact (F61, F63, F66) | Tests: after any edit, added, deleted or moved item, the current rows equal those of a fresh index |
+| 3 | Comparison with rustc, on saved results for pinned crates | One command reports items missing and extra per crate; the first numbers are recorded |
+| 4 | Every unresolved name, type and macro is reported with its cause (F30, F31, F34) | Counts by cause for each crate; nothing unresolved is silent |
+| 5 | IDs are unique (F52), checked in linear time after merging | Repeated macros have their own IDs; a clash is an error naming both items; run on the 936 packages |
+| 6 | IDs from relative paths; impls numbered per identical header (F51) | Same source in two folders gives the same IDs; adding code above an impl changes nothing |
+| 7 | Store module links and `#[path]` module paths (F39, F69) | `mod_links` counts match between the trees and the database, also after a rescan |
+| 8 | Navigation tools: siblings, up and down the module tree | Tools work across files, with tests through the tool entry point |
+| 9 | Index `tests/`, `examples/`, `benches/` (F68) | Short design first; build it only if it fits the existing tree for each target |
+| 10 | **Design only:** macro expansion pass; call graph from scratch; how a new parser earns the right to be the checker | One document each, with open questions for the owner |
+
+## After the queue
+
+New tasks may be added, at the end, if all of these hold: it is a fault or gap **shown by a failing test or a measurement**; it is in ingestion, storage, lookup or editing;
+it passes the two questions above; it needs no new dependency and no choice only the owner can make. Otherwise write a design note or a finding.
+
+## Rules for each task
+
+1. Read the design history and the code involved first. State the plan in the log in two or three lines.
+2. Write a failing test, then the fix. Touch only what the task needs.
+3. Run the affected suites through a sub-agent and compare with the baseline. **No new failures.** Never weaken a test, a check or an error to make something pass.
+4. On changes to parsing or IDs, run the 936 packages. Fewer packages parsing, or fewer items, needs an explanation before the commit.
+5. One commit for each task or clear part of it. Push. Update the task list, the findings and the log.
+
+## Guards against drift
+
+- After every two finished tasks, a new sub-agent reviews the changes. It gets this file and the diff, **not** my reasoning, and is asked what does not follow from this file.
+- Three failed attempts at one problem: revert, write down what was learned, move on.
+- Something found outside the task is written down, not fixed, unless it loses data or blocks the task.
+- If a task turns out to need a different design from the one described here, stop that task and write the question.
+
+## Decided in advance, so that nothing waits
+
+These are proposals until the owner says go.
+
+- **Work on a new branch**, `nomon/ingestion-fixes`, from `nomon/project-survey`. No merges, no pull requests, nothing deleted from GitHub.
+- Test databases may be regenerated when the schema or IDs change. The review of the fixture list (last done 2026-06-22) is part of task 1.
+- Unresolved names are reported, and do not make a package fail, since most are external. No new node kinds for them.
+- An ID clash does make a package fail. A few that are indexed today with a lost item would then be refused.
+- Two copies of one package in one database: refuse with an error, unless `ploke-eval` turns out to need it.
+
+## Not allowed without the owner
+
+Live model calls; new dependencies; changes to `ploke-eval`'s authority, History or protected paths; loosening any check; deleting documents or data I did not create;
+messages to anyone.
+
+## Log
+
+One entry for each session: date, task, result, commit, what is next.

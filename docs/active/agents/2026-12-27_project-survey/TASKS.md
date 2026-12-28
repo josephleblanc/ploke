@@ -93,6 +93,8 @@
 - [ ] 6.11 Lookups by path (F59, F60). Waits for the owner to check [item-identity.md](item-identity.md)
 - [x] 6.10 Show a method with its type, and check the type when editing (F57, F58)
 
+The order of unattended work is in [RUN.md](RUN.md).
+
 ## Phase 7: guides, so that changes can be made safely (agreed 2026-12-28)
 
 - [x] 7.1 [Ingestion and data model guide](ingestion.md). No code changed. The owner answered its questions and commented on 2026-12-28
