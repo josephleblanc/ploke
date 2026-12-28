@@ -365,7 +365,9 @@ changed the IDs of an impl and its method; a free function kept its ID. *Proved.
 **F52. A macro defined twice in one module crashes or loses a definition.** Rust lets a later `macro_rules!` replace an earlier one
 of the same name. Both get the same ID, because an ID has no position in it. If their file is not part of the target, the count check in
 `ParsedCodeGraph::prune` panics: `serde_with` 3.20.0 (3 repeated macros, off by 3) and, since F28, `matrixmultiply` 0.3.9 (2 and 2).
-If the file is kept, the second row overwrites the first in the database. `term` 0.7.0 fails the same check, cause not found.
+If the file is kept, the second row overwrites the first in the database. `term` 0.7.0 fails the same check: it has two versions of one function behind `#[rustversion::before(..)]` and `since(..)`, an
+attribute macro that ploke does not evaluate. In all, 9 of 936 packages have clashing IDs: 15 macros, 3 modules (`cfg_attr` with
+`cfg`), 2 functions and 1 method (`rustversion`), 1 import (`tools/dup_ids.rs`).
 *Crash proved; overwriting read.*
 
 **F53. Rebuilding the keyword index covered names only, and the loop relies on it.** **Fixed 2026-12-28.** `ploke-eval` rebuilds at
@@ -378,5 +380,17 @@ the crate filter looks in. *Covered by `keyword_search_finds_code_in_one_crate`.
 
 **F55. `count_complete_embeddings` always returns 0.** Its query says `at: 'NOW'` instead of `@ 'NOW'`, which matches nothing
 (`multi_embedding/db_ext.rs`, `script_complete_nodes_rhs`). Only debug output uses it. *The query form is proved; the function was read.*
+
+**F56. Search returns an item together with what contains it.** Traits and inline modules are searched with everything inside them,
+so a trait and its method, or `mod tests` and one test, can both be returned. Results are only checked for equal IDs;
+`AssemblyPolicy::allow_overlap` does nothing. Impls are not searched, so an impl and its method cannot both match. Keyword search,
+10 results a query: `ploke-db` 30 of 59 queries, 76 of 590 results (46 function in module, 29 method in trait);
+`petgraph` 13 of 44 queries, 30 of 440 results. Functions in modules did this before; methods in traits are new to dense search since
+F41. The repeated text uses up the token budget (2,048 a file by default). *Measured with `tools/overlap.rs`; dense search not measured.*
+
+**F57. A method is shown without its type.** Its path is the file's module path plus its own name, so `Lamp::new` appears as
+`crate::lamps::new`, a path that does not exist and that every `new` in the file shares. The text is the method alone, without the
+`impl` line. Methods with the same text in different impls then look identical. It matters more now that dense search returns
+methods (F41). *Read (`snippet_context_nodes` in `ploke-db/src/database.rs`).*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

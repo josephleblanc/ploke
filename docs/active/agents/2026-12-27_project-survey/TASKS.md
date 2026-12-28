@@ -84,7 +84,10 @@
 - [x] 6.2 `cfg`: standard platform conditions, default features, build-script names reported (F28)
 - [x] 6.3 Search: methods embedded (F41), code in keyword search (F42, F53, F54), edited items embedded again (F43)
 - [x] 6.4 Local test databases regenerated; no test changed its result
-- [ ] 6.5 Link a binary's imports to its library
+- [ ] 6.5 Link a binary's imports to its library. Parked 2026-12-28: 17 of 936 packages have both, with 28 lines naming the library,
+      and import links are not stored yet (F39)
 - [ ] 6.6 Merge and store time on large crates: node lookups scan whole lists
 - [ ] 6.7 Repeated macros share an ID (F52)
 - [ ] 6.8 `cfg` on fields, variants, associated items and whole files (F28)
+- [ ] 6.9 Do not return an item together with what contains it (F56)
+- [ ] 6.10 Show a method with its type (F57)
