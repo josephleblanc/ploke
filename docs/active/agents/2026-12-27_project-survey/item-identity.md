@@ -41,7 +41,9 @@ Every item has its own ID type, grouped into sets. Relations accept only the set
 Queries return a UUID and a table name chosen by the caller. The plan was to go further. The note in
 `ploke-transform/src/transform/edges.rs:53-76` (Joseph, 2025-05-13) proposes storing discriminants for `AnyNodeId`, `PrimaryNodeId` and the
 other sets, to make the typed IDs "type-safe on transforming into and out of the database, and make them less reliant on strings",
-perhaps in separate relations. It leaves the design open until there is more experience with queries. The same file lists planned
+perhaps in separate relations. It leaves the design open until there is more experience with queries.
+The owner recalls the same intention (2026-12-28, not certain): convert rows back into the types of `syn_parser` or `ploke-core`. They also
+recall the lookups as rougher than ingestion, deferred when `ploke-eval` took priority, and methods as half function, half associated item. The same file lists planned
 struct → impl and trait → impl edges. Neither was built.
 
 ## What the lookups rely on
@@ -61,7 +63,7 @@ Known mistakes with these rules:
 |---|---|---|
 | Edit tool | Ignored the type in a method path (F58) | fixed `b59560aed` |
 | `snippet_nodes_in_modules` | Dropped associated consts and types | caused by `b59560aed`, fixed `f1ec33813` |
-| `collect_rebuild_sources` (`bm25_index/mod.rs:732`) | Uses the second rule only for methods, so associated consts and types should be missing from keyword search. Skips rows it cannot read | read, not run |
+| `collect_rebuild_sources` (`bm25_index/mod.rs:732`) | Uses the second rule only for methods, so keyword search never finds an associated const or type by itself. Skips rows it cannot read | open; missing consts proved with a small package, skipped rows read only |
 | Path lookups | Match enclosing modules (F59) | open |
 | Shown paths | Use the impl's module, not the type's; no owner for associated consts and types (F60) | open |
 
@@ -71,4 +73,3 @@ remember it.
 ## To check with the owner
 
 - Is anything above wrong, or missing something that was deliberate?
-- Is the 2025-05-13 plan still wanted? If so, it decides how lookups should be fixed.
