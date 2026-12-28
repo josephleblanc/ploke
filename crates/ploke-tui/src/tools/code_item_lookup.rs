@@ -285,6 +285,7 @@ for a more fuzzy search."#
             id: resolved_item_id,
             file_path: NodeFilepath::new(rel_path.display().to_string()),
             canon_path: CanonPath::new(lookup_support::item_canon_path(
+                node_kind,
                 params.module_path.as_ref(),
                 params.item_name.as_ref(),
             )),
@@ -338,7 +339,7 @@ fn check_empty(
     } else if module_path.trim().is_empty() {
         Some(MissingFieldInfo {
             missing_field: "module_path",
-            help_msg: "Tip: if the module_path is unknown, try using the `show_module_tree` tool",
+            help_msg: "Tip: if the module_path is unknown, call `code_item_edges` on the crate root (item_name and module_path `crate`, node_kind `module`, file_path of `lib.rs` or `main.rs`) and follow its children",
         })
     } else {
         None

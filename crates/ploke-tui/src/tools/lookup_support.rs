@@ -2,7 +2,7 @@ use std::path::Path;
 
 use ploke_core::EmbeddingData;
 use ploke_core::tool_types::ToolName;
-use ploke_db::helpers::{graph_resolve_exact, keep_items_of};
+use ploke_db::helpers::{graph_resolve_exact, keep_items_of, keep_modules_at};
 use ploke_db::{Database, DbError};
 
 use crate::rag::utils::NodeKind;
@@ -76,7 +76,7 @@ pub(super) struct Found {
 }
 
 /// Finds items by module path and name. For an associated item, the path may also end with its type or trait,
-/// as in the paths that search shows.
+/// as in the paths that search shows. For a module, a path that ends with its name is its own path.
 pub(super) fn find_items(
     db: &Database,
     kind: NodeKind,
@@ -88,6 +88,12 @@ pub(super) fn find_items(
         graph_resolve_exact(db, kind.as_relation(), file_path, module, item_name)
     };
     let nodes = find(&module_path)?;
+    if nodes.len() > 1 && is_module_path(kind, &module_path.join("::"), item_name) {
+        return Ok(Found {
+            nodes: keep_modules_at(db, nodes, &module_path)?,
+            module_path,
+        });
+    }
     if let (true, true, [module @ .., owner]) =
         (nodes.is_empty(), kind.is_assoc(), module_path.as_slice())
     {
@@ -99,10 +105,17 @@ pub(super) fn find_items(
     Ok(Found { nodes, module_path })
 }
 
-pub(super) fn item_canon_path(module_path: &str, item_name: &str) -> String {
+/// Whether the path given for a module is its own, and not that of the module around it.
+fn is_module_path(kind: NodeKind, module_path: &str, item_name: &str) -> bool {
+    matches!(kind, NodeKind::Module) && module_path.rsplit("::").next() == Some(item_name)
+}
+
+pub(super) fn item_canon_path(kind: NodeKind, module_path: &str, item_name: &str) -> String {
     let module_path = module_path.trim().trim_end_matches("::");
     let item_name = item_name.trim().trim_start_matches("::");
-    if module_path.is_empty() {
+    if is_module_path(kind, module_path, item_name) {
+        module_path.to_string()
+    } else if module_path.is_empty() {
         item_name.to_string()
     } else if item_name.is_empty() {
         module_path.to_string()
@@ -146,9 +159,12 @@ mod tests {
 
     #[test]
     fn item_canon_path_appends_item_to_module_path() {
-        assert_eq!(item_canon_path("crate", "FieldSpec"), "crate::FieldSpec");
         assert_eq!(
-            item_canon_path("crate::module::", "Thing"),
+            item_canon_path(NodeKind::Struct, "crate", "FieldSpec"),
+            "crate::FieldSpec"
+        );
+        assert_eq!(
+            item_canon_path(NodeKind::Struct, "crate::module::", "Thing"),
             "crate::module::Thing"
         );
     }

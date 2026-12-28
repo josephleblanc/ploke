@@ -9,6 +9,7 @@ mod error;
 pub mod get_by_id;
 pub mod helpers;
 mod index;
+pub mod neighbors;
 pub mod observability;
 mod query;
 mod result;

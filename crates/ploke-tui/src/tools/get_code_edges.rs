@@ -1,4 +1,8 @@
-use std::{ops::Deref, path::Path};
+use std::{
+    collections::BTreeMap,
+    ops::Deref,
+    path::{Path, PathBuf},
+};
 
 use itertools::Itertools;
 use ploke_core::{
@@ -7,11 +11,14 @@ use ploke_core::{
     tool_types::ToolName,
 };
 use ploke_db::{
+    Database, DbError,
     helpers::{graph_resolve_edges, graph_resolve_exact},
+    neighbors::{ItemAddress, neighbors},
     typed_rows::ResolvedEdgeData,
 };
 use ploke_error::DomainError;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::rag::utils::NodeKind;
 use crate::tools::{
@@ -295,6 +302,7 @@ for a more fuzzy search."#
             id: resolved_item_id,
             file_path: NodeFilepath::new(rel_path.display().to_string()),
             canon_path: CanonPath::new(lookup_support::item_canon_path(
+                node_kind,
                 params.module_path.as_ref(),
                 params.item_name.as_ref(),
             )),
@@ -305,6 +313,7 @@ for a more fuzzy search."#
         let node_edge_info = NodeEdgeInfo {
             node_info: concise_context,
             edge_info: resolved_edges,
+            neighbors: NeighborInfo::find(&ctx.state.db, resolved_item_id, &primary_root)?,
         };
 
         let summary = format!("Resolved {} edges", node_edge_info.edge_info.len());
@@ -327,8 +336,56 @@ for a more fuzzy search."#
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NodeEdgeInfo {
-    node_info: ConciseContext,
-    edge_info: Vec<ResolvedEdgeData>,
+    pub node_info: ConciseContext,
+    pub edge_info: Vec<ResolvedEdgeData>,
+    pub neighbors: NeighborInfo,
+}
+
+/// The items around an item in the module tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeighborInfo {
+    pub parents: Vec<NeighborGroup>,
+    pub siblings: Vec<NeighborGroup>,
+    pub children: Vec<NeighborGroup>,
+}
+
+/// Items that differ only in name. With one of the names, this is what a lookup takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeighborGroup {
+    pub module_path: String,
+    pub file_path: String,
+    pub node_kind: String,
+    /// A name is repeated if several items have it, for example in two impls of one type.
+    pub item_names: Vec<String>,
+}
+
+impl NeighborInfo {
+    fn find(db: &Database, item_id: Uuid, root: &Path) -> Result<Self, DbError> {
+        let found = neighbors(db, item_id)?;
+        Ok(Self {
+            parents: group(found.parents, root),
+            siblings: group(found.siblings, root),
+            children: group(found.children, root),
+        })
+    }
+}
+
+fn group(items: Vec<ItemAddress>, root: &Path) -> Vec<NeighborGroup> {
+    let mut groups: BTreeMap<_, Vec<String>> = BTreeMap::new();
+    for item in items {
+        let place = (item.module_path, item.file_path, item.kind);
+        groups.entry(place).or_default().push(item.name);
+    }
+    let shown = |((module, file, kind), item_names): ((Vec<String>, PathBuf, &str), _)| {
+        let file = file.strip_prefix(root).unwrap_or(&file);
+        NeighborGroup {
+            module_path: module.join("::"),
+            file_path: file.display().to_string(),
+            node_kind: kind.to_string(),
+            item_names,
+        }
+    };
+    groups.into_iter().map(shown).collect()
 }
 
 fn check_empty(
@@ -360,7 +417,7 @@ fn check_empty(
     } else if module_path.trim().is_empty() {
         Some(MissingFieldInfo {
             missing_field: "module_path",
-            help_msg: "Tip: if the module_path is unknown, try using the `show_module_tree` tool",
+            help_msg: "Tip: if the module_path is unknown, call `code_item_edges` on the crate root (item_name and module_path `crate`, node_kind `module`, file_path of `lib.rs` or `main.rs`) and follow its children",
         })
     } else {
         None

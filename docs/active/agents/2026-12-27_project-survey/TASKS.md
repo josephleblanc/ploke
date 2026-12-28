@@ -107,7 +107,7 @@ The order of unattended work is in [RUN.md](RUN.md).
 - [x] 7.6 Uniqueness check that runs in linear time and returns an error, after repeated macros get their own IDs (F52, 2026-12-28)
 - [ ] 7.7 Index `tests/`, `examples/` and `benches/` (F68). Design: [test-targets.md](test-targets.md)
 - [x] 7.8 Follow `mod` lines to files as rustc does, and store the module links (F39, F69, F85, 2026-12-28). Proposed ADR-026 awaits the owner
-- [ ] 7.15 Navigation: parent, siblings and children in `code_item_edges`
+- [x] 7.15 Navigation: parents, siblings and children in `code_item_edges` (2026-12-28). Open: a separate tool or not (owner)
 - [x] 7.9 Report every unresolved name, type and macro with its cause (F30, F31, F34, 2026-12-28): `cargo xtask unresolved`. It led to F80 to F82 and F84, fixed. F83 is half fixed
 - [x] 7.13 IDs from the path inside the package, and numbered impls (2026-12-28). A review of tasks 3 to 5 also led to F88, F89 and F91, fixed. F90 is left
 - [x] 7.14 Associated consts and types with their own IDs, nodes and tables (F64, 2026-12-28)

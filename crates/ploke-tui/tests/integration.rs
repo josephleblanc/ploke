@@ -14,6 +14,9 @@ mod approvals_overlay_keys;
 #[path = "integration/approvals_overlay_render.rs"]
 mod approvals_overlay_render;
 
+#[path = "integration/code_neighbors.rs"]
+mod code_neighbors;
+
 #[path = "integration/command_feedback_policy.rs"]
 mod command_feedback_policy;
 

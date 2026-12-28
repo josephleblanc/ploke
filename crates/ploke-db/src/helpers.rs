@@ -78,10 +78,19 @@ pub fn assoc_owner(db: &Database, item_id: Uuid) -> Result<String, DbError> {
 owner[owner_id] := id = $id, *method{id, owner_id @ 'NOW'}
 owner[owner_id] := id = $id, *assoc_const{id, owner_id @ 'NOW'}
 owner[owner_id] := id = $id, *assoc_type{id, owner_id @ 'NOW'}
-?[kind, value] := owner[id], *trait{id, name: value @ 'NOW'}, kind = 'trait'
-?[kind, value] := owner[id], *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
+?[kind, value] := owner[value], kind = 'owner'
 "#;
-    let (kind, value) = one_by_id(db, script, item_id)?;
+    let (_, owner_id) = one_by_id(db, script, item_id)?;
+    owner_label(db, to_uuid(&owner_id)?)
+}
+
+/// The name of a trait, or of the type of an impl.
+pub(crate) fn owner_label(db: &Database, owner_id: Uuid) -> Result<String, DbError> {
+    let script = r#"
+?[kind, value] := id = $id, *trait{id, name: value @ 'NOW'}, kind = 'trait'
+?[kind, value] := id = $id, *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
+"#;
+    let (kind, value) = one_by_id(db, script, owner_id)?;
     match kind.as_str() {
         "trait" => to_string(&value),
         _ => type_label(db, to_uuid(&value)?),
@@ -102,6 +111,25 @@ pub fn keep_items_of(
         }
     }
     Ok(kept)
+}
+
+/// Keeps the modules whose own path is `path`, not those inside it.
+pub fn keep_modules_at(
+    db: &Database,
+    mut items: Vec<EmbeddingData>,
+    path: &[String],
+) -> Result<Vec<EmbeddingData>, DbError> {
+    let script = "?[id] := *module{id, path @ 'NOW'}, path == $path";
+    let path = path.iter().map(|name| DataValue::from(name.as_str()));
+    let params = BTreeMap::from([("path".to_string(), DataValue::List(path.collect()))]);
+    let rows = db
+        .run_script(script, params, ScriptMutability::Immutable)
+        .map_err(|e| DbError::Cozo(e.to_string()))?
+        .rows;
+    let ids = rows.iter().map(|row| to_uuid(&row[0]));
+    let ids = ids.collect::<Result<Vec<_>, _>>()?;
+    items.retain(|item| ids.contains(&item.id));
+    Ok(items)
 }
 
 /// A type as text, without lifetimes, generic arguments or the path in front of its name.
@@ -216,6 +244,11 @@ node_with_context[id, name, canon_path, file_path] :=
   file_owner_for_module[mod_id, file_owner_id],
   *file_mod{{ owner_id: file_owner_id, file_path @ 'NOW' }},
   has_embedding[id, name, hash, span]
+
+# A module in its own file has no `Contains` parent. Its path is its own, as a lookup needs it.
+node_with_context[id, name, canon_path, file_path] :=
+  *module{{ id, name, path: canon_path @ 'NOW' }},
+  *file_mod{{ owner_id: id, file_path @ 'NOW' }}
 
 edges_from_focus[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
   resolve_item[source_id, source_name, focus_file_path, focus_file_hash, focus_hash, focus_span, focus_namespace, focus_mod_path],
