@@ -14,7 +14,7 @@ use super::attribute_processing_syn1::{
 };
 use super::state::VisitorState;
 use super::type_processing_syn1::{get_or_create_trait_bound_type, get_or_create_type};
-use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId};
+use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
     EnumNodeId, FieldNodeId, ImplNodeId, ImportNodeId, MethodNodeId, ModuleNodeId, StaticNodeId,
@@ -563,6 +563,19 @@ impl<'a> CodeVisitor<'a> {
             stack
         );
     }
+    /// Visits the items of a const or static whose value is a block. Items deeper in the value are in
+    /// executable code, which is not part of the graph (ADR-024).
+    fn visit_items_of_block(&mut self, value: &syn1::Expr) {
+        let syn1::Expr::Block(value) = value else {
+            return;
+        };
+        for statement in &value.block.stmts {
+            if let syn1::Stmt::Item(item) = statement {
+                self.visit_item(item);
+            }
+        }
+    }
+
     fn add_function(&mut self, item: FunctionItem<'_>) {
         let fn_name = item.sig.ident.to_string();
 
@@ -838,6 +851,12 @@ impl<'a> CodeVisitor<'a> {
                 None
             }
         };
+        let scope = self.state.current_primary_defn_scope.last();
+        let block = scope.and_then(|scope| InitializerId::try_from(*scope).ok());
+        if let (Some(source), Ok(target)) = (block, PrimaryNodeId::try_from(node_id)) {
+            let relation = SyntacticRelation::InitializerItem { source, target };
+            self.state.code_graph.relations.push(relation);
+        }
         parent_mod_id_opt.map(|parent_mod_id| (node_id, parent_mod_id))
     }
 
@@ -2583,18 +2602,20 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     /// 2. Normalizes `self`/`super` prefixes
     /// 3. Stores statements in `VisitorState` for later resolution
     fn visit_item_use(&mut self, use_item: &'ast syn1::ItemUse) {
-        let is_in_module_scope = self
+        let is_in_named_scope = self
             .state
             .current_primary_defn_scope
             .last()
-            .is_some_and(|tyid| tyid.kind() == ItemKind::Module);
+            .is_some_and(|scope| {
+                scope.kind() == ItemKind::Module || InitializerId::try_from(*scope).is_ok()
+            });
         tracing::trace!(target: "some_target",
             "
-is_in_module_scope: {}
+is_in_named_scope: {}
 current_primary_defn_scope is module: {:?}", 
-            is_in_module_scope,
+            is_in_named_scope,
             self.state.current_primary_defn_scope.last());
-        if !is_in_module_scope {
+        if !is_in_named_scope {
             tracing::trace!(target: "some_target", "
 use statement primary scope: {:?}
 use statement ident: {:?}
@@ -2906,7 +2927,7 @@ use statement ident: {:?}
             typed_const_id.into(),
             &provisional_effective_cfgs,
         );
-        visit::visit_item_const(self, item_const);
+        self.visit_items_of_block(&item_const.expr);
         self.pop_primary_scope(&const_name);
     }
 
@@ -2940,7 +2961,7 @@ use statement ident: {:?}
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
         self.push_primary_scope(&static_name, static_id.into(), &cfgs);
-        visit::visit_item_static(self, item_static);
+        self.visit_items_of_block(&item_static.expr);
         self.pop_primary_scope(&static_name);
     }
 

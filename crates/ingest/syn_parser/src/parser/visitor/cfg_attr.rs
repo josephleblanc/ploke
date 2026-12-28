@@ -74,18 +74,24 @@ macro_rules! add_active_attributes {
                 Ok(())
             }
 
+            /// The items of a const or static whose value is a block.
+            fn add_to_block(value: &mut Expr, active: &ActiveCfg) -> Result<(), syn::Error> {
+                if let Expr::Block(block) = value {
+                    for statement in &mut block.block.stmts {
+                        if let Stmt::Item(item) = statement {
+                            add_to_items(std::slice::from_mut(item), active)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+
             fn add_to_items(items: &mut [Item], active: &ActiveCfg) -> Result<(), syn::Error> {
                 for item in items {
                     match item {
                         Item::Const(item) => {
                             add_to(&mut item.attrs, active)?;
-                            if let Expr::Block(block) = &mut *item.expr {
-                                for statement in &mut block.block.stmts {
-                                    if let Stmt::Item(item) = statement {
-                                        add_to_items(std::slice::from_mut(item), active)?;
-                                    }
-                                }
-                            }
+                            add_to_block(&mut item.expr, active)?;
                         }
                         Item::Enum(item) => {
                             add_to(&mut item.attrs, active)?;
@@ -111,7 +117,10 @@ macro_rules! add_active_attributes {
                             }
                         }
                         Item::Macro(item) => add_to(&mut item.attrs, active)?,
-                        Item::Static(item) => add_to(&mut item.attrs, active)?,
+                        Item::Static(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            add_to_block(&mut item.expr, active)?;
+                        }
                         Item::Struct(item) => {
                             add_to(&mut item.attrs, active)?;
                             for field in &mut item.fields {

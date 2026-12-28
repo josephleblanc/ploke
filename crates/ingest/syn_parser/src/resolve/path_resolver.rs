@@ -726,7 +726,10 @@ pub(super) fn resolve_path_relative_to(
             tree.log_resolve_segment_relation(target_any_id);
             let node = PrimaryNodeId::try_from(target_any_id)
                 .map_err(|_| SynParserError::NotFound(target_any_id))
-                .and_then(|id| nodes.get(id));
+                .and_then(|id| match tree.initializer_of(id) {
+                    Some(_) => Err(SynParserError::NotFound(target_any_id)),
+                    None => nodes.get(id),
+                });
             match node {
                 Ok(target_node) => {
                     // Only a module can have more of the path after it. A function may share its name.

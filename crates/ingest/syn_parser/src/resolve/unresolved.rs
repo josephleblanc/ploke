@@ -14,8 +14,9 @@ use crate::parser::{
     graph::{GraphAccess, GraphNode},
     nodes::{
         AnyTypeId, AsAnyNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
-        ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId, TypeDefNode,
+        ImportKind, ImportNode, ImportNodeId, InitializerId, MacroCallOwner, MacroTypeId,
+        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId,
+        TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -265,12 +266,19 @@ fn params_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, &[G
     all
 }
 
+/// Where names are declared: in a module, or in the block of a const or static.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Scope {
+    Module(ModuleNodeId),
+    Block(InitializerId),
+}
+
 /// The names that each module of a tree declares or imports.
 pub(crate) struct ModuleNames<'a> {
     index: &'a GraphIndex<'a>,
     tree: &'a ModuleTree,
-    names: HashMap<ModuleNodeId, HashMap<&'a str, Vec<PrimaryNodeId>>>,
-    globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
+    names: HashMap<Scope, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+    globs: HashMap<Scope, Vec<ImportNodeId>>,
     /// The modules that each glob import reads, in this target or in the library.
     read_by_glob: HashMap<ImportNodeId, Vec<ModuleNodeId>>,
     /// The module of the file for each `mod name;`.
@@ -303,12 +311,14 @@ impl<'a> ModuleNames<'a> {
                 _ => continue,
             };
             homes.insert(*target, *source);
+            let scope = tree.initializer_of(*target);
+            let scope = scope.map_or(Scope::Module(*source), Scope::Block);
             if let PrimaryNodeId::Import(id) = target
                 && index.imports.get(id).is_some_and(|import| import.is_glob)
             {
-                globs.entry(*source).or_default().push(*id);
+                globs.entry(scope).or_default().push(*id);
             } else if let Some(item) = index.items.get(target) {
-                let own = names.entry(*source).or_default();
+                let own = names.entry(scope).or_default();
                 own.entry(item.name).or_default().push(*target);
             }
         }
@@ -353,7 +363,20 @@ impl<'a> ModuleNames<'a> {
             Some(library) if !self.tree.modules().contains_key(&module) => library,
             _ => self,
         };
-        Place { names, module }
+        Place {
+            names,
+            module,
+            block: None,
+        }
+    }
+
+    /// The place where `item` stands: a module, or the block of a const or static in it.
+    pub(super) fn around(&'a self, item: PrimaryNodeId, module: ModuleNodeId) -> Place<'a> {
+        let place = self.at(module);
+        Place {
+            block: place.names.tree.initializer_of(item),
+            ..place
+        }
     }
 
     /// The names of the target that has `import`: this one, or else the library.
@@ -611,6 +634,8 @@ impl<'a> ModuleNames<'a> {
 pub(super) struct Place<'a> {
     names: &'a ModuleNames<'a>,
     pub(super) module: ModuleNodeId,
+    /// The const or static in the module whose block this is.
+    block: Option<InitializerId>,
 }
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
@@ -625,20 +650,30 @@ impl<'a> Place<'a> {
         std::ptr::eq(self.names.tree, names.tree)
     }
 
+    fn scope(self) -> Scope {
+        self.block.map_or(Scope::Module(self.module), Scope::Block)
+    }
+
+    /// What is around a block: another block, or the module.
+    fn outer(self) -> Option<Self> {
+        let initializer = self.block?;
+        Some(self.names.around(initializer.into(), self.module))
+    }
+
     /// What the module declares or imports as `name`, without glob imports.
     fn named(self, name: &str) -> &'a [PrimaryNodeId] {
-        let own = self.names.names.get(&self.module);
+        let own = self.names.names.get(&self.scope());
         own.and_then(|own| own.get(name)).map_or(&[], Vec::as_slice)
     }
 
     fn globs(self) -> &'a [ImportNodeId] {
-        let globs = self.names.globs.get(&self.module);
+        let globs = self.names.globs.get(&self.scope());
         globs.map_or(&[], Vec::as_slice)
     }
 
     /// The items and imports of the module that may be named in `user`.
     pub(super) fn visible_to(self, user: Place<'_>) -> Result<Vec<PrimaryNodeId>, SynParserError> {
-        let named = self.names.names.get(&self.module).into_iter().flatten();
+        let named = self.names.names.get(&self.scope()).into_iter().flatten();
         let named = named.flat_map(|(_, ids)| ids.iter().copied());
         let mut visible = Vec::new();
         for id in named.chain(self.globs().iter().map(|id| (*id).into())) {
@@ -653,14 +688,33 @@ impl<'a> Place<'a> {
     ///
     /// As in rustc, only what `user` may see counts, a glob import takes only what its own module may see,
     /// and a name of the module itself hides the same name from its glob imports, for each namespace on its
-    /// own.
+    /// own. In the block of a const or static, the names of the block hide those around it.
     pub(super) fn lookup(
         self,
         name: &str,
         user: Place<'a>,
         skip: Option<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        self.lookup_once(name, &[user], &mut skip.into_iter().collect())
+        let mut seen = skip.into_iter().collect();
+        let mut found = self.lookup_once(name, &[user], &mut seen)?;
+        let mut place = self;
+        while let Some(outer) = place.outer() {
+            // An import of the block without a known target, as from another crate, may hide anything.
+            let is_unknown = |binding: &Binding<'_>| binding.namespaces == Namespaces::NONE;
+            if found.iter().any(is_unknown) {
+                break;
+            }
+            let inner = found.iter().map(|binding| binding.namespaces);
+            let inner = inner.fold(Namespaces::NONE, Namespaces::or);
+            let around = outer.lookup_once(name, &[user], &mut seen)?;
+            found.extend(
+                around
+                    .into_iter()
+                    .filter(|binding| !inner.hide(binding.namespaces)),
+            );
+            place = outer;
+        }
+        Ok(found)
     }
 
     /// `users` are the module that names something and those whose glob imports lead here. `seen` has the

@@ -1,5 +1,5 @@
 use crate::parser::graph::PrimaryNodes;
-use crate::parser::nodes::{ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
+use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::crate_effective_edition_inner;
@@ -845,6 +845,11 @@ impl ModuleTree {
             .map(|pending| (pending.containing_mod_id(), pending.export_node()));
         let (mut unlinked, mut empty) = (Vec::new(), Vec::new());
         for (module, import) in private.chain(public) {
+            // This pass looks names up in modules. The second one also knows the names of a block.
+            if self.initializer_of(import.id.into()).is_some() {
+                unlinked.push((module, import));
+                continue;
+            }
             match self.try_link_single_import(module, import, paths_from_root, graph, &nodes)? {
                 ImportLink::Made => {}
                 ImportLink::EmptyGlob(target) => empty.push((import.id, target)),
@@ -1241,6 +1246,7 @@ impl ModuleTree {
         let mut link = ImportLink::EmptyGlob(target_module_id);
         for child_id in item_ids {
             if child_id == import_node.id.into()
+                || self.initializer_of(child_id).is_some()
                 || !self.is_visible_in(child_id, target_module_id, importing_module, nodes)?
             {
                 continue;
@@ -1260,6 +1266,16 @@ impl ModuleTree {
         }
 
         Ok(link)
+    }
+
+    /// The const or static whose block has `item`. Outside the block its name does not count.
+    pub(super) fn initializer_of(&self, item: PrimaryNodeId) -> Option<InitializerId> {
+        let id = item.as_any();
+        let mut relations = self.get_iter_relations_to(&id);
+        relations.find_map(|relation| match relation.rel() {
+            SyntacticRelation::InitializerItem { source, .. } => Some(*source),
+            _ => None,
+        })
     }
 
     /// Whether `item`, declared in `home`, may be named in the module `user`. A private item is visible in
@@ -1334,7 +1350,9 @@ impl ModuleTree {
                 continue;
             };
             for item_id in items {
-                if ModuleNodeId::try_from(*item_id).is_ok() {
+                if ModuleNodeId::try_from(*item_id).is_ok()
+                    || self.initializer_of(*item_id).is_some()
+                {
                     continue;
                 }
                 let mut node_path_vec = module.path().clone();

@@ -10,7 +10,7 @@ Every item has its own ID type, grouped into sets. Relations accept only the set
 
 | Set (`ids/internal/mod.rs:1200`) | Members | Owned through |
 |---|---|---|
-| `PrimaryNodeId` | function, struct, enum, union, type alias, trait, impl, const, static, macro, import, module (and unresolved) | `Contains`: module → primary |
+| `PrimaryNodeId` | function, struct, enum, union, type alias, trait, impl, const, static, macro, import, module (and unresolved) | `Contains`: module → primary. In the block of a const or static also `InitializerItem`: const or static → primary |
 | `AssociatedItemNodeId` | method, associated type, associated const | `ImplAssociatedItem`: impl → item; `TraitAssociatedItem`: trait → item |
 | `SecondaryNodeId` | variant, field, generic parameter | `EnumVariant`, `StructField`, `UnionField`, `VariantField` |
 

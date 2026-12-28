@@ -90,6 +90,7 @@
 //!   ∪ ImplNodeId
 //!
 //! AssociatedItemOwnerId = TraitNodeId ∪ ImplNodeId
+//! InitializerId = ConstNodeId ∪ StaticNodeId
 //! ```
 //!
 //! Generic parameters have an additional refinement layer. A
@@ -163,6 +164,7 @@
 //!
 //! ```text
 //! Contains      ⊆ ModuleNodeId            × PrimaryNodeId
+//! InitializerItem ⊆ InitializerId         × PrimaryNodeId
 //! StructField   ⊆ StructNodeId            × FieldNodeId
 //! UnionField    ⊆ UnionNodeId             × FieldNodeId
 //! DeclaresParam ⊆ GenericParamOwnerId     × AnyGenericParamId
@@ -1077,6 +1079,11 @@ impl Default for TryFromSelfScopeOwnerError {
     }
 }
 
+/// Error type for failed `InitializerId` conversions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, thiserror::Error)]
+#[error("InitializerId variant mismatch")]
+pub struct TryFromInitializerError;
+
 /// Error type for failed `AssociatedItemOwnerId` conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TryFromAssociatedItemOwnerError;
@@ -1313,6 +1320,38 @@ define_category_enum!(
         (Impl, ImplNodeId, ItemKind::Impl),
     ]
 );
+
+define_category_enum!(
+    #[doc = "Represents node IDs whose value can be a block with items, as in `const _: () = { .. };`."]
+    InitializerId,
+    TryFromInitializerError,
+    ItemKind,
+    [
+        (Const, ConstNodeId, ItemKind::Const),
+        (Static, StaticNodeId, ItemKind::Static),
+    ]
+);
+
+impl From<InitializerId> for PrimaryNodeId {
+    fn from(id: InitializerId) -> Self {
+        match id {
+            InitializerId::Const(id) => id.into(),
+            InitializerId::Static(id) => id.into(),
+        }
+    }
+}
+
+impl TryFrom<PrimaryNodeId> for InitializerId {
+    type Error = TryFromInitializerError;
+
+    fn try_from(id: PrimaryNodeId) -> Result<Self, Self::Error> {
+        match id {
+            PrimaryNodeId::Const(id) => Ok(Self::Const(id)),
+            PrimaryNodeId::Static(id) => Ok(Self::Static(id)),
+            _ => Err(TryFromInitializerError),
+        }
+    }
+}
 
 // --- Manually Defined AnyNodeId ---
 

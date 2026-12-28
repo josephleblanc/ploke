@@ -88,7 +88,7 @@
 - [x] 6.6 Merge and link time on large crates: node lookups scanned whole lists (F83, 2026-12-28)
 - [x] 6.7 Repeated macros share an ID (F52, fixed 2026-12-28)
 - [x] 6.8 `cfg` on fields, variants and associated items (F28, 2026-12-28). Whole files: question 5 in [test-targets.md](test-targets.md)
-- [ ] 6.12 Give items inside the blocks of an initializer their own scope (F98)
+- [x] 6.12 Give items inside the blocks of an initializer their own scope (F98, 2026-12-28)
 - [x] 6.13 Read `extern` blocks (F29, F90, 2026-12-28)
 - [x] 6.14 A deeply nested type does not abort the program (F24, 2026-12-28)
 - [ ] 6.9 Do not return an item together with what contains it (F56)

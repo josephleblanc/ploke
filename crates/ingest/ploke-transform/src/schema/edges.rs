@@ -427,6 +427,7 @@ impl SyntacticRelationSchema {
             SyntacticRelation::UnionField { .. } => ("Union", "Field"),
             SyntacticRelation::VariantField { .. } => ("Variant", "Field"),
             SyntacticRelation::EnumVariant { .. } => ("Enum", "Variant"),
+            SyntacticRelation::InitializerItem { .. } => ("Initializer", "Primary"),
             SyntacticRelation::ImplAssociatedItem { .. } => ("Impl", "AssociatedItem"),
             SyntacticRelation::TraitAssociatedItem { .. } => ("Trait", "AssociatedItem"),
             SyntacticRelation::ImportedBy { .. } => ("Primary", "Import"),

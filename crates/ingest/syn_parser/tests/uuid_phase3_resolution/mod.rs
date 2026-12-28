@@ -1,5 +1,7 @@
 #[cfg(feature = "typed_type_graph")]
 pub mod associated_items;
+#[cfg(feature = "typed_type_graph")]
+pub mod initializer_items;
 pub mod mod_tree_construction;
 pub mod module_files;
 

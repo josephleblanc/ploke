@@ -407,7 +407,10 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         }
 
-        let user = self.names.at(module);
+        let user = match self.item_around(context.resolution_context_owner) {
+            Some(item) => self.names.around(item, module),
+            None => self.names.at(module),
+        };
         let Some((start, mut place)) = self.start_of_path(path, user)? else {
             return Ok(None);
         };
@@ -445,7 +448,11 @@ impl<'a> TypeRelationResolver<'a> {
         }
         let mut module = user.module;
         let start = self.skip_keywords(path, &mut module)?;
-        Ok(Some((start, self.names.at(module))))
+        let place = match start {
+            0 => user,
+            _ => self.names.at(module),
+        };
+        Ok(Some((start, place)))
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Result<&'a ImportNode, SynParserError> {
@@ -472,10 +479,15 @@ impl<'a> TypeRelationResolver<'a> {
             let root = self.names.root_of_extern_crate(import);
             return Ok(root.map(|root| root.module.into()).into_iter().collect());
         }
-        let user = self.names.at(module);
+        let user = self.names.around(import.id.into(), module);
         let paths_from_root = self.tree.paths_from_root();
-        let base = self.tree.import_base(module, import, paths_from_root);
-        let Some((start, mut place)) = self.start_of_path(path, self.names.at(base))? else {
+        let base = match paths_from_root {
+            true => self
+                .names
+                .at(self.tree.import_base(module, import, paths_from_root)),
+            false => user,
+        };
+        let Some((start, mut place)) = self.start_of_path(path, base)? else {
             return Ok(Vec::new());
         };
         let mut names = path[start..].iter().filter(|name| *name != "self");
@@ -627,6 +639,15 @@ impl<'a> TypeRelationResolver<'a> {
             }
         }
         Ok(resolved.map(|(_, target)| target))
+    }
+
+    /// The item of a module or block that `owner` is, or is a part of.
+    fn item_around(&self, owner: TypeResolutionScopeOwnerId) -> Option<PrimaryNodeId> {
+        match self.associated_owner_for_scope_owner(owner) {
+            Some(AssociatedItemOwnerId::Trait(id)) => Some(id.into()),
+            Some(AssociatedItemOwnerId::Impl(id)) => Some(id.into()),
+            None => PrimaryNodeId::try_from(owner.as_any()).ok(),
+        }
     }
 
     fn containing_module(&self, owner: AnyNodeId) -> Option<ModuleNodeId> {

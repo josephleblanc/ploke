@@ -51,7 +51,7 @@ pub use internal::{ToCozoUuid, ToUuidString};
 // Re-export category enums
 pub use internal::{
     AnyGenericParamId, AnyNodeId, AssociatedItemNodeId, AssociatedItemOwnerId, GenericParamOwnerId,
-    PrimaryNodeId, SecondaryNodeId, SelfScopeOwnerId, TypeUseOwnerId,
+    InitializerId, PrimaryNodeId, SecondaryNodeId, SelfScopeOwnerId, TypeUseOwnerId,
 };
 // --- macro rules ---
 // --- error types ---

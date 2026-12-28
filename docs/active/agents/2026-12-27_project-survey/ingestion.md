@@ -33,7 +33,7 @@ parser cannot know its real module path, its `mod` line, or anything in another 
 ### Stage 2: one file
 
 1. Edition 2015 is parsed with `syn` 1 and visited by a separate copy, `code_visitor_syn1.rs`. Other editions use `syn` 2.
-   A change to one visitor usually needs the same change in the other. The 2015 copy has no generics and no associated consts or types (F10).
+   A change to one visitor usually needs the same change in the other.
 2. `supported_syntax::check_file` rejects types and `cfg` conditions the graph cannot represent. The visitors cannot return
    errors, so **anything that should fail must be checked here, before visiting**.
 3. The file's module path is guessed from its place under `src/` (ADR-005). `#[path]` is corrected in stage 3.
@@ -69,13 +69,14 @@ Before, files were matched by a path guessed from their place on disk and correc
 missed them, which caused F61.
 
 - An associated const has an `AssocConstNodeId` and a free one a `ConstNodeId`, and the same for types. Each belongs to one set, so confusing the two does not compile. rustc separates them the same way (`AssocConst`, `AssocTy`).
-- `Contains` comes only from modules. The rescan panics if it finds another source.
+- `Contains` comes only from modules, by its type.
+- An item in the block of a const or static, as in `const _: () = { impl … }`, has two edges: `InitializerItem` from the const or static, and `Contains` from the nearest module.
+  The first says who sees its name: only the block. The second keeps the way to the file, on which the queries below rely.
 - `Contains` stops at a `mod foo;` line and does not continue into the file. About 15 queries in `ploke-db` climb `Contains` until
   they reach a file, and rely on this. The link from the line to its file is a different relation.
 - A trait's `type Item;` without a default has a node without a type. Its bounds are kept on the trait, with the position and name of the item.
-- Functions defined inside a function body are not modelled (ADR-024). Items inside a const's value are, for example
-  `const _: () = { impl … }`. Both are deliberate.
-- A `use` line outside a module is ignored, by decision (archived phase 2 note 9).
+- Items inside executable code are not modelled: function bodies, closures, and blocks deeper in the value of a const or static (ADR-024). Items directly in the block that is the value are.
+- A `use` line counts in a module and in the block of a const or static. Elsewhere it is ignored, since what is around it is not modelled either (archived phase 2 note 9).
 
 ### IDs
 
@@ -117,7 +118,7 @@ and a type from `std` look the same.
 
 - A table's key is its columns named in `ID_KEYWORDS`, plus those in `keyed_by`. If two rows share a key, the later one silently replaces the earlier (F38).
 - Every row keeps its history. See the [Cozo guide](../../../dependency_details/cozo/time-travel-in-ploke.md).
-- Rows are written one at a time. A failure part way leaves a partial crate (F44).
+- A crate is written row by row to an empty database in memory, and its differences then go to the real one in one transaction.
 - The links of the module trees are stored with the other edges since 2026-12-28: `ResolvesToDefinition` and `CustomPath` from a `mod` line to its file, and `ImportedBy` from an item to an import (F39).
 
 ## 3. What happens after an edit
@@ -149,17 +150,17 @@ This matters most for the loop, which edits, rescans and then looks things up.
 |---|---|---|---|
 | 1 | An edge joins only the kinds it is meant for | Types | Yes |
 | 2 | Only the parser creates typed IDs | Types, but `ModuleNodeId::new_test` is public; since 2026-12-28 only tests use it | Almost |
-| 3 | Syntax the graph cannot represent fails the crate | Run time, for types and `cfg` only | No: F29, F32, F34 |
+| 3 | Syntax the graph cannot represent fails the crate | Run time, for types and `cfg` only | No: F32, F34. What macros produce is reported, not refused |
 | 4 | Two items never share an ID | Run time, after merging | Yes, since 2026-12-28 (F52) |
 | 5 | An associated item has exactly one owner edge | Nothing | In every run I did |
 | 6 | `Contains` comes only from modules and does not cross files | Types for the first half, nothing for the second | Yes |
 | 7 | A module's path is that of its declarations | One walk from the root, before the tree is built | Yes, since 2026-12-28. A file used by two targets under different paths has the first one |
 | 8 | Two modules never share a path | Run time | Yes |
-| 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
+| 9 | A link is stored only when proved | Types and resolver | Yes. Misses are reported with a cause (`cargo xtask unresolved`) |
 | 10 | The database holds exactly the items in the source | One function for every write, and `rescan_equals_index.rs` | Yes, for indexed code. Not for a crate that left its workspace (F74) |
 | 11 | Every edge points to a stored item | Nothing | In every run I did |
 | 12 | A stored position is used only if the file has not changed since it was stored | Run time, by the hash of the bytes | Yes |
-| 13 | Both visitors produce the same graph for code that both editions accept | Nothing | No: F10 |
+| 13 | Both visitors produce the same graph for code that both editions accept | Nothing | No difference is known since F10 was fixed |
 
 Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start there.
 
@@ -168,9 +169,9 @@ Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start 
 | Change | Also affected |
 |---|---|
 | What goes into an ID | All saved databases and test fixtures; the rescan, which needs stable file IDs; embeddings, which are stored by ID |
-| Where a node is kept (its own list or inside its owner) | `prune`, `retain_all`, the transform, and the rescan's filter |
+| Where a node is kept (its own list or inside its owner) | `prune`, `retain_all` and the transform |
 | A new item kind | Both visitors, the ID sets, `prune`, `retain_all`, the schema, `NodeType` in `ploke-db`, and the rescan |
-| A new relation | `SyntacticRelation`, the rescan's parent filter, and every query that climbs edges |
+| A new relation | `SyntacticRelation`, `schema/edges.rs` in `ploke-transform`, and every query that climbs edges. The compiler finds the first two |
 | A table's columns | Its key, the fixtures, and saved databases |
 | `Contains` | The queries in `ploke-db` that climb to a file |
 
@@ -182,7 +183,7 @@ Reasons are in the Claude doc of this guide, under "Deliberate choices".
 - Function bodies are not modelled (ADR-024).
 - Items under `cfg(test)` are always kept (ADR-021).
 - All targets share one graph, with a module tree each. By default the database does not record which target has which item.
-- Impl positions in IDs are a known stopgap (KL-001). Your note prefers a logical impl that joins several blocks and keeps each distinct.
+- Impls with the same header are numbered (KL-001, F51). Your note prefers a logical impl that joins several blocks and keeps each distinct.
 - `Self`, primitives, built-in and external types are never link targets.
 - Dependencies are not linked (ADR-003).
 - Macro expansion is a later pass, not part of the visitors.

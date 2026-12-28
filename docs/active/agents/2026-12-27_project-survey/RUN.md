@@ -52,6 +52,7 @@ Added on 2026-12-28 under the rule below, worst first. Evidence in brackets.
 | 13 | A deeply nested type must not abort the program (F24) [`typenum`, 2 versions] | Both parse, or give an error |
 | 14 | Link imports without reading the whole graph for each name (F83, TASKS 6.6) [`ash` does not finish in 100 s] | `ash` finishes; the links are the same |
 | 15 | Give items in the block of a const or static their own scope (F98) [valid Rust is refused: `typenum` twice, and a test of `regex-automata`] | The const or static contains them, not the module. Names in the block come before those of the module, as in rustc |
+| 16 | The error for a package with a file that does not parse names each such file and its error [for `erased-serde` and `fxhash` it says only "13 succeeded, 1 failed"] | `SynParserError::PartialParsing` |
 
 ## After the queue
 
@@ -186,3 +187,15 @@ One entry for each session: date, task, result, commit, what is next.
 - 2026-12-28: **Task 13 done** (F24). The parsing threads have a stack of 64 MB. `typenum` no longer aborts the program. It ends in an error now, because of two `struct Null` in two `const _` (F98, task 15).
 - 2026-12-28: **Task 14 done** (F83). Three places read far too much for each name: every list of the graph, all generic parameters of the package, and all items behind a glob import. Each is now read once for a tree. `ash` finishes, in 11 s (debug build, nearly all of it parsing). `syn` with its tests takes 1.7 s, before 32 s. The run on all packages takes 1:54, before 3:25.
   The results of the other packages are the same, byte for byte. No test measures time, since that would fail at random on a busy machine.
+- 2026-12-28: **Task 15, design.** A new relation `InitializerItem` (const or static → item) beside `Contains`, which stays. About 20 queries climb `Contains` to find the file of an item, so replacing it would change them all for 15 packages. Both ends have typed IDs; the new set is `InitializerId`.
+  Only items directly in the block count. Deeper ones (closures, inner blocks) are executable code, which ADR-024 leaves out. In the 936 packages that is 326 impls, 123 structs, 55 traits, 39 functions and some others in 15 packages for the first kind, and 15 items in 6 packages for the second.
+  `use` lines in such a block were dropped. Note 9 of the archived phase 2 limitations gives the reason, "we aren't yet parsing that granularly", and asks to look at it again when we do. They are now read there, and still not in functions.
+- 2026-12-28: **Review of tasks 11 to 14** by a new sub-agent, with small packages as proof (scratch folder, `review1114/`). No loosened check, no weakened test, and the speed change alters no result. But two regressions refuse valid packages, and I had not noticed them. To fix, worst first:
+  1. Task 12: an `extern` block under `#[wasm_bindgen]` is the input of a macro. Its `fn new()` becomes a method, not a function of the module. `js-sys` has two and is refused.
+  2. Fix of tasks 8 and 9: a module's own `enum Error` does not hide a `struct Error(String)` from a glob import, since the struct is also a value. The package is refused.
+  3. An import from another crate does not hide the same name from a glob import, so a type can be linked to the wrong item (`windows-registry`). Known as the gap in F36, but a wrong link is worse than a missing one.
+  4. The first pass over the imports does not ask who may see an item, so `use crate::errors::Error` leads to a private `use` in `jni`. The second pass does ask.
+  5. `cfg` on parameters and generic parameters is ignored (new, F100). 6. Four small faults in lookup and reporting. 7. Clean-up of my own code. 8. "rustc accepts 128 levels" is wrong.
+- 2026-12-28: **Task 15 done** (F98). `typenum` 1.18 and 1.20 now link; of the 936 packages 933 do, and the other three are known. In 13 packages the links differ. Every lost one that I looked at was wrong: a glob import had brought in a const or module that only its block sees. Nine packages stored with rows equal to the graph.
+  Fifteen suites: no new failure, five new tests. The 19 `github_clones` tests of `syn_parser` cannot run here, since their folder is missing.
+- 2026-12-28: The owner is back and asks to wind down: finish what is begun, then take stock. No new tasks after the fixes for the review.

@@ -2,9 +2,10 @@
 use super::nodes::{AnyNodeId, PrimaryNodeIdTrait};
 use crate::parser::nodes::{
     AnyGenericParamId, AssociatedItemNodeId, ConstGenericParamNodeId, EnumNodeId, FieldNodeId,
-    GenericParamOwnerId, ImplNodeId, ImportNodeId, ModuleNodeId, OrdinaryTypeSourceId,
-    OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StructNodeId, TraitNodeId,
-    TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
+    GenericParamOwnerId, ImplNodeId, ImportNodeId, InitializerId, ModuleNodeId,
+    OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StructNodeId,
+    TraitNodeId, TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId,
+    VariantNodeId,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -234,6 +235,13 @@ pub enum SyntacticRelation {
         target: VariantNodeId,
     },
 
+    /// An item in the block of a const or static, as in `const _: () = { impl Lamp { .. } };`. As in rustc,
+    /// only the block sees its name. The nearest module has a [`Contains`](Self::Contains) relation to it too.
+    InitializerItem {
+        source: InitializerId,
+        target: PrimaryNodeId,
+    },
+
     /// Impl block contains an associated item (method, type, const).
     /// Source: ImplNodeId
     /// Target: AssociatedItemNodeId (Restricts target to valid associated item types)
@@ -341,6 +349,7 @@ impl SyntacticRelation {
             SyntacticRelation::UnionField { source, .. } => source.into(),
             SyntacticRelation::VariantField { source, .. } => source.into(),
             SyntacticRelation::EnumVariant { source, .. } => source.into(),
+            SyntacticRelation::InitializerItem { source, .. } => source.into(),
             SyntacticRelation::ImplAssociatedItem { source, .. } => source.into(),
             SyntacticRelation::TraitAssociatedItem { source, .. } => source.into(),
         }
@@ -360,6 +369,7 @@ impl SyntacticRelation {
             SyntacticRelation::UnionField { target, .. } => target.into(),
             SyntacticRelation::VariantField { target, .. } => target.into(),
             SyntacticRelation::EnumVariant { target, .. } => target.into(),
+            SyntacticRelation::InitializerItem { target, .. } => target.into(),
             SyntacticRelation::ImplAssociatedItem { target, .. } => target.into(),
             SyntacticRelation::TraitAssociatedItem { target, .. } => target.into(),
         }
@@ -395,6 +405,7 @@ impl SyntacticRelation {
             SyntacticRelation::UnionField { .. } => "UnionField",
             SyntacticRelation::VariantField { .. } => "VariantField",
             SyntacticRelation::EnumVariant { .. } => "EnumVariant",
+            SyntacticRelation::InitializerItem { .. } => "InitializerItem",
             SyntacticRelation::ImplAssociatedItem { .. } => "ImplAssociatedItem",
             SyntacticRelation::TraitAssociatedItem { .. } => "TraitAssociatedItem",
         }
@@ -460,6 +471,9 @@ impl std::fmt::Display for SyntacticRelation {
             SyntacticRelation::EnumVariant { source, target } => {
                 write!(f, "EnumVariant({} → {})", source, target)
             }
+            SyntacticRelation::InitializerItem { source, target } => {
+                write!(f, "InitializerItem({} → {})", source, target)
+            }
             SyntacticRelation::ImplAssociatedItem { source, target } => {
                 write!(f, "ImplAssociatedItem({} → {})", source, target)
             }
@@ -502,6 +516,7 @@ impl TryInto<ScopeKind> for SyntacticRelation {
             Self::TraitAssociatedItem { .. } => Ok(ScopeKind::RequiresParent), // e.g., MyTrait::assoc_fn()
 
             // Relations that don't fit the ScopeKind model
+            Self::InitializerItem { .. } => Err(RelationConversionError::NotApplicable(self)),
             Self::ResolvesToDefinition { .. } => Err(RelationConversionError::NotApplicable(self)),
             Self::Sibling { .. } => Err(RelationConversionError::NotApplicable(self)),
         }

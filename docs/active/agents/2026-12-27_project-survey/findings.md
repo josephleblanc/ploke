@@ -64,7 +64,7 @@ build when turned on.
 In `code_visitor_syn1.rs`, `process_generics_syn1` (line 170) is a stub that returns
 an empty list, so generic parameters are never recorded. Associated consts and types
 in impls and traits are skipped (`TODO` at lines 1863 and 2078). The current-edition
-visitor handles all of these.
+visitor handles all of these. *Fixed 2026-12-28:* generics with F89, associated items with F64.
 
 **F11. The edition-2015 keyword rewrite cannot be reached.**
 `analyze_file_phase2` sends every edition-2015 file to the older parser and returns
@@ -601,6 +601,9 @@ Known difference from rustc: a glob import that brings nothing visible counts as
 **F98. Items inside a block of an initializer are stored as items of the module.** In `static A: X = Lazy::new(|| { let a = { static B: .. }; let b = { static B: .. }; .. })`, both `B` get the same ID, as if they stood beside `A`. This is valid Rust. `regex-automata` 0.4.9 has it in a generated test, so its integration test is left out, with a message.
 Items inside function bodies are not modelled at all (ADR-024). rustc gives each block with items its own scope.
 The same in `const _: () = { pub struct Null; .. }`: there the IDs differ, since the const is part of them, but the names count for the whole module. `typenum` has two such `Null` in one module, and with enough stack to parse it (F24) it is refused with "multiple type candidates". An import could also lead to such an item, which rustc
-does not allow. *Proved. Not fixed:* the graph has no edge from a const or static to the items in it, so this is a change of the model (task 15 in RUN.md).
+does not allow. *Proved.*
+**Fixed 2026-12-28.** A new relation `InitializerItem` goes from the const or static (`InitializerId`) to each item directly in its block, `use` lines included, which were dropped before. Names are looked up in the block, then in the blocks around it, then in the module, as in rustc. Nothing outside sees them.
+Items deeper in the value are in executable code and no longer in the graph, as ADR-024 says for function bodies. Test: `initializer_items.rs`.
+If the block imports a name whose target ploke does not know, such as one from another crate, the lookup stops there. The name then has no link and is reported, instead of leading to an item of the module that rustc would not take. Glob imports in modules still have the gap described under F36: there such a name does not hide the one from the glob.
 
 **F99. A file outside the package that `#[path]` names is not read.** rustc reads it. An existing test, `test_path_attribute_handling`, expects that there is no link. Published packages cannot have such files, so the 936 packages say nothing. Reading them would let ploke index files outside the folder that the user chose, so this is a question for the owner.
