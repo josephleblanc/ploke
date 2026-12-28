@@ -1,5 +1,7 @@
 # KL-001 Impl relation dup
 
+**Resolved 2026-12-28** with option 1: impls with the same header in one module are numbered (`VisitorState::repeatable_node_id`).
+
 ## Description
 
 Duplicate relations for multiple unnamed impl blocks in same file with same struct.

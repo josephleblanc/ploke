@@ -131,6 +131,10 @@ pub enum SynParserError {
         second: ClashingItem,
     },
 
+    /// A source file and its package folder are not given in the same form.
+    #[error(transparent)]
+    PackagePath(#[from] ploke_core::NoPathInPackage),
+
     /// A relation is in a merged graph twice.
     #[error("The relation {0} is in the graph twice")]
     RepeatedRelation(SyntacticRelation),
@@ -546,6 +550,7 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::InternalState(_) => "internal_state",
             SynParserError::DuplicateNode(_) => "duplicate_node",
             SynParserError::SharedId { .. } => "shared_id",
+            SynParserError::PackagePath(_) => "package_path",
             SynParserError::RepeatedRelation(_) => "repeated_relation",
             SynParserError::NotFound(_) => "not_found",
             SynParserError::NodeValidation(_) => "node_validation",

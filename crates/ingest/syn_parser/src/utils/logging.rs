@@ -813,7 +813,7 @@ impl LogErrorConversion for VisitorState {
             "GenericParamNodeId".log_id(),
             generic_param_name.log_name(),
             item_kind.log_vis_debug(),
-            self.current_file_path.display().to_string().log_path(),
+            self.current_file_path.to_string().log_path(),
             self.current_module_path.join("::").log_path()
         );
         // Consider adding more context like parent_scope_id if helpful
@@ -832,7 +832,7 @@ impl LogErrorConversion for VisitorState {
             "ImportNodeId".log_id(),
             import_name.log_name(),
             import_path.join("::").log_path(),
-            self.current_file_path.display().to_string().log_path(),
+            self.current_file_path.to_string().log_path(),
             self.current_module_path.join("::").log_path()
         );
     }
@@ -848,7 +848,7 @@ impl LogErrorConversion for VisitorState {
             "AnyNodeId".log_id(),
             "FunctionNodeId".log_id(),
             function_name.log_name(),
-            self.current_file_path.display().to_string().log_path(),
+            self.current_file_path.to_string().log_path(),
             self.current_module_path.join("::").log_path()
         );
     }
@@ -860,7 +860,7 @@ impl LogErrorConversion for VisitorState {
             "AnyNodeId".log_id(),
             "MacroNodeId".log_id(),
             macro_name.log_name(),
-            self.current_file_path.display().to_string().log_path(),
+            self.current_file_path.to_string().log_path(),
             self.current_module_path.join("::").log_path()
         );
     }

@@ -1,6 +1,6 @@
 #![cfg(test)]
 use itertools::Itertools;
-use ploke_core::{ItemKind, NodeId};
+use ploke_core::{ItemKind, NodeId, PackagePath};
 #[cfg(not(feature = "typed_type_graph"))]
 use ploke_core::{TypeId, TypeKind};
 use std::fs::File;
@@ -174,7 +174,7 @@ impl<'a> ParanoidArgs<'a> {
 
         let generated_id = NodeId::generate_synthetic(
             target_data.crate_namespace,
-            &target_file_path,
+            &PackagePath::new(&fixture_root, &target_file_path).expect("a path in the fixture"),
             &exp_path_string,
             self.ident,
             self.item_kind,                    // Use self.item_kind from ParanoidArgs

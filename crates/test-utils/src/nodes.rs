@@ -1,7 +1,7 @@
 use std::path;
 
 use ploke_common::fixtures_crates_dir;
-use ploke_core::{ItemKind, NodeId};
+use ploke_core::{ItemKind, NodeId, PackagePath};
 use syn_parser::{
     TestIds,
     parser::{ParsedCodeGraph, graph::GraphAccess, nodes::*, visitor::calculate_cfg_hash_bytes},
@@ -137,7 +137,7 @@ impl<'a> ParanoidArgs<'a> {
 
         let generated_id = NodeId::generate_synthetic(
             target_data.crate_namespace,
-            &target_file_path,
+            &PackagePath::new(&fixture_root, &target_file_path).expect("a path in the fixture"),
             &exp_path_string,
             self.ident,
             self.item_kind,                    // Use self.item_kind from ParanoidArgs

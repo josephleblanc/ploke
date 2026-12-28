@@ -1,7 +1,7 @@
 use colored::Colorize;
-use ploke_core::ItemKind;
 use ploke_core::byte_hasher::ByteHasher;
 use ploke_core::file_hash::FileHash;
+use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -678,6 +678,7 @@ fn active_configuration(
 fn analyze_file_phase2_syn1(
     file_content: String,
     file_path: PathBuf,
+    package_path: PackagePath,
     crate_namespace: Uuid,
     logical_module_path: Vec<String>,
     crate_context: &crate::discovery::CrateContext,
@@ -701,7 +702,7 @@ fn analyze_file_phase2_syn1(
     let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
 
     // Create VisitorState
-    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf(), active_cfg);
+    let mut state = state::VisitorState::new(crate_namespace, package_path, active_cfg);
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1
@@ -722,7 +723,7 @@ fn analyze_file_phase2_syn1(
 
     let root_module_node_id = NodeId::generate_synthetic(
         crate_namespace,
-        &file_path,
+        &state.current_file_path,
         &root_module_parent_path,
         &root_module_name,
         ItemKind::Module,
@@ -789,6 +790,7 @@ fn analyze_file_phase2_syn1(
 #[instrument(target = TRACE_TARGET_INVARIANTS, skip(crate_context), fields(root_module_name))]
 pub fn analyze_file_phase2(
     file_path: PathBuf,
+    package_path: PackagePath,
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
     crate_context: &crate::discovery::CrateContext,
@@ -817,6 +819,7 @@ pub fn analyze_file_phase2(
         return analyze_file_phase2_syn1(
             file_content,
             file_path,
+            package_path,
             crate_namespace,
             logical_module_path,
             crate_context,
@@ -836,7 +839,7 @@ pub fn analyze_file_phase2(
     let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
 
     // 1. Create VisitorState with the provided context
-    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf(), active_cfg);
+    let mut state = state::VisitorState::new(crate_namespace, package_path, active_cfg);
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
 
@@ -860,7 +863,7 @@ pub fn analyze_file_phase2(
 
     let root_module_node_id = NodeId::generate_synthetic(
         crate_namespace,
-        &file_path,
+        &state.current_file_path,
         &root_module_parent_path, // Use parent path for ID generation context
         &root_module_name,
         ItemKind::Module,          // Pass correct ItemKind
@@ -870,7 +873,7 @@ pub fn analyze_file_phase2(
     // #[cfg(test)]
     debug_file_module_id_gen(
         crate_namespace,
-        &file_path,
+        state.current_file_path.as_path(),
         &root_module_parent_path,
         &root_module_name,
         ItemKind::Module,
@@ -979,6 +982,7 @@ validate_unique_rels = <deferred>", file_path.display());
 #[cfg(not(feature = "cfg_eval"))]
 pub fn analyze_file_phase2(
     file_path: PathBuf,
+    package_path: PackagePath,
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
 ) -> Result<ParsedCodeGraph, syn::Error> {
@@ -1005,7 +1009,7 @@ pub fn analyze_file_phase2(
     supported_syntax::check_file(&file)?;
 
     // 1. Create VisitorState with the provided context
-    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf());
+    let mut state = state::VisitorState::new(crate_namespace, package_path);
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
 
@@ -1029,7 +1033,7 @@ pub fn analyze_file_phase2(
 
     let root_module_node_id = NodeId::generate_synthetic(
         crate_namespace,
-        &file_path,
+        &state.current_file_path,
         &root_module_parent_path, // Use parent path for ID generation context
         &root_module_name,
         ItemKind::Module,          // Pass correct ItemKind
@@ -1039,7 +1043,7 @@ pub fn analyze_file_phase2(
     // #[cfg(test)]
     debug_file_module_id_gen(
         crate_namespace,
-        &file_path,
+        state.current_file_path.as_path(),
         &root_module_parent_path,
         &root_module_name,
         ItemKind::Module,
@@ -1247,10 +1251,12 @@ pub fn analyze_files_parallel(
             let selected_roots = selected_target_roots(crate_context);
 
             parse_inputs.into_par_iter().map(move |input| {
+                let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
                 // Call the single-file worker function with its specific context + logical path
                 #[cfg(not(feature = "cfg_eval"))]
                 let parsed = analyze_file_phase2(
                     input.file_path.clone(),
+                    package_path,
                     crate_context.namespace,
                     input.logical_path, // Pass the derived path
 
@@ -1263,6 +1269,7 @@ pub fn analyze_files_parallel(
                 #[cfg(feature = "cfg_eval")]
                 let parsed = analyze_file_phase2(
                     input.file_path.clone(),
+                    package_path,
                     crate_context.namespace,
                     input.logical_path, // Pass the derived path
                     crate_context

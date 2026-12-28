@@ -12,7 +12,7 @@ use crate::parser::types::{
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
-use ploke_core::ItemKind;
+use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
@@ -21,13 +21,13 @@ use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type}
 
 use {
     crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
-    std::path::PathBuf, uuid::Uuid,
+    uuid::Uuid,
 };
 
 pub struct VisitorState {
     pub(crate) code_graph: CodeGraph,
     pub(crate) crate_namespace: Uuid, // Namespace for the crate being parsed
-    pub(crate) current_file_path: PathBuf, // Path of the file being parsed by this visitor instance
+    pub(crate) current_file_path: PackagePath, // Path of the file being parsed by this visitor instance
     // --- End Conditional Fields ---
 
     // Removed type_map cache (Arc<DashMap<String, TypeId>>)
@@ -80,7 +80,7 @@ impl VisitorState {
 
     pub(crate) fn new(
         crate_namespace: Uuid,
-        current_file_path: PathBuf,
+        current_file_path: PackagePath,
         active_cfg: ActiveCfg,
     ) -> Self {
         Self {

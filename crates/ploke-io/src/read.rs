@@ -103,6 +103,7 @@ impl From<String> for FileHashData {
 pub(crate) mod tests {
     use super::*;
     use ploke_common::{fixtures_crates_dir, workspace_root};
+    use ploke_core::PackagePath;
     use ploke_test_utils::{setup_db_full, setup_db_full_embeddings};
     use std::fs;
     use syn_parser::discovery::run_discovery_phase;
@@ -117,7 +118,7 @@ pub(crate) mod tests {
     pub(crate) fn tracking_hash(content: &str) -> TrackingHash {
         let file = syn::parse_file(content).expect("Failed to parse content");
         let tokens = file.into_token_stream();
-        let file_path = PathBuf::from("placeholder.txt");
+        let file_path = PackagePath::new("".as_ref(), "placeholder.txt".as_ref()).unwrap();
         TrackingHash::generate(ploke_core::PROJECT_NAMESPACE_UUID, &file_path, &tokens)
     }
 
@@ -130,7 +131,8 @@ pub(crate) mod tests {
         let file = syn::parse_file(content).expect("Failed to parse content");
         let tokens = file.into_token_stream();
 
-        TrackingHash::generate(namespace, file_path, &tokens)
+        let file_path = PackagePath::new(file_path.parent().unwrap(), file_path).unwrap();
+        TrackingHash::generate(namespace, &file_path, &tokens)
     }
 
     // Tests to move here:

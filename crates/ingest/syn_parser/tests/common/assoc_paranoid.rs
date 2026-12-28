@@ -8,7 +8,7 @@
 //! `expected_cfg` should be `None` or `Some(&[])`.
 
 use itertools::Itertools;
-use ploke_core::{ItemKind, NodeId};
+use ploke_core::{ItemKind, NodeId, PackagePath};
 use syn_parser::TestIds;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
@@ -190,7 +190,7 @@ impl<'a> AssocParanoidArgs<'a> {
 
         let generated_id = NodeId::generate_synthetic(
             target_data.crate_namespace,
-            &target_file_path,
+            &PackagePath::new(&fixture_root, &target_file_path).expect("a path in the fixture"),
             &exp_path_string,
             self.ident,
             ItemKind::Method,

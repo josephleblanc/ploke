@@ -368,6 +368,7 @@ nothing is lost, but the column is wrong. *Read.*
 **F51. Impl IDs change when anything above the impl changes.** `name_impl` in `code_visitor.rs` adds the byte span to the
 impl's name, which is hashed into its ID, and methods hash the impl as their parent. Adding a comment at the top of a file
 changed the IDs of an impl and its method; a free function kept its ID. *Proved.*
+*Fixed 2026-12-28.* An ID uses the header of the impl and, among impls of one module with the same header, a number in source order. As in rustc, adding such an impl above another shifts the number.
 
 **F52. A macro defined twice in one module crashes or loses a definition.** Rust lets a later `macro_rules!` replace an earlier one
 of the same name. Both get the same ID, because an ID has no position in it. If their file is not part of the target, the count check in
@@ -528,3 +529,6 @@ Test: `a_type_path_follows_file_modules_and_prefers_local_names`.
 definition path". An item that should be gone and has no twin stays without a message. *Seen 2026-12-28; the second part read, not proved. Not fixed.*
 
 **F86. `use a::B as _;` was stored with the path `a::B::_`.** The `_` was added to keep IDs apart, and went into the path too, so the import never linked. *Fixed 2026-12-28.* Test: `repeated_macros_and_imports_are_all_kept`.
+
+**F87. The hash that says a stored crate is current did not cover the code that makes the IDs.** It covered `ploke-transform` and `syn_parser`, and not `ploke-core`, the parser's macros or `Cargo.lock`. After a change there, a crate
+with the old IDs would have counted as current. *Read by a reviewer; fixed 2026-12-28* (`ploke-transform/build.rs`).

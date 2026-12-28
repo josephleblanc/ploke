@@ -636,7 +636,7 @@ impl<'a> CodeVisitor<'a> {
         self.register_in_module(item_name, item_kind, node_id)
     }
 
-    /// Like `register_new_node_id`, for what Rust lets a module repeat: a `macro_rules!` and a `use`.
+    /// Like `register_new_node_id`, for what Rust lets a module repeat: an impl with the same header, a `macro_rules!` and a `use`.
     fn register_repeatable(
         &mut self,
         item_name: &str,
@@ -1780,7 +1780,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     // Visit impl blocks
     fn visit_item_impl(&mut self, item_impl: &'ast ItemImpl) {
         let impl_span = item_impl.extract_span_bytes();
-        let impl_name = name_impl(item_impl, impl_span); // Use helper to generate a name for the impl block
+        let impl_name = name_impl(item_impl); // Use helper to generate a name for the impl block
         #[cfg(feature = "cfg_eval")]
         {
             use crate::parser::visitor::attribute_processing::should_include_item;
@@ -1804,7 +1804,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Register the new node ID and get parent module ID
         let registration_result =
-            self.register_new_node_id(&impl_name, ItemKind::Impl, cfg_bytes.as_deref());
+            self.register_repeatable(&impl_name, ItemKind::Impl, cfg_bytes.as_deref());
         if registration_result.is_none() {
             return;
         } // Skip if parent module not found
@@ -1998,7 +1998,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             ---- impl_node_id: {} --
             current_file_path: {}
             current_module_path: {:?}
-            current_mod: {:?}\nimpl_node: {:#?}\n{:-^40}", "", impl_node_id, self.state.current_file_path.display(), self.state.current_module, self.state.current_module_path, impl_node, "");
+            current_mod: {:?}\nimpl_node: {:#?}\n{:-^40}", "", impl_node_id, self.state.current_file_path, self.state.current_module, self.state.current_module_path, impl_node, "");
 
         // Now add the ImplAssociatedItem relations using methods from the created impl_node
         // ANCHOR: impl_method_relations
@@ -3004,7 +3004,7 @@ use statement ident: {:?}
 }
 
 /// Helper function to name item_impol in visit_item_impl
-fn name_impl(item_impl: &ItemImpl, span: (usize, usize)) -> String {
+fn name_impl(item_impl: &ItemImpl) -> String {
     // Naming:
     // `impl MyStruct { ... }`
     // `self_type_str`: `"MyStruct"`
@@ -3054,8 +3054,6 @@ fn name_impl(item_impl: &ItemImpl, span: (usize, usize)) -> String {
     }
 
     name_parts.push(self_type_str);
-    // Include a deterministic span suffix to avoid duplicate impl IDs in the same module.
-    name_parts.push(format!("@{}:{}", span.0, span.1));
 
     name_parts.join(" ")
 }

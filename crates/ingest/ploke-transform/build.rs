@@ -6,7 +6,14 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let mut files = Vec::new();
-    for dir in ["src", "../syn_parser/src"] {
+    // Everything here can change a row: `ploke-core` makes the IDs, and `Cargo.lock` has the version of `syn`.
+    for dir in [
+        "src",
+        "../syn_parser/src",
+        "../../ploke-core/src",
+        "../../../proc_macros/syn_parser",
+        "../../../Cargo.lock",
+    ] {
         println!("cargo:rerun-if-changed={dir}");
         add_files(Path::new(dir), &mut files);
     }
@@ -19,13 +26,12 @@ fn main() {
     println!("cargo:rustc-env=INGEST_CODE_HASH={:016x}", hasher.finish());
 }
 
-fn add_files(dir: &Path, files: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("read source folder") {
-        let path = entry.expect("read source folder").path();
-        if path.is_dir() {
-            add_files(&path, files);
-        } else {
-            files.push(path);
-        }
+fn add_files(path: &Path, files: &mut Vec<PathBuf>) {
+    if !path.is_dir() {
+        files.push(path.to_path_buf());
+        return;
+    }
+    for entry in std::fs::read_dir(path).expect("read source folder") {
+        add_files(&entry.expect("read source folder").path(), files);
     }
 }

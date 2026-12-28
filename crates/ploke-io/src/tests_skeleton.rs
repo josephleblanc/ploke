@@ -46,6 +46,7 @@ use crate::read::tests::tracking_hash;
 
 use super::*;
 use ploke_common::{fixtures_crates_dir, workspace_root};
+use ploke_core::PackagePath;
 use ploke_test_utils::setup_db_full_multi_embedding;
 use ploke_test_utils::{setup_db_full, setup_db_full_embeddings};
 use std::fs;
@@ -102,7 +103,8 @@ fn tracking_hash_with_path(content: &str, file_path: &std::path::Path) -> Tracki
     let file = syn::parse_file(content).expect("Failed to parse content");
     let tokens = file.into_token_stream();
 
-    TrackingHash::generate(ploke_core::PROJECT_NAMESPACE_UUID, file_path, &tokens)
+    let file_path = PackagePath::new(file_path.parent().unwrap(), file_path).unwrap();
+    TrackingHash::generate(ploke_core::PROJECT_NAMESPACE_UUID, &file_path, &tokens)
 }
 
 #[tokio::test]

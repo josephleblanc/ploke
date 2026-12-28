@@ -52,6 +52,9 @@ pub mod embeddings;
 
 pub mod file_hash;
 
+mod package_path;
+pub use package_path::{NoPathInPackage, PackagePath};
+
 // Helper Hasher to collect bytes for UUID generation
 pub mod byte_hasher {
     use std::hash::Hasher;
@@ -125,7 +128,7 @@ mod ids {
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
 
-    use crate::{ItemKind, PROJECT_NAMESPACE_UUID}; // Import ItemKind
+    use crate::{ItemKind, PROJECT_NAMESPACE_UUID, PackagePath}; // Import ItemKind
     // Removed unused std::io import
 
     #[allow(dead_code, reason = "useful later")]
@@ -200,7 +203,7 @@ mod ids {
         ///
         /// # Arguments
         /// * `crate_namespace` - The UUID namespace of the crate being parsed.
-        /// * `file_path` - The absolute path to the file containing the item.
+        /// * `file_path` - The path of the file within its package.
         /// * `relative_path` - The logical module path within the file (e.g., `["inner_mod"]`).
         /// * `item_name` - The name of the item (e.g., function name, struct name).
         /// * `item_kind` - The kind of item (e.g., `ItemKind::Function`, `ItemKind::Struct`).
@@ -213,14 +216,14 @@ mod ids {
         /// A `NodeId::Synthetic` variant containing a UUIDv5 hash derived from the inputs.
         pub fn generate_synthetic(
             crate_namespace: uuid::Uuid,
-            file_path: &std::path::Path,
+            file_path: &PackagePath,
             relative_path: &[String],
             item_name: &str,
             item_kind: crate::ItemKind, // Use ItemKind from this crate
             parent_scope_id: Option<NodeId>,
             cfg_bytes: Option<&[u8]>,
         ) -> Self {
-            let fp_bytes: &[u8] = file_path.as_os_str().as_encoded_bytes();
+            let fp_bytes = file_path.id_bytes();
             // Use discriminant of ItemKind for hashing (stable and simple)
             let item_kind_bytes = (item_kind as u8).to_le_bytes();
 
@@ -235,7 +238,7 @@ mod ids {
                 .as_bytes()
                 .iter()
                 .chain(b"::FILE::")
-                .chain(fp_bytes)
+                .chain(&fp_bytes)
                 .chain(b"::REL_PATH::")
                 .chain(relative_path.join("::").as_bytes())
                 .chain(b"::PARENT_ID::")
@@ -370,7 +373,7 @@ mod ids {
         /// type before resolution.
         pub fn generate_synthetic(
             crate_namespace: Uuid,
-            file_path: &Path,
+            file_path: &PackagePath,
             type_kind: &TypeKind, // Use TypeKind from this crate
             related_type_ids: &[TypeId],
             parent_scope_id: NodeId, // NEW: Add parent scope context
@@ -379,11 +382,8 @@ mod ids {
             let mut hasher = ByteHasher::default();
 
             // Hash the context components
-            // Note: Hashing Path/PathBuf directly includes OS-specific separators.
-            // Hashing the string representation might be more portable if needed,
-            // but for now, direct hashing is simpler.
             crate_namespace.hash(&mut hasher);
-            file_path.hash(&mut hasher);
+            file_path.id_bytes().hash(&mut hasher);
 
             // Hash the structural components using their derived Hash impls
             type_kind.hash(&mut hasher);
@@ -526,11 +526,10 @@ mod ids {
         /// A more robust AST-based hash might be preferable in the future.
         pub fn generate(
             crate_namespace: Uuid,
-            file_path: &Path,
+            file_path: &PackagePath,
             item_tokens: &proc_macro2::TokenStream,
         ) -> Self {
-            // Use as_encoded_bytes() for potentially non-UTF8 paths
-            let fp_bytes = file_path.as_os_str().as_encoded_bytes();
+            let fp_bytes = file_path.id_bytes();
             let item_string = item_tokens.to_string();
 
             // Combine namespace, file path bytes, and item string bytes.
@@ -539,7 +538,7 @@ mod ids {
                 .as_bytes()
                 .iter()
                 .chain(b"::FILE::")
-                .chain(fp_bytes)
+                .chain(&fp_bytes)
                 .chain(b"::CONTENT::")
                 .chain(item_string.as_bytes())
                 .copied()

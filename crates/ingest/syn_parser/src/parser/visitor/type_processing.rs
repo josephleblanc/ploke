@@ -436,7 +436,7 @@ mod typed_tests {
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
     use crate::parser::visitor::ActiveCfg;
-    use ploke_core::{CrateId, ItemKind};
+    use ploke_core::{CrateId, ItemKind, PackagePath};
     use std::path::PathBuf;
     use uuid::Uuid;
 
@@ -459,7 +459,8 @@ mod typed_tests {
             inputs_hash: None,
         };
         let active_cfg = ActiveCfg::from_crate_context(&context).expect("known target");
-        let mut state = VisitorState::new(namespace, root.join("src/lib.rs"), active_cfg);
+        let lib = PackagePath::new(&root, &root.join("src/lib.rs")).expect("a path in the package");
+        let mut state = VisitorState::new(namespace, lib, active_cfg);
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
         state.current_primary_defn_scope.push(module_id.into());

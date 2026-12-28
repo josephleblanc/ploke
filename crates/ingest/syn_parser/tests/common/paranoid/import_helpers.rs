@@ -1,5 +1,5 @@
 use ploke_common::fixtures_crates_dir;
-use ploke_core::{ItemKind, NodeId};
+use ploke_core::{ItemKind, NodeId, PackagePath};
 use syn_parser::TestIds;
 use syn_parser::parser::{
     ParsedCodeGraph,                // Import calculate_cfg_hash_bytes
@@ -148,7 +148,7 @@ pub fn find_import_node_paranoid<'a>(
 
     let regenerated_id = NodeId::generate_synthetic(
         crate_namespace,
-        file_path,            // Use the file_path from the target_data
+        &PackagePath::new(&fixture_root, file_path).expect("a path in the fixture"), // Use the file_path from the target_data
         expected_module_path, // Use the module's definition path for context hashing
         id_gen_name.as_str(),
         item_kind,                       // Pass the correct ItemKind

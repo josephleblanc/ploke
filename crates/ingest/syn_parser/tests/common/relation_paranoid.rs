@@ -8,7 +8,7 @@
 //! should be typed and provenance-preserving in the same spirit as the node paranoid suites.
 
 use ploke_common::fixtures_crates_dir;
-use ploke_core::{ItemKind, NodeId};
+use ploke_core::{ItemKind, NodeId, PackagePath};
 use syn_parser::TestIds;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
@@ -489,7 +489,7 @@ fn resolve_exact_module_endpoint(
 
     let regenerated_id = NodeId::generate_synthetic(
         target_data.crate_namespace,
-        &target_data.file_path,
+        &PackagePath::new(&fixture_root, &target_data.file_path).expect("a path in the fixture"),
         &parent_path_vec,
         module.name(),
         ItemKind::Module,

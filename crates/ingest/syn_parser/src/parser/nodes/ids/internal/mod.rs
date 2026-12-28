@@ -473,7 +473,7 @@ impl GeneratesAnyNodeId for VisitorState {
         self.crate_namespace
     }
     fn current_file_path(&self) -> &std::path::Path {
-        &self.current_file_path
+        self.current_file_path.as_path()
     }
     fn current_module_path(&self) -> &[String] {
         &self.current_module_path
