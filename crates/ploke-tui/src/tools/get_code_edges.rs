@@ -212,15 +212,16 @@ for a more fuzzy search."#
             }));
         }
 
-        let resolved_item = match graph_resolve_exact(
+        let found = lookup_support::find_items(
             &ctx.state.db,
-            node_kind.as_relation(),
+            node_kind,
             &abs_path,
-            &mod_path,
+            mod_path,
             params.item_name.as_ref(),
-        ) {
-            Ok(t) if t.len() == 1 => t,
-            Ok(t) if t.is_empty() => {
+        );
+        let found = match found {
+            Ok(t) if t.nodes.len() == 1 => t,
+            Ok(t) if t.nodes.is_empty() => {
                 let hint = node_kind
                     .lookup_hint()
                     .map(|s| format!(" {s}"))
@@ -259,25 +260,20 @@ for a more fuzzy search."#
                 )));
             }
         };
-        let resolved_item_id = resolved_item[0].id;
+        let resolved_item_id = found.nodes[0].id;
 
-        let mod_path_vec = params
-            .module_path
-            .split("::")
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect_vec();
-        let resolved_edges = graph_resolve_edges(
+        let mut resolved_edges = graph_resolve_edges(
             &ctx.state.db,
             node_kind.as_relation(),
             &abs_path,
-            &mod_path_vec,
+            &found.module_path,
             &params.item_name,
         )?;
+        resolved_edges.retain(|edge| edge.source_id == resolved_item_id);
         let tool_results = ctx
             .state
             .io_handle
-            .get_snippets_batch(resolved_item)
+            .get_snippets_batch(found.nodes)
             .await
             .map_err(|e| {
                 ploke_error::Error::Internal(InternalError::CompilerError(format!(

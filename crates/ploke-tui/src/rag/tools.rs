@@ -8,7 +8,9 @@ crate, when we will have a real namespace uuid. */
 use ploke_core::rag_types::{
     ApplyCodeEditResult, GetFileMetadataResult, RequestCodeContextArgs, RequestCodeContextResult,
 };
-use ploke_core::{ArcStr, FileData, PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData};
+use ploke_core::{
+    ArcStr, EmbeddingData, FileData, PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData,
+};
 use ploke_db::NodeType;
 use ploke_error::{DomainError, InternalError};
 use ploke_io::read::{FileHashData, read_and_compute_filehash};
@@ -474,6 +476,31 @@ fn diff_chunk_with_context(
     out
 }
 
+fn owner_error(err: ploke_db::DbError) -> ToolError {
+    let err = format!("DB method owner lookup failed: {err}");
+    ToolError::new(ToolName::ApplyCodeEdit, ToolErrorCode::Internal, err)
+}
+
+fn owner_names(state: &AppState, methods: &[EmbeddingData]) -> Result<String, ToolError> {
+    let owners = methods
+        .iter()
+        .map(|method| ploke_db::helpers::method_owner(&state.db, method.id));
+    let owners: BTreeSet<String> = owners.collect::<Result<_, _>>().map_err(owner_error)?;
+    Ok(owners.into_iter().collect::<Vec<_>>().join(", "))
+}
+
+/// Leaves out methods of other types than the one `target` names.
+fn keep_named_owner(
+    state: &AppState,
+    target: &SemanticCanonTarget,
+    nodes: Vec<EmbeddingData>,
+) -> Result<Vec<EmbeddingData>, ToolError> {
+    let Some(owner) = target.owner_name() else {
+        return Ok(nodes);
+    };
+    ploke_db::helpers::keep_methods_of(&state.db, nodes, owner).map_err(owner_error)
+}
+
 #[derive(Debug, Clone)]
 enum SemanticCanonTarget {
     Primary {
@@ -527,7 +554,7 @@ fn split_canon_for_semantic_target(
 
     match node_type {
         NodeType::Method => {
-            if segs.len() < 4 {
+            if segs.len() < 3 {
                 return Err(
                     "Invalid 'canon': method targets must look like crate::module::Type::method"
                         .to_string(),
@@ -817,6 +844,7 @@ pub async fn resolve_code_edit_request(
                         return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
                     }
                 };
+                nodes = keep_named_owner(state, &semantic_target, nodes)?;
                 if nodes.is_empty() {
                     // Fallback: relaxed resolver (module-only) with post-filtering by normalized file path
                     let cands = match ploke_db::helpers::resolve_nodes_by_canon(
@@ -831,7 +859,7 @@ pub async fn resolve_code_edit_request(
                             return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
                         }
                     };
-                    let filtered: Vec<ploke_core::io_types::EmbeddingData> = cands
+                    let same_name: Vec<EmbeddingData> = cands
                         .into_iter()
                         .filter(|ed| {
                             if ed.file_path == abs_path {
@@ -843,6 +871,7 @@ pub async fn resolve_code_edit_request(
                             }
                         })
                         .collect();
+                    let filtered = keep_named_owner(state, &semantic_target, same_name.clone())?;
                     if filtered.is_empty() {
                         if matches!(node_type, NodeType::Function) {
                             let method_target =
@@ -870,6 +899,8 @@ pub async fn resolve_code_edit_request(
                                     return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
                                 }
                             };
+                            let method_nodes =
+                                keep_named_owner(state, &method_target, method_nodes)?;
                             if method_nodes.len() == 1 {
                                 return Err(function_to_method_hint(
                                     tool,
@@ -891,16 +922,15 @@ pub async fn resolve_code_edit_request(
                                 ));
                             }
                         }
-                        let cfiles: Vec<String> = filtered
-                            .iter()
-                            .map(|ed| ed.file_path.display().to_string())
-                            .collect();
-                        let err = format!(
-                            "No matching node found (strict+fallback) for canon={} in file={}; candidates files={:?}",
+                        let mut err = format!(
+                            "No matching node found (strict+fallback) for canon={} in file={}",
                             canon,
                             abs_path.display(),
-                            cfiles
                         );
+                        if semantic_target.owner_name().is_some() && !same_name.is_empty() {
+                            let owners = owner_names(state, &same_name)?;
+                            err.push_str(&format!("; types with a method `{item_name}`: {owners}"));
+                        }
                         return Err(ToolError::new(tool, ToolErrorCode::InvalidFormat, err));
                     }
                     if filtered.len() > 1 {

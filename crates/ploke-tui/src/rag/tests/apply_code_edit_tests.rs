@@ -41,7 +41,7 @@ fn restore_fixture() {
     backup_path.push(BACKUP_FIXTURE);
 
     // Read the backup file content
-    let backup_content = fs::read_to_string(&backup_path).unwrap_or_else(|e| {
+    let backup_content = std::fs::read_to_string(&backup_path).unwrap_or_else(|e| {
         panic!(
             "Failed to read backup fixture at {}: {}",
             backup_path.display(),
@@ -536,31 +536,80 @@ async fn resolve_code_edit_request_rejects_outside_tool_path_without_staging() {
     restore_fixture();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn resolve_code_edit_request_returns_ambiguity_error_without_staging() {
-    let (_fixture_guard, harness) = spawn_fixture_harness().await;
-    let edit_request = create_canonical_edit_request(
-        "src/impls.rs",
-        "crate::impls::SimpleStruct::trait_method",
-        NodeType::Method,
-        "fn trait_method(&self) -> i32 { 42 }",
-        Some(0.9),
-    );
-
-    let err = resolve_code_edit_request(&harness.state, &edit_request)
+/// The code each path would replace, or the error message.
+async fn edit_target(harness: &AppHarness, file: &str, canon: &str) -> Result<String, String> {
+    let request =
+        create_canonical_edit_request(file, canon, NodeType::Method, "fn changed() {}", Some(0.9));
+    let edits = resolve_code_edit_request(&harness.state, &request)
         .await
-        .expect_err("ambiguous method target must reject");
+        .map_err(|err| err.message)?;
+    assert_eq!(edits.len(), 1);
+    let source = std::fs::read_to_string(&edits[0].file_path).expect("source file");
+    Ok(source[edits[0].start_byte..edits[0].end_byte].to_string())
+}
 
-    assert!(
-        err.message.contains("Ambiguous") || err.message.contains("multiple"),
-        "unexpected resolver error: {err:?}"
-    );
-    assert!(
-        harness.state.proposals.read().await.is_empty(),
-        "resolver failure must not stage proposals"
-    );
+#[tokio::test(flavor = "multi_thread")]
+async fn method_edit_targets_the_named_type() {
+    let (_fixture_guard, harness) = spawn_fixture_harness().await;
+    let file = "src/impls.rs";
 
-    restore_fixture();
+    for (owner, body) in [
+        ("SimpleStruct", "self.data"),
+        ("GenericStruct", "self.value.into()"),
+        ("GenericStruct<T>", "self.value.into()"),
+        ("i32", "*self"),
+        ("inner::InnerStruct", "42"),
+    ] {
+        let canon = format!("crate::impls::{owner}::trait_method");
+        let code = edit_target(&harness, file, &canon).await.expect(&canon);
+        assert!(code.contains(body), "{canon} resolved to: {code}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn method_edit_rejects_a_type_without_that_method() {
+    let (_fixture_guard, harness) = spawn_fixture_harness().await;
+
+    // Only `SimpleStruct` has a `new` in this module.
+    let err = edit_target(&harness, "src/impls.rs", "crate::impls::PrivateStruct::new")
+        .await
+        .expect_err("another type's method must not be edited");
+    assert!(err.contains("No matching node"), "unexpected error: {err}");
+    assert!(err.contains("SimpleStruct"), "should name the owner: {err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_shown_method_path_leads_back_to_its_method() {
+    let (_fixture_guard, harness) = spawn_fixture_harness().await;
+    let db = &harness.state.db;
+    let ids = db.get_all_snippet_nodes().expect("nodes");
+    let shown = db
+        .get_snippet_context_nodes_ordered(ids.into_iter().map(|node| node.id).collect())
+        .expect("paths");
+    let methods = db
+        .raw_query("?[id] := *method{id @ 'NOW'}")
+        .expect("methods")
+        .rows;
+    let methods: Vec<Uuid> = methods
+        .iter()
+        .map(|row| ploke_db::to_uuid(&row[0]).expect("id"))
+        .collect();
+
+    let mut checked = 0;
+    for (node, paths) in shown.iter().filter(|(node, _)| methods.contains(&node.id)) {
+        let code = edit_target(&harness, &paths.file, &paths.canon)
+            .await
+            .unwrap_or_else(|err| panic!("{}: {err}", paths.canon));
+        let source = std::fs::read_to_string(&node.file_path).expect("source file");
+        assert_eq!(
+            code,
+            source[node.start_byte..node.end_byte],
+            "{}",
+            paths.canon
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, methods.len());
 }
 
 #[tokio::test(flavor = "multi_thread")]

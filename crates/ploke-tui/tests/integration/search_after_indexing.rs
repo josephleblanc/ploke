@@ -3,15 +3,18 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use ploke_core::{CrateId, RetrievalScope};
+use ploke_core::tool_types::ToolName;
+use ploke_core::{ArcStr, CrateId, RetrievalScope};
 use ploke_db::bm25_index::bm25_service;
-use ploke_db::{Database, to_uuid};
+use ploke_db::{Database, NodeType, to_uuid};
 use ploke_embed::cancel_token::CancellationToken;
 use ploke_embed::indexer::{EmbeddingProcessor, IndexerTask};
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
 use ploke_rag::{RagConfig, RagService, TokenBudget};
+use ploke_tui::app_state::events::SystemEvent;
 use ploke_tui::app_state::handlers::indexing::index_workspace;
 use ploke_tui::app_state::{
     AppState, ChatState, ConfigState, IndexTargetDir, RuntimeConfig, SystemState,
@@ -19,6 +22,11 @@ use ploke_tui::app_state::{
 };
 use ploke_tui::chat_history::ChatHistory;
 use ploke_tui::event_bus::{EventBus, EventBusCaps};
+use ploke_tui::rag::tools::{apply_code_edit_tool, resolve_code_edit_request};
+use ploke_tui::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
+use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
+use ploke_tui::tools::{Ctx, Tool, ToolError, ToolErrorWire};
+use ploke_tui::{AppEvent, EventPriority};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
@@ -28,6 +36,18 @@ pub struct Lamp;
 impl Lamp {
     pub fn glow(&self) -> &'static str {
         "tungsten"
+    }
+}
+
+impl From<u8> for Lamp {
+    fn from(_: u8) -> Self {
+        Lamp
+    }
+}
+
+impl From<u16> for Lamp {
+    fn from(_: u16) -> Self {
+        Lamp
     }
 }
 
@@ -88,6 +108,26 @@ impl Indexed {
             set.rel_name
         );
         !self.state.db.raw_query(&script).unwrap().rows.is_empty()
+    }
+
+    fn method_edit(&self, canon: &str) -> ApplyCodeEditRequest {
+        ApplyCodeEditRequest {
+            confidence: None,
+            edits: vec![Edit::Canonical {
+                file: self.source_file.display().to_string(),
+                canon: canon.to_string(),
+                node_type: NodeType::Method,
+                code: "fn changed() {}".to_string(),
+            }],
+        }
+    }
+
+    /// The code that an edit of the method at `canon` would replace.
+    async fn edit_target(&self, canon: &str) -> Result<String, ToolError> {
+        let request = self.method_edit(canon);
+        let edits = resolve_code_edit_request(&self.state, &request).await?;
+        assert_eq!(edits.len(), 1);
+        Ok(SOURCE[edits[0].start_byte..edits[0].end_byte].to_string())
     }
 
     fn crate_scope(&self) -> RetrievalScope {
@@ -195,4 +235,90 @@ async fn edited_code_is_embedded_and_found_again() {
     assert_eq!(indexed.keyword_hits("neon", everywhere).await, ["glow"]);
     let stale = indexed.keyword_hits("zanzibar", everywhere).await;
     assert!(stale.is_empty(), "{stale:?}");
+}
+
+#[tokio::test]
+async fn method_of_a_type_at_the_crate_root_can_be_edited() {
+    let indexed = Indexed::new().await;
+    let code = indexed.edit_target("crate::Lamp::glow").await;
+    assert!(code.expect("one method").contains("tungsten"));
+}
+
+#[tokio::test]
+async fn apply_code_edit_reports_ambiguous_method_targets_explicitly() {
+    let indexed = Indexed::new().await;
+    let canon = "crate::Lamp::from";
+    let request_id = Uuid::new_v4();
+    let mut events = indexed.event_bus.subscribe(EventPriority::Realtime);
+    apply_code_edit_tool(ToolCallParams {
+        state: Arc::clone(&indexed.state),
+        event_bus: Arc::clone(&indexed.event_bus),
+        request_id,
+        parent_id: Uuid::new_v4(),
+        name: ToolName::ApplyCodeEdit,
+        typed_req: indexed.method_edit(canon),
+        call_id: ArcStr::from("ambiguous-method"),
+    })
+    .await;
+
+    let failed = async {
+        loop {
+            match events.recv().await.expect("event bus") {
+                AppEvent::System(SystemEvent::ToolCallFailed {
+                    request_id: id,
+                    error,
+                    ..
+                }) if id == request_id => return error,
+                AppEvent::System(SystemEvent::ToolCallCompleted {
+                    request_id: id,
+                    content,
+                    ..
+                }) if id == request_id => panic!("ambiguous edit succeeded: {content}"),
+                _ => {}
+            }
+        }
+    };
+    let error = tokio::time::timeout(Duration::from_secs(5), failed)
+        .await
+        .expect("a tool event");
+
+    let wire = ToolErrorWire::parse(&error).expect("error payload").llm;
+    assert_eq!(wire["code"].as_str(), Some("InvalidFormat"));
+    let message = wire["message"].as_str().expect("message");
+    let start = format!("Ambiguous method target for canon={canon} in file=");
+    assert!(message.starts_with(&start), "{message}");
+    let end = "src/lib.rs; 2 candidates matched after method parsing.";
+    assert!(message.ends_with(end), "{message}");
+    let context = wire["retry_context"].as_object().expect("retry context");
+    let field = |name: &str| context.get(name).expect("context field");
+    assert_eq!(field("requested_node_type").as_str(), Some("method"));
+    assert_eq!(field("owner_name").as_str(), Some("Lamp"));
+    assert_eq!(field("candidate_count").as_u64(), Some(2));
+    assert!(indexed.state.proposals.read().await.is_empty());
+}
+
+#[tokio::test]
+async fn lookup_accepts_the_path_that_search_shows() {
+    let indexed = Indexed::new().await;
+    let lookup = async |module_path: &'static str| {
+        let params = LookupParams {
+            item_name: "glow".into(),
+            file_path: indexed.source_file.display().to_string().into(),
+            node_kind: "method".into(),
+            module_path: module_path.into(),
+        };
+        let ctx = Ctx {
+            state: Arc::clone(&indexed.state),
+            event_bus: Arc::clone(&indexed.event_bus),
+            request_id: Uuid::new_v4(),
+            parent_id: Uuid::new_v4(),
+            call_id: ArcStr::from("lookup"),
+        };
+        CodeItemLookup::execute(params, ctx).await
+    };
+
+    let found = lookup("crate::Lamp").await.expect("one method").content;
+    assert!(found.contains("tungsten") && found.contains("crate::Lamp::glow"));
+    assert!(lookup("crate").await.is_ok());
+    lookup("crate::Torch").await.expect_err("no such type");
 }

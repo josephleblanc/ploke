@@ -388,9 +388,14 @@ so a trait and its method, or `mod tests` and one test, can both be returned. Re
 `petgraph` 13 of 44 queries, 30 of 440 results. Functions in modules did this before; methods in traits are new to dense search since
 F41. The repeated text uses up the token budget (2,048 a file by default). *Measured with `tools/overlap.rs`; dense search not measured.*
 
-**F57. A method is shown without its type.** Its path is the file's module path plus its own name, so `Lamp::new` appears as
-`crate::lamps::new`, a path that does not exist and that every `new` in the file shares. The text is the method alone, without the
-`impl` line. Methods with the same text in different impls then look identical. It matters more now that dense search returns
-methods (F41). *Read (`snippet_context_nodes` in `ploke-db/src/database.rs`).*
+**F57. A method was shown without its type.** **Fixed 2026-12-28.** `Lamp::new` appeared as `crate::lamps::new`, a path that does not
+exist and that the edit tool cannot use. The path now names the type or trait (`helpers::method_owner`), and items in inline modules
+show their real module. The exact lookup tools accept these paths. Two impls of one type can still share a path
+(`From<u8>` and `From<u16>` for `Lamp` are both `Lamp::from`), and the text is still the method alone, without the `impl` line.
+
+**F58. The edit tool ignored the type in a method path.** **Fixed 2026-12-28.** `crate::m::PrivateStruct::new` edited `SimpleStruct::new` if
+that was the only `new` in the module. If several types had the method, every edit was refused as ambiguous: `FanOut::run` in the runs
+of 2026-05-25 and 2026-06-01 (7 candidates in the second). Methods of types at the crate root were always refused. Refusing was a deliberate stopgap from
+2026-04-08, because the type could not be checked then. Several real matches are still refused.
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

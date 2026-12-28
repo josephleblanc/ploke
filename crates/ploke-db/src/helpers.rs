@@ -1,15 +1,17 @@
 use crate::{
     Database, DbError, NodeType,
-    database::to_string,
+    database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
     multi_embedding::db_ext::{ANCESTOR_RULES_NOW, METHOD_NODE_ANCESTOR_RULE},
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
+use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::io_types::EmbeddingData;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
+use uuid::Uuid;
 
 fn lookup_ancestor_rules_now() -> String {
     format!(
@@ -68,6 +70,95 @@ file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module
     // Map ploke_error::Error into DbError::Cozo for now; we can introduce a dedicated error variant later.
     qr.to_embedding_nodes()
         .map_err(|e| DbError::Cozo(e.to_string()))
+}
+
+/// The name of the trait or type that a method belongs to, as written between the module and the
+/// method in a path: `Lamp` in `crate::lamps::Lamp::new`.
+pub fn method_owner(db: &Database, method_id: Uuid) -> Result<String, DbError> {
+    let script = r#"
+owner[owner_id] := id = $id, *method{id, owner_id @ 'NOW'}
+?[kind, value] := owner[id], *trait{id, name: value @ 'NOW'}, kind = 'trait'
+?[kind, value] := owner[id], *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
+"#;
+    let (kind, value) = one_by_id(db, script, method_id)?;
+    match kind.as_str() {
+        "trait" => to_string(&value),
+        _ => type_label(db, to_uuid(&value)?),
+    }
+}
+
+/// Keeps the methods that belong to `owner`. Generic arguments in `owner` are ignored.
+pub fn keep_methods_of(
+    db: &Database,
+    methods: Vec<EmbeddingData>,
+    owner: &str,
+) -> Result<Vec<EmbeddingData>, DbError> {
+    let owner = owner.split('<').next().unwrap_or(owner).trim();
+    let mut kept = Vec::new();
+    for method in methods {
+        if method_owner(db, method.id)? == owner {
+            kept.push(method);
+        }
+    }
+    Ok(kept)
+}
+
+/// A type as text, without lifetimes, generic arguments or the path in front of its name.
+fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
+    let script = r#"
+?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: false, references_type: value @ 'NOW'}, kind = '&'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: true, references_type: value @ 'NOW'}, kind = '&mut '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: false, points_to: value @ 'NOW'}, kind = '*const '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: true, points_to: value @ 'NOW'}, kind = '*mut '
+?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
+?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
+?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
+?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
+?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
+?[kind, value] := type_id = $id, *trait_bound_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
+?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
+?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
+"#;
+    let (kind, value) = one_by_id(db, script, type_id)?;
+    let labels = |separator: &str| -> Result<String, DbError> {
+        let ids = value.get_slice().unwrap_or(&[]).iter();
+        let labels = ids.map(|id| type_label(db, to_uuid(id)?));
+        Ok(labels.collect::<Result<Vec<_>, _>>()?.join(separator))
+    };
+    Ok(match kind.as_str() {
+        "named" => {
+            let name = value.get_slice().and_then(|path| path.last());
+            to_string(name.ok_or_else(|| {
+                DbError::QueryExecution(format!("type {type_id} has an empty path"))
+            })?)?
+        }
+        "slice" => format!("[{}]", type_label(db, to_uuid(&value)?)?),
+        "array" => format!("[{}; _]", type_label(db, to_uuid(&value)?)?),
+        "tuple" => format!("({})", labels(", ")?),
+        "dyn" => format!("dyn {}", labels(" + ")?),
+        "fn" => "fn(_)".to_string(),
+        "never" => "!".to_string(),
+        "macro" => format!("{}!", to_string(&value)?),
+        prefix => format!("{prefix}{}", type_label(db, to_uuid(&value)?)?),
+    })
+}
+
+/// Runs a query for `$id` that must give exactly one `[kind, value]` row.
+fn one_by_id(db: &Database, script: &str, id: Uuid) -> Result<(String, DataValue), DbError> {
+    let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))]);
+    let rows = db
+        .run_script(script, params, ScriptMutability::Immutable)
+        .map_err(|e| DbError::Cozo(e.to_string()))?
+        .rows;
+    match rows.as_slice() {
+        [row] => Ok((to_string(&row[0])?, row[1].clone())),
+        _ => Err(DbError::QueryExecution(format!(
+            "expected one row for {id}, found {}",
+            rows.len()
+        ))),
+    }
 }
 
 /// This function is intended to be a helper that assists with a tool call to find all the edges
@@ -727,6 +818,41 @@ mod tests {
             "method span should be non-empty"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn shown_paths_name_the_type_and_the_inline_module() -> Result<(), ploke_error::Error> {
+        let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_nodes")?;
+        let db = Database::new(cozo_db);
+        let file_path = fixtures_crates_dir().join("fixture_nodes/src/impls.rs");
+
+        let ids = db.get_all_snippet_nodes()?.into_iter().map(|node| node.id);
+        let shown = db.get_snippet_context_nodes_ordered(ids.collect())?;
+        let mut paths: Vec<String> = shown
+            .into_iter()
+            .filter(|(node, _)| node.file_path == file_path && node.name.ends_with("_method"))
+            .map(|(_, paths)| paths.canon)
+            .collect();
+        paths.sort();
+
+        assert_eq!(
+            paths,
+            [
+                "crate::impls::&SimpleStruct::trait_method",
+                "crate::impls::GenericStruct::generic_trait_method",
+                "crate::impls::GenericStruct::trait_method",
+                "crate::impls::GenericTrait::generic_trait_method",
+                "crate::impls::PrivateTrait::private_trait_method",
+                "crate::impls::SimpleStruct::private_method",
+                "crate::impls::SimpleStruct::private_trait_method",
+                "crate::impls::SimpleStruct::public_method",
+                "crate::impls::SimpleStruct::trait_method",
+                "crate::impls::SimpleTrait::trait_method",
+                "crate::impls::i32::trait_method",
+                "crate::impls::inner::InnerStruct::trait_method",
+            ]
+        );
         Ok(())
     }
 

@@ -7,6 +7,7 @@ use crate::QueryResult;
 use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
+use crate::helpers::method_owner;
 use crate::multi_embedding::db_ext::{EmbeddingExt, METHOD_NODE_ANCESTOR_RULE};
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -3259,7 +3260,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         &self,
         nodes: Vec<Uuid>,
     ) -> Result<Vec<EmbeddingData>, PlokeError> {
-        self.get_snippet_context_nodes_ordered(nodes)
+        self.snippet_nodes_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
@@ -3270,8 +3271,34 @@ desc[id] := parent_of[id, parent], desc[parent]
         self.get_snippet_nodes_ordered(ids.collect::<Result<_, _>>()?)
     }
 
-    /// Retrieves ordered snippet metadata and path projection in one strict batch query.
+    /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
+    /// method includes its type or trait: `crate::lamps::Lamp::new`.
     pub fn get_snippet_context_nodes_ordered(
+        &self,
+        nodes: Vec<Uuid>,
+    ) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
+        let ids = nodes.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
+        let params = BTreeMap::from([("ids".to_string(), DataValue::List(ids.collect()))]);
+        let script = "?[id] := id in $ids, *method{id @ 'NOW'}";
+        let methods = self
+            .run_script(script, params, ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        let methods = methods.rows.iter().map(|row| to_uuid(&row[0]));
+        let methods = methods.collect::<Result<HashSet<Uuid>, _>>()?;
+
+        let mut found = self.snippet_nodes_in_modules(nodes)?;
+        for (node, paths) in &mut found {
+            if methods.contains(&node.id) {
+                let owner = method_owner(self, node.id)?;
+                let module = &paths.canon[..paths.canon.len() - node.name.len()];
+                paths.canon = format!("{module}{owner}::{}", node.name);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Retrieves ordered snippet metadata and the path `module::name` in one strict batch query.
+    fn snippet_nodes_in_modules(
         &self,
         nodes: Vec<Uuid>,
     ) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
@@ -3303,13 +3330,18 @@ parent_of[child, parent] := *syntax_edge{{source_id: parent, target_id: child, r
 ancestor[desc, asc] := parent_of[desc, asc]
 ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
 
+own_module[id, mod_id] := *syntax_edge{{source_id: mod_id, target_id: id, relation_kind: "Contains" @ 'NOW'}}
+own_module[id, mod_id] := *method{{id, owner_id @ 'NOW'}}, *syntax_edge{{source_id: mod_id, target_id: owner_id, relation_kind: "Contains" @ 'NOW'}}
+
 {has_node_rule}
 
 batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
     snippet_node[id, name, hash, span],
     ancestor[id, mod_id],
-    *module{{id: mod_id, path: canon_path, tracking_hash: file_hash @ 'NOW'}},
+    *module{{id: mod_id, tracking_hash: file_hash @ 'NOW'}},
     *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW'}},
+    own_module[id, own_id],
+    *module{{id: own_id, path: canon_path @ 'NOW'}},
     target_ids[id, ordering]
 
 ?[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
