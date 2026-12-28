@@ -51,7 +51,7 @@ Since 2026-12-28 (proposed [ADR-026](../../../design/adrs/proposed/ADR-026-follo
 1. From the root file of a target, follow each `mod foo;` to its file, as rustc does, with `#[path]` and inline modules taken into account. A module's path is that of the declarations that lead to it.
 2. A test, example or bench that cannot be read or built is left out and listed in `skipped_targets`, and the user gets a message. For a library or a binary it is an error.
 3. Build the tree from the reached modules only, under those paths. Files that no declaration reaches are left out of the tree and the graph.
-4. Link imports. When all trees are there, a second pass (`link_remaining_imports`) follows other imports, glob imports and the name of the package's library. The library's tree goes first.
+4. Link imports. When all trees are there, one pass (`link_imports`) follows other imports, glob imports and the name of the package's library. The library's tree goes first.
 
 Before, files were matched by a path guessed from their place on disk and corrected afterwards. That lost files without a message, for example a module declared inside a file mounted with `#[path]`.
 

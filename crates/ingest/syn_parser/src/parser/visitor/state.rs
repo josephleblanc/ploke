@@ -235,6 +235,11 @@ impl VisitorState {
         let mut params = Vec::new();
 
         for (i, param) in generics.params.iter().enumerate() {
+            let attributes = super::attribute_processing::generic_param_attributes(param);
+            #[cfg(feature = "cfg_eval")]
+            if !super::attribute_processing::should_include_item(attributes, &self.active_cfg) {
+                continue;
+            }
             match param {
                 syn::GenericParam::Type(TypeParam {
                     ident,

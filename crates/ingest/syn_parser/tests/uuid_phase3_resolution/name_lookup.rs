@@ -1,0 +1,161 @@
+//! Names are looked up as in rustc: for types, values and macros apart, and a name of the module itself hides
+//! the same name from a glob import.
+
+use ploke_core::IdTrait;
+use syn_parser::parser::nodes::{AsAnyNodeId, GraphNode, ImportNode, TypeDefNode};
+use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
+
+fn parse(text: &str) -> ParserOutput {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let manifest = "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+                    [dependencies]\ndep = \"1\"\n";
+    std::fs::create_dir(dir.path().join("src")).expect("folder");
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+    std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
+    try_run_phases_and_merge(dir.path()).expect("the package parses")
+}
+
+/// The docs of the item that the only parameter of the function `go` is linked to.
+fn parameter_of_go(text: &str) -> Option<String> {
+    let output = parse(text);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types");
+    let mut functions = graph.functions().iter();
+    let go = functions.find(|node| node.name() == "go").expect("`go`");
+    assert_eq!(go.parameters.len(), 1);
+    let target = reports[0].relations.iter().find_map(|link| match link {
+        TypeRelation::Ordinary { source, target }
+            if source.uuid() == go.parameters[0].type_id.uuid() =>
+        {
+            Some(target.as_any())
+        }
+        _ => None,
+    })?;
+    let mut types = graph.defined_types().iter();
+    let docs = match types.find(|node| node.any_id() == target).expect("a type") {
+        TypeDefNode::Struct(node) => &node.docstring,
+        TypeDefNode::Enum(node) => &node.docstring,
+        TypeDefNode::TypeAlias(node) => &node.docstring,
+        TypeDefNode::Union(node) => &node.docstring,
+    };
+    Some(docs.as_deref().expect("docs").trim().to_string())
+}
+
+/// The kinds of the items that the import of `path` is linked to.
+fn kinds_through(output: &ParserOutput, path: &str) -> Vec<&'static str> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let mut imports = graph.use_statements().iter();
+    let is_wanted = |import: &&ImportNode| import.source_path().join("::") == path;
+    let import = imports.find(is_wanted).expect("the import").id;
+    let links = output.module_trees[0].tree_relations().iter();
+    let mut kinds: Vec<_> = links
+        .filter_map(|link| match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } if *target == import => {
+                let id = source.as_any();
+                let is_function = graph.functions().iter().any(|node| node.id.as_any() == id);
+                let is_module = graph.modules().iter().any(|node| node.id.as_any() == id);
+                Some(match (is_function, is_module) {
+                    (true, _) => "function",
+                    (_, true) => "module",
+                    _ => "other",
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
+// `Error(..)` is a type and a value, and the enum is only a type.
+#[test]
+fn a_type_hides_a_glob_struct_that_is_also_a_value() {
+    for own in [
+        "enum Error { Bad }",
+        "struct Error { a: u8 }",
+        "type Error = u8;",
+    ] {
+        let text = format!(
+            "/// glob\npub struct Error(pub String);\n\
+             pub mod parse {{ use super::*;\n/// own\npub {own}\npub fn go(_: Error) {{}} }}"
+        );
+        assert_eq!(parameter_of_go(&text).as_deref(), Some("own"), "{own}");
+    }
+}
+
+#[test]
+fn an_import_hides_a_glob_struct_that_is_also_a_value() {
+    let text = "pub mod x {\n/// named\npub enum Kind { A } }\n\
+                pub mod y {\n/// glob\npub struct Kind(pub u8); }\n\
+                pub mod a { use crate::x::Kind; use crate::y::*; pub fn go(_: Kind) {} }";
+    assert_eq!(parameter_of_go(text).as_deref(), Some("named"));
+}
+
+#[test]
+fn an_import_brings_in_the_module_and_the_function_of_its_name() {
+    let output = parse(
+        "pub mod ns { pub mod dot { pub struct Point; } pub fn dot() {} }\n\
+         pub mod user { use crate::ns::dot; pub fn go(_: dot::Point) { dot() } }",
+    );
+    let found = kinds_through(&output, "crate::ns::dot");
+    assert_eq!(found, ["function", "module"]);
+}
+
+// As in `crossterm` and `jni`.
+#[test]
+fn an_import_does_not_bring_in_what_it_may_not_see() {
+    let output = parse(
+        "pub mod net { mod connect { pub fn connect() {} } pub use self::connect::*; }\n\
+         pub mod user { use crate::net::connect; pub fn go() { connect() } }",
+    );
+    let found = kinds_through(&output, "crate::net::connect");
+    assert_eq!(found, ["function"]);
+}
+
+#[test]
+fn a_glob_import_does_not_bring_in_impls() {
+    let output = parse(
+        "pub mod a { pub fn one() {} pub struct Lamp; impl Lamp {} }\n\
+         pub mod user { use crate::a::*; }",
+    );
+    // The struct and the function.
+    let found = kinds_through(&output, "crate::a");
+    assert_eq!(found, ["function", "other"]);
+}
+
+// `dot` first seems to be only a function, until the glob import in `ns` is linked. Meanwhile it must not lead
+// to the module in `other`.
+#[test]
+fn a_half_linked_import_does_not_lead_to_a_wrong_item() {
+    let text = "pub mod ns { pub fn dot() {} pub use inner::*;\n\
+                pub mod inner { pub mod dot {\n/// right\npub struct Point; } } }\n\
+                pub mod other { pub mod dot {\n/// wrong\npub struct Point; } }\n\
+                pub mod user { use crate::ns::dot; use crate::other::*; use self::dot::Point;\n\
+                pub fn go(_: Point) { dot() } }";
+    assert_eq!(parameter_of_go(text).as_deref(), Some("right"));
+    let glob = text.replace("self::dot::Point", "self::dot::*");
+    assert_eq!(parameter_of_go(&glob).as_deref(), Some("right"));
+}
+
+// In `zvariant`: `use super::*; pub use serialize::serialize_optional as serialize;`.
+#[test]
+fn an_import_does_not_hide_the_module_that_its_path_goes_through() {
+    let text = "pub mod inner { pub mod error {\n/// kind\npub struct Kind; pub fn error() {} } }\n\
+                pub mod user { use crate::inner::*; pub use error::error;\n\
+                pub fn go(_: error::Kind) { error() } }";
+    assert_eq!(kinds_through(&parse(text), "error::error"), ["function"]);
+    assert_eq!(parameter_of_go(text).as_deref(), Some("kind"));
+}
+
+// In `h2`: `Config` is only a type, so a value of that name could still come from the glob import. The import
+// there is not linked at first, and must not count as such a value.
+#[test]
+fn an_import_that_is_not_linked_yet_is_not_a_target() {
+    let text = "pub mod proto { mod connection {\n/// outer\npub struct Config { a: u8 } }\n\
+                mod streams { mod inner { use super::Config; pub fn go(_: Config) {} }\n\
+                use crate::proto::*;\n/// inner\npub struct Config { b: u8 } }\n\
+                pub use self::connection::Config; }";
+    assert_eq!(parameter_of_go(text).as_deref(), Some("inner"));
+}

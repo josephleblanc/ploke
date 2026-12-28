@@ -106,7 +106,6 @@ impl Namespaces {
     const TYPES: Self = Self::new(true, false, false);
     const VALUES: Self = Self::new(false, true, false);
     const MACROS: Self = Self::new(false, false, true);
-    const ALL: Self = Self::new(true, true, true);
 
     const fn new(types: bool, values: bool, macros: bool) -> Self {
         Self {
@@ -122,19 +121,25 @@ impl Namespaces {
         Self::new(true, !has_named_fields, false)
     }
 
-    fn or(self, other: Self) -> Self {
-        Self::new(
-            self.types || other.types,
-            self.values || other.values,
-            self.macros || other.macros,
-        )
+    fn has(self, namespace: Namespace) -> bool {
+        match namespace {
+            Namespace::Type => self.types,
+            Namespace::Value => self.values,
+            Namespace::Macro => self.macros,
+        }
     }
+}
 
-    /// Whether a name in these namespaces hides one in the others `hidden`. It does not if nothing is known
-    /// about `hidden`, as for an import from another crate.
-    fn hide(self, hidden: Self) -> bool {
-        hidden != Self::NONE && self.or(hidden) == self
-    }
+/// A name can stand for one item in each of these, as in rustc.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Namespace {
+    Type,
+    Value,
+    Macro,
+}
+
+impl Namespace {
+    pub(super) const ALL: [Self; 3] = [Self::Type, Self::Value, Self::Macro];
 }
 
 struct Named<'a> {
@@ -144,7 +149,6 @@ struct Named<'a> {
 }
 
 /// What the lookups of every module tree need to know about the graph.
-
 pub(crate) struct GraphIndex<'a> {
     pub(super) graph: &'a ParsedCodeGraph,
     pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
@@ -207,7 +211,10 @@ impl<'a> GraphIndex<'a> {
             .iter()
             .filter_map(|call| match call.owner {
                 MacroCallOwner::Module(module) => Some(module),
-                MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
+                // Only the block sees what is defined there.
+                MacroCallOwner::Impl(_)
+                | MacroCallOwner::Trait(_)
+                | MacroCallOwner::Initializer(_) => None,
             })
             .collect();
         let params_of_owner = params_of_owners(graph);
@@ -279,8 +286,6 @@ pub(crate) struct ModuleNames<'a> {
     tree: &'a ModuleTree,
     names: HashMap<Scope, HashMap<&'a str, Vec<PrimaryNodeId>>>,
     globs: HashMap<Scope, Vec<ImportNodeId>>,
-    /// The modules that each glob import reads, in this target or in the library.
-    read_by_glob: HashMap<ImportNodeId, Vec<ModuleNodeId>>,
     /// The module of the file for each `mod name;`.
     definitions: HashMap<ModuleNodeId, ModuleNodeId>,
     /// The module that has each item and import.
@@ -322,23 +327,6 @@ impl<'a> ModuleNames<'a> {
                 own.entry(item.name).or_default().push(*target);
             }
         }
-        let mut read_by_glob: HashMap<_, Vec<ModuleNodeId>> = HashMap::new();
-        for relation in tree.tree_relations() {
-            let SyntacticRelation::ImportedBy { source, target } = relation.rel() else {
-                continue;
-            };
-            let is_glob = index
-                .imports
-                .get(target)
-                .is_some_and(|import| import.is_glob);
-            let in_library = || library.and_then(|library| library.homes.get(source));
-            if is_glob && let Some(home) = homes.get(source).or_else(in_library) {
-                let modules = read_by_glob.entry(*target).or_default();
-                if !modules.contains(home) {
-                    modules.push(*home);
-                }
-            }
-        }
         let failed_imports = tree
             .unresolved_imports()
             .iter()
@@ -349,7 +337,6 @@ impl<'a> ModuleNames<'a> {
             tree,
             names,
             globs,
-            read_by_glob,
             definitions,
             homes,
             failed_imports,
@@ -431,15 +418,21 @@ impl<'a> ModuleNames<'a> {
             .collect()
     }
 
-    /// The modules that a glob import reads.
-    fn read_by(&'a self, glob: ImportNodeId) -> impl Iterator<Item = Place<'a>> {
+    /// The module that a glob import reads, in this target or in the library.
+    fn read_by(&'a self, glob: ImportNodeId) -> Option<Place<'a>> {
         let names = self.target_of(glob);
-        let modules = names.read_by_glob.get(&glob).into_iter().flatten();
-        modules.map(|module| names.at(*module))
+        let module = names.tree.module_of_glob(glob)?;
+        Some(names.at(module))
     }
 
-    /// Follows imports from `id` to the items.
-    fn binding(&'a self, id: PrimaryNodeId, depth: usize) -> Result<Binding<'a>, SynParserError> {
+    /// Follows imports from `id` to the items. `None` if `id` is known to have no name in `namespace`. While
+    /// imports are being linked, that is not known of any import: a later round may add a link.
+    fn binding(
+        &'a self,
+        id: PrimaryNodeId,
+        namespace: Namespace,
+        depth: usize,
+    ) -> Result<Option<Binding<'a>>, SynParserError> {
         if depth > MAX_IMPORT_CHAIN_DEPTH {
             return Err(SynParserError::InternalState(format!(
                 "name lookup exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {id:?}"
@@ -447,39 +440,45 @@ impl<'a> ModuleNames<'a> {
         }
         let PrimaryNodeId::Import(import_id) = id else {
             let named = self.index.items.get(&id);
-            let namespaces = named.map_or(Namespaces::NONE, |named| named.namespaces);
-            return Ok(Binding {
+            let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
+            return Ok(is_named.then(|| Binding {
                 id,
                 items: vec![(self, id)],
-                namespaces,
-            });
-        };
-        let root = self.import(import_id).and_then(|import| {
-            let mut names = import.source_path().iter();
-            names.find(|name| !name.is_empty())
-        });
-        let is_std = root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
-        let mut binding = Binding {
-            id,
-            items: Vec::new(),
-            // A name from another crate may be a macro only, such as a derive that shares its trait's name.
-            namespaces: if is_std {
-                Namespaces::ALL
-            } else {
-                Namespaces::NONE
-            },
+            }));
         };
         let names = self.target_of(import_id);
-        for source in names.sources_of(import_id) {
+        let sources = names.sources_of(import_id);
+        let is_linked = !sources.is_empty();
+        let mut found = Vec::new();
+        for source in sources {
             let names = match names.library {
                 Some(library) if !names.has(source) && library.has(source) => library,
                 _ => names,
             };
-            let source = names.binding(source, depth + 1)?;
-            binding.items.extend(source.items);
-            binding.namespaces = binding.namespaces.or(source.namespaces);
+            found.extend(names.binding(source, namespace, depth + 1)?);
         }
-        Ok(binding)
+        if is_linked && found.is_empty() && names.tree.are_imports_settled() {
+            return Ok(None);
+        }
+        let items = found.into_iter().flat_map(|binding| binding.items);
+        Ok(Some(Binding {
+            id,
+            items: items.collect(),
+        }))
+    }
+
+    /// Whether the import `id`, which leads to no item of the package, may bring in only a macro.
+    fn may_be_a_macro(&self, id: PrimaryNodeId) -> bool {
+        let PrimaryNodeId::Import(id) = id else {
+            return false;
+        };
+        let names = self.target_of(id);
+        let root = names.import(id).and_then(|import| {
+            let mut names = import.source_path().iter();
+            names.find(|name| !name.is_empty())
+        });
+        let is_std = root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
+        names.tree.are_imports_settled() && !is_std
     }
 
     /// Whether `id`, an item or import of this target, may be named in `user`.
@@ -641,8 +640,8 @@ pub(super) struct Place<'a> {
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
 pub(super) struct Binding<'a> {
     pub(super) id: PrimaryNodeId,
+    /// Empty for an import without a known target, such as one from another crate.
     pub(super) items: Vec<(&'a ModuleNames<'a>, PrimaryNodeId)>,
-    namespaces: Namespaces,
 }
 
 impl<'a> Place<'a> {
@@ -686,35 +685,28 @@ impl<'a> Place<'a> {
 
     /// What `name` stands for in this module when `user` names it, without the import `skip`.
     ///
-    /// As in rustc, only what `user` may see counts, a glob import takes only what its own module may see,
-    /// and a name of the module itself hides the same name from its glob imports, for each namespace on its
-    /// own. In the block of a const or static, the names of the block hide those around it.
+    /// As in rustc, only what `user` may see counts, a glob import takes only what its own module may see, and
+    /// a name of the module itself hides the same name from its glob imports. In the block of a const or
+    /// static, a name of the block hides the one around it.
+    ///
+    /// An import from another crate may be only a macro, such as a derive that shares its trait's name. It hides
+    /// the names around a block, but not those of glob imports, unless it is from the standard library.
     pub(super) fn lookup(
         self,
         name: &str,
+        namespace: Namespace,
         user: Place<'a>,
         skip: Option<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut seen = skip.into_iter().collect();
-        let mut found = self.lookup_once(name, &[user], &mut seen)?;
         let mut place = self;
-        while let Some(outer) = place.outer() {
-            // An import of the block without a known target, as from another crate, may hide anything.
-            let is_unknown = |binding: &Binding<'_>| binding.namespaces == Namespaces::NONE;
-            if found.iter().any(is_unknown) {
-                break;
+        loop {
+            let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
+            match place.outer() {
+                Some(outer) if found.is_empty() => place = outer,
+                _ => return Ok(found),
             }
-            let inner = found.iter().map(|binding| binding.namespaces);
-            let inner = inner.fold(Namespaces::NONE, Namespaces::or);
-            let around = outer.lookup_once(name, &[user], &mut seen)?;
-            found.extend(
-                around
-                    .into_iter()
-                    .filter(|binding| !inner.hide(binding.namespaces)),
-            );
-            place = outer;
         }
-        Ok(found)
     }
 
     /// `users` are the module that names something and those whose glob imports lead here. `seen` has the
@@ -722,32 +714,38 @@ impl<'a> Place<'a> {
     fn lookup_once(
         self,
         name: &str,
+        namespace: Namespace,
         users: &[Place<'a>],
         seen: &mut HashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
-        let mut own = Namespaces::NONE;
+        let mut has_own = false;
         for &id in self.named(name) {
             if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
                 continue;
             }
-            let binding = self.names.binding(id, 0)?;
-            own = own.or(binding.namespaces);
-            if self.is_visible(id, users)? {
-                found.push(binding);
+            if let Some(binding) = self.names.binding(id, namespace, 0)? {
+                let is_unknown = binding.items.is_empty() && self.block.is_none();
+                has_own |= !(is_unknown && self.names.may_be_a_macro(id));
+                if self.is_visible(id, users)? {
+                    found.push(binding);
+                }
             }
+        }
+        if has_own {
+            return Ok(found);
         }
         let inner_users = [users, &[self]].concat();
         for &glob in self.globs() {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
-            for place in self.names.read_by(glob) {
-                for binding in place.lookup_once(name, &inner_users, seen)? {
-                    let is_new = found.iter().all(|known| known.id != binding.id);
-                    if is_new && !own.hide(binding.namespaces) {
-                        found.push(binding);
-                    }
+            let Some(place) = self.names.read_by(glob) else {
+                continue;
+            };
+            for binding in place.lookup_once(name, namespace, &inner_users, seen)? {
+                if found.iter().all(|known| known.id != binding.id) {
+                    found.push(binding);
                 }
             }
         }

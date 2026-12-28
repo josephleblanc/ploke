@@ -1277,7 +1277,7 @@ fn debug_relationships(visitor: &CodeVisitor<'_>) {
 
 /// The threads that parse. Parsing and visiting call themselves for each level of nesting, and a debug build
 /// takes about 50 KB for one, so the usual 2 MB overflow on the types of `typenum`. This is enough for more than
-/// 1,000 levels; rustc accepts 128 by default. Memory that a thread does not use is only reserved.
+/// 1,000 levels. Memory that a thread does not use is only reserved.
 static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>> =
     LazyLock::new(|| {
         let threads = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);

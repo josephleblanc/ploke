@@ -110,8 +110,8 @@ macro_rules! add_active_attributes {
                                 match item {
                                     ForeignItem::Fn(item) => add_to(&mut item.attrs, active)?,
                                     ForeignItem::Static(item) => add_to(&mut item.attrs, active)?,
-
-                                    ForeignItem::Type(item) => add_to(&mut item.attrs, active)?,ForeignItem::Macro(item) => add_to(&mut item.attrs, active)?,
+                                    ForeignItem::Type(item) => add_to(&mut item.attrs, active)?,
+                                    ForeignItem::Macro(item) => add_to(&mut item.attrs, active)?,
                                     _ => {}
                                 }
                             }

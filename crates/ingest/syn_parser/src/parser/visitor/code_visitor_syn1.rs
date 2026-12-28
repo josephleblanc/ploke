@@ -228,7 +228,11 @@ impl<'a> CodeVisitor<'a> {
     }
 
     fn process_generics_syn1(&mut self, generics: &syn1::Generics) -> Vec<GenericParamNode> {
-        let generics = convert_generics_syn1_to_syn2(generics);
+        let attributes = super::attribute_processing::generic_param_attributes_syn1;
+        let mut generics = generics.clone();
+        let params = generics.params.clone();
+        generics.params = self.active(params.iter(), attributes).cloned().collect();
+        let generics = convert_generics_syn1_to_syn2(&generics);
         self.state.process_generics(&generics)
     }
 
@@ -608,7 +612,10 @@ impl<'a> CodeVisitor<'a> {
 
         // Process function parameters
         let mut parameters = Vec::new();
-        for arg in &item.sig.inputs {
+        for arg in self.active(
+            item.sig.inputs.iter(),
+            super::attribute_processing::fn_arg_attributes_syn1,
+        ) {
             if let Some(param) = self.process_fn_arg_syn1(arg) {
                 // RelationKind::FunctionParameter removed. TypeId is stored in ParamData.
                 parameters.push(param);
@@ -1044,6 +1051,16 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
+        // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
+        for attribute in &block.attrs {
+            let path = attribute.path.segments.iter();
+            let path: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
+            if !super::attribute_processing::is_built_in(&path) {
+                let byte_range = block.span().byte_range();
+                let span = (byte_range.start, byte_range.end);
+                return self.state.record_macro_call(path, block_cfgs, span);
+            }
+        }
         for item in &block.items {
             let byte_range = item.span().byte_range();
             let span = (byte_range.start, byte_range.end);
@@ -2032,7 +2049,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
                 // Process method parameters
                 let mut parameters = Vec::new();
-                for arg in &method.sig.inputs {
+                for arg in self.active(
+                    method.sig.inputs.iter(),
+                    super::attribute_processing::fn_arg_attributes_syn1,
+                ) {
                     if let Some(param) = self.process_fn_arg_syn1(arg) {
                         // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
                         parameters.push(param);
@@ -2257,7 +2277,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
                 // Process method parameters
                 let mut parameters = Vec::new();
-                for arg in &method.sig.inputs {
+                for arg in self.active(
+                    method.sig.inputs.iter(),
+                    super::attribute_processing::fn_arg_attributes_syn1,
+                ) {
                     if let Some(param) = self.process_fn_arg_syn1(arg) {
                         // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
                         parameters.push(param);

@@ -14,6 +14,8 @@ pub mod backlink_imports_spp_cfg;
 
 pub mod path_attribute;
 
+#[cfg(feature = "typed_type_graph")]
+pub mod name_lookup;
 pub mod prune_unlinked_imports;
 #[cfg(feature = "typed_type_graph")]
 pub mod stable_ids;

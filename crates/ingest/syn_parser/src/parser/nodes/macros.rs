@@ -39,6 +39,8 @@ pub enum MacroCallOwner {
     Module(ModuleNodeId),
     Impl(ImplNodeId),
     Trait(TraitNodeId),
+    /// The call is in the block of a const or static.
+    Initializer(InitializerId),
 }
 
 impl MacroCallOwner {
@@ -48,7 +50,7 @@ impl MacroCallOwner {
             PrimaryNodeId::Module(id) => Some(Self::Module(id)),
             PrimaryNodeId::Impl(id) => Some(Self::Impl(id)),
             PrimaryNodeId::Trait(id) => Some(Self::Trait(id)),
-            _ => None,
+            _ => InitializerId::try_from(scope).ok().map(Self::Initializer),
         }
     }
 }
@@ -59,6 +61,7 @@ impl From<MacroCallOwner> for AnyNodeId {
             MacroCallOwner::Module(id) => id.into(),
             MacroCallOwner::Impl(id) => id.into(),
             MacroCallOwner::Trait(id) => id.into(),
+            MacroCallOwner::Initializer(id) => PrimaryNodeId::from(id).into(),
         }
     }
 }

@@ -114,3 +114,45 @@ fn test_target_specific_conditions() {
 fn test_cfg_attribute_roundtrip() {
     // Placeholder for Phase 3 tests
 }
+
+// As in rustc, a parameter that is not in the configuration does not exist.
+#[test]
+fn parameters_outside_the_configuration_do_not_exist() {
+    use syn_parser::{GraphAccess, parser::nodes::TypeDefNode};
+
+    let text = r#"
+pub struct Only;
+pub fn function(#[cfg(off)] _a: Gone, _b: Only) {}
+pub struct Gen<#[cfg(off)] W, T>(pub T);
+impl Only { pub fn method(&self, #[cfg(off)] _a: Gone) {} }
+pub trait Call { fn call(&self, #[cfg(off)] _a: Gone); }
+extern "C" { pub fn foreign(#[cfg(off)] a: Gone, b: i32) -> i32; }
+"#;
+    for edition in ["2015", "2021"] {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let manifest =
+            format!("[package]\nname = \"params\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+        std::fs::create_dir(dir.path().join("src")).expect("folder");
+        std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+        std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
+        let output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        for function in graph.functions() {
+            assert_eq!(function.parameters.len(), 1, "{} {edition}", function.name);
+        }
+        assert_eq!(graph.functions().len(), 2);
+        let methods = graph.impls()[0]
+            .methods
+            .iter()
+            .chain(&graph.traits()[0].methods);
+        for method in methods {
+            assert_eq!(method.parameters.len(), 1, "{} {edition}", method.name);
+        }
+        let mut types = graph.defined_types().iter();
+        let generics = types.find_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == "Gen" => Some(node.generic_params.len()),
+            _ => None,
+        });
+        assert_eq!(generics, Some(1), "edition {edition}");
+    }
+}

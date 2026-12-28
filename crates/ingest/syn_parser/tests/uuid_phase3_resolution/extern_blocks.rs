@@ -112,3 +112,32 @@ fn types_of_extern_blocks_are_reported() {
         assert_eq!(graph.foreign_types()[0].owner, js.expect("module `js`").id);
     }
 }
+
+// `#[wasm_bindgen]` makes methods of the functions, so two constructors do not clash. `js-sys` has many.
+#[test]
+fn a_block_with_an_attribute_macro_is_a_macro_call() {
+    let text = r#"
+#[wasm_bindgen]
+extern "C" {
+    type Alpha;
+    #[wasm_bindgen(constructor)]
+    fn new() -> Alpha;
+    type Beta;
+    #[wasm_bindgen(constructor)]
+    fn new(size: u32) -> Beta;
+}
+#[link(name = "m")]
+#[allow(clashing_extern_declarations)]
+#[automatically_derived]
+extern "C" { fn cos(x: f64) -> f64; }
+"#;
+    for edition in ["2015", "2021"] {
+        let output = parse(edition, text).expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let names = graph.functions().iter().map(|node| node.name());
+        assert_eq!(names.collect::<Vec<_>>(), ["cos"], "edition {edition}");
+        assert!(graph.foreign_types().is_empty());
+        let calls = graph.macro_calls().iter().map(|call| call.path.join("::"));
+        assert_eq!(calls.collect::<Vec<_>>(), ["wasm_bindgen"]);
+    }
+}

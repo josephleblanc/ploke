@@ -342,16 +342,16 @@ impl ParsedCodeGraph {
         match trees.iter().position(|tree| Some(tree.root()) == library) {
             Some(place) => {
                 let mut library = trees.remove(place);
-                library.link_remaining_imports(&index, None)?;
+                library.link_imports(&index, None)?;
                 let names = ModuleNames::new(&index, &library, None);
                 for tree in &mut trees {
-                    tree.link_remaining_imports(&index, Some(&names))?;
+                    tree.link_imports(&index, Some(&names))?;
                 }
                 trees.insert(place, library);
             }
             None => {
                 for tree in &mut trees {
-                    tree.link_remaining_imports(&index, None)?;
+                    tree.link_imports(&index, None)?;
                 }
             }
         }
@@ -666,9 +666,8 @@ impl ParsedCodeGraph {
                 .filter(|relation| !outside_relations.contains(relation)),
         );
 
-        // 4. Link definitions to the imports that bring them into scope (internal only).
-        //    Type resolution runs after this.
-        tree.link_definition_imports(self)?;
+        let context = self.crate_context.as_ref();
+        tree.set_edition(context.and_then(crate::parser::visitor::crate_effective_edition_inner));
         Ok((tree, outside))
     }
 
@@ -804,7 +803,7 @@ impl ParsedCodeGraph {
     /// - JL Reviewed, Jul 28, 2025
     #[instrument(target = TRACE_TARGET_PRUNE, skip(self), fields(pruned_relations, pruned_modules, pruned_items))]
     pub fn build_tree_and_prune(&mut self) -> Result<ModuleTree, ploke_error::Error> {
-        let (tree, pruned_items) = {
+        let (mut tree, pruned_items) = {
             let _span = info_span!("build_module_tree").entered();
             self.build_module_tree()?
         };
@@ -820,6 +819,7 @@ impl ParsedCodeGraph {
         }
         self.take_module_paths(std::slice::from_ref(&tree));
         unique::check_unique(self)?;
+        tree.link_imports(&GraphIndex::new(self), None)?;
         Ok(tree)
     }
 
@@ -828,7 +828,7 @@ impl ParsedCodeGraph {
         &mut self,
         root_file: &Path,
     ) -> Result<ModuleTree, ploke_error::Error> {
-        let (tree, pruned_items) = {
+        let (mut tree, pruned_items) = {
             let _span = info_span!("build_module_tree_for_root").entered();
             self.build_module_tree_for_root_path(root_file)?
         };
@@ -844,6 +844,7 @@ impl ParsedCodeGraph {
         }
         self.take_module_paths(std::slice::from_ref(&tree));
         unique::check_unique(self)?;
+        tree.link_imports(&GraphIndex::new(self), None)?;
         Ok(tree)
     }
 

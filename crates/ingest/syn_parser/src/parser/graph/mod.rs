@@ -1034,7 +1034,6 @@ pub trait GraphAccess {
     }
 }
 
-/// Core trait for all graph nodes
 /// The items, modules and imports of a graph by ID, for passes that look up many of them.
 /// [`GraphAccess::find_node_unique`] reads the whole graph each time.
 pub(crate) struct PrimaryNodes<'a>(HashMap<PrimaryNodeId, &'a dyn GraphNode>);
@@ -1080,6 +1079,7 @@ impl<'a> PrimaryNodes<'a> {
     }
 }
 
+/// Core trait for all graph nodes
 pub trait GraphNode {
     fn any_id(&self) -> AnyNodeId;
     fn visibility(&self) -> &VisibilityKind;

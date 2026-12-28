@@ -141,8 +141,8 @@ Existing 2015 tests use a single file and stop before the merge, so they miss it
 The union mode (`PLOKE_COMPILATION_UNION`, off by default) merges all roots.
 
 **F24. The parser can crash the program.** `typenum` overflows the stack, which aborts
-the process: the threads that parse have 2 MB of stack, and 8 MB are enough for it. *Fixed 2026-12-28:* they have 64 MB now, of which only what is used costs memory. That is enough for more than 1,000 levels of nesting in a debug build; rustc accepts 128 by default.
-Far deeper nesting still aborts; rustc avoids that by growing its stack, for which ploke would need a new dependency. Test: `deeply_nested_type.rs`. `typenum` now ends in an error (F98). `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
+the process: the threads that parse have 2 MB of stack, and 8 MB are enough for it. *Fixed 2026-12-28:* they have 64 MB now, of which only what is used costs memory. That is enough for more than 1,000 levels of nesting in a debug build.
+Far deeper nesting still aborts, for example a type alias 2,500 levels deep, which `cargo check` accepts. rustc grows its stack, for which ploke would need a new dependency. (An earlier version of this text said that rustc accepts 128 levels. That is wrong.) Test: `deeply_nested_type.rs`. `typenum` now ends in an error (F98). `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
 (`parsed_graph.rs:793`).
 
 **F25. Modules that differ only by `cfg` cause most parse failures.** Seven of 18
@@ -294,6 +294,8 @@ The third cause comes later and is not in that count.
 All three are fixed. On 184 of those crates, the six failures are gone, no link was lost, and `ena` gained 23.
 One gap remains: a type imported by name from another crate does not hide the same name from a glob, because
 it could be a derive macro (`bytemuck` does this). Telling them apart needs the other crate's items.
+*Measured 2026-12-28* on 1,240 packages: hiding it would remove 10 type links that look wrong (`windows-core`, `windows-registry`, `google-cloud-wkt`) and lose 119 that look right (`zvariant`, `zbus`). So it stays as it is. A package can also be
+refused with "multiple type candidates" when two glob imports offer the name; none of the 1,240 is.
 
 **F37. Trait resolution is mostly right for direct paths and has one clear gap.** *Proved.*
 19 probe crates cover same module, paths, `use`, rename, globs, re-exports, bounds, `where`,
@@ -607,3 +609,22 @@ Items deeper in the value are in executable code and no longer in the graph, as 
 If the block imports a name whose target ploke does not know, such as one from another crate, the lookup stops there. The name then has no link and is reported, instead of leading to an item of the module that rustc would not take. Glob imports in modules still have the gap described under F36: there such a name does not hide the one from the glob.
 
 **F99. A file outside the package that `#[path]` names is not read.** rustc reads it. An existing test, `test_path_attribute_handling`, expects that there is no link. Published packages cannot have such files, so the 936 packages say nothing. Reading them would let ploke index files outside the folder that the user chose, so this is a question for the owner.
+
+**F100. Faults of tasks 11 to 14 that a review found.** *Fixed 2026-12-28*, each with a test that failed first (`name_lookup.rs`, `extern_blocks.rs`, `cfg_attributes.rs`). The first two are regressions of this branch.
+A review of the first version of these fixes, and the full tests, found four more faults in it, repaired before the commit: trees of a single target had no import links; an import that was only half linked could lead to a wrong item; an import hid the module that its own path goes through; built-in attributes such as `#[link_name]` counted as macros. A run on 1,240 packages then found a fifth (`h2`).
+
+- An `extern` block under an attribute macro such as `#[wasm_bindgen]` was read as if the macro were not there. `js-sys` has two `new` in such blocks, which become methods, and was refused for a shared ID. The block is now listed as a macro call that is not expanded, as `cargo xtask unresolved` shows, and its content is not read.
+- A module's own `enum Error` did not hide `struct Error(String)` from a glob import, since the struct is a value too. The package was refused with "multiple type candidates" (`combine` 4.6.7).
+- Imports were linked in two passes, and the first did not ask who may see an item (`jni`, `crossterm`), and stopped at the first of a module and a function with one name. There is now one pass, `ModuleTree::link_imports`, which repeats until nothing new is linked. As in rustc, that an import has no name of some kind counts only when nothing else can be linked.
+- `cfg` on parameters and generic parameters was ignored. Not covered: parameters inside a type `fn(..)`, and `cfg_attr` on a parameter.
+- Macro calls in the block of a const or static were not recorded. They are now, with the const or static as owner.
+
+Names are now looked up for types, values and macros apart, as in rustc. On 936 packages the same ones parse. A glob import no longer "brings in" `impl` blocks, which have no name: 70,646 links fewer. Of the other links that are gone, those I looked at were wrong or now go through the `use` that re-exports the item.
+
+**F101. A `cfg` whose name starts with `target_` but is not a known one is refused.** `not(target_abi_macabi)` is valid, but the `cfg` parser expects `= ".."` after such a name. `objc-sys` 0.3.5 and `objc2` 0.6.4 do not parse for this reason. *Proved.* Not fixed.
+
+**F102. `syn` 1 does not read a parameter without a name.** Edition 2015 allows `fn add(&mut self, Self);` in a trait. `fxhash` 0.2.1 is refused for it, with "expected `:`". *Proved.* Not fixed.
+
+**F103. Modules in the block of a const or static keep the path of the module around it.** Two blocks that each have `mod imp { .. }`, or one beside a module `imp`, are refused with "Duplicate definition path". This is valid Rust and older than F98, whose repair does not cover it. None of the 1,240 packages has it. *Proved.* Not fixed.
+
+**F104. An `impl` deeper in the value of a const or static is left out without a message.** In `const _: () = unsafe { impl Tr for A {} };` rustc counts the `impl` for the whole crate. Since F98 ploke leaves out everything in executable code, as ADR-024 says. For `impl` blocks that is a real gap, also in function bodies. *Proved.* *Question for the owner:* should they at least be reported?

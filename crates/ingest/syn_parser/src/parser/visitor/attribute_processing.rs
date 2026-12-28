@@ -116,6 +116,100 @@ pub(crate) fn should_include_item(attrs: &[syn::Attribute], active_cfg: &ActiveC
     active_cfg.includes(&extract_cfg_strings(attrs))
 }
 
+/// Whether an attribute is built into rustc or belongs to a tool, and so leaves its item as it is. Any other is
+/// a macro, whose output replaces the item. The names are those of the Rust reference.
+pub(crate) fn is_built_in(path: &[String]) -> bool {
+    match path {
+        [name] => matches!(
+            name.as_str(),
+            "allow"
+                | "automatically_derived"
+                | "cfg"
+                | "cfg_attr"
+                | "cold"
+                | "crate_name"
+                | "crate_type"
+                | "debugger_visualizer"
+                | "deny"
+                | "deprecated"
+                | "doc"
+                | "expect"
+                | "export_name"
+                | "feature"
+                | "forbid"
+                | "global_allocator"
+                | "ignore"
+                | "inline"
+                | "instruction_set"
+                | "link"
+                | "link_name"
+                | "link_ordinal"
+                | "link_section"
+                | "macro_export"
+                | "macro_use"
+                | "must_use"
+                | "naked"
+                | "no_builtins"
+                | "no_implicit_prelude"
+                | "no_link"
+                | "no_main"
+                | "no_mangle"
+                | "no_std"
+                | "non_exhaustive"
+                | "panic_handler"
+                | "path"
+                | "proc_macro"
+                | "proc_macro_attribute"
+                | "proc_macro_derive"
+                | "recursion_limit"
+                | "repr"
+                | "should_panic"
+                | "target_feature"
+                | "track_caller"
+                | "type_length_limit"
+                | "unsafe"
+                | "used"
+                | "warn"
+                | "windows_subsystem"
+        ),
+        [tool, ..] => matches!(
+            tool.as_str(),
+            "clippy" | "diagnostic" | "miri" | "rust_analyzer" | "rustfmt"
+        ),
+        [] => false,
+    }
+}
+
+pub(crate) fn fn_arg_attributes(argument: &syn::FnArg) -> &[syn::Attribute] {
+    match argument {
+        syn::FnArg::Receiver(argument) => &argument.attrs,
+        syn::FnArg::Typed(argument) => &argument.attrs,
+    }
+}
+
+pub(crate) fn fn_arg_attributes_syn1(argument: &syn1::FnArg) -> &[syn1::Attribute] {
+    match argument {
+        syn1::FnArg::Receiver(argument) => &argument.attrs,
+        syn1::FnArg::Typed(argument) => &argument.attrs,
+    }
+}
+
+pub(crate) fn generic_param_attributes(param: &syn::GenericParam) -> &[syn::Attribute] {
+    match param {
+        syn::GenericParam::Const(param) => &param.attrs,
+        syn::GenericParam::Lifetime(param) => &param.attrs,
+        syn::GenericParam::Type(param) => &param.attrs,
+    }
+}
+
+pub(crate) fn generic_param_attributes_syn1(param: &syn1::GenericParam) -> &[syn1::Attribute] {
+    match param {
+        syn1::GenericParam::Const(param) => &param.attrs,
+        syn1::GenericParam::Lifetime(param) => &param.attrs,
+        syn1::GenericParam::Type(param) => &param.attrs,
+    }
+}
+
 /// The attributes of an item in an impl.
 pub(crate) fn impl_item_attributes(item: &syn::ImplItem) -> &[syn::Attribute] {
     match item {

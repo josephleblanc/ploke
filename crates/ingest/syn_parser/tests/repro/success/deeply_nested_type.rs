@@ -1,5 +1,5 @@
 //! `typenum` has types nested about 60 levels deep, which overflowed the 2 MB stack of the parsing threads and
-//! aborted the program (F24). rustc accepts 128 levels by default.
+//! aborted the program (F24).
 
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::{GraphAccess, try_run_phases_and_merge};

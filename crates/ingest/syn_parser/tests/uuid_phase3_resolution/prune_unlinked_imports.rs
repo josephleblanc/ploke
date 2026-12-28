@@ -8,7 +8,7 @@
 //!   correctly marked as “unlinked” and pruned from the tree.
 //! * Before this regression existed, the pruning step removed the orphan `ModuleNode` (and its
 //!   contained items) from the tree but **did not** scrub `pending_imports` / `pending_exports`.
-//!   Later, when `link_definition_imports` iterated those pending entries, it tried to look up the
+//!   Later, when `link_imports` iterated those pending entries, it tried to look up the
 //!   already-pruned module ID and triggered `ModuleTreeError::ModuleNotFound` (e.g. in
 //!   `full::parse_self::new_parse_core`).
 //!

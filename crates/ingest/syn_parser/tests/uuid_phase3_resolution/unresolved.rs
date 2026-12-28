@@ -130,6 +130,7 @@ pub struct S;
 impl S { in_impl!(); }
 pub trait T { in_trait!(); }
 pub fn f() { statement!(); statement! {} }
+const _: () = { #[wasm_bindgen] extern "C" { fn js(); } };
 "#;
     for edition in ["2015", "2021"] {
         let files = [("lib.rs", lib), ("file.rs", "some::in_file!();\n")];
@@ -144,6 +145,7 @@ pub fn f() { statement!(); statement! {} }
                     }
                     MacroCallOwner::Impl(_) => "impl",
                     MacroCallOwner::Trait(_) => "trait",
+                    MacroCallOwner::Initializer(_) => "const",
                 };
                 format!("{} in {owner}", call.path.join("::"))
             })
@@ -154,6 +156,7 @@ pub fn f() { statement!(); statement! {} }
             "in_trait in trait",
             "outer in crate",
             "some::in_file in file",
+            "wasm_bindgen in const",
         ];
         assert_eq!(calls, expected, "edition {edition}");
     }

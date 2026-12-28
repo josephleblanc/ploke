@@ -49,7 +49,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Place, UnresolvedType, UnresolvedTypeSource,
+        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
+        UnresolvedTypeSource,
     },
 };
 
@@ -411,14 +412,14 @@ impl<'a> TypeRelationResolver<'a> {
             Some(item) => self.names.around(item, module),
             None => self.names.at(module),
         };
-        let Some((start, mut place)) = self.start_of_path(path, user)? else {
+        let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
             return Ok(None);
         };
         let Some((name, modules)) = path[start..].split_last() else {
             return Ok(None);
         };
         for name in modules {
-            place = match self.resolve_module(place, name, user)? {
+            place = match self.resolve_module(place, name, user, None)? {
                 Some(place) => place,
                 None => return Ok(None),
             };
@@ -432,6 +433,7 @@ impl<'a> TypeRelationResolver<'a> {
         &'n self,
         path: &[String],
         user: Place<'n>,
+        skip: Option<ImportNodeId>,
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
         let is_global = path.first().is_some_and(String::is_empty);
         let first = usize::from(is_global);
@@ -439,7 +441,7 @@ impl<'a> TypeRelationResolver<'a> {
         // before that of a crate, except after `::`.
         if let Some(name) = path.get(first)
             && let Some(root) = self.names.crate_root(name)
-            && (is_global || self.resolve_module(user, name, user)?.is_none())
+            && (is_global || self.resolve_module(user, name, user, skip)?.is_none())
         {
             return Ok(Some((first + 1, root)));
         }
@@ -461,14 +463,68 @@ impl<'a> TypeRelationResolver<'a> {
         })
     }
 
+    /// Why a glob import of `module` brings in nothing. `None` if there is nothing to bring in.
+    pub(super) fn why_empty(&self, module: ModuleNodeId) -> Option<Cause> {
+        self.names.why_empty(module)
+    }
+
     /// Why `import`, whose path starts in `base`, leads nowhere.
     pub(super) fn explain_unlinked(&self, base: ModuleNodeId, import: &ImportNode) -> Cause {
         let path = import.source_path();
         self.names.explain(base, path, Some(import.id), |_| true)
     }
 
-    /// What `import`, written in `module`, brings in. Unlike the first pass over the imports, this
-    /// follows other imports and glob imports, and looks in the package's library.
+    /// The module that the glob import `import`, written in `module`, reads.
+    pub(super) fn module_of_glob(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Result<Option<ModuleNodeId>, SynParserError> {
+        let user = self.names.around(import.id.into(), module);
+        // An import does not hide what its own path goes through: `use error::error;`.
+        let skip = Some(import.id);
+        let Some((start, mut place)) = self.start_of_import(module, import)? else {
+            return Ok(None);
+        };
+        for name in import.source_path()[start..]
+            .iter()
+            .filter(|name| *name != "self")
+        {
+            match self.resolve_module(place, name, user, skip)? {
+                Some(inner) => place = inner,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(place.module))
+    }
+
+    /// The items of the module `read` that the glob import `import`, written in `module`, brings in.
+    pub(super) fn glob_targets(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+        read: ModuleNodeId,
+    ) -> Result<Vec<PrimaryNodeId>, SynParserError> {
+        let mut all = self.names.at(read).visible_to(self.names.at(module))?;
+        all.retain(|id| *id != import.id.into());
+        Ok(all)
+    }
+
+    /// Where the path of `import`, written in `module`, starts to be looked up.
+    fn start_of_import<'n>(
+        &'n self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
+        let base = match self.tree.paths_from_root() {
+            true => self.names.at(self.tree.import_base(module, import)),
+            false => self.names.around(import.id.into(), module),
+        };
+        self.start_of_path(import.source_path(), base, Some(import.id))
+    }
+
+    /// What `import`, written in `module`, brings in. A glob import can also name an enum or trait, and then
+    /// this is that item. For one that reads a module, see [`Self::module_of_glob`].
     pub(super) fn import_targets(
         &self,
         module: ModuleNodeId,
@@ -480,37 +536,34 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(root.map(|root| root.module.into()).into_iter().collect());
         }
         let user = self.names.around(import.id.into(), module);
-        let paths_from_root = self.tree.paths_from_root();
-        let base = match paths_from_root {
-            true => self
-                .names
-                .at(self.tree.import_base(module, import, paths_from_root)),
-            false => user,
-        };
-        let Some((start, mut place)) = self.start_of_path(path, base)? else {
+        // An import does not hide what its own path goes through: `use error::error;`.
+        let skip = Some(import.id);
+        let Some((start, mut place)) = self.start_of_import(module, import)? else {
             return Ok(Vec::new());
         };
         let mut names = path[start..].iter().filter(|name| *name != "self");
-        let last = if import.is_glob {
-            None
-        } else {
-            names.next_back()
-        };
+        let last = names.next_back();
         for name in names {
-            match self.resolve_module(place, name, user)? {
+            match self.resolve_module(place, name, user, skip)? {
                 Some(inner) => place = inner,
                 None => return Ok(Vec::new()),
             }
         }
         if import.is_glob {
-            let mut all = place.visible_to(user)?;
-            all.retain(|id| *id != import.id.into());
-            return Ok(all);
+            let Some(name) = last else {
+                return Ok(Vec::new());
+            };
+            let mut found = place.lookup(name, Namespace::Type, user, skip)?;
+            found.retain(|binding| {
+                let mut items = binding.items.iter();
+                items.any(|(_, id)| matches!(id, PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)))
+            });
+            return Ok(found.into_iter().map(|binding| binding.id).collect());
         }
         // `use lamp::{self}` and `use my_library as other`
         let Some(name) = last.filter(|_| path.last().is_some_and(|name| name != "self")) else {
             let module = match last {
-                Some(name) => self.resolve_module(place, name, user)?,
+                Some(name) => self.resolve_module(place, name, user, skip)?,
                 None => Some(place),
             };
             return Ok(module
@@ -518,8 +571,17 @@ impl<'a> TypeRelationResolver<'a> {
                 .into_iter()
                 .collect());
         };
+        let mut found = Vec::new();
+        for namespace in Namespace::ALL {
+            found.extend(place.lookup(name, namespace, user, skip)?);
+        }
+        // An import that may still get links hides the names of glob imports, but it may turn out to have none
+        // in this namespace, so it is not a target yet.
+        if !self.tree.are_imports_settled() {
+            found.retain(|binding| !binding.items.is_empty());
+        }
         let mut targets = Vec::new();
-        for binding in place.lookup(name, user, Some(import.id))? {
+        for binding in found {
             // An import in a file that both targets use leads to other items in the library than here.
             let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);
             if is_shared && !binding.items.is_empty() {
@@ -588,9 +650,10 @@ impl<'a> TypeRelationResolver<'a> {
         place: Place<'n>,
         name: &str,
         user: Place<'n>,
+        skip: Option<ImportNodeId>,
     ) -> Result<Option<Place<'n>>, SynParserError> {
         let mut resolved: Option<Place<'n>> = None;
-        for binding in place.lookup(name, user, None)? {
+        for binding in place.lookup(name, Namespace::Type, user, skip)? {
             for (names, id) in binding.items {
                 let PrimaryNodeId::Module(module) = id else {
                     continue;
@@ -621,7 +684,7 @@ impl<'a> TypeRelationResolver<'a> {
         prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
         let mut resolved: Option<(PrimaryNodeId, T)> = None;
-        for binding in place.lookup(name, user, None)? {
+        for binding in place.lookup(name, Namespace::Type, user, None)? {
             for (_, id) in binding.items {
                 let Some(target) = prove_target(id.as_any()) else {
                     continue;

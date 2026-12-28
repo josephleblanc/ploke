@@ -195,7 +195,15 @@ One entry for each session: date, task, result, commit, what is next.
   2. Fix of tasks 8 and 9: a module's own `enum Error` does not hide a `struct Error(String)` from a glob import, since the struct is also a value. The package is refused.
   3. An import from another crate does not hide the same name from a glob import, so a type can be linked to the wrong item (`windows-registry`). Known as the gap in F36, but a wrong link is worse than a missing one.
   4. The first pass over the imports does not ask who may see an item, so `use crate::errors::Error` leads to a private `use` in `jni`. The second pass does ask.
-  5. `cfg` on parameters and generic parameters is ignored (new, F100). 6. Four small faults in lookup and reporting. 7. Clean-up of my own code. 8. "rustc accepts 128 levels" is wrong.
+  5. `cfg` on parameters and generic parameters is ignored (new). 6. Four small faults in lookup and reporting. 7. Clean-up of my own code. 8. "rustc accepts 128 levels" is wrong.
 - 2026-12-28: **Task 15 done** (F98). `typenum` 1.18 and 1.20 now link; of the 936 packages 933 do, and the other three are known. In 13 packages the links differ. Every lost one that I looked at was wrong: a glob import had brought in a const or module that only its block sees. Nine packages stored with rows equal to the graph.
   Fifteen suites: no new failure, five new tests. The 19 `github_clones` tests of `syn_parser` cannot run here, since their folder is missing.
 - 2026-12-28: The owner is back and asks to wind down: finish what is begun, then take stock. No new tasks after the fixes for the review.
+- 2026-12-28: **Task 16 done.** The error lists each file that does not parse, with its cause. It showed at once why `fxhash` fails: a parameter without a name, which `syn` 1 cannot read (F102).
+- 2026-12-28: **Faults from the review of tasks 11 to 14 fixed** (F100), except: `seen` shared between sibling glob imports, `mod` lines without a file in `xtask unresolved`, and `safe fn` in edition 2015. Names are looked up for types, values and macros apart, and imports are linked in one pass instead of two.
+  My first version of this was wrong in five ways. The full tests found one (78 new failures), a last review by a new sub-agent three more, and the run on all packages the fifth. Each has a test now.
+  Point 3 of that review is **not** done: a name from another crate still does not hide one from a glob import. An existing test asks for that, and the measurement agrees with the test (F36). Reading the source of dependencies would settle it.
+  `ParsedCodeGraph::merge_union_from_partition`, which nothing used, was deleted in task 14. I had not mentioned it.
+  My list of 936 packages left out 304 of the 1,240 in the registry folder. All are used now: 1,232 parse and link. The other eight: `erased-serde`, `fxhash` and `strum_macros` as before, `objc-sys` and `objc2` (F101), and three versions of `windows`, for which the check gave no result.
+  Fifteen suites on the final version: ten new tests, no new failure. One socket test of `ploke-eval` that passes and fails by chance passed this time.
+  **The queue is done, and the timer is deleted.** Open: the questions for the owner (F104, ADR-026, F92, and those in the design documents), and TASKS 6.17.
