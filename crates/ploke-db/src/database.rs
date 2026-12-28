@@ -3331,7 +3331,10 @@ ancestor[desc, asc] := parent_of[desc, asc]
 ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
 
 own_module[id, mod_id] := *syntax_edge{{source_id: mod_id, target_id: id, relation_kind: "Contains" @ 'NOW'}}
-own_module[id, mod_id] := *method{{id, owner_id @ 'NOW'}}, *syntax_edge{{source_id: mod_id, target_id: owner_id, relation_kind: "Contains" @ 'NOW'}}
+own_module[id, mod_id] :=
+    *syntax_edge{{source_id: owner_id, target_id: id, relation_kind @ 'NOW'}},
+    relation_kind in ["ImplAssociatedItem", "TraitAssociatedItem"],
+    *syntax_edge{{source_id: mod_id, target_id: owner_id, relation_kind: "Contains" @ 'NOW'}}
 
 {has_node_rule}
 

@@ -398,4 +398,12 @@ that was the only `new` in the module. If several types had the method, every ed
 of 2026-05-25 and 2026-06-01 (7 candidates in the second). Methods of types at the crate root were always refused. Refusing was a deliberate stopgap from
 2026-04-08, because the type could not be checked then. Several real matches are still refused.
 
+**F59. Lookup by path matches enclosing modules.** `graph_resolve_exact` and `resolve_nodes_by_canon` accept any module that contains the
+item, so `crate::Hidden` finds `crate::tests::Hidden`, and an edit would change it. The same rules find the file of an item in an inline
+module, and find a module by its own path, so they cannot just be removed. *Proved with a small package; not fixed.*
+
+**F60. Some shown paths are still not real paths.** A method's path uses the module of the impl, not of the type: with `Lamp` in
+`crate::kinds` and its impl at the root, `crate::Lamp::new` is shown (9 of 49 impls of local types in `ploke-db`, 19 of 324 in `petgraph`).
+Associated consts and types are shown without their owner. *Measured; not fixed.*
+
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

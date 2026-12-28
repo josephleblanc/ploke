@@ -857,6 +857,32 @@ mod tests {
     }
 
     #[test]
+    fn associated_consts_and_types_are_found_like_other_items() -> Result<(), ploke_error::Error> {
+        let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_nodes")?;
+        let db = Database::new(cozo_db);
+        let script = r#"
+            item[id] := *const{id @ 'NOW'}
+            item[id] := *type_alias{id @ 'NOW'}
+            ?[id] := item[id], *syntax_edge{target_id: id, relation_kind @ 'NOW'},
+                relation_kind in ['ImplAssociatedItem', 'TraitAssociatedItem']
+        "#;
+        let rows = db.raw_query(script)?.rows;
+        let ids: Vec<_> = rows
+            .iter()
+            .map(|row| crate::to_uuid(&row[0]))
+            .collect::<Result<_, _>>()?;
+        assert!(
+            !ids.is_empty(),
+            "the fixture has associated consts and types"
+        );
+
+        let found = db.get_snippet_context_nodes_ordered(ids.clone())?;
+        let found: Vec<_> = found.into_iter().map(|(node, _)| node.id).collect();
+        assert_eq!(found, ids);
+        Ok(())
+    }
+
+    #[test]
     fn resolve_nodes_by_canon_falls_back_when_paths_differ() -> Result<(), DbError> {
         let cozo_db = ploke_test_utils::setup_db_full_multi_embedding("fixture_nodes")
             .expect("database must be set up correctly");
