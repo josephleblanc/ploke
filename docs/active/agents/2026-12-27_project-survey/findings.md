@@ -532,7 +532,7 @@ Test: `a_type_path_follows_file_modules_and_prefers_local_names`.
 
 **F85. `#[cfg_attr(a, cfg(b))]` is not evaluated.** rustc adds `cfg(b)` when `a` holds, so the item may be gone; ploke keeps it. Three modules in `portable-atomic` 1.11.0 are then there twice, and the package is refused with "Duplicate
 definition path". An item that should be gone and has no twin stays without a message. *Seen 2026-12-28; the second part read, not proved.* *Fixed 2026-12-28*: the attributes of an active `cfg_attr` are added after it, also `path`, which 22 packages use to choose a file. On 936 packages, 15 gained
-modules, with 218 functions and 63 impls. Not for fields, variants and items inside a const, where `cfg` is not evaluated either (F28).
+modules, with 218 functions and 63 impls. Not for fields and variants, where `cfg` is not evaluated either (F28). Items inside a const were left out by mistake at first; added after the review.
 
 **F86. `use a::B as _;` was stored with the path `a::B::_`.** The `_` was added to keep IDs apart, and went into the path too, so the import never linked. *Fixed 2026-12-28.* Test: `repeated_macros_and_imports_are_all_kept`.
 
@@ -559,3 +559,15 @@ results and now finds it at place 13, behind two such types. Trait methods witho
 
 **F94. An import through a glob re-export is not linked.** For `pub mod dense { pub use dense_imp::*; }`, `use dense::DenseDFA` finds nothing, since the item is not in `dense` itself. rustc follows the glob. `cargo xtask unresolved` counts these under "perhaps from a
 glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a small package. Not fixed.*
+
+**F95. Faults of tasks 6 and 7 that a review found.** Each has a test that failed first. *Fixed 2026-12-28*, except the last two:
+
+- A package path with `..`, as for the workspace member `../other`, lost every module but the root, with only a log line. New with task 7, and not seen in the 936 packages, which have plain paths.
+- A glob import could make a valid package fail, if an item in the module is `pub(in path)` and the path goes through a `pub(super)` module or meets an import of the same name. The module after `in` is always one around the item, so it is now found by counting.
+- `use m::*` brought nothing if `m` is mounted with `#[path]`, and was not reported.
+- `cfg_attr` was not applied inside `const _: () = { .. }`.
+- A new `const _` changed the IDs in later `const _` blocks of the file. They are now numbered in their own module, as rustc does.
+- The modules of `src/bin/tool.rs` had paths such as `crate::bin::tool::helper`; rustc says `crate::helper`. A test of task 7 had fixed the wrong value in place.
+- Task 6 had raised the limit in `test_search_unions` from 10 to 15 results to make it pass. That loosened a check, so it is back at 10 and the test **fails** until F92 is decided.
+- *Open:* a file mounted twice loses the children that only its second place has (now logged; see ADR-026).
+- *Open:* a `mod` line without a file is only logged. rustc stops. In the 936 packages there are 9 such lines, so refusing is possible (question for the owner).

@@ -45,7 +45,7 @@ fn a_program_beside_a_module_of_the_library() {
     assert_eq!(
         file_modules("ws_fixture_03_cli_collision", "member_cli_collision"),
         expected(&[
-            ("crate::cli", "cli/main.rs"),
+            ("crate", "cli/main.rs"),
             ("crate::cli", "cli/mod.rs"),
             ("crate", "lib.rs"),
         ])

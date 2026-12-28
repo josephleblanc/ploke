@@ -52,9 +52,6 @@ pub struct VisitorState {
     #[cfg(feature = "cfg_eval")]
     pub active_cfg: ActiveCfg,
 
-    /// Ordinal for disambiguating anonymous items like `const _` within this file.
-    pub(crate) anon_const_ordinal: usize,
-
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
 }
@@ -113,7 +110,6 @@ impl VisitorState {
             current_assoc_defn_scope: Vec::new(),
             #[cfg(feature = "cfg_eval")]
             active_cfg,
-            anon_const_ordinal: 0,
             repeats: HashMap::new(),
         }
     }

@@ -57,9 +57,9 @@ impl ModuleFiles {
     ) -> Result<Self, ModuleTreeError> {
         let by_id: HashMap<ModuleNodeId, &ModuleNode> =
             modules.iter().map(|module| (module.id, module)).collect();
-        let by_file: HashMap<&Path, &ModuleNode> = modules
+        let by_file: HashMap<PathBuf, &ModuleNode> = modules
             .iter()
-            .filter_map(|module| Some((module.file_path()?.as_path(), module)))
+            .filter_map(|module| Some((module.file_path()?.normalize(), module)))
             .collect();
         let mut children: HashMap<ModuleNodeId, Vec<&ModuleNode>> = HashMap::new();
         for relation in relations {
@@ -71,11 +71,13 @@ impl ModuleFiles {
             }
         }
 
-        let root_file = root
+        let root_file = &root
             .file_path()
-            .ok_or(ModuleTreeError::RootModuleNotFileBased(root.id))?;
+            .ok_or(ModuleTreeError::RootModuleNotFileBased(root.id))?
+            .normalize();
         let mut found = Self::default();
-        found.paths.insert(root.id, root.path.clone());
+        // Also for a program such as `src/bin/tool.rs`: in its code, `crate` is that file.
+        found.paths.insert(root.id, vec!["crate".to_string()]);
         let mut queue = VecDeque::from([(root.id, Place::of_file(root_file, None)?)]);
         while let Some((parent, place)) = queue.pop_front() {
             for child in children.get(&parent).into_iter().flatten() {
@@ -141,6 +143,13 @@ impl ModuleFiles {
                 if !found.paths.contains_key(&file.id) {
                     found.paths.insert(file.id, path);
                     queue.push_back((file.id, place));
+                } else {
+                    tracing::warn!(
+                        "`mod {};` at `{}` leads to a file that is already the module `{}`; its own `mod` lines are followed only from there",
+                        child.name,
+                        path.join("::"),
+                        found.paths[&file.id].join("::")
+                    );
                 }
             }
         }

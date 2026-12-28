@@ -4,8 +4,8 @@
 //! The `cfg_attr` stays where it is and the attributes follow it. So the text and the position of an
 //! item are as they were written, and whatever reads `cfg` or `path` finds them.
 //!
-//! This covers files and the items in modules, impls and traits, which are the places where `cfg` is
-//! evaluated.
+//! This covers files and the items in modules, impls, traits and the block of a const, as in
+//! `const _: () = { impl .. };`.
 
 use proc_macro2::{TokenStream, TokenTree};
 
@@ -35,7 +35,7 @@ fn active_attributes(
 macro_rules! add_active_attributes {
     ($edition:ident, $syn:ident, $method:ident, $arguments:expr) => {
         pub(super) mod $edition {
-            use $syn::{Attribute, ImplItem, Item, TraitItem, parse::Parser};
+            use $syn::{Attribute, Expr, ImplItem, Item, Stmt, TraitItem, parse::Parser};
 
             use super::*;
 
@@ -77,7 +77,16 @@ macro_rules! add_active_attributes {
             fn add_to_items(items: &mut [Item], active: &ActiveCfg) -> Result<(), syn::Error> {
                 for item in items {
                     match item {
-                        Item::Const(item) => add_to(&mut item.attrs, active)?,
+                        Item::Const(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            if let Expr::Block(block) = &mut *item.expr {
+                                for statement in &mut block.block.stmts {
+                                    if let Stmt::Item(item) = statement {
+                                        add_to_items(std::slice::from_mut(item), active)?;
+                                    }
+                                }
+                            }
+                        }
                         Item::Enum(item) => add_to(&mut item.attrs, active)?,
                         Item::ExternCrate(item) => add_to(&mut item.attrs, active)?,
                         Item::Fn(item) => add_to(&mut item.attrs, active)?,

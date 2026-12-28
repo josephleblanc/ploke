@@ -29,6 +29,24 @@ fn parse(root: &Path, edition: &str, lib: &str) -> ParsedCodeGraph {
     output.extract_merged_graph().expect("a graph")
 }
 
+#[test]
+fn an_anonymous_const_elsewhere_changes_no_id() {
+    let lib = |extra: &str| {
+        format!(
+            "pub mod inner;\npub struct Lamp;\npub mod other {{ {extra} }}\n\
+             const _: () = {{ impl Lamp {{ pub fn first(&self) {{}} }} }};\n"
+        )
+    };
+    for edition in ["2015", "2021"] {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let one = parse(one.path(), edition, &lib(""));
+        let two = parse(two.path(), edition, &lib("const _: () = ();"));
+        assert_eq!(one.impls()[0].id, two.impls()[0].id, "{edition}");
+        let methods = |graph: &ParsedCodeGraph| graph.impls()[0].methods[0].id;
+        assert_eq!(methods(&one), methods(&two), "{edition}");
+    }
+}
+
 /// The items with their IDs. An impl goes by the names of its methods.
 fn ids(graph: &ParsedCodeGraph) -> BTreeMap<String, AnyNodeId> {
     let mut ids = BTreeMap::new();

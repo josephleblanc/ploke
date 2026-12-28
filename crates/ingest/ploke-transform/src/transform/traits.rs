@@ -46,8 +46,8 @@ pub(super) fn transform_traits(
             );
             db.run_script(&script, method_params, ScriptMutability::Mutable)?;
         }
-        transform_assoc_consts(db, trayt_any_id, trayt.assoc_consts)?;
-        transform_assoc_types(db, trayt_any_id, trayt.assoc_types)?;
+        transform_assoc_consts(db, trayt.id.into(), trayt.assoc_consts)?;
+        transform_assoc_types(db, trayt.id.into(), trayt.assoc_types)?;
         let cozo_methods = if method_ids.is_empty() {
             DataValue::Null
         } else {

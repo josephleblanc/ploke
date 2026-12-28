@@ -357,3 +357,56 @@ mod other { use super::home::*; }
     let expected = BTreeMap::from([("use std::fmt::Debug".to_string(), "other crate")]);
     assert_eq!(causes(&graph, &tree), expected);
 }
+
+// rustc accepts all of these. The module after `in` is always one that the item is in.
+#[test]
+fn a_restricted_item_does_not_need_a_public_path() {
+    let below = |name: &str| format!("mod t {{ use {name}::*; fn check(a: W) {{}} }}");
+    let super_module = format!(
+        "mod a {{ pub(super) mod b {{ pub(in crate::a::b) struct W; {} }} }}",
+        below("super")
+    );
+    let same_name = format!(
+        "mod home {{ pub(in crate::home) struct W; pub fn home() {{}} {} }}\npub use home::home;",
+        below("super")
+    );
+    let relative = format!(
+        "mod a {{ mod b {{ pub(in super::super) struct W; {} }} }}",
+        below("super")
+    );
+    for lib in [super_module, same_name, relative] {
+        let (graph, tree) = parse("2021", &[("lib.rs", &lib)]);
+        let names = through_glob(&graph, &tree, "super");
+        assert!(names.contains(&"W".to_string()), "{lib}: {names:?}");
+        assert_eq!(causes(&graph, &tree), BTreeMap::new(), "{lib}");
+    }
+
+    let inner = format!(
+        "mod inner {{ pub(in crate::imp::inner) struct W; {} }}",
+        below("super")
+    );
+    let files = [("lib.rs", "#[path = \"x.rs\"]\nmod imp;"), ("x.rs", &inner)];
+    let (graph, tree) = parse("2021", &files);
+    assert_eq!(through_glob(&graph, &tree, "super"), ["W", "t"]);
+}
+
+#[test]
+fn a_module_visible_above_can_be_imported_through() {
+    let lib = "mod a { pub(super) mod b { pub struct Lamp; } }\nuse a::b::Lamp;\nuse a::b;\nfn f(l: Lamp, m: b::Lamp) {}";
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}
+
+#[test]
+fn a_glob_reads_a_module_mounted_with_a_path_attribute() {
+    let files = [
+        (
+            "lib.rs",
+            "#[path = \"x.rs\"]\nmod imp;\nuse imp::*;\nfn f(p: P) {}",
+        ),
+        ("x.rs", "pub struct P;"),
+    ];
+    let (graph, tree) = parse("2021", &files);
+    assert_eq!(through_glob(&graph, &tree, "imp"), ["P"]);
+    assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}

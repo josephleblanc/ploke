@@ -275,6 +275,10 @@ impl SyntacticRelation {
             Self::ResolvesToDefinition {
                 source: s,
                 target: defn,
+            }
+            | Self::CustomPath {
+                source: s,
+                target: defn,
             } if *s == decl => Some(*defn),
             _ => None,
         }

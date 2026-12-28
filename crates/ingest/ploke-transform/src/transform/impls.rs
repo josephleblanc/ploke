@@ -40,8 +40,8 @@ pub(super) fn transform_impls(
             db.run_script(&script, method_params, ScriptMutability::Mutable)?;
         }
 
-        transform_assoc_consts(db, imple_any_id, imple.assoc_consts)?;
-        transform_assoc_types(db, imple_any_id, imple.assoc_types)?;
+        transform_assoc_consts(db, imple.id.into(), imple.assoc_consts)?;
+        transform_assoc_types(db, imple.id.into(), imple.assoc_types)?;
 
         imple_params.insert(schema.methods().to_string(), DataValue::List(method_ids));
         let script = schema.script_put(&imple_params);
@@ -127,7 +127,7 @@ pub(super) fn process_methods(
 /// Stores the consts of one impl or trait.
 pub(super) fn transform_assoc_consts(
     db: &Db<MemStorage>,
-    owner: AnyNodeId,
+    owner: AssociatedItemOwnerId,
     consts: Vec<AssocConstNode>,
 ) -> Result<(), TransformError> {
     let schema = &AssocConstNodeSchema::SCHEMA;
@@ -139,13 +139,13 @@ pub(super) fn transform_assoc_consts(
             .map_or(DataValue::Null, DataValue::from);
         params.insert(schema.value().to_string(), value);
         params.insert(schema.ty_id().to_string(), node.type_id.to_cozo_uuid());
-        params.insert(schema.owner_id().to_string(), owner.to_cozo_uuid());
+        params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
         db.run_script(
             &schema.script_put(&params),
             params,
             ScriptMutability::Mutable,
         )?;
-        transform_assoc_attributes(db, node.id.as_any(), &node.attributes)?;
+        transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
     }
     Ok(())
 }
@@ -153,7 +153,7 @@ pub(super) fn transform_assoc_consts(
 /// Stores the types of one impl or trait.
 pub(super) fn transform_assoc_types(
     db: &Db<MemStorage>,
-    owner: AnyNodeId,
+    owner: AssociatedItemOwnerId,
     types: Vec<AssocTypeNode>,
 ) -> Result<(), TransformError> {
     let schema = &AssocTypeNodeSchema::SCHEMA;
@@ -161,25 +161,25 @@ pub(super) fn transform_assoc_types(
         let mut params = node.cozo_btree();
         let ty_id = node.type_id.map_or(DataValue::Null, |id| id.to_cozo_uuid());
         params.insert(schema.ty_id().to_string(), ty_id);
-        params.insert(schema.owner_id().to_string(), owner.to_cozo_uuid());
+        params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
         db.run_script(
             &schema.script_put(&params),
             params,
             ScriptMutability::Mutable,
         )?;
-        transform_assoc_attributes(db, node.id.as_any(), &node.attributes)?;
+        transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
     }
     Ok(())
 }
 
 fn transform_assoc_attributes(
     db: &Db<MemStorage>,
-    owner: AnyNodeId,
+    owner: AssociatedItemNodeId,
     attributes: &[Attribute],
 ) -> Result<(), TransformError> {
     let schema = AttributeNodeSchema::SCHEMA;
     for (i, attribute) in attributes.iter().enumerate() {
-        let params = process_attributes(owner, i, attribute);
+        let params = process_attributes(owner.as_any(), i, attribute);
         db.run_script(
             &schema.script_put(&params),
             params,

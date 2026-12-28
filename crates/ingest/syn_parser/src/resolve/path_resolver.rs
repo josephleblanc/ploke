@@ -448,29 +448,12 @@ pub(super) fn is_accessible(tree: &ModuleTree, source: ModuleNodeId, target: Mod
             true // Crate is always accessible within the same ModuleTree
         }
         VisibilityKind::Restricted(restricted_path_vec) => {
-            // Attempt to resolve the restriction path to a ModuleNodeId
-            let restriction_path = match NodePath::try_from(restricted_path_vec.clone()) {
-                Ok(p) => p,
-                Err(_) => {
-                    tree.log_access(&log_ctx, "Restricted Visibility (Invalid Path)", false);
-                    return false; // Invalid path format
-                }
-            };
-
-            // Find the module ID corresponding to the restriction path.
-            // Check both definition and declaration indices.
-            let restriction_module_id_opt = tree
-                .path_index // Check definitions first
-                .get(&restriction_path)
-                .and_then(|any_id| ModuleNodeId::try_from(*any_id).ok()) // Convert AnyNodeId
-                .or_else(|| tree.decl_index.get(&restriction_path).copied()); // Check declarations
-
-            let restriction_module_id = match restriction_module_id_opt {
-                Some(id) => id,
-                None => {
-                    tree.log_access(&log_ctx, "Restricted Visibility (Path Not Found)", false);
-                    return false; // Restriction path doesn't resolve to a known module
-                }
+            let restriction_module_id = tree
+                .get_parent_module_id(target)
+                .and_then(|home| tree.restriction_scope(home, restricted_path_vec));
+            let Some(restriction_module_id) = restriction_module_id else {
+                tree.log_access(&log_ctx, "Restricted Visibility (Path Not Found)", false);
+                return false;
             };
 
             // Check 1: Is the source module the restriction module ittree?

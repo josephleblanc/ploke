@@ -147,7 +147,7 @@ fn a_program_finds_its_own_modules() {
         file.is_some_and(|file| file.ends_with(Path::new("cli/helper.rs")))
     });
     let path = &helper.expect("helper.rs").path;
-    assert_eq!(path.join("::"), "crate::cli::start::helper");
+    assert_eq!(path.join("::"), "crate::helper");
 }
 
 #[test]
@@ -160,6 +160,10 @@ pub mod imp;
 pub fn removed() {}
 #[cfg_attr(unix, cfg_attr(not(windows), inline, cfg(unix)))]
 pub fn kept() {}
+const _: () = {
+    #[cfg_attr(unix, cfg(windows))]
+    impl Clone for S {}
+};
 pub struct S;
 impl S {
     #[cfg_attr(windows, inline)]
@@ -187,6 +191,7 @@ impl S {
         // The text of the item still starts at its first attribute.
         assert!(lib[kept.span.0..kept.span.1].starts_with("#[cfg_attr(unix, cfg_attr(not"));
 
+        assert_eq!(graph.impls().len(), 1, "{edition}");
         let plain = &graph.impls()[0].methods[0];
         assert_eq!(plain.attributes.len(), 1, "{edition}");
     }
@@ -208,4 +213,22 @@ fn a_library_outside_src_can_mount_src_mod_rs() {
     ]);
     assert_eq!(files(&graph), expected);
     assert_eq!(graph.defined_types().len(), 1);
+}
+
+// A workspace member such as `../other` has dots in the paths of its files.
+#[test]
+fn a_package_path_with_dots_finds_its_modules() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let package = dir.path().join("other");
+    std::fs::create_dir_all(package.join("src")).expect("package");
+    std::fs::create_dir(dir.path().join("workspace")).expect("workspace");
+    let manifest = "[package]\nname = \"files\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(package.join("Cargo.toml"), manifest).expect("manifest");
+    std::fs::write(package.join("src/lib.rs"), "pub mod inner;\n").expect("lib.rs");
+    std::fs::write(package.join("src/inner.rs"), "pub struct Inner;\n").expect("inner.rs");
+    let mut output = try_run_phases_and_merge(&dir.path().join("workspace/../other"))
+        .expect("the package parses");
+    let graph = output.extract_merged_graph().expect("a graph");
+    let expected = expect(&[("crate", "lib.rs"), ("crate::inner", "inner.rs")]);
+    assert_eq!(files(&graph), expected);
 }

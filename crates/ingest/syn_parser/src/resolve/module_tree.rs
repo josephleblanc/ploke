@@ -1181,27 +1181,38 @@ impl ModuleTree {
         let scope = match node.visibility() {
             VisibilityKind::Public | VisibilityKind::Crate => return Ok(true),
             VisibilityKind::Inherited => home,
-            VisibilityKind::Restricted(path) => {
-                let start = match path.first().map(String::as_str) {
-                    Some("self" | "super") => home,
-                    // `pub(in crate::a)`, and `pub(in a)` in edition 2015.
-                    _ => self.root(),
-                };
-                let below = path.strip_prefix(&["crate".to_string()]).unwrap_or(path);
-                let found = self.resolve_path_relative_to(start, below, graph)?;
-                let scope = ModuleNodeId::try_from(found)
-                    .map_err(|_| ModuleTreeError::ContainingModuleNotFound(found))?;
-                self.find_definition_for_declaration(scope).unwrap_or(scope)
-            }
+            VisibilityKind::Restricted(path) => self
+                .restriction_scope(home, path)
+                .ok_or(ModuleTreeError::ContainingModuleNotFound(home.as_any()))?,
         };
-        let mut next = Some(user);
-        while let Some(module) = next {
-            if module == scope {
-                return Ok(true);
-            }
-            next = self.get_parent_module_id(module);
-        }
-        Ok(false)
+        Ok(self.with_parents(user).contains(&scope))
+    }
+
+    /// The module that `pub(in path)`, `pub(super)` or `pub(self)` names for an item in `home`.
+    ///
+    /// Rust allows only `home` and the modules around it, so the length of the path tells which one it is.
+    /// Looking the names up instead can meet an import of the same name, or a module that is not visible.
+    pub(super) fn restriction_scope(
+        &self,
+        home: ModuleNodeId,
+        path: &[String],
+    ) -> Option<ModuleNodeId> {
+        let around = self.with_parents(home);
+        let supers = path.iter().filter(|name| *name == "super").count();
+        let names = path.iter();
+        let names = names.filter(|name| !matches!(name.as_str(), "crate" | "self" | "super"));
+        let start = match path.first()?.as_str() {
+            "self" | "super" => (around.len() - 1).checked_sub(supers)?,
+            // `pub(in crate::a)`, and `pub(in a)` in edition 2015.
+            _ => 0,
+        };
+        let depth = start + names.count();
+        around.iter().rev().nth(depth).copied()
+    }
+
+    /// The module and those around it, from the inside to the root.
+    fn with_parents(&self, module: ModuleNodeId) -> Vec<ModuleNodeId> {
+        std::iter::successors(Some(module), |module| self.get_parent_module_id(*module)).collect()
     }
 
     fn ensure_definition_index(&mut self, graph: &ParsedCodeGraph) -> Result<(), ModuleTreeError> {
@@ -1519,15 +1530,13 @@ impl PathNormalize for std::path::Path {
 
         for component in self.components() {
             match component {
-                std::path::Component::ParentDir => {
-                    if components
-                        .last()
-                        .map(|c| c != &std::path::Component::RootDir)
-                        .unwrap_or(false)
-                    {
+                std::path::Component::ParentDir => match components.last() {
+                    Some(std::path::Component::Normal(_)) => {
                         components.pop();
                     }
-                }
+                    Some(std::path::Component::RootDir) => {}
+                    _ => components.push(component),
+                },
                 std::path::Component::CurDir => continue,
                 _ => components.push(component),
             }

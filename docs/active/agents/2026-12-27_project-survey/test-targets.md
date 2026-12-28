@@ -1,6 +1,6 @@
 # Indexing `tests/`, `examples/` and `benches/`
 
-Design for task 9 in [RUN.md](RUN.md) (F68), 2026-12-28. Not built yet. File names and line references were read in the code; the counts were measured.
+Design for task 9 in [RUN.md](RUN.md) (F68), 2026-12-28, and built the same day. The counts were measured.
 
 ## Why they are left out
 
@@ -28,8 +28,9 @@ the path inside the package, so they do not clash. A file that several targets d
 
 1. **Choose all targets.** Remove the filter in both functions. The path of a root outside `src/` is made up today (`crate::test::name`); it must be `crate`, as rustc and the code in the file say.
    Lookups also compare the file, so two targets with an item `crate::main` stay apart.
-2. **In these three folders, a file that does not parse matters only if a target reaches it.** 33 of the 936 packages have a folder such as `tests/ui` with files that are wrong on purpose. The error must be kept with
-   its path, and returned when a `mod` line leads there; otherwise it is logged. For `src/` nothing changes: a file there that does not parse makes the package fail, reached or not (question 3).
+2. **A test, example or bench that cannot be read is left out, and named.** The first version of this design returned an error. On 936 packages that refused 12 that are indexed today, among them `anyhow`, `bitflags`, `serde_json`
+   and `syn`, all for valid Rust that ploke does not know: `#[rustversion::nightly]` on one of two functions of the same name, `impl !Trait`, a file left out of the published package. Now the target is listed in `skipped_targets` with the error, and the user gets a message, also after an edit. A file that no
+   target uses, as in `tests/ui`, is only logged. A library or a program that cannot be read is an error, as before (question 3).
 3. **Build a tree from the files it reaches, not from a copy of the whole package.** `merge_for_root` copies the graph of all files for each target. With 169 targets that is 169 copies. The walk needs only the
    module nodes, so it can run first, and the tree can be built from what it found.
 4. **Link names that go through the library.** Nearly every test writes `use its_library::Item`. In that path, the first name is the library target of the same package. The library's tree is built first, and the path is
@@ -48,3 +49,4 @@ Steps 1 to 3 belong together. Step 4 is a separate commit.
 1. Should a search show tests next to other code, or only when asked? This design shows them.
 2. Dependencies of a package would bring their tests too, if ploke indexes dependencies one day. Should that be limited to the workspace?
 3. Should a file in `src/` that does not parse and that no `mod` line reaches still make a package fail? rustc never reads it. Accepting it would loosen a check, so it is left as it is.
+4. Is leaving out a broken test, with a message, right? The other way is to refuse the package until the test is repaired. Then an agent that breaks a test cannot use the code graph at all, as is the case for the library today.

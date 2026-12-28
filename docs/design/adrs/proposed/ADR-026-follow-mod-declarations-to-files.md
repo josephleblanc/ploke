@@ -37,7 +37,8 @@ IDs do not change: they use the file and the guessed path, which are stable and 
 - Parsing stays parallel. The walk is one pass over the module declarations.
 - `path_index` and `ModuleNode::path` are right from the start. There is no order of steps to keep.
 - A module that is in no file and no other module is an error.
-- A file mounted twice is one module here, with the path that is reached first. rustc has two.
+- A file mounted twice is one module here, with the path that is reached first. rustc has two. If the second place would lead the file's own `mod` lines to other files, those are not reached. This is logged.
+- The root file of every target has the path `crate`, also `src/bin/tool.rs`.
 - A file used by several targets under different paths has, in the database, the path of the first target.
 - `mod name;` without a file is only logged, as before. A `#[path]` to a missing file inside the source folder is an error, as before.
 
