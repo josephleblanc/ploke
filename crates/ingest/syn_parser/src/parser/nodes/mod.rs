@@ -1,6 +1,7 @@
 mod assoc;
 mod consts;
 mod enums;
+mod foreign;
 mod function;
 mod impls;
 mod import;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 pub use assoc::{AssocConstNode, AssocTypeNode};
 pub use consts::ConstNode;
 pub use enums::{EnumNode, VariantNode};
+pub use foreign::ForeignType;
 pub use function::{FunctionNode, ParamData};
 pub use impls::ImplNode;
 pub use import::{ImportKind, ImportNode};

@@ -192,10 +192,11 @@ fn write_graph(
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
     tracing::info!(
-        "`{}`: {} type links, {} macro calls not expanded, imports and types without a link: {unlinked:?}",
+        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, imports and types without a link: {unlinked:?}",
         crate_context.name,
         type_relations.len(),
         code_graph.macro_calls.len(),
+        code_graph.foreign_types.len(),
     );
 
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());

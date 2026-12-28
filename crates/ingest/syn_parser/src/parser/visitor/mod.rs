@@ -568,6 +568,11 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
     for call in &mut graph.macro_calls {
         call.span = remap_span_to_original(call.span, insertion_points);
     }
+
+    for node in &mut graph.foreign_types {
+        node.span = remap_span_to_original(node.span, insertion_points);
+        normalize_rewritten_name(&mut node.name);
+    }
 }
 
 #[cfg(feature = "convert_keyword_2015")]

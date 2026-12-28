@@ -35,7 +35,7 @@ fn active_attributes(
 macro_rules! add_active_attributes {
     ($edition:ident, $syn:ident, $method:ident, $arguments:expr) => {
         pub(super) mod $edition {
-            use $syn::{Attribute, Expr, ImplItem, Item, Stmt, TraitItem, parse::Parser};
+            use $syn::{Attribute, Expr, ForeignItem, ImplItem, Item, Stmt, TraitItem, parse::Parser};
 
             use super::*;
 
@@ -98,7 +98,18 @@ macro_rules! add_active_attributes {
                         }
                         Item::ExternCrate(item) => add_to(&mut item.attrs, active)?,
                         Item::Fn(item) => add_to(&mut item.attrs, active)?,
-                        Item::ForeignMod(item) => add_to(&mut item.attrs, active)?,
+                        Item::ForeignMod(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            for item in &mut item.items {
+                                match item {
+                                    ForeignItem::Fn(item) => add_to(&mut item.attrs, active)?,
+                                    ForeignItem::Static(item) => add_to(&mut item.attrs, active)?,
+
+                                    ForeignItem::Type(item) => add_to(&mut item.attrs, active)?,ForeignItem::Macro(item) => add_to(&mut item.attrs, active)?,
+                                    _ => {}
+                                }
+                            }
+                        }
                         Item::Macro(item) => add_to(&mut item.attrs, active)?,
                         Item::Static(item) => add_to(&mut item.attrs, active)?,
                         Item::Struct(item) => {

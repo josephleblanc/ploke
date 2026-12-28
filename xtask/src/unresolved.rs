@@ -58,7 +58,7 @@ fn line(gap: &Gap) -> String {
     format!("{:<7} {:<14} {}", gap.kind, gap.cause, gap.text)
 }
 
-fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 4]), XtaskError> {
+fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -96,11 +96,17 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 4]), XtaskError
         cause: "not expanded",
         text: format!("{}!", call.path.join("::")),
     }));
+    gaps.extend(graph.foreign_types().iter().map(|node| Gap {
+        kind: "extern",
+        cause: "type not stored",
+        text: node.name.clone(),
+    }));
     let linked = [
         ("target", targets),
         ("import", imports),
         ("type", types),
         ("macro", 0),
+        ("extern", 0),
     ];
     Ok((gaps, linked))
 }

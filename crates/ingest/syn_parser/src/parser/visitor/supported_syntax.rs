@@ -75,7 +75,40 @@ pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Vec<Expression>, syn:
     check.finish()
 }
 
+/// An item of an `extern` block, if the graph can represent it. `syn` returns `safe fn` as plain tokens.
+pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<syn::ForeignItem> {
+    use syn::ForeignItem::*;
+    match item {
+        Fn(_) | Static(_) | Type(_) | Macro(_) => Some(item.clone()),
+        Verbatim(tokens) => {
+            let mut tokens: Vec<_> = tokens.clone().into_iter().collect();
+            let is_word = |token: &TokenTree, words: [&str; 2]| matches!(token, TokenTree::Ident(word) if words.iter().any(|known| word == known));
+            let mut places = tokens.iter();
+            let keyword = places.position(|token| is_word(token, ["fn", "static"]))?;
+            let mut places = tokens[..keyword].iter();
+            let safety = places.position(|token| is_word(token, ["safe", "unsafe"]))?;
+            tokens.remove(safety);
+            let plain = syn::parse2(tokens.into_iter().collect()).ok()?;
+            matches!(plain, Fn(_) | Static(_)).then_some(plain)
+        }
+        _ => None,
+    }
+}
+
+/// The same for edition 2015.
+pub(super) fn known_foreign_item_syn1(item: &syn1::ForeignItem) -> Option<syn1::ForeignItem> {
+    use syn1::ForeignItem::*;
+    matches!(item, Fn(_) | Static(_) | Type(_) | Macro(_)).then(|| item.clone())
+}
+
 impl<'ast> syn::visit::Visit<'ast> for Check {
+    fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
+        match known_foreign_item(item) {
+            Some(known) => syn::visit::visit_foreign_item(self, &known),
+            None => self.reject(item, "unsupported item in an `extern` block"),
+        }
+    }
+
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
         self.check_cfg(attribute);
     }
@@ -99,6 +132,13 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
 }
 
 impl<'ast> syn1::visit::Visit<'ast> for Check {
+    fn visit_foreign_item(&mut self, item: &'ast syn1::ForeignItem) {
+        match known_foreign_item_syn1(item) {
+            Some(_) => syn1::visit::visit_foreign_item(self, item),
+            None => self.reject(item, "unsupported item in an `extern` block"),
+        }
+    }
+
     fn visit_block(&mut self, block: &'ast syn1::Block) {
         self.block_depth += 1;
         syn1::visit::visit_block(self, block);

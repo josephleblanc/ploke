@@ -94,6 +94,7 @@ impl VisitorState {
                 macros: Vec::new(),
                 use_statements: Vec::new(),
                 macro_calls: Vec::new(),
+                foreign_types: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,

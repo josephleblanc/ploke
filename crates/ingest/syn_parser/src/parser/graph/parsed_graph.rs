@@ -737,6 +737,9 @@ impl ParsedCodeGraph {
         self.graph
             .macro_calls
             .retain(|call| !pruned_item_ids.contains(&call.owner.into()));
+        self.graph
+            .foreign_types
+            .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
 
         let mut removed = HashSet::new();
         let mut keep = |id: AnyNodeId| {
@@ -997,6 +1000,10 @@ impl GraphAccess for ParsedCodeGraph {
 
     fn macro_calls(&self) -> &[MacroCall] {
         &self.graph.macro_calls
+    }
+
+    fn foreign_types(&self) -> &[ForeignType] {
+        &self.graph.foreign_types
     }
 
     // Removed prune_items method to keep ParsedCodeGraph immutable for now.
