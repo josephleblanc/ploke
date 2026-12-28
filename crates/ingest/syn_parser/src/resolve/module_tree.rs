@@ -4,7 +4,8 @@ use crate::parser::nodes::{ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::crate_effective_edition_inner;
 
-use super::unresolved::{ModuleNames, UnresolvedImport};
+use super::type_resolution_v2::TypeRelationResolver;
+use super::unresolved::{Cause, GraphIndex, ModuleNames, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -849,7 +850,8 @@ impl ModuleTree {
             }
         }
 
-        let names = ModuleNames::new(graph, self);
+        let index = GraphIndex::new(graph);
+        let names = ModuleNames::new(&index, self, None);
         let empty = empty.into_iter().filter_map(|(import, module)| {
             let cause = names.why_empty(module)?;
             Some(UnresolvedImport { import, cause })
@@ -872,7 +874,7 @@ impl ModuleTree {
     }
 
     /// The module where the path of an import starts, if no keyword says so.
-    fn import_base(
+    pub(super) fn import_base(
         &self,
         module: ModuleNodeId,
         import: &ImportNode,
@@ -1047,6 +1049,95 @@ impl ModuleTree {
         Ok(ImportLink::Made)
     }
 
+    /// Links the imports that the first pass could not follow: through other imports, glob imports and the
+    /// package's library. One link can make the next possible, so this repeats until there is no new one.
+    pub(crate) fn link_remaining_imports(
+        &mut self,
+        index: &GraphIndex,
+        library: Option<&ModuleNames>,
+    ) -> Result<(), SynParserError> {
+        let containing = self.pending_imports.iter();
+        let containing =
+            containing.map(|import| (import.import_node().id, import.containing_mod_id()));
+        let exports = self.pending_exports.iter().flatten();
+        let exports = exports.map(|export| (export.export_node().id, export.containing_mod_id()));
+        let containing: HashMap<_, _> = containing.chain(exports).collect();
+        let module_of = |import: ImportNodeId| {
+            containing.get(&import).copied().ok_or_else(|| {
+                SynParserError::InternalState(format!("import {import} has no module in the tree"))
+            })
+        };
+
+        loop {
+            let resolver = TypeRelationResolver::new(index, self, library);
+            let mut found = Vec::new();
+            for unresolved in &self.unresolved_imports {
+                let import = resolver.import(unresolved.import)?;
+                for source in resolver.import_targets(module_of(import.id)?, import)? {
+                    found.push((source, import.id, import.is_glob));
+                }
+            }
+            let mut linked = HashSet::new();
+            for (source, target, is_glob) in found {
+                // Without the item, which may come from a macro, imports can seem to stand for each other.
+                // Modules may read each other with glob imports, and lookups allow for that.
+                if is_glob || !self.leads_to(source, target) {
+                    self.add_rel(SyntacticRelation::ImportedBy { source, target }.into());
+                    linked.insert(target);
+                }
+            }
+            if linked.is_empty() {
+                break;
+            }
+            self.unresolved_imports
+                .retain(|unresolved| !linked.contains(&unresolved.import));
+        }
+
+        // The first pass took the library for another crate. An empty glob import keeps its cause.
+        let resolver = TypeRelationResolver::new(index, self, library);
+        let mut unresolved_imports = Vec::new();
+        for unresolved in &self.unresolved_imports {
+            let import = resolver.import(unresolved.import)?;
+            let cause = match unresolved.cause {
+                Cause::OtherCrate(_) => {
+                    let module = module_of(import.id)?;
+                    let base = self.import_base(module, import, self.paths_from_root);
+                    resolver.explain_unlinked(base, import)
+                }
+                _ => unresolved.cause.clone(),
+            };
+            unresolved_imports.push(UnresolvedImport {
+                import: import.id,
+                cause,
+            });
+        }
+        self.unresolved_imports = unresolved_imports;
+        Ok(())
+    }
+
+    /// Whether following the links of `source` arrives at the import `target`.
+    fn leads_to(&self, source: PrimaryNodeId, target: ImportNodeId) -> bool {
+        let mut next = vec![source];
+        let mut seen = HashSet::new();
+        while let Some(source) = next.pop() {
+            let PrimaryNodeId::Import(import) = source else {
+                continue;
+            };
+            if import == target {
+                return true;
+            }
+            if seen.insert(import) {
+                let id = import.as_any();
+                let links = self.get_iter_relations_to(&id);
+                next.extend(links.filter_map(|link| match link.rel() {
+                    SyntacticRelation::ImportedBy { source, .. } => Some(*source),
+                    _ => None,
+                }));
+            }
+        }
+        false
+    }
+
     fn link_glob_import(
         &mut self,
         importing_module: ModuleNodeId,
@@ -1168,7 +1259,7 @@ impl ModuleTree {
 
     /// Whether `item`, declared in `home`, may be named in the module `user`. A private item is visible in
     /// its own module and everything below.
-    fn is_visible_in(
+    pub(super) fn is_visible_in(
         &self,
         item: PrimaryNodeId,
         home: ModuleNodeId,

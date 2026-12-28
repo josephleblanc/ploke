@@ -184,7 +184,7 @@ reaches kept once. Functions and methods kept, before and after: `ploke-eval` 5 
 `lalrpop` 13 and 2,544 of 2,546. All 21 published packages with several targets now keep each one, and the other 915 fail or pass as before.
 - Pruning a file now also drops the files declared inside it from the tree. Before, they stayed listed without contents.
 - `merge_new` refuses files from two targets instead of choosing one.
-- **Not done:** a binary's `use my_lib::X` is not linked to the library. Tests, examples and benches are still not ingested.
+- ~~**Not done:** a binary's `use my_lib::X` is not linked to the library. Tests, examples and benches are still not ingested.~~ Both done 2026-12-28 (F68).
 - **Slow:** merging `ploke-eval` takes 10 s and storing it 31 s, because node lookups scan whole lists.
 
 **F28. Items behind most `cfg` conditions are dropped, active or not.** **Fixed 2026-12-28**, see the end of this entry.
@@ -462,7 +462,8 @@ integer and stores null if that fails, so `[u8; N]` and `[u8; M]` look the same 
 commit only `src/` was read. The owner calls this close to a dealbreaker, because an agent cannot find or edit those tests. 386 of 936 packages have `tests/*.rs`; ploke has
 about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021). *Fixed 2026-12-28*, design in [test-targets.md](test-targets.md). Every target has a tree of its own, built from the files it reaches. A test, example or bench that cannot be read is left out, listed in `skipped_targets`
 and reported to the user; a broken library or program is an error, as before. On 936 packages: 23,494 more functions, 3,534 types, 2,215 impls and 5,560 modules. The same 929 packages parse, and the links of their libraries and programs are the same in all but three,
-where a root file outside `src/` now has the path `crate`, which changes the IDs of its items. Test file: `test_targets.rs`.
+where a root file outside `src/` now has the path `crate`, which changes the IDs of its items. In a second step, their `use my_library::Item` and `my_library::Item` lead to the library, also under a name from `extern crate`.
+With F94 that is 33,686 more import links and 27,782 more type links, and none of the earlier links is gone. Test file: `test_targets.rs`.
 
 **F69. A file mounted with `#[path]` is stored under the wrong module path.** For `#[path = "other.rs"] pub mod p;`, the file's module is stored as `crate::other`; rustc calls it `crate::p`. The module tree has
 the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.* *Fixed 2026-12-28*, together with worse cases found on the way: a module declared inside such a file was lost
@@ -560,7 +561,8 @@ results and now finds it at place 13, behind two such types. Trait methods witho
 936 packages. *Proved. Not fixed.*
 
 **F94. An import through a glob re-export is not linked.** For `pub mod dense { pub use dense_imp::*; }`, `use dense::DenseDFA` finds nothing, since the item is not in `dense` itself. rustc follows the glob. `cargo xtask unresolved` counts these under "perhaps from a
-glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a small package. Not fixed.*
+glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a small package.* *Fixed 2026-12-28.* A second pass over the imports that the first one left follows other imports and glob imports, and repeats until nothing new is found. As in rustc, a glob import gives a name only to modules that may see it, a module's own names hide those of its glob imports,
+and an import is never linked in a circle. Test file: `test_targets.rs`.
 
 **F95. Faults of tasks 6 and 7 that a review found.** Each has a test that failed first. *Fixed 2026-12-28*, except the last two:
 

@@ -12,10 +12,11 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AsAnyNodeId, ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId,
+        AnyTypeId, AsAnyNodeId, ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId,
         ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, TraitTypeSourceId,
     },
     relations::SyntacticRelation,
+    types::TypeNode,
 };
 
 use super::{RelationIndexer, module_tree::ModuleTree};
@@ -87,22 +88,19 @@ impl Cause {
     }
 }
 
-/// The names that each module of a tree declares or imports.
-pub(super) struct ModuleNames<'a> {
-    graph: &'a ParsedCodeGraph,
-    tree: &'a ModuleTree,
-    names: HashMap<ModuleNodeId, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+/// What the lookups of every module tree need to know about the graph.
+pub(crate) struct GraphIndex<'a> {
+    pub(super) graph: &'a ParsedCodeGraph,
+    pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
     name_of: HashMap<PrimaryNodeId, &'a str>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
-    failed_imports: HashMap<ImportNodeId, &'a Cause>,
     with_macros: HashSet<ModuleNodeId>,
-    globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
 }
 
-impl<'a> ModuleNames<'a> {
-    pub(super) fn new(graph: &'a ParsedCodeGraph, tree: &'a ModuleTree) -> Self {
+impl<'a> GraphIndex<'a> {
+    pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
         let mut name_of: HashMap<PrimaryNodeId, &'a str> = HashMap::new();
         name_of.extend(graph.functions().iter().map(|n| (n.id.into(), n.name())));
         name_of.extend(graph.traits().iter().map(|n| (n.id.into(), n.name())));
@@ -121,7 +119,48 @@ impl<'a> ModuleNames<'a> {
                 .filter(|import| !import.is_glob)
                 .map(|import| (import.id.into(), import.visible_name.as_str())),
         );
+        let with_macros = graph
+            .macro_calls()
+            .iter()
+            .filter_map(|call| match call.owner {
+                MacroCallOwner::Module(module) => Some(module),
+                MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
+            })
+            .collect();
+        let types = graph.type_graph().iter();
+        let context = graph.crate_context.as_ref();
+        Self {
+            graph,
+            type_by_id: types.map(|node| (node.id(), node)).collect(),
+            name_of,
+            imports,
+            with_macros,
+            own_library: context.and_then(|context| {
+                let mut targets = context.targets.iter();
+                let library = targets.find(|target| target.kind == TargetKind::Lib)?;
+                Some(library.name.replace('-', "_"))
+            }),
+        }
+    }
+}
 
+/// The names that each module of a tree declares or imports.
+pub(crate) struct ModuleNames<'a> {
+    index: &'a GraphIndex<'a>,
+    tree: &'a ModuleTree,
+    names: HashMap<ModuleNodeId, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+    globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
+    failed_imports: HashMap<ImportNodeId, &'a Cause>,
+    /// The names of the package's library, if the tree belongs to another target, such as a test.
+    library: Option<&'a ModuleNames<'a>>,
+}
+
+impl<'a> ModuleNames<'a> {
+    pub(crate) fn new(
+        index: &'a GraphIndex<'a>,
+        tree: &'a ModuleTree,
+        library: Option<&'a ModuleNames<'a>>,
+    ) -> Self {
         let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
         let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
         for relation in tree.tree_relations() {
@@ -129,11 +168,11 @@ impl<'a> ModuleNames<'a> {
                 continue;
             };
             if let PrimaryNodeId::Import(id) = target
-                && imports.get(id).is_some_and(|import| import.is_glob)
+                && index.imports.get(id).is_some_and(|import| import.is_glob)
             {
                 globs.entry(*source).or_default().push(*id);
             }
-            if let Some(name) = name_of.get(target) {
+            if let Some(name) = index.name_of.get(target) {
                 let own = names.entry(*source).or_default();
                 own.entry(*name).or_default().push(*target);
             }
@@ -143,50 +182,101 @@ impl<'a> ModuleNames<'a> {
             .iter()
             .map(|unresolved| (unresolved.import, &unresolved.cause))
             .collect();
-        let with_macros = graph
-            .macro_calls()
-            .iter()
-            .filter_map(|call| match call.owner {
-                MacroCallOwner::Module(module) => Some(module),
-                MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
-            })
-            .collect();
-
-        let context = graph.crate_context.as_ref();
         Self {
-            graph,
+            index,
             tree,
             names,
-            name_of,
-            imports,
-            failed_imports,
-            with_macros,
             globs,
-            own_library: context.and_then(|context| {
-                let mut targets = context.targets.iter();
-                let library = targets.find(|target| target.kind == TargetKind::Lib)?;
-                Some(library.name.replace('-', "_"))
-            }),
+            failed_imports,
+            library,
+        }
+    }
+
+    /// The names of the target that `module` belongs to. A file that the library and this target both
+    /// use belongs to this target here.
+    fn home(&self, module: ModuleNodeId) -> &Self {
+        match self.library {
+            Some(library) if !self.tree.modules().contains_key(&module) => library,
+            _ => self,
+        }
+    }
+
+    /// The same for the module that has `import`.
+    fn home_of_import(&self, import: ImportNodeId) -> &Self {
+        let id = import.as_any();
+        let mut relations = self.tree.get_iter_relations_to(&id);
+        let is_here = relations.any(|r| matches!(r.rel(), SyntacticRelation::Contains { .. }));
+        match self.library {
+            Some(library) if !is_here => library,
+            _ => self,
         }
     }
 
     /// What `module` declares or imports as `name`, without glob imports.
     pub(super) fn named(&self, module: ModuleNodeId, name: &str) -> &[PrimaryNodeId] {
-        let own = self.names.get(&module);
+        let own = self.home(module).names.get(&module);
         own.and_then(|own| own.get(name)).map_or(&[], Vec::as_slice)
     }
 
+    /// Every item and import of `module`.
+    pub(super) fn all_in(&self, module: ModuleNodeId) -> impl Iterator<Item = PrimaryNodeId> {
+        let named = self.home(module).names.get(&module).into_iter().flatten();
+        let globs = self.globs_in(module).iter().map(|id| (*id).into());
+        named.flat_map(|(_, ids)| ids.iter().copied()).chain(globs)
+    }
+
+    /// The root of the crate that `name` stands for, if it is this one or the library of the package.
+    /// `extern crate` in the root module makes a name known in the whole crate.
+    pub(super) fn crate_root(&self, name: &str) -> Option<ModuleNodeId> {
+        let declared = self.named(self.tree.root(), name).iter();
+        let mut declared = declared.filter_map(|id| match id {
+            PrimaryNodeId::Import(id) => self.import(*id),
+            _ => None,
+        });
+        let declared = declared.find(|import| matches!(import.kind, ImportKind::ExternCrate));
+        match declared {
+            Some(import) => self.root_of_extern_crate(import),
+            None => self.library_root(name),
+        }
+    }
+
+    /// The same for the crate that an `extern crate` line names.
+    pub(super) fn root_of_extern_crate(&self, import: &ImportNode) -> Option<ModuleNodeId> {
+        match import.source_path().first()?.as_str() {
+            "self" => Some(self.tree.root()),
+            name => self.library_root(name),
+        }
+    }
+
+    fn library_root(&self, name: &str) -> Option<ModuleNodeId> {
+        let library = self.library?;
+        (self.index.own_library.as_deref() == Some(name)).then(|| library.tree.root())
+    }
+
+    /// What an import was linked to.
+    pub(super) fn sources_of(&self, import: ImportNodeId) -> Vec<PrimaryNodeId> {
+        let id = import.as_any();
+        let relations = self.home_of_import(import).tree.get_iter_relations_to(&id);
+        relations
+            .filter_map(|relation| match relation.rel() {
+                SyntacticRelation::ImportedBy { source, .. } => Some(*source),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn globs_in(&self, module: ModuleNodeId) -> &[ImportNodeId] {
-        self.globs.get(&module).map_or(&[], Vec::as_slice)
+        let globs = self.home(module).globs.get(&module);
+        globs.map_or(&[], Vec::as_slice)
     }
 
     /// The name of an item, or for an import the name it brings in. A glob import has none.
     pub(super) fn name_of(&self, id: PrimaryNodeId) -> Option<&'a str> {
-        self.name_of.get(&id).copied()
+        self.index.name_of.get(&id).copied()
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Option<&'a ImportNode> {
-        self.imports.get(&id).copied()
+        self.index.imports.get(&id).copied()
     }
 
     /// Why `path`, written in `module`, was not linked to an item that `fits`.
@@ -204,6 +294,7 @@ impl<'a> ModuleNames<'a> {
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
             match names.peek() {
+                Some(name) if self.crate_root(name).is_some() => {}
                 Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
                     return Cause::OtherCrate(name.to_string());
                 }
@@ -245,8 +336,15 @@ impl<'a> ModuleNames<'a> {
                 module = self.definition_of(inner);
                 continue;
             }
+            if first
+                && found.is_empty()
+                && let Some(root) = self.crate_root(name)
+            {
+                module = root;
+                continue;
+            }
             let import = found.iter().find_map(|id| match id {
-                PrimaryNodeId::Import(id) => self.imports.get(id),
+                PrimaryNodeId::Import(id) => self.index.imports.get(id),
                 _ => None,
             });
             return match (import, found.first()) {
@@ -271,7 +369,11 @@ impl<'a> ModuleNames<'a> {
     }
 
     fn explain_import(&self, import: &ImportNode) -> Cause {
-        if let Some(cause) = self.failed_imports.get(&import.id) {
+        if let Some(cause) = self
+            .home_of_import(import.id)
+            .failed_imports
+            .get(&import.id)
+        {
             return (*cause).clone();
         }
         let root = import.source_path().iter().find(|name| !name.is_empty());
@@ -297,14 +399,14 @@ impl<'a> ModuleNames<'a> {
 
     fn is_crate_name(&self, name: &str) -> bool {
         matches!(name, "std" | "core" | "alloc" | "proc_macro" | "test")
-            || self.graph.is_dependency(name)
-            || self.own_library.as_deref() == Some(name)
+            || self.index.graph.is_dependency(name)
+            || self.index.own_library.as_deref() == Some(name)
     }
 
     fn not_in(&self, module: ModuleNodeId) -> Cause {
-        if self.with_macros.contains(&module) {
+        if self.index.with_macros.contains(&module) {
             Cause::MaybeFromMacro { module }
-        } else if self.globs.contains_key(&module) {
+        } else if !self.globs_in(module).is_empty() {
             Cause::MaybeFromGlob { module }
         } else {
             Cause::NotFound { module }
@@ -314,7 +416,7 @@ impl<'a> ModuleNames<'a> {
     /// The module with the items: for `mod name;`, the one in the file.
     pub(super) fn definition_of(&self, module: ModuleNodeId) -> ModuleNodeId {
         let source = module.as_any();
-        let relations = self.tree.get_iter_relations_from(&source);
+        let relations = self.home(module).tree.get_iter_relations_from(&source);
         relations
             .into_iter()
             .flatten()

@@ -1,9 +1,14 @@
 #[cfg(feature = "validate")]
 use crate::parser::diagnostics::emit_json_diagnostic;
 use crate::{
-    discovery::DependencyMap as _,
+    discovery::{DependencyMap as _, TargetKind},
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
-    resolve::{PruningResult, TreeRelation, module_files::ModuleFiles, module_tree::ModuleTree},
+    resolve::{
+        PruningResult, TreeRelation,
+        module_files::ModuleFiles,
+        module_tree::ModuleTree,
+        unresolved::{GraphIndex, ModuleNames},
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -278,6 +283,25 @@ impl ParsedCodeGraph {
         merged.prune(merged.files_outside(&reached.copied().collect()))?;
         merged.take_module_paths(&trees);
         unique::check_unique(&merged)?;
+
+        let index = GraphIndex::new(&merged);
+        let library = merged.library_tree(&trees).map(ModuleTree::root);
+        match trees.iter().position(|tree| Some(tree.root()) == library) {
+            Some(place) => {
+                let mut library = trees.remove(place);
+                library.link_remaining_imports(&index, None)?;
+                let names = ModuleNames::new(&index, &library, None);
+                for tree in &mut trees {
+                    tree.link_remaining_imports(&index, Some(&names))?;
+                }
+                trees.insert(place, library);
+            }
+            None => {
+                for tree in &mut trees {
+                    tree.link_remaining_imports(&index, None)?;
+                }
+            }
+        }
         Ok((merged, trees))
     }
 
@@ -305,6 +329,16 @@ impl ParsedCodeGraph {
         let (tree, _) = used.build_module_tree_for_root_path(root)?;
         unique::check_unique(&used)?;
         Ok(tree)
+    }
+
+    /// The tree of the package's library, which the other targets can name.
+    pub fn library_tree<'a>(&self, trees: &'a [ModuleTree]) -> Option<&'a ModuleTree> {
+        let mut targets = self.crate_context.as_ref()?.targets.iter();
+        let library = targets.find(|target| target.kind == TargetKind::Lib)?;
+        trees.iter().find(|tree| {
+            let root = tree.modules().get(&tree.root());
+            root.and_then(|module| module.file_path()) == Some(&library.root)
+        })
     }
 
     /// Gives each module the path that its declarations give it. A file that is in several targets

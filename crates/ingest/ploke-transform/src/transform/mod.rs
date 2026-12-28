@@ -12,7 +12,7 @@ use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
 use syn_parser::resolve::RelationIndexer;
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::utils::LogStyle;
 
 // ---- local imports ----
@@ -163,13 +163,13 @@ fn write_graph(
 ) -> Result<(), TransformError> {
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
-    for tree in trees {
+    let reports = resolve_types_of_trees(&parsed_graph, trees).map_err(|err| {
+        TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
+    })?;
+    for (tree, report) in trees.iter().zip(reports) {
         for unresolved in tree.unresolved_imports() {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;
         }
-        let report = resolve_type_relations_after_tree(&parsed_graph, tree).map_err(|err| {
-            TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
-        })?;
         type_relations.extend(report.relations);
         for unresolved in &report.unresolved {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;

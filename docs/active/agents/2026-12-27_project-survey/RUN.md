@@ -43,6 +43,15 @@ Work from the top. A blocked task gets a note, and work moves to the next one th
 | 9 | Index `tests/`, `examples/`, `benches/` (F68) | Short design first; build it only if it fits the existing tree for each target |
 | 10 | **Design only:** macro expansion pass; call graph from scratch; how a new parser earns the right to be the checker | One document each, with open questions for the owner |
 
+Added on 2026-12-28 under the rule below, worst first. Evidence in brackets.
+
+| # | Task | Done when |
+|---|---|---|
+| 11 | Apply `cfg` to associated items, fields and variants (F28, TASKS 6.8). Not to whole files: question 5 in test-targets.md [most of what ploke has and rustc does not] | "Extra" shrinks in `compare-rustc`; no active item is lost |
+| 12 | Read `extern` blocks (F29, F90) [72 of 936 packages have them, and their items are lost without a message] | Their functions and statics are items of the module, as in rustc |
+| 13 | A deeply nested type must not abort the program (F24) [`typenum`, 2 versions] | Both parse, or give an error |
+| 14 | Link imports without reading the whole graph for each name (F83, TASKS 6.6) [`ash` does not finish in 100 s] | `ash` finishes; the links are the same |
+
 ## After the queue
 
 New tasks may be added, at the end, if all of these hold: it is a fault or gap **shown by a failing test or a measurement**; it is in ingestion, storage, lookup or editing;
@@ -152,3 +161,8 @@ One entry for each session: date, task, result, commit, what is next.
   224 of 227 sampled packages with tests were stored with row counts equal to the graph (`tools/store_counts.rs`); one does not parse, and the two others are `typenum` (F24) and a duplicate in the sample. `tokio` parses in 2.7 s instead of 12.7 s in a debug build, although it now has 154 trees, because a tree is built only from the files it reaches.
   The test `phase2_skips_non_primary_targets_when_primary_exists` demanded the old behaviour and is now `phase2_parses_all_targets`. No new failure in fifteen suites, but no fixture has tests or examples of its own, so the evidence is the new tests and the runs above. One socket test of `ploke-eval` failed once and passes alone.
   Next: names that tests and programs take from their own library (6.5), as a separate commit.
+- 2026-12-28: **Task 9 done, second part** (TASKS 6.5, F94): `use my_library::Item` in tests, examples, benches and programs leads to the library, and imports are followed through other imports and glob re-exports. On 936 packages 33,686 more import links and 27,782 more type links; compared link by link, none of the earlier ones is gone.
+  Four faults of my first version came out before the commit, three of them on real packages, and each has a test: a name taken from a glob import although its module has its own (`h2`), an import linked to itself through a private glob import (`syn` 1), `::other_crate::X` linked to the importing module, and a file used by two targets with the links of both.
+  The first version also made `tokio` 2.8 times slower. Now the index of the graph and the names of the library are made once for all trees, and `resolve_types_of_trees` takes all trees at once, so a caller cannot forget the library. `tokio` with types: 2.1 s, before 3.1 s (debug build). No new failure in fifteen suites.
+  The disk ran full during the first test run; `cargo clean --workspace` (build output only) gave 6 GB back.
+- 2026-12-28: Four tasks added to the queue (11 to 14), each with a measurement. Next: the review of tasks 8 and 9 by a new sub-agent, and task 11.

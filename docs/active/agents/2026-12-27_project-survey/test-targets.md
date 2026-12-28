@@ -36,7 +36,9 @@ the path inside the package, so they do not clash. A file that several targets d
 4. **Link names that go through the library.** Nearly every test writes `use its_library::Item`. In that path, the first name is the library target of the same package. The library's tree is built first, and the path is
    continued in it from its root, for public names only. Without this, tests can be found and edited, but nothing says which items a test uses. The same step links programs to their library (task 6.5).
 
-Steps 1 to 3 belong together. Step 4 is a separate commit.
+Steps 1 to 3 belong together. Step 4 is a separate commit. `resolve_types_of_trees` takes all trees of a package at once, so that no caller can forget the library.
+
+What stays without a link: names whose items are written by a macro, as for 391 imports in `tokio` 1.52.3, and names from other packages, also from other members of the same workspace.
 
 ## Effects
 
@@ -50,3 +52,5 @@ Steps 1 to 3 belong together. Step 4 is a separate commit.
 2. Dependencies of a package would bring their tests too, if ploke indexes dependencies one day. Should that be limited to the workspace?
 3. Should a file in `src/` that does not parse and that no `mod` line reaches still make a package fail? rustc never reads it. Accepting it would loosen a check, so it is left as it is.
 4. Is leaving out a broken test, with a message, right? The other way is to refuse the package until the test is repaired. Then an agent that breaks a test cannot use the code graph at all, as is the case for the library today.
+5. A file can start with a condition for all of it, such as `#![cfg(feature = "full")]`. rustc leaves such a file out if the condition is false. ploke does not look at it. In 936 packages 793 files have one, 633 of them in `tests/`, and many name a feature that is off by default. Following rustc would hide those tests from an agent.
+   Should ploke follow rustc here, keep the file and mark it, or let the user choose the features to index with? The last is the full answer, for all code.

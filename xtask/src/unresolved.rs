@@ -5,7 +5,7 @@ use std::path::Path;
 
 use itertools::Itertools;
 use syn_parser::GraphAccess;
-use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::resolve::unresolved::Cause;
 
 use crate::XtaskError;
@@ -74,7 +74,8 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 4]), XtaskError
     let (mut imports, mut types) = (0, 0);
     let trees = output.extract_module_trees();
     let targets = trees.len();
-    for tree in trees {
+    let reports = resolve_types_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    for (tree, report) in trees.iter().zip(reports) {
         let used = tree.pending_imports().len() + tree.pending_exports().len();
         imports += used - tree.unresolved_imports().len();
         for unresolved in tree.unresolved_imports() {
@@ -85,8 +86,6 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 4]), XtaskError
                 .ok_or_else(|| failed(&package, "an import is not in the graph"))?;
             gaps.push(gap("import", &unresolved.cause, &import.source_path));
         }
-        let report =
-            resolve_type_relations_after_tree(&graph, &tree).map_err(|e| failed(&package, e))?;
         types += report.relations.len();
         for unresolved in &report.unresolved {
             gaps.push(gap("type", &unresolved.cause, &unresolved.path));
