@@ -34,7 +34,7 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
-        graph::GraphAccess,
+        graph::{GraphAccess, GraphNode},
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
             AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamOwnerId,
@@ -915,6 +915,7 @@ impl<'a> TypeRelationResolver<'a> {
         path.len() == 1 && BUILTIN_TYPES.contains(&path[0].as_str())
     }
 
+    /// The items of this tree. The graph also holds the items of the package's other targets.
     fn type_resolution_roots(
         &'a self,
     ) -> impl ParallelIterator<Item = TypeResolutionRoot<'a>> + 'a {
@@ -947,6 +948,7 @@ impl<'a> TypeRelationResolver<'a> {
                     .par_iter()
                     .map(TypeResolutionRoot::Static),
             )
+            .filter(|root| self.containing_module(root.any_id()).is_some())
     }
 }
 
@@ -958,6 +960,19 @@ enum TypeResolutionRoot<'a> {
     Impl(&'a crate::parser::nodes::ImplNode),
     Const(&'a crate::parser::nodes::ConstNode),
     Static(&'a crate::parser::nodes::StaticNode),
+}
+
+impl TypeResolutionRoot<'_> {
+    fn any_id(&self) -> AnyNodeId {
+        match self {
+            Self::Function(node) => node.id.as_any(),
+            Self::DefinedType(node) => node.any_id(),
+            Self::Trait(node) => node.id.as_any(),
+            Self::Impl(node) => node.id.as_any(),
+            Self::Const(node) => node.id.as_any(),
+            Self::Static(node) => node.id.as_any(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

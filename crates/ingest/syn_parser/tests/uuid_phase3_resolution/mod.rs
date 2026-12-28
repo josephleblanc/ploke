@@ -14,6 +14,7 @@ pub mod path_attribute;
 pub mod prune_unlinked_imports;
 #[cfg(feature = "typed_type_graph")]
 pub mod stable_ids;
+pub mod test_targets;
 #[cfg(feature = "typed_type_graph")]
 pub mod type_relations_v2;
 #[cfg(not(feature = "typed_type_graph"))]

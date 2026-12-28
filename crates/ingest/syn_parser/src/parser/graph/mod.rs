@@ -13,6 +13,7 @@ use itertools::Itertools;
 use log::{debug, trace};
 pub use parsed_graph::ParsedCodeGraph;
 pub use parsed_graph::ParsedGraphError;
+pub use parsed_graph::SkippedTarget;
 pub use unique::ClashingItem;
 
 use crate::discovery::CrateContext;

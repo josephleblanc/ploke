@@ -61,9 +61,13 @@ fn parsed_target(
     let graph = output.extract_merged_graph().ok_or_else(|| {
         SynParserError::InternalState(format!("merged graph missing for {target}"))
     })?;
-    let tree = output.extract_module_trees().pop().ok_or_else(|| {
-        SynParserError::InternalState(format!("module tree missing for {target}"))
-    })?;
+    let tree = output
+        .extract_module_trees()
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            SynParserError::InternalState(format!("module tree missing for {target}"))
+        })?;
 
     Ok((graph, tree))
 }

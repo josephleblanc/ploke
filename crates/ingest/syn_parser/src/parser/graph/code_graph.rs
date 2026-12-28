@@ -16,7 +16,7 @@ use super::GraphAccess;
 
 // Main structure representing the entire code graph
 // Derive Send and Sync automatically since all component types implement them
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct CodeGraph {
     // Functions defined in the code
     pub functions: Vec<FunctionNode>,

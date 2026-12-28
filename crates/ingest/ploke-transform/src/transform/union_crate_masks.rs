@@ -47,12 +47,13 @@ pub fn compare_union_crate_and_structural_masks(
         })?;
 
     let parsed_for_masks = parsed_graphs.clone();
-    let (merged, trees) = ParsedCodeGraph::merge_targets(parsed_graphs)
+    let (mut merged, trees) = ParsedCodeGraph::merge_targets(parsed_graphs)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
+    let skipped_targets = std::mem::take(&mut merged.skipped_targets);
     let parsed = empty_database()?;
     write_graph(&parsed, merged, &trees)?;
 
-    let keys = compilation_units.unwrap_or_else(|| {
+    let mut keys = compilation_units.unwrap_or_else(|| {
         let dims = CompilationUnitDimensionRequest::from_env_or_default();
         if dims.target_triples.len() == 1
             && dims.profiles.len() == 1
@@ -78,6 +79,11 @@ pub fn compare_union_crate_and_structural_masks(
             )
         }
     });
+    keys.retain(|key| {
+        skipped_targets
+            .iter()
+            .all(|target| target.root != key.target_root)
+    });
     let slices = build_structural_compilation_unit_slices(parsed_for_masks.clone(), &keys)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_for_masks)
@@ -95,7 +101,9 @@ pub fn compare_union_crate_and_structural_masks(
         );
         insert_structural_compilation_unit_slice(&parsed, &cfg_refined)?;
     }
-    compare_crate(db, &parsed)
+    let mut update = compare_crate(db, &parsed)?;
+    update.change.skipped_targets = skipped_targets;
+    Ok(update)
 }
 
 #[cfg(test)]

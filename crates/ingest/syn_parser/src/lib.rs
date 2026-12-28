@@ -68,7 +68,7 @@ pub use ploke_core::TypeId; // Re-export the enum/struct from ploke-core
 pub use parser::nodes::test_ids::TestIds;
 
 // Main types for access in other crates
-pub use parser::graph::{GraphAccess, ParsedCodeGraph};
+pub use parser::graph::{GraphAccess, ParsedCodeGraph, SkippedTarget};
 pub use resolve::module_tree::ModuleTree;
 
 use crate::compilation_unit::{CompilationUnitDimensionRequest, enumerate_compilation_unit_keys};
@@ -439,7 +439,9 @@ pub struct ParsedCrate {
 /// The output of the parser, containing the merged `ParsedCodeGraph` and its module trees.
 pub struct ParserOutput {
     pub merged_graph: Option<ParsedCodeGraph>,
-    /// One tree for each Cargo target of the package, in the order of their root paths.
+    /// One tree for each Cargo target of the package: the library and the programs, then the tests,
+    /// examples and benches, each in the order of their root paths. For targets that are missing, see
+    /// [`ParsedCodeGraph::skipped_targets`].
     pub module_trees: Vec<ModuleTree>,
     /// When set (e.g. [`try_run_phases_union_for_crate`]), original per-file graphs for CU masks.
     pub parsed_graphs_for_masks: Option<Vec<ParsedCodeGraph>>,
@@ -1280,7 +1282,7 @@ edition = "2021"
     }
 
     #[test]
-    fn phase2_skips_non_primary_targets_when_primary_exists() {
+    fn phase2_parses_all_targets() {
         let tmp = tempdir().unwrap();
         let crate_root = tmp.path().join("mixed_targets_pkg");
         fs::create_dir_all(crate_root.join("src")).unwrap();
@@ -1301,7 +1303,7 @@ edition = "2021"
         let parsed = analyze_files_parallel(&discovery, 0);
         let parsed_files = parsed
             .into_iter()
-            .map(|res| res.expect("primary targets should parse"))
+            .map(|res| res.expect("the files parse"))
             .map(|graph| graph.file_path)
             .collect::<Vec<_>>();
 
@@ -1310,10 +1312,10 @@ edition = "2021"
             "expected lib source to be parsed"
         );
         assert!(
-            !parsed_files
+            parsed_files
                 .iter()
                 .any(|p| p.ends_with("benches/bench_a.rs")),
-            "legacy-safe parse mode should skip benches when lib/bin exists"
+            "expected the bench to be parsed"
         );
     }
 }

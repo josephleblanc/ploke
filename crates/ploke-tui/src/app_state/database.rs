@@ -28,7 +28,9 @@ use crate::{
     app_state::core::WorkspaceFreshness,
     parser::{StoreCrateError, is_crate_current, parse_and_store_crate},
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
-    utils::parse_errors::{extract_nested_parser_diagnostics, format_parse_failure},
+    utils::parse_errors::{
+        extract_nested_parser_diagnostics, format_parse_failure, format_skipped_target,
+    },
 };
 
 use super::*;
@@ -1440,6 +1442,12 @@ async fn scan_for_change_target(
                 return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
             }
         };
+        for target in &change.skipped_targets {
+            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format_skipped_target(target),
+                severity: crate::error::ErrorSeverity::Warning,
+            }));
+        }
         let changed_filenames = change.files.into_values().collect_vec();
         info!(
             target: "ploke_tui::post_apply_refresh",

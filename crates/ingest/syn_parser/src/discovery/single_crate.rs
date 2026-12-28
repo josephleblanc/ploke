@@ -548,6 +548,13 @@ pub enum TargetKind {
     Bench,
 }
 
+impl TargetKind {
+    /// Whether the target is part of what the package offers, not of how it is tested or shown.
+    pub fn is_product(&self) -> bool {
+        matches!(self, Self::Lib | Self::Bin)
+    }
+}
+
 /// A discovered target root emitted for a crate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct TargetSpec {
@@ -611,6 +618,15 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// The root files of the library and the programs.
+    pub fn product_roots(&self) -> impl Iterator<Item = &Path> {
+        let products = self
+            .targets
+            .iter()
+            .filter(|target| target.kind.is_product());
+        products.map(|target| target.root.as_path())
+    }
+
     /// Returns the features of the crate.
     pub fn features(&self) -> &Features {
         &self.features

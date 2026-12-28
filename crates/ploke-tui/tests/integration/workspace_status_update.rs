@@ -322,6 +322,55 @@ async fn rescan_refreshes_library_and_binary_files() {
     }
 }
 
+/// A test that can no longer be read costs only its own items, and the user is told.
+#[tokio::test]
+async fn a_broken_test_is_left_out_with_a_message() {
+    let package = tempfile::tempdir().expect("temp package");
+    let package_root = std::fs::canonicalize(package.path()).expect("canonical package root");
+    std::fs::create_dir_all(package_root.join("src")).expect("create src");
+    std::fs::create_dir_all(package_root.join("tests")).expect("create tests");
+    std::fs::write(
+        package_root.join("Cargo.toml"),
+        "[package]\nname = \"with_tests\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("write manifest");
+    let lib_file = package_root.join("src/lib.rs");
+    let test_file = package_root.join("tests/checks.rs");
+    std::fs::write(&lib_file, "pub fn lib_before() {}\n").expect("write lib");
+    std::fs::write(&test_file, "fn check() {}\n").expect("write test");
+
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    index_workspace(
+        &state,
+        &event_bus,
+        Some(IndexTargetDir::new(package_root)),
+        true,
+    )
+    .await;
+    assert!(function_exists(&state.db, "check"));
+
+    let mut events = event_bus.subscribe(tui::event_bus::EventPriority::Background);
+    std::fs::write(&lib_file, "pub fn lib_after() {}\n").expect("change lib");
+    std::fs::write(&test_file, "fn check( {}\n").expect("break test");
+    let (scan_tx, scan_rx) = tokio::sync::oneshot::channel();
+    scan_paths_for_change_for_test(&state, &event_bus, vec![lib_file, test_file], scan_tx)
+        .await
+        .expect("targeted scan");
+    scan_rx.await.expect("scan sender").expect("files changed");
+
+    assert!(function_exists(&state.db, "lib_after"));
+    assert!(!function_exists(&state.db, "check"));
+    let messages: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            tui::AppEvent::Error(error) => Some(error.message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("tests/checks.rs"), "{messages:?}");
+}
+
 /// A pass here proves workspace status surfaces manifest drift instead of
 /// silently absorbing added or removed members.
 #[tokio::test]

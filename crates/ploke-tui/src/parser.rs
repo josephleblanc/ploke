@@ -8,7 +8,7 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    ManifestKind,
+    ManifestKind, SkippedTarget,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{locate_workspace_manifest, try_parse_manifest},
@@ -175,7 +175,7 @@ pub fn run_parse(
     db: Arc<Database>,
     target_dir: Option<PathBuf>,
     pwd: &std::path::Path,
-) -> Result<(), SynParserError> {
+) -> Result<Vec<SkippedTarget>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
     run_parse_resolved(db, &resolved)
@@ -185,7 +185,7 @@ pub fn run_parse(
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
-) -> Result<(), SynParserError> {
+) -> Result<Vec<SkippedTarget>, SynParserError> {
     use syn_parser::utils::LogStyle;
 
     tracing::info!(
@@ -195,12 +195,13 @@ pub fn run_parse_resolved(
         resolved.kind
     );
 
-    match resolved.kind {
+    let changes = match resolved.kind {
         IndexTargetKind::Crate => {
-            parse_and_store_crate(&db, &resolved.focused_root).map_err(|err| match err {
+            let change = parse_and_store_crate(&db, &resolved.focused_root);
+            vec![change.map_err(|err| match err {
                 StoreCrateError::Parse(err) => err,
                 StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
-            })?;
+            })?]
         }
         IndexTargetKind::Workspace => {
             let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
@@ -208,15 +209,18 @@ pub fn run_parse_resolved(
                 SynParserError::InternalState(format!(
                     "Failed to transform parsed workspace: {err}"
                 ))
-            })?;
+            })?
         }
-    }
+    };
 
     tracing::info!(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
     );
-    Ok(())
+    let skipped = changes
+        .into_iter()
+        .flat_map(|change| change.skipped_targets);
+    Ok(skipped.collect())
 }
 
 fn compilation_union_ingest_enabled() -> bool {

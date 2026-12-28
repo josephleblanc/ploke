@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use super::{ModuleTreeError, module_tree::PathNormalize};
 use crate::parser::{
+    ParsedCodeGraph,
+    graph::GraphAccess,
     nodes::{AsAnyNodeId, ModuleNode, ModuleNodeId, NodePath, extract_path_attr_from_node},
     relations::SyntacticRelation,
 };
@@ -52,9 +54,9 @@ impl Place {
 impl ModuleFiles {
     pub(crate) fn find(
         root: &ModuleNode,
-        modules: &[ModuleNode],
-        relations: &[SyntacticRelation],
+        graph: &ParsedCodeGraph,
     ) -> Result<Self, ModuleTreeError> {
+        let modules = graph.modules();
         let by_id: HashMap<ModuleNodeId, &ModuleNode> =
             modules.iter().map(|module| (module.id, module)).collect();
         let by_file: HashMap<PathBuf, &ModuleNode> = modules
@@ -62,7 +64,7 @@ impl ModuleFiles {
             .filter_map(|module| Some((module.file_path()?.normalize(), module)))
             .collect();
         let mut children: HashMap<ModuleNodeId, Vec<&ModuleNode>> = HashMap::new();
-        for relation in relations {
+        for relation in graph.relations() {
             if let SyntacticRelation::Contains { source, target } = relation
                 && let Ok(target) = ModuleNodeId::try_from(*target)
                 && let Some(child) = by_id.get(&target)
@@ -99,6 +101,7 @@ impl ModuleFiles {
                 let (file, place) = match attr {
                     Some(attr) => {
                         let path = place.dir.join(attr).normalize();
+                        check_parsed(graph, &path)?;
                         let file = by_file.get(path.as_path()).copied();
                         if file.is_none() {
                             missing_path_attr(child, &path, root_file)?;
@@ -108,6 +111,8 @@ impl ModuleFiles {
                     None => {
                         let beside = place.inside().join(format!("{file_stem}.rs")).normalize();
                         let within = place.inside().join(file_stem).join("mod.rs").normalize();
+                        check_parsed(graph, &beside)?;
+                        check_parsed(graph, &within)?;
                         let found = (by_file.get(&*beside), by_file.get(&*within));
                         match found {
                             (Some(first), Some(second)) => {
@@ -166,6 +171,13 @@ impl ModuleFiles {
 
     pub(crate) fn reached(&self) -> HashSet<ModuleNodeId> {
         self.paths.keys().copied().collect()
+    }
+}
+
+fn check_parsed(graph: &ParsedCodeGraph, file: &Path) -> Result<(), ModuleTreeError> {
+    match graph.unparsed_files.get(file) {
+        Some(error) => Err(ModuleTreeError::SynParserError(Box::new(error.clone()))),
+        None => Ok(()),
     }
 }
 

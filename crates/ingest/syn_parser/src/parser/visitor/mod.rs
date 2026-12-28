@@ -683,7 +683,7 @@ use super::ParsedCodeGraph;
 
 use {
     super::nodes::ModuleNode, // Moved ModuleNode import here
-    crate::discovery::{DiscoveryOutput, TargetKind, TargetSpec},
+    crate::discovery::DiscoveryOutput,
     ploke_core::NodeId,
     rayon::prelude::*, // Import rayon traits
     uuid::Uuid,
@@ -817,6 +817,8 @@ fn analyze_file_phase2_syn1(
         // Only target roots carry the context; `set_root_context` adds it to them.
         crate_context: None,
         undecided_cfgs,
+        unparsed_files: Default::default(),
+        skipped_targets: Vec::new(),
     })
 }
 
@@ -1286,7 +1288,8 @@ pub fn analyze_files_parallel(
         .par_bridge()
         .flat_map(|crate_context| {
             let parse_inputs = build_parse_inputs(crate_context);
-            let selected_roots = selected_target_roots(crate_context);
+            let selected_roots: std::collections::HashSet<PathBuf> =
+                crate_context.targets.iter().map(|target| target.root.clone()).collect();
 
             parse_inputs.into_par_iter().map(move |input| {
                 let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
@@ -1318,7 +1321,13 @@ pub fn analyze_files_parallel(
                     SynParserError::syn_parse_in_file(input.file_path.clone(), e)
                 })
                 .inspect(|pg| { log::debug!(target: "crate_context", "{}", info_crate_context(crate_context, pg)) });
-                parsed
+                match parsed {
+                    Err(error) if input.only_for_tests => {
+                        let file = ParsedCodeGraph::unparsed_file(input.file_path, crate_context.namespace, error);
+                        Ok(set_root_context(crate_context, &selected_roots, file))
+                    }
+                    parsed => parsed,
+                }
             })
         })
         .collect(); // Collect all results (Result<ParsedCodeGraph, Error>) into a Vec
@@ -1348,128 +1357,50 @@ pub fn analyze_files_parallel(
 struct ParseInput {
     file_path: PathBuf,
     logical_path: Vec<String>,
+    /// Whether an error in this file concerns only the tests, examples and benches that use it. Folders
+    /// such as `tests/ui` also hold files that are wrong on purpose and that no target uses.
+    only_for_tests: bool,
 }
 
+/// The files to parse: the root of each target, then every other file in the folders of the targets.
 fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<ParseInput> {
-    let src_dir = crate_context.root_path.join("src");
-    let mut parse_inputs: Vec<ParseInput> = Vec::new();
-    let mut seen_files = std::collections::HashSet::<PathBuf>::new();
+    let root_path = &crate_context.root_path;
+    let src_dir = root_path.join("src");
+    let targets = &crate_context.targets;
+    let products: std::collections::HashSet<&Path> = crate_context.product_roots().collect();
+    let has_product = !products.is_empty();
+    let has_other = targets.iter().any(|target| !target.kind.is_product());
 
-    let has_primary_target = crate_context
-        .targets
-        .iter()
-        .any(|t| matches!(t.kind, TargetKind::Lib | TargetKind::Bin));
-    let parse_targets: Vec<&TargetSpec> = if has_primary_target {
-        crate_context
-            .targets
-            .iter()
-            .filter(|t| matches!(t.kind, TargetKind::Lib | TargetKind::Bin))
-            .collect()
-    } else {
-        crate_context.targets.iter().collect()
-    };
-
-    if has_primary_target {
-        let skipped_targets = crate_context
-            .targets
-            .len()
-            .saturating_sub(parse_targets.len());
-        if skipped_targets > 0 {
-            log::warn!(
-                "Skipping {skipped_targets} non-primary targets for crate '{}' in legacy parse mode",
-                crate_context.name
-            );
+    let mut seen_files = std::collections::HashSet::<&Path>::new();
+    let mut parse_inputs = Vec::new();
+    for target in targets {
+        if seen_files.insert(&target.root) {
+            parse_inputs.push(ParseInput {
+                file_path: target.root.clone(),
+                logical_path: logical_module_path_for_file(&src_dir, &target.root),
+                only_for_tests: !products.contains(target.root.as_path()),
+            });
         }
     }
-
-    for target in parse_targets {
-        match target.kind {
-            TargetKind::Lib | TargetKind::Bin => {
-                if seen_files.insert(target.root.clone()) {
-                    parse_inputs.push(ParseInput {
-                        file_path: target.root.clone(),
-                        logical_path: logical_path_for_target_root(&src_dir, target),
-                    });
-                }
-                for file_path in &crate_context.files {
-                    if !file_path.starts_with(&src_dir) {
-                        continue;
-                    }
-                    if !seen_files.insert(file_path.clone()) {
-                        continue;
-                    }
-                    parse_inputs.push(ParseInput {
-                        file_path: file_path.clone(),
-                        logical_path: logical_module_path_for_file(&src_dir, file_path),
-                    });
-                }
-            }
-            TargetKind::Test | TargetKind::Example | TargetKind::Bench => {
-                if seen_files.insert(target.root.clone()) {
-                    parse_inputs.push(ParseInput {
-                        file_path: target.root.clone(),
-                        logical_path: vec![
-                            "crate".to_string(),
-                            target_kind_segment(&target.kind).to_string(),
-                            target.name.clone(),
-                        ],
-                    });
-                }
-            }
+    for file_path in &crate_context.files {
+        let in_src = file_path.starts_with(&src_dir);
+        let is_read = if in_src { has_product } else { has_other };
+        if !is_read || !seen_files.insert(file_path) {
+            continue;
         }
+        // `src`, `tests`, `examples` or `benches`
+        let folder = file_path
+            .strip_prefix(root_path)
+            .ok()
+            .and_then(|path| path.components().next())
+            .map_or_else(|| src_dir.clone(), |first| root_path.join(first));
+        parse_inputs.push(ParseInput {
+            file_path: file_path.clone(),
+            logical_path: logical_module_path_for_file(&folder, file_path),
+            only_for_tests: !in_src,
+        });
     }
-
     parse_inputs
-}
-
-fn logical_path_for_target_root(src_dir: &Path, target: &TargetSpec) -> Vec<String> {
-    if target.root.starts_with(src_dir) {
-        return logical_module_path_for_file(src_dir, &target.root);
-    }
-    if target
-        .root
-        .file_name()
-        .is_some_and(|f| f == "lib.rs" || f == "main.rs")
-    {
-        return vec!["crate".to_string()];
-    }
-    vec![
-        "crate".to_string(),
-        target_kind_segment(&target.kind).to_string(),
-        target.name.clone(),
-    ]
-}
-
-fn selected_target_roots(
-    crate_context: &crate::discovery::CrateContext,
-) -> std::collections::HashSet<PathBuf> {
-    let has_primary_target = crate_context
-        .targets
-        .iter()
-        .any(|t| matches!(t.kind, TargetKind::Lib | TargetKind::Bin));
-
-    crate_context
-        .targets
-        .iter()
-        .filter(|t| {
-            if has_primary_target {
-                matches!(t.kind, TargetKind::Lib | TargetKind::Bin)
-            } else {
-                true
-            }
-        })
-        .map(|t| t.root.clone())
-        .collect()
-}
-
-fn target_kind_segment(kind: &TargetKind) -> &'static str {
-    match kind {
-        TargetKind::Lib => "lib",
-        TargetKind::Bin => "bin",
-        TargetKind::Test => "test",
-        TargetKind::Example => "example",
-        TargetKind::Bench => "bench",
-    }
 }
 
 fn set_root_context(

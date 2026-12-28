@@ -6,7 +6,7 @@ use crate::{
     resolve::{PruningResult, TreeRelation, module_files::ModuleFiles, module_tree::ModuleTree},
 };
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 use tracing::{Level, info, info_span, instrument};
@@ -42,6 +42,20 @@ pub struct ParsedCodeGraph {
     /// `cfg` names on items that only the package's build script could decide. They count as unset.
     #[serde(default)]
     pub undecided_cfgs: BTreeSet<String>,
+    /// Files of tests, examples and benches that do not parse, with the error. A target that uses one is
+    /// left out.
+    #[serde(skip)]
+    pub(crate) unparsed_files: BTreeMap<PathBuf, SynParserError>,
+    /// Tests, examples and benches that could not be read. What only they use is not in the graph.
+    #[serde(skip)]
+    pub skipped_targets: Vec<SkippedTarget>,
+}
+
+/// A test, example or bench that was left out. An error in a library or a program is returned instead.
+#[derive(Debug, Clone)]
+pub struct SkippedTarget {
+    pub root: PathBuf,
+    pub error: SynParserError,
 }
 
 #[derive(Debug, Clone)]
@@ -89,7 +103,20 @@ impl ParsedCodeGraph {
             graph,
             crate_context: None,
             undecided_cfgs: BTreeSet::new(),
+            unparsed_files: BTreeMap::new(),
+            skipped_targets: Vec::new(),
         }
+    }
+
+    /// Stands for a file that does not parse and that perhaps no target uses.
+    pub(crate) fn unparsed_file(
+        file_path: PathBuf,
+        crate_namespace: Uuid,
+        error: SynParserError,
+    ) -> Self {
+        let mut file = Self::new(file_path.clone(), crate_namespace, CodeGraph::default());
+        file.unparsed_files.insert(file_path, error);
+        file
     }
 
     /// Returns a set of dependency names declared in the crate's Cargo.toml.
@@ -208,24 +235,76 @@ impl ParsedCodeGraph {
     /// separately. The graph is shared: it keeps every file that at least one target reaches, once.
     #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(graph_count = graphs.len()))]
     pub fn merge_targets(graphs: Vec<Self>) -> Result<(Self, Vec<ModuleTree>), SynParserError> {
-        let partition = Self::partition_by_selected_roots(graphs)?;
-        let mut trees = Vec::with_capacity(partition.selected_root_paths.len());
-        for root in &partition.selected_root_paths {
-            let (tree, _) = partition
-                .merge_for_root(root)?
-                .build_module_tree_for_root_path(root)
-                .map_err(|err| {
-                    SynParserError::InternalState(format!("Failed to build module tree: {err}"))
-                })?;
-            trees.push(tree);
+        if graphs.is_empty() {
+            return Err(SynParserError::MergeRequiresInput);
+        }
+        let (mut graphs, others): (Vec<_>, Vec<_>) = graphs
+            .into_iter()
+            .partition(|graph| graph.crate_context.is_some());
+        let Some(context) = graphs.first().and_then(Self::crate_context) else {
+            return Err(ParsedGraphError::MissingCrateContext.into());
+        };
+        // The library and the programs come first: a file that a test shares with them keeps the path
+        // that it has there.
+        let products: HashSet<PathBuf> = context.product_roots().map(Path::to_path_buf).collect();
+        let mut roots = graphs
+            .iter()
+            .map(|graph| graph.file_path.clone())
+            .collect_vec();
+        roots.sort_by_key(|root| (!products.contains(root), root.clone()));
+
+        graphs.extend(others);
+        let mut merged = Self::merge_union_all_roots(graphs.clone())?;
+        let mut trees = Vec::with_capacity(roots.len());
+        for root in roots {
+            match merged.tree_of_target(&root, &graphs) {
+                Ok(tree) => trees.push(tree),
+                Err(error) if products.contains(&root) => return Err(error),
+                Err(error) => merged.skipped_targets.push(SkippedTarget { root, error }),
+            }
+        }
+        drop(graphs);
+        if trees.is_empty() {
+            return Err(merged.skipped_targets.remove(0).error);
+        }
+        for SkippedTarget { root, error } in &merged.skipped_targets {
+            tracing::warn!("left out the target {}: {error}", root.display());
+        }
+        for (file, error) in &merged.unparsed_files {
+            tracing::warn!("{} is not in the graph: {error}", file.display());
         }
 
-        let mut merged = Self::merge_union_from_partition(&partition)?;
         let reached = trees.iter().flat_map(|tree| tree.modules().keys());
         merged.prune(merged.files_outside(&reached.copied().collect()))?;
         merged.take_module_paths(&trees);
         unique::check_unique(&merged)?;
         Ok((merged, trees))
+    }
+
+    /// Builds the tree of one target from the files that it uses, out of all `files` of the package.
+    ///
+    /// With all files for each target, a package with many tests would take their number times its size.
+    fn tree_of_target(&self, root: &Path, files: &[Self]) -> Result<ModuleTree, SynParserError> {
+        if let Some(error) = self.unparsed_files.get(root) {
+            return Err(error.clone());
+        }
+        let root_module = self.find_module_by_file_path_checked(root)?;
+        let reached = ModuleFiles::find(root_module, self)?.reached();
+        let paths: HashSet<&Path> = self
+            .modules()
+            .iter()
+            .filter(|module| reached.contains(&module.id))
+            .filter_map(|module| Some(module.file_path()?.as_path()))
+            .collect();
+        let used = files
+            .iter()
+            .filter(|file| paths.contains(file.file_path.as_path()))
+            .cloned()
+            .collect();
+        let used = Self::merge_union_all_roots(used)?;
+        let (tree, _) = used.build_module_tree_for_root_path(root)?;
+        unique::check_unique(&used)?;
+        Ok(tree)
     }
 
     /// Gives each module the path that its declarations give it. A file that is in several targets
@@ -361,6 +440,7 @@ impl ParsedCodeGraph {
     pub fn append_all(&mut self, mut other: Self) -> Result<(), SynParserError> {
         self.graph.append_all(other.graph);
         self.undecided_cfgs.append(&mut other.undecided_cfgs);
+        self.unparsed_files.append(&mut other.unparsed_files);
 
         #[cfg(feature = "validate")]
         {
@@ -467,7 +547,7 @@ impl ParsedCodeGraph {
     ) -> Result<(ModuleTree, PruningResult), SynParserError> {
         info!(module_name = root_module.name);
         // 1. Follow the `mod` declarations from the root to the files they stand for.
-        let files = ModuleFiles::find(root_module, self.modules(), self.relations())?;
+        let files = ModuleFiles::find(root_module, self)?;
         let outside = self.files_outside(&files.reached());
 
         // 2. Register the modules under the paths that their declarations give them.

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
+use syn_parser::SkippedTarget;
 use uuid::Uuid;
 
 use crate::error::TransformError;
@@ -33,6 +34,8 @@ pub struct CrateChange {
     pub removed: BTreeSet<Uuid>,
     /// Files that were added, changed or removed, by the ID of their module.
     pub files: BTreeMap<Uuid, PathBuf>,
+    /// Tests, examples and benches that could not be read. Their items are not stored.
+    pub skipped_targets: Vec<SkippedTarget>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.

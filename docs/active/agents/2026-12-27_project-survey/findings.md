@@ -460,7 +460,9 @@ integer and stores null if that fails, so `[u8; N]` and `[u8; M]` look the same 
 
 **F68. Code in `tests/`, `examples/` and `benches/` is not indexed** when a package has a library or binary (`build_parse_inputs`, "legacy parse mode", `49257c860`). Before that
 commit only `src/` was read. The owner calls this close to a dealbreaker, because an agent cannot find or edit those tests. 386 of 936 packages have `tests/*.rs`; ploke has
-about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021).
+about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021). *Fixed 2026-12-28*, design in [test-targets.md](test-targets.md). Every target has a tree of its own, built from the files it reaches. A test, example or bench that cannot be read is left out, listed in `skipped_targets`
+and reported to the user; a broken library or program is an error, as before. On 936 packages: 23,494 more functions, 3,534 types, 2,215 impls and 5,560 modules. The same 929 packages parse, and the links of their libraries and programs are the same in all but three,
+where a root file outside `src/` now has the path `crate`, which changes the IDs of its items. Test file: `test_targets.rs`.
 
 **F69. A file mounted with `#[path]` is stored under the wrong module path.** For `#[path = "other.rs"] pub mod p;`, the file's module is stored as `crate::other`; rustc calls it `crate::p`. The module tree has
 the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.* *Fixed 2026-12-28*, together with worse cases found on the way: a module declared inside such a file was lost
@@ -571,3 +573,5 @@ glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a 
 - Task 6 had raised the limit in `test_search_unions` from 10 to 15 results to make it pass. That loosened a check, so it is back at 10 and the test **fails** until F92 is decided.
 - *Open:* a file mounted twice loses the children that only its second place has (now logged; see ADR-026).
 - *Open:* a `mod` line without a file is only logged. rustc stops. In the 936 packages there are 9 such lines, so refusing is possible (question for the owner).
+- *Open, read but not tested:* `[target.*.dependencies]` entries replace a main dependency of the same name, with its `optional` flag (`discovery/mod.rs`). A trailing comma in the `where` clause of an impl probably changes its ID. `#[cfg_attr(not(test), cfg(..))]` is judged for a normal build only.
+- ADR-026 replaces the mechanism of the accepted ADR-025, and the owner has not accepted it yet. The uniqueness check runs once, after merging, and no longer after files are removed.

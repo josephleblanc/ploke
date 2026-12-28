@@ -2,7 +2,7 @@ use std::path::Path;
 
 use ploke_error::DiagnosticInfo;
 use serde::{Deserialize, Serialize};
-use syn_parser::error::SynParserError;
+use syn_parser::{SkippedTarget, error::SynParserError};
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
 - Run the `cargo` tool call in the crate root (e.g., `cargo check`) to surface syntax or manifest issues.\n\
@@ -16,6 +16,15 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
         target = target_dir.display(),
         error = err,
         next_steps = PARSE_NEXT_STEPS
+    )
+}
+
+/// What to tell the user about a test, example or bench that is not in the database.
+pub fn format_skipped_target(target: &SkippedTarget) -> String {
+    format!(
+        "Left out {root}\nReason: {error}\nIts items cannot be found or edited by name until this is solved. The rest of the crate is up to date.",
+        root = target.root.display(),
+        error = target.error,
     )
 }
 

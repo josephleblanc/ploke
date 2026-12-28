@@ -144,12 +144,15 @@ pub fn transform_parsed_graph(
 /// Compares a parsed crate with the stored one. Nothing is written yet.
 pub fn compare_parsed_graph(
     db: &Db<MemStorage>,
-    parsed_graph: ParsedCodeGraph,
+    mut parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
+    let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
     let parsed = empty_database()?;
     write_graph(&parsed, parsed_graph, trees)?;
-    compare_crate(db, &parsed)
+    let mut update = compare_crate(db, &parsed)?;
+    update.change.skipped_targets = skipped_targets;
+    Ok(update)
 }
 
 /// Writes a crate to a database that has nothing of it yet.

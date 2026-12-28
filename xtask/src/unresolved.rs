@@ -58,16 +58,23 @@ fn line(gap: &Gap) -> String {
     format!("{:<7} {:<14} {}", gap.kind, gap.cause, gap.text)
 }
 
-fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 3]), XtaskError> {
+fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 4]), XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
         .extract_merged_graph()
         .ok_or_else(|| failed(&package, "no graph"))?;
 
-    let mut gaps = Vec::new();
+    let skipped = graph.skipped_targets.iter().map(|target| Gap {
+        kind: "target",
+        cause: "left out",
+        text: format!("{}: {}", target.root.display(), target.error),
+    });
+    let mut gaps: Vec<_> = skipped.collect();
     let (mut imports, mut types) = (0, 0);
-    for tree in output.extract_module_trees() {
+    let trees = output.extract_module_trees();
+    let targets = trees.len();
+    for tree in trees {
         let used = tree.pending_imports().len() + tree.pending_exports().len();
         imports += used - tree.unresolved_imports().len();
         for unresolved in tree.unresolved_imports() {
@@ -90,7 +97,13 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 3]), XtaskError
         cause: "not expanded",
         text: format!("{}!", call.path.join("::")),
     }));
-    Ok((gaps, [("import", imports), ("type", types), ("macro", 0)]))
+    let linked = [
+        ("target", targets),
+        ("import", imports),
+        ("type", types),
+        ("macro", 0),
+    ];
+    Ok((gaps, linked))
 }
 
 fn gap(kind: &'static str, cause: &Cause, path: &[String]) -> Gap {

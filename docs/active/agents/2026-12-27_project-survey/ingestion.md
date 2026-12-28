@@ -40,15 +40,16 @@ parser cannot know its real module path, its `mod` line, or anything in another 
 4. For each item: evaluate `cfg`, make the ID, enter the item's scope, visit its types and generics, leave the scope, then add
    the node and its `Contains` edge.
 
-Only the library and binaries are parsed when a package has any. Tests, examples and benches are skipped with a log warning.
+All targets are parsed: library, binaries, tests, examples and benches (F68). If a file that only a test, example or bench uses cannot be parsed, the error is kept with the file, and stage 3 decides.
 
 ### Stage 3: the module tree
 
 Since 2026-12-28 (proposed [ADR-026](../../../design/adrs/proposed/ADR-026-follow-mod-declarations-to-files.md)), `build_module_tree_from_root_module` does this:
 
 1. From the root file of a target, follow each `mod foo;` to its file, as rustc does, with `#[path]` and inline modules taken into account. A module's path is that of the declarations that lead to it.
-2. Build the tree from the reached modules only, under those paths. Files that no declaration reaches are left out of the tree and the graph.
-3. Link imports.
+2. A test, example or bench that cannot be read or built is left out and listed in `skipped_targets`, and the user gets a message. For a library or a binary it is an error.
+3. Build the tree from the reached modules only, under those paths. Files that no declaration reaches are left out of the tree and the graph.
+4. Link imports. A second pass follows other imports and glob imports.
 
 Before, files were matched by a path guessed from their place on disk and corrected afterwards. That lost files without a message, for example a module declared inside a file mounted with `#[path]`.
 

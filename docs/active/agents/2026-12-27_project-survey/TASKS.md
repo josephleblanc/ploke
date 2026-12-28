@@ -105,7 +105,7 @@ The order of unattended work is in [RUN.md](RUN.md).
 - [x] 7.11 Compare with rustc: `cargo xtask compare-rustc` (2026-12-28). See [rustc-comparison.md](rustc-comparison.md)
 - [x] 7.12 Faults the review of tasks 1 and 2 found (F76 to F79, 2026-12-28). F75 is left
 - [x] 7.6 Uniqueness check that runs in linear time and returns an error, after repeated macros get their own IDs (F52, 2026-12-28)
-- [ ] 7.7 Index `tests/`, `examples/` and `benches/` (F68). Design: [test-targets.md](test-targets.md)
+- [x] 7.7 Index `tests/`, `examples/` and `benches/` (F68, 2026-12-28). Design: [test-targets.md](test-targets.md). Next, as a separate commit: names that go through the library, with 6.5
 - [x] 7.8 Follow `mod` lines to files as rustc does, and store the module links (F39, F69, F85, 2026-12-28). Proposed ADR-026 awaits the owner
 - [x] 7.15 Navigation: parents, siblings and children in `code_item_edges` (2026-12-28). Open: a separate tool or not (owner)
 - [x] 7.9 Report every unresolved name, type and macro with its cause (F30, F31, F34, 2026-12-28): `cargo xtask unresolved`. It led to F80 to F82 and F84, fixed. F83 is half fixed
