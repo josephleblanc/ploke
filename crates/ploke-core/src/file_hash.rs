@@ -172,6 +172,35 @@ mod read_tokio {
     }
 }
 
+/// blake3 of the path and bytes of every file that a crate's parse depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputsHash([u8; 32]);
+
+impl InputsHash {
+    pub fn of_files<'a>(paths: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
+        let mut hasher = blake3::Hasher::new();
+        for path in paths {
+            let bytes = std::fs::read(path)?;
+            for part in [path.as_os_str().as_encoded_bytes(), &bytes] {
+                hasher.update(&(part.len() as u64).to_le_bytes());
+                hasher.update(part);
+            }
+        }
+        Ok(Self(*hasher.finalize().as_bytes()))
+    }
+
+    pub fn read_by(self, code: &str) -> ParsedHash {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&self.0).update(code.as_bytes());
+        ParsedHash(*hasher.finalize().as_bytes())
+    }
+}
+
+/// An [`InputsHash`] together with the version of the code that parsed the files. Equal hashes mean that
+/// parsing again would give the same rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedHash(pub [u8; 32]);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,23 +306,5 @@ mod tests {
         let a = b"aaa";
         let b = b"aab";
         assert_ne!(FileHash::from_bytes(a), FileHash::from_bytes(b));
-    }
-}
-
-/// blake3 of the path and bytes of every file that a crate's parse depends on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InputsHash(pub [u8; 32]);
-
-impl InputsHash {
-    pub fn of_files<'a>(paths: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
-        let mut hasher = blake3::Hasher::new();
-        for path in paths {
-            let bytes = std::fs::read(path)?;
-            for part in [path.as_os_str().as_encoded_bytes(), &bytes] {
-                hasher.update(&(part.len() as u64).to_le_bytes());
-                hasher.update(part);
-            }
-        }
-        Ok(Self(*hasher.finalize().as_bytes()))
     }
 }

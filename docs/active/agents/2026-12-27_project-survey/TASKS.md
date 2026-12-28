@@ -102,6 +102,8 @@ The order of unattended work is in [RUN.md](RUN.md).
 - [ ] 7.3 Tests for the rules in section 4 of the guide
 - [ ] 7.4 Working rules in `AGENTS.md`
 - [x] 7.5 Found while writing 7.1: edits can hit the wrong code (F62, fixed 2026-12-28), rescans lose or keep the wrong rows (F61, F63, F66, fixed 2026-12-28). Before live runs
+- [x] 7.11 Compare with rustc: `cargo xtask compare-rustc` (2026-12-28). See [rustc-comparison.md](rustc-comparison.md)
+- [x] 7.12 Faults the review of tasks 1 and 2 found (F76 to F79, 2026-12-28). F75 is left
 - [ ] 7.6 Uniqueness check that runs in linear time and returns an error, after repeated macros get their own IDs (F52)
 - [ ] 7.7 Index `tests/`, `examples/` and `benches/` (F68). Needs a design: each is its own crate and imports the library by name
 - [ ] 7.8 Store the module links and corrected `#[path]` module paths (F39, F69), then navigation tools: siblings, up and down the module tree

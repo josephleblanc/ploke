@@ -264,11 +264,11 @@ impl ImmutQuery for Database {
     }
 }
 
-/// Safely converts a Cozo DataValue to a Uuid.
 fn transform_failed(error: TransformError) -> DbError {
     DbError::QueryExecution(error.to_string())
 }
 
+/// Safely converts a Cozo DataValue to a Uuid.
 pub fn to_uuid(val: &DataValue) -> Result<uuid::Uuid, DbError> {
     if let DataValue::Uuid(UuidWrapper(uuid)) = val {
         Ok(*uuid)
@@ -402,13 +402,23 @@ impl Database {
         Ok(tables)
     }
 
-    pub(crate) fn drop_search_rows_of(&self, ids: &BTreeSet<Uuid>) -> Result<(), DbError> {
-        self.write_rows(&self.search_rows_of(ids)?, "RETRACT")
+    /// The rows to write to remove what search derived from these items.
+    pub(crate) fn retracted_search_rows(
+        &self,
+        ids: &BTreeSet<Uuid>,
+    ) -> Result<BTreeMap<String, NamedRows>, DbError> {
+        Ok(Self::rows_to_write(&self.search_rows_of(ids)?, "RETRACT"))
     }
 
-    /// Writes rows of several tables in one transaction. `at` is `ASSERT` or `RETRACT`.
-    fn write_rows(&self, tables: &[RelationExportRows], at: &str) -> Result<(), DbError> {
-        let writes = tables
+    /// Writes rows of several tables in one transaction.
+    fn write_rows(&self, tables: &[RelationExportRows]) -> Result<(), DbError> {
+        self.import_relations(Self::rows_to_write(tables, "ASSERT"))
+            .map_err(DbError::from)
+    }
+
+    /// `at` is `ASSERT` or `RETRACT`.
+    fn rows_to_write(tables: &[RelationExportRows], at: &str) -> BTreeMap<String, NamedRows> {
+        tables
             .iter()
             .filter(|table| !table.rows.is_empty())
             .map(|table| {
@@ -422,8 +432,7 @@ impl Database {
                     NamedRows::new(headers, rows.collect()),
                 )
             })
-            .collect();
-        self.import_relations(writes).map_err(DbError::from)
+            .collect()
     }
 
     fn collect_workspace_metadata_rows_for_root(
@@ -703,7 +712,7 @@ impl Database {
         )?;
 
         if current.rows.is_empty() {
-            self.write_rows(std::slice::from_ref(workspace_export), "ASSERT")?;
+            self.write_rows(std::slice::from_ref(workspace_export))?;
             return Ok(true);
         }
         if current.rows.len() > 1 {
@@ -2401,7 +2410,8 @@ desc[id] := parent_of[id, parent], desc[parent]
         let removed_crate_name = inventory.crate_context.name.clone();
 
         let change = remove_crate(self, namespace).map_err(transform_failed)?;
-        self.drop_search_rows_of(&change.removed)?;
+        self.import_relations(self.retracted_search_rows(&change.removed)?)
+            .map_err(DbError::from)?;
         self.retract_active_embedding_set_meta_for_crate_name(&removed_crate_name)?;
         let removed_workspace_member =
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
@@ -2483,7 +2493,7 @@ desc[id] := parent_of[id, parent], desc[parent]
 
         let embedding_set_export = Self::relation_export(artifact, EmbeddingSet::RELATION_NAME)
             .map_err(NamespaceImportError::from)?;
-        self.write_rows(std::slice::from_ref(embedding_set_export), "ASSERT")
+        self.write_rows(std::slice::from_ref(embedding_set_export))
             .map_err(NamespaceImportError::from)?;
 
         for row in &embedding_set_export.rows {
@@ -2509,7 +2519,7 @@ desc[id] := parent_of[id, parent], desc[parent]
             .map_err(NamespaceImportError::from)?;
         self.ensure_active_embedding_relation()
             .map_err(NamespaceImportError::from)?;
-        self.write_rows(std::slice::from_ref(active_embedding_export), "ASSERT")
+        self.write_rows(std::slice::from_ref(active_embedding_export))
             .map_err(NamespaceImportError::from)?;
 
         self.merge_workspace_metadata_from_export(artifact)
@@ -2521,7 +2531,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         ];
         let exports = artifact.relation_exports.iter();
         let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
-        self.write_rows(&exports.cloned().collect_vec(), "ASSERT")
+        self.write_rows(&exports.cloned().collect_vec())
             .map_err(NamespaceImportError::from)?;
 
         let hnsw_invalidated = self

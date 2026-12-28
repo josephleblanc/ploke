@@ -11,7 +11,7 @@ use syn_parser::parser::visitor::ActiveCfg;
 
 use crate::error::TransformError;
 
-use super::replace_crate::{CrateChange, empty_database, replace_crate};
+use super::replace_crate::{CrateChange, CrateUpdate, compare_crate, empty_database};
 use super::{insert_structural_compilation_unit_slice, write_graph};
 
 /// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], write the graph
@@ -22,6 +22,15 @@ pub fn transform_union_crate_and_structural_masks(
     parsed_graphs: Vec<ParsedCodeGraph>,
     compilation_units: Option<Vec<CompilationUnitKey>>,
 ) -> Result<CrateChange, TransformError> {
+    compare_union_crate_and_structural_masks(db, parsed_graphs, compilation_units)?.write(db)
+}
+
+/// The same without writing it yet.
+pub fn compare_union_crate_and_structural_masks(
+    db: &Db<MemStorage>,
+    parsed_graphs: Vec<ParsedCodeGraph>,
+    compilation_units: Option<Vec<CompilationUnitKey>>,
+) -> Result<CrateUpdate, TransformError> {
     if parsed_graphs.is_empty() {
         return Err(TransformError::Transformation(
             "transform_union_crate_and_structural_masks: empty parsed_graphs".into(),
@@ -86,7 +95,7 @@ pub fn transform_union_crate_and_structural_masks(
         );
         insert_structural_compilation_unit_slice(&parsed, &cfg_refined)?;
     }
-    replace_crate(db, &parsed)
+    compare_crate(db, &parsed)
 }
 
 #[cfg(test)]

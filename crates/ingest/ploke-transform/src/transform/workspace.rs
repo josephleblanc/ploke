@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability};
 use ploke_core::WorkspaceId;
-use syn_parser::{ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection};
+use syn_parser::{
+    ModuleTree, ParsedCodeGraph, ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection,
+};
 
 use crate::error::TransformError;
 use crate::schema::crate_node::WorkspaceMetadataSchema;
@@ -17,6 +19,17 @@ pub fn transform_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
 ) -> Result<Vec<CrateChange>, TransformError> {
+    store_parsed_workspace(db, parsed_workspace, |graph, trees| {
+        transform_parsed_graph(db, graph, trees)
+    })
+}
+
+/// Writes the workspace metadata and stores each crate with `store_crate`.
+pub fn store_parsed_workspace(
+    db: &Db<MemStorage>,
+    parsed_workspace: ParsedWorkspace,
+    store_crate: impl Fn(ParsedCodeGraph, &[ModuleTree]) -> Result<CrateChange, TransformError>,
+) -> Result<Vec<CrateChange>, TransformError> {
     transform_workspace_metadata(db, &parsed_workspace.workspace)?;
 
     let mut changes = Vec::new();
@@ -29,7 +42,7 @@ pub fn transform_parsed_workspace(
         })?;
         let module_trees = parser_output.extract_module_trees();
 
-        changes.push(transform_parsed_graph(db, merged_graph, &module_trees)?);
+        changes.push(store_crate(merged_graph, &module_trees)?);
     }
 
     Ok(changes)

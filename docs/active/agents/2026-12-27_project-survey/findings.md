@@ -485,3 +485,19 @@ associated consts and types are not reached that way, so a removed crate left th
 
 **F74. A crate that leaves a workspace keeps its rows.** Indexing a workspace replaces the rows of each current member. Nothing removes a former member. `workspace_drift_status` does report it.
 *Read; not fixed.*
+
+**F75. A rescan does not update the workspace row.** A change to `resolver`, `exclude` or the shared package version in a workspace's root `Cargo.toml` causes its members to be parsed again, but the
+`workspace_metadata` row stays as it was until the next full index. A member that was added is reported by `workspace_drift_status` and not indexed. *Read; not fixed.* Found by the review of tasks 1 and 2.
+
+**F76. Renaming or moving a package left it stored twice, or refused.** A crate's ID comes from its name, so after a rename the old rows were not found and stayed under the same folder. After a move the
+new folder was refused, with advice that could not be followed when it was the only crate loaded. *Fixed 2026-12-28:* a parsed crate replaces every crate stored from its folder, and one of the same name whose
+folder no longer has a `Cargo.toml`. Two folders that both exist are still refused. Tests: `a_renamed_package_takes_the_place_of_the_old_one`, `a_moved_package_takes_the_place_of_the_old_one`.
+
+**F77. Embeddings could stay outdated after a failure.** Graph rows and search rows were written in two steps. If the second did not happen, for example because a later member of the workspace was refused, a
+changed function kept its old vector and no later scan noticed. *Fixed 2026-12-28:* both are in one transaction. Test: `embeddings_are_dropped_even_if_a_later_member_is_refused`.
+
+**F78. A crate counted as current although newer parser code would store other rows.** *Fixed 2026-12-28:* the stored hash also covers the source of `syn_parser` and `ploke-transform`, computed when they are
+built. After a change to either, every saved crate is parsed again on its next scan.
+
+**F79. Saved proposals that cannot be read were ignored, then replaced by the next save.** Task 1 changed a field of saved semantic edits, which would have triggered this. *Fixed 2026-12-28:* the file is
+renamed to `proposals.unreadable.json` and an error is logged. The proposals in it are not converted: they refer to positions that task 1 made invalid. Test: `proposals_load_corrupted_file_is_graceful`.

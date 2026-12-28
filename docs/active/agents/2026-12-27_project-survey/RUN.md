@@ -96,3 +96,10 @@ One entry for each session: date, task, result, commit, what is next.
   left: a crate that leaves its workspace keeps its rows (F74); `Database::retract_embedded_files` is now used only by its own tests. Storing is slow for an old reason: the parse is written row by row (12.9 s for `ploke-db` in a debug
   build); the comparison adds 0.5 s the first time and 0.8 s after that.
 - 2026-12-28: Task 3, plan. `cargo xtask compare-rustc` reads saved lists of items in `tests/rustc_items/`, one for each pinned crate from `Cargo.lock`, made once with `--record` from rustc's own expanded source. Comparing compiles nothing.
+- 2026-12-28: **Review of tasks 1 and 2** by a new sub-agent. It found no loosened check and nothing outside the work order. It did find that "after any edit" was not true: renaming or moving a package (F76), and a failure
+  between two steps (F77). Both fixed, with F78 and F79. Left and written down: a rescan does not update the workspace row (F75). Three smaller points: `CrateChange` uses plain `Uuid`s, because it comes from
+  database rows, where the types end (F70); "eleven kinds of change" was ten and one without a change, and is now eleven with a rename; `Database::get_crate_files` and `scan_changes_batch` also lost their last callers outside tests.
+- 2026-12-28: Tests for the review fixes and task 3: no new failures in fifteen suites. The `ploke-eval` socket tests vary between runs, as before.
+- 2026-12-28: **Task 3 done.** `cargo xtask compare-rustc`; numbers and causes in [rustc-comparison.md](rustc-comparison.md). Most of what is missing is inside macro calls. The 936 packages parse exactly as before.
+- 2026-12-28: Task 4, plan. Resolving an import or a type use returns the definition or a cause, never "nothing": from another crate, built in, needs type checking (`T::Item`), hidden by an unexpanded macro, removed by `cfg`,
+  or not found. A failed import becomes an entry in that report, so `UnresolvedNodeId` and its made-up `ImportedBy` link go away. Macro calls that can produce items are recorded with their module. One command prints counts by cause.

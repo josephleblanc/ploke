@@ -6,7 +6,7 @@ use std::{
 
 use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
-use ploke_transform::transform::CrateChange;
+use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
     ManifestKind,
     compilation_unit::CompilationUnitDimensionRequest,
@@ -197,7 +197,10 @@ pub fn run_parse_resolved(
 
     match resolved.kind {
         IndexTargetKind::Crate => {
-            parse_and_store_crate(&db, &resolved.focused_root)?;
+            parse_and_store_crate(&db, &resolved.focused_root).map_err(|err| match err {
+                StoreCrateError::Parse(err) => err,
+                StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
+            })?;
         }
         IndexTargetKind::Workspace => {
             let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
@@ -222,8 +225,17 @@ fn compilation_union_ingest_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// Why a crate could not be brought up to date.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreCrateError {
+    #[error(transparent)]
+    Parse(#[from] SynParserError),
+    #[error("Failed to store the parsed crate: {0}")]
+    Store(#[from] TransformError),
+}
+
 /// Parses the crate at `root` and makes the rows of the database equal to it.
-pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, SynParserError> {
+pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
         let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
             root,
@@ -235,21 +247,14 @@ pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, 
                 SynParserError::InternalState("Missing parsed graphs for CU masks".to_string())
             })?;
         let compilation_units = parser_output.extract_compilation_units();
-        db.store_crate_with_units(graphs, compilation_units)
-            .map_err(|err| {
-                SynParserError::InternalState(format!(
-                    "Failed union crate transform and CU masks: {err}"
-                ))
-            })
+        Ok(db.store_crate_with_units(graphs, compilation_units)?)
     } else {
         let mut parser_output = try_run_phases_and_merge(root)?;
         let merged = parser_output.extract_merged_graph().ok_or_else(|| {
             SynParserError::InternalState("Missing parsed code graph".to_string())
         })?;
         let trees = parser_output.extract_module_trees();
-        db.store_crate(merged, &trees).map_err(|err| {
-            SynParserError::InternalState(format!("Failed to transform parsed graph: {err}"))
-        })
+        Ok(db.store_crate(merged, &trees)?)
     }
 }
 
@@ -257,15 +262,18 @@ pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, 
 /// parse them.
 pub fn is_crate_current(db: &Database, root: &Path) -> Result<bool, ploke_error::Error> {
     let root = root.to_path_buf();
-    let Ok(found) = run_discovery_phase(None, std::slice::from_ref(&root)) else {
-        // Whoever parses the crate next gets this error.
-        return Ok(false);
+    let found = match run_discovery_phase(None, std::slice::from_ref(&root)) {
+        Ok(found) => found,
+        Err(error) => {
+            // Whoever parses the crate next gets this error.
+            tracing::warn!("cannot read the package at {}: {error}", root.display());
+            return Ok(false);
+        }
     };
     let Some(context) = found.get_crate_context(&root) else {
         return Ok(false);
     };
-    let stored = db.crate_inputs_hash(context.namespace)?;
-    Ok(stored.is_some() && stored == context.inputs_hash)
+    Ok(db.is_crate_current(context)?)
 }
 
 #[cfg(test)]

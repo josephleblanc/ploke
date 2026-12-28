@@ -24,7 +24,7 @@ pub enum TransformError {
     Transformation(String),
 
     #[error(
-        "crate `{name}` is already loaded from {}, so it cannot be loaded from {} as well; remove it first",
+        "crate `{name}` is already loaded from {}, so it cannot be loaded from {} at the same time",
         stored.display(),
         parsed.display()
     )]

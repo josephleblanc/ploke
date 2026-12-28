@@ -183,4 +183,7 @@ async fn proposals_load_corrupted_file_is_graceful() {
     .expect("load_proposals_from_path timed out");
     let guard = state.proposals.read().await;
     assert_eq!(guard.len(), 0, "no proposals loaded from corrupted file");
+    let kept = std::fs::read_to_string(dir.path().join("proposals.unreadable.json"));
+    assert_eq!(kept.expect("the file is kept"), "{ not: valid json [");
+    assert!(!path.exists(), "the next save must not replace it");
 }

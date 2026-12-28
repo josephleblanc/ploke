@@ -26,7 +26,7 @@ use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     app_state::core::WorkspaceFreshness,
-    parser::{is_crate_current, parse_and_store_crate},
+    parser::{StoreCrateError, is_crate_current, parse_and_store_crate},
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{extract_nested_parser_diagnostics, format_parse_failure},
 };
@@ -1396,7 +1396,8 @@ async fn scan_for_change_target(
                 .unwrap_or("non-string panic payload");
             Err(SynParserError::InternalState(format!(
                 "Parser invariant panic while refreshing {crate_name}: {detail}"
-            )))
+            ))
+            .into())
         });
         let change = match parse_result {
             Ok(change) => {
@@ -1413,7 +1414,14 @@ async fn scan_for_change_target(
                     .await;
                 change
             }
-            Err(err) => {
+            Err(StoreCrateError::Store(err)) => {
+                event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                    message: format!("Failed to store {crate_name}: {err}"),
+                    severity: crate::error::ErrorSeverity::Error,
+                }));
+                return Err(err.into());
+            }
+            Err(StoreCrateError::Parse(err)) => {
                 let msg = format_parse_failure(&crate_path, &err);
                 let diagnostics = extract_nested_parser_diagnostics(&err);
                 state

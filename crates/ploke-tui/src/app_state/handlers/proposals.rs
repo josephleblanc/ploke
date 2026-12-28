@@ -14,6 +14,25 @@ fn default_path() -> PathBuf {
         .join("proposals.json")
 }
 
+/// Reads a saved list. A file that cannot be read as one is kept under another name, because the next save
+/// would replace it. This happens when a field of a proposal has changed since it was saved.
+fn read_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Vec<T>> {
+    let content = std::fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&content) {
+        Ok(list) => Some(list),
+        Err(error) => {
+            let kept = path.with_extension("unreadable.json");
+            let moved = std::fs::rename(path, &kept);
+            tracing::error!(
+                "cannot read the proposals in {}: {error}. Moved to {}: {moved:?}",
+                path.display(),
+                kept.display()
+            );
+            None
+        }
+    }
+}
+
 pub async fn save_proposals(state: &Arc<AppState>) {
     let guard = state.proposals.read().await;
     let list: Vec<EditProposal> = guard.values().cloned().collect();
@@ -31,9 +50,7 @@ pub async fn load_proposals(state: &Arc<AppState>) {
     let path = std::env::var("PLOKE_PROPOSALS_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| default_path());
-    if let Ok(content) = std::fs::read_to_string(path)
-        && let Ok(list) = serde_json::from_str::<Vec<EditProposal>>(&content)
-    {
+    if let Some(list) = read_saved::<EditProposal>(&path) {
         let mut map: HashMap<uuid::Uuid, EditProposal> = HashMap::new();
         for mut p in list.into_iter() {
             p.normalize_proposal_id();
@@ -68,9 +85,7 @@ pub async fn load_create_proposals(state: &Arc<AppState>) {
     let path = std::env::var("PLOKE_CREATE_PROPOSALS_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| default_create_path());
-    if let Ok(content) = std::fs::read_to_string(path)
-        && let Ok(list) = serde_json::from_str::<Vec<CreateProposal>>(&content)
-    {
+    if let Some(list) = read_saved::<CreateProposal>(&path) {
         let mut map: HashMap<uuid::Uuid, CreateProposal> = HashMap::new();
         for p in list.into_iter() {
             map.insert(p.request_id, p);
@@ -93,9 +108,7 @@ pub async fn save_proposals_to_path(state: &Arc<AppState>, path: &Path) {
 }
 
 pub async fn load_proposals_from_path(state: &Arc<AppState>, path: &Path) {
-    if let Ok(content) = std::fs::read_to_string(path)
-        && let Ok(list) = serde_json::from_str::<Vec<EditProposal>>(&content)
-    {
+    if let Some(list) = read_saved::<EditProposal>(path) {
         let mut map: HashMap<uuid::Uuid, EditProposal> = HashMap::new();
         for mut p in list.into_iter() {
             p.normalize_proposal_id();

@@ -4,7 +4,7 @@
 use cozo::{DataValue, Db, MemStorage, Num, ScriptMutability};
 
 use crate_context::transform_crate_context;
-pub use workspace::transform_parsed_workspace;
+pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
 // -- from workspace
 use syn_parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::*;
@@ -31,7 +31,7 @@ use impls::transform_impls;
 use imports::transform_imports;
 use macros::transform_macros;
 use module::transform_modules;
-use replace_crate::{empty_database, replace_crate};
+use replace_crate::{compare_crate, empty_database};
 use statics::transform_statics;
 use std::collections::BTreeMap;
 use structs::transform_structs;
@@ -48,10 +48,13 @@ mod secondary_nodes;
 pub mod compilation_unit;
 pub mod union_crate_masks;
 pub use compilation_unit::insert_structural_compilation_unit_slice;
-pub use union_crate_masks::transform_union_crate_and_structural_masks;
+pub use union_crate_masks::{
+    compare_union_crate_and_structural_masks, transform_union_crate_and_structural_masks,
+};
 mod crate_context;
+pub use crate_context::stored_inputs_hash;
 mod replace_crate;
-pub use replace_crate::{CrateChange, CrateRows, remove_crate, rows_of_crate};
+pub use replace_crate::{CrateChange, CrateRows, CrateUpdate, remove_crate, rows_of_crate};
 mod workspace;
 // -- primary nodes --
 mod consts;
@@ -135,9 +138,18 @@ pub fn transform_parsed_graph(
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
 ) -> Result<CrateChange, TransformError> {
+    compare_parsed_graph(db, parsed_graph, trees)?.write(db)
+}
+
+/// Compares a parsed crate with the stored one. Nothing is written yet.
+pub fn compare_parsed_graph(
+    db: &Db<MemStorage>,
+    parsed_graph: ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<CrateUpdate, TransformError> {
     let parsed = empty_database()?;
     write_graph(&parsed, parsed_graph, trees)?;
-    replace_crate(db, &parsed)
+    compare_crate(db, &parsed)
 }
 
 /// Writes a crate to a database that has nothing of it yet.

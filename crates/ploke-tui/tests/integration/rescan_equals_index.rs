@@ -228,3 +228,12 @@ async fn the_manifest_changed() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn the_package_was_renamed() {
+    check("rename", |root| {
+        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        write(root, "Cargo.toml", &manifest.replace("lamps", "lanterns"));
+    })
+    .await;
+}

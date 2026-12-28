@@ -2,7 +2,8 @@
 //!
 //! The parse is first written to an empty database. Comparing the two shows which rows are gone, new
 //! or changed, so afterwards the rows of the crate are those a fresh database would have, whatever
-//! changed in the source. Everything is written in one transaction.
+//! changed in the source. [`CrateUpdate`] holds the differences until they are written, so that a caller can
+//! add rows that must change with them. Everything is written in one transaction.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -34,6 +35,25 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
 }
 
+/// The differences between a parsed crate and the stored one, not written yet.
+#[must_use = "nothing is stored until this is written"]
+pub struct CrateUpdate {
+    pub change: CrateChange,
+    writes: BTreeMap<String, NamedRows>,
+}
+
+impl CrateUpdate {
+    /// Adds rows of tables that do not hold parsed crates, such as embeddings.
+    pub fn also_write(&mut self, rows: BTreeMap<String, NamedRows>) {
+        self.writes.extend(rows);
+    }
+
+    pub fn write(self, db: &Db<MemStorage>) -> Result<CrateChange, TransformError> {
+        db.import_relations(self.writes)?;
+        Ok(self.change)
+    }
+}
+
 /// An empty database with every table.
 pub(super) fn empty_database() -> Result<Db<MemStorage>, TransformError> {
     let db = Db::new(MemStorage::default())?;
@@ -42,25 +62,28 @@ pub(super) fn empty_database() -> Result<Db<MemStorage>, TransformError> {
     Ok(db)
 }
 
-/// Makes the rows of one crate in `db` equal to those in `parsed`, which holds only that crate.
-pub(super) fn replace_crate(
+/// What has to be written to make the rows of one crate in `db` equal to those in `parsed`, which holds
+/// only that crate.
+pub(super) fn compare_crate(
     db: &Db<MemStorage>,
     parsed: &Db<MemStorage>,
-) -> Result<CrateChange, TransformError> {
-    let namespace = check_same_root(db, parsed)?;
-    write_differences(db, parsed, namespace)
+) -> Result<CrateUpdate, TransformError> {
+    let (namespace, replaced) = replaced_crates(db, parsed)?;
+    differences(db, parsed, namespace, replaced)
 }
 
 /// Removes every row of a crate.
 pub fn remove_crate(db: &Db<MemStorage>, namespace: Uuid) -> Result<CrateChange, TransformError> {
-    write_differences(db, &empty_database()?, namespace)
+    let replaced = BTreeSet::from([namespace]);
+    differences(db, &empty_database()?, namespace, replaced)?.write(db)
 }
 
-fn write_differences(
+fn differences(
     db: &Db<MemStorage>,
     parsed: &Db<MemStorage>,
     namespace: Uuid,
-) -> Result<CrateChange, TransformError> {
+    replaced: BTreeSet<Uuid>,
+) -> Result<CrateUpdate, TransformError> {
     let mut change = CrateChange::default();
     let mut ids = BTreeSet::new();
     let mut writes = BTreeMap::new();
@@ -73,7 +96,7 @@ fn write_differences(
         for key in new.keys() {
             ids.insert(first_id(key)?);
         }
-        let old = table.crate_rows(db, namespace)?;
+        let old = table.crate_rows(db, &replaced)?;
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
         }
@@ -86,7 +109,7 @@ fn write_differences(
         .iter()
         .map(|id| (vec![DataValue::Uuid(UuidWrapper(*id))], vec![owner.clone()]))
         .collect();
-    let old = table.crate_rows(db, namespace)?;
+    let old = table.crate_rows(db, &replaced)?;
     for key in old.keys() {
         let id = first_id(key)?;
         if !ids.contains(&id) {
@@ -95,8 +118,7 @@ fn write_differences(
     }
     change.rows += table.push_changes(old, new, &mut writes);
 
-    db.import_relations(writes)?;
-    Ok(change)
+    Ok(CrateUpdate { change, writes })
 }
 
 /// The current rows of one table that belong to a crate.
@@ -117,7 +139,7 @@ pub fn rows_of_crate(
     crate_tables(&empty_database()?)?
         .into_iter()
         .map(|table| {
-            let rows = table.crate_rows(db, namespace)?;
+            let rows = table.crate_rows(db, &BTreeSet::from([namespace]))?;
             Ok(CrateRows {
                 rows: rows
                     .into_iter()
@@ -140,25 +162,39 @@ fn crate_tables(db: &Db<MemStorage>) -> Result<Vec<Table>, TransformError> {
         .collect()
 }
 
-/// Returns the namespace of the parsed crate, unless `db` holds a crate of that name from another
-/// folder. The two would have the same namespace, so storing one would remove the other.
-fn check_same_root(db: &Db<MemStorage>, parsed: &Db<MemStorage>) -> Result<Uuid, TransformError> {
+/// The namespace of the parsed crate, and those of the stored crates it takes the place of: itself, and
+/// what was stored from the same folder before the package was renamed.
+///
+/// Fails if a crate of that name is stored from another folder that still has a package. The two would
+/// have the same namespace, so storing one would remove the other.
+fn replaced_crates(
+    db: &Db<MemStorage>,
+    parsed: &Db<MemStorage>,
+) -> Result<(Uuid, BTreeSet<Uuid>), TransformError> {
     let table = Table::describe(parsed, CrateContextSchema::SCHEMA.relation.to_string())?;
-    let root = |vals: &Vec<DataValue>| table.text(vals, CrateContextSchema::SCHEMA.root_path());
+    let root = |vals: &Vec<DataValue>| {
+        let text = table.text(vals, CrateContextSchema::SCHEMA.root_path())?;
+        Ok::<_, TransformError>(PathBuf::from(text))
+    };
     let crates = table.all_rows(parsed)?;
     let (key, vals) = crates.iter().exactly_one().map_err(|found| {
         TransformError::Transformation(format!("expected one parsed crate, found {}", found.len()))
     })?;
-    if let Some(stored) = table.all_rows(db)?.get(key)
-        && root(stored)? != root(vals)?
-    {
-        return Err(TransformError::CrateInTwoPlaces {
-            name: table.text(vals, CrateContextSchema::SCHEMA.name())?,
-            stored: root(stored)?.into(),
-            parsed: root(vals)?.into(),
-        });
+    let new_root = root(vals)?;
+    let mut replaced = BTreeSet::from([first_id(key)?]);
+    for (stored_key, stored) in table.all_rows(db)? {
+        let stored_root = root(&stored)?;
+        if stored_root == new_root {
+            replaced.insert(first_id(&stored_key)?);
+        } else if stored_key == *key && stored_root.join("Cargo.toml").exists() {
+            return Err(TransformError::CrateInTwoPlaces {
+                name: table.text(vals, CrateContextSchema::SCHEMA.name())?,
+                stored: stored_root,
+                parsed: new_root,
+            });
+        }
     }
-    first_id(key)
+    Ok((first_id(key)?, replaced))
 }
 
 fn changed_files(
@@ -221,19 +257,23 @@ impl Table {
         Ok(self.split(query(db, &script, BTreeMap::new())?))
     }
 
-    /// The rows whose first key column is an ID of the crate. Reads the table once: a lookup for each ID
+    /// The rows whose first key column is an ID of one of the crates. Reads the table once: a lookup for each ID
     /// is much slower, as most IDs have no row in most tables.
-    fn crate_rows(&self, db: &Db<MemStorage>, namespace: Uuid) -> Result<Rows, TransformError> {
+    fn crate_rows(
+        &self,
+        db: &Db<MemStorage>,
+        crates: &BTreeSet<Uuid>,
+    ) -> Result<Rows, TransformError> {
         let columns = self.columns();
         let script = format!(
-            "owned[id] := *{ids} {{ id, namespace @ 'NOW' }}, namespace = $namespace\n\
+            "owned[id] := *{ids} {{ id, namespace @ 'NOW' }}, is_in(namespace, $crates)\n\
              ?[{columns}] := *{name} {{ {columns} @ 'NOW' }}, owned[{id}]",
             ids = IdCrateSchema::SCHEMA.relation,
             id = self.keys[0],
             name = self.name,
         );
-        let namespace = DataValue::Uuid(UuidWrapper(namespace));
-        let params = BTreeMap::from([("namespace".to_string(), namespace)]);
+        let crates = crates.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
+        let params = BTreeMap::from([("crates".to_string(), DataValue::List(crates.collect()))]);
         Ok(self.split(query(db, &script, params)?))
     }
 

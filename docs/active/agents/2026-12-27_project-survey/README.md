@@ -11,6 +11,7 @@ what the project does today, then use them to set priorities.
 - [crate-map.md](crate-map.md): how the crates depend on each other.
 - [test-baseline.md](test-baseline.md): what passes, what fails and why.
 - [parser-corpus.md](parser-corpus.md): parser results on 936 published crates.
+- [rustc-comparison.md](rustc-comparison.md): which items ploke has and lacks compared with rustc, for 12 crates, and why.
 - [ingestion.md](ingestion.md): guide to ingestion and the data model: how it works, the rules, what depends on them, what was deliberate. Read before changing them.
 - [item-identity.md](item-identity.md): how items are identified, owned, stored and looked up (for the owner to check).
 - [compilation-model.md](compilation-model.md): why targets, `cfg` and macros are one problem.

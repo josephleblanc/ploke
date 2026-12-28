@@ -1,3 +1,4 @@
+use ploke_core::file_hash::ParsedHash;
 use std::path::PathBuf;
 use tracing::instrument;
 
@@ -63,12 +64,18 @@ fn process_crate_context(
         (schema.files().to_string(), DataValue::List(cozo_files)),
         (
             schema.inputs_hash().to_string(),
-            ctx.inputs_hash
+            stored_inputs_hash(ctx)
                 .map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
         ),
     ]);
 
     Ok(ctx_params)
+}
+
+/// The hash stored with a crate: of its files, and of the code that turned them into rows.
+pub fn stored_inputs_hash(ctx: &CrateContext) -> Option<ParsedHash> {
+    let hash = ctx.inputs_hash?;
+    Some(hash.read_by(env!("INGEST_CODE_HASH")))
 }
 
 #[allow(clippy::ptr_arg)]

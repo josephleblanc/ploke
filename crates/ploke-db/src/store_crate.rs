@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
-use ploke_core::{CompilationUnitKey, file_hash::InputsHash};
+use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
 use ploke_transform::error::TransformError;
 use ploke_transform::transform::{
-    CrateChange, transform_parsed_graph, transform_parsed_workspace,
-    transform_union_crate_and_structural_masks,
+    CrateChange, CrateUpdate, compare_parsed_graph, compare_union_crate_and_structural_masks,
+    store_parsed_workspace, stored_inputs_hash,
 };
+use syn_parser::discovery::CrateContext;
 use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedWorkspace};
 use uuid::Uuid;
 
@@ -23,9 +24,7 @@ impl Database {
         graph: ParsedCodeGraph,
         trees: &[ModuleTree],
     ) -> Result<CrateChange, TransformError> {
-        let change = transform_parsed_graph(self, graph, trees)?;
-        self.drop_search_rows(&change)?;
-        Ok(change)
+        self.write_update(compare_parsed_graph(self, graph, trees)?)
     }
 
     /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
@@ -34,24 +33,27 @@ impl Database {
         graphs: Vec<ParsedCodeGraph>,
         units: Option<Vec<CompilationUnitKey>>,
     ) -> Result<CrateChange, TransformError> {
-        let change = transform_union_crate_and_structural_masks(self, graphs, units)?;
-        self.drop_search_rows(&change)?;
-        Ok(change)
+        self.write_update(compare_union_crate_and_structural_masks(
+            self, graphs, units,
+        )?)
     }
 
     pub fn store_workspace(
         &self,
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
-        let changes = transform_parsed_workspace(self, workspace)?;
-        for change in &changes {
-            self.drop_search_rows(change)?;
-        }
-        Ok(changes)
+        store_parsed_workspace(self, workspace, |graph, trees| {
+            self.store_crate(graph, trees)
+        })
     }
 
-    /// The hash of the files that the stored rows of a crate were parsed from, if it is known.
-    pub fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<InputsHash>, DbError> {
+    /// Whether the stored rows of a crate were made from its files as they are now, by this code.
+    pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
+        let stored = self.crate_inputs_hash(context.namespace)?;
+        Ok(stored.is_some() && stored == stored_inputs_hash(context))
+    }
+
+    fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<ParsedHash>, DbError> {
         let params = BTreeMap::from([(
             "namespace".to_string(),
             DataValue::Uuid(UuidWrapper(namespace)),
@@ -67,7 +69,7 @@ impl Database {
                 let hash = bytes.as_slice().try_into().map_err(|_| {
                     DbError::QueryExecution(format!("inputs_hash has {} bytes", bytes.len()))
                 })?;
-                Ok(Some(InputsHash(hash)))
+                Ok(Some(ParsedHash(hash)))
             }
             Some(other) => Err(DbError::QueryExecution(format!(
                 "inputs_hash is not bytes: {other:?}"
@@ -75,12 +77,14 @@ impl Database {
         }
     }
 
-    /// Removes the embeddings and keyword search rows that a change made outdated: those of removed
-    /// items and of every item in a changed file.
-    fn drop_search_rows(&self, change: &CrateChange) -> Result<(), DbError> {
-        let mut outdated = self.items_in_files(change.files.keys().copied().collect())?;
-        outdated.extend(&change.removed);
-        self.drop_search_rows_of(&outdated)
+    /// Writes a crate and, in the same transaction, removes the embeddings and keyword search rows that
+    /// become outdated: those of removed items and of every item in a changed file.
+    fn write_update(&self, mut update: CrateUpdate) -> Result<CrateChange, TransformError> {
+        // The database still has the old items here. New ones have no such rows.
+        let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
+        outdated.extend(&update.change.removed);
+        update.also_write(self.retracted_search_rows(&outdated)?);
+        update.write(self)
     }
 
     /// The files' modules and the items in them, without the items of other files below them.
@@ -213,6 +217,75 @@ mod tests {
             "{error}"
         );
         assert_eq!(stored_rows(&db, namespace(&db)), before);
+    }
+
+    #[test]
+    fn a_renamed_package_takes_the_place_of_the_old_one() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, package.path()).expect("stored");
+        let old = namespace(&db);
+
+        let manifest = MANIFEST.replace("lamp", "lantern");
+        write(package.path(), "Cargo.toml", &manifest);
+        store(&db, package.path()).expect("stored under the new name");
+
+        let fresh = Database::init_with_schema().expect("database");
+        store(&fresh, package.path()).expect("stored");
+        let new = namespace(&db);
+        assert_ne!(new, old);
+        assert_eq!(stored_rows(&db, old), []);
+        assert_eq!(stored_rows(&db, new), stored_rows(&fresh, new));
+    }
+
+    #[test]
+    fn a_moved_package_takes_the_place_of_the_old_one() {
+        let (old, new) = (package(), package());
+        let db = Database::init_with_schema().expect("database");
+        store(&db, old.path()).expect("stored");
+        old.close().expect("removed");
+        store(&db, new.path()).expect("the first folder has no package any more");
+
+        let fresh = Database::init_with_schema().expect("database");
+        store(&fresh, new.path()).expect("stored");
+        let namespace = namespace(&db);
+        assert_eq!(stored_rows(&db, namespace), stored_rows(&fresh, namespace));
+    }
+
+    #[test]
+    fn embeddings_are_dropped_even_if_a_later_member_is_refused() {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        // Members are stored in the order of their names.
+        let members = "[workspace]\nmembers = [\"lamp\", \"vase\"]\n";
+        write(root, "Cargo.toml", members);
+        for (name, text) in [("lamp", "pub fn lit() {}\n"), ("vase", "")] {
+            std::fs::create_dir_all(root.join(name).join("src")).expect("folders");
+            let manifest = MANIFEST.replace("lamp", name);
+            write(root, &format!("{name}/Cargo.toml"), &manifest);
+            write(root, &format!("{name}/src/lib.rs"), text);
+        }
+        let vase = package();
+        write(vase.path(), "Cargo.toml", &MANIFEST.replace("lamp", "vase"));
+
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, &root.join("lamp")).expect("stored");
+        let lit = ids_by_name(&db)["lit"];
+        let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
+        db.update_embeddings_batch(vec![(lit, vec![0.5; dims])])
+            .expect("embedded");
+        store(&db, vase.path()).expect("stored");
+
+        write(root, "lamp/src/lib.rs", "pub fn lit() { loop {} }\n");
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("a second `vase`");
+        assert!(
+            matches!(error, TransformError::CrateInTwoPlaces { .. }),
+            "{error}"
+        );
+        assert_eq!(ids_by_name(&db)["lit"], lit);
+        assert_eq!(embedded(&db), [].into());
     }
 
     #[test]
