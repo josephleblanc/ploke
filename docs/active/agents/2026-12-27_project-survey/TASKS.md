@@ -102,3 +102,6 @@
 - [ ] 7.5 Found while writing 7.1: edits can hit the wrong code (F62), rescans lose or keep the wrong rows (F61, F63). Before live runs
 - [ ] 7.6 Uniqueness check that runs in linear time and returns an error, after repeated macros get their own IDs (F52)
 - [ ] 7.7 Index `tests/`, `examples/` and `benches/` (F68). Needs a design: each is its own crate and imports the library by name
+- [ ] 7.8 Store the module links and corrected `#[path]` module paths (F39, F69), then navigation tools: siblings, up and down the module tree
+- [ ] 7.9 Report every unresolved name, type and macro with its cause (F30, F31, F34)
+- [ ] 7.10 Call graph from scratch, not from PR 74 (owner, 2026-12-28). After macro expansion

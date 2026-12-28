@@ -315,6 +315,10 @@ would load them and misread the columns. Eval starting databases are rebuilt (ca
 `CustomPath` stay in the in-memory `ModuleTree`. `ReExports` is never built: the call to
 `process_export_rels` is commented out (`parsed_graph.rs:495`). *Read.*
 
+Checked again 2026-12-28 with `tools/mod_links.rs`. The parser builds the links and the schema accepts them, but `transform_parsed_graph` writes only `code_graph.relations`; the module
+trees are used for type resolution and then dropped. For `ploke-db`, 30 `ResolvesToDefinition` and 659 `ImportedBy` links are built and none is stored. Storing them is not enough for `code_item_edges`:
+`graph_resolve_edges` keeps only targets that have a `Contains` parent, and a file module has none (read). *Proved, except the last point.*
+
 **F40. Methods lose most of their detail.** The `method` table has no parameters, generics or
 attributes. Traits and type aliases lose their generics. *Method proved; others read.*
 
@@ -442,6 +446,9 @@ integer and stores null if that fails, so `[u8; N]` and `[u8; M]` look the same 
 **F68. Code in `tests/`, `examples/` and `benches/` is not indexed** when a package has a library or binary (`build_parse_inputs`, "legacy parse mode", `49257c860`). Before that
 commit only `src/` was read. The owner calls this close to a dealbreaker, because an agent cannot find or edit those tests. 386 of 936 packages have `tests/*.rs`; ploke has
 about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021).
+
+**F69. A file mounted with `#[path]` is stored under the wrong module path.** For `#[path = "other.rs"] pub mod p;`, the file's module is stored as `crate::other`; rustc calls it `crate::p`. The module tree has
+the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.*
 
 **The uniqueness check, run on published packages.** `tools/dup_rels.rs` applies the `validate` rule in linear time. Of 936 packages, 931 could be checked and nine have repeated
 edges, the same nine as in F52. `ahash`, `matrixmultiply`, `portable-atomic`, `serde_with` and `term` already fail to index; `litrs`, `self_cell`, `sqlite` and `strum_macros` succeed, and one item
