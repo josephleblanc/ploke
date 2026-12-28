@@ -12,6 +12,7 @@ what the project does today, then use them to set priorities.
 - [test-baseline.md](test-baseline.md): what passes, what fails and why.
 - [parser-corpus.md](parser-corpus.md): parser results on 936 published crates.
 - [ingestion.md](ingestion.md): how a crate becomes a graph, and where code is lost.
+- [item-identity.md](item-identity.md): how items are identified, owned, stored and looked up (for the owner to check).
 - [compilation-model.md](compilation-model.md): why targets, `cfg` and macros are one problem.
 - [ingestion-design.md](ingestion-design.md): proposal for how ingestion should decide what exists (for the owner).
 - [decisions.md](decisions.md): the ingestion questions being discussed with the owner, one at a time.

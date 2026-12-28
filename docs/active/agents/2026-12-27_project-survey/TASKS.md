@@ -90,4 +90,5 @@
 - [ ] 6.7 Repeated macros share an ID (F52)
 - [ ] 6.8 `cfg` on fields, variants, associated items and whole files (F28)
 - [ ] 6.9 Do not return an item together with what contains it (F56)
+- [ ] 6.11 Lookups by path (F59, F60). Waits for the owner to check [item-identity.md](item-identity.md)
 - [x] 6.10 Show a method with its type, and check the type when editing (F57, F58)
