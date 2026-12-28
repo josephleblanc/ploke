@@ -147,7 +147,7 @@ What is still not expanded: macros from other crates (1,849 calls in 121 crates)
 macros inside function bodies, which were not counted. The matcher has no hygiene and accepts slightly more than rustc.
 
 What it would change in `syn_parser` (from reading, not tried):
-- Finding files must come first, in source order and per target. Visiting them must happen on the thread that parsed them (corrected later; see [ingestion-design.md](ingestion-design.md)).
+- Finding files must come first, in source order and per target. A file must be visited on the thread that parsed it, so whether that can stay parallel is discussed in [decisions.md](decisions.md).
 - Files that no target reaches would never be parsed, so pruning after the fact mostly goes away.
 - IDs need the macro call site and a position within the expansion. Impl IDs use the byte span today.
 - A generated item needs two locations, the call and the definition, and must not be editable as ordinary source.

@@ -60,8 +60,8 @@ or 99.9% with `cfg_if!` and `include!`, and no file that rustc had not compiled.
 
 - The existing visitors stay. They receive files that are already configured and expanded.
 - `ploke-mbe` does the macro matching, as the March notes proposed.
-- **One thread per target.** `syn` trees and their source positions cannot move between threads. Parsing took about four
-  times longer on one thread: 0.4 s instead of 0.1 s for `ploke-tui`, 1.6 s instead of 0.4 s for `ploke-eval`. Targets can still run in parallel.
+- **Withdrawn: one thread per target.** `syn` trees cannot move between threads, but plain data can. See question 0 in
+  [decisions.md](decisions.md) for a version that keeps parallel parsing.
 
 ### 4. An item knows whether you can edit it
 
