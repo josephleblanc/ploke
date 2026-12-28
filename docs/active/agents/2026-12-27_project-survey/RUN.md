@@ -13,6 +13,14 @@ code graph, so the graph has to be right, and has to say where it is not. Judge 
 
 If the answer to either is no, do not do it. Write it down instead.
 
+## Design guidance from the owner (2026-12-28)
+
+- **When in doubt about a Rust detail, model it as rustc does.** ploke departs from rustc for speed, because its use differs, or because it is unfinished. Look for the reason
+  before removing a departure; if none is written down, note it as a question.
+- **Correct by construction inside, errors at the borders.** Prefer a type that cannot hold the wrong value to a check that callers must remember. Files, Cargo data, the database and tool
+  input are borders: convert there, once, into typed values or a typed error.
+- The model to copy is `parser/nodes/ids/internal/`: private constructors, sets of IDs as enums, `From` to widen, `TryFrom` to narrow, relations whose ends are typed. Its known gaps are F70.
+
 ## Queue
 
 Work from the top. A blocked task gets a note, and work moves to the next one that does not depend on it.

@@ -450,6 +450,17 @@ about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021).
 **F69. A file mounted with `#[path]` is stored under the wrong module path.** For `#[path = "other.rs"] pub mod p;`, the file's module is stored as `crate::other`; rustc calls it `crate::p`. The module tree has
 the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.*
 
+**F70. Where the typed IDs prove less than they seem to.** An ID's type says what kind of thing it names. These are the gaps (`tools/id_gaps.rs` for those marked proved):
+
+- `UnresolvedNodeId` is in `PrimaryNodeId`, so a failed import can be the source of an `ImportedBy` link as if it were an item (*proved*). The comment on the type says it is not a primary node. The only reason
+  ever given is `PathNotFound`. None of this is stored.
+- `ConstNodeId` and `TypeAliasNodeId` serve both module items and associated items, so `Contains` could take an associated const. The code does not do this today (*proved on a small package*). rustc has separate
+  kinds: `Const` and `AssocConst`, `TyAlias` and `AssocTy`. ploke already separates functions from methods.
+- `test_ids::TestIds::new_test` is public, and the rescan uses it to turn a database UUID into a `ModuleNodeId` (`app_state/database.rs:1566`). The kind is never checked.
+- Every typed ID derives `Deserialize`, so a module's ID can be read back as a `FunctionNodeId` (*proved*).
+- The database returns plain UUIDs, so the types end there (read).
+- The visitor asks for an ID by a runtime `ItemKind`, gets an `AnyNodeId`, and narrows it, often with `unwrap` (read).
+
 **The uniqueness check, run on published packages.** `tools/dup_rels.rs` applies the `validate` rule in linear time. Of 936 packages, 931 could be checked and nine have repeated
 edges, the same nine as in F52. `ahash`, `matrixmultiply`, `portable-atomic`, `serde_with` and `term` already fail to index; `litrs`, `self_cell`, `sqlite` and `strum_macros` succeed, and one item
 replaces another. No repeated edge has an impl as its cause. *Proved, except the overwriting, which was read.*
