@@ -21,7 +21,8 @@ Backup fixtures can be regenerated when the schema changes (owner, 2026-12-27).
 | Fix | Finding | Size |
 |---|---|---|
 | ~~Library and binaries of one package~~ | F27 | done; saved databases must be rebuilt |
-| `cfg` conditions | F28 | next |
+| ~~`cfg` conditions on items~~ | F28 | done; saved databases must be rebuilt |
+| Repeated macros share an ID | F52 | small |
 | Macros, `extern` blocks | F29, F34 | large: a later pass |
 | ~~Valid crates that cannot be stored~~ | F36 | done |
 | ~~Table keys~~ | F38 | done; old saved databases must be rebuilt |

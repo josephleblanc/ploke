@@ -1,26 +1,19 @@
 # `syn_parser` known limitations
 
-This document records behaviors that are **expected today**: valid Rust that `rustc` accepts for a given configuration may still fail module-tree merge with `DuplicatePath`, may include items from multiple cfg branches at once, or may omit module declarations hidden behind pre-expansion macros. **Pre-expansion parsing** uses `syn::parse_file` per file; sources that never compile, that only compile after proc-macro expansion, or that expose important module declarations only through macro expansion may fail parsing, produce partial-parse errors, or produce an incomplete reachable module graph. See [ADR-025](adrs/accepted/ADR-025-module-tree-staged-file-duplicate-definitions.md) for file-vs-inline staging; the items below include issues **outside** that ADR’s scope.
+This document records behaviors that are **expected today**: valid Rust that `rustc` accepts for a given configuration may still fail module-tree merge with `DuplicatePath`, may include fields, variants and associated items from multiple cfg branches at once, or may omit module declarations hidden behind pre-expansion macros. **Pre-expansion parsing** uses `syn::parse_file` per file; sources that never compile, that only compile after proc-macro expansion, or that expose important module declarations only through macro expansion may fail parsing, produce partial-parse errors, or produce an incomplete reachable module graph. See [ADR-025](adrs/accepted/ADR-025-module-tree-staged-file-duplicate-definitions.md) for file-vs-inline staging; the items below include issues **outside** that ADR’s scope.
 
 **Manifest discovery** uses `cargo_toml` with on-disk completion; the former KL-005 gap (stricter deserialization than Cargo) is **resolved** — see [KL-005](known_limitations/KL-005-manifest-stricter-than-cargo-defaults.md) for history and regression tests.
 
 ---
 
-## L1 — Duplicate inline `mod` definitions at the same path under disjoint cfgs
+## L1 — Duplicate inline `mod` definitions at the same path under disjoint cfgs *(mostly resolved)*
 
 **KL index:** [KL-003](known_limitations/KL-003-cfg-disjoint-duplicate-inline-mod.md).
 
-**Symptom:** Merge fails with `Failed to build module tree` and  
-`Duplicate definition path 'crate::…'` for a path that appears **once** per rustc configuration.
+`cfg` conditions are evaluated since 2026-12-28, so only the active definition is kept. Two cases still fail with
+`Duplicate definition path 'crate::…'`: a pair under `cfg(test)` and `cfg(not(test))`, and conditions inside `cfg_attr`.
 
-**Cause:** The parser builds a **single** graph without rustc-style cfg selection. Mutually exclusive `#[cfg(...)]` blocks can each define an **inline** submodule with the same name (same `NodePath`). `ModuleTree` keeps at most one definition per path ([ADR-025](adrs/accepted/ADR-025-module-tree-staged-file-duplicate-definitions.md) staging applies only to **file** vs **inline** collisions, not inline vs inline).
-
-**Workarounds (future):** Target-scoped or cfg-aware module keys (e.g. `NodePath` + cfg predicate), or evaluating cfgs like Cargo for a chosen triple.
-
-**Repro tests / fixtures** (`crates/ingest/syn_parser`):
-
-- `fixture_duplicate_cfg_test_mods_is_valid_rust` — fixture `member_cfg_test_mods_repro`
-- `repro_duplicate_cfg_gated_module_merge_error` — fixture `member_cfg_duplicate_mods_repro`
+**Tests** (`crates/ingest/syn_parser/tests/repro`): `success/cfg_gates.rs` and `fail/cfg_gates.rs`.
 
 ---
 

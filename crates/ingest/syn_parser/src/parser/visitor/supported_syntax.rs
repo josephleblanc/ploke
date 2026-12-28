@@ -3,15 +3,19 @@
 //! The visitors and the syn1 converter cannot return errors. Checking first lets them rely on
 //! every type and attribute being one they handle, so nothing is replaced or left out silently.
 
+use cfg_expr::Expression;
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 
+use super::cfg_evaluator::parse_condition;
 use crate::parser::utils::convert_attribute_syn1_to_syn2;
 
-/// Keeps the first error found.
+/// Keeps the first error found, and the `cfg` conditions on items.
 #[derive(Default)]
 struct Check {
     error: Option<syn::Error>,
+    conditions: Vec<Expression>,
+    block_depth: usize,
 }
 
 impl Check {
@@ -28,26 +32,51 @@ impl Check {
         }
     }
 
-    fn finish(self) -> Result<(), syn::Error> {
-        self.error.map_or(Ok(()), Err)
+    fn check_cfg(&mut self, attribute: &syn::Attribute) {
+        if !attribute.path().is_ident("cfg") {
+            return;
+        }
+        let parsed = match &attribute.meta {
+            syn::Meta::List(list) => parse_condition(&list.tokens.to_string()),
+            _ => Err("expected `cfg(...)`".to_string()),
+        };
+        match parsed {
+            Ok(condition) if self.block_depth == 0 => self.conditions.push(condition),
+            Ok(_) => {}
+            Err(reason) => self.reject(attribute, &format!("unsupported condition ({reason})")),
+        }
+    }
+
+    fn finish(self) -> Result<Vec<Expression>, syn::Error> {
+        self.error.map_or(Ok(self.conditions), Err)
     }
 }
 
-/// Checks a file parsed for edition 2018 or later.
-pub(super) fn check_file(file: &syn::File) -> Result<(), syn::Error> {
+/// Checks a file parsed for edition 2018 or later. Returns the `cfg` conditions on its items.
+pub(super) fn check_file(file: &syn::File) -> Result<Vec<Expression>, syn::Error> {
     let mut check = Check::default();
     syn::visit::Visit::visit_file(&mut check, file);
     check.finish()
 }
 
 /// Checks a file parsed for edition 2015, including that it converts to `syn` 2.
-pub(super) fn check_file_syn1(file: &syn1::File) -> Result<(), syn::Error> {
+pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Vec<Expression>, syn::Error> {
     let mut check = Check::default();
     syn1::visit::Visit::visit_file(&mut check, file);
     check.finish()
 }
 
 impl<'ast> syn::visit::Visit<'ast> for Check {
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        self.check_cfg(attribute);
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.block_depth += 1;
+        syn::visit::visit_block(self, block);
+        self.block_depth -= 1;
+    }
+
     fn visit_type(&mut self, ty: &'ast syn::Type) {
         use syn::Type::*;
         match ty {
@@ -61,6 +90,12 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
 }
 
 impl<'ast> syn1::visit::Visit<'ast> for Check {
+    fn visit_block(&mut self, block: &'ast syn1::Block) {
+        self.block_depth += 1;
+        syn1::visit::visit_block(self, block);
+        self.block_depth -= 1;
+    }
+
     fn visit_type(&mut self, ty: &'ast syn1::Type) {
         use syn1::Type::*;
         match ty {
@@ -90,8 +125,9 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
     }
 
     fn visit_attribute(&mut self, attribute: &'ast syn1::Attribute) {
-        if convert_attribute_syn1_to_syn2(attribute).is_err() {
-            self.reject(attribute, "unsupported attribute");
+        match convert_attribute_syn1_to_syn2(attribute) {
+            Ok(attribute) => self.check_cfg(&attribute),
+            Err(_) => self.reject(attribute, "unsupported attribute"),
         }
     }
 }
@@ -115,6 +151,28 @@ mod tests {
         let error = check_file_syn1(&file).unwrap_err();
         assert_eq!(error.to_string(), "unsupported attribute: `# [cfg unix]`");
         assert_eq!(error.span().start().line, 3);
+    }
+
+    #[test]
+    fn malformed_condition_is_an_error_in_both_editions() {
+        let source = "#[cfg(unix)]\npub fn ok() {}\n#[cfg(not(unix, windows))]\npub fn f() {}\n";
+        let error = check_file(&syn::parse_file(source).unwrap()).unwrap_err();
+        let legacy = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap_err();
+        assert_eq!(error.span().start().line, 3);
+        for message in [error.to_string(), legacy.to_string()] {
+            assert!(message.starts_with("unsupported condition"), "{message}");
+        }
+    }
+
+    #[test]
+    fn only_conditions_on_items_are_returned() {
+        let source = "#[cfg(on_item)]\npub fn f() {\n    #[cfg(in_body)]\n    let _x = 1;\n}\n";
+        assert_eq!(
+            check_file(&syn::parse_file(source).unwrap()).unwrap().len(),
+            1
+        );
+        let legacy = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap();
+        assert_eq!(legacy.len(), 1);
     }
 
     #[test]

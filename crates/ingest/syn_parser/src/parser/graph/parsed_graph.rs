@@ -6,7 +6,7 @@ use crate::{
     },
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 use tracing::{Level, info, info_span, instrument};
@@ -38,6 +38,9 @@ pub struct ParsedCodeGraph {
     pub graph: CodeGraph,
     /// Crate Context for target crate, such as name, dependencies, etc.
     pub crate_context: Option<CrateContext>,
+    /// `cfg` names on items that only the package's build script could decide. They count as unset.
+    #[serde(default)]
+    pub undecided_cfgs: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +87,7 @@ impl ParsedCodeGraph {
             crate_namespace,
             graph,
             crate_context: None,
+            undecided_cfgs: BTreeSet::new(),
         }
     }
 
@@ -368,6 +372,7 @@ impl ParsedCodeGraph {
         self.graph
             .use_statements
             .append(&mut other.graph.use_statements);
+        self.undecided_cfgs.append(&mut other.undecided_cfgs);
 
         #[cfg(feature = "validate")]
         {

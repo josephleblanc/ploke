@@ -1,5 +1,18 @@
 # KL-003 Duplicate module paths from disjoint cfg-gated inline modules
 
+## Status
+
+**Mostly resolved 2026-12-28.** `cfg` conditions are now evaluated for one platform with the
+package's default features, so of two modules that exclude each other only the active one is kept.
+
+Still an error:
+
+- One module for `cfg(test)` and one for `cfg(not(test))`. Items for test builds and normal builds
+  are both kept ([ADR-021](../adrs/accepted/ADR-021-always-cfg-test.md)).
+- Conditions written as `cfg_attr(a, cfg(b))`, which are not evaluated. `portable-atomic` does this.
+
+The rest of this page describes the situation before that change.
+
 ## Description
 
 `syn_parser` merges parsed files into a single `ModuleTree` keyed by canonical
@@ -26,8 +39,9 @@ See [syn_parser known limitations — L1](../syn_parser_known_limitations.md).
 
 ## Repro tests (`syn_parser`)
 
-- [`fixture_duplicate_cfg_test_mods_is_valid_rust`](../../../crates/ingest/syn_parser/tests/repro/fail/cfg_gates.rs) — fixture `tests/fixture_workspace/ws_fixture_02_assoc_local_enum_ids/member_cfg_test_mods_repro`
-- [`repro_duplicate_cfg_gated_module_merge_error`](../../../crates/ingest/syn_parser/tests/repro/fail/cfg_gates.rs) — fixture `member_cfg_duplicate_mods_repro`
+- Now parsed: [`success/cfg_gates.rs`](../../../crates/ingest/syn_parser/tests/repro/success/cfg_gates.rs), with fixtures
+  `member_cfg_test_mods_repro` and `member_cfg_duplicate_mods_repro` in `tests/fixture_workspace/ws_fixture_02_assoc_local_enum_ids`
+- Still an error: [`fail/cfg_gates.rs`](../../../crates/ingest/syn_parser/tests/repro/fail/cfg_gates.rs)
 
 ## Possible future resolution paths
 

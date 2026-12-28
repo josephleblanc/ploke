@@ -1,6 +1,5 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
-use crate::discovery::CrateContext;
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
@@ -10,6 +9,7 @@ use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
 };
+use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::ItemKind;
@@ -47,7 +47,7 @@ pub struct VisitorState {
     pub(crate) cfg_stack: Vec<Vec<String>>,
     /// Active configuration for cfg evaluation
     #[cfg(feature = "cfg_eval")]
-    pub active_cfg: crate::parser::visitor::cfg_evaluator::ActiveCfg,
+    pub active_cfg: ActiveCfg,
 
     /// Ordinal for disambiguating anonymous items like `const _` within this file.
     pub(crate) anon_const_ordinal: usize,
@@ -57,7 +57,7 @@ impl VisitorState {
     pub(crate) fn new(
         crate_namespace: Uuid,
         current_file_path: PathBuf,
-        crate_context: &CrateContext,
+        active_cfg: ActiveCfg,
     ) -> Self {
         Self {
             code_graph: CodeGraph {
@@ -88,9 +88,7 @@ impl VisitorState {
             current_secondary_defn_scope: Vec::new(),
             current_assoc_defn_scope: Vec::new(),
             #[cfg(feature = "cfg_eval")]
-            active_cfg: crate::parser::visitor::cfg_evaluator::ActiveCfg::from_crate_context(
-                crate_context,
-            ),
+            active_cfg,
             anon_const_ordinal: 0,
         }
     }

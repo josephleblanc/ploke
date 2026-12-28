@@ -81,8 +81,10 @@
 ## Phase 6: fixes inside the current pipeline (approved 2026-12-28)
 
 - [x] 6.1 Library and binaries of a package are all kept (F27)
-- [ ] 6.2 `cfg`: standard platform conditions, default features, build-script names reported (F28)
-- [ ] 6.3 Search: method embeddings (F41), code text in keyword search (F42)
+- [x] 6.2 `cfg`: standard platform conditions, default features, build-script names reported (F28)
+- [ ] 6.3 Search: method embeddings (F41), code text in keyword search (F42), with F53 and F54
 - [ ] 6.4 Regenerate the local test databases
 - [ ] 6.5 Link a binary's imports to its library
 - [ ] 6.6 Merge and store time on large crates: node lookups scan whole lists
+- [ ] 6.7 Repeated macros share an ID (F52)
+- [ ] 6.8 `cfg` on fields, variants, associated items and whole files (F28)

@@ -95,6 +95,11 @@ pub fn run_discovery_phase_with_target(
         let crate_version = package.version().to_string();
 
         let namespace = derive_crate_namespace(&crate_name, &crate_version);
+        let build_script = match &package.build {
+            Some(cargo_toml::OptionalFile::Flag(false)) => false,
+            Some(cargo_toml::OptionalFile::Path(_)) => true,
+            _ => crate_root_path.join("build.rs").exists(),
+        };
 
         let features = features_from_cargo_toml(manifest.features.clone());
         let dependencies = dependencies_from_cargo_toml(manifest.dependencies.clone());
@@ -233,6 +238,7 @@ pub fn run_discovery_phase_with_target(
             features,         // Add the parsed features
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
+            build_script,
         };
 
         // Removed: Initial Module Mapping section (scan_for_mods call)

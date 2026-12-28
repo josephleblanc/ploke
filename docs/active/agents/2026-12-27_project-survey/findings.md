@@ -187,7 +187,7 @@ reaches kept once. Functions and methods kept, before and after: `ploke-eval` 5 
 - **Not done:** a binary's `use my_lib::X` is not linked to the library. Tests, examples and benches are still not ingested.
 - **Slow:** merging `ploke-eval` takes 10 s and storing it 31 s, because node lookups scan whole lists.
 
-**F28. Items behind most `cfg` conditions are dropped, active or not.**
+**F28. Items behind most `cfg` conditions are dropped, active or not.** **Fixed 2026-12-28**, see the end of this entry.
 `parse_single_meta` (`parser/visitor/attribute_processing.rs`) understands only
 `feature` and `target_os`. Anything else returns `None`, which `should_include_item`
 treats as "exclude".
@@ -202,6 +202,18 @@ treats as "exclude".
 In the sample, 359 active items were dropped (61 crates) and 582 inactive ones kept
 (59 crates). A dropped `mod` loses its whole file. The module's own header lists
 this limit.
+
+*Fix:* conditions are evaluated as `rustc` does for one platform (`$TARGET`, or x86-64 Linux), the dev profile and the package's
+default features. `cfg-expr` supplies the platform tables. Items for test builds and for normal builds are both kept (ADR-021).
+- `ploke-egui` keeps 1,097 of 1,106 functions and methods, up from 744; `ploke-eval` keeps 7,812, up from 7,558.
+- Of 936 published packages, 928 now parse, up from 924. 155 keep more functions and 110 keep fewer.
+- Packages whose default features are few keep much less: `tower-http` 62 functions instead of 1,212, `tokio` 34 files instead
+  of 45. That is what a plain `cargo build` compiles. Choosing features is not possible yet.
+- If the package has a build script, names that only it could set count as unset. They are listed in
+  `ParsedCodeGraph::undecided_cfgs`, with one warning for each package.
+- A malformed condition is now an error with its location.
+- **Not done:** conditions on fields, variants, associated items and whole files (`#![cfg]`) are not applied, so too much is kept.
+  `cfg_attr(a, cfg(b))` is not evaluated. Dependencies made optional for one platform only are not seen as features.
 
 **F29. `extern` blocks are not visited.** 12 of 294 sample crates have them, with 113
 functions. The graph has no node for them and nothing is reported.
@@ -347,5 +359,17 @@ nothing is lost, but the column is wrong. *Read.*
 **F51. Impl IDs change when anything above the impl changes.** `name_impl` in `code_visitor.rs` adds the byte span to the
 impl's name, which is hashed into its ID, and methods hash the impl as their parent. Adding a comment at the top of a file
 changed the IDs of an impl and its method; a free function kept its ID. *Proved.*
+
+**F52. A macro defined twice in one module crashes or loses a definition.** Rust lets a later `macro_rules!` replace an earlier one
+of the same name. Both get the same ID, because an ID has no position in it. If their file is not part of the target, the count check in
+`ParsedCodeGraph::prune` panics: `serde_with` 3.20.0 (3 repeated macros, off by 3) and, since F28, `matrixmultiply` 0.3.9 (2 and 2).
+If the file is kept, the second row overwrites the first in the database. `term` 0.7.0 fails the same check, cause not found.
+*Crash proved; overwriting read.*
+
+**F53. Rebuilding the keyword index covers names only, and the loop relies on it.** `Bm25Cmd::Rebuild` indexes each item's name, not its
+code. `ploke-eval` rebuilds at setup and after every applied edit. Part of F42. *Read.*
+
+**F54. After indexing, keyword search limited to one crate finds nothing.** `FinalizeSeed` empties the table that the crate filter looks
+in (`bm25_index/mod.rs`, `drain_staged_meta`). Hidden until now because search never used that index (F42). *Read.*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

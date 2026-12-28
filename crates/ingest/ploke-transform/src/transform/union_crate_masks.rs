@@ -76,7 +76,8 @@ pub fn transform_union_crate_and_structural_masks(
         let merged_for_slice = partition
             .merge_for_root(&slice.key.target_root)
             .map_err(|e| TransformError::Transformation(e.to_string()))?;
-        let active_cfg = ActiveCfg::from_compilation_unit_key(&slice.key);
+        let active_cfg = ActiveCfg::from_compilation_unit_key(&slice.key)
+            .map_err(|e| TransformError::Transformation(e.to_string()))?;
         let cfg_refined = syn_parser::compilation_unit::filter_structural_slice_by_cfg(
             &merged_for_slice,
             slice,
@@ -155,7 +156,7 @@ mod tests {
                 let refined = filter_structural_slice_by_cfg(
                     &merged,
                     slice,
-                    &ActiveCfg::from_compilation_unit_key(&slice.key),
+                    &ActiveCfg::from_compilation_unit_key(&slice.key).expect("known target"),
                 );
                 (slice.cu_id, refined.enabled_node_ids.len() as i64)
             })

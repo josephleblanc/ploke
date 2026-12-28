@@ -42,6 +42,7 @@ walkdir = { version = "2.4" }
 
 # cfg handling
 parse_cfg = "4.1.1"
+cfg-expr = { version = "0.20", features = ["targets"] }
 # target-lexicon = "0.13"         # Removed: Not needed until Phase 3/RAG
 
 # debugging

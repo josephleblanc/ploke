@@ -435,6 +435,7 @@ mod typed_tests {
     use super::*;
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
+    use crate::parser::visitor::ActiveCfg;
     use ploke_core::{CrateId, ItemKind};
     use std::path::PathBuf;
     use uuid::Uuid;
@@ -454,8 +455,10 @@ mod typed_tests {
             dependencies: Dependencies::default(),
             dev_dependencies: DevDependencies::default(),
             workspace_path: None,
+            build_script: false,
         };
-        let mut state = VisitorState::new(namespace, root.join("src/lib.rs"), &context);
+        let active_cfg = ActiveCfg::from_crate_context(&context).expect("known target");
+        let mut state = VisitorState::new(namespace, root.join("src/lib.rs"), active_cfg);
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
         state.current_primary_defn_scope.push(module_id.into());

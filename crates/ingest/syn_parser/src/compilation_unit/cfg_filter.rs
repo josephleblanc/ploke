@@ -3,7 +3,7 @@
 #[cfg(feature = "cfg_eval")]
 use crate::parser::graph::{GraphAccess, GraphNode};
 #[cfg(feature = "cfg_eval")]
-use crate::parser::visitor::{ActiveCfg, parse_cfg_expr_from_inner_tokens};
+use crate::parser::visitor::ActiveCfg;
 #[cfg(feature = "cfg_eval")]
 use crate::parser::{ParsedCodeGraph, types::TypeNode};
 use ploke_core::IdTrait;
@@ -18,8 +18,7 @@ use super::{EnabledSyntacticEdge, StructuralCompilationUnitSlice};
 /// Drop enabled nodes whose own `#[cfg]` strings (when present) evaluate false under `active`,
 /// then recompute enabled edges (both endpoints kept) and enabled files (paths still referenced).
 ///
-/// **Limitations:** Matches [`crate::parser::visitor::cfg_evaluator`] (unsupported cfg atoms →
-/// false). Does not yet combine module-ancestor cfgs.
+/// **Limitations:** Does not yet combine module-ancestor cfgs.
 #[cfg(feature = "cfg_eval")]
 pub fn filter_structural_slice_by_cfg(
     graph: &ParsedCodeGraph,
@@ -62,12 +61,7 @@ pub fn filter_structural_slice_by_cfg(
 fn node_passes_cfg(graph: &ParsedCodeGraph, id: Uuid, active: &ActiveCfg) -> bool {
     match cfgs_for_uuid(graph, id) {
         None => true,
-        Some(strings) if strings.is_empty() => true,
-        Some(strings) => strings.iter().all(|s| {
-            parse_cfg_expr_from_inner_tokens(s)
-                .map(|e| active.eval(&e))
-                .unwrap_or(false)
-        }),
+        Some(conditions) => active.includes(conditions),
     }
 }
 

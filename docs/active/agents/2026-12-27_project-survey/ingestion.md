@@ -39,7 +39,7 @@ names and missing type IDs are errors.
 
 | What is lost | Reported? | Finding |
 |---|---|---|
-| Items behind most `cfg` conditions | no | F28 |
+| Items whose `cfg` name only a build script sets | yes, one warning per package | F28 |
 | `extern` blocks | no | F29 |
 | Items made by macros | no | F34 |
 | Imports that do not resolve | no | F30 |

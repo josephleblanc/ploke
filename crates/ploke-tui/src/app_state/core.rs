@@ -738,6 +738,7 @@ impl SystemStatus {
                         dependencies: syn_parser::discovery::Dependencies::default(),
                         dev_dependencies: syn_parser::discovery::DevDependencies::default(),
                         workspace_path: None,
+                        build_script: false,
                     },
                 },
             );
@@ -780,6 +781,7 @@ impl SystemStatus {
                         dependencies: syn_parser::discovery::Dependencies::default(),
                         dev_dependencies: syn_parser::discovery::DevDependencies::default(),
                         workspace_path: None,
+                        build_script: false,
                     },
                 },
             );
@@ -807,6 +809,7 @@ impl SystemStatus {
             dependencies: syn_parser::discovery::Dependencies::default(),
             dev_dependencies: syn_parser::discovery::DevDependencies::default(),
             workspace_path: None,
+            build_script: false,
         };
         let id = context.id;
         self.loaded_workspace = Some(LoadedWorkspaceState::from_member_roots(

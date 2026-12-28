@@ -601,6 +601,9 @@ pub struct CrateContext {
     /// reflective of Cargo.toml structure
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
+    /// Whether the package has a build script, which can set `cfg` conditions ploke cannot see.
+    #[serde(default)]
+    pub build_script: bool,
 }
 
 impl CrateContext {

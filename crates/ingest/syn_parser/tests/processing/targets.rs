@@ -10,7 +10,7 @@ use syn_parser::parser::nodes::AsAnyNodeId;
 use syn_parser::resolve::RelationIndexer;
 use syn_parser::{ParserOutput, try_run_phases_and_merge};
 
-fn parsed_package(files: &[(&str, &str)]) -> (tempfile::TempDir, ParserOutput) {
+pub(super) fn parsed_package(files: &[(&str, &str)]) -> (tempfile::TempDir, ParserOutput) {
     let tmp = tempfile::tempdir().unwrap();
     let manifest = "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     fs::write(tmp.path().join("Cargo.toml"), manifest).unwrap();
@@ -23,7 +23,7 @@ fn parsed_package(files: &[(&str, &str)]) -> (tempfile::TempDir, ParserOutput) {
     (tmp, output)
 }
 
-fn function_names(output: &ParserOutput) -> Vec<&str> {
+pub(super) fn function_names(output: &ParserOutput) -> Vec<&str> {
     let graph = output.merged_graph.as_ref().expect("merged graph");
     let names = graph.functions().iter().map(|f| f.name.as_str());
     names.sorted().collect()

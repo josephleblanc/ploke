@@ -1,148 +1,330 @@
-//! **WORK-IN-PROGRESS**
+//! Decides which items exist in the configuration being ingested.
 //!
-//! This module provides basic evaluation of `#[cfg(...)]` attributes during
-//! ingestion.  The implementation is intentionally minimal and will be extended
-//! as new configuration atoms and target triples are required.
+//! The configuration is one platform, the package's default features and the dev profile, which is
+//! what `cargo build` uses. Items under `cfg(test)` are always kept as well (ADR-021).
 //!
-//! # ⚠️ Known Limitations
-//!
-//! The evaluator **silently rejects** the following commonly-used atoms:
-//!
-//! * `target_pointer_width = "64"` / `"32"`  
-//! * `target_endian = "little"` / `"big"`  
+//! A build script can set further conditions, and only running it would reveal them. ploke does not
+//! run it: those conditions count as unset, and [`ActiveCfg::undecided`] names them.
 
-//! * `target_env = "gnu"` / `"musl"` / `"msvc"`  
-//! * `windows`, `unix`, `test`, `debug_assertions`, `doc`, `proc_macro`  
-//! * `panic = "unwind"` / `"abort"`  
-//! * `target_has_atomic = "…"`, `target_feature = "…"`  
-//!
-//! Any item guarded by an unsupported atom is **dropped from the graph**.
-//!
-//! # Fallback Target Triple
-//!
-//! When the `TARGET` environment variable is missing, the evaluator falls back
-//! to `"x86_64-unknown-linux-gnu"`.  This is **not neutral**:
-//!
-//! * It biases the corpus toward Linux/x86-64 code paths.  
-//! * It breaks determinism across machines.  
-//!
-//! **Do not rely on this default for production ingestion.**
-//!
-//! TODO: Replace the fallback with an explicit CLI flag or error.
-
+use std::borrow::Cow;
 use std::collections::HashSet;
 
-/// Everything we can encounter inside a `#[cfg(…)]`
-#[derive(Debug, Clone, PartialEq, PartialOrd)]
-pub enum CfgAtom {
-    Feature(String),
-    TargetOs(String),
-    TargetArch(String),
-    TargetFamily(String),
-    // Add more as needed
+use cfg_expr::targets::{TargetInfo, get_builtin_target_by_triple};
+use cfg_expr::{Expression, Predicate};
+use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
+
+use crate::discovery::{CrateContext, DependencyMap as _};
+
+const BARE_ATOMIC: &str = "target_has_atomic";
+const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
+
+/// Names that rustc, Cargo or their tools own, so a build script does not set them.
+const TOOL_FLAGS: &[&str] = &["clippy", "doc", "docsrs", "doctest", "miri", "rustfmt"];
+
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("unknown target triple `{0}`")]
+pub struct UnknownTriple(String);
+
+/// Parses the text inside `#[cfg(...)]`.
+pub(super) fn parse_condition(condition: &str) -> Result<Expression, String> {
+    let condition = if condition.contains(BARE_ATOMIC) {
+        let tokens: TokenStream = condition.parse().map_err(|e: LexError| e.to_string())?;
+        Cow::Owned(unset_bare_atomic(tokens).to_string())
+    } else {
+        Cow::Borrowed(condition)
+    };
+    Expression::parse(&condition).map_err(|error| error.reason.to_string())
 }
 
-/// Parsed cfg expression tree
-#[derive(Debug, Clone, PartialEq, PartialOrd)]
-pub enum CfgExpr {
-    All(Vec<CfgExpr>),
-    Any(Vec<CfgExpr>),
-    Not(Box<CfgExpr>),
-    Atom(CfgAtom),
+/// Replaces `target_has_atomic` without a value by `false`: stable rustc never sets it, and
+/// `cfg_expr` rejects it.
+fn unset_bare_atomic(tokens: TokenStream) -> TokenStream {
+    let mut tokens = tokens.into_iter().peekable();
+    let mut replaced = Vec::new();
+    while let Some(token) = tokens.next() {
+        let has_value = matches!(tokens.peek(), Some(TokenTree::Punct(p)) if p.as_char() == '=');
+        replaced.push(match token {
+            TokenTree::Group(group) => {
+                Group::new(group.delimiter(), unset_bare_atomic(group.stream())).into()
+            }
+            TokenTree::Ident(name) if name == BARE_ATOMIC && !has_value => {
+                Ident::new("false", name.span()).into()
+            }
+            other => other,
+        });
+    }
+    replaced.into_iter().collect()
 }
 
-/// Active flags as seen by Cargo
+/// The configuration that items are checked against.
 #[derive(Debug, Clone)]
 pub struct ActiveCfg {
-    pub features: HashSet<String>,
-    pub target_os: String,
-    pub target_arch: String,
-    pub target_family: String,
+    features: HashSet<String>,
+    target: &'static TargetInfo,
+    debug_assertions: bool,
+    build_script: bool,
 }
 
 impl ActiveCfg {
-    /// Evaluate a parsed `#[cfg(...)]` expression against the active configuration.
-    ///
-    /// Returns `true` if the expression is satisfied under the current feature set
-    /// and target platform, `false` otherwise.
-    ///
-    /// Supported atoms: `feature`, `target_os`, `target_arch`, `target_family`.
-    /// Unsupported atoms are **not** evaluated and always yield `false`.
-    pub fn eval(&self, expr: &CfgExpr) -> bool {
-        match expr {
-            CfgExpr::All(children) => children.iter().all(|c| self.eval(c)),
-            CfgExpr::Any(children) => children.iter().any(|c| self.eval(c)),
-            CfgExpr::Not(inner) => !self.eval(inner),
-            CfgExpr::Atom(atom) => match atom {
-                CfgAtom::Feature(f) => self.features.contains(f),
-                CfgAtom::TargetOs(os) => self.target_os == *os,
-                CfgAtom::TargetArch(arch) => self.target_arch == *arch,
-                CfgAtom::TargetFamily(family) => self.target_family == *family,
-            },
-        }
+    /// The package's default features, on the platform named by `$TARGET` or x86-64 Linux.
+    pub fn from_crate_context(context: &CrateContext) -> Result<Self, UnknownTriple> {
+        let triple = std::env::var("TARGET").unwrap_or_else(|_| DEFAULT_TRIPLE.to_string());
+        Ok(Self {
+            features: default_features(context),
+            target: target_info(&triple)?,
+            debug_assertions: true,
+            build_script: context.build_script,
+        })
     }
-    /// Build an `ActiveCfg` from the discovered crate context.
-    ///
-    /// Combines:
-    /// * enabled features defined in `Cargo.toml`,
-    /// * the target triple taken from the `$TARGET` environment variable (or a
-    ///   default fallback),
-    /// * derived `target_arch`, `target_os`, and `target_family` strings.
+
+    /// The features, platform and profile of a stored compilation unit.
+    pub fn from_compilation_unit_key(
+        key: &crate::compilation_unit::CompilationUnitKey,
+    ) -> Result<Self, UnknownTriple> {
+        Ok(Self {
+            features: key.normalized_features().into_iter().collect(),
+            target: target_info(&key.target_triple)?,
+            debug_assertions: key.profile != "release",
+            build_script: false,
+        })
+    }
+
+    /// Whether an item with these `cfg` conditions exists, either in a normal or in a test build.
     ///
     /// # Panics
-    /// Never panics; unknown or malformed triples fall back to
-    /// `"x86_64-unknown-linux-gnu"` semantics.
-    pub fn from_crate_context(context: &crate::discovery::CrateContext) -> Self {
-        let features = context
-            .features()
+    /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
+    pub fn includes<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        let conditions: Vec<Expression> = conditions
             .iter()
-            .flat_map(|(_, enabled)| enabled.iter().cloned())
+            .map(|text| parse_condition(text.as_ref()).expect("checked by `supported_syntax`"))
             .collect();
+        [false, true].into_iter().any(|test| {
+            conditions
+                .iter()
+                .all(|condition| self.eval(condition, test, Some(false)) == Some(true))
+        })
+    }
 
-        // Parse target triple from environment or use defaults
-        // TODO: Replace the fallback triple with a more complete target-triple parser.
-        let target_triple =
-            std::env::var("TARGET").unwrap_or_else(|_| "x86_64-unknown-linux-gnu".to_string());
-        let parts: Vec<&str> = target_triple.split('-').collect();
+    /// The names in `condition` that only the build script could decide, if the result needs them.
+    pub(super) fn undecided(&self, condition: &Expression) -> Vec<String> {
+        let decided = [false, true]
+            .into_iter()
+            .all(|test| self.eval(condition, test, None).is_some());
+        if decided {
+            return Vec::new();
+        }
+        condition
+            .predicates()
+            .filter(|predicate| self.holds(predicate, false, None).is_none())
+            .map(|predicate| match predicate {
+                Predicate::KeyValue { key, val } => format!("{key} = \"{val}\""),
+                Predicate::Flag(name) => name.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
 
-        let target_arch = parts.first().unwrap_or(&"x86_64").to_string();
-        let target_os = parts.get(2).unwrap_or(&"linux").to_string();
-        let target_family = if target_os == "linux" || target_os == "macos" {
-            "unix".to_string()
-        } else if target_os == "windows" {
-            "windows".to_string()
-        } else {
-            "unknown".to_string()
-        };
+    fn eval(&self, condition: &Expression, test: bool, unknown: Option<bool>) -> Option<bool> {
+        condition.eval(|predicate| self.holds(predicate, test, unknown))
+    }
 
-        Self {
-            features,
-            target_os,
-            target_arch,
-            target_family,
+    /// Whether one name or `key = "value"` pair is set. `unknown` is the answer for a name that only
+    /// the build script could set.
+    fn holds(&self, predicate: &Predicate<'_>, test: bool, unknown: Option<bool>) -> Option<bool> {
+        match predicate {
+            Predicate::Target(target) => Some(target.matches(self.target)),
+            Predicate::Test => Some(test),
+            Predicate::DebugAssertions => Some(self.debug_assertions),
+            Predicate::Feature(name) => Some(self.features.contains(*name)),
+            Predicate::TargetFeature(name) => Some(self.baseline_features().contains(name)),
+            Predicate::Flag("true") => Some(true),
+            Predicate::Flag("false") => Some(false),
+            Predicate::Flag(name) if TOOL_FLAGS.contains(name) => Some(false),
+            Predicate::ProcMacro | Predicate::Flag(_) | Predicate::KeyValue { .. } => {
+                if self.build_script {
+                    unknown
+                } else {
+                    Some(false)
+                }
+            }
         }
     }
 
-    /// Build active cfg from a stored compilation-unit key (features + triple-derived arch/os/family).
-    ///
-    /// Uses the same triple splitting as [`Self::from_crate_context`] (see limitations there).
-    pub fn from_compilation_unit_key(key: &crate::compilation_unit::CompilationUnitKey) -> Self {
-        let features = key.normalized_features().into_iter().collect();
-        let parts: Vec<&str> = key.target_triple.split('-').collect();
-        let target_arch = parts.first().unwrap_or(&"x86_64").to_string();
-        let target_os = parts.get(2).unwrap_or(&"linux").to_string();
-        let target_family = if target_os == "linux" || target_os == "macos" {
-            "unix".to_string()
-        } else if target_os == "windows" {
-            "windows".to_string()
-        } else {
-            "unknown".to_string()
-        };
-        Self {
-            features,
-            target_os,
-            target_arch,
-            target_family,
+    /// CPU features that rustc turns on for the platform without being asked.
+    fn baseline_features(&self) -> &'static [&'static str] {
+        match self.target.arch.as_str() {
+            "x86_64" => &["fxsr", "sse", "sse2"],
+            "aarch64" => &["neon"],
+            _ => &[],
         }
+    }
+}
+
+fn target_info(triple: &str) -> Result<&'static TargetInfo, UnknownTriple> {
+    get_builtin_target_by_triple(triple).ok_or_else(|| UnknownTriple(triple.to_string()))
+}
+
+/// The features Cargo enables when none are requested: `default` and all that it leads to.
+fn default_features(context: &CrateContext) -> HashSet<String> {
+    let table = context.features();
+    let mut enabled = HashSet::new();
+    let mut queue = Vec::new();
+    if table.contains_key("default") {
+        queue.push("default");
+    }
+    while let Some(name) = queue.pop() {
+        if !enabled.insert(name.to_string()) {
+            continue;
+        }
+        for entry in table.get(name).into_iter().flatten() {
+            match entry.split_once('/') {
+                // `dep:name` and `name?/feature` do not enable a feature of this package.
+                _ if entry.starts_with("dep:") => {}
+                Some((dependency, _)) if dependency.ends_with('?') => {}
+                // `name/feature` also enables an optional dependency, and the feature named after it.
+                Some((dependency, _)) if has_implicit_feature(context, dependency) => {
+                    queue.push(dependency)
+                }
+                Some(_) => {}
+                None => queue.push(entry),
+            }
+        }
+    }
+    enabled
+}
+
+/// An optional dependency is also a feature, unless the feature table refers to it with `dep:`.
+fn has_implicit_feature(context: &CrateContext, dependency: &str) -> bool {
+    let optional = context
+        .dependencies()
+        .get(dependency)
+        .and_then(|spec| spec.is_optional())
+        .unwrap_or(false);
+    let explicit = format!("dep:{dependency}");
+    optional
+        && !context
+            .features()
+            .values()
+            .flatten()
+            .any(|e| *e == explicit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::run_discovery_phase;
+
+    /// Reads `manifest` the way ingestion does, so features come from real Cargo syntax.
+    fn active(manifest: &str, build_script: bool) -> ActiveCfg {
+        let package = tempfile::tempdir().unwrap();
+        std::fs::create_dir(package.path().join("src")).unwrap();
+        std::fs::write(package.path().join("src/lib.rs"), "").unwrap();
+        if build_script {
+            std::fs::write(package.path().join("build.rs"), "fn main() {}").unwrap();
+        }
+        let head = "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        std::fs::write(
+            package.path().join("Cargo.toml"),
+            format!("{head}{manifest}"),
+        )
+        .unwrap();
+        let found = run_discovery_phase(None, &[package.path().to_path_buf()]).unwrap();
+        let context = found.crate_contexts.values().next().unwrap();
+        ActiveCfg::from_crate_context(context).unwrap()
+    }
+
+    /// Every expected answer is what `rustc --print cfg` gives for x86-64 Linux.
+    #[test]
+    fn platform_conditions_match_rustc() {
+        let active = active("", false);
+        for kept in [
+            "unix",
+            "target_family = \"unix\"",
+            "target_arch = \"x86_64\"",
+            "target_pointer_width = \"64\"",
+            "target_endian = \"little\"",
+            "target_env = \"gnu\"",
+            "target_vendor = \"unknown\"",
+            "target_has_atomic = \"ptr\"",
+            "target_feature = \"sse2\"",
+            "panic = \"unwind\"",
+            "debug_assertions",
+            "any(unix, windows)",
+            "not(target_arch = \"wasm32\")",
+            "not(never_set)",
+            "not(any(target_has_atomic, windows))",
+            "all()",
+        ] {
+            assert!(active.includes(&[kept]), "{kept}");
+        }
+        for dropped in [
+            "windows",
+            "not(unix)",
+            "target_pointer_width = \"32\"",
+            "target_feature = \"avx2\"",
+            "all(target_os = \"linux\", target_arch = \"wasm32\")",
+            "never_set",
+            "docsrs",
+            "target_has_atomic",
+            "any()",
+        ] {
+            assert!(!active.includes(&[dropped]), "{dropped}");
+        }
+    }
+
+    #[test]
+    fn test_items_are_kept_only_where_a_test_build_has_them() {
+        let active = active("", false);
+        assert!(active.includes(&["test"]));
+        assert!(active.includes(&["not(test)"]));
+        assert!(active.includes(&["all(test, unix)"]));
+        assert!(!active.includes(&["all(test, windows)"]));
+        assert!(!active.includes(&["test", "not(test)"]));
+        assert!(!active.includes(&["test", "windows"]));
+    }
+
+    #[test]
+    fn only_default_features_are_enabled() {
+        let active = active(
+            "[features]\ndefault = [\"std\", \"json/std\", \"dep:log\", \"rand?/std\"]\n\
+             std = [\"alloc\"]\nalloc = []\nfull = [\"extra\"]\nextra = []\n\
+             [dependencies]\njson = { version = \"1\", optional = true }\n\
+             log = { version = \"1\", optional = true }\nrand = { version = \"1\", optional = true }\n",
+            false,
+        );
+        for (feature, enabled) in [
+            ("default", true),
+            ("std", true),
+            ("alloc", true),
+            ("json", true),
+            ("full", false),
+            ("extra", false),
+            ("log", false),
+            ("rand", false),
+        ] {
+            let condition = format!("feature = \"{feature}\"");
+            assert_eq!(active.includes(&[condition]), enabled, "{feature}");
+        }
+    }
+
+    #[test]
+    fn conditions_a_build_script_may_set_are_named() {
+        let undecided =
+            |active: &ActiveCfg, text| active.undecided(&parse_condition(text).unwrap());
+
+        let with_script = active("", true);
+        assert_eq!(undecided(&with_script, "has_foo"), ["has_foo"]);
+        assert_eq!(undecided(&with_script, "abi = \"v2\""), ["abi = \"v2\""]);
+        assert!(!with_script.includes(&["has_foo"]));
+        for settled in [
+            "unix",
+            "docsrs",
+            "any(unix, has_foo)",
+            "all(windows, has_foo)",
+        ] {
+            assert!(undecided(&with_script, settled).is_empty(), "{settled}");
+        }
+
+        assert!(undecided(&active("", false), "has_foo").is_empty());
     }
 }

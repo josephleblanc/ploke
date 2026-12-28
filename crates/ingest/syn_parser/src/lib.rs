@@ -409,6 +409,13 @@ pub fn merge_parsed_files(
     parsed_graphs: Vec<ParsedCodeGraph>,
 ) -> Result<ParserOutput, SynParserError> {
     let (merged, module_trees) = ParsedCodeGraph::merge_targets(parsed_graphs)?;
+    if !merged.undecided_cfgs.is_empty() {
+        tracing::warn!(
+            package = merged.crate_context.as_ref().map(|context| &context.name),
+            names = ?merged.undecided_cfgs,
+            "the build script may set these cfg names; items were chosen as if they were unset"
+        );
+    }
     Ok(ParserOutput {
         merged_graph: Some(merged),
         module_trees,

@@ -316,8 +316,9 @@ mod tests {
         let merged = partition
             .merge_for_root(&key_with.target_root)
             .expect("merge");
-        let active_with = ActiveCfg::from_compilation_unit_key(&key_with);
-        let active_without = ActiveCfg::from_compilation_unit_key(&key_without);
+        let active_with = ActiveCfg::from_compilation_unit_key(&key_with).expect("known target");
+        let active_without =
+            ActiveCfg::from_compilation_unit_key(&key_without).expect("known target");
         let filtered_with = filter_structural_slice_by_cfg(&merged, &slice, &active_with);
         let filtered_without = filter_structural_slice_by_cfg(&merged, &slice, &active_without);
 

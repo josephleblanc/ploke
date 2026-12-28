@@ -2,14 +2,15 @@ use colored::Colorize;
 use ploke_core::ItemKind;
 use ploke_core::byte_hasher::ByteHasher;
 use quote::ToTokens;
-use std::{collections::HashMap, hash::Hasher};
+use std::{
+    collections::{BTreeSet, HashMap},
+    hash::Hasher,
+};
 use syn::visit::Visit;
 use tracing::instrument;
 mod attribute_processing;
 mod attribute_processing_syn1;
 mod cfg_evaluator;
-#[cfg(feature = "cfg_eval")]
-pub use attribute_processing::parse_cfg_expr_from_inner_tokens;
 #[cfg(feature = "cfg_eval")]
 pub use cfg_evaluator::ActiveCfg;
 mod code_visitor;
@@ -644,6 +645,21 @@ use {
     uuid::Uuid,
 };
 
+/// The configuration to check items against, and the names in `conditions` it cannot decide.
+#[cfg(feature = "cfg_eval")]
+fn active_configuration(
+    crate_context: &crate::discovery::CrateContext,
+    conditions: &[cfg_expr::Expression],
+) -> Result<(ActiveCfg, BTreeSet<String>), syn::Error> {
+    let active_cfg = ActiveCfg::from_crate_context(crate_context)
+        .map_err(|e| syn::Error::new(proc_macro2::Span::call_site(), e))?;
+    let undecided = conditions
+        .iter()
+        .flat_map(|condition| active_cfg.undecided(condition))
+        .collect();
+    Ok((active_cfg, undecided))
+}
+
 /// Analyze a file using syn1 (for Rust 2015 edition)
 fn analyze_file_phase2_syn1(
     file_content: String,
@@ -661,11 +677,11 @@ fn analyze_file_phase2_syn1(
             format!("syn1 parse error: {}", e),
         )
     })?;
-    supported_syntax::check_file_syn1(&file)?;
+    let conditions = supported_syntax::check_file_syn1(&file)?;
+    let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
 
     // Create VisitorState
-    let mut state =
-        state::VisitorState::new(crate_namespace, file_path.to_path_buf(), crate_context);
+    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf(), active_cfg);
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1
@@ -742,6 +758,7 @@ fn analyze_file_phase2_syn1(
         crate_namespace,
         // Only target roots carry the context; `set_root_context` adds it to them.
         crate_context: None,
+        undecided_cfgs,
     })
 }
 
@@ -790,11 +807,11 @@ pub fn analyze_file_phase2(
         try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
-    supported_syntax::check_file(&file)?;
+    let conditions = supported_syntax::check_file(&file)?;
+    let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
 
     // 1. Create VisitorState with the provided context
-    let mut state =
-        state::VisitorState::new(crate_namespace, file_path.to_path_buf(), crate_context);
+    let mut state = state::VisitorState::new(crate_namespace, file_path.to_path_buf(), active_cfg);
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
 
@@ -926,11 +943,9 @@ validate_unique_rels = <deferred>", file_path.display());
     //     }
     // }
 
-    Ok(ParsedCodeGraph::new(
-        file_path,
-        crate_namespace,
-        state.code_graph,
-    ))
+    let mut parsed = ParsedCodeGraph::new(file_path, crate_namespace, state.code_graph);
+    parsed.undecided_cfgs = undecided_cfgs;
+    Ok(parsed)
 }
 
 /// Analyze a single file for Phase 2 (UUID Path) - The Worker Function
