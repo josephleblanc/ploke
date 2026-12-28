@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use syn_parser::parser::nodes::{MacroCallOwner, TypeDefNode};
+use syn_parser::parser::nodes::{AsAnyNodeId, GraphNode, MacroCallOwner, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
@@ -43,6 +43,28 @@ fn causes(graph: &ParsedCodeGraph, tree: &ModuleTree) -> BTreeMap<String, &'stat
         found.insert(unresolved.path.join("::"), unresolved.cause.label());
     }
     found
+}
+
+/// The names that the glob import of `path` brings in.
+fn through_glob(graph: &ParsedCodeGraph, tree: &ModuleTree, path: &str) -> Vec<String> {
+    let mut globs = graph
+        .use_statements()
+        .iter()
+        .filter(|import| import.is_glob);
+    let glob = globs.find(|import| import.source_path.join("::") == path);
+    let glob = glob.expect("the import").id;
+    let links = tree.tree_relations().iter();
+    let mut names: Vec<_> = links
+        .filter_map(|link| match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } if *target == glob => {
+                let item = graph.find_node_unique(source.as_any()).expect("the item");
+                Some(item.name().to_string())
+            }
+            _ => None,
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 #[test]
@@ -293,18 +315,45 @@ fn an_import_path_goes_through_file_modules() {
     ];
     let (graph, tree) = parse("2021", &files);
     assert_eq!(causes(&graph, &tree), BTreeMap::new());
-    let glob = |path: &str| {
-        let mut globs = graph
-            .use_statements()
-            .iter()
-            .filter(|import| import.is_glob);
-        let glob = globs.find(|import| import.source_path.join("::") == path);
-        let glob = glob.expect("the import").id;
-        let links = tree.tree_relations().iter();
-        links
-            .filter(|link| matches!(link.rel(), SyntacticRelation::ImportedBy { target, .. } if *target == glob))
-            .count()
-    };
-    assert_eq!(glob("crate::outer::deep"), 2, "`Kept` and the function");
-    assert_eq!(glob("super::plain"), 1);
+    let from_deep = through_glob(&graph, &tree, "crate::outer::deep");
+    assert_eq!(from_deep, ["Kept", "deep"]);
+    assert_eq!(through_glob(&graph, &tree, "super::plain"), ["Inner"]);
+}
+
+#[test]
+fn a_glob_brings_in_what_the_importing_module_may_see() {
+    let lib = r#"
+mod home {
+    struct Private;
+    pub(self) struct Own;
+    pub(super) struct Above;
+    pub(in crate::home) struct Within;
+    pub(crate) struct Everywhere;
+    use std::fmt::Debug;
+    mod tests {
+        mod deeper { use crate::home::*; }
+        use super::*;
+        fn check(a: Private, b: Own) {}
+    }
+}
+mod other { use super::home::*; }
+"#;
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    let all = [
+        "Above",
+        "Debug",
+        "Everywhere",
+        "Own",
+        "Private",
+        "Within",
+        "tests",
+    ];
+    assert_eq!(through_glob(&graph, &tree, "super"), all);
+    assert_eq!(through_glob(&graph, &tree, "crate::home"), all);
+    assert_eq!(
+        through_glob(&graph, &tree, "super::home"),
+        ["Above", "Everywhere"]
+    );
+    let expected = BTreeMap::from([("use std::fmt::Debug".to_string(), "other crate")]);
+    assert_eq!(causes(&graph, &tree), expected);
 }

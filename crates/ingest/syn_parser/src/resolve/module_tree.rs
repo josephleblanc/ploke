@@ -1248,11 +1248,22 @@ impl ModuleTree {
                         "link_glob_import: canonical lookup matched module {:?}",
                         target_module_id
                     );
-                    return self.link_module_scope_items(target_module_id, import_node, graph);
+                    return self.link_module_scope_items(
+                        target_module_id,
+                        source_mod_id,
+                        import_node,
+                        graph,
+                    );
                 }
             }
 
-            return self.link_glob_import(import_node, base_module_id, segments_to_resolve, graph);
+            return self.link_glob_import(
+                source_mod_id,
+                import_node,
+                base_module_id,
+                segments_to_resolve,
+                graph,
+            );
         }
 
         // The index also holds imports, so `use name;` can find itself.
@@ -1336,6 +1347,7 @@ impl ModuleTree {
 
     fn link_glob_import(
         &mut self,
+        importing_module: ModuleNodeId,
         import_node: &ImportNode,
         base_module_id: ModuleNodeId,
         segments_to_resolve: &[String],
@@ -1366,7 +1378,12 @@ impl ModuleTree {
         };
 
         if let Ok(target_module_id) = ModuleNodeId::try_from(target_any_id) {
-            return self.link_module_scope_items(target_module_id, import_node, graph);
+            return self.link_module_scope_items(
+                target_module_id,
+                importing_module,
+                import_node,
+                graph,
+            );
         }
 
         let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) else {
@@ -1386,6 +1403,7 @@ impl ModuleTree {
     fn link_module_scope_items(
         &mut self,
         module_id: ModuleNodeId,
+        importing_module: ModuleNodeId,
         import_node: &ImportNode,
         graph: &ParsedCodeGraph,
     ) -> Result<ImportLink, ModuleTreeError> {
@@ -1424,7 +1442,9 @@ impl ModuleTree {
 
         let mut link = ImportLink::EmptyGlob(target_module_id);
         for child_id in item_ids {
-            if !self.is_glob_visible_child(child_id, graph)? {
+            if child_id == import_node.id.into()
+                || !self.is_visible_in(child_id, target_module_id, importing_module, graph)?
+            {
                 continue;
             }
             let relation = SyntacticRelation::ImportedBy {
@@ -1444,19 +1464,42 @@ impl ModuleTree {
         Ok(link)
     }
 
-    fn is_glob_visible_child(
+    /// Whether `item`, declared in `home`, may be named in the module `user`. A private item is visible in
+    /// its own module and everything below.
+    fn is_visible_in(
         &self,
-        child_id: PrimaryNodeId,
+        item: PrimaryNodeId,
+        home: ModuleNodeId,
+        user: ModuleNodeId,
         graph: &ParsedCodeGraph,
     ) -> Result<bool, ModuleTreeError> {
         let node = graph
-            .find_node_unique(child_id.as_any())
+            .find_node_unique(item.as_any())
             .map_err(ModuleTreeError::from)?;
-
-        Ok(matches!(
-            node.visibility(),
-            VisibilityKind::Public | VisibilityKind::Crate
-        ))
+        let scope = match node.visibility() {
+            VisibilityKind::Public | VisibilityKind::Crate => return Ok(true),
+            VisibilityKind::Inherited => home,
+            VisibilityKind::Restricted(path) => {
+                let start = match path.first().map(String::as_str) {
+                    Some("self" | "super") => home,
+                    // `pub(in crate::a)`, and `pub(in a)` in edition 2015.
+                    _ => self.root(),
+                };
+                let below = path.strip_prefix(&["crate".to_string()]).unwrap_or(path);
+                let found = self.resolve_path_relative_to(start, below, graph)?;
+                let scope = ModuleNodeId::try_from(found)
+                    .map_err(|_| ModuleTreeError::ContainingModuleNotFound(found))?;
+                self.find_definition_for_declaration(scope).unwrap_or(scope)
+            }
+        };
+        let mut next = Some(user);
+        while let Some(module) = next {
+            if module == scope {
+                return Ok(true);
+            }
+            next = self.get_parent_module_id(module);
+        }
+        Ok(false)
     }
 
     fn ensure_definition_index(&mut self, graph: &ParsedCodeGraph) -> Result<(), ModuleTreeError> {

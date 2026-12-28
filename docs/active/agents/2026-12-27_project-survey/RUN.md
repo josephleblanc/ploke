@@ -118,5 +118,5 @@ One entry for each session: date, task, result, commit, what is next.
   a stored crate is current now covers all code that makes IDs (F87).
 - 2026-12-28: **Review of tasks 3 to 5** by a new sub-agent: no loosened check, nothing outside the work order, no new escape hatch. It found gaps that were still silent in the report of task 4 (globs that bring in nothing, macros in the place of a
   type, bounds such as `Iterator<Item: Bound>`), wrong causes (`::name`, dependencies for one platform, a program that names its own library), and that two `extern crate .. as _` in one module were refused by task 5. All fixed. Following them up led
-  to F88 and F89, both fixed, and F90 and F91, not yet. The entry for task 4 says five faults; it was four. My first correction of `compare-rustc` hid methods that ploke keeps although their `cfg` is off (F28); it now leaves out only what exists in no
+  to F88 and F89, both fixed, F91, fixed, and F90, not yet. The entry for task 4 says five faults; it was four. My first correction of `compare-rustc` hid methods that ploke keeps although their `cfg` is off (F28); it now leaves out only what exists in no
   build but a test build.

@@ -96,10 +96,8 @@ An ID is a hash of: crate **name**, **file path inside the package**, module pat
 | Same code in a different folder | No, since 2026-12-28. Two copies in one database are refused |
 | New version of the same crate | No, if the folder is the same |
 
-Repeated macros and imports are numbered. Any other two items for which all those inputs match are refused with an error that names both (F52). Before 2026-12-28 nothing reported this
-in a normal build. The duplicate-edge check needs the `validate` feature, off by default since `59bc120f6` (2026-03-31). It panics and is quadratic; a linear check
-that returns an error should replace it, once repeated macros have distinct IDs. If the file is then pruned, the counts
-disagree and the parser panics.
+Repeated macros and imports are numbered. Any other two items for which all those inputs match are refused with an error that names both (F52). Before 2026-12-28 nothing reported this in a
+normal build. A linear check also refuses a relation that is there twice, always and not only with the `validate` feature.
 
 ### Hashes
 

@@ -543,4 +543,4 @@ share a name, as in `use crate::algo::astar::*`. An index of paths hid this for 
 **F90. `extern "C" { .. }` blocks are not visited.** Functions, statics and types declared there have no node and no message. rustc has them as items of the kinds `ForeignItemFn`, `Static` and `ForeignTy`. *Read by a reviewer. Not fixed.*
 
 **F91. `use a::*` links only `pub` and `pub(crate)` items.** rustc takes everything the importing module may see, so `use super::*` in a child module also brings the parent's private items and imports. ploke leaves these out without a message
-if at least one other item was linked. *Read 2026-12-28. Next.*
+if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the importing module may see, also for `pub(super)` and `pub(in path)`. On 936 packages 235 more imports and 1,340 more type paths have a link, none fewer. Test: `a_glob_brings_in_what_the_importing_module_may_see`.
