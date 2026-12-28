@@ -1063,15 +1063,12 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     let owner = scopes.find_map(|id| ModuleNodeId::try_from(*id).ok());
                     let own_cfgs = extract_cfg_strings(&item.attrs);
                     let scope_cfgs = &self.state.current_scope_cfgs;
-                    self.state
-                        .code_graph
-                        .foreign_types
-                        .push(ForeignType {
-                            name: item.ident.to_string(),
-                            owner: owner.expect("every item is in a module"),
-                            span,
-                            cfgs: [scope_cfgs, &block_cfgs, &own_cfgs[..]].concat(),
-                        });
+                    self.state.code_graph.foreign_types.push(ForeignType {
+                        name: item.ident.to_string(),
+                        owner: owner.expect("every item is in a module"),
+                        span,
+                        cfgs: [scope_cfgs, &block_cfgs, &own_cfgs[..]].concat(),
+                    });
                 }
                 ForeignItem::Macro(item) => self.record_macro_call(&item.attrs, &item.mac, span),
                 _ => {}

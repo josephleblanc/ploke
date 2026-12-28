@@ -1,5 +1,7 @@
 mod cfg_gates;
 mod cfg_gates_quantized_metal;
+#[cfg(feature = "typed_type_graph")]
+mod deeply_nested_type;
 mod edition_2015_async_keyword_fallback;
 mod edition_2015_bare_trait_object_fallback;
 mod file_links;
