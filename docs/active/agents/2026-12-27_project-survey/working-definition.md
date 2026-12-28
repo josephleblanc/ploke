@@ -40,7 +40,7 @@ u    the compilation unit: Cargo target, triple, profile, features
 | Items | Modules, functions, types, traits, impls, consts, statics, macros, imports; with methods, fields, variants and generic parameters inside them |
 | Types | A type as written in one place, linked to its definition when that is local |
 | Relations | Containment, imports, associated items, type and trait links. Each has fixed kinds of endpoint |
-| Identity | Hash of crate, file, module path, kind, name, parent and `cfg`. Not of position |
+| Identity | Hash of crate, file, module path, kind, name, parent and `cfg`. Not of position, except for impls (and what is in them) and `const _`. The file path is absolute |
 | Change | A hash of each item's tokens and of each file |
 
 ## Rules
@@ -50,7 +50,7 @@ u    the compilation unit: Cargo target, triple, profile, features
 | An edge can join only the kinds of item it is meant for | ADR-013, ADR-014 | yes |
 | A link is stored only when proved; failures are reported by the resolver, not stored as a guess | `parser/relations.rs` | Half: nothing is guessed, but failures are not reported (F31) |
 | What cannot be parsed correctly fails, with no "unknown" bucket | Owner; KL-002 policy | no: silent losses (F29 to F34) |
-| A stale graph is not a graph of this source | evalnomicon | Each edit is checked by hash; no whole-graph identity was found |
+| A stale graph is not a graph of this source | evalnomicon | No: the check ignores comments and formatting, so stale positions pass (F62). No whole-graph identity was found |
 | Ingested stages have different types, so steps cannot be skipped | ADR-012 | Not found in the code |
 | Bodies of functions are not modelled as items | ADR-024 | yes |
 | Dependencies are linked only if parsed in the same batch | ADR-003 | They are not linked at all |

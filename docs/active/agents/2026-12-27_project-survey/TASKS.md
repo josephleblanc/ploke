@@ -92,3 +92,11 @@
 - [ ] 6.9 Do not return an item together with what contains it (F56)
 - [ ] 6.11 Lookups by path (F59, F60). Waits for the owner to check [item-identity.md](item-identity.md)
 - [x] 6.10 Show a method with its type, and check the type when editing (F57, F58)
+
+## Phase 7: guides, so that changes can be made safely (agreed 2026-12-28)
+
+- [x] 7.1 [Ingestion and data model guide](ingestion.md). No code changed. Its five questions wait for the owner
+- [ ] 7.2 Database and lookups guide
+- [ ] 7.3 Tests for the rules in section 4 of the guide
+- [ ] 7.4 Working rules in `AGENTS.md`
+- [ ] 7.5 Found while writing 7.1: edits can hit the wrong code (F62), rescans lose or keep the wrong rows (F61, F63). Before live runs

@@ -406,4 +406,27 @@ module, and find a module by its own path, so they cannot just be removed. *Prov
 `crate::kinds` and its impl at the root, `crate::Lamp::new` is shown (9 of 49 impls of local types in `ploke-db`, 19 of 324 in `petgraph`).
 Associated consts and types are shown without their owner. *Measured; not fixed.*
 
+**F61. Rescanning a changed file drops its associated consts and types.** After any code change in a file, `scan_for_change_target` keeps
+only items found through `Contains` and module lists. Associated consts and types are kept in the general lists and are reached only by their impl or trait
+edge, so `retain_all` removes them. Their old rows are retracted and the new ones never written. Their edges are written, so they point at nothing (5 from impls and 2
+from traits in the test package). Methods survive because they are inside the impl. Indexing the crate again restores them. *Proved with
+`tools/rescan_probe.rs`; not fixed.*
+
+**F62. Comment and formatting changes are not noticed, so edits can hit the wrong code.** The file check before reading, writing and rescanning
+hashes tokens, which leave out comments and whitespace, but the stored positions are in bytes. After one comment was added at the top of a file, the
+rescan reported no change and reading `second` returned part of `first`. With a comment as long as the line it displaced, editing
+`second` **replaced `first` and reported success**. Otherwise the edit was refused, but only because the result did not parse. Running `cargo fmt` or adding a comment
+outside ploke is enough. ADR-017 describes this problem and its fix; ADR-018 assumes the token hash detects it. *Proved with `tools/stale_probe.rs`; not fixed.*
+
+**F63. Rescanning does not handle added or deleted files.** A function in a deleted file stayed in the database, even after indexing the crate
+again: only changed files are passed to `retract_file_descendants`, not removed ones. A function in a new file was not added by the scan, because
+only files already stored are kept; a code comment leaves that to a later indexing step. *Proved with `tools/rescan_probe.rs`; whether
+a later index adds the new file was not tested.*
+
+**F64. A trait's `type Item;` has no node.** `trait_associated_type_node` returns nothing if there is no default. The bounds are kept on the trait, but the
+name cannot be looked up, and nothing reports it. *Proved with `tools/rescan_probe.rs`.*
+
+**F65. Three queries in `ploke-db` leave out `@ 'NOW'`.** `ANCESTOR_RULES`, `get_embed_rel` and `get_nodes_by_file_with_cursor` in `database.rs`.
+None of them runs: the only caller of `get_embed_rel`, `get_embedded_node_data`, has no callers itself. *Read.*
+
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

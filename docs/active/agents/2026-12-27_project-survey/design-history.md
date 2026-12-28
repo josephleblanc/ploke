@@ -131,7 +131,7 @@ Start with `6114c8bd1:docs/active/agents/call-graph/README.md` †, which gives 
 
 | Decision or attempt | When | Outcome | Why | Source |
 |---|---|---|---|---|
-| One hash for both change detection and file safety | 2025-07 | Split into two, checked | A token hash ignores formatting, but formatting moves the byte positions | `docs/design/adrs/proposed/ADR-017-dual-hash-strategy.md`, `docs/design/adrs/proposed/ADR-018-file-level-hash-verification.md` |
+| One hash for both change detection and file safety | 2025-07 | Split into two, but edits by item path still use the token hash (F62), checked | A token hash ignores formatting, but formatting moves the byte positions | `docs/design/adrs/proposed/ADR-017-dual-hash-strategy.md`, `docs/design/adrs/proposed/ADR-018-file-level-hash-verification.md` |
 | Store a blake3 hash of each file while parsing | 2025-07 | Not in the parser, checked: `FileHash` guards plain-text edits only | Not recorded | `docs/design/adrs/proposed/ADR-019-file-level-hash-tracking.md` |
 | Model gives byte positions and hashes | 2025-08 | Replaced by file, item path and new code | Models handle positions badly | `docs/archive/design/rag_edit_tool_review.md`, `docs/archive/reports/code_edit_tool_schema_assessment_20250827-043300Z.md` |
 | Byte-splice tool as the fallback for broken files | 2025-10 | Replaced by a patch tool (`ns_patch`, `a48259e95`), checked | Not recorded | `crates/ploke-tui/docs/active/plans/non_semantic_code_edit_fallback_plan.md` |
