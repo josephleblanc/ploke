@@ -838,11 +838,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (field, i) in item_struct.fields.iter().zip(u8::MIN..u8::MAX) {
-            let mut field_name = field.ident.as_ref().map(|ident| ident.to_string());
-            let field_ref = field_name.get_or_insert_default();
-            field_ref.extend("unnamed_field".chars().chain(struct_name.as_str().chars()));
-            field_ref.push(i.into());
+        for (i, field) in item_struct.fields.iter().enumerate() {
+            let field_name = field.ident.as_ref().map(|ident| ident.to_string());
+            let field_key = field_name
+                .clone()
+                .unwrap_or_else(|| format!("unnamed_field_{i}"));
 
             // --- CFG Handling for Field (Raw Strings) ---
             let field_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
@@ -859,14 +859,13 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             // Note: Fields are contained within the struct, not directly in the module,
             // so we don't use register_new_node_id here.
             let field_any_id = self.state.generate_synthetic_node_id(
-                &field_ref.clone(),
-                // .unwrap_or_else(|| format!("unnamed_field{}_in_{}", i, struct_name)),
+                &field_key,
                 ItemKind::Field,
                 field_cfg_bytes.as_deref(), // Pass field's CFG bytes
             );
 
             // Removed #[cfg] block
-            self.debug_new_id(&field_ref.clone(), field_any_id);
+            self.debug_new_id(&field_key, field_any_id);
             let type_id = get_or_create_type(self.state, &field.ty);
 
             let field_node_id: FieldNodeId = field_any_id.try_into().unwrap();
@@ -987,11 +986,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (field, i) in item_struct.fields.iter().zip(u8::MIN..u8::MAX) {
-            let mut field_name = field.ident.as_ref().map(|ident| ident.to_string());
-            let field_ref = field_name.get_or_insert_default();
-            field_ref.extend("unnamed_field".chars().chain(struct_name.as_str().chars()));
-            field_ref.push(i.into());
+        for (i, field) in item_struct.fields.iter().enumerate() {
+            let field_name = field.ident.as_ref().map(|ident| ident.to_string());
+            let field_key = field_name
+                .clone()
+                .unwrap_or_else(|| format!("unnamed_field_{i}"));
 
             // --- CFG Handling for Field (Raw Strings) ---
             let field_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
@@ -1008,14 +1007,13 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             // Note: Fields are contained within the struct, not directly in the module,
             // so we don't use register_new_node_id here.
             let field_any_id = self.state.generate_synthetic_node_id(
-                &field_ref.clone(),
-                // .unwrap_or_else(|| format!("unnamed_field{}_in_{}", i, struct_name)),
+                &field_key,
                 ItemKind::Field,
                 field_cfg_bytes.as_deref(), // Pass field's CFG bytes
             );
 
             // Removed #[cfg] block
-            self.debug_new_id(&field_ref.clone(), field_any_id);
+            self.debug_new_id(&field_key, field_any_id);
             let type_id = get_or_create_type(self.state, &field.ty);
 
             let field_node_id: FieldNodeId = field_any_id.try_into().unwrap();
@@ -1232,11 +1230,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process fields
         let mut fields = Vec::new();
-        for (field, i) in item_union.fields.named.iter().zip(u8::MIN..u8::MAX) {
-            let mut field_name = field.ident.as_ref().map(|ident| ident.to_string());
-            let field_ref = field_name.get_or_insert_default();
-            field_ref.extend("_field_".chars().chain(union_name.as_str().chars()));
-            field_ref.push(i.into());
+        for (i, field) in item_union.fields.named.iter().enumerate() {
+            let field_name = field.ident.as_ref().map(|ident| ident.to_string());
+            let field_key = field_name
+                .clone()
+                .unwrap_or_else(|| format!("unnamed_field_{i}"));
 
             // --- CFG Handling for Field (Raw Strings) ---
             let field_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
@@ -1251,18 +1249,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
             // Generate base ID for the field
             let field_any_id = self.state.generate_synthetic_node_id(
-                &field_name
-                    .clone()
-                    .unwrap_or_else(|| format!("_unnamed_field_{}_in_{}", i, union_name)),
+                &field_key,
                 ItemKind::Field,
                 field_cfg_bytes.as_deref(), // Pass field's CFG bytes
             );
-            self.debug_new_id(
-                &field_name
-                    .clone()
-                    .unwrap_or_else(|| format!("_unnamed_field_{}_in_{}", i, union_name)),
-                field_any_id,
-            );
+            self.debug_new_id(&field_key, field_any_id);
             let type_id = get_or_create_type(self.state, &field.ty);
             let field_node_id: FieldNodeId = field_any_id.try_into().unwrap();
 

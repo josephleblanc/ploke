@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use syn_parser::parser::graph::GraphNode;
+use syn_parser::parser::nodes::TypeDefNode;
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::{GraphAccess, ParsedCodeGraph, try_run_phases_and_merge};
@@ -231,4 +232,35 @@ fn a_package_path_with_dots_finds_its_modules() {
     let graph = output.extract_merged_graph().expect("a graph");
     let expected = expect(&[("crate", "lib.rs"), ("crate::inner", "inner.rs")]);
     assert_eq!(files(&graph), expected);
+}
+
+// A field was stored as `idunnamed_fieldLamp\0`, and a struct lost every field after the 255th.
+#[test]
+fn fields_keep_their_names_and_none_is_lost() {
+    let many: String = (0..300).map(|n| format!("f{n}: u8, ")).collect();
+    let lib = format!(
+        "pub struct Lamp {{ pub id: u8, pub r#type: u8 }}\npub struct Pair(u8, u16);\n\
+         pub union Either {{ a: u8, b: i8 }}\npub struct Many {{ {many} }}\n"
+    );
+    for edition in ["2015", "2021"] {
+        let manifest =
+            format!("[package]\nname = \"files\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+        let (graph, _) = parse(&[("Cargo.toml", &manifest), ("src/lib.rs", &lib)]);
+        let fields = |name: &str| -> Vec<Option<String>> {
+            let mut types = graph.defined_types().iter();
+            let fields = types.find_map(|node| match node {
+                TypeDefNode::Struct(node) if node.name == name => Some(&node.fields),
+                TypeDefNode::Union(node) if node.name == name => Some(&node.fields),
+                _ => None,
+            });
+            let fields = fields.expect("the type").iter();
+            fields.map(|field| field.name.clone()).collect()
+        };
+        let named =
+            |names: &[&str]| -> Vec<_> { names.iter().map(|n| Some(n.to_string())).collect() };
+        assert_eq!(fields("Lamp"), named(&["id", "r#type"]), "{edition}");
+        assert_eq!(fields("Pair"), [None, None], "{edition}");
+        assert_eq!(fields("Either"), named(&["a", "b"]), "{edition}");
+        assert_eq!(fields("Many").len(), 300, "{edition}");
+    }
 }
