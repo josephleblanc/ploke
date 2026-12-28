@@ -22,9 +22,10 @@ pub enum Bm25Cmd {
     IndexBatch { docs: Vec<DocData> },
     /// Remove documents from the sparse index by id.
     Remove { ids: Vec<Uuid> },
-    /// Rebuild the index from source of truth (placeholder; no-op for now).
-    Rebuild,
-    /// Finalize the seed/build phase; commit metadata and return ack.
+    /// Rebuild the index from the database. `snippets` holds the code of each item by its id; an item
+    /// without a snippet is found by its name only.
+    Rebuild { snippets: HashMap<Uuid, String> },
+    /// Reports whether the commands sent before this one succeeded.
     FinalizeSeed {
         resp: oneshot::Sender<Result<(), String>>,
     },
@@ -90,10 +91,10 @@ pub fn start(db: Arc<Database>, avgdl: f32) -> Result<mpsc::Sender<Bm25Cmd>, DbE
                         Bm25Status::Ready { docs }
                     };
                 }
-                Bm25Cmd::Rebuild => {
+                Bm25Cmd::Rebuild { snippets } => {
                     tracing::info!("BM25 Rebuild: starting rebuild from database");
                     // status = Bm25Status::Building;
-                    match Bm25Indexer::rebuild_from_db(db.as_ref()) {
+                    match Bm25Indexer::rebuild_from_db(db.as_ref(), &snippets) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;
@@ -115,16 +116,10 @@ pub fn start(db: Arc<Database>, avgdl: f32) -> Result<mpsc::Sender<Bm25Cmd>, DbE
                     }
                 }
                 Bm25Cmd::FinalizeSeed { resp } => {
-                    // Compute avgdl from staged metadata and drain it for persistence.
-                    let avgdl = indexer.compute_avgdl_from_staged();
-                    // let staged = indexer.upsert_batch_with_cozo(db);
-                    let staged = indexer.drain_staged_meta();
-                    tracing::info!(
-                        "BM25 FinalizeSeed: {} docs staged, computed avgdl={}",
-                        staged.len(),
-                        avgdl
-                    );
-                    let _ = resp.send(Ok(()));
+                    let _ = resp.send(match &status {
+                        Bm25Status::Error(error) => Err(error.clone()),
+                        _ => Ok(()),
+                    });
                 }
                 Bm25Cmd::Search {
                     query,
@@ -169,7 +164,7 @@ pub fn start(db: Arc<Database>, avgdl: f32) -> Result<mpsc::Sender<Bm25Cmd>, DbE
                     tracing::info!("BM25 Load requested from {:?}", path);
                     // Placeholder implementation: perform a rebuild to ensure a ready index.
                     // status = Bm25Status::Building;
-                    let res = match Bm25Indexer::rebuild_from_db(db.as_ref()) {
+                    let res = match Bm25Indexer::rebuild_from_db(db.as_ref(), &HashMap::new()) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;
@@ -219,7 +214,7 @@ pub fn start_default(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
 /// ```
 pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError> {
     let (tx, mut rx) = mpsc::channel::<Bm25Cmd>(128);
-    let indexer = Bm25Indexer::rebuild_from_db(db.as_ref())?;
+    let indexer = Bm25Indexer::rebuild_from_db(db.as_ref(), &HashMap::new())?;
 
     tokio::spawn(async move {
         let mut indexer = indexer;
@@ -262,10 +257,10 @@ pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
                         Bm25Status::Ready { docs }
                     };
                 }
-                Bm25Cmd::Rebuild => {
+                Bm25Cmd::Rebuild { snippets } => {
                     tracing::info!("BM25 Rebuild: starting rebuild from database");
                     // status = Bm25Status::Building;
-                    match Bm25Indexer::rebuild_from_db(db.as_ref()) {
+                    match Bm25Indexer::rebuild_from_db(db.as_ref(), &snippets) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;
@@ -287,14 +282,10 @@ pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
                     }
                 }
                 Bm25Cmd::FinalizeSeed { resp } => {
-                    let avgdl = indexer.compute_avgdl_from_staged();
-                    let staged = indexer.drain_staged_meta();
-                    tracing::info!(
-                        "BM25 FinalizeSeed: {} docs staged, computed avgdl={}",
-                        staged.len(),
-                        avgdl
-                    );
-                    let _ = resp.send(Ok(()));
+                    let _ = resp.send(match &status {
+                        Bm25Status::Error(error) => Err(error.clone()),
+                        _ => Ok(()),
+                    });
                 }
                 Bm25Cmd::Search {
                     query,
@@ -339,7 +330,7 @@ pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
                     tracing::info!("BM25 Load requested from {:?}", path);
                     // Placeholder implementation: perform a rebuild to ensure a ready index.
                     // status = Bm25Status::Building;
-                    let res = match Bm25Indexer::rebuild_from_db(db.as_ref()) {
+                    let res = match Bm25Indexer::rebuild_from_db(db.as_ref(), &HashMap::new()) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;

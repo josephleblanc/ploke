@@ -10,7 +10,7 @@
 mod unit_tests;
 use super::*;
 use ploke_core::rag_types::AssembledContext;
-use ploke_embed::indexer::EmbeddingProcessor;
+use ploke_embed::indexer::{EmbeddingProcessor, read_all_snippets};
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
@@ -243,18 +243,20 @@ impl RagService {
         dense_embedder: Arc<EmbeddingRuntime>,
         io: IoManagerHandle,
     ) -> Result<Self, RagError> {
-        Self::new_full(db, dense_embedder, io, RagConfig::default())
+        let bm25 = bm25_service::start_default(db.clone())?;
+        Self::new_full(db, dense_embedder, io, RagConfig::default(), bm25)
     }
 
-    /// Construct with both IoManager and explicit configuration.
+    /// Construct with an IoManager, explicit configuration and a running BM25 service. Pass the service
+    /// that the indexer fills, or searches will not see what was indexed.
     pub fn new_full(
         db: Arc<Database>,
         dense_embedder: Arc<EmbeddingRuntime>,
         io: IoManagerHandle,
         cfg: RagConfig,
+        bm25: mpsc::Sender<Bm25Cmd>,
     ) -> Result<Self, RagError> {
-        let bm_embedder = bm25_service::start_default(db.clone())?;
-        Self::assemble(db, dense_embedder, bm_embedder, cfg, Some(Arc::new(io)))
+        Self::assemble(db, dense_embedder, bm25, cfg, Some(Arc::new(io)))
     }
 
     /// Construct with both IoManager and rebuild avgld from db contents.
@@ -390,11 +392,19 @@ impl RagService {
         }
     }
 
-    /// Trigger a rebuild of the BM25 sparse index.
-    /// For now, this is a fire-and-forget command to the BM25 service.
+    /// Trigger a rebuild of the BM25 sparse index from the database.
+    ///
+    /// With an IoManager the index covers each item's code, otherwise its name only. This returns once
+    /// the code is read and the command is queued; use [`Self::bm25_status`] to wait for the index.
     #[instrument(skip(self))]
     pub async fn bm25_rebuild(&self) -> Result<(), RagError> {
-        match self.bm_embedder.try_send(Bm25Cmd::Rebuild) {
+        let snippets = match &self.io {
+            Some(io) => read_all_snippets(&self.db, io)
+                .await
+                .map_err(|e| RagError::Embed(e.to_string()))?,
+            None => Default::default(),
+        };
+        match self.bm_embedder.try_send(Bm25Cmd::Rebuild { snippets }) {
             Ok(()) => {
                 debug!("BM25 rebuild command sent");
                 Ok(())

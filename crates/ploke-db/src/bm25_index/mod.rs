@@ -498,8 +498,8 @@ impl Bm25Indexer {
     ///
     /// This scans all primary node relations for (id, name, tracking_hash), computes a corpus
     /// average document length using the code-aware tokenizer, builds a new embedder with the
-    /// fitted avgdl, and indexes each document using a light-weight representation of the snippet
-    /// (the identifier name doubled to provide a small boost).
+    /// fitted avgdl, and indexes each document by its name, doubled to provide a small boost,
+    /// followed by its code from `snippets`. An item without a snippet is found by name only.
     ///
     /// The rebuild does not depend on preexisting BM25 metadata and will work on any database
     /// containing the primary node relations with `id`, `name` and `tracking_hash` attributes.
@@ -513,13 +513,16 @@ impl Bm25Indexer {
     /// # use ploke_db::{Database, create_index_primary};
     /// # use ploke_db::bm25_index::Bm25Indexer;
     /// # fn example(db: Arc<Database>) -> Result<(), ploke_db::DbError> {
-    /// let idx = Bm25Indexer::rebuild_from_db(db.as_ref())?;
+    /// let idx = Bm25Indexer::rebuild_from_db(db.as_ref(), &Default::default())?;
     /// // Searching for an identifier name present in the database should return results:
     /// let _ = idx.search("main", 5, RetrievalScope::LoadedWorkspace);
     /// # Ok(())
     /// # }
     /// ```
-    pub fn rebuild_from_db(db: &Database) -> Result<Self, DbError> {
+    pub fn rebuild_from_db(
+        db: &Database,
+        snippets: &HashMap<Uuid, String>,
+    ) -> Result<Self, DbError> {
         let items = collect_rebuild_sources(db)?;
         let n = items.len();
 
@@ -527,14 +530,15 @@ impl Bm25Indexer {
         let (sum, metas): (usize, Vec<(Uuid, DocMeta, String)>) = items
             .into_iter()
             .map(|(id, name, th, namespace)| {
-                let token_len = CodeTokenizer::count_tokens_in_code(&name);
+                // Combined text: boost the identifier by doubling it
+                let snippet = snippets.get(&id).map(String::as_str).unwrap_or_default();
+                let combined = format!("{0} {0} {1}", name, snippet);
+                let token_len = CodeTokenizer::count_tokens_in_code(&combined);
                 let meta = DocMeta {
                     token_length: token_len,
                     tracking_hash: th,
                     namespace,
                 };
-                // Combined text: boost the identifier by doubling it
-                let combined = format!("{0} {0}", name);
                 (id, meta, combined)
             })
             .fold(
@@ -696,11 +700,6 @@ impl Bm25Indexer {
         }
         let total: usize = self.staged_meta.values().map(|m| m.token_length).sum();
         (total as f32) / (n as f32)
-    }
-
-    /// Drain staged metadata for persistence during Finalize.
-    pub fn drain_staged_meta(&mut self) -> Vec<(Uuid, DocMeta)> {
-        self.staged_meta.drain().collect()
     }
 
     /// Number of documents currently known to the in-memory scorer.
@@ -1151,7 +1150,8 @@ fn hello() { println!(\"hi\"); }",
     #[test]
     fn rebuild_from_db_builds_index_and_searches_by_name() {
         let db = TEST_DB_NODES.as_ref().expect("test db init").clone();
-        let idx = Bm25Indexer::rebuild_from_db(db.as_ref()).expect("rebuild from db");
+        let idx = Bm25Indexer::rebuild_from_db(db.as_ref(), &Default::default())
+            .expect("rebuild from db");
         let triples = collect_rebuild_sources(db.as_ref()).expect("collect names");
         assert!(
             !triples.is_empty(),
@@ -1172,9 +1172,11 @@ fn hello() { println!(\"hi\"); }",
         let tx = bm25_service::start_default(db.clone()).expect("start bm25 service");
 
         // Trigger rebuild
-        tx.send(bm25_service::Bm25Cmd::Rebuild)
-            .await
-            .expect("send rebuild");
+        tx.send(bm25_service::Bm25Cmd::Rebuild {
+            snippets: Default::default(),
+        })
+        .await
+        .expect("send rebuild");
 
         // Choose a known identifier from the database
         let triples = collect_rebuild_sources(db.as_ref()).expect("collect names");

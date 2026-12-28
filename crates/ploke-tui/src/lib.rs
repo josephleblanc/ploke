@@ -198,7 +198,7 @@ pub async fn try_main() -> color_eyre::Result<()> {
         index_cancel_handle,
         None,
     )
-    .with_bm25_tx(bm25_cmd);
+    .with_bm25_tx(bm25_cmd.clone());
     let indexer_task = Arc::new(indexer_task);
 
     // Initialize RAG orchestration service with full capabilities (BM25 + dense + IoManager)
@@ -208,6 +208,7 @@ pub async fn try_main() -> color_eyre::Result<()> {
         Arc::clone(&embedding_runtime),
         io_handle.clone(),
         rag_config,
+        bm25_cmd,
     ) {
         Ok(svc) => Some(Arc::new(svc)),
         Err(e) => {

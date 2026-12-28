@@ -1219,7 +1219,7 @@ impl TestRuntime<NotSpawned, NotSpawned, NotSpawned, NotSpawned, NotSpawned> {
             index_cancel_handle,
             None,
         )
-        .with_bm25_tx(bm25_cmd);
+        .with_bm25_tx(bm25_cmd.clone());
         let indexer_task = Arc::new(indexer_task);
 
         let rag = match RagService::new_full(
@@ -1227,6 +1227,7 @@ impl TestRuntime<NotSpawned, NotSpawned, NotSpawned, NotSpawned, NotSpawned> {
             Arc::clone(&embedding_runtime),
             io_handle.clone(),
             rag_config,
+            bm25_cmd,
         ) {
             Ok(svc) => Some(Arc::new(svc)),
             Err(_e) => None,

@@ -99,7 +99,7 @@ impl AppHarness {
             index_cancel_handle,
             None,
         )
-        .with_bm25_tx(bm25_cmd);
+        .with_bm25_tx(bm25_cmd.clone());
         let indexer_task = Arc::new(indexer_task);
 
         // RAG service (optional)
@@ -108,6 +108,7 @@ impl AppHarness {
             Arc::clone(&embedding_runtime),
             io_handle.clone(),
             RagConfig::default(),
+            bm25_cmd,
         ) {
             Ok(svc) => Some(Arc::new(svc)),
             Err(_e) => None,

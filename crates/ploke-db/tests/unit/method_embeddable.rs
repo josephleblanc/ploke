@@ -132,17 +132,13 @@ fn get_simple_struct_new_id(db: &ploke_db::Database) -> uuid::Uuid {
 }
 
 // ============================================================================
-// Phase 3: Counting invariants - baseline + method delta
+// Phase 3: Counting invariants
 // ============================================================================
 
-/// Phase 3 test: Verify that count_pending_embeddings_including_methods = baseline + method_delta.
-///
-/// This test establishes the counting invariant:
-/// - `count_pending_embeddings` = legacy count (primary nodes only)
-/// - `count_pending_embeddings_including_methods` = extended count (primary + method nodes)
-/// - The delta between them should equal the number of unembedded method nodes
+/// Phase 3 test: with nothing embedded yet, `count_pending_embeddings` counts every primary node and
+/// every method.
 #[test]
-fn pending_methods_only_delta() {
+fn pending_counts_include_methods() {
     use ploke_core::embeddings::{
         EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
     };
@@ -168,49 +164,15 @@ fn pending_methods_only_delta() {
     db.ensure_vector_embedding_relation(&embedding_set)
         .expect("should create vector embedding relation");
 
-    // Get baseline count (primary nodes only) - using raw EmbeddingExt API
-    let baseline = db
+    let pending = db
         .deref()
         .count_pending_embeddings(&embedding_set)
         .expect("should count pending embeddings");
 
-    // Get extended count (primary nodes + methods) - using raw EmbeddingExt API
-    let extended = db
-        .deref()
-        .count_pending_embeddings_including_methods(&embedding_set)
-        .expect("should count pending including methods");
-
-    // Calculate the delta
-    let delta = extended - baseline;
-
-    eprintln!("Baseline (primary nodes only): {}", baseline);
-    eprintln!("Extended (including methods): {}", extended);
-    eprintln!("Delta (methods only): {}", delta);
-
-    // Get the count of method nodes from Phase 0/1
+    let primary_count = collect_legacy_embeddable_ids(&db).len();
     let method_count = collect_method_ids(&db).len();
-    eprintln!("Total method IDs in fixture: {}", method_count);
-
-    // The delta should equal the number of embeddable methods
-    // All 41 methods should be embeddable (can reach root modules via METHOD_NODE_ANCESTOR_RULE)
-    assert_eq!(
-        delta, method_count,
-        "Expected delta ({}) to equal total method count ({})",
-        delta, method_count
-    );
-
-    // Extended should be greater than baseline
-    assert!(
-        extended > baseline,
-        "Extended count ({}) should be greater than baseline ({})",
-        extended,
-        baseline
-    );
-
-    eprintln!(
-        "Phase 3 invariant verified: {} (baseline) + {} (methods) = {} (extended)",
-        baseline, delta, extended
-    );
+    assert!(method_count > 0, "the fixture has methods");
+    assert_eq!(pending, primary_count + method_count);
 }
 
 /// Helper function to check if a DataValue is a string with expected content

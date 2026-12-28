@@ -3163,7 +3163,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         // functions.
         let active_embedding_set = self.with_active_set(|set| set.clone())?;
         // TODO: Awkward. Improve this.
-        for t in NodeType::primary_nodes() {
+        for t in NodeType::primary_and_assoc_nodes() {
             let nodes_of_type = self.deref().get_unembed_rel(
                 t,
                 limit.saturating_sub(count),
@@ -3187,7 +3187,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         let mut unembedded_data = Vec::new();
         let mut count = 0;
         // TODO: Awkward. Improve this.
-        for t in NodeType::primary_nodes() {
+        for t in NodeType::primary_and_assoc_nodes() {
             let nodes_of_type = self.get_embed_rel(t, limit.saturating_sub(count), cursor)?;
             count += nodes_of_type.len();
             tracing::info!("=== {count} ===");
@@ -3261,6 +3261,13 @@ desc[id] := parent_of[id, parent], desc[parent]
     ) -> Result<Vec<EmbeddingData>, PlokeError> {
         self.get_snippet_context_nodes_ordered(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
+    }
+
+    /// Retrieves what is needed to read the code of every item that search covers, except whole files.
+    pub fn get_all_snippet_nodes(&self) -> Result<Vec<EmbeddingData>, PlokeError> {
+        let common = self.get_common_nodes()?;
+        let ids = common.rows.iter().map(|row| to_uuid(&row[0]));
+        self.get_snippet_nodes_ordered(ids.collect::<Result<_, _>>()?)
     }
 
     /// Retrieves ordered snippet metadata and path projection in one strict batch query.
@@ -3578,7 +3585,7 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
         // update the active embedding set functions to correctly use Arc<RwLock<>> within these
         // functions.
         let active_embedding_set = self.with_active_set(|set| set.clone())?;
-        for node_type in NodeType::primary_nodes() {
+        for node_type in NodeType::primary_and_assoc_nodes() {
             let typed = self
                 .deref()
                 .get_rel_with_cursor(node_type, limit, Uuid::nil(), &active_embedding_set)
@@ -3945,7 +3952,8 @@ mod tests {
     #[tokio::test]
     /// Test the presence of tracking hashes for different groups of nodes.
     ///
-    /// Expects all common node items to individually have tracking hashes
+    /// Expects all common node items to individually have tracking hashes. The hash covers the crate, the
+    /// file and the item's text, so only methods may share one: impls in a file can hold the same method.
     async fn test_get_anynode_th() -> Result<(), PlokeError> {
         use crate::multi_embedding::debug::DebugAll;
         // ploke_test_utils::init_test_tracing(Level::INFO);
@@ -3970,17 +3978,27 @@ mod tests {
             .expect("expect common nodes to have a node id (id)")
             .map(to_uuid)
             .try_collect()?;
+        let method_ids: HashSet<Uuid> = db
+            .raw_query("?[id] := *method { id @ 'NOW' }")?
+            .iter_col("id")
+            .expect("expect methods to have a node id (id)")
+            .map(to_uuid)
+            .try_collect()?;
         let mut unique_common_hashes: HashSet<Uuid> = HashSet::new();
         for node_id in node_ids {
             let anynode_th = db
                 .get_anynode_th(node_id)
                 .expect("all common nodes should have a tracking hash");
+            if method_ids.contains(&node_id) {
+                continue;
+            }
             let is_unique = unique_common_hashes.insert(anynode_th);
             assert!(is_unique, "expect all common hashes to be unique");
         }
         let unique_common_count = unique_common_hashes.len();
         assert_eq!(
-            common_nodes_count, unique_common_count,
+            common_nodes_count,
+            unique_common_count + method_ids.len(),
             "Expect common items to all have tracking hashes"
         );
         info!(target: TRACKING_HASH_TARGET, "All {unique_common_count}/{common_nodes_count} common nodes are unique and have tracking_hash as expected");
@@ -4309,7 +4327,7 @@ mod tests {
 
         for (i, file_mod_id) in file_data.iter().map(|f| f.id).enumerate() {
             info!("Looping {i}");
-            for node_ty in NodeType::primary_nodes() {
+            for node_ty in NodeType::primary_and_assoc_nodes() {
                 trace!("Looping {i} -- node_ty: {}", node_ty.relation_str());
                 let query_res = db
                     .retract_embedded_files(file_mod_id, node_ty)
@@ -4514,7 +4532,7 @@ ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc
 
         for (i, file_mod_id) in file_data.iter().map(|f| f.id).enumerate().step_by(2) {
             debug!("Looping {i}");
-            for node_ty in NodeType::primary_nodes() {
+            for node_ty in NodeType::primary_and_assoc_nodes() {
                 trace!("Looping {i} -- node_ty: {}", node_ty.relation_str());
                 let query_res = db
                     .retract_embedded_files(file_mod_id, node_ty)
@@ -4546,7 +4564,7 @@ ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc
             .step_by(2)
         {
             debug!("Looping {i}");
-            for node_ty in NodeType::primary_nodes() {
+            for node_ty in NodeType::primary_and_assoc_nodes() {
                 trace!("Looping {i} -- node_ty: {}", node_ty.relation_str());
                 let query_res = db
                     .retract_embedded_files(file_mod_id, node_ty)

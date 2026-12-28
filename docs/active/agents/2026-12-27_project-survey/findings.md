@@ -318,18 +318,20 @@ would load them and misread the columns. Eval starting databases are rebuilt (ca
 **F40. Methods lose most of their detail.** The `method` table has no parameters, generics or
 attributes. Traits and type aliases lose their generics. *Method proved; others read.*
 
-**F41. Methods are never embedded.** The indexer loops over `primary_nodes()`
-(`ploke-embed/src/indexer/mod.rs:721`), which leaves out `Method`
-(`ploke-db/src/query/builder.rs:158`). Dense search still queries methods and gets
-nothing. *Read.*
+**F41. Methods were never embedded.** **Fixed 2026-12-28.** The indexer looped over `primary_nodes()`, which leaves out
+`Method`, and the count of pending items left methods out too. Both now use `primary_and_assoc_nodes()`, and a rescan
+retracts method embeddings. *Proved: `methods_are_embedded` failed before.* On 114 published packages and
+`syn_parser`, `ploke-db` and `ploke-tui`, the items counted as pending are exactly the ones the indexer can fetch
+(`tools/pending_reach.rs`).
 
-**F42. Keyword search in the TUI indexes names, not code.** The indexer fills one BM25 service
-(`ploke-tui/src/lib.rs:184`). `RagService::new_full` starts a second, empty one and
-searches that. Only a manual `bm25 rebuild` fills it, from item names. While empty, search
-falls back to dense. *Read.*
+**F42. Keyword search in the TUI did not see what was indexed.** **Fixed 2026-12-28.** The indexer filled one BM25 service, while
+`RagService::new_full` started a second, empty one and searched that, so search fell back to dense. `new_full` now takes
+the service as an argument, so the caller has to share it. When indexing finishes, the keyword index is rebuilt from the
+stored graph with each item's code, so deleted items also go. *Proved: `keyword_search_finds_words_in_code` failed before.*
 
-**F43. Edited items may keep their old embedding.** A rescan retracts the vector, but the
-"needs embedding" query ignores time, so retracted rows still count. *Read; needs a run.*
+**F43. The count of pending embeddings included retracted ones as done.** **Fixed 2026-12-28.** The indexer's own query was
+already right, but the count beside it ignored time, so after an edit it said there was nothing to do and the item stayed
+without an embedding. *Proved: `edited_code_is_embedded_and_found_again` failed before.*
 
 **F44. Storing is not atomic, and nothing checks it afterwards.** Rescans retract old rows, then
 write new ones one script at a time. No check looks for edges to missing rows; the audit
@@ -366,10 +368,15 @@ of the same name. Both get the same ID, because an ID has no position in it. If 
 If the file is kept, the second row overwrites the first in the database. `term` 0.7.0 fails the same check, cause not found.
 *Crash proved; overwriting read.*
 
-**F53. Rebuilding the keyword index covers names only, and the loop relies on it.** `Bm25Cmd::Rebuild` indexes each item's name, not its
-code. `ploke-eval` rebuilds at setup and after every applied edit. Part of F42. *Read.*
+**F53. Rebuilding the keyword index covered names only, and the loop relies on it.** **Fixed 2026-12-28.** `ploke-eval` rebuilds at
+setup and after every applied edit. A rebuild now reads each item's code first, if the service can read files. Items whose
+file changed since it was stored are found by name only, and one warning gives their number. Reading all code and rebuilding took
+5 s for `ploke-tui` (2,705 items) in an unoptimised build; `ploke-eval` pays this after every edit.
 
-**F54. After indexing, keyword search limited to one crate finds nothing.** `FinalizeSeed` empties the table that the crate filter looks
-in (`bm25_index/mod.rs`, `drain_staged_meta`). Hidden until now because search never used that index (F42). *Read.*
+**F54. After indexing, keyword search limited to one crate found nothing.** **Fixed 2026-12-28.** `FinalizeSeed` emptied the table that
+the crate filter looks in. *Covered by `keyword_search_finds_code_in_one_crate`.*
+
+**F55. `count_complete_embeddings` always returns 0.** Its query says `at: 'NOW'` instead of `@ 'NOW'`, which matches nothing
+(`multi_embedding/db_ext.rs`, `script_complete_nodes_rhs`). Only debug output uses it. *The query form is proved; the function was read.*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

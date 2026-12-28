@@ -261,6 +261,45 @@ pub struct IndexerTask {
     pub total_processed: AtomicUsize,
 }
 
+/// Reads the code of every stored item that search covers, except whole files.
+///
+/// An item whose file changed since it was stored has no reliable position any more, so it is left out
+/// with a warning.
+pub async fn read_all_snippets(
+    db: &Database,
+    io: &IoManagerHandle,
+) -> Result<HashMap<Uuid, String>, EmbedError> {
+    let nodes = db.get_all_snippet_nodes()?;
+    let ids: Vec<Uuid> = nodes.iter().map(|node| node.id).collect();
+    let read = io
+        .get_snippets_batch(nodes)
+        .await
+        .map_err(|e| EmbedError::SnippetFetch(ploke_io::IoError::Recv(e)))?;
+
+    let total = ids.len();
+    let mut snippets = HashMap::with_capacity(total);
+    let mut first_error = None;
+    for (id, snippet) in ids.into_iter().zip(read) {
+        match snippet {
+            Ok(snippet) => {
+                snippets.insert(id, snippet);
+            }
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(error) = first_error {
+        tracing::warn!(
+            missing = total - snippets.len(),
+            total,
+            %error,
+            "code could not be read for some items; keyword search finds them by name only"
+        );
+    }
+    Ok(snippets)
+}
+
 impl IndexerTask {
     pub fn new(
         db: Arc<Database>,
@@ -640,13 +679,25 @@ impl IndexerTask {
                 state.recent_processed,
             );
 
-            // If BM25 is configured, request FinalizeSeed and await ack before committing completion.
+            // If BM25 is configured, rebuild it from the stored graph and await the result before
+            // committing completion. Items that were already embedded are missing from the batches
+            // above, and deleted ones have to go.
             if let Some(tx) = &self.bm25_tx {
                 let (resp_tx, resp_rx) = oneshot::channel::<Result<(), String>>();
-                if let Err(e) = tx
-                    .send(bm25_service::Bm25Cmd::FinalizeSeed { resp: resp_tx })
-                    .await
-                {
+                let snippets = match read_all_snippets(&self.db, &self.io).await {
+                    Ok(snippets) => snippets,
+                    Err(e) => {
+                        state.status = IndexStatus::Failed(e.to_string());
+                        progress_tx.send(state)?;
+                        return Err(e);
+                    }
+                };
+                let sent = async {
+                    tx.send(bm25_service::Bm25Cmd::Rebuild { snippets }).await?;
+                    tx.send(bm25_service::Bm25Cmd::FinalizeSeed { resp: resp_tx })
+                        .await
+                };
+                if let Err(e) = sent.await {
                     let msg = format!("Failed to send BM25 FinalizeSeed: {}", e);
                     tracing::error!("{}", &msg);
                     state.status = IndexStatus::Failed(msg);
@@ -718,7 +769,7 @@ impl IndexerTask {
         let mut total_counted = 0;
 
         let mut rel_count = 0;
-        for node_type in NodeType::primary_nodes().into_iter() {
+        for node_type in NodeType::primary_and_assoc_nodes().into_iter() {
             let fetch_size = std::cmp::min(self.effective_batch_size(), num_not_proc)
                 .saturating_sub(total_counted);
 
@@ -875,26 +926,6 @@ impl IndexerTask {
         if valid_snippets.is_empty() {
             tracing::error!("Empty valid snippets detected.");
             // panic!("AAaaaaaaaah")
-        }
-
-        // Send DocMeta to BM25 service instead of full snippets
-        if let Some(tx) = &self.bm25_tx {
-            let docs_data: Vec<DocData> = valid_data
-                .iter()
-                .zip(valid_snippets.iter())
-                .map(DocData::from_embed_clone)
-                .collect();
-
-            tracing::debug!(
-                "Sending {} processed snippets to BM25 service",
-                docs_data.len()
-            );
-
-            if let Err(e) = tx.try_send(bm25_service::Bm25Cmd::IndexBatch { docs: docs_data }) {
-                tracing::warn!("BM25 IndexBatch try_send failed: {}", e);
-            }
-        } else {
-            tracing::trace!("BM25 service not configured; skipping sparse indexing for this batch");
         }
 
         let embed_span = info_span!(

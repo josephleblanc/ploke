@@ -192,7 +192,7 @@ impl NodeType {
         let star: &'static str = " *";
         let left: &'static str = " {";
         let right: &'static str = " }";
-        let rhs = NodeType::primary_nodes()
+        let rhs = NodeType::primary_and_assoc_nodes()
             .iter()
             .map(|n| {
                 [star]
@@ -217,7 +217,7 @@ impl NodeType {
         let left: &'static str = " {";
         let right: &'static str = " @ 'NOW' }";
         let hash: &'static str = "hash";
-        let rhs = NodeType::primary_nodes()
+        let rhs = NodeType::primary_and_assoc_nodes()
             .iter()
             .map(|n| {
                 [star]

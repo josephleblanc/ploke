@@ -74,20 +74,6 @@ pub trait EmbeddingExt {
     /// Useful in `ploke-embed` when processing vector embeddings.
     fn count_pending_embeddings(&self, embedding_set_id: &EmbeddingSet) -> Result<usize, DbError>;
 
-    /// Counts pending embeddings including method nodes (extended embeddable set).
-    ///
-    /// This is similar to `count_pending_embeddings`, but includes method nodes that can reach
-    /// root modules via the METHOD_NODE_ANCESTOR_RULE. The extended embeddable set includes:
-    /// - All primary nodes (functions, structs, enums, traits, modules, consts, statics, macros, type_aliases, unions)
-    /// - Method nodes connected to impl/trait owners that can reach root modules
-    ///
-    /// This count is useful when determining how many total nodes (including methods) still need
-    /// embeddings generated, as opposed to `count_pending_embeddings` which only counts primary nodes.
-    fn count_pending_embeddings_including_methods(
-        &self,
-        embedding_set: &EmbeddingSet,
-    ) -> Result<usize, DbError>;
-
     /// Helper function to specifically count unembedded non-files.
     ///
     /// Similar to `count_pending_embeddings`, it is useful when processing vector embeddings in
@@ -131,22 +117,13 @@ pub trait EmbeddingExt {
     /// database methods.
     fn is_embedding_set_registered(&self) -> Result<bool, DbError>;
 
-    fn script_pending_nodes_rhs(&self, embedding_set: &EmbeddingSet) -> String;
+    /// The nodes without a current embedding. Uses the `embedded` rule from `script_embedded_rule`.
+    fn script_pending_nodes_rhs(&self) -> String;
 
     /// These nodes are also filtered in the function `embeddable_nodes_now` (cfg-gated) behind the
     /// lazy static for the rhs script, `EMBEDDABLE_NODES_NOW`, and form the set of nodes that we
     /// use for embeddings.
     fn script_embeddable_nodes_now_rhs() -> &'static str;
-
-    /// Returns a CozoScript RHS that defines the extended embeddable set including methods.
-    ///
-    /// The extended set includes:
-    /// - All primary nodes (from `embeddable_nodes_now()`)
-    /// - Method nodes that can reach root modules via METHOD_NODE_ANCESTOR_RULE
-    ///
-    /// This is used for counting and retrieving nodes that should have embeddings,
-    /// including methods that are associated with impl/trait blocks.
-    fn script_embeddable_nodes_extended_rhs(&self, embedding_set: &EmbeddingSet) -> String;
 
     /// The script used to get the common nodes in `get_common_nodes`
     fn script_get_common_nodes(&self) -> Result<String, DbError>;
@@ -233,11 +210,20 @@ pub trait EmbeddingExt {
     // fn get_node_info<T: From<NamedRows>>(&self, rel_name: &str) -> Result<T, DbError>;
 }
 
+/// The rule `embedded[id]`: the nodes with a current embedding in this set.
+///
+/// It has to be a rule of its own, because Cozo 0.7.6 panics on `not *relation{.. @ 'NOW'}`.
+fn script_embedded_rule(embedding_set: &EmbeddingSet) -> String {
+    let rel_name = embedding_set.rel_name.as_ref().replace('-', "_");
+    format!("embedded[id] := *{rel_name} {{node_id: id @ 'NOW'}}")
+}
+
 impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
     fn count_pending_embeddings(&self, embedding_set: &EmbeddingSet) -> Result<usize, DbError> {
-        let pending_nodes_rhs = self.script_pending_nodes_rhs(embedding_set);
+        let pending_nodes_rhs = self.script_pending_nodes_rhs();
 
-        let query = format!("?[count(id)] := {}", pending_nodes_rhs);
+        let embedded_rule = script_embedded_rule(embedding_set);
+        let query = format!("{embedded_rule}\n?[count(id)] := {pending_nodes_rhs}");
         debug!(target: "cozo-script", ?query);
 
         let result = self
@@ -266,15 +252,15 @@ impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
 
     fn count_unembedded_files(&self, embedding_set: &EmbeddingSet) -> Result<usize, DbError> {
         // Use anti-join to find file modules that do NOT have embeddings yet
-        // Note: Don't include validity constraint in anti-join - just check node_id presence
         let query = format!(
             r#"
+{embedded_rule}
 unembedded_file_mod[id] := *module{{id @ 'NOW'}}, *file_mod{{owner_id: id @ 'NOW'}},
-not *{embed_rel}{{node_id: id}}
+not embedded[id]
 
 ?[count(id)] := unembedded_file_mod[id]
 "#,
-            embed_rel = embedding_set.rel_name.to_string().replace('-', "_")
+            embedded_rule = script_embedded_rule(embedding_set)
         );
         debug!(target: "cozo-script", ?query);
 
@@ -391,115 +377,15 @@ not *{embed_rel}{{node_id: id}}
         Ok(is_found)
     }
 
-    fn script_pending_nodes_rhs(&self, embedding_set: &EmbeddingSet) -> String {
+    fn script_pending_nodes_rhs(&self) -> String {
         let emb_now_rhs = Self::script_embeddable_nodes_now_rhs();
-        let emb_vec_rel = embedding_set.rel_name();
-        // Use anti-join to find nodes that do NOT have embeddings yet
-        // Note: Don't include validity constraint in anti-join - just check node_id presence
-        let script = format!(r#"( {emb_now_rhs} ), not *{emb_vec_rel} {{node_id: id}}"#);
+        let script = format!("( {emb_now_rhs} ), not embedded[id]");
         debug!(script_pending_nodes_rhs = ?script);
         script
     }
 
     fn script_embeddable_nodes_now_rhs() -> &'static str {
         EMBEDDABLE_NODES_NOW.as_str()
-    }
-
-    fn script_embeddable_nodes_extended_rhs(&self, embedding_set: &EmbeddingSet) -> String {
-        let primary_nodes_rhs = Self::script_embeddable_nodes_now_rhs();
-        let emb_vec_rel = embedding_set.rel_name();
-
-        // Build the extended RHS that includes methods via METHOD_NODE_ANCESTOR_RULE
-        //
-        // The structure:
-        // 1. Define inline rules (parent_of, ancestor, is_root_module, embeddable_method)
-        // 2. The final expression combines primary_nodes OR embeddable_method, then anti-joins
-        //
-        // Note: Cozo doesn't support using defined rules in the query RHS directly,
-        // so we need to inline the logic. We use the ancestor path inline for methods.
-        let script = format!(
-            r#"
-# Method ancestor rules (defines parent_of for methods)
-{method_ancestor_rule}
-
-# Transitive ancestor (combines Contains edges with method parent edges)
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-
-# Root module check inline
-is_root_module[id] := *module{{id}}, *file_mod{{owner_id: id}}
-
-# Extended pending nodes: (primary nodes OR methods reaching root) without embeddings
-(
-    ({primary_nodes_rhs})
-    or
-    (
-        *method{{id}},
-        ancestor[id, root_id],
-        is_root_module[root_id]
-    )
-),
-not *{emb_vec_rel}{{node_id: id}}
-"#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE
-        );
-        debug!(script_embeddable_nodes_extended_rhs = ?script);
-        script
-    }
-
-    fn count_pending_embeddings_including_methods(
-        &self,
-        embedding_set: &EmbeddingSet,
-    ) -> Result<usize, DbError> {
-        // Build a complete script that defines rules and then queries the result
-        let primary_nodes_rhs = Self::script_embeddable_nodes_now_rhs();
-        let emb_vec_rel = embedding_set.rel_name();
-
-        // This script defines all necessary rules first, then queries the count
-        let script = format!(
-            r#"
-# Method ancestor rules (extends parent_of for methods)
-{method_ancestor_rule}
-
-# Standard ancestor rules for Contains edges
-parent_of[child, parent] := *syntax_edge{{source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW'}}
-
-# Transitive ancestor
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-
-# Root module check
-is_root_module[id] := *module{{id}}, *file_mod{{owner_id: id}}
-
-# Method nodes that can reach root
-embeddable_method[id] := *method{{id}}, ancestor[id, root_id], is_root_module[root_id]
-
-# Extended embeddable set: primary nodes OR embeddable methods
-embeddable_extended[id] := {primary_nodes_rhs}
-embeddable_extended[id] := embeddable_method[id]
-
-# Pending extended: embeddable nodes without embeddings
-pending_extended[id] := embeddable_extended[id], not *{emb_vec_rel}{{node_id: id}}
-
-# Query: count pending extended nodes
-?[count(id)] := pending_extended[id]
-"#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE
-        );
-
-        debug!(target: "cozo-script", script = %script);
-
-        let result = self
-            .run_script(
-                &script,
-                Default::default(),
-                cozo::ScriptMutability::Immutable,
-            )
-            .map_err(|e| DbError::Cozo(e.to_string()))?;
-
-        let count = Database::into_usize(result);
-        debug!(count_pending_including_methods = ?count);
-        count
     }
 
     fn script_get_common_nodes(&self) -> Result<String, DbError> {
@@ -765,7 +651,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         embedding_set: EmbeddingSet,
     ) -> Result<TypedEmbedData, PlokeError> {
         let node_relation_name = node_type.relation_str();
-        let embed_rel = embedding_set.vector_relation_name();
+        let embedded_rule = script_embedded_rule(&embedding_set);
         let script = format!(
             r#"
     parent_of[child, parent] := *syntax_edge{{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
@@ -774,12 +660,14 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     ancestor[desc, asc] := parent_of[desc, asc]
     ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
 
+    {embedded_rule}
+
     needs_embedding[id, name, hash, span] := *{node_relation_name} {{
             id,
             name,
             tracking_hash: hash,
             span,
-         }}, not *{embed_rel} {{node_id: id}}
+         }}, not embedded[id]
 
     is_root_module[id] := *module{{ id }}, *file_mod {{owner_id: id}}
 
@@ -1258,21 +1146,8 @@ impl EmbeddingExt for Database {
         self.deref().script_get_common_nodes()
     }
 
-    fn script_pending_nodes_rhs(&self, embedding_set: &EmbeddingSet) -> String {
-        self.deref().script_pending_nodes_rhs(embedding_set)
-    }
-
-    fn script_embeddable_nodes_extended_rhs(&self, embedding_set: &EmbeddingSet) -> String {
-        self.deref()
-            .script_embeddable_nodes_extended_rhs(embedding_set)
-    }
-
-    fn count_pending_embeddings_including_methods(
-        &self,
-        embedding_set: &EmbeddingSet,
-    ) -> Result<usize, DbError> {
-        self.deref()
-            .count_pending_embeddings_including_methods(embedding_set)
+    fn script_pending_nodes_rhs(&self) -> String {
+        self.deref().script_pending_nodes_rhs()
     }
 
     fn set_embeddings_rule(&self, embedding_set: &EmbeddingSet) -> String {
@@ -1468,7 +1343,7 @@ mod tests {
         },
     };
 
-    const EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT: usize = 152;
+    const EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT: usize = 193;
     const EXPECTED_FIXTURE_NODES_UNEMBEDDED_FILE_COUNT: usize = 10;
     const EXPECTED_FIXTURE_NODES_UNEMBEDDED_NONFILE_COUNT: usize =
         EXPECTED_FIXTURE_NODES_COMMON_NODE_COUNT - EXPECTED_FIXTURE_NODES_UNEMBEDDED_FILE_COUNT;

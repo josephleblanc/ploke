@@ -19,16 +19,16 @@ Nothing has been run against a live model, and no UI has been opened.
 | Trait resolution | partly works | Names resolve in 18 of 19 probe shapes; one glob re-export case fails (F37). Matching impls to bounds or method calls does not exist |
 | Call resolution | not on this branch | PR 74 resolves 24% of calls on real crates and counts the rest honestly (F45) |
 | Write the graph to the database | partly works | Tests pass, and F36 and F38 are fixed. Many kinds of edge are still not stored (F39, F40) |
-| Query the database | works on fixtures | `ploke-db`: 171 pass. 34 of 35 failures need missing real-crate snapshots |
-| Local embeddings | partly works | A fixture database builds with a local model. Methods are never embedded (F41, read only). Many tests skip silently |
-| Search and context building | works on fixtures | In the TUI, keyword search sees names only (F42, read only). `ploke-rag`: 44 pass, 8 fail; 7 need missing snapshots, 1 is out of date |
+| Query the database | works on fixtures | `ploke-db`: 172 pass. 34 of 35 failures need missing real-crate snapshots |
+| Local embeddings | partly works | A fixture database builds with a local model. Methods are embedded too (F41, fixed 2026-12-28). Many tests skip silently |
+| Search and context building | works on fixtures | Keyword search covers code (F42, fixed 2026-12-28). After loading a saved workspace it needs `bm25 rebuild`. `ploke-rag`: 44 pass, 8 fail; 7 need missing snapshots, 1 is out of date |
 | Checked file reads and edits | works | `ploke-io`: 40 of 40 pass |
 
 ## TUI
 
 | Capability | Status | Evidence |
 |---|---|---|
-| Commands, tools, edit proposals | works in tests | `ploke-tui`: 429 pass, 3 fail; 2 need a provider, 1 is out of date |
+| Commands, tools, edit proposals | works in tests | `ploke-tui`: 434 pass, 3 fail; 2 need a provider, 1 is out of date |
 | Conversations with a model | untested | Needs a key |
 
 ## Improvement loop

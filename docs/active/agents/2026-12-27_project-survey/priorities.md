@@ -37,8 +37,8 @@ and F38.
 
 ## 2. Make search see it
 
-Methods in the index (F41), code text in keyword search (F42), re-embedding after edits (F43),
-method parameters and generics (F40), import links (F39).
+~~Methods in the index (F41), code text in keyword search (F42), re-embedding after edits (F43)~~ (done), method
+parameters and generics (F40), import links (F39).
 
 ## 3. Trust the tests
 

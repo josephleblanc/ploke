@@ -1038,8 +1038,10 @@ mod tests {
         let db = Arc::new(Database::init_with_schema().expect("in-memory schema database"));
         let runtime = runtime_for(&db, EmbeddingProcessor::new_mock());
         let (tx, _rx) = tokio::sync::mpsc::channel(1);
-        tx.try_send(ploke_db::bm25_index::bm25_service::Bm25Cmd::Rebuild)
-            .expect("pre-fill BM25 mailbox");
+        tx.try_send(ploke_db::bm25_index::bm25_service::Bm25Cmd::Rebuild {
+            snippets: Default::default(),
+        })
+        .expect("pre-fill BM25 mailbox");
         let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None)
             .expect("RAG service with backpressured BM25 mailbox");
 
@@ -1085,8 +1087,10 @@ mod tests {
         let db = Arc::new(Database::init_with_schema().expect("in-memory schema database"));
         let runtime = runtime_for(&db, EmbeddingProcessor::new_mock());
         let (tx, _rx) = tokio::sync::mpsc::channel(1);
-        tx.try_send(ploke_db::bm25_index::bm25_service::Bm25Cmd::Rebuild)
-            .expect("pre-fill BM25 mailbox");
+        tx.try_send(ploke_db::bm25_index::bm25_service::Bm25Cmd::Rebuild {
+            snippets: Default::default(),
+        })
+        .expect("pre-fill BM25 mailbox");
         let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None)
             .expect("RAG service with backpressured BM25 mailbox");
 
@@ -1840,6 +1844,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             runtime_for(&db, EmbeddingProcessor::new_mock()),
             IoManagerHandle::new(),
             crate::RagConfig::default(),
+            ploke_db::bm25_index::bm25_service::start_default(Arc::clone(&db))?,
         )?;
         rag.bm25_rebuild().await?;
 

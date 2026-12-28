@@ -1779,7 +1779,7 @@ async fn scan_for_change_target(
         );
 
         for file_id in module_uuids {
-            for node_ty in NodeType::primary_nodes() {
+            for node_ty in NodeType::primary_and_assoc_nodes() {
                 info!("Retracting type: {}", node_ty.relation_str());
                 let query_res = state
                     .db
@@ -3615,17 +3615,17 @@ mod test {
             .join("\n");
         debug!("rows from db:\n{printable_headers}\n{printable_rows}");
 
-        // (possibly old info) items in changed file, expect to have embeddings again after scan
+        // items in changed file, expect to have embeddings again after scan
 
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Const,
             "NUMBER_ONE",
             &embedding_set,
         )?);
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Static,
             "STR_TWO",
@@ -3635,35 +3635,35 @@ mod test {
         // and in changed file
         // before:  pub struct TestStruct(pub i32);
         // after:   struct TestStruct(pub i32);
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Struct,
             "TestStruct",
             &embedding_set,
         )?);
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Module,
             "double_inner_mod",
             &embedding_set,
         )?);
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Module,
             "inner_test_mod",
             &embedding_set,
         )?);
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Function,
             "func_with_params",
             &embedding_set,
         )?);
         // item not itself changed, only in changed file
-        assert!(is_name_embed_null(
+        assert!(!is_name_embed_null(
             &db_handle,
             NodeType::Function,
             "main",

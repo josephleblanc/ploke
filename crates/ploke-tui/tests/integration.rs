@@ -114,6 +114,9 @@ mod prop_message_update;
 #[path = "integration/proposals_persistence.rs"]
 mod proposals_persistence;
 
+#[path = "integration/search_after_indexing.rs"]
+mod search_after_indexing;
+
 #[path = "integration/tokens_estimate_accuracy.rs"]
 mod tokens_estimate_accuracy;
 
