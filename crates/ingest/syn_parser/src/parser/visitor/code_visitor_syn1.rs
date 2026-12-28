@@ -538,6 +538,21 @@ impl<'a> CodeVisitor<'a> {
             stack
         );
     }
+    fn record_macro_call(
+        &mut self,
+        attrs: &[syn1::Attribute],
+        call: &syn1::Macro,
+        span: (usize, usize),
+    ) {
+        if !super::attribute_processing_syn1::should_include_item(attrs, &self.state.active_cfg) {
+            return;
+        }
+        let path = call.path.segments.iter();
+        let path = path.map(|segment| segment.ident.to_string()).collect();
+        let cfgs = super::attribute_processing_syn1::extract_cfg_strings(attrs);
+        self.state.record_macro_call(path, cfgs, span);
+    }
+
     /// Generates a new `NodeId::Synthetic` for the item being visited using the
     /// `VisitorState` helper and adds the new ID to the current module's item list.
     /// Returns the generated base `NodeId`. The caller is responsible for creating
@@ -1860,6 +1875,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 methods.push(method_node);
                 // ANCHOR_END: method_from_impl_node
             }
+            if let syn1::ImplItem::Macro(call) = item {
+                self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
+            }
             // TODO: Handle syn1::ImplItem::Const and syn1::ImplItem::Type here
             // 1. Generate base ID for ConstNode/TypeAliasNode
             // 2. Create the ConstNode/TypeAliasNode
@@ -2074,6 +2092,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 };
                 methods.push(method_node);
                 // ANCHOR_END: method_from_trait_node
+            }
+            if let syn1::TraitItem::Macro(call) = item {
+                self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
             }
             // TODO: Handle syn1::TraitItem::Const and syn1::TraitItem::Type here
             // 1. Generate base ID for ConstNode/TypeAliasNode
@@ -2769,7 +2790,12 @@ use statement ident: {:?}
 
     // Visit macro definitions (macro_rules!)
     fn visit_item_macro(&mut self, item_macro: &'ast syn1::ItemMacro) {
-        if item_macro.ident.as_ref().is_none() {
+        if item_macro.ident.is_none() {
+            self.record_macro_call(
+                &item_macro.attrs,
+                &item_macro.mac,
+                item_macro.extract_span_bytes(),
+            );
             return;
         }
         #[cfg(feature = "cfg_eval")]

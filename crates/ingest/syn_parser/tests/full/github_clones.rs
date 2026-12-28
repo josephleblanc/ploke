@@ -620,7 +620,6 @@ fn diagnose_phantom_prune_ids_serde_github_clone() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
-            AnyNodeId::Unresolved(_) => "Unresolved",
         };
         *by_variant.entry(key).or_default() += 1;
     }
@@ -1555,25 +1554,13 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
-            AnyNodeId::Unresolved(_) => "Unresolved",
         };
         *by_variant.entry(key).or_default() += 1;
     }
 
-    // Count unresolved nodes
-    let unresolved_count = pruning.unresolved_nodes.len();
-
     eprintln!("\n=== Pruning Count Diagnostic for serde ===");
     eprintln!("pruned_item_ids count: {}", pruning.pruned_item_ids.len());
-    eprintln!("unresolved_nodes count: {}", unresolved_count);
     eprintln!("By variant: {by_variant:#?}");
-    eprintln!("\nUnresolved nodes:");
-    for node in &pruning.unresolved_nodes {
-        eprintln!(
-            "  id={} path={:?} reason={:?}",
-            node.id, node.path, node.reason
-        );
-    }
 
     // Now test the actual prune function to identify the mismatch
     eprintln!("\n=== Testing prune() function ===");
@@ -1622,7 +1609,6 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
-            AnyNodeId::Unresolved(_) => "Unresolved",
         };
         *pruned_by_variant.entry(key).or_default() += 1;
     }
@@ -1696,7 +1682,6 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
-            AnyNodeId::Unresolved(_) => "Unresolved",
         };
         *phantom_by_variant.entry(key).or_default() += 1;
     }
@@ -2766,7 +2751,6 @@ fn analyze_pruned_module_vs_item_ids_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
-            AnyNodeId::Unresolved(_) => "Unresolved",
         };
         *by_type.entry(type_name).or_default() += 1;
     }

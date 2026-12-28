@@ -4,7 +4,7 @@ use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
-use crate::parser::nodes::{AssociatedItemNodeId, PrimaryNodeId};
+use crate::parser::nodes::{AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
 use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
@@ -72,7 +72,7 @@ impl VisitorState {
                 statics: Vec::new(), // Initialize statics
                 macros: Vec::new(),
                 use_statements: Vec::new(),
-                unresolved_nodes: Vec::new(),
+                macro_calls: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -91,6 +91,28 @@ impl VisitorState {
             active_cfg,
             anon_const_ordinal: 0,
         }
+    }
+
+    /// Records a macro call in the place of an item. In a function body it is a statement, which is not
+    /// part of the graph.
+    pub(crate) fn record_macro_call(
+        &mut self,
+        path: Vec<String>,
+        own_cfgs: Vec<String>,
+        span: (usize, usize),
+    ) {
+        let scope = self.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return;
+        };
+        let mut cfgs = self.current_scope_cfgs.clone();
+        cfgs.extend(own_cfgs);
+        self.code_graph.macro_calls.push(MacroCall {
+            path,
+            owner,
+            span,
+            cfgs,
+        });
     }
 
     pub(crate) fn generate_tracking_hash(

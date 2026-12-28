@@ -2,14 +2,12 @@ use std::collections::hash_map::Entry;
 
 use crate::parser::diagnostics::{TRACE_TARGET_PRUNE, emit_json_diagnostic};
 use crate::parser::graph::{GraphAccess, GraphNode};
-use crate::parser::nodes::{
-    ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait, UnresolvedNode, UnresolvedNodeId,
-    UnresolvedReason,
-};
+use crate::parser::nodes::{ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::crate_effective_edition_inner;
 
+use super::unresolved::{ModuleNames, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -118,8 +116,8 @@ pub struct ModuleTree {
     /// Canonical path -> primary definition mapping for crate-local items.
     definition_index: HashMap<NodePath, PrimaryNodeId>,
     definition_index_ready: bool,
-    /// Unresolved nodes collected during resolution (e.g., from include! macros)
-    pub(crate) unresolved_nodes: Vec<UnresolvedNode>,
+    /// The imports that `link_definition_imports` could not link.
+    unresolved_imports: Vec<UnresolvedImport>,
 }
 
 impl ModuleTree {
@@ -307,6 +305,10 @@ impl ModuleTree {
         Ok(())
     }
 
+    pub fn unresolved_imports(&self) -> &[UnresolvedImport] {
+        &self.unresolved_imports
+    }
+
     pub fn root(&self) -> ModuleNodeId {
         self.root
     }
@@ -400,7 +402,7 @@ impl ModuleTree {
             relations_by_target: HashMap::new(),
             definition_index: HashMap::new(),
             definition_index_ready: false,
-            unresolved_nodes: Vec::new(),
+            unresolved_imports: Vec::new(),
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -1017,9 +1019,7 @@ impl ModuleTree {
         // Check for external crate re-exports *before* attempting local resolution
         if base_module_id == self.root()
             && !segments_to_resolve.is_empty()
-            && graph
-                .iter_dependency_names()
-                .any(|dep_name| dep_name == segments_to_resolve[0])
+            && graph.is_dependency(&segments_to_resolve[0])
         {
             self.log_resolve_single_export_external(segments_to_resolve);
             // Return specific error for external re-exports that SPP might handle later
@@ -1115,39 +1115,65 @@ impl ModuleTree {
         let pending_private_imports = self.pending_imports.clone();
         let pending_public_imports = self.pending_exports.as_ref().cloned().unwrap_or_default();
 
-        for pending in pending_private_imports {
-            self.try_link_single_import(
-                pending.containing_mod_id(),
-                pending.import_node(),
-                paths_from_root,
-                graph,
-            )?;
+        let private = pending_private_imports
+            .iter()
+            .map(|pending| (pending.containing_mod_id(), pending.import_node()));
+        let public = pending_public_imports
+            .iter()
+            .map(|pending| (pending.containing_mod_id(), pending.export_node()));
+        let mut unlinked = Vec::new();
+        for (module, import) in private.chain(public) {
+            if !self.try_link_single_import(module, import, paths_from_root, graph)? {
+                unlinked.push((module, import));
+            }
         }
 
-        for pending in pending_public_imports {
-            self.try_link_single_import(
-                pending.containing_mod_id(),
-                pending.export_node(),
-                paths_from_root,
-                graph,
-            )?;
-        }
+        let names = ModuleNames::new(graph, self);
+        self.unresolved_imports = unlinked
+            .into_iter()
+            .map(|(module, import)| {
+                let base = self.import_base(module, import, paths_from_root);
+                let path = import.source_path();
+                UnresolvedImport {
+                    import: import.id,
+                    cause: names.explain(base, path, Some(import.id), |_| true),
+                }
+            })
+            .collect();
 
         Ok(())
         // ANCHOR_END: link_definition_imports
     }
 
+    /// The module where the path of an import starts, if no keyword says so.
+    fn import_base(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+        paths_from_root: bool,
+    ) -> ModuleNodeId {
+        match import.source_path().first().map(String::as_str) {
+            Some("crate" | "self" | "super") => module,
+            // `::name`
+            Some("") => self.root(),
+            // In edition 2015, `use` paths start at the crate root.
+            _ if paths_from_root => self.root(),
+            _ => module,
+        }
+    }
+
+    /// Returns whether the import was linked to at least one item or module.
     fn try_link_single_import(
         &mut self,
         source_mod_id: ModuleNodeId,
         import_node: &ImportNode,
         paths_from_root: bool,
         graph: &ParsedCodeGraph,
-    ) -> Result<(), ModuleTreeError> {
+    ) -> Result<bool, ModuleTreeError> {
         let path_segments = import_node.source_path();
 
         if path_segments.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         let mut start_idx = 0;
@@ -1156,7 +1182,7 @@ impl ModuleTree {
         }
         let trimmed_segments = &path_segments[start_idx..];
         if trimmed_segments.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         // In edition 2015, `use` paths start at the crate root unless they begin with a path keyword.
@@ -1200,7 +1226,7 @@ impl ModuleTree {
                         target_module_id
                     );
                     self.link_module_scope_items(target_module_id, import_node, graph)?;
-                    return Ok(());
+                    return Ok(true);
                 }
             }
 
@@ -1224,62 +1250,40 @@ impl ModuleTree {
                 import_node.visible_name,
                 import_node.source_path.join("::")
             );
-            return Ok(());
+            return Ok(true);
         }
 
         if segments_to_resolve.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         // Skip external dependency imports; they will be handled when dependency graphs are available.
-        if base_module_id == self.root() {
+        // `crate::name` is never one, even if a dependency has that name.
+        if base_module_id == self.root() && !starts_with_crate {
             if let Some(first_seg) = segments_to_resolve.first() {
-                if graph
-                    .iter_dependency_names()
-                    .any(|dep_name| dep_name == first_seg)
+                if graph.is_dependency(first_seg)
                     || first_seg == "std"
                     || first_seg == "core"
                     || first_seg == "alloc"
                 {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
 
-        let target_any_id = match self.resolve_path_relative_to(
-            base_module_id,
-            segments_to_resolve,
-            graph,
-        ) {
-            Ok(id) if id != import_node.id.as_any() => id,
-            other => {
-                // Create an UnresolvedNode for this failed resolution
-                // This commonly happens with items from include! macros that weren't expanded
-                let unresolved_id = self.create_unresolved_node(
-                    import_node,
-                    source_mod_id,
-                    path_segments,
-                    UnresolvedReason::PathNotFound,
-                );
-
-                // Create a relation between the import and the unresolved node
-                let relation = SyntacticRelation::ImportedBy {
-                    source: PrimaryNodeId::try_from(unresolved_id.as_any())
-                        .expect("UnresolvedNodeId should convert to AnyNodeId"),
-                    target: import_node.id,
-                };
-                self.add_rel(relation.into());
-
-                tracing::debug!(
-                    "link_definition_imports: created UnresolvedNode {} for import {:?} in module {:?}: {:?}",
-                    unresolved_id,
-                    path_segments,
-                    source_mod_id,
-                    other
-                );
-                return Ok(());
-            }
-        };
+        let target_any_id =
+            match self.resolve_path_relative_to(base_module_id, segments_to_resolve, graph) {
+                Ok(id) if id != import_node.id.as_any() => id,
+                other => {
+                    tracing::debug!(
+                        "link_definition_imports: no target for {:?} in module {:?}: {:?}",
+                        path_segments,
+                        source_mod_id,
+                        other
+                    );
+                    return Ok(false);
+                }
+            };
 
         log::debug!(
             target: LOG_TARGET_MOD_TREE_BUILD,
@@ -1287,14 +1291,10 @@ impl ModuleTree {
             import_node.visible_name,
             target_any_id
         );
-        if import_node.visible_name.contains("traits::*") {
-            println!(
-                "link_glob_import resolved {} -> {:?}",
-                import_node.visible_name, target_any_id
-            );
-        }
-
-        if let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) {
+        let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) else {
+            return Ok(false);
+        };
+        {
             let relation = SyntacticRelation::ImportedBy {
                 source: target_primary_id,
                 target: import_node.id,
@@ -1309,7 +1309,7 @@ impl ModuleTree {
             );
         }
 
-        Ok(())
+        Ok(true)
     }
 
     fn link_glob_import(
@@ -1318,9 +1318,9 @@ impl ModuleTree {
         base_module_id: ModuleNodeId,
         segments_to_resolve: &[String],
         graph: &ParsedCodeGraph,
-    ) -> Result<(), ModuleTreeError> {
+    ) -> Result<bool, ModuleTreeError> {
         if segments_to_resolve.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         let target_any_id =
@@ -1333,16 +1333,19 @@ impl ModuleTree {
                         import_node.source_path,
                         e
                     );
-                    return Ok(());
+                    return Ok(false);
                 }
             };
 
         if let Ok(target_module_id) = ModuleNodeId::try_from(target_any_id) {
             self.link_module_scope_items(target_module_id, import_node, graph)?;
-            return Ok(());
+            return Ok(true);
         }
 
-        if let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) {
+        let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) else {
+            return Ok(false);
+        };
+        {
             let relation = SyntacticRelation::ImportedBy {
                 source: target_primary_id,
                 target: import_node.id,
@@ -1350,7 +1353,7 @@ impl ModuleTree {
             self.add_rel(relation.into());
         }
 
-        Ok(())
+        Ok(true)
     }
 
     fn link_module_scope_items(
@@ -1602,55 +1605,6 @@ impl ModuleTree {
             .iter()
             .filter_map(|tr| tr.rel().resolves_to_defn(decl_id))
             .next()
-    }
-
-    /// Creates an UnresolvedNode for an import that couldn't be resolved.
-    ///
-    /// This is used when an import path cannot be resolved to a known definition,
-    /// commonly because the item is generated by a macro (like `include!`) that
-    /// wasn't expanded during parsing.
-    fn create_unresolved_node(
-        &mut self,
-        import_node: &ImportNode,
-        containing_mod_id: ModuleNodeId,
-        path_segments: &[String],
-        reason: UnresolvedReason,
-    ) -> UnresolvedNodeId {
-        // Generate a new ID for the unresolved node using a deterministic UUID
-        // based on the path and import node ID
-        let id_input = format!("{:?}-{:?}", import_node.id, path_segments);
-        // Generate a deterministic UUID for the unresolved node
-        let unresolved_uuid = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, id_input.as_bytes());
-        // Create the ID using the internal constructor
-        let unresolved_id = UnresolvedNodeId::new(ploke_core::NodeId::Synthetic(unresolved_uuid));
-
-        // Get visibility from the ImportNode's kind
-        let visibility = import_node.visibility().clone();
-
-        let unresolved_node = UnresolvedNode {
-            id: unresolved_id,
-            name: import_node.visible_name.clone(),
-            path: path_segments.to_vec(),
-            span: import_node.span,
-            visibility,
-            import_node_id: import_node.id,
-            containing_module_id: containing_mod_id,
-            reason,
-            tracking_hash: None, // Could compute from path if needed
-            cfgs: import_node.cfgs.clone(),
-        };
-
-        self.unresolved_nodes.push(unresolved_node);
-
-        log::debug!(
-            target: LOG_TARGET_MOD_TREE_BUILD,
-            "Created UnresolvedNode {} for import '{}' with path '{}'",
-            unresolved_id,
-            import_node.visible_name,
-            path_segments.join("::")
-        );
-
-        unresolved_id
     }
 
     /// Finds the parent `ModuleNodeId` of a given `ModuleNodeId`.
@@ -2335,13 +2289,10 @@ impl ModuleTree {
             .retain(|id| self.modules.contains_key(id));
 
         // --- Step 7: Prepare return data ---
-        // Take ownership of unresolved nodes collected during resolution
-        let unresolved_nodes = std::mem::take(&mut self.unresolved_nodes);
         let result_data = PruningResult {
             pruned_module_ids: initial_prunable_module_ids, // Return the IDs of the modules that triggered pruning
             pruned_item_ids: all_prunable_item_ids, // Return all items that were pruned as a result (as AnyNodeId)
             pruned_relations,                       // Return the actual relations removed
-            unresolved_nodes,                       // Unresolved nodes collected during resolution
         };
 
         debug!(target: LOG_TARGET_MOD_TREE_BUILD, "{} Finished pruning ModuleTree state. Pruned {} modules, {} total items, and {} relations.", "End".log_header(), result_data.pruned_module_ids.len(), result_data.pruned_item_ids.len(), result_data.pruned_relations.len());

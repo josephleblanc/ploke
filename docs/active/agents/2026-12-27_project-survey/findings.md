@@ -226,11 +226,13 @@ imports from `std` and dependencies are marked unresolved. In the sample, of 15,
 unresolved links about 11,400 are external and 1,865 are local paths, in 93 crates.
 Local causes seen: a module and a function with the same name, enum variants,
 re-exports, and targets dropped by F28.
+*Fixed 2026-12-28:* `ModuleTree::unresolved_imports` has each one with its cause. They are no longer nodes.
 
 **F31. Type resolution reports only successes.**
 `TypeRelationSummary` has one field, `resolved`. Names that are external, unsupported or
 simply missed all return `Ok(None)` (`resolve/type_resolution_v2.rs`). The caller cannot
 tell a gap from a correct answer.
+*Fixed 2026-12-28:* `TypeRelationReport::unresolved` has every path without a link and its cause.
 
 **F32. Some type information is dropped or reversed.**
 In `parser/visitor/type_processing.rs`:
@@ -249,6 +251,7 @@ the graph does not say that code is missing there.
 This spreads: a macro can hide `mod` lines, and with them whole files. `serde_core` parses "successfully"
 with no functions, impls or traits, and `tokio` keeps 45 of 286 files. See
 [compilation-model.md](compilation-model.md).
+*Reported since 2026-12-28:* `macro_calls` lists each one with the module, impl or trait it stands in. They are still not expanded.
 
 **F35. `TypeNode::Unknown` is never used in practice.** **Fixed: removed.** 0 of 1,005,609 type nodes across
 674 published crates. An unsupported type is now an error, and the `unknown_type` table is gone. Of 936 published crates, 920 finished
@@ -458,7 +461,7 @@ the right path, but it is not written back. Exact lookup compares the stored pat
 **F70. Where the typed IDs prove less than they seem to.** An ID's type says what kind of thing it names. These are the gaps (`tools/id_gaps.rs` for those marked proved):
 
 - `UnresolvedNodeId` is in `PrimaryNodeId`, so a failed import can be the source of an `ImportedBy` link as if it were an item (*proved*). The comment on the type says it is not a primary node. The only reason
-  ever given is `PathNotFound`. None of this is stored.
+  ever given is `PathNotFound`. None of this is stored. *Fixed 2026-12-28 (task 4):* the ID type is gone.
 - `ConstNodeId` and `TypeAliasNodeId` serve both module items and associated items, so `Contains` could take an associated const. The code does not do this today (*proved on a small package*). rustc has separate
   kinds: `Const` and `AssocConst`, `TyAlias` and `AssocTy`. ploke already separates functions from methods.
 - `test_ids::TestIds::new_test` is public, and the rescan uses it to turn a database UUID into a `ModuleNodeId` (`app_state/database.rs:1566`). The kind is never checked.
@@ -501,3 +504,14 @@ built. After a change to either, every saved crate is parsed again on its next s
 
 **F79. Saved proposals that cannot be read were ignored, then replaced by the next save.** Task 1 changed a field of saved semantic edits, which would have triggered this. *Fixed 2026-12-28:* the file is
 renamed to `proposals.unreadable.json` and an error is logged. The proposals in it are not converted: they refer to positions that task 1 made invalid. Test: `proposals_load_corrupted_file_is_graceful`.
+
+**F80. A dependency with a hyphen was not recognised.** `use proc_macro2::Span` was compared with the name in `Cargo.toml`, `proc-macro2`. The import then counted as a missing local item. No wrong links came of it.
+*Fixed 2026-12-28* (`ParsedCodeGraph::is_dependency`), with dev-dependencies, which test modules name. Found by the report of task 4.
+
+**F81. A module called `tree` was skipped in import paths.** `resolve_path_relative_to` had a rule for the prefix `tree::`, left by a rename of `crate` in May 2025 (`60d5ea1ad`). `use tree::branch;` looked for `branch` in the
+wrong module. *Fixed 2026-12-28.* Test: `every_gap_has_a_cause`.
+
+**F82. `use crate::hex` was taken for the external crate `hex` when a dependency has that name.** *Fixed 2026-12-28.* `crate::` always means this crate. Same test.
+
+**F83. Linking takes time that grows with the square of the crate.** `find_node_unique` reads every list of the graph for one ID, and the module tree and type resolver call it for each candidate name. In a debug build, building and
+linking `syn` takes 16 s, and the types of `petgraph` 7 s. `ash` does not finish in 100 s. *Measured 2026-12-28.*

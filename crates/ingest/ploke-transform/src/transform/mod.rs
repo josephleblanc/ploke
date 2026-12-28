@@ -159,11 +159,18 @@ fn write_graph(
     trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
     let mut type_relations = Vec::new();
+    let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
     for tree in trees {
+        for unresolved in tree.unresolved_imports() {
+            *unlinked.entry(unresolved.cause.label()).or_default() += 1;
+        }
         let report = resolve_type_relations_after_tree(&parsed_graph, tree).map_err(|err| {
             TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
         })?;
         type_relations.extend(report.relations);
+        for unresolved in &report.unresolved {
+            *unlinked.entry(unresolved.cause.label()).or_default() += 1;
+        }
     }
     type_relations.sort_unstable();
     type_relations.dedup();
@@ -172,6 +179,12 @@ fn write_graph(
     let crate_context = parsed_graph
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
+    tracing::info!(
+        "`{}`: {} type links, {} macro calls not expanded, imports and types without a link: {unlinked:?}",
+        crate_context.name,
+        type_relations.len(),
+        code_graph.macro_calls.len(),
+    );
 
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph)?;

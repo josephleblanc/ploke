@@ -23,6 +23,46 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
+/// A macro call where an item could stand. What it expands to is not in the graph.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct MacroCall {
+    /// The macro, as written: `["std", "thread_local"]`.
+    pub path: Vec<String>,
+    pub owner: MacroCallOwner,
+    pub span: (usize, usize),
+    pub cfgs: Vec<String>,
+}
+
+/// Where the items that a macro call defines belong.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MacroCallOwner {
+    Module(ModuleNodeId),
+    Impl(ImplNodeId),
+    Trait(TraitNodeId),
+}
+
+impl MacroCallOwner {
+    /// The narrowest item around a macro call, if the call is in the place of an item there.
+    pub(crate) fn in_scope(scope: PrimaryNodeId) -> Option<Self> {
+        match scope {
+            PrimaryNodeId::Module(id) => Some(Self::Module(id)),
+            PrimaryNodeId::Impl(id) => Some(Self::Impl(id)),
+            PrimaryNodeId::Trait(id) => Some(Self::Trait(id)),
+            _ => None,
+        }
+    }
+}
+
+impl From<MacroCallOwner> for AnyNodeId {
+    fn from(owner: MacroCallOwner) -> Self {
+        match owner {
+            MacroCallOwner::Module(id) => id.into(),
+            MacroCallOwner::Impl(id) => id.into(),
+            MacroCallOwner::Trait(id) => id.into(),
+        }
+    }
+}
+
 impl MacroNode {
     /// Returns the typed ID for this macro node.
     pub fn macro_id(&self) -> MacroNodeId {

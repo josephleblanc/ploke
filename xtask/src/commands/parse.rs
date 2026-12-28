@@ -116,7 +116,6 @@ pub fn count_code_graph_nodes(g: &CodeGraph) -> usize {
         + g.statics.len()
         + g.macros.len()
         + g.use_statements.len()
-        + g.unresolved_nodes.len()
 }
 
 /// Discovery phase command

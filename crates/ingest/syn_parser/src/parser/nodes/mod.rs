@@ -11,7 +11,6 @@ mod structs;
 mod traits;
 mod type_alias;
 mod union;
-mod unresolved;
 // private ids and methods here
 mod ids;
 // ----- ids public re-exports -----
@@ -36,7 +35,7 @@ pub use enums::{EnumNode, VariantNode};
 pub use function::{FunctionNode, ParamData};
 pub use impls::ImplNode;
 pub use import::{ImportKind, ImportNode};
-pub use macros::{MacroKind, MacroNode, ProcMacroKind};
+pub use macros::{MacroCall, MacroCallOwner, MacroKind, MacroNode, ProcMacroKind};
 pub use method::{ExpectedMethodNode, MethodNode};
 pub use module::{ModDisc, ModuleKind, ModuleNode};
 pub use statics::StaticNode;
@@ -44,7 +43,6 @@ pub use structs::{FieldNode, StructNode};
 pub use traits::TraitNode;
 pub use type_alias::TypeAliasNode;
 pub use union::UnionNode;
-pub use unresolved::{UnresolvedNode, UnresolvedReason};
 
 // test structures generated with proc macros:
 // This might be kind of a dirty way to do it, but I just hope it works:

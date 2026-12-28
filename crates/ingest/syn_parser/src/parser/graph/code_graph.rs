@@ -5,8 +5,8 @@ use crate::error::SynParserError;
 use crate::parser::{
     // Updated node types
     nodes::{
-        ConstNode, FunctionNode, ImplNode, ImportNode, MacroNode, ModuleNode, StaticNode,
-        TraitNode, TypeDefNode, UnresolvedNode,
+        ConstNode, FunctionNode, ImplNode, ImportNode, MacroCall, MacroNode, ModuleNode,
+        StaticNode, TraitNode, TypeDefNode,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -39,8 +39,8 @@ pub struct CodeGraph {
     // Macros defined in the code
     pub macros: Vec<MacroNode>,
     pub use_statements: Vec<ImportNode>,
-    // Unresolved items (e.g., from include! macros that couldn't be expanded)
-    pub unresolved_nodes: Vec<UnresolvedNode>,
+    /// Macro calls in the place of items. What they expand to is not in the graph.
+    pub macro_calls: Vec<MacroCall>,
 }
 
 impl GraphAccess for CodeGraph {
@@ -142,12 +142,8 @@ impl GraphAccess for CodeGraph {
         &mut self.use_statements
     }
 
-    fn unresolved_nodes(&self) -> &[UnresolvedNode] {
-        &self.unresolved_nodes
-    }
-
-    fn unresolved_nodes_mut(&mut self) -> &mut Vec<UnresolvedNode> {
-        &mut self.unresolved_nodes
+    fn macro_calls(&self) -> &[MacroCall] {
+        &self.macro_calls
     }
 }
 
@@ -155,28 +151,41 @@ impl CodeGraph {
     pub fn merge_new(mut graphs: Vec<Self>) -> Result<Self, Box<SynParserError>> {
         let mut new_graph = graphs.pop().ok_or(SynParserError::MergeRequiresInput)?;
         for graph in graphs {
-            new_graph.append_all(graph)?;
+            new_graph.append_all(graph);
         }
 
         Ok(new_graph)
     }
 
     // ANCHOR: code_graph_append_all
-    fn append_all(&mut self, mut other: Self) -> Result<(), Box<SynParserError>> {
-        self.functions.append(&mut other.functions);
-        self.defined_types.append(&mut other.defined_types);
-        self.type_graph.append(&mut other.type_graph);
-        self.impls.append(&mut other.impls);
-        self.traits.append(&mut other.traits);
-        self.relations.append(&mut other.relations);
-        self.modules.append(&mut other.modules);
-        self.consts.append(&mut other.consts); // Added
-        self.statics.append(&mut other.statics); // Added
-        // Removed values append
-        self.macros.append(&mut other.macros);
-        self.use_statements.append(&mut other.use_statements);
-        self.unresolved_nodes.append(&mut other.unresolved_nodes);
-        Ok(())
+    pub(super) fn append_all(&mut self, other: Self) {
+        // Without `..`, so that a new field cannot be forgotten here.
+        let Self {
+            functions,
+            defined_types,
+            type_graph,
+            impls,
+            traits,
+            relations,
+            modules,
+            consts,
+            statics,
+            macros,
+            use_statements,
+            macro_calls,
+        } = other;
+        self.functions.extend(functions);
+        self.defined_types.extend(defined_types);
+        self.type_graph.extend(type_graph);
+        self.impls.extend(impls);
+        self.traits.extend(traits);
+        self.relations.extend(relations);
+        self.modules.extend(modules);
+        self.consts.extend(consts);
+        self.statics.extend(statics);
+        self.macros.extend(macros);
+        self.use_statements.extend(use_statements);
+        self.macro_calls.extend(macro_calls);
     }
     // ANCHOR_END: code_graph_append_all
 }

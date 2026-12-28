@@ -111,26 +111,16 @@ impl ParsedCodeGraph {
     }
 
     // TODO: Turn this test back on once we complete the migration to using typed ids.
-    /// Returns an iterator over the dependency names declared in the crate's Cargo.toml.
-    ///
-    /// Returns an empty iterator if the crate context (including dependency information)
-    /// is not available. This avoids cloning the names or collecting into a new structure.
-    ///
-    /// # Example
-    /// ```ignore
-    /// # use syn_parser::parser::ParsedCodeGraph; // Adjust path
-    /// # use std::collections::HashMap;
-    /// # let graph: ParsedCodeGraph = /* ... initialize ... */;
-    /// for dep_name in graph.iter_dependency_names() {
-    ///     println!("Dependency: {}", dep_name);
-    /// }
-    /// ```
-    pub fn iter_dependency_names(&self) -> impl Iterator<Item = &str> + '_ {
-        self.crate_context
-            .as_ref()
-            .map(|ctx| ctx.dependencies().names().map(|s| s.as_str())) // Map &String -> &str
-            .into_iter() // Convert Option<impl Iterator> -> impl Iterator<Item = impl Iterator>
-            .flatten() // Flatten the outer iterator
+    /// Whether `name`, as the first part of a path, is a dependency of this package. Tests may also name
+    /// those of `[dev-dependencies]`. Cargo allows `-` in names, where paths have `_`.
+    pub fn is_dependency(&self, name: &str) -> bool {
+        self.crate_context.as_ref().is_some_and(|context| {
+            let normal = context.dependencies().inner_map().keys();
+            let dev = context.dev_dependencies().inner_map().keys();
+            normal
+                .chain(dev)
+                .any(|dependency| dependency.replace('-', "_") == name)
+        })
     }
 
     #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(graph_count = graphs.len()))]
@@ -281,7 +271,6 @@ impl ParsedCodeGraph {
             pruned_module_ids,
             pruned_item_ids,
             pruned_relations,
-            unresolved_nodes: Vec::new(),
         }
     }
 
@@ -356,22 +345,7 @@ impl ParsedCodeGraph {
     // ANCHOR: parsed_graph_append_all
     #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(left_file = ?self.file_path.as_path(), right_file = ?other.file_path.as_path()))]
     pub fn append_all(&mut self, mut other: Self) -> Result<(), SynParserError> {
-        self.graph.functions.append(&mut other.graph.functions);
-        self.graph
-            .defined_types
-            .append(&mut other.graph.defined_types);
-        self.graph.type_graph.append(&mut other.graph.type_graph);
-        self.graph.impls.append(&mut other.graph.impls);
-        self.graph.traits.append(&mut other.graph.traits);
-        self.graph.relations.append(&mut other.graph.relations);
-        self.graph.modules.append(&mut other.graph.modules);
-        self.graph.consts.append(&mut other.graph.consts); // Use consts
-        self.graph.statics.append(&mut other.graph.statics); // Use statics
-        // Removed values append
-        self.graph.macros.append(&mut other.graph.macros);
-        self.graph
-            .use_statements
-            .append(&mut other.graph.use_statements);
+        self.graph.append_all(other.graph);
         self.undecided_cfgs.append(&mut other.undecided_cfgs);
 
         #[cfg(feature = "validate")]
@@ -624,8 +598,6 @@ impl ParsedCodeGraph {
         //
         // -- handle pruning items
         let mut prune_counts = PruneCounts::default();
-        tracing::debug!(unresolved_count = %self.unresolved_nodes().len(), unresolved_pruned = %pruned_items.unresolved_nodes.len());
-
         // WARN: We are not currently tracking the Field, Variant, GenericParam, or ExternCrate at
         // this granularity, removing them from the number of items being counted before and after
         // removal, since they are subfields of struct, enum, union, and TypeAlias(?)
@@ -667,6 +639,10 @@ impl ParsedCodeGraph {
             )
             .filter(|m| !pruned_item_ids.contains(&m.id.as_any()))
             .count();
+
+        self.graph
+            .macro_calls
+            .retain(|call| !pruned_item_ids.contains(&call.owner.into()));
 
         let func_count_pre = self.functions().len();
         self.functions_mut()
@@ -792,8 +768,7 @@ impl ParsedCodeGraph {
             .chain(self.graph.consts.iter().map(|n| n.any_id()))
             .chain(self.graph.statics.iter().map(|n| n.any_id()))
             .chain(self.graph.macros.iter().map(|n| n.any_id()))
-            .chain(self.graph.use_statements.iter().map(|n| n.any_id()))
-            .chain(self.graph.unresolved_nodes.iter().map(|n| n.any_id()));
+            .chain(self.graph.use_statements.iter().map(|n| n.any_id()));
         let mut any_found = false;
         for id in all_graph_ids {
             if pruned_item_ids.contains(&id) {
@@ -804,14 +779,10 @@ impl ParsedCodeGraph {
         if !any_found {
             tracing::debug!("No intersection between pruned_item_ids and all_graph_ids");
         }
-        let _unresolved_pruned_result_count = pruned_items.unresolved_nodes.len();
         if prune_counts.count_resolved() != expected_resolved_removals {
             tracing::error!("{prune_counts:#?}");
             tracing::error!(
                 diff_resolved = %prune_counts.diff_initial_resolved(),
-                diff_all = %prune_counts.diff_initial_all(),
-                unresolved_removed_count = %prune_counts.unresolved_nodes,
-                unresolved_prune_result_count = %prune_counts.unresolved_nodes,
                 pruned_count = %pruned_item_ids.len(),
                 orphan_method_count = %orphan_method_count,
                 expected_resolved_removals = %expected_resolved_removals,
@@ -1012,7 +983,6 @@ impl ParsedCodeGraph {
             + self.graph.statics.len()
             + self.graph.macros.len()
             + self.graph.use_statements.len()
-            + self.graph.unresolved_nodes.len()
     }
 
     pub fn root_file(&self) -> Result<&Path, SynParserError> {
@@ -1149,12 +1119,8 @@ impl GraphAccess for ParsedCodeGraph {
         &mut self.graph.use_statements
     }
 
-    fn unresolved_nodes(&self) -> &[UnresolvedNode] {
-        &self.graph.unresolved_nodes
-    }
-
-    fn unresolved_nodes_mut(&mut self) -> &mut Vec<UnresolvedNode> {
-        &mut self.graph.unresolved_nodes
+    fn macro_calls(&self) -> &[MacroCall] {
+        &self.graph.macro_calls
     }
 
     // Removed prune_items method to keep ParsedCodeGraph immutable for now.
@@ -1411,7 +1377,6 @@ struct PruneCounts {
     statics: usize,
     macros: usize,
     use_statements: usize,
-    unresolved_nodes: usize,
     methods: usize,
 }
 
@@ -1431,19 +1396,7 @@ impl PruneCounts {
         // + self.file_modules
     }
 
-    fn count_unresolved(&self) -> usize {
-        self.unresolved_nodes
-    }
-
-    fn count_all_removed(&self) -> usize {
-        self.count_resolved() + self.count_unresolved()
-    }
-
     fn diff_initial_resolved(&self) -> isize {
         self.pruned_items_initial as isize - self.count_resolved() as isize
-    }
-
-    fn diff_initial_all(&self) -> isize {
-        self.pruned_items_initial as isize - self.count_all_removed() as isize
     }
 }

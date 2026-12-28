@@ -119,10 +119,6 @@ pub fn collect_all_node_uuids_in_graph(graph: &ParsedCodeGraph) -> HashSet<Uuid>
         insert_any(&mut out, n.any_id());
     }
 
-    for n in graph.unresolved_nodes() {
-        insert_any(&mut out, n.any_id());
-    }
-
     collect_type_nodes(graph.type_graph(), &mut out);
 
     out

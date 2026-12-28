@@ -42,7 +42,8 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     }
 }
 
-fn compare_all() -> Result<(), XtaskError> {
+/// The packages with a saved list.
+pub fn pinned_packages() -> Result<Vec<String>, XtaskError> {
     let mut packages: Vec<String> = Vec::new();
     for entry in std::fs::read_dir(SAVED).map_err(|e| failed(SAVED, e))? {
         let path = entry.map_err(|e| failed(SAVED, e))?.path();
@@ -52,11 +53,15 @@ fn compare_all() -> Result<(), XtaskError> {
         );
     }
     packages.sort();
+    Ok(packages)
+}
+
+fn compare_all() -> Result<(), XtaskError> {
     println!(
         "{:<20} {:>6} {:>6} {:>8} {:>8} {:>6}",
         "crate", "rustc", "ploke", "derived", "missing", "extra"
     );
-    for package in packages {
+    for package in pinned_packages()? {
         let (rustc, ploke) = (
             saved_items(&package)?,
             ploke_items(&package_dir(&package)?)?,
@@ -102,12 +107,12 @@ fn minus(left: &Items, right: &Items) -> Items {
         .collect()
 }
 
-fn failed(what: impl std::fmt::Display, error: impl std::fmt::Display) -> XtaskError {
+pub fn failed(what: impl std::fmt::Display, error: impl std::fmt::Display) -> XtaskError {
     XtaskError::new(format!("{what}: {error}"))
 }
 
 /// The source of a published package, where Cargo unpacked it.
-fn package_dir(package: &str) -> Result<PathBuf, XtaskError> {
+pub fn package_dir(package: &str) -> Result<PathBuf, XtaskError> {
     let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
     let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
     let sources = home.unwrap_or_default().join("registry/src");

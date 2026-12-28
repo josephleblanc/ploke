@@ -599,6 +599,21 @@ impl<'a> CodeVisitor<'a> {
             stack
         );
     }
+    fn record_macro_call(
+        &mut self,
+        attrs: &[syn::Attribute],
+        call: &syn::Macro,
+        span: (usize, usize),
+    ) {
+        if !super::attribute_processing::should_include_item(attrs, &self.state.active_cfg) {
+            return;
+        }
+        let path = call.path.segments.iter();
+        let path = path.map(|segment| segment.ident.to_string()).collect();
+        let cfgs = super::attribute_processing::extract_cfg_strings(attrs);
+        self.state.record_macro_call(path, cfgs, span);
+    }
+
     /// Generates a new `NodeId::Synthetic` for the item being visited using the
     /// `VisitorState` helper and adds the new ID to the current module's item list.
     /// Returns the generated base `NodeId`. The caller is responsible for creating
@@ -1940,6 +1955,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         .push(TypeDefNode::TypeAlias(type_node.clone()));
                     associated_types.push(type_node);
                 }
+                syn::ImplItem::Macro(call) => {
+                    self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
+                }
                 _ => {}
             }
         }
@@ -2170,6 +2188,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                             .push(TypeDefNode::TypeAlias(type_node.clone()));
                         associated_types.push(type_node);
                     }
+                }
+                syn::TraitItem::Macro(call) => {
+                    self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
                 }
                 _ => {}
             }
@@ -2861,7 +2882,12 @@ use statement ident: {:?}
 
     // Visit macro definitions (macro_rules!)
     fn visit_item_macro(&mut self, item_macro: &'ast syn::ItemMacro) {
-        if item_macro.ident.as_ref().is_none() {
+        if item_macro.ident.is_none() {
+            self.record_macro_call(
+                &item_macro.attrs,
+                &item_macro.mac,
+                item_macro.extract_span_bytes(),
+            );
             return;
         }
         #[cfg(feature = "cfg_eval")]

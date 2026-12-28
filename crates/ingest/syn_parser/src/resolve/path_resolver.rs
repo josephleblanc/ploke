@@ -132,7 +132,7 @@ pub(super) fn shortest_public_path(
                         || import_node
                             .source_path()
                             .first()
-                            .is_some_and(|seg| graph.iter_dependency_names().any(|dep| dep == seg))
+                            .is_some_and(|seg| graph.is_dependency(seg))
                     {
                         // External: resolved_id is the ImportNode's ID (as AnyNodeId)
                         (
@@ -685,33 +685,23 @@ pub(super) fn resolve_path_relative_to(
         }
     }
 
-    // 2. Handle `tree::` prefix
-    if !remaining_segments.is_empty() && remaining_segments[0] == "tree" {
+    // 2. Handle `super::` prefix (potentially multiple times)
+    while !remaining_segments.is_empty() && remaining_segments[0] == "super" {
+        let node_path = NodePath::try_from(path_segments.to_vec())?;
+        current_module_id = tree.get_parent_module_id(current_module_id).ok_or({
+            ModuleTreeError::UnresolvedReExportTarget {
+                path: node_path,      // Original path for error
+                import_node_id: None, // Indicate failure resolving 'super'
+            }
+        })?;
         remaining_segments = &remaining_segments[1..];
         if remaining_segments.is_empty() {
-            // Path was just "tree", refers to the module ittree
+            // Path ended with "super", refers to the parent module
             return Ok(current_module_id.as_any()); // Changed: Return AnyNodeId
         }
     }
-    // 3. Handle `super::` prefix (potentially multiple times)
-    else {
-        while !remaining_segments.is_empty() && remaining_segments[0] == "super" {
-            let node_path = NodePath::try_from(path_segments.to_vec())?;
-            current_module_id = tree.get_parent_module_id(current_module_id).ok_or({
-                ModuleTreeError::UnresolvedReExportTarget {
-                    path: node_path,      // Original path for error
-                    import_node_id: None, // Indicate failure resolving 'super'
-                }
-            })?;
-            remaining_segments = &remaining_segments[1..];
-            if remaining_segments.is_empty() {
-                // Path ended with "super", refers to the parent module
-                return Ok(current_module_id.as_any()); // Changed: Return AnyNodeId
-            }
-        }
-    }
 
-    // 4. Iterative Resolution through remaining segments
+    // 3. Iterative Resolution through remaining segments
     let mut resolved_any_id: Option<AnyNodeId> = None; // Changed: Store AnyNodeId
 
     for (i, segment) in remaining_segments.iter().enumerate() {

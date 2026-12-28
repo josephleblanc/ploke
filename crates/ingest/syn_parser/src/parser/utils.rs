@@ -1,9 +1,10 @@
 use quote::ToTokens;
 use syn::{
-    ConstParam, Field, ImplItemConst, ImplItemFn, ImplItemType, ItemConst, ItemEnum,
+    ConstParam, Field, ImplItemConst, ImplItemFn, ImplItemMacro, ImplItemType, ItemConst, ItemEnum,
     ItemExternCrate, ItemFn, ItemImpl, ItemMacro, ItemMod, ItemStatic, ItemStruct, ItemTrait,
     ItemType, ItemUnion, ItemUse, Lifetime, LifetimeParam, TraitItemConst, TraitItemFn,
-    TraitItemType, TypeParam, UseGlob, UseName, UseRename, UseTree, Variant, spanned::Spanned,
+    TraitItemMacro, TraitItemType, TypeParam, UseGlob, UseName, UseRename, UseTree, Variant,
+    spanned::Spanned,
 };
 
 // ============================================================================
@@ -450,6 +451,8 @@ impl ExtractSpan for ItemExternCrate {}
 impl ExtractSpan for ItemConst {}
 impl ExtractSpan for ItemStatic {}
 impl ExtractSpan for ItemMacro {}
+impl ExtractSpan for ImplItemMacro {}
+impl ExtractSpan for TraitItemMacro {}
 impl ExtractSpan for TypeParam {}
 impl ExtractSpan for LifetimeParam {}
 impl ExtractSpan for ConstParam {}

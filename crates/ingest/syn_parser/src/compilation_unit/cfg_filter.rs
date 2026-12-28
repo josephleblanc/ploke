@@ -120,11 +120,6 @@ fn cfgs_for_uuid(graph: &ParsedCodeGraph, id: Uuid) -> Option<&[String]> {
             return Some(n.cfgs());
         }
     }
-    for n in graph.unresolved_nodes() {
-        if n.any_id().uuid() == id {
-            return Some(n.cfgs());
-        }
-    }
     if graph
         .type_graph()
         .iter()

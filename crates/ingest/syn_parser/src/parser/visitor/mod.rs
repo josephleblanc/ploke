@@ -532,9 +532,8 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         normalize_import_node(import, insertion_points);
     }
 
-    for unresolved in &mut graph.unresolved_nodes {
-        unresolved.span = remap_span_to_original(unresolved.span, insertion_points);
-        normalize_rewritten_name(&mut unresolved.name);
+    for call in &mut graph.macro_calls {
+        call.span = remap_span_to_original(call.span, insertion_points);
     }
 }
 

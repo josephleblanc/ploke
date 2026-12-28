@@ -30,8 +30,7 @@ pub use internal::{
     ConstGenericParamNodeId, ConstNodeId, EnumNodeId, FieldNodeId, FunctionNodeId,
     GenericParamNodeId, ImplNodeId, ImportNodeId, LifetimeGenericParamNodeId, MacroNodeId,
     MethodNodeId, ModuleNodeId, ParamNodeId, ReexportNodeId, StaticNodeId, StructNodeId,
-    TraitNodeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId, UnresolvedNodeId,
-    VariantNodeId,
+    TraitNodeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
 };
 // --- traits ---
 // Re-export marker traits (adjust list as needed)
