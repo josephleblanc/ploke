@@ -320,7 +320,8 @@ would load them and misread the columns. Eval starting databases are rebuilt (ca
 
 Checked again 2026-12-28 with `tools/mod_links.rs`. The parser builds the links and the schema accepts them, but `transform_parsed_graph` writes only `code_graph.relations`; the module
 trees are used for type resolution and then dropped. For `ploke-db`, 30 `ResolvesToDefinition` and 659 `ImportedBy` links are built and none is stored. Storing them is not enough for `code_item_edges`:
-`graph_resolve_edges` keeps only targets that have a `Contains` parent, and a file module has none (read). *Proved, except the last point.*
+`graph_resolve_edges` keeps only targets that have a `Contains` parent, and a file module has none (read). *Proved, except the last point.* *Fixed 2026-12-28*: every relation that a tree has and the graph does not is stored. Test:
+`the_links_of_the_module_tree_are_stored`, also after a rescan. `ReExports` is still never built.
 
 **F40. Methods lose most of their detail.** The `method` table has no parameters, generics or
 attributes. Traits and type aliases lose their generics. *Method proved; others read.*
@@ -462,7 +463,9 @@ commit only `src/` was read. The owner calls this close to a dealbreaker, becaus
 about 830 tests there. `cfg(test)` code in `src/` is indexed (ADR-021).
 
 **F69. A file mounted with `#[path]` is stored under the wrong module path.** For `#[path = "other.rs"] pub mod p;`, the file's module is stored as `crate::other`; rustc calls it `crate::p`. The module tree has
-the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.*
+the right path, but it is not written back. Exact lookup compares the stored path, so asking for an item in `crate::p` should fail. *Path proved with `tools/mod_links.rs`; the lookup was read.* *Fixed 2026-12-28*, together with worse cases found on the way: a module declared inside such a file was lost
+without a message (`tokio`, `serde`, `jiff`, `getrandom`), as were the modules of a program whose root is not `main.rs`. Paths now come from the declarations (proposed ADR-026). On 936 packages, 13 gained modules (37 in all), with 45 functions and 48 types.
+Only `regex-automata` 0.1.10 has fewer import links, five, and those had been right by accident (F94). Test file: `module_files.rs`.
 
 **F70. Where the typed IDs prove less than they seem to.** An ID's type says what kind of thing it names. These are the gaps (`tools/id_gaps.rs` for those marked proved):
 
@@ -528,7 +531,8 @@ name of a dependency for external, even if a local module has that name. *Fixed 
 Test: `a_type_path_follows_file_modules_and_prefers_local_names`.
 
 **F85. `#[cfg_attr(a, cfg(b))]` is not evaluated.** rustc adds `cfg(b)` when `a` holds, so the item may be gone; ploke keeps it. Three modules in `portable-atomic` 1.11.0 are then there twice, and the package is refused with "Duplicate
-definition path". An item that should be gone and has no twin stays without a message. *Seen 2026-12-28; the second part read, not proved. Not fixed.*
+definition path". An item that should be gone and has no twin stays without a message. *Seen 2026-12-28; the second part read, not proved.* *Fixed 2026-12-28*: the attributes of an active `cfg_attr` are added after it, also `path`, which 22 packages use to choose a file. On 936 packages, 15 gained
+modules, with 218 functions and 63 impls. Not for fields, variants and items inside a const, where `cfg` is not evaluated either (F28).
 
 **F86. `use a::B as _;` was stored with the path `a::B::_`.** The `_` was added to keep IDs apart, and went into the path too, so the import never linked. *Fixed 2026-12-28.* Test: `repeated_macros_and_imports_are_all_kept`.
 
@@ -549,3 +553,9 @@ if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the
 
 **F92. A dense search returns bare associated items before better matches.** `type Output;` is embedded as that text alone, without its trait, so it is near any short generic query. The test for `GenericUnion` found the union among the first 10
 results and now finds it at place 13, behind two such types. Trait methods without a body have the same problem. *Proved with `test_search_unions`, which now asks for 15.* Not fixed: what to embed for a short item is a design question.
+
+**F93. A library outside `src/` loses its modules.** With `path = "lib.rs"` in the manifest, `mod foo;` is `foo.rs` beside it, but discovery reads only `src/` and the root file. `gl_generator` 0.14.0 loses two modules. Now logged for each `mod` line. It is the only one of
+936 packages. *Proved. Not fixed.*
+
+**F94. An import through a glob re-export is not linked.** For `pub mod dense { pub use dense_imp::*; }`, `use dense::DenseDFA` finds nothing, since the item is not in `dense` itself. rustc follows the glob. `cargo xtask unresolved` counts these under "perhaps from a
+glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a small package. Not fixed.*

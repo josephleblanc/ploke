@@ -202,6 +202,53 @@ mod tests {
         assert_eq!(embedded(&db), [ids["kept"]].into());
     }
 
+    /// The edges between two items, by kind, source and target.
+    fn stored_edges(db: &Database) -> BTreeSet<(String, Uuid, Uuid)> {
+        let script = "?[kind, source, target] := *syntax_edge { relation_kind: kind, source_id: source, target_id: target @ 'NOW' }";
+        let rows = db.raw_query(script).expect("edges").rows;
+        let edge = |row: &Vec<DataValue>| {
+            let (source, target) = (to_uuid(&row[1]), to_uuid(&row[2]));
+            (
+                row[0].get_str().unwrap().into(),
+                source.unwrap(),
+                target.unwrap(),
+            )
+        };
+        rows.iter().map(edge).collect()
+    }
+
+    #[test]
+    fn the_links_of_the_module_tree_are_stored() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        let mounted = "#[path = \"other/doomed.rs\"]\nmod mounted;\nuse mounted::doomed as gone;\n";
+        write(package.path(), "src/other.rs", "pub struct Lamp;\n");
+        for (lib, modules, links) in [
+            (format!("{LIB}{mounted}pub use other::Lamp;\n"), 2, 2),
+            (format!("{LIB}use other::*;\n"), 1, 1),
+        ] {
+            write(package.path(), "src/lib.rs", &lib);
+            let mut output = syn_parser::try_run_phases_and_merge(package.path()).expect("parsed");
+            let trees = output.extract_module_trees();
+            let expected: BTreeSet<_> = trees[0]
+                .tree_relations()
+                .iter()
+                .map(|relation| {
+                    let (source, target) = (relation.rel().source(), relation.rel().target());
+                    let kind = relation.rel().kind_str().to_string();
+                    (kind, source.uuid(), target.uuid())
+                })
+                .collect();
+            let graph = output.extract_merged_graph().expect("a graph");
+            db.store_crate(graph, &trees).expect("stored");
+
+            assert_eq!(stored_edges(&db), expected);
+            let count = |kind: &str| expected.iter().filter(|edge| edge.0 == kind).count();
+            assert_eq!(count("ResolvesToDefinition") + count("CustomPath"), modules);
+            assert_eq!(count("ImportedBy"), links);
+        }
+    }
+
     #[test]
     fn the_same_crate_from_another_folder_is_refused() {
         let (first, second) = (package(), package());

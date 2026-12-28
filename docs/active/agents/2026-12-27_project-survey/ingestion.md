@@ -44,18 +44,13 @@ Only the library and binaries are parsed when a package has any. Tests, examples
 
 ### Stage 3: the module tree
 
-The steps in `build_module_tree_from_root_module` must run in this order:
+Since 2026-12-28 (proposed [ADR-026](../../../design/adrs/proposed/ADR-026-follow-mod-declarations-to-files.md)), `build_module_tree_from_root_module` does this:
 
-1. add all modules
-2. copy the relations
-3. link `mod foo;` lines to files
-4. apply `#[path]`
-5. correct the path index
-6. remove unlinked files
-7. link imports
+1. From the root file of a target, follow each `mod foo;` to its file, as rustc does, with `#[path]` and inline modules taken into account. A module's path is that of the declarations that lead to it.
+2. Build the tree from the reached modules only, under those paths. Files that no declaration reaches are left out of the tree and the graph.
+3. Link imports.
 
-Comments say so; the types do not enforce it. ADR-012 accepted separate types for each state, but they were not built. The path index can only be trusted
-after step 5 (ADR-025).
+Before, files were matched by a path guessed from their place on disk and corrected afterwards. That lost files without a message, for example a module declared inside a file mounted with `#[path]`.
 
 ## 2. The data model
 
@@ -73,7 +68,7 @@ missed them, which caused F61.
 - An associated const has an `AssocConstNodeId` and a free one a `ConstNodeId`, and the same for types. Each belongs to one set, so confusing the two does not compile. rustc separates them the same way (`AssocConst`, `AssocTy`).
 - `Contains` comes only from modules. The rescan panics if it finds another source.
 - `Contains` stops at a `mod foo;` line and does not continue into the file. About 15 queries in `ploke-db` climb `Contains` until
-  they reach a file, and rely on this. A stored link from the line to its file needs a different relation.
+  they reach a file, and rely on this. The link from the line to its file is a different relation.
 - A trait's `type Item;` without a default has a node without a type. Its bounds are kept on the trait, with the position and name of the item.
 - Functions defined inside a function body are not modelled (ADR-024). Items inside a const's value are, for example
   `const _: () = { impl … }`. Both are deliberate.
@@ -120,7 +115,7 @@ and a type from `std` look the same.
 - A table's key is its columns named in `ID_KEYWORDS`, plus those in `keyed_by`. If two rows share a key, the later one silently replaces the earlier (F38).
 - Every row keeps its history. See the [Cozo guide](../../../dependency_details/cozo/time-travel-in-ploke.md).
 - Rows are written one at a time. A failure part way leaves a partial crate (F44).
-- Links that exist only in the module tree are not stored: `mod` line to file, `#[path]`, imports to definitions (F39).
+- The links of the module trees are stored with the other edges since 2026-12-28: `ResolvesToDefinition` and `CustomPath` from a `mod` line to its file, and `ImportedBy` from an item to an import (F39).
 
 ## 3. What happens after an edit
 
@@ -155,7 +150,7 @@ This matters most for the loop, which edits, rescans and then looks things up.
 | 4 | Two items never share an ID | Run time, after merging | Yes, since 2026-12-28 (F52) |
 | 5 | An associated item has exactly one owner edge | Nothing | In every run I did |
 | 6 | `Contains` comes only from modules and does not cross files | Types for the first half, nothing for the second | Yes |
-| 7 | Module tree steps run in order | Nothing | Yes |
+| 7 | A module's path is that of its declarations | One walk from the root, before the tree is built | Yes, since 2026-12-28. A file used by two targets under different paths has the first one |
 | 8 | Two modules never share a path | Run time | Yes |
 | 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
 | 10 | The database holds exactly the items in the source | One function for every write, and `rescan_equals_index.rs` | Yes, for indexed code. Not for a crate that left its workspace (F74) |

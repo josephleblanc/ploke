@@ -33,7 +33,7 @@ use macros::transform_macros;
 use module::transform_modules;
 use replace_crate::{compare_crate, empty_database};
 use statics::transform_statics;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use structs::transform_structs;
 use tracing::instrument;
 use traits::transform_traits;
@@ -176,6 +176,15 @@ fn write_graph(
     type_relations.dedup();
 
     let code_graph = parsed_graph.graph;
+    // The links that only the trees have: from `mod name;` to its file, and from items to imports.
+    let mut links: BTreeSet<_> = trees
+        .iter()
+        .flat_map(|tree| tree.tree_relations())
+        .map(|relation| *relation.rel())
+        .collect();
+    for relation in &code_graph.relations {
+        links.remove(relation);
+    }
     let crate_context = parsed_graph
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
@@ -212,6 +221,7 @@ fn write_graph(
     transform_imports(db, code_graph.use_statements)?;
     tracing::trace!("{}: Starting", "relations".log_step());
     transform_relations(db, code_graph.relations)?;
+    transform_relations(db, links)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
 

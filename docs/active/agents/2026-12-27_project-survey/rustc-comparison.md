@@ -42,7 +42,8 @@ thiserror 1, tokio 117.
 - **`cfg` set by a build script (F28):** `rustix` loses its whole `backend` module. `anyhow` takes the other branch for `Backtrace` and lacks two functions.
 - **Code written by a build script:** `thiserror` includes a module, `__private18`, from a file that its build script writes.
 - **`cfg` on an associated item is ignored (F28).** Most of "extra", such as `Incoming::ffi` in `hyper`.
-- **A file mounted with `#[path]` is stored under the wrong path (F69).** `syn` has `crate::parse::discouraged`; ploke has `crate::discouraged`. This is counted in both columns.
+- **A file mounted with `#[path]` was stored under the wrong path (F69, fixed the same day).** `syn` has `crate::parse::discouraged`; ploke had `crate::discouraged`. Since the fix, `syn` has 2059 missing and 12 extra. `rustix` has 400 missing, since `cfg` inside an
+  active `cfg_attr` counts now (F85).
 
 `semver` has no differences apart from derived code. In no crate did an item that is written plainly in an active file go missing for another reason that I found, but I read the lists of the large
 crates only in part.
