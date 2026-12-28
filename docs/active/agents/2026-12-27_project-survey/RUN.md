@@ -108,3 +108,9 @@ One entry for each session: date, task, result, commit, what is next.
   the first reader. The report found five faults in linking, all fixed (F80 to F82, F84). Import links on 936 packages: four gained, none lost.
 - 2026-12-28: Task 5, plan. A macro defined again in one module gets a number in its ID, as rustc numbers repeated definitions. After merging, one linear pass checks that every ID is used once and every relation is
   there once, and a clash is an error that names both items. The count check in `prune` that panics compares sets of IDs instead.
+- 2026-12-28: **Task 5 done.** A repeated `macro_rules!` or `use` gets a number; everything else that shares an ID is refused with `SharedId`, which gives both names, their bytes and the module. The check runs after pruning, so a
+  clash in a file that no target uses does not matter. On 936 packages: four parse that did not (`ahash` 0.7.8, `matrixmultiply`, `serde_with`, `term`), and `self_cell` and `strum_macros` 0.26.4 are now refused: ploke does not
+  evaluate `#[rustversion]`, so it sees both versions of an item, and until now it lost one of them. `prune` compares sets of IDs and returns an error where it panicked. No new failures. One test of mine from task 2 failed now and
+  then because two of its packages had a function of the same name; fixed. Found: `#[cfg_attr(a, cfg(b))]` is not evaluated (F85). Next: a review of tasks 3 to 5, and task 6.
+- 2026-12-28: Task 6, plan. Part one: a type `PackagePath` that can only hold the path from the package folder to the file, and is the only path an ID or a tracking hash accepts; an impl's ID uses its header and a number, not its
+  position. Part two: associated consts and types get their own ID types, as rustc has `AssocConst` and `AssocTy`, and a trait's `type Item;` gets a node (F64). `CanonId` also hashes an absolute path, but only tests use it.

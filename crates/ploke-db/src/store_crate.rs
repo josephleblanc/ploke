@@ -259,7 +259,7 @@ mod tests {
         // Members are stored in the order of their names.
         let members = "[workspace]\nmembers = [\"lamp\", \"vase\"]\n";
         write(root, "Cargo.toml", members);
-        for (name, text) in [("lamp", "pub fn lit() {}\n"), ("vase", "")] {
+        for (name, text) in [("lamp", "pub fn bright() {}\n"), ("vase", "")] {
             std::fs::create_dir_all(root.join(name).join("src")).expect("folders");
             let manifest = MANIFEST.replace("lamp", name);
             write(root, &format!("{name}/Cargo.toml"), &manifest);
@@ -271,20 +271,20 @@ mod tests {
         let db = Database::init_with_schema().expect("database");
         db.setup_multi_embedding().expect("embedding tables");
         store(&db, &root.join("lamp")).expect("stored");
-        let lit = ids_by_name(&db)["lit"];
+        let bright = ids_by_name(&db)["bright"];
         let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
-        db.update_embeddings_batch(vec![(lit, vec![0.5; dims])])
+        db.update_embeddings_batch(vec![(bright, vec![0.5; dims])])
             .expect("embedded");
         store(&db, vase.path()).expect("stored");
 
-        write(root, "lamp/src/lib.rs", "pub fn lit() { loop {} }\n");
+        write(root, "lamp/src/lib.rs", "pub fn bright() { loop {} }\n");
         let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
         let error = db.store_workspace(parsed).expect_err("a second `vase`");
         assert!(
             matches!(error, TransformError::CrateInTwoPlaces { .. }),
             "{error}"
         );
-        assert_eq!(ids_by_name(&db)["lit"], lit);
+        assert_eq!(ids_by_name(&db)["bright"], bright);
         assert_eq!(embedded(&db), [].into());
     }
 

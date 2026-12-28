@@ -2,7 +2,7 @@
 
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
-    AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
+    AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
 use crate::parser::type_slots::TraitTypeUseId;
@@ -19,7 +19,10 @@ use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 use super::calculate_cfg_hash_bytes;
 use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
 
-use {crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::path::PathBuf, uuid::Uuid};
+use {
+    crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
+    std::path::PathBuf, uuid::Uuid,
+};
 
 pub struct VisitorState {
     pub(crate) code_graph: CodeGraph,
@@ -51,9 +54,30 @@ pub struct VisitorState {
 
     /// Ordinal for disambiguating anonymous items like `const _` within this file.
     pub(crate) anon_const_ordinal: usize,
+
+    /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
+    pub(crate) repeats: HashMap<AnyNodeId, usize>,
 }
 
 impl VisitorState {
+    /// An ID for something that Rust lets a module repeat, such as a `macro_rules!` that replaces an earlier one.
+    ///
+    /// The first keeps the ID it would have alone. Later ones get a number, as rustc numbers equal definitions.
+    pub(crate) fn repeatable_node_id(
+        &mut self,
+        name: &str,
+        kind: ItemKind,
+        cfg_bytes: Option<&[u8]>,
+    ) -> AnyNodeId {
+        let first = self.generate_synthetic_node_id(name, kind, cfg_bytes);
+        let count = self.repeats.entry(first).or_insert(0);
+        *count += 1;
+        match *count - 1 {
+            0 => first,
+            number => self.generate_synthetic_node_id(&format!("{name}#{number}"), kind, cfg_bytes),
+        }
+    }
+
     pub(crate) fn new(
         crate_namespace: Uuid,
         current_file_path: PathBuf,
@@ -90,6 +114,7 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             anon_const_ordinal: 0,
+            repeats: HashMap::new(),
         }
     }
 

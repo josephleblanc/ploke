@@ -14,6 +14,7 @@ pub mod type_relations_v2;
 #[cfg(not(feature = "typed_type_graph"))]
 pub mod type_use_resolution;
 #[cfg(feature = "typed_type_graph")]
+pub mod unique_ids;
 pub mod unresolved;
 
 #[cfg(not(feature = "type_bearing_ids"))]

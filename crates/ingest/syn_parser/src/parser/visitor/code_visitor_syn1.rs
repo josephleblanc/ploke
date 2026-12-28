@@ -257,7 +257,7 @@ impl<'a> CodeVisitor<'a> {
                 };
 
                 // Register the new node ID (but don't get parent ID, handled later)
-                let registration_result = self.register_new_node_id(
+                let registration_result = self.register_repeatable(
                     &id_key,
                     ItemKind::Import,
                     cfg_bytes, // Pass down received cfg_bytes
@@ -303,16 +303,10 @@ impl<'a> CodeVisitor<'a> {
             }
             syn1::UseTree::Rename(rename) => {
                 // Base case: Renaming an imported item.
-                let mut original_name = rename.ident.to_string();
+                let original_name = rename.ident.to_string();
                 let visible_name = rename.rename.to_string(); // The 'as' name
 
                 let span = rename.extract_span_bytes();
-
-                if visible_name.as_str() == "_" {
-                    // salt original name with "_" to prevent conflicts when both the anonymous and
-                    // a named import are used in the same file, e.g. both `use X` and `use X as _`
-                    original_name.push_str("::_");
-                }
 
                 let mut source_path = base_path; // Take ownership
                 source_path.push(original_name.clone());
@@ -322,7 +316,7 @@ impl<'a> CodeVisitor<'a> {
                 let id_key = format!("{}::{}", source_path.join("::"), visible_name);
 
                 // Register using a path-qualified key (not the visible binding alone).
-                let registration_result = self.register_new_node_id(
+                let registration_result = self.register_repeatable(
                     &id_key,
                     ItemKind::Import,
                     cfg_bytes, // Pass down received cfg_bytes
@@ -376,7 +370,7 @@ impl<'a> CodeVisitor<'a> {
                 // entire path of the glob import. `full_path_string` is the canonical synthetic-ID input.
                 let mut full_path_string = base_path.join("::");
                 full_path_string.push_str("::*");
-                let registration_result = self.register_new_node_id(
+                let registration_result = self.register_repeatable(
                     &full_path_string, // Use the literal "*" glob symbol directly.
                     ItemKind::Import,
                     cfg_bytes, // Pass down received cfg_bytes
@@ -578,6 +572,28 @@ impl<'a> CodeVisitor<'a> {
         let node_id = self
             .state
             .generate_synthetic_node_id(item_name, item_kind, cfg_bytes); // Pass cfg_bytes
+        self.register_in_module(item_name, item_kind, node_id)
+    }
+
+    /// Like `register_new_node_id`, for what Rust lets a module repeat: a `macro_rules!` and a `use`.
+    fn register_repeatable(
+        &mut self,
+        item_name: &str,
+        item_kind: ItemKind,
+        cfg_bytes: Option<&[u8]>,
+    ) -> Option<(AnyNodeId, ModuleNodeId)> {
+        let node_id = self
+            .state
+            .repeatable_node_id(item_name, item_kind, cfg_bytes);
+        self.register_in_module(item_name, item_kind, node_id)
+    }
+
+    fn register_in_module(
+        &mut self,
+        item_name: &str,
+        item_kind: ItemKind,
+        node_id: AnyNodeId,
+    ) -> Option<(AnyNodeId, ModuleNodeId)> {
         // 2. Find the parent module based on the *current path* and add the item ID.
         let parent_module_opt = self
             .state
@@ -2847,7 +2863,7 @@ use statement ident: {:?}
 
         // Register the new node ID and get parent module ID
         let registration_result =
-            self.register_new_node_id(&macro_name, ItemKind::Macro, cfg_bytes.as_deref());
+            self.register_repeatable(&macro_name, ItemKind::Macro, cfg_bytes.as_deref());
         if registration_result.is_none() {
             return;
         } // Skip if parent module not found

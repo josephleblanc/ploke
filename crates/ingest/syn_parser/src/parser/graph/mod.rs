@@ -1,6 +1,7 @@
 use crate::parser::nodes::AsAnyNodeId;
 mod code_graph;
 mod parsed_graph;
+mod unique;
 
 use crate::utils::logging::{LOG_TARGET_GRAPH_FIND, LOG_TARGET_NODE};
 use std::collections::HashMap;
@@ -12,12 +13,11 @@ use itertools::Itertools;
 use log::{debug, trace};
 pub use parsed_graph::ParsedCodeGraph;
 pub use parsed_graph::ParsedGraphError;
+pub use unique::ClashingItem;
 
 use crate::discovery::CrateContext;
 use crate::error::SynParserError;
-use crate::parser::diagnostics::{
-    TRACE_TARGET_INVARIANTS, TRACE_TARGET_PANIC_CONTEXT, emit_json_diagnostic,
-};
+use crate::parser::diagnostics::{TRACE_TARGET_PANIC_CONTEXT, emit_json_diagnostic};
 use crate::parser::nodes::*;
 use crate::utils::{LogStyle, LogStyleDebug};
 use ploke_core::IdTrait;
@@ -89,181 +89,17 @@ pub trait GraphAccess {
     }
     // ANCHOR_END: find_methods_in_module_lookup
 
+    /// Whether no relation is in the graph twice. For IDs too, see `check_unique`.
     fn validate_unique_rels(&self) -> bool {
-        let rels: &[SyntacticRelation] = self.relations(); // Use updated type
-        let mut dups = Vec::new();
-        let unique_rels = rels.iter().fold(Vec::new(), |mut acc, rel| {
-            if !acc.contains(rel) {
-                acc.push(*rel);
-            } else {
-                tracing::debug!(target: TRACE_TARGET_INVARIANTS, "duplicate relation: {}", rel);
-                dups.push(*rel);
-                self.emit_duplicate_relation_diagnostic(*rel);
-            }
-            acc
-        });
-        // WARN: Count for valid duplicate impls
-        // - These are valid, but we don't ultimately want duplicates.
-        // - Find a way to remove the duplicates in overall architecture somehow.
-        // - See known limitation #8 in ploke/docs/plans/uuid_refactor/02c_phase2_known_limitations.md
-        let mut valid_impl_dup = 0;
-        for dup in &dups {
-            debug!(target: "dup", "{:#?}", dup);
-            if let Err(e) = self.find_node_unique(dup.target()) {
-                let _ = emit_json_diagnostic(
-                    "duplicate_relation_target_lookup_error",
-                    &json!({
-                        "function": "GraphAccess::validate_unique_rels",
-                        "relation_debug": format!("{dup:?}"),
-                        "relation_display": format!("{dup}"),
-                        "target_lookup": self.node_lookup_diagnostic(dup.target()),
-                        "source_lookup": self.node_lookup_diagnostic(dup.source()),
-                        "lookup_error": e.to_string(),
-                    }),
-                );
-                match ImplNodeId::try_from(dup.target()) {
-                    Ok(id) => {
-                        let dup_impls = self.impls().iter().filter(|imp| imp.id() == id).inspect(|imp| debug!(target: "debug_dup", "dup impls | span: {:?}, name: {}, id: {}", imp.span(), imp.name(), imp.id())).map(|imp| (imp.id(), imp.span()));
-                        let unique_spans = dup_impls
-                            .clone()
-                            .collect::<HashSet<(ImplNodeId, (usize, usize))>>();
-                        // Check if all the non-unique rels have different spans.
-                        // Count the number of duplicated items and ensure that there is the same
-                        // number of duplicates of that relation.
-                        let count_non_unique = usize::max(1, unique_spans.len() - 1);
-                        let dup_count = dup_impls.count();
-                        let dup_accounted = dup_count == unique_spans.len();
-                        debug!(target: "debug_dup", "
-dup_impls.count() / 2 = {}
-unique_spans.len() = {}
-dup_accounted: {}", 
-                            ( dup_count / 2 ),
-                            unique_spans.len(),
-                            dup_accounted);
-                        if !dup_accounted {
-                            let _ = emit_json_diagnostic(
-                                "duplicate_impl_accounting_failed",
-                                &json!({
-                                    "function": "GraphAccess::validate_unique_rels",
-                                    "impl_id": id.to_string(),
-                                    "duplicate_relation": format!("{dup:?}"),
-                                    "dup_count": dup_count,
-                                    "unique_span_count": unique_spans.len(),
-                                    "source_lookup": self.node_lookup_diagnostic(dup.source()),
-                                    "target_lookup": self.node_lookup_diagnostic(dup.target()),
-                                }),
-                            );
-                            panic!(
-                                "impl with same span and id: {id}, dup_accounted: {dup_accounted}"
-                            )
-                        }
-                        // if dup_impls.count() != unique_spans.len() {panic!("impl with same span and id: {id}")}
-                        // if dup_impls.count() != unique_spans.iter().inspect(|( id, span )| debug!(target: "debug_dup", "hashset impls | span: {:?}, id: {}", span, id) ).count() {panic!("impl with same span and id: {id}")}
-                        debug!(target: "debug_dup", "continuing after checking impl dup for {id}");
-                        valid_impl_dup += count_non_unique;
-                        continue;
-                    }
-                    _ => {
-                        let _ = emit_json_diagnostic(
-                            "unexpected_duplicate_relation",
-                            &json!({
-                                "function": "GraphAccess::validate_unique_rels",
-                                "relation_debug": format!("{dup:?}"),
-                                "relation_display": format!("{dup}"),
-                                "error": e.to_string(),
-                                "source_lookup": self.node_lookup_diagnostic(dup.source()),
-                                "target_lookup": self.node_lookup_diagnostic(dup.target()),
-                            }),
-                        );
-                        panic!(
-                            "Expected unique relations, found invalid duplicate with error: {}",
-                            e
-                        )
-                    }
-                }
-            }
-            let target = self.find_node_unique(dup.target()).unwrap_or_else(|e| {
-                let _non_unique_target = self.find_any_node(dup.target().as_any());
-                self.debug_relationships();
-                let _ = emit_json_diagnostic(
-                    "duplicate_relation_target_unwrap_failed",
-                    &json!({
-                        "function": "GraphAccess::validate_unique_rels",
-                        "relation_debug": format!("{dup:?}"),
-                        "error": e.to_string(),
-                        "target_lookup": self.node_lookup_diagnostic(dup.target()),
-                    }),
-                );
-                panic!(
-                    "Expected unique relations, found duplicate with error: {}",
-                    e
-                );
-            });
-            // if let Err(e) = self.find_node_unique(dup.source()) {
-            //     match ImplNodeId::try_from(dup.source()) {
-            //         Ok(id) if 1 == self.impls().iter().filter(|imp| imp.impl_id() == id).map(|imp| imp.span).count() => {continue;},
-            //         _ => panic!(),
-            //     }
-            // }
-            let source = self.find_node_unique(dup.source()).unwrap_or_else(|e| {
-                self.debug_relationships();
-                let _ = emit_json_diagnostic(
-                    "duplicate_relation_source_unwrap_failed",
-                    &json!({
-                        "function": "GraphAccess::validate_unique_rels",
-                        "relation_debug": format!("{dup:?}"),
-                        "error": e.to_string(),
-                        "source_lookup": self.node_lookup_diagnostic(dup.source()),
-                    }),
-                );
-                panic!(
-                    "Expected unique relations, found duplicate with error: {}",
-                    e
-                );
-            });
-            target.log_node_debug();
-            source.log_node_debug();
-            if let Some(m_target) = target.as_module() {
-                debug!(target: "debug_dup", "{:#?}", m_target);
-                for (i, node) in self
-                    .modules()
-                    .iter()
-                    .filter(|m| m.path == m_target.path)
-                    .enumerate()
-                {
-                    debug!(target: "debug_dup","{}: {} | {}", "Find by Path:".log_header(), i, node.name());
-                }
-            }
-            if let Some(module_source_node) = source.as_module() {
-                debug!(target: "debug_dup","{:#?}", module_source_node);
-            }
-            for (i, module) in self
-                .modules()
-                .iter()
-                .filter(|m| m.any_id() == source.any_id())
-                .enumerate()
-            {
-                debug!(target: "debug_dup","{}: {} | {}", "Counting source:".log_header(), i, module.name());
-            }
-
-            for (i, module) in self
-                .modules()
-                .iter()
-                .filter(|m| m.id.as_any() == target.any_id())
-                .enumerate()
-            {
-                debug!(target: "debug_dup","{}: {} | {}", "Counting target:".log_header(), i, module.name());
+        let mut seen = HashSet::new();
+        let mut unique = true;
+        for relation in self.relations() {
+            if !seen.insert(*relation) {
+                self.emit_duplicate_relation_diagnostic(*relation);
+                unique = false;
             }
         }
-        let n_unique = unique_rels.len();
-        let n_unique_with_impl_dups = n_unique + valid_impl_dup;
-        let n_rels = rels.len();
-        debug!(target: "debug_dup", 
-            "\nunique_rels equal: unique {n_unique} vs {n_rels} total
-equal? {}
-unique + impl dups = {n_unique} + {valid_impl_dup} = {} vs {n_rels} total", 
-            ( n_unique == n_rels ), (n_unique + valid_impl_dup));
-        n_unique_with_impl_dups == n_rels
+        unique
     }
 
     fn debug_relationships(&self) {

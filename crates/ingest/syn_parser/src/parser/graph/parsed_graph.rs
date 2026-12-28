@@ -1,6 +1,8 @@
+#[cfg(feature = "validate")]
+use crate::parser::diagnostics::emit_json_diagnostic;
 use crate::{
     discovery::DependencyMap as _,
-    parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE, emit_json_diagnostic},
+    parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
     resolve::{
         ModuleTreeError, PruningResult, TreeRelation, UnlinkedModuleInfo, module_tree::ModuleTree,
     },
@@ -13,6 +15,7 @@ use tracing::{Level, info, info_span, instrument};
 
 use crate::utils::logging::LOG_TARGET_MOD_TREE_BUILD;
 
+use super::unique;
 use super::*;
 use thiserror::Error; // Add thiserror
 
@@ -221,7 +224,8 @@ impl ParsedCodeGraph {
 
         let mut merged = Self::merge_union_from_partition(&partition)?;
         let unreached = merged.files_outside_trees(&trees);
-        merged.prune(unreached);
+        merged.prune(unreached)?;
+        unique::check_unique(&merged)?;
         Ok((merged, trees))
     }
 
@@ -585,7 +589,7 @@ impl ParsedCodeGraph {
     /// - reviewed by JL Jul 27, 2025
     /// - edited by JL Jul 28, 2025 (added limitation re: secondary nodes)
     #[instrument(target = TRACE_TARGET_PRUNE, skip_all, fields(self.file_path = ?self.file_path.as_path()), level = Level::DEBUG)]
-    fn prune(&mut self, pruned_items: PruningResult) {
+    fn prune(&mut self, pruned_items: PruningResult) -> Result<(), SynParserError> {
         // WARN: We are pruning all the unused items from the unlinked files, but that does not
         // include the unused types currently, meaning we could be ending up with unlinked types?
         // - Look into handling this problem within the way ModuleTree is handling types. It might
@@ -597,15 +601,7 @@ impl ParsedCodeGraph {
         // inefficient and hamfisted for now. Improve this later.
         //
         // -- handle pruning items
-        let mut prune_counts = PruneCounts::default();
-        // WARN: We are not currently tracking the Field, Variant, GenericParam, or ExternCrate at
-        // this granularity, removing them from the number of items being counted before and after
-        // removal, since they are subfields of struct, enum, union, and TypeAlias(?)
-        prune_counts.pruned_items_initial = pruned_items.pruned_item_ids.len();
-        // Exclude secondary IDs and `Method`: methods live on `ImplNode` / `TraitNode` and are
-        // removed when the parent is dropped; `retain` does not consult method IDs. Counting
-        // `Method` in `len()` would inflate the expected removal count (see
-        // `diagnose_prune_counts_serde_github_clone`).
+        // Parts of an item, such as fields and methods, go with the item that holds them.
         // ANCHOR: prune_methods_and_retain
         let pruned_item_ids: HashSet<AnyNodeId> = pruned_items
             .pruned_item_ids
@@ -618,270 +614,49 @@ impl ParsedCodeGraph {
                     && !matches!(id, AnyNodeId::GenericParam(_))
                     && !matches!(id, AnyNodeId::Method(_))
             })
+            .chain(pruned_items.pruned_module_ids.iter().map(|id| id.as_any()))
             .collect();
-        prune_counts.removed_secondary_ids =
-            prune_counts.pruned_items_initial - pruned_item_ids.len();
-
-        // Methods live under `ImplNode` / `TraitNode`; module-tree BFS does not put their IDs in
-        // `pruned_item_ids`, but removing an impl/trait removes all nested methods. Those removals
-        // are counted in `prune_counts.methods` and must be added to the expected total.
-        // See `diagnose_prune_counts_serde_github_clone` in tests/full/github_clones.rs.
-        let orphan_method_count: usize = self
-            .impls()
-            .iter()
-            .filter(|n| pruned_item_ids.contains(&n.id.as_any()))
-            .flat_map(|imp| imp.methods.iter())
-            .chain(
-                self.traits()
-                    .iter()
-                    .filter(|n| pruned_item_ids.contains(&n.id.as_any()))
-                    .flat_map(|tr| tr.methods.iter()),
-            )
-            .filter(|m| !pruned_item_ids.contains(&m.id.as_any()))
-            .count();
 
         self.graph
             .macro_calls
             .retain(|call| !pruned_item_ids.contains(&call.owner.into()));
 
-        let func_count_pre = self.functions().len();
-        self.functions_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.functions = func_count_pre - self.functions().len();
-
-        let defined_types_count_pre = self.defined_types().len();
-        self.defined_types_mut()
-            .retain(|defty| !pruned_item_ids.contains(&defty.any_id()));
-        prune_counts.defined_types = defined_types_count_pre - self.defined_types().len();
-
-        let consts_count_pre = self.consts().len();
-        self.consts_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.consts = consts_count_pre - self.consts().len();
-
-        let statics_count_pre = self.statics().len();
-        self.statics_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.statics = statics_count_pre - self.statics().len();
-
-        let macros_count_pre = self.macros().len();
-        self.macros_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.macros += macros_count_pre - self.macros().len();
-
-        let use_statements_count_pre = self.use_statements().len();
-        self.use_statements_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.use_statements = use_statements_count_pre - self.use_statements().len();
-
-        let methods_count_pre = self
-            .impls()
-            .iter()
-            .flat_map(|imp| imp.methods.iter())
-            .chain(self.traits().iter().flat_map(|tr| tr.methods.iter()))
-            .count();
-        let impls_count_pre = self.impls().len();
-        self.impls_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.impls = impls_count_pre - self.impls().len();
-
-        let traits_count_pre = self.traits().len();
-        self.traits_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.traits = traits_count_pre - self.traits().len();
-
-        let methods_count_post = self
-            .impls()
-            .iter()
-            .flat_map(|imp| imp.methods.iter())
-            .chain(self.traits().iter().flat_map(|tr| tr.methods.iter()))
-            .count();
-        prune_counts.methods = methods_count_pre - methods_count_post;
+        let mut removed = HashSet::new();
+        let mut keep = |id: AnyNodeId| {
+            let pruned = pruned_item_ids.contains(&id);
+            if pruned {
+                removed.insert(id);
+            }
+            !pruned
+        };
+        self.functions_mut().retain(|node| keep(node.any_id()));
+        self.defined_types_mut().retain(|node| keep(node.any_id()));
+        self.consts_mut().retain(|node| keep(node.any_id()));
+        self.statics_mut().retain(|node| keep(node.any_id()));
+        self.macros_mut().retain(|node| keep(node.any_id()));
+        self.use_statements_mut().retain(|node| keep(node.any_id()));
+        self.impls_mut().retain(|node| keep(node.any_id()));
+        self.traits_mut().retain(|node| keep(node.any_id()));
+        self.modules_mut().retain(|node| keep(node.any_id()));
         // ANCHOR_END: prune_methods_and_retain
-
-        // -- handle pruning module ids
-        // file-based modules
-        let modules_files_pre = self.modules().len();
-        self.modules_mut()
-            .retain(|m| !pruned_items.pruned_module_ids.contains(&m.id));
-        prune_counts.file_modules = modules_files_pre - self.modules().len();
-
-        // non-file-based modules (inline and declaration)
-        let nonfile_modules_count_pre = self.modules().len();
-        self.modules_mut()
-            .retain(|m| !pruned_item_ids.contains(&m.id.as_any()));
-        prune_counts.non_file_modules = nonfile_modules_count_pre - self.modules().len();
-        if prune_counts.file_modules != pruned_items.pruned_module_ids.len() {
-            let _ = emit_json_diagnostic(
-                "prune_file_module_count_mismatch",
-                &json!({
-                    "function": "ParsedCodeGraph::prune",
-                    "file_path": self.file_path.display().to_string(),
-                    "expected_pruned_modules": pruned_items.pruned_module_ids.len(),
-                    "actual_pruned_file_modules": prune_counts.file_modules,
-                    "pruned_item_count": pruned_items.pruned_item_ids.len(),
-                }),
-            );
+        if let Some(missing) = pruned_item_ids.difference(&removed).next() {
+            return Err(SynParserError::InternalState(format!(
+                "{} of {} items to prune are not in the graph, such as {missing}",
+                pruned_item_ids.len() - removed.len(),
+                pruned_item_ids.len(),
+            )));
         }
-        assert_eq!(
-            prune_counts.file_modules,
-            pruned_items.pruned_module_ids.len(),
-            "Count of expected pruned modules vs. pruned modules does not match."
-        );
-
-        prune_counts.type_graph = self.type_graph().len();
-
-        let expected_resolved_removals = pruned_item_ids.len() + orphan_method_count;
-        let mut removed_items = Vec::new();
-        if prune_counts.count_resolved() != expected_resolved_removals {
-            for item in pruned_item_ids.iter() {
-                if self.find_node_unique(*item).is_ok() {
-                    tracing::error!("Node not removed: {}", item);
-                }
-            }
-            for item in pruned_item_ids.iter() {
-                if self.find_node_unique(*item).is_err() {
-                    removed_items.push(item);
-                    tracing::trace!(target: "debug_dup", "\nNode removed: {}", item);
-                }
-            }
-            for item in pruned_item_ids
-                .iter()
-                .filter(|i| !removed_items.contains(i))
-            {
-                tracing::error!(
-                    "\nNode contained by a removed node not found or removed: {}",
-                    item
-                );
-            }
-            tracing::trace!(target: "debug_dup", "Number of removed items: {}", removed_items.len());
-        }
-        let all_graph_ids = self
-            .graph
-            .functions
-            .iter()
-            .map(|n| n.any_id())
-            .chain(self.graph.defined_types.iter().map(|tydef| tydef.any_id()))
-            .chain(self.graph.impls.iter().map(|n| n.any_id()))
-            .chain(self.graph.traits.iter().map(|n| n.any_id()))
-            .chain(self.graph.modules.iter().map(|n| n.any_id()))
-            .chain(self.graph.consts.iter().map(|n| n.any_id()))
-            .chain(self.graph.statics.iter().map(|n| n.any_id()))
-            .chain(self.graph.macros.iter().map(|n| n.any_id()))
-            .chain(self.graph.use_statements.iter().map(|n| n.any_id()));
-        let mut any_found = false;
-        for id in all_graph_ids {
-            if pruned_item_ids.contains(&id) {
-                tracing::debug!("Found overlap: {id}");
-                any_found = true;
-            }
-        }
-        if !any_found {
-            tracing::debug!("No intersection between pruned_item_ids and all_graph_ids");
-        }
-        if prune_counts.count_resolved() != expected_resolved_removals {
-            tracing::error!("{prune_counts:#?}");
-            tracing::error!(
-                diff_resolved = %prune_counts.diff_initial_resolved(),
-                pruned_count = %pruned_item_ids.len(),
-                orphan_method_count = %orphan_method_count,
-                expected_resolved_removals = %expected_resolved_removals,
-                removed_count = %removed_items.len()
-            );
-        } else {
-            tracing::debug!(diff_resolved = %prune_counts.diff_initial_resolved(),
-                pruned_count = %pruned_item_ids.len(),
-                orphan_method_count = %orphan_method_count,
-                removed_count = %removed_items.len());
-        }
-        if prune_counts.count_resolved() != expected_resolved_removals {
-            let _ = emit_json_diagnostic(
-                "prune_resolved_count_mismatch",
-                &json!({
-                    "function": "ParsedCodeGraph::prune",
-                    "file_path": self.file_path.display().to_string(),
-                    "prune_counts": prune_counts,
-                    "expected_resolved_removals": expected_resolved_removals,
-                    "removed_count": removed_items.len(),
-                    "pruned_item_count": pruned_item_ids.len(),
-                    "orphan_method_count": orphan_method_count,
-                }),
-            );
-        }
-        assert_eq!(
-            prune_counts.count_resolved(),
-            expected_resolved_removals,
-            "Count of resolved pruned items (incl. nested methods of removed impls/traits) should equal \
-             pruned_item_ids.len() + orphan_method_count; see diagnose_prune_counts_serde_github_clone."
-        );
 
         // -- handle pruning relations
-        let relations_count_pre = self.relations().len();
-
-        // Build a set of all graph relations for O(1) membership checks.
-        // `pruned_relations` may contain tree-construction relations (e.g. `ResolvesToDefinition`,
-        // `CustomPath`) that were added to `ModuleTree::tree_relations` during tree building but
-        // were never inserted into `ParsedCodeGraph::graph.relations`.  We must only attempt to
-        // remove relations that actually live in the graph; tree-only relations have nothing to
-        // remove and must not be counted in the assertion.
-        let graph_rel_set: HashSet<_> = self.relations().iter().copied().collect();
-
-        // Verify the assumption underlying graph_pruned_count: if the graph contains duplicate
-        // SyntacticRelations the HashSet will be smaller than the Vec, which would cause
-        // graph_pruned_count to undercount and the final assert_eq to pass spuriously.
-        #[cfg(feature = "validate")]
-        {
-            if graph_rel_set.len() != relations_count_pre {
-                let _ = emit_json_diagnostic(
-                    "prune_duplicate_graph_relations_detected",
-                    &json!({
-                        "function": "ParsedCodeGraph::prune",
-                        "file_path": self.file_path.display().to_string(),
-                        "graph_rel_set_len": graph_rel_set.len(),
-                        "relations_count_pre": relations_count_pre,
-                    }),
-                );
-            }
-            assert_eq!(
-                graph_rel_set.len(),
-                relations_count_pre,
-                "Duplicate SyntacticRelations detected in graph.relations before pruning: \
-                 HashSet size ({}) != Vec size ({}). graph_pruned_count would undercount.",
-                graph_rel_set.len(),
-                relations_count_pre,
-            );
-        }
-        let graph_pruned_count = pruned_items
+        // Links that only the tree has, such as `ResolvesToDefinition`, are not in the graph.
+        let pruned_relations: HashSet<_> = pruned_items
             .pruned_relations
             .iter()
-            .filter(|tr| graph_rel_set.contains(tr.rel()))
-            .count();
-
-        let pruned_rel_set: HashSet<_> = pruned_items
-            .pruned_relations
-            .iter()
-            .map(|tr| *tr.rel())
+            .map(|relation| *relation.rel())
             .collect();
-        self.relations_mut().retain(|r| !pruned_rel_set.contains(r));
-
-        if relations_count_pre - self.relations().len() != graph_pruned_count {
-            let _ = emit_json_diagnostic(
-                "prune_relation_count_mismatch",
-                &json!({
-                    "function": "ParsedCodeGraph::prune",
-                    "file_path": self.file_path.display().to_string(),
-                    "relations_count_pre": relations_count_pre,
-                    "relations_count_post": self.relations().len(),
-                    "expected_pruned_graph_relations": graph_pruned_count,
-                    "pruned_tree_relations": pruned_items.pruned_relations.len(),
-                }),
-            );
-        }
-        assert_eq!(
-            relations_count_pre - self.relations().len(),
-            graph_pruned_count,
-            "Count of expected pruned graph relations vs. actually pruned relations does not match."
-        );
+        self.relations_mut()
+            .retain(|relation| !pruned_relations.contains(relation));
+        Ok(())
     }
 
     /// Builds the complete module-tree for this crate and prunes all items that
@@ -921,8 +696,9 @@ impl ParsedCodeGraph {
                 pruned_relations = pruned_items.pruned_relations.len()
             )
             .entered();
-            self.prune(pruned_items);
+            self.prune(pruned_items)?;
         }
+        unique::check_unique(self)?;
         Ok(tree)
     }
 
@@ -943,8 +719,9 @@ impl ParsedCodeGraph {
                 pruned_relations = pruned_items.pruned_relations.len()
             )
             .entered();
-            self.prune(pruned_items);
+            self.prune(pruned_items)?;
         }
+        unique::check_unique(self)?;
         Ok(tree)
     }
 
@@ -1357,46 +1134,5 @@ edition = "2021"
                 .expect("crate root should be file-based"),
             &selected_root
         );
-    }
-}
-
-#[derive(Debug, Default, serde::Serialize)]
-struct PruneCounts {
-    pruned_items_initial: usize,
-    removed_secondary_ids: usize,
-    functions: usize,
-    defined_types: usize,
-    type_graph: usize,
-    impls: usize,
-    traits: usize,
-    #[allow(dead_code)]
-    relations: usize,
-    file_modules: usize,
-    non_file_modules: usize,
-    consts: usize,
-    statics: usize,
-    macros: usize,
-    use_statements: usize,
-    methods: usize,
-}
-
-impl PruneCounts {
-    fn count_resolved(&self) -> usize {
-        self.functions
-            + self.defined_types
-            + self.consts
-            + self.statics
-            + self.macros
-            + self.use_statements
-            + self.impls
-            + self.traits
-            + self.methods
-            + self.non_file_modules
-        // self.removed_secondary_ids
-        // + self.file_modules
-    }
-
-    fn diff_initial_resolved(&self) -> isize {
-        self.pruned_items_initial as isize - self.count_resolved() as isize
     }
 }

@@ -376,6 +376,9 @@ If the file is kept, the second row overwrites the first in the database. `term`
 attribute macro that ploke does not evaluate. In all, 9 of 936 packages have clashing IDs: 15 macros, 3 modules (`cfg_attr` with
 `cfg`), 2 functions and 1 method (`rustversion`), 1 import (`tools/dup_ids.rs`).
 *Crash proved; overwriting read.*
+*Fixed 2026-12-28.* A repeated macro or import gets a number in its ID; the first keeps the ID it had. After merging, one pass checks that every ID and relation is there once, and a clash is an
+error that names both items (`SynParserError::SharedId`). `prune` compares sets of IDs and returns an error. Of 936 packages, `ahash` 0.7.8, `matrixmultiply`, `serde_with` and `term` now parse; `self_cell` and `strum_macros` 0.26.4, which lost an item
+in silence (`#[rustversion]`), are refused.
 
 **F53. Rebuilding the keyword index covered names only, and the loop relies on it.** **Fixed 2026-12-28.** `ploke-eval` rebuilds at
 setup and after every applied edit. A rebuild now reads each item's code first, if the service can read files. Items whose
@@ -520,3 +523,8 @@ building and linking `syn` takes 16 s and `ash` does not finish in 100 s. *Fixed
 **F84. A type path through a file module had no link.** In `file::Type`, with `mod file;`, the resolver looked for `Type` in the declaration, which has no items, and never in the file. It also took every path that starts with the
 name of a dependency for external, even if a local module has that name. *Fixed 2026-12-28:* 421,308 type links in 936 packages became 428,030, in 259 packages, with none fewer. Found by the report of task 4, as "missed".
 Test: `a_type_path_follows_file_modules_and_prefers_local_names`.
+
+**F85. `#[cfg_attr(a, cfg(b))]` is not evaluated.** rustc adds `cfg(b)` when `a` holds, so the item may be gone; ploke keeps it. Three modules in `portable-atomic` 1.11.0 are then there twice, and the package is refused with "Duplicate
+definition path". An item that should be gone and has no twin stays without a message. *Seen 2026-12-28; the second part read, not proved. Not fixed.*
+
+**F86. `use a::B as _;` was stored with the path `a::B::_`.** The `_` was added to keep IDs apart, and went into the path too, so the import never linked. *Fixed 2026-12-28.* Test: `repeated_macros_and_imports_are_all_kept`.

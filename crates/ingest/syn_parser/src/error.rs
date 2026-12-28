@@ -14,8 +14,9 @@ use ploke_core::{IdConversionError, TypeId};
 use ploke_error::{DiagnosticField, DiagnosticInfo, DiagnosticSite, DiagnosticSpan, SourceSpan};
 use thiserror::Error;
 
-use crate::parser::graph::ParsedCodeGraph;
+use crate::parser::graph::{ClashingItem, ParsedCodeGraph};
 use crate::parser::nodes::{ModuleNode, NodeError};
+use crate::parser::relations::SyntacticRelation;
 use ploke_core::ItemKind; // Import ItemKind
 
 /// Errors specific to the CodeVisitor processing.
@@ -117,6 +118,22 @@ pub enum SynParserError {
     /// Multiple nodes were found when exactly one was expected.
     #[error("Duplicate node found for ID {0} when only one was expected.")]
     DuplicateNode(AnyNodeId),
+
+    /// Two items of one package have the same ID, so that the database could keep only one of them.
+    #[error(
+        "{} (bytes {} to {}) and {} (bytes {} to {}) in module `{module}` have the same ID {id}",
+        first.name, first.span.0, first.span.1, second.name, second.span.0, second.span.1
+    )]
+    SharedId {
+        id: AnyNodeId,
+        module: String,
+        first: ClashingItem,
+        second: ClashingItem,
+    },
+
+    /// A relation is in a merged graph twice.
+    #[error("The relation {0} is in the graph twice")]
+    RepeatedRelation(SyntacticRelation),
 
     /// A duplicate `ModuleNode` was found during `ModuleTree` construction.
     #[error("Duplicate node found for ModuleNode in ModuleTree construction: {0:?} ")]
@@ -528,6 +545,8 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::Syn { .. } => "syn_parse",
             SynParserError::InternalState(_) => "internal_state",
             SynParserError::DuplicateNode(_) => "duplicate_node",
+            SynParserError::SharedId { .. } => "shared_id",
+            SynParserError::RepeatedRelation(_) => "repeated_relation",
             SynParserError::NotFound(_) => "not_found",
             SynParserError::NodeValidation(_) => "node_validation",
             SynParserError::ModuleTreeDuplicateDefnPath { .. } => "module_tree_duplicate_defn_path",
