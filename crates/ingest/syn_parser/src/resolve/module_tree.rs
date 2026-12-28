@@ -2227,10 +2227,10 @@ impl ModuleTree {
 
         // --- Step 4: Prune ModuleTree state ---
         debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruning ModuleTree structures...");
-        // Prune modules based on the initial set of unlinked module IDs
+        // A file declared inside a pruned file is unreachable too, so use the full set of pruned IDs
         let modules_before = self.modules.len();
         self.modules
-            .retain(|id, _| !initial_prunable_module_ids.contains(id));
+            .retain(|id, _| !all_prunable_item_ids.contains(&id.as_any()));
         let modules_after = self.modules.len();
         debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned modules map: {} -> {} (removed {})", modules_before, modules_after, modules_before - modules_after);
 
@@ -2304,7 +2304,7 @@ impl ModuleTree {
         if !initial_prunable_module_ids.is_empty() {
             let pending_imports_before = self.pending_imports.len();
             self.pending_imports.retain(|pending| {
-                !initial_prunable_module_ids.contains(&pending.containing_mod_id())
+                !all_prunable_item_ids.contains(&pending.containing_mod_id().as_any())
             });
             let pending_imports_after = self.pending_imports.len();
             debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned pending_imports: {} -> {} (removed {})",
@@ -2316,7 +2316,7 @@ impl ModuleTree {
             if let Some(exports) = self.pending_exports.as_mut() {
                 let pending_exports_before = exports.len();
                 exports.retain(|pending| {
-                    !initial_prunable_module_ids.contains(&pending.containing_mod_id())
+                    !all_prunable_item_ids.contains(&pending.containing_mod_id().as_any())
                 });
                 let pending_exports_after = exports.len();
                 debug!(target: LOG_TARGET_MOD_TREE_BUILD, "  Pruned pending_exports: {} -> {} (removed {})",
@@ -2327,12 +2327,9 @@ impl ModuleTree {
             }
         }
 
-        all_prunable_item_ids.retain(|item| {
-            !initial_prunable_module_ids
-                .iter()
-                .map(|m| m.as_any())
-                .any(|m| m == *item)
-        });
+        for module_id in &initial_prunable_module_ids {
+            all_prunable_item_ids.remove(&module_id.as_any());
+        }
 
         self.staged_file_definition_collisions
             .retain(|id| self.modules.contains_key(id));

@@ -11,7 +11,7 @@ use syn_parser::{
     discovery::run_discovery_phase,
     discovery::workspace::{locate_workspace_manifest, try_parse_manifest},
     error::SynParserError,
-    parse_workspace,
+    merge_parsed_files, parse_workspace,
     parser::analyze_files_parallel,
     try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
 };
@@ -221,10 +221,8 @@ pub fn run_parse_resolved(
                 let merged = parser_output.extract_merged_graph().ok_or_else(|| {
                     SynParserError::InternalState("Missing parsed code graph".to_string())
                 })?;
-                let tree = parser_output.extract_module_tree().ok_or_else(|| {
-                    SynParserError::InternalState("Missing module tree".to_string())
-                })?;
-                transform_parsed_graph(&db, merged, &tree).map_err(|err| {
+                let trees = parser_output.extract_module_trees();
+                transform_parsed_graph(&db, merged, &trees).map_err(|err| {
                     SynParserError::InternalState(format!(
                         "Failed to transform parsed graph: {err}"
                     ))
@@ -277,16 +275,7 @@ pub fn run_parse_no_transform(
 
     let graphs: Vec<_> = results.into_iter().collect::<Result<_, _>>()?;
 
-    let mut merged = ParsedCodeGraph::merge_new(graphs)?;
-    let tree = merged.build_tree_and_prune().map_err(|err| {
-        SynParserError::InternalState(format!("Failed to build module tree: {err}"))
-    })?;
-    Ok(ParserOutput {
-        merged_graph: Some(merged),
-        module_tree: Some(tree),
-        parsed_graphs_for_masks: None,
-        compilation_units: None,
-    })
+    merge_parsed_files(graphs)
 }
 
 #[cfg(test)]

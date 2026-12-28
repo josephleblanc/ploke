@@ -39,7 +39,6 @@ names and missing type IDs are errors.
 
 | What is lost | Reported? | Finding |
 |---|---|---|
-| Library of a package that also has a binary | no | F27 |
 | Items behind most `cfg` conditions | no | F28 |
 | `extern` blocks | no | F29 |
 | Items made by macros | no | F34 |

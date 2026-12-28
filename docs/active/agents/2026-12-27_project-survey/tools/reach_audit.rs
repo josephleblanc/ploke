@@ -70,7 +70,7 @@ fn main() {
     let name = p.file_name().unwrap().to_string_lossy().to_string();
     let rustc: BTreeSet<PathBuf> = std::fs::read_to_string(std::env::args().nth(2).unwrap()).unwrap().lines().map(PathBuf::from).filter(|f| f.starts_with(p.join("src"))).collect();
     let mut out = match syn_parser::try_run_phases_and_merge(&p) { Ok(o) => o, Err(_) => { println!("{}", json!({"name": name, "error": "parse"})); return } };
-    let g = out.extract_merged_graph().unwrap(); let tree = out.extract_module_tree().unwrap(); let ctx = g.crate_context.clone().unwrap();
+    let g = out.extract_merged_graph().unwrap(); let tree = out.extract_module_trees().remove(0); let ctx = g.crate_context.clone().unwrap();
     let a = ActiveCfg::from_crate_context(&ctx);
     let mut s = Seen::default(); let mut files = vec![]; rs(&p.join("src"), &mut files);
     for f in &files { if let Ok(t) = std::fs::read_to_string(f) { if let Ok(x) = syn::parse_file(&t) { walk(&x.items, f, "", false, &a, &mut s) } } }

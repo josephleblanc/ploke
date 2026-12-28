@@ -77,3 +77,12 @@
 - [~] 5.5 Design for targets, `cfg`, macros and re-exports: proposed in [ingestion-design.md](ingestion-design.md), needs the owner
 - 2026-12-27: Small fixes finished (F33, F35, F36, F38). Measured what build scripts change, and proposed the ingestion design:
   [ingestion-design.md](ingestion-design.md). Building waits for the owner.
+
+## Phase 6: fixes inside the current pipeline (approved 2026-12-28)
+
+- [x] 6.1 Library and binaries of a package are all kept (F27)
+- [ ] 6.2 `cfg`: standard platform conditions, default features, build-script names reported (F28)
+- [ ] 6.3 Search: method embeddings (F41), code text in keyword search (F42)
+- [ ] 6.4 Regenerate the local test databases
+- [ ] 6.5 Link a binary's imports to its library
+- [ ] 6.6 Merge and store time on large crates: node lookups scan whole lists

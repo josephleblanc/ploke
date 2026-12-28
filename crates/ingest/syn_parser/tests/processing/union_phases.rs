@@ -7,10 +7,8 @@
 //! [`syn_parser::compilation_unit::CompilationUnitDimensionRequest::baseline_default`] so tests stay
 //! independent of `PLOKE_CU_*` environment variables.
 //!
-//! **Fixture choice:** [`merge_union_graph_and_prune_tree`](syn_parser::parser::ParsedCodeGraph::merge_union_graph_and_prune_tree)
-//! currently errors on crates with **both** a library and a binary root (`fixture_multi_target_cu`):
-//! duplicate logical module path `crate` when merging multiple target roots. Until that is resolved,
-//! these tests use **`fixture_cfg_cu`** (lib-only) so the union pipeline completes.
+//! **Fixture choice:** these tests use `fixture_cfg_cu`, which has only a library. Packages with a
+//! library and binaries are covered in `processing/targets.rs`.
 
 use std::collections::HashSet;
 
@@ -40,7 +38,7 @@ fn union_baseline_fields() {
     .expect("union parse with baseline dimensions");
 
     let merged = out.merged_graph.take().expect("merged graph");
-    out.module_tree.take().expect("module tree");
+    assert_eq!(out.module_trees.len(), 1, "one tree per target");
     out.parsed_graphs_for_masks
         .take()
         .expect("parsed_graphs_for_masks");
@@ -129,7 +127,7 @@ fn union_crate() {
         try_run_phases_union_for_crate(&crate_root).expect("try_run_phases_union_for_crate");
 
     let merged = out.merged_graph.take().expect("merged graph");
-    out.module_tree.take().expect("module tree");
+    assert_eq!(out.module_trees.len(), 1, "one tree per target");
     let masks = out
         .parsed_graphs_for_masks
         .take()

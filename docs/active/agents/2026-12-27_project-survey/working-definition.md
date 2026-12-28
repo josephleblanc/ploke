@@ -49,7 +49,7 @@ u    the compilation unit: Cargo target, triple, profile, features
 |---|---|---|
 | An edge can join only the kinds of item it is meant for | ADR-013, ADR-014 | yes |
 | A link is stored only when proved; failures are reported by the resolver, not stored as a guess | `parser/relations.rs` | Half: nothing is guessed, but failures are not reported (F31) |
-| What cannot be parsed correctly fails, with no "unknown" bucket | Owner; KL-002 policy | no: silent losses (F27 to F34) |
+| What cannot be parsed correctly fails, with no "unknown" bucket | Owner; KL-002 policy | no: silent losses (F28 to F34) |
 | A stale graph is not a graph of this source | evalnomicon | Each edit is checked by hash; no whole-graph identity was found |
 | Ingested stages have different types, so steps cannot be skipped | ADR-012 | Not found in the code |
 | Bodies of functions are not modelled as items | ADR-024 | yes |
@@ -63,7 +63,7 @@ u    the compilation unit: Cargo target, triple, profile, features
 | Lookup and edges | Exact path to one item | The tool text promises "positive proof if the item does not exist". Today a miss may only mean ploke lost it |
 | Semantic edit | One item, one editable span, unchanged since it was read | Edits are refused, or the model falls back to text patches |
 | `ploke-eval`, benchmark runs | The same graph, over the benchmark's repository | A parser gap looks like a bad model or prompt |
-| `ploke-eval`, the loop | `EditableSurface = Γ_a \ ProtectedCore`: what a parent may change is defined on the graph | Code outside the graph is outside the definition. ploke's own libraries are mostly missing (F27) |
+| `ploke-eval`, the loop | `EditableSurface = Γ_a \ ProtectedCore`: what a parent may change is defined on the graph | Code outside the graph is outside the definition. In ploke itself that is mostly code behind `cfg` (F28) |
 
 So the TUI and the loop are two users of one graph. The loop needs it more: it measures changes to
 ploke by how agents perform with this graph, so a silent gap becomes noise in the results.

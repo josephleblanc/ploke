@@ -273,6 +273,55 @@ async fn targeted_scan_refreshes_changed_member_independent_of_focus() {
     );
 }
 
+/// Indexing keeps a package's library and its binary, and a rescan refreshes files of either one.
+#[tokio::test]
+async fn rescan_refreshes_library_and_binary_files() {
+    let package = tempfile::tempdir().expect("temp package");
+    let package_root = std::fs::canonicalize(package.path()).expect("canonical package root");
+    let src = package_root.join("src");
+    std::fs::create_dir_all(&src).expect("create src");
+    std::fs::write(
+        package_root.join("Cargo.toml"),
+        "[package]\nname = \"two_targets\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("write manifest");
+    let lib_file = src.join("lib.rs");
+    let main_file = src.join("main.rs");
+    std::fs::write(&lib_file, "pub fn lib_before() {}\n").expect("write lib");
+    std::fs::write(&main_file, "fn main() {}\nfn bin_before() {}\n").expect("write main");
+
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    index_workspace(
+        &state,
+        &event_bus,
+        Some(IndexTargetDir::new(package_root)),
+        true,
+    )
+    .await;
+    assert!(function_exists(&state.db, "lib_before"));
+    assert!(function_exists(&state.db, "bin_before"));
+
+    std::fs::write(&lib_file, "pub fn lib_after() {}\n").expect("change lib");
+    std::fs::write(&main_file, "fn main() {}\nfn bin_after() {}\n").expect("change main");
+    let (scan_tx, scan_rx) = tokio::sync::oneshot::channel();
+    scan_paths_for_change_for_test(&state, &event_bus, vec![lib_file, main_file], scan_tx)
+        .await
+        .expect("targeted scan");
+    let changed = scan_rx.await.expect("scan sender").expect("files changed");
+
+    assert_eq!(changed.len(), 2);
+    for (name, stored) in [
+        ("lib_before", false),
+        ("bin_before", false),
+        ("lib_after", true),
+        ("bin_after", true),
+        ("main", true),
+    ] {
+        assert_eq!(function_exists(&state.db, name), stored, "{name}");
+    }
+}
+
 /// A pass here proves workspace status surfaces manifest drift instead of
 /// silently absorbing added or removed members.
 #[tokio::test]

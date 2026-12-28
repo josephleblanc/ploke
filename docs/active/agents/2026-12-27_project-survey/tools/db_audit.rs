@@ -22,7 +22,7 @@ fn main() {
     let mut out = match syn_parser::try_run_phases_and_merge(&p) { Ok(o) => o, Err(_) => { println!("{}", json!({"name": name, "error": "parse"})); return } };
     let parse_ms = t0.elapsed().as_millis() as u64;
     let g: ParsedCodeGraph = out.extract_merged_graph().unwrap();
-    let tree = out.extract_module_tree().unwrap();
+    let tree = out.extract_module_trees().remove(0);
     let t1 = Instant::now();
     let rep = match resolve_type_relations_after_tree(&g, &tree) { Ok(r) => r, Err(e) => { println!("{}", json!({"name": name, "error": format!("resolve: {e}")})); return } };
     let resolve_ms = t1.elapsed().as_millis() as u64;

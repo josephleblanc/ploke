@@ -143,7 +143,7 @@ fn main() {
     ids.extend(g.use_statements().iter().map(|n| n.any_id()));
     for n in g.impls() { ids.insert(n.any_id()); ids.extend(n.methods.iter().map(|m| m.any_id())); }
     for n in g.traits() { ids.insert(n.any_id()); ids.extend(n.methods.iter().map(|m| m.any_id())); }
-    let tree = out.extract_module_tree().unwrap();
+    let tree = out.extract_module_trees().remove(0);
     let (mut unres, mut linked) = (0usize, 0usize); let mut un: BTreeMap<&str, usize> = BTreeMap::new(); let mut un_ex: Vec<String> = vec![];
     for r in tree.tree_relations() { if let syn_parser::parser::relations::SyntacticRelation::ImportedBy { source, target } = r.rel() { if matches!(AnyNodeId::from(*source), AnyNodeId::Unresolved(_)) { unres += 1; if let Some(n) = g.use_statements().iter().find(|n| n.id == *target) { let p = n.source_path(); let s = p.iter().find(|s| !s.is_empty()).cloned().unwrap_or_default(); let k = if ["crate","self","super"].contains(&s.as_str()) { un_ex.push(p.join("::")); "local" } else if ["std","core","alloc"].contains(&s.as_str()) { "std" } else if g.iter_dependency_names().any(|d| d.replace('-', "_") == s) { "dependency" } else { "other" }; *un.entry(k).or_insert(0usize) += 1; } } else { linked += 1 } } }
     println!("{}", json!({"name": name, "imports_unresolved": unres, "un": un, "un_ex": un_ex.iter().take(3).collect::<Vec<_>>(), "imports_linked": linked, "graph": {"fn": g.functions().len(), "types": g.defined_types().len(), "impl": g.impls().len(), "trait": g.traits().len(),

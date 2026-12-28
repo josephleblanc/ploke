@@ -6,7 +6,7 @@ use crate::{
     },
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 use tracing::{Level, info, info_span, instrument};
@@ -48,14 +48,6 @@ pub struct RootGraphPartition {
 }
 
 impl RootGraphPartition {
-    pub fn select_default_root_path(&self) -> Result<&Path, SynParserError> {
-        self.selected_root_paths
-            .iter()
-            .min_by(|a, b| root_selection_key(a).cmp(&root_selection_key(b)))
-            .map(PathBuf::as_path)
-            .ok_or(SynParserError::MergeRequiresInput)
-    }
-
     pub fn merge_for_root(&self, selected_root: &Path) -> Result<ParsedCodeGraph, SynParserError> {
         let root_graph = self
             .root_graphs
@@ -158,7 +150,7 @@ impl ParsedCodeGraph {
         }
 
         let mut ordered_selected_roots = selected_root_paths.into_iter().collect_vec();
-        ordered_selected_roots.sort_by_key(|path| root_selection_key(path));
+        ordered_selected_roots.sort();
 
         let mut root_graphs = Vec::new();
         let mut non_root_graphs = Vec::new();
@@ -215,35 +207,94 @@ impl ParsedCodeGraph {
         Self::merge_union_all_roots(graphs)
     }
 
-    /// Partition `parsed_graphs`, merge **all** Cargo target roots into one graph, then
-    /// [`Self::build_tree_and_prune`]. Used for union ingest (one transformed graph per crate
-    /// namespace, with per-compilation-unit structural masks stored separately).
-    pub fn merge_union_graph_and_prune_tree(
-        parsed_graphs: Vec<Self>,
-    ) -> Result<(Self, ModuleTree), SynParserError> {
-        let partition = Self::partition_by_selected_roots(parsed_graphs)?;
+    /// Merges the files of one package and builds a [`ModuleTree`] for each Cargo target root.
+    ///
+    /// `crate::` means something different in a library and in each binary, so targets are linked
+    /// separately. The graph is shared: it keeps every file that at least one target reaches, once.
+    #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(graph_count = graphs.len()))]
+    pub fn merge_targets(graphs: Vec<Self>) -> Result<(Self, Vec<ModuleTree>), SynParserError> {
+        let partition = Self::partition_by_selected_roots(graphs)?;
+        let mut trees = Vec::with_capacity(partition.selected_root_paths.len());
+        for root in &partition.selected_root_paths {
+            let (tree, _) = partition
+                .merge_for_root(root)?
+                .build_module_tree_for_root_path(root)
+                .map_err(|err| {
+                    SynParserError::InternalState(format!("Failed to build module tree: {err}"))
+                })?;
+            trees.push(tree);
+        }
+
         let mut merged = Self::merge_union_from_partition(&partition)?;
-        let tree = merged.build_tree_and_prune().map_err(|e| {
-            SynParserError::InternalState(format!("merge_union_graph_and_prune_tree: {e}"))
-        })?;
-        Ok((merged, tree))
+        let unreached = merged.files_outside_trees(&trees);
+        merged.prune(unreached);
+        Ok((merged, trees))
     }
 
+    /// Lists the file modules that no tree contains and, separately, what is defined in them.
+    fn files_outside_trees(&self, trees: &[ModuleTree]) -> PruningResult {
+        let pruned_module_ids: HashSet<ModuleNodeId> = self
+            .modules()
+            .iter()
+            .filter(|module| module.is_file_based())
+            .map(|module| module.id)
+            .filter(|id| !trees.iter().any(|tree| tree.modules().contains_key(id)))
+            .collect();
+
+        let mut children: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+        for relation in self.relations() {
+            children
+                .entry(relation.source())
+                .or_default()
+                .push(relation.target());
+        }
+        let mut pruned_item_ids: HashSet<AnyNodeId> =
+            pruned_module_ids.iter().map(|id| id.as_any()).collect();
+        let mut queue = pruned_item_ids.iter().copied().collect_vec();
+        while let Some(id) = queue.pop() {
+            for child in children.get(&id).into_iter().flatten() {
+                if pruned_item_ids.insert(*child) {
+                    queue.push(*child);
+                }
+            }
+        }
+
+        let pruned_relations = self
+            .relations()
+            .iter()
+            .filter(|relation| {
+                pruned_item_ids.contains(&relation.source())
+                    || pruned_item_ids.contains(&relation.target())
+            })
+            .copied()
+            .map(TreeRelation::new)
+            .collect();
+        pruned_item_ids.retain(
+            |id| !matches!(id, AnyNodeId::Module(module) if pruned_module_ids.contains(module)),
+        );
+
+        PruningResult {
+            pruned_module_ids,
+            pruned_item_ids,
+            pruned_relations,
+            unresolved_nodes: Vec::new(),
+        }
+    }
+
+    /// Merges the files of a single target. Use [`Self::merge_targets`] for a whole package.
     #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(graph_count = graphs.len()), level = Level::DEBUG)]
     pub fn merge_new(mut graphs: Vec<Self>) -> Result<Self, SynParserError> {
-        let selected_root_paths: HashSet<PathBuf> = graphs
+        let roots = graphs
             .iter()
             .filter(|graph| graph.crate_context.is_some())
-            .map(|graph| graph.file_path.clone())
-            .collect();
-        if selected_root_paths.len() > 1 {
-            let selected_root = selected_root_paths
-                .iter()
-                .min_by(|a, b| root_selection_key(a).cmp(&root_selection_key(b)))
-                .expect("selected_root_paths is non-empty when len() > 1")
-                .clone();
-            graphs
-                .retain(|graph| graph.crate_context.is_none() || graph.file_path == selected_root);
+            .map(|graph| graph.file_path.display())
+            .unique_by(|path| path.to_string())
+            .collect_vec();
+        if roots.len() > 1 {
+            return Err(SynParserError::InternalState(format!(
+                "merge_new takes the files of one target, but found the roots {}",
+                roots.iter().join(", ")
+            )));
         }
 
         let mut new_graph = { graphs.pop().ok_or(SynParserError::MergeRequiresInput)? };
@@ -579,7 +630,7 @@ impl ParsedCodeGraph {
         // `Method` in `len()` would inflate the expected removal count (see
         // `diagnose_prune_counts_serde_github_clone`).
         // ANCHOR: prune_methods_and_retain
-        let pruned_item_ids = pruned_items
+        let pruned_item_ids: HashSet<AnyNodeId> = pruned_items
             .pruned_item_ids
             .iter()
             .copied()
@@ -590,7 +641,7 @@ impl ParsedCodeGraph {
                     && !matches!(id, AnyNodeId::GenericParam(_))
                     && !matches!(id, AnyNodeId::Method(_))
             })
-            .collect_vec();
+            .collect();
         prune_counts.removed_secondary_ids =
             prune_counts.pruned_items_initial - pruned_item_ids.len();
 
@@ -598,19 +649,18 @@ impl ParsedCodeGraph {
         // `pruned_item_ids`, but removing an impl/trait removes all nested methods. Those removals
         // are counted in `prune_counts.methods` and must be added to the expected total.
         // See `diagnose_prune_counts_serde_github_clone` in tests/full/github_clones.rs.
-        let pruned_id_set: HashSet<AnyNodeId> = pruned_item_ids.iter().copied().collect();
         let orphan_method_count: usize = self
             .impls()
             .iter()
-            .filter(|n| pruned_id_set.contains(&n.id.as_any()))
+            .filter(|n| pruned_item_ids.contains(&n.id.as_any()))
             .flat_map(|imp| imp.methods.iter())
             .chain(
                 self.traits()
                     .iter()
-                    .filter(|n| pruned_id_set.contains(&n.id.as_any()))
+                    .filter(|n| pruned_item_ids.contains(&n.id.as_any()))
                     .flat_map(|tr| tr.methods.iter()),
             )
-            .filter(|m| !pruned_id_set.contains(&m.id.as_any()))
+            .filter(|m| !pruned_item_ids.contains(&m.id.as_any()))
             .count();
 
         let func_count_pre = self.functions().len();
@@ -749,14 +799,6 @@ impl ParsedCodeGraph {
         if !any_found {
             tracing::debug!("No intersection between pruned_item_ids and all_graph_ids");
         }
-        let unique_pruned_item_ids = pruned_item_ids.iter().unique().collect_vec();
-        if unique_pruned_item_ids.len() != pruned_item_ids.len() {
-            tracing::debug!(
-                "pruned_item_ids: unique: {}, total: {}",
-                unique_pruned_item_ids.len(),
-                pruned_item_ids.len()
-            );
-        }
         let _unresolved_pruned_result_count = pruned_items.unresolved_nodes.len();
         if prune_counts.count_resolved() != expected_resolved_removals {
             tracing::error!("{prune_counts:#?}");
@@ -839,11 +881,12 @@ impl ParsedCodeGraph {
             .filter(|tr| graph_rel_set.contains(tr.rel()))
             .count();
 
-        self.relations_mut().retain(|r| {
-            !pruned_items
-                .pruned_relations
-                .contains(&TreeRelation::new(*r))
-        });
+        let pruned_rel_set: HashSet<_> = pruned_items
+            .pruned_relations
+            .iter()
+            .map(|tr| *tr.rel())
+            .collect();
+        self.relations_mut().retain(|r| !pruned_rel_set.contains(r));
 
         if relations_count_pre - self.relations().len() != graph_pruned_count {
             let _ = emit_json_diagnostic(
@@ -1245,10 +1288,17 @@ mod tests {
                 // pruning_result.pruned_relations.len()
             );
         }
-        let all_mod_ids_with_pruned: Vec<&ModuleNodeId> = tree
+        // Modules nested in a pruned file are listed with the other pruned items.
+        let nested_in_pruned = pruning_result
+            .pruned_item_ids
+            .iter()
+            .filter_map(|id| ModuleNodeId::try_from(*id).ok());
+        let all_mod_ids_with_pruned: Vec<ModuleNodeId> = tree
             .modules()
             .keys()
             .chain(pruning_result.pruned_module_ids.iter())
+            .copied()
+            .chain(nested_in_pruned)
             .collect();
         assert_eq!(
             merged.modules().len(),
@@ -1306,51 +1356,6 @@ edition = "2021"
     }
 
     #[test]
-    fn selected_root_policy_prefers_main_then_lib_then_deterministic_first() {
-        let partition = RootGraphPartition {
-            root_graphs: vec![],
-            merged_non_root_graph: None,
-            selected_root_paths: vec![
-                PathBuf::from("/tmp/z.rs"),
-                PathBuf::from("/tmp/lib.rs"),
-                PathBuf::from("/tmp/main.rs"),
-            ],
-        };
-        assert_eq!(
-            partition
-                .select_default_root_path()
-                .unwrap()
-                .file_name()
-                .and_then(|f| f.to_str()),
-            Some("main.rs")
-        );
-
-        let partition = RootGraphPartition {
-            root_graphs: vec![],
-            merged_non_root_graph: None,
-            selected_root_paths: vec![PathBuf::from("/tmp/lib.rs"), PathBuf::from("/tmp/a.rs")],
-        };
-        assert_eq!(
-            partition
-                .select_default_root_path()
-                .unwrap()
-                .file_name()
-                .and_then(|f| f.to_str()),
-            Some("lib.rs")
-        );
-
-        let partition = RootGraphPartition {
-            root_graphs: vec![],
-            merged_non_root_graph: None,
-            selected_root_paths: vec![PathBuf::from("/tmp/b.rs"), PathBuf::from("/tmp/a.rs")],
-        };
-        assert_eq!(
-            partition.select_default_root_path().unwrap(),
-            Path::new("/tmp/a.rs")
-        );
-    }
-
-    #[test]
     fn peeled_root_builds_tree_without_duplicate_crate_roots() {
         let tmp = tempdir().unwrap();
         let crate_root = tmp.path().join("peeled_root_pkg");
@@ -1378,7 +1383,7 @@ edition = "2021"
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let partition = ParsedCodeGraph::partition_by_selected_roots(parsed).unwrap();
-        let selected_root = partition.select_default_root_path().unwrap().to_path_buf();
+        let selected_root = crate_root.join("src/main.rs");
 
         let mut merged = partition.merge_for_root(&selected_root).unwrap();
         merged

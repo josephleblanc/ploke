@@ -12,9 +12,9 @@ Nothing has been run against a live model, and no UI has been opened.
 | Capability | Status | Evidence |
 |---|---|---|
 | Parse a crate | partly works | 918 of 936 published crates parse without an error, but that hides large losses: `serde_core` comes out empty and `tokio` keeps 45 of 286 files. Against rustc, 85% of files are kept ([compilation-model.md](compilation-model.md)) |
-| Parse a package with a library and a binary | **broken** | The library is dropped, including in `ploke-tui` and `ploke-eval` (F27) |
+| Parse a package with a library and a binary | works | Every library and binary is kept (F27, fixed 2026-12-28). A binary's imports are not yet linked to its library |
 | Parse a crate, edition 2015 | partly works | Lost files fixed (F23). Generic parameters and associated items are still missing (F10) |
-| Parse a workspace | partly works | Parses ploke itself without an error, but keeps almost nothing of its main crates (F27). One failing member fails everything (F13) |
+| Parse a workspace | partly works | Parses ploke itself. `ploke-egui` still loses about a third of its functions to `cfg` (F28). One failing member fails everything (F13) |
 | Resolve type names to definitions | partly works | Misses are not reported (F31). Tests pass on fixtures. Five real-crate snapshots could not be tested here |
 | Trait resolution | partly works | Names resolve in 18 of 19 probe shapes; one glob re-export case fails (F37). Matching impls to bounds or method calls does not exist |
 | Call resolution | not on this branch | PR 74 resolves 24% of calls on real crates and counts the rest honestly (F45) |

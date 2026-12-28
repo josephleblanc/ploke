@@ -26,13 +26,9 @@ pub fn transform_parsed_workspace(
                 "ParsedWorkspace crate was missing its merged graph".to_string(),
             )
         })?;
-        let module_tree = parser_output.extract_module_tree().ok_or_else(|| {
-            TransformError::Transformation(
-                "ParsedWorkspace crate was missing its module tree".to_string(),
-            )
-        })?;
+        let module_trees = parser_output.extract_module_trees();
 
-        transform_parsed_graph(db, merged_graph, &module_tree)?;
+        transform_parsed_graph(db, merged_graph, &module_trees)?;
     }
 
     Ok(())

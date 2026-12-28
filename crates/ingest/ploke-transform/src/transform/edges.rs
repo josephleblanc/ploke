@@ -80,7 +80,7 @@
 
 use cozo::{Db, MemStorage};
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
+use syn_parser::parser::relations::TypeRelation;
 use tracing::instrument;
 
 use super::*;
@@ -106,10 +106,10 @@ pub(super) fn transform_relations(
 #[instrument(skip_all)]
 pub(super) fn transform_type_relations(
     db: &Db<MemStorage>,
-    report: &TypeRelationReport,
+    relations: &[TypeRelation],
 ) -> Result<(), TransformError> {
     let schema = &TypeRelationSchema::SCHEMA;
-    for relation in &report.relations {
+    for relation in relations {
         schema.insert_relation(db, relation)?;
     }
     Ok(())

@@ -10,18 +10,8 @@ pub(super) enum TypePathDepth {
 
 pub(super) fn setup_typed_fixture_db(fixture: &'static str) -> Result<Database, DbError> {
     setup_typed_db_from_parser_output(
-        syn_parser::ParserOutput {
-            merged_graph: Some(
-                syn_parser::parser::ParsedCodeGraph::merge_new(
-                    ploke_test_utils::test_run_phases_and_collect(fixture),
-                )
-                .map_err(|err| DbError::QueryExecution(err.to_string()))?,
-            ),
-            module_tree: None,
-            parsed_graphs_for_masks: None,
-            compilation_units: None,
-        },
-        Some(fixture),
+        syn_parser::merge_parsed_files(ploke_test_utils::test_run_phases_and_collect(fixture))
+            .map_err(|err| DbError::QueryExecution(err.to_string()))?,
     )
 }
 
@@ -29,7 +19,7 @@ pub(super) fn setup_typed_corpus_db(corpus_dir: &'static str) -> Result<Database
     let root = ploke_common::fixture_github_clones_dir().join(corpus_dir);
     let output = syn_parser::try_run_phases_and_merge(&root)
         .map_err(|err| DbError::QueryExecution(err.to_string()))?;
-    setup_typed_db_from_parser_output(output, None)
+    setup_typed_db_from_parser_output(output)
 }
 
 pub(super) fn setup_typed_backup_db(
@@ -41,29 +31,15 @@ pub(super) fn setup_typed_backup_db(
 
 fn setup_typed_db_from_parser_output(
     mut output: syn_parser::ParserOutput,
-    fixture_name_for_tree: Option<&'static str>,
 ) -> Result<Database, DbError> {
     let db = Db::new(MemStorage::default()).expect("in-memory cozo db");
     db.initialize().expect("initialize cozo db");
     create_schema_all(&db).map_err(|err| DbError::QueryExecution(err.to_string()))?;
 
-    let mut merged = output
+    let merged = output
         .extract_merged_graph()
         .ok_or_else(|| DbError::QueryExecution("parser output missing merged graph".into()))?;
-    let tree = match output.extract_module_tree() {
-        Some(tree) => tree,
-        None => match fixture_name_for_tree {
-            Some(_) => merged
-                .build_tree_and_prune()
-                .map_err(|err| DbError::QueryExecution(err.to_string()))?,
-            None => {
-                return Err(DbError::QueryExecution(
-                    "parser output missing module tree".into(),
-                ));
-            }
-        },
-    };
-    transform_parsed_graph(&db, merged, &tree)
+    transform_parsed_graph(&db, merged, &output.extract_module_trees())
         .map_err(|err| DbError::QueryExecution(err.to_string()))?;
 
     Ok(Database::new(db))

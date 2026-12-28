@@ -569,8 +569,6 @@ fn test_module_tree_imports_fixture_nodes() {
             false,
             false,
         ),
-        // --- From new_test_module.rs -> tests module (`use super::*;`) ---
-        ("super".to_string(), true, false),
         // --- Imports from other files in fixture_nodes ---
         ("std::fmt::Debug".to_string(), false, false), // From traits.rs
         ("super::SimpleStruct".to_string(), false, false), // From impls.rs (use super::structs::SimpleStruct) - Path relative to impls.rs
@@ -653,15 +651,6 @@ In Actual missing from Expected: {:#?}\n",
         .map(|p| p.import_node())
         .expect("Glob import 'std::env::*' not found");
     assert_eq!(glob_import.visible_name, "std::env::*");
-
-    let super_glob_import = tree
-        .pending_imports()
-        .iter()
-        .find(|p| p.import_node().is_glob && p.import_node().source_path.join("::") == "super")
-        .map(|p| p.import_node())
-        .expect("Glob import 'super::*' not found");
-    assert_eq!(super_glob_import.visible_name, "super::*");
-    assert!(super_glob_import.is_inherited_use());
 
     let extern_serde = tree
         .pending_imports()

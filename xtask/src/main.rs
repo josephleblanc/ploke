@@ -1557,17 +1557,12 @@ fn setup_db_full_parse_target(target: &Path) -> Result<cozo::Db<cozo::MemStorage
 
     let mut output = syn_parser::try_run_phases_and_merge(target)
         .map_err(|err| format!("parse and merge target {}: {err}", target.display()))?;
-    let mut merged = output
+    let merged = output
         .extract_merged_graph()
         .ok_or_else(|| "parser output missing merged graph".to_string())?;
-    let tree = match output.extract_module_tree() {
-        Some(tree) => tree,
-        None => merged
-            .build_tree_and_prune()
-            .map_err(|err| format!("build module tree: {err}"))?,
-    };
+    let trees = output.extract_module_trees();
 
-    ploke_transform::transform::transform_parsed_graph(&db, merged, &tree)
+    ploke_transform::transform::transform_parsed_graph(&db, merged, &trees)
         .map_err(|err| format!("transform parsed graph: {err}"))?;
     Ok(db)
 }

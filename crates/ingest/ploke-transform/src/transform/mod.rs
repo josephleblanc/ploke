@@ -92,7 +92,7 @@ pub fn transform_code_graph(
     transform_types(db, code_graph.type_graph)?;
 
     // Transform functions
-    transform_functions(db, code_graph.functions, tree)?;
+    transform_functions(db, code_graph.functions, std::slice::from_ref(tree))?;
 
     // Transform defined types (structs, enums, etc.)
     //  TODO: Refactor CodeGraph to split these nodes into their own collections.
@@ -130,12 +130,17 @@ pub fn transform_code_graph(
 pub fn transform_parsed_graph(
     db: &Db<MemStorage>,
     parsed_graph: ParsedCodeGraph,
-    tree: &ModuleTree,
+    trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
-    let type_relation_report =
-        resolve_type_relations_after_tree(&parsed_graph, tree).map_err(|err| {
+    let mut type_relations = Vec::new();
+    for tree in trees {
+        let report = resolve_type_relations_after_tree(&parsed_graph, tree).map_err(|err| {
             TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
         })?;
+        type_relations.extend(report.relations);
+    }
+    type_relations.sort_unstable();
+    type_relations.dedup();
 
     let code_graph = parsed_graph.graph;
     let crate_context = parsed_graph
@@ -147,7 +152,7 @@ pub fn transform_parsed_graph(
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());
-    transform_functions(db, code_graph.functions, tree)?;
+    transform_functions(db, code_graph.functions, trees)?;
 
     tracing::trace!("{}: Starting", "defined_types".log_step());
     transform_defined_types(db, code_graph.defined_types)?;
@@ -169,7 +174,7 @@ pub fn transform_parsed_graph(
     tracing::trace!("{}: Starting", "relations".log_step());
     transform_relations(db, code_graph.relations)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
-    transform_type_relations(db, &type_relation_report)?;
+    transform_type_relations(db, &type_relations)?;
 
     tracing::trace!("{}: Starting", "crate_context".log_step());
     transform_crate_context(db, crate_context)?;
@@ -236,7 +241,7 @@ mod tests {
             panic!()
         });
 
-        transform_parsed_graph(&db, merged, &tree)?;
+        transform_parsed_graph(&db, merged, std::slice::from_ref(&tree))?;
 
         let resolved_type_rows = db.run_script(
             r#"?[source_id, target_id] :=
@@ -269,11 +274,11 @@ mod tests {
 
         let mut output = syn_parser::try_run_phases_and_merge(tmp.path()).expect("crate parses");
         let graph = output.extract_merged_graph().expect("merged graph");
-        let tree = output.extract_module_tree().expect("module tree");
+        let trees = output.extract_module_trees();
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
         create_schema_all(&db).expect("schema");
-        transform_parsed_graph(&db, graph, &tree).expect("crate is stored");
+        transform_parsed_graph(&db, graph, &trees).expect("crate is stored");
         db.run_script(query, BTreeMap::new(), ScriptMutability::Immutable)
             .expect("query")
             .rows

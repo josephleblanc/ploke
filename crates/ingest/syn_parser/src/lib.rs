@@ -24,10 +24,11 @@
 //!     let mut parser_output: ParserOutput = run_phases_and_merge(fixture_name)?;
 //!
 //!     // Extract the code graph and module tree for analysis.
-//!     if let (Some(graph), Some(tree)) = (parser_output.extract_merged_graph(), parser_output.extract_module_tree()) {
-//!         println!("Successfully parsed and built module tree.");
+//!     if let Some(graph) = parser_output.extract_merged_graph() {
 //!         println!("Found {} functions in the graph.", graph.functions().len());
-//!         println!("Module tree root: {:?}", tree.root());
+//!         for tree in parser_output.extract_module_trees() {
+//!             println!("Module tree root: {:?}", tree.root());
+//!         }
 //!     }
 //!
 //!     Ok(())
@@ -358,24 +359,10 @@ pub fn run_phases_and_collect(fixture_name: &str) -> Result<Vec<ParsedCodeGraph>
 /// [`run_phases_and_collect`].
 pub fn run_phases_and_merge(fixture_name: &str) -> Result<ParserOutput, ploke_error::Error> {
     let parsed_graphs = run_phases_and_collect(fixture_name)?;
-    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs)?;
-    let selected_root = partition.select_default_root_path()?.to_path_buf();
-    let mut merged = partition.merge_for_root(&selected_root)?;
-    let tree = merged
-        .build_tree_and_prune_for_root_path(&selected_root)
-        .map_err(|err| {
-            SynParserError::InternalState(format!("Failed to build module tree: {err}"))
-        })?;
-    Ok(ParserOutput {
-        merged_graph: Some(merged),
-        module_tree: Some(tree),
-        parsed_graphs_for_masks: None,
-        compilation_units: None,
-    })
+    merge_parsed_files(parsed_graphs).map_err(Into::into)
 }
 
-/// Like [`try_run_phases_and_merge`], but merges **all** Cargo target roots into one graph and
-/// retains [`ParserOutput::parsed_graphs_for_masks`] for structural compilation-unit slices.
+/// Like [`try_run_phases_and_merge`], but also retains [`ParserOutput::parsed_graphs_for_masks`] for structural compilation-unit slices.
 pub fn try_run_phases_union_for_crate(target_crate: &Path) -> Result<ParserOutput, SynParserError> {
     try_run_phases_union_for_crate_with_dimensions(
         target_crate,
@@ -395,12 +382,10 @@ pub fn try_run_phases_union_for_crate_with_dimensions(
         .find_map(|g| g.crate_context.as_ref())
         .map(|ctx| enumerate_compilation_unit_keys(ctx.namespace, &ctx.targets, dimensions))
         .unwrap_or_default();
-    let (merged, tree) = ParsedCodeGraph::merge_union_graph_and_prune_tree(parsed_graphs)?;
     Ok(ParserOutput {
-        merged_graph: Some(merged),
-        module_tree: Some(tree),
         parsed_graphs_for_masks: Some(parsed_for_masks),
         compilation_units: Some(compilation_units),
+        ..merge_parsed_files(parsed_graphs)?
     })
 }
 
@@ -416,25 +401,17 @@ pub fn try_run_phases_and_merge_with_target(
     selected_target: Option<&TargetSelector>,
 ) -> Result<ParserOutput, SynParserError> {
     let parsed_graphs = try_run_phases_and_resolve_with_target(target_crate, selected_target)?;
-    let _parsed_file_count = parsed_graphs.len();
-    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs)?;
-    let selected_root = partition.select_default_root_path()?.to_path_buf();
-    let mut merged = partition.merge_for_root(&selected_root)?;
-    let tree = {
-        let graph_relation_count = merged.relations().len();
-        let graph_module_count = merged.modules().len();
-        let _span = info_span!(
-            "build_tree_and_prune",
-            graph_relation_count,
-            graph_module_count
-        )
-        .entered();
-        merged.build_tree_and_prune_for_root_path(&selected_root)
-    }
-    .map_err(|err| SynParserError::InternalState(format!("Failed to build module tree: {err}")))?;
+    merge_parsed_files(parsed_graphs)
+}
+
+/// Merges parsed files into one graph with a module tree for each target.
+pub fn merge_parsed_files(
+    parsed_graphs: Vec<ParsedCodeGraph>,
+) -> Result<ParserOutput, SynParserError> {
+    let (merged, module_trees) = ParsedCodeGraph::merge_targets(parsed_graphs)?;
     Ok(ParserOutput {
         merged_graph: Some(merged),
-        module_tree: Some(tree),
+        module_trees,
         parsed_graphs_for_masks: None,
         compilation_units: None,
     })
@@ -452,10 +429,11 @@ pub struct ParsedCrate {
     pub parser_output: ParserOutput,
 }
 
-/// The output of the parser, containing the merged `ParsedCodeGraph` and `ModuleTree`.
+/// The output of the parser, containing the merged `ParsedCodeGraph` and its module trees.
 pub struct ParserOutput {
     pub merged_graph: Option<ParsedCodeGraph>,
-    pub module_tree: Option<ModuleTree>,
+    /// One tree for each Cargo target of the package, in the order of their root paths.
+    pub module_trees: Vec<ModuleTree>,
     /// When set (e.g. [`try_run_phases_union_for_crate`]), original per-file graphs for CU masks.
     pub parsed_graphs_for_masks: Option<Vec<ParsedCodeGraph>>,
     /// When set (e.g. union parse), pre-enumerated compilation-unit keys for mask construction.
@@ -468,9 +446,9 @@ impl ParserOutput {
         self.merged_graph.take()
     }
 
-    /// Extracts the `ModuleTree` from the `ParserOutput`, leaving `None` in its place.
-    pub fn extract_module_tree(&mut self) -> Option<ModuleTree> {
-        self.module_tree.take()
+    /// Extracts the module trees from the `ParserOutput`, leaving none in their place.
+    pub fn extract_module_trees(&mut self) -> Vec<ModuleTree> {
+        std::mem::take(&mut self.module_trees)
     }
 
     /// Extracts per-file graphs retained for structural CU masks.
@@ -699,8 +677,8 @@ edition = "2021"
 
         let mut output = try_run_phases_and_merge(tmp.path()).expect("crate parses");
         let graph = output.extract_merged_graph().expect("merged graph");
-        let tree = output.extract_module_tree().expect("module tree");
-        let report = resolve_type_relations_after_tree(&graph, &tree).expect("types resolve");
+        let trees = output.extract_module_trees();
+        let report = resolve_type_relations_after_tree(&graph, &trees[0]).expect("types resolve");
         let mut names = report
             .relations
             .iter()
@@ -1071,7 +1049,7 @@ edition = "2021"
             .iter()
             .map(|parsed_crate| {
                 assert!(parsed_crate.parser_output.merged_graph.is_some());
-                assert!(parsed_crate.parser_output.module_tree.is_some());
+                assert!(!parsed_crate.parser_output.module_trees.is_empty());
                 assert_eq!(
                     parsed_crate
                         .parser_output

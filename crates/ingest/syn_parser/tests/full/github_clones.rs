@@ -1426,7 +1426,7 @@ fn parse_workspace_serde_github_clone() {
             for (i, parsed_crate) in pair.default.crates.iter().enumerate() {
                 let root_path = &parsed_crate.crate_context.root_path;
                 let has_graph = parsed_crate.parser_output.merged_graph.is_some();
-                let has_tree = parsed_crate.parser_output.module_tree.is_some();
+                let has_tree = !parsed_crate.parser_output.module_trees.is_empty();
                 eprintln!(
                     "  Crate {}: root={} graph={} tree={}",
                     i,
@@ -1465,7 +1465,7 @@ fn assert_parsed_workspace_invariants(pair: &WorkspaceParsePair) {
             parsed_crate.crate_context.root_path.display()
         );
         assert!(
-            parsed_crate.parser_output.module_tree.is_some(),
+            !parsed_crate.parser_output.module_trees.is_empty(),
             "default parse missing module tree for {}",
             parsed_crate.crate_context.root_path.display()
         );
@@ -1478,7 +1478,7 @@ fn assert_parsed_workspace_invariants(pair: &WorkspaceParsePair) {
             parsed_crate.crate_context.root_path.display()
         );
         assert!(
-            parsed_crate.parser_output.module_tree.is_some(),
+            !parsed_crate.parser_output.module_trees.is_empty(),
             "configured parse missing module tree for {}",
             parsed_crate.crate_context.root_path.display()
         );

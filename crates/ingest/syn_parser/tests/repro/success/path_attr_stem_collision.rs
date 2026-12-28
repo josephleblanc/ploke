@@ -41,8 +41,8 @@ fn path_stem_collision_path_index_keeps_inline_dup_after_path_reindex() {
         .expect("selected crate should be parsed");
     let tree = crate0
         .parser_output
-        .module_tree
-        .as_ref()
+        .module_trees
+        .first()
         .expect("module tree should be built");
 
     let path_index = tree.path_index();

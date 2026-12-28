@@ -14,7 +14,7 @@ use crate::transform::transform_parsed_graph;
 
 use super::insert_structural_compilation_unit_slice;
 
-/// Merge all Cargo target roots, [`ParsedCodeGraph::build_tree_and_prune`], [`transform_parsed_graph`]
+/// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], [`transform_parsed_graph`]
 /// once, then persist one structural [`syn_parser::compilation_unit::StructuralCompilationUnitSlice`]
 /// per discovered target (same triple/profile/features baseline).
 pub fn transform_union_crate_and_structural_masks(
@@ -38,9 +38,9 @@ pub fn transform_union_crate_and_structural_masks(
         })?;
 
     let parsed_for_masks = parsed_graphs.clone();
-    let (merged, tree) = ParsedCodeGraph::merge_union_graph_and_prune_tree(parsed_graphs)
+    let (merged, trees) = ParsedCodeGraph::merge_targets(parsed_graphs)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
-    transform_parsed_graph(db, merged, &tree)?;
+    transform_parsed_graph(db, merged, &trees)?;
 
     let keys = compilation_units.unwrap_or_else(|| {
         let dims = CompilationUnitDimensionRequest::from_env_or_default();
@@ -114,10 +114,7 @@ mod tests {
         let parsed_graphs = test_run_phases_and_collect("fixture_cfg_cu");
         let partition =
             ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.clone()).expect("partition");
-        let root = partition
-            .select_default_root_path()
-            .expect("root")
-            .to_path_buf();
+        let root = partition.selected_root_paths[0].clone();
         let ctx = parsed_graphs
             .iter()
             .find_map(|g| g.crate_context.as_ref())

@@ -249,10 +249,7 @@ mod tests {
         let parsed_graphs = test_run_phases_and_collect("fixture_nodes");
         let partition =
             ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.clone()).expect("partition");
-        let root = partition
-            .select_default_root_path()
-            .expect("root")
-            .to_path_buf();
+        let root = partition.selected_root_paths[0].clone();
         let ctx = parsed_graphs
             .iter()
             .find_map(|g| g.crate_context.as_ref())
@@ -276,7 +273,7 @@ mod tests {
             .build_tree_and_prune_for_root_path(&key.target_root)
             .expect("tree");
 
-        transform_parsed_graph(&db, merged, &tree)?;
+        transform_parsed_graph(&db, merged, std::slice::from_ref(&tree))?;
         insert_structural_compilation_unit_slice(&db, &slice)?;
 
         Ok(())
@@ -291,10 +288,7 @@ mod tests {
         let parsed_graphs = test_run_phases_and_collect("fixture_cfg_cu");
         let partition =
             ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.clone()).expect("partition");
-        let root = partition
-            .select_default_root_path()
-            .expect("root")
-            .to_path_buf();
+        let root = partition.selected_root_paths[0].clone();
         let ctx = parsed_graphs
             .iter()
             .find_map(|g| g.crate_context.as_ref())

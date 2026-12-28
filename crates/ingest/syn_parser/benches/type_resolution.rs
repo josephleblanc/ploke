@@ -28,7 +28,8 @@ fn parsed_fixture(fixture: &str) -> (ParsedCodeGraph, ModuleTree) {
         .extract_merged_graph()
         .unwrap_or_else(|| panic!("merged graph missing for {fixture}"));
     let tree = output
-        .extract_module_tree()
+        .extract_module_trees()
+        .pop()
         .unwrap_or_else(|| panic!("module tree missing for {fixture}"));
 
     (graph, tree)

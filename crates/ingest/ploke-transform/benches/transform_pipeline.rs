@@ -23,11 +23,11 @@ fn bench_transform_parsed_graph(c: &mut Criterion) {
     let root = fixture_crate_root();
     let mut out = try_run_phases_and_merge(&root).expect("parse fixture_nodes");
     let merged = out.extract_merged_graph().expect("merged graph");
-    let tree = out.extract_module_tree().expect("module tree");
+    let trees = out.extract_module_trees();
     c.bench_function("transform_parsed_graph", |b| {
         b.iter(|| {
             let db = Database::init_with_schema().expect("db");
-            transform_parsed_graph(&db, merged.clone(), black_box(&tree)).expect("transform");
+            transform_parsed_graph(&db, merged.clone(), black_box(&trees)).expect("transform");
         })
     });
 }

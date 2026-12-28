@@ -56,7 +56,7 @@ fn print_parse_diagnostics(result: &Result<ParsedWorkspace, SynParserError>) {
                 let root_path = &parsed_crate.crate_context.root_path;
                 let crate_name = &parsed_crate.crate_context.name;
                 let has_graph = parsed_crate.parser_output.merged_graph.is_some();
-                let has_tree = parsed_crate.parser_output.module_tree.is_some();
+                let has_tree = !parsed_crate.parser_output.module_trees.is_empty();
                 let has_crate_context = parsed_crate
                     .parser_output
                     .merged_graph
@@ -158,7 +158,7 @@ fn test_parse_mock_serde_workspace() {
 
         // Check module_tree exists
         assert!(
-            parsed_crate.parser_output.module_tree.is_some(),
+            !parsed_crate.parser_output.module_trees.is_empty(),
             "Crate {} should have a module_tree",
             crate_name
         );
@@ -211,7 +211,7 @@ fn test_parse_mock_serde_main() {
     let parsed_crate = &parsed_workspace.crates[0];
     assert_eq!(parsed_crate.crate_context.name, "mock_serde");
     assert!(parsed_crate.parser_output.merged_graph.is_some());
-    assert!(parsed_crate.parser_output.module_tree.is_some());
+    assert!(!parsed_crate.parser_output.module_trees.is_empty());
 }
 
 /// Tests parsing the mock_serde_core crate.
@@ -248,7 +248,7 @@ fn test_parse_mock_serde_core() {
     let parsed_crate = &parsed_workspace.crates[0];
     assert_eq!(parsed_crate.crate_context.name, "mock_serde_core");
     assert!(parsed_crate.parser_output.merged_graph.is_some());
-    assert!(parsed_crate.parser_output.module_tree.is_some());
+    assert!(!parsed_crate.parser_output.module_trees.is_empty());
 }
 
 /// Tests parsing the mock_serde_derive proc-macro crate.
@@ -274,7 +274,7 @@ fn test_parse_mock_serde_derive() {
             let parsed_crate = &parsed_workspace.crates[0];
             assert_eq!(parsed_crate.crate_context.name, "mock_serde_derive");
             assert!(parsed_crate.parser_output.merged_graph.is_some());
-            assert!(parsed_crate.parser_output.module_tree.is_some());
+            assert!(!parsed_crate.parser_output.module_trees.is_empty());
         }
         Err(e) => {
             eprintln!(
@@ -310,7 +310,7 @@ fn test_parse_mock_serde_derive_internals() {
                 "mock_serde_derive_internals"
             );
             assert!(parsed_crate.parser_output.merged_graph.is_some());
-            assert!(parsed_crate.parser_output.module_tree.is_some());
+            assert!(!parsed_crate.parser_output.module_trees.is_empty());
         }
         Err(e) => {
             eprintln!(
@@ -380,8 +380,8 @@ fn test_mock_serde_merged_graphs() {
         // Verify module_tree exists
         let tree = parsed_crate
             .parser_output
-            .module_tree
-            .as_ref()
+            .module_trees
+            .first()
             .expect(&format!("Crate {} should have module_tree", crate_name));
 
         // Verify tree has a root

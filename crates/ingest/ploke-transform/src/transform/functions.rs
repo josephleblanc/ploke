@@ -14,14 +14,14 @@ use super::*;
 pub(super) fn transform_functions(
     db: &Db<MemStorage>,
     functions: Vec<FunctionNode>,
-    tree: &ModuleTree,
+    trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
     tracing::trace!("{}", "transform_functions".log_step());
     for mut function in functions.into_iter() {
         let function_any_id = function.id.as_any();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &FunctionNodeSchema::SCHEMA;
-        let func_params = process_func(tree, &mut function, schema);
+        let func_params = process_func(trees, &mut function, schema);
 
         let script = script_put(&func_params, schema.relation);
         db.run_script(&script, func_params, ScriptMutability::Mutable)?;
@@ -73,7 +73,7 @@ pub(super) fn transform_functions(
 }
 
 fn process_func(
-    tree: &ModuleTree,
+    trees: &[ModuleTree],
     function: &mut FunctionNode,
     schema: &FunctionNodeSchema,
 ) -> BTreeMap<String, DataValue> {
@@ -111,13 +111,18 @@ fn process_func(
     let span_end = DataValue::Num(Num::Int(function.span.1 as i64));
     let span = DataValue::List(Vec::from([span_start, span_end]));
 
-    // find containing module through relation in module tree
-    let module_id = tree
-        .get_iter_relations_to(&function.id.as_any())
+    // find containing module through relation in the module trees
+    let function_id = function.id.as_any();
+    let module_id = trees
+        .iter()
+        .flat_map(|tree| tree.get_iter_relations_to(&function_id))
         .find_map(|r| r.rel().source_contains(function.id.to_pid()))
         .unwrap_or_else(|| {
             tracing::error!(target: "debug_dup", "duplicate_function: {:#?}", function);
-            panic!("Invariant Violated: FunctionNode must have Contains relation with module")
+            panic!(
+                "Invariant Violated: function {} must have Contains relation with module",
+                function.name
+            )
         });
 
     let cfgs: Vec<DataValue> = function
@@ -270,7 +275,7 @@ mod test {
             .find(|f| f.name == "process_tuple")
             .cloned()
             .expect("Cannot find target function node");
-        let func_params = process_func(&tree, &mut func_node, func_schema);
+        let func_params = process_func(std::slice::from_ref(&tree), &mut func_node, func_schema);
         tracing::debug!(target: "transform_function",
             "{}: {:#?}",
             "Build func_params".log_step(),

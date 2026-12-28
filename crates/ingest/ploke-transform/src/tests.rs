@@ -21,8 +21,8 @@ macro_rules! crate_test_transform {
 
             // create and insert schema for all nodes
             create_schema_all(&db)?;
-            let (merged, tree) = parse_and_build_tree($crate_name)?; // Use workspace root for context
-            transform_parsed_graph(&db, merged, &tree)?;
+            let (merged, trees) = parse_and_build_tree($crate_name)?; // Use workspace root for context
+            transform_parsed_graph(&db, merged, &trees)?;
 
             Ok(())
         }

@@ -1533,34 +1533,7 @@ async fn scan_for_change_target(
                 return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
             }
         };
-        let tree = match parser_output.extract_module_tree().ok_or_else(|| {
-            SynParserError::ModuleTreeError(syn_parser::resolve::ModuleTreeError::InternalState(
-                "Error unwrapping module tree.
-This error should never appear and indicates there is an error involving invalid state in the
-module tree process or run_parse_no_transform"
-                    .to_string(),
-            ))
-        }) {
-            Ok(tree) => tree,
-            Err(err) => {
-                let msg = format_parse_failure(&crate_path, &err);
-                let diagnostics = extract_nested_parser_diagnostics(&err);
-                state
-                    .with_system_txn(|txn| {
-                        txn.record_parse_failure_with_diagnostics(
-                            crate_path.clone(),
-                            msg.clone(),
-                            diagnostics.clone(),
-                        );
-                    })
-                    .await;
-                event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-                    message: msg.clone(),
-                    severity: crate::error::ErrorSeverity::Error,
-                }));
-                return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
-            }
-        };
+        let trees = parser_output.extract_module_trees();
 
         // get the changed (altered or removed) filenames to send through the oneshot
         let changed_filenames = vec_ok
@@ -1604,12 +1577,16 @@ module tree process or run_parse_no_transform"
             printable_union_items
         );
 
-        print_module_set(&merged, &tree, &module_set);
+        for tree in &trees {
+            print_module_set(&merged, tree, &module_set);
+        }
 
         // NOTE: Better implementation to get all nodes in the target files that is recursive
         let mut full_mod_set: HashSet<AnyNodeId> = HashSet::new();
         for mod_id in module_set.iter() {
-            full_mod_set = mods_in_file(*mod_id, full_mod_set, &tree);
+            for tree in &trees {
+                full_mod_set = mods_in_file(*mod_id, full_mod_set, tree);
+            }
             // full_mod_set.insert(mod_id.as_any());
             let printable_nodes = printable_nodes(&merged, full_mod_set.iter());
             trace!(
@@ -1661,38 +1638,11 @@ module tree process or run_parse_no_transform"
             )
         };
 
-        fn nodes_in_file(
-            current: ModuleNodeId,
-            mut mods: HashSet<AnyNodeId>,
-            tree: &ModuleTree,
-        ) -> HashSet<AnyNodeId> {
-            // start_len is probably unneeded, try running tests and removing
-            let start_len = mods.len();
-            if let Some(tree_rels) = tree
-                .get_iter_relations_from(&current.as_any())
-                .map(|it| it.filter(|r| r.rel().is_contains()))
-            {
-                for tree_rel in tree_rels {
-                    let maybe_next = tree_rel.rel().target();
-                    mods.insert(maybe_next);
-                    if tree
-                        .get_iter_relations_from(&maybe_next)
-                        .is_some_and(|mut trels| trels.any(|tr| tr.rel().is_contains()))
-                    {
-                        let next_mod: ModuleNodeId = maybe_next.try_into()
-                            .expect("Invariant Violated: Contains should only be from ModuleNode -> PrimaryNode, found other");
-                        mods = mods_in_file(next_mod, mods, tree);
-                    }
-                }
-            }
-            mods
-        }
-
         // Gets all items that are contained by the modules.
         //  - May be missing some of the secondary node types like params, etc
         let item_set: HashSet<AnyNodeId> = module_set
             .iter()
-            .filter_map(|id| tree.modules().get(id))
+            .flat_map(|id| trees.iter().filter_map(|tree| tree.modules().get(id)))
             .filter_map(|m| m.items())
             .flat_map(|items| items.iter().copied().map(|id| id.as_any()))
             .collect();
@@ -1752,9 +1702,9 @@ module tree process or run_parse_no_transform"
             if !is_unique {
                 tracing::warn!("Non-unique node id: {source_id}");
             }
-            let next_items = tree
-                .get_relations_from(&source_id, is_parent_filter)
-                .into_iter()
+            let next_items = trees
+                .iter()
+                .filter_map(|tree| tree.get_relations_from(&source_id, is_parent_filter))
                 .flat_map(|v| v.into_iter())
                 .map(|tr| tr.rel().target());
             new_item_set_deq.extend(next_items);
@@ -1816,7 +1766,7 @@ module tree process or run_parse_no_transform"
         }
 
         let transform_started = Instant::now();
-        transform_parsed_graph(&state.db, merged, &tree).inspect_err(|e| {
+        transform_parsed_graph(&state.db, merged, &trees).inspect_err(|e| {
             error!("Error transforming partial graph into database:\n{e}");
         })?;
         info!(

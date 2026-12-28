@@ -927,10 +927,8 @@ fn run_single_iteration<'a>(
                         let merged = po.extract_merged_graph().ok_or_else(|| {
                             XtaskError::new("missing merged graph after parse".to_string())
                         })?;
-                        let tree = po.extract_module_tree().ok_or_else(|| {
-                            XtaskError::new("missing module tree after parse".to_string())
-                        })?;
-                        transform_parsed_graph(&d, merged, &tree)
+                        let trees = po.extract_module_trees();
+                        transform_parsed_graph(&d, merged, &trees)
                             .map_err(|e| XtaskError::new(format!("transform_parsed_graph: {e}")))?;
                     }
                 }

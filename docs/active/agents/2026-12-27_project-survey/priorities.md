@@ -4,6 +4,9 @@ For the owner to change. Finished items are struck through. "Size" is a rough gu
 
 ## Design work needed first
 
+**Superseded 2026-12-28:** the owner chose to keep the current pipeline and fix faults inside it, in the order F27, F28, then
+search (F41, F42). See [decisions.md](decisions.md).
+
 Library plus binary (F27), `cfg` (F28), macro calls and `extern` blocks (F29, F34) were first listed here as
 separate choices. They are one connected problem: which items exist before linking starts.
 See [compilation-model.md](compilation-model.md) for the evidence and open questions. Re-export linking
@@ -17,7 +20,9 @@ Backup fixtures can be regenerated when the schema changes (owner, 2026-12-27).
 
 | Fix | Finding | Size |
 |---|---|---|
-| Targets, `cfg`, macros, `extern` blocks | F27, F28, F29, F34 | large: design first |
+| ~~Library and binaries of one package~~ | F27 | done; saved databases must be rebuilt |
+| `cfg` conditions | F28 | next |
+| Macros, `extern` blocks | F29, F34 | large: a later pass |
 | ~~Valid crates that cannot be stored~~ | F36 | done |
 | ~~Table keys~~ | F38 | done; old saved databases must be rebuilt |
 | Count unresolved imports and types by cause | F30, F31 | medium |

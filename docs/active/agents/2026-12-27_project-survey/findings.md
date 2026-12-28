@@ -161,7 +161,7 @@ that counts items with `syn` and compares them with the merged graph, on a rando
 sample of 300 published crates (294 parsed, 4 timed out, 2 failed). "Active" below
 means active on x86-64 Linux with default features.
 
-**F27. A package with both `lib.rs` and `main.rs` loses its library.**
+**F27. A package with both `lib.rs` and `main.rs` loses its library.** **Fixed 2026-12-28**, see the end of this entry.
 `root_selection_key` (`parser/graph/parsed_graph.rs:79`) ranks `main.rs` first, and
 `merge_for_root` keeps one root. Modules declared only in `lib.rs` are then pruned as
 unlinked. Success is reported. ploke's own crates have this layout:
@@ -178,6 +178,14 @@ both use it. Union mode is not a way out: it fails with "Duplicate definition pa
 'crate'", because both roots get the same path. A library and a binary are separate
 crates in Rust, so the full fix is one root and one path space per Cargo target.
 Ranking `lib.rs` first would be a small stopgap that loses the binary instead.
+
+*Fix:* `ParsedCodeGraph::merge_targets` builds one module tree per target and stores one graph, with every file that some target
+reaches kept once. Functions and methods kept, before and after: `ploke-eval` 5 and 7,558 of 8,064; `ploke-tui` 1 and 1,929 of 1,939;
+`lalrpop` 13 and 2,544 of 2,546. All 21 published packages with several targets now keep each one, and the other 915 fail or pass as before.
+- Pruning a file now also drops the files declared inside it from the tree. Before, they stayed listed without contents.
+- `merge_new` refuses files from two targets instead of choosing one.
+- **Not done:** a binary's `use my_lib::X` is not linked to the library. Tests, examples and benches are still not ingested.
+- **Slow:** merging `ploke-eval` takes 10 s and storing it 31 s, because node lookups scan whole lists.
 
 **F28. Items behind most `cfg` conditions are dropped, active or not.**
 `parse_single_meta` (`parser/visitor/attribute_processing.rs`) understands only

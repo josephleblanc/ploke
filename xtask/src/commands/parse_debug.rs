@@ -846,20 +846,26 @@ impl Command for DebugPathCollisions {
         let canon = resolve_parse_path(ctx, &self.path)?;
         let graphs = try_run_phases_and_resolve(&canon)
             .map_err(|e| XtaskError::Parse(format!("Resolve phase failed: {e}")))?;
-        let merged = ParsedCodeGraph::merge_new(graphs)
+        let partition = ParsedCodeGraph::partition_by_selected_roots(graphs)
             .map_err(|e| XtaskError::Parse(format!("Merge failed: {e}")))?;
 
-        let modules = &merged.graph.modules;
-        let mut by_path: HashMap<String, Vec<&ModuleNode>> = HashMap::new();
-        for m in modules {
-            let key = m.path.join("::");
-            by_path.entry(key).or_default().push(m);
+        // Each target has its own `crate`, so only modules within one target can collide.
+        let shared = partition.merged_non_root_graph.as_ref();
+        let shared_modules = shared.map_or(&[][..], |graph| &graph.graph.modules);
+        let mut module_count = shared_modules.len();
+        let mut by_path: HashMap<(PathBuf, String), Vec<&ModuleNode>> = HashMap::new();
+        for root in &partition.root_graphs {
+            module_count += root.graph.modules.len();
+            for m in root.graph.modules.iter().chain(shared_modules) {
+                let key = (root.file_path.clone(), m.path.join("::"));
+                by_path.entry(key).or_default().push(m);
+            }
         }
 
         let mut collisions: Vec<PathCollisionGroup> = by_path
             .into_iter()
             .filter(|(_, v)| v.len() > 1)
-            .map(|(path_display, group)| {
+            .map(|((_, path_display), group)| {
                 let path = group[0].path.clone();
                 let mut mods: Vec<ModuleNodeSummary> = group
                     .iter()
@@ -885,7 +891,7 @@ impl Command for DebugPathCollisions {
 
         Ok(DebugOutput::PathCollisions(DebugPathCollisionsOut {
             crate_root: canon.display().to_string(),
-            merged_module_count: modules.len(),
+            merged_module_count: module_count,
             collision_group_count: collisions.len(),
             collisions,
         }))

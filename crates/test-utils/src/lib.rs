@@ -97,13 +97,11 @@ use syn_parser::ModuleTree;
 #[cfg(feature = "test_setup")]
 pub fn parse_and_build_tree(
     crate_name: &str,
-) -> Result<(ParsedCodeGraph, ModuleTree), ploke_error::Error> {
+) -> Result<(ParsedCodeGraph, Vec<ModuleTree>), ploke_error::Error> {
     let project_root = workspace_root(); // Use workspace root for context
     let crate_path = workspace_root().join("crates").join(crate_name);
     let parsed_graphs = try_run_phases_and_collect_path(&project_root, crate_path)?;
-    let mut merged = ParsedCodeGraph::merge_new(parsed_graphs)?;
-    let tree = merged.build_tree_and_prune()?;
-    Ok((merged, tree))
+    Ok(ParsedCodeGraph::merge_targets(parsed_graphs)?)
 }
 
 #[cfg(feature = "test_setup")]
@@ -161,7 +159,7 @@ pub fn setup_db_full(fixture: &'static str) -> Result<cozo::Db<MemStorage>, plok
     });
 
     tracing::info!("{}: transform graph into db", "Transform".log_step());
-    ploke_transform::transform::transform_parsed_graph(&db, merged, &tree)?;
+    ploke_transform::transform::transform_parsed_graph(&db, merged, std::slice::from_ref(&tree))?;
     tracing::info!(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
@@ -285,7 +283,7 @@ pub fn setup_db_full_multi_embedding(
     });
 
     tracing::info!("{}: transform graph into db", "Transform".log_step());
-    ploke_transform::transform::transform_parsed_graph(&db, merged, &tree)?;
+    ploke_transform::transform::transform_parsed_graph(&db, merged, std::slice::from_ref(&tree))?;
     tracing::info!(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
@@ -417,10 +415,10 @@ pub fn setup_db_full_crate(
         "{}: run the parser, merge graphs, build tree",
         "Parse".log_step()
     );
-    let (merged, tree) = parse_and_build_tree(crate_name)?;
+    let (merged, trees) = parse_and_build_tree(crate_name)?;
 
     tracing::info!("{}: transform graph into db", "Transform".log_step());
-    ploke_transform::transform::transform_parsed_graph(&db, merged, &tree)?;
+    ploke_transform::transform::transform_parsed_graph(&db, merged, &trees)?;
     tracing::info!(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()

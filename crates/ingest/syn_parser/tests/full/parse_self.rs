@@ -34,8 +34,7 @@ macro_rules! crate_test {
             let parsed_graphs = try_run_phases_and_collect_path(&project_root, crate_path)?;
 
             if $build_tree {
-                let mut merged = ParsedCodeGraph::merge_new(parsed_graphs)?;
-                let _tree = merged.build_tree_and_prune()?;
+                ParsedCodeGraph::merge_targets(parsed_graphs)?;
             }
 
             Ok(())
