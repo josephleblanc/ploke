@@ -330,6 +330,49 @@ fn convert_bound_lifetimes_syn1_to_syn2(bl: &syn1::BoundLifetimes) -> syn::Bound
     }
 }
 
+/// Converts the parameters of syn1::Generics. The `where` clause and the default of a const are left out.
+pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::Generics {
+    let lifetime = |lifetime: &syn1::Lifetime| {
+        syn::Lifetime::new(
+            &format!("'{}", lifetime.ident),
+            proc_macro2::Span::call_site(),
+        )
+    };
+    let params = generics.params.iter().map(|param| match param {
+        syn1::GenericParam::Type(param) => syn::GenericParam::Type(syn::TypeParam {
+            attrs: vec![],
+            ident: param.ident.clone(),
+            colon_token: param.colon_token.map(|_| syn::token::Colon::default()),
+            bounds: param
+                .bounds
+                .iter()
+                .map(convert_type_param_bound_syn1_to_syn2)
+                .collect(),
+            eq_token: param.eq_token.map(|_| syn::token::Eq::default()),
+            default: param.default.as_ref().map(convert_type_syn1_to_syn2),
+        }),
+        syn1::GenericParam::Lifetime(param) => syn::GenericParam::Lifetime(syn::LifetimeParam {
+            attrs: vec![],
+            lifetime: lifetime(&param.lifetime),
+            colon_token: param.colon_token.map(|_| syn::token::Colon::default()),
+            bounds: param.bounds.iter().map(lifetime).collect(),
+        }),
+        syn1::GenericParam::Const(param) => syn::GenericParam::Const(syn::ConstParam {
+            attrs: vec![],
+            const_token: Default::default(),
+            ident: param.ident.clone(),
+            colon_token: Default::default(),
+            ty: convert_type_syn1_to_syn2(&param.ty),
+            eq_token: None,
+            default: None,
+        }),
+    });
+    syn::Generics {
+        params: params.collect(),
+        ..Default::default()
+    }
+}
+
 /// Converts syn1::Abi to syn::Abi.
 fn convert_abi_syn1_to_syn2(abi: &syn1::Abi) -> syn::Abi {
     syn::Abi {

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use syn_parser::parser::nodes::MacroCallOwner;
+use syn_parser::parser::nodes::{MacroCallOwner, TypeDefNode};
+use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
 use syn_parser::{GraphAccess, ParsedCodeGraph, resolve::module_tree::ModuleTree};
 
@@ -11,11 +13,14 @@ fn parse(edition: &str, files: &[(&str, &str)]) -> (ParsedCodeGraph, ModuleTree)
     std::fs::create_dir(dir.path().join("src")).expect("src");
     let manifest = format!(
         "[package]\nname = \"gaps\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\
-         [dependencies]\nother-crate = \"1\"\nother-crate-b = \"1\"\n[dev-dependencies]\ntest-tool = \"1\"\n"
+         [dependencies]\nother-crate = \"1\"\nother-crate-b = \"1\"\n[dev-dependencies]\ntest-tool = \"1\"\n\
+         [target.'cfg(unix)'.dependencies]\nonly-unix = \"1\"\n"
     );
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     for (name, text) in files {
-        std::fs::write(dir.path().join("src").join(name), text).expect("source");
+        let file = dir.path().join("src").join(name);
+        std::fs::create_dir_all(file.parent().expect("src")).expect("folder");
+        std::fs::write(file, text).expect("source");
     }
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
     let tree = output.extract_module_trees().remove(0);
@@ -134,6 +139,59 @@ pub fn f() { statement!(); statement! {} }
 }
 
 #[test]
+fn both_editions_have_the_same_generic_parameters() {
+    let lib = r#"
+pub trait Bound<'a> {}
+pub struct Uses<'a, 'b: 'a, T: Bound<'a> + ?Sized, U = Vec<u8>, const N: usize = 3>(&'a T, &'b [U; N]);
+pub trait Act<T: Clone> { fn act<U: Into<T>>(&self, value: U); }
+impl<T: Clone> Act<T> for Vec<T> { fn act<U: Into<T>>(&self, value: U) {} }
+pub fn free<F: Fn(u8) -> u8>(f: F) {}
+"#;
+    let params = |edition| {
+        let (graph, tree) = parse(edition, &[("lib.rs", lib)]);
+        assert!(!causes(&graph, &tree).contains_key("T"), "{edition}");
+        let name = |param: &GenericParamNode| match &param.kind {
+            GenericParamKind::Type {
+                name,
+                bounds,
+                default,
+            } => {
+                format!(
+                    "{name} with {} bounds, default: {}",
+                    bounds.len(),
+                    default.is_some()
+                )
+            }
+            GenericParamKind::Lifetime { name, bounds } => format!("'{name}: {bounds:?}"),
+            GenericParamKind::Const { name, .. } => format!("const {name}"),
+        };
+        let mut found = Vec::new();
+        for node in graph.functions() {
+            found.extend(node.generic_params.iter().map(name));
+        }
+        for node in graph.traits() {
+            found.extend(node.generic_params.iter().map(name));
+            let methods = node.methods.iter();
+            found.extend(methods.flat_map(|method| &method.generic_params).map(name));
+        }
+        for node in graph.impls() {
+            found.extend(node.generic_params.iter().map(name));
+            let methods = node.methods.iter();
+            found.extend(methods.flat_map(|method| &method.generic_params).map(name));
+        }
+        for node in graph.defined_types() {
+            if let TypeDefNode::Struct(node) = node {
+                found.extend(node.generic_params.iter().map(name));
+            }
+        }
+        found
+    };
+    let expected = params("2021");
+    assert_eq!(expected.len(), 11);
+    assert_eq!(params("2015"), expected);
+}
+
+#[test]
 fn an_item_of_another_target_is_reported_once() {
     let files = [
         ("lib.rs", "pub fn library(a: Nowhere) {}\n"),
@@ -167,4 +225,86 @@ pub struct Uses(file::InFile, file::nested::Deep, other_crate::Local);
     let file = "pub struct InFile;\npub mod nested { pub struct Deep; }\n";
     let (graph, tree) = parse("2021", &[("lib.rs", lib), ("file.rs", file)]);
     assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}
+
+#[test]
+fn macros_bounds_and_empty_globs_are_not_silent() {
+    let lib = r#"
+pub mod made { make!(); }
+pub mod nothing {}
+pub mod private { fn hidden() {} }
+use crate::made::*;
+use crate::nothing::*;
+use crate::private::*;
+use ::other_crate::First;
+use ::std::fmt::Write;
+use only_unix::Second;
+use gaps::Third;
+pub struct Uses { a: ty_macro!(u8), b: ::other_crate::Fourth }
+pub fn takes<T: ::std::fmt::Display>(items: impl Iterator<Item: Missing + Clone>) {}
+"#;
+    let expected = [
+        ("::other_crate::Fourth", "other crate"),
+        ("Clone", "other crate"),
+        ("Iterator", "other crate"),
+        ("Missing", "glob?"),
+        ("std::fmt::Display", "other crate"),
+        ("ty_macro!", "macro"),
+        ("use ::other_crate::First", "other crate"),
+        ("use ::std::fmt::Write", "other crate"),
+        ("use crate::made", "macro?"),
+        ("use gaps::Third", "other crate"),
+        ("use only_unix::Second", "other crate"),
+    ];
+    let expected = expected.map(|(path, cause)| (path.to_string(), cause));
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
+}
+
+#[test]
+fn a_leading_colon_means_another_crate_except_in_edition_2015() {
+    let lib = "pub mod inner { pub struct Own; pub trait Act {} }\n\
+               pub mod user { pub struct Uses<T: ::inner::Act>(::inner::Own, T); }\n";
+    let (graph, tree) = parse("2015", &[("lib.rs", lib)]);
+    // The bound is not linked, which is a fault, and says so.
+    let expected = BTreeMap::from([("inner::Act".to_string(), "missed")]);
+    assert_eq!(causes(&graph, &tree), expected);
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    let expected = [
+        ("::inner::Own", "other crate"),
+        ("inner::Act", "other crate"),
+    ];
+    let expected = expected.map(|(path, cause)| (path.to_string(), cause));
+    assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
+}
+
+#[test]
+fn an_import_path_goes_through_file_modules() {
+    let lib = "mod outer;\npub use crate::outer::deep;\nuse crate::outer::deep::*;\nuse outer::deep::Kept as Again;\n";
+    // The function `deep` has the name of the module it is in.
+    let outer = "pub mod deep;\npub use deep::deep;\npub mod plain;\n";
+    let deep =
+        "pub struct Kept;\npub fn deep() {}\nuse crate::outer::plain;\nuse super::plain::*;\n";
+    let files = [
+        ("lib.rs", lib),
+        ("outer.rs", outer),
+        ("outer/deep.rs", deep),
+        ("outer/plain.rs", "pub struct Inner;\n"),
+    ];
+    let (graph, tree) = parse("2021", &files);
+    assert_eq!(causes(&graph, &tree), BTreeMap::new());
+    let glob = |path: &str| {
+        let mut globs = graph
+            .use_statements()
+            .iter()
+            .filter(|import| import.is_glob);
+        let glob = globs.find(|import| import.source_path.join("::") == path);
+        let glob = glob.expect("the import").id;
+        let links = tree.tree_relations().iter();
+        links
+            .filter(|link| matches!(link.rel(), SyntacticRelation::ImportedBy { target, .. } if *target == glob))
+            .count()
+    };
+    assert_eq!(glob("crate::outer::deep"), 2, "`Kept` and the function");
+    assert_eq!(glob("super::plain"), 1);
 }

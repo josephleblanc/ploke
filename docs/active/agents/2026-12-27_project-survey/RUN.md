@@ -114,3 +114,9 @@ One entry for each session: date, task, result, commit, what is next.
   then because two of its packages had a function of the same name; fixed. Found: `#[cfg_attr(a, cfg(b))]` is not evaluated (F85). Next: a review of tasks 3 to 5, and task 6.
 - 2026-12-28: Task 6, plan. Part one: a type `PackagePath` that can only hold the path from the package folder to the file, and is the only path an ID or a tracking hash accepts; an impl's ID uses its header and a number, not its
   position. Part two: associated consts and types get their own ID types, as rustc has `AssocConst` and `AssocTy`, and a trait's `type Item;` gets a node (F64). `CanonId` also hashes an absolute path, but only tests use it.
+- 2026-12-28: **Task 6, part one done.** The same source in two folders gives the same IDs, and code above an impl changes nothing. On 936 packages the item counts are as before, and the IDs are equal from two folders. The hash that says
+  a stored crate is current now covers all code that makes IDs (F87).
+- 2026-12-28: **Review of tasks 3 to 5** by a new sub-agent: no loosened check, nothing outside the work order, no new escape hatch. It found gaps that were still silent in the report of task 4 (globs that bring in nothing, macros in the place of a
+  type, bounds such as `Iterator<Item: Bound>`), wrong causes (`::name`, dependencies for one platform, a program that names its own library), and that two `extern crate .. as _` in one module were refused by task 5. All fixed. Following them up led
+  to F88 and F89, both fixed, and F90 and F91, not yet. The entry for task 4 says five faults; it was four. My first correction of `compare-rustc` hid methods that ploke keeps although their `cfg` is off (F28); it now leaves out only what exists in no
+  build but a test build.

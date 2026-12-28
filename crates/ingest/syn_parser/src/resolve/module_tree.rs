@@ -55,6 +55,15 @@ impl LogTree for ModuleTree {
     }
 }
 
+/// What linking an import led to.
+enum ImportLink {
+    /// At least one item or module.
+    Made,
+    /// A glob import of a module that has nothing to bring in.
+    EmptyGlob(ModuleNodeId),
+    None,
+}
+
 #[derive(Debug, Clone)]
 pub struct ModuleTree {
     // ModuleNodeId of the root file-level module, e.g. `main.rs`, `lib.rs`, used to initialize the
@@ -118,6 +127,8 @@ pub struct ModuleTree {
     definition_index_ready: bool,
     /// The imports that `link_definition_imports` could not link.
     unresolved_imports: Vec<UnresolvedImport>,
+    /// Edition 2015: `use` paths, and paths with `::` in front, start at the root of the crate.
+    paths_from_root: bool,
 }
 
 impl ModuleTree {
@@ -305,6 +316,10 @@ impl ModuleTree {
         Ok(())
     }
 
+    pub(super) fn paths_from_root(&self) -> bool {
+        self.paths_from_root
+    }
+
     pub fn unresolved_imports(&self) -> &[UnresolvedImport] {
         &self.unresolved_imports
     }
@@ -403,6 +418,7 @@ impl ModuleTree {
             definition_index: HashMap::new(),
             definition_index_ready: false,
             unresolved_imports: Vec::new(),
+            paths_from_root: false,
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -1112,6 +1128,7 @@ impl ModuleTree {
             .as_ref()
             .and_then(crate_effective_edition_inner)
             == Some(cargo_toml::Edition::E2015);
+        self.paths_from_root = paths_from_root;
         let pending_private_imports = self.pending_imports.clone();
         let pending_public_imports = self.pending_exports.as_ref().cloned().unwrap_or_default();
 
@@ -1121,14 +1138,20 @@ impl ModuleTree {
         let public = pending_public_imports
             .iter()
             .map(|pending| (pending.containing_mod_id(), pending.export_node()));
-        let mut unlinked = Vec::new();
+        let (mut unlinked, mut empty) = (Vec::new(), Vec::new());
         for (module, import) in private.chain(public) {
-            if !self.try_link_single_import(module, import, paths_from_root, graph)? {
-                unlinked.push((module, import));
+            match self.try_link_single_import(module, import, paths_from_root, graph)? {
+                ImportLink::Made => {}
+                ImportLink::EmptyGlob(target) => empty.push((import.id, target)),
+                ImportLink::None => unlinked.push((module, import)),
             }
         }
 
         let names = ModuleNames::new(graph, self);
+        let empty = empty.into_iter().filter_map(|(import, module)| {
+            let cause = names.why_empty(module)?;
+            Some(UnresolvedImport { import, cause })
+        });
         self.unresolved_imports = unlinked
             .into_iter()
             .map(|(module, import)| {
@@ -1139,6 +1162,7 @@ impl ModuleTree {
                     cause: names.explain(base, path, Some(import.id), |_| true),
                 }
             })
+            .chain(empty)
             .collect();
 
         Ok(())
@@ -1162,18 +1186,17 @@ impl ModuleTree {
         }
     }
 
-    /// Returns whether the import was linked to at least one item or module.
     fn try_link_single_import(
         &mut self,
         source_mod_id: ModuleNodeId,
         import_node: &ImportNode,
         paths_from_root: bool,
         graph: &ParsedCodeGraph,
-    ) -> Result<bool, ModuleTreeError> {
+    ) -> Result<ImportLink, ModuleTreeError> {
         let path_segments = import_node.source_path();
 
         if path_segments.is_empty() {
-            return Ok(false);
+            return Ok(ImportLink::None);
         }
 
         let mut start_idx = 0;
@@ -1182,7 +1205,7 @@ impl ModuleTree {
         }
         let trimmed_segments = &path_segments[start_idx..];
         if trimmed_segments.is_empty() {
-            return Ok(false);
+            return Ok(ImportLink::None);
         }
 
         // In edition 2015, `use` paths start at the crate root unless they begin with a path keyword.
@@ -1225,8 +1248,7 @@ impl ModuleTree {
                         "link_glob_import: canonical lookup matched module {:?}",
                         target_module_id
                     );
-                    self.link_module_scope_items(target_module_id, import_node, graph)?;
-                    return Ok(true);
+                    return self.link_module_scope_items(target_module_id, import_node, graph);
                 }
             }
 
@@ -1250,11 +1272,11 @@ impl ModuleTree {
                 import_node.visible_name,
                 import_node.source_path.join("::")
             );
-            return Ok(true);
+            return Ok(ImportLink::Made);
         }
 
         if segments_to_resolve.is_empty() {
-            return Ok(false);
+            return Ok(ImportLink::None);
         }
 
         // Skip external dependency imports; they will be handled when dependency graphs are available.
@@ -1266,7 +1288,7 @@ impl ModuleTree {
                     || first_seg == "core"
                     || first_seg == "alloc"
                 {
-                    return Ok(false);
+                    return Ok(ImportLink::None);
                 }
             }
         }
@@ -1281,7 +1303,7 @@ impl ModuleTree {
                         source_mod_id,
                         other
                     );
-                    return Ok(false);
+                    return Ok(ImportLink::None);
                 }
             };
 
@@ -1292,7 +1314,7 @@ impl ModuleTree {
             target_any_id
         );
         let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) else {
-            return Ok(false);
+            return Ok(ImportLink::None);
         };
         {
             let relation = SyntacticRelation::ImportedBy {
@@ -1309,7 +1331,7 @@ impl ModuleTree {
             );
         }
 
-        Ok(true)
+        Ok(ImportLink::Made)
     }
 
     fn link_glob_import(
@@ -1318,32 +1340,37 @@ impl ModuleTree {
         base_module_id: ModuleNodeId,
         segments_to_resolve: &[String],
         graph: &ParsedCodeGraph,
-    ) -> Result<bool, ModuleTreeError> {
+    ) -> Result<ImportLink, ModuleTreeError> {
         if segments_to_resolve.is_empty() {
-            return Ok(false);
+            return Ok(ImportLink::None);
         }
 
-        let target_any_id =
-            match self.resolve_path_relative_to(base_module_id, segments_to_resolve, graph) {
-                Ok(id) => id,
-                Err(e) => {
-                    log::debug!(
-                        target: LOG_TARGET_MOD_TREE_BUILD,
-                        "link_definition_imports: skip unresolved glob import {:?}: {}",
-                        import_node.source_path,
-                        e
-                    );
-                    return Ok(false);
-                }
-            };
+        // A module is preferred to a function of the same name: `name::self` can only be a module.
+        let mut module_path = segments_to_resolve.to_vec();
+        module_path.push("self".to_string());
+        let in_module = self.resolve_path_relative_to(base_module_id, &module_path, graph);
+
+        let target_any_id = match in_module
+            .or_else(|_| self.resolve_path_relative_to(base_module_id, segments_to_resolve, graph))
+        {
+            Ok(id) => id,
+            Err(e) => {
+                log::debug!(
+                    target: LOG_TARGET_MOD_TREE_BUILD,
+                    "link_definition_imports: skip unresolved glob import {:?}: {}",
+                    import_node.source_path,
+                    e
+                );
+                return Ok(ImportLink::None);
+            }
+        };
 
         if let Ok(target_module_id) = ModuleNodeId::try_from(target_any_id) {
-            self.link_module_scope_items(target_module_id, import_node, graph)?;
-            return Ok(true);
+            return self.link_module_scope_items(target_module_id, import_node, graph);
         }
 
         let Ok(target_primary_id) = PrimaryNodeId::try_from(target_any_id) else {
-            return Ok(false);
+            return Ok(ImportLink::None);
         };
         {
             let relation = SyntacticRelation::ImportedBy {
@@ -1353,7 +1380,7 @@ impl ModuleTree {
             self.add_rel(relation.into());
         }
 
-        Ok(true)
+        Ok(ImportLink::Made)
     }
 
     fn link_module_scope_items(
@@ -1361,7 +1388,7 @@ impl ModuleTree {
         module_id: ModuleNodeId,
         import_node: &ImportNode,
         graph: &ParsedCodeGraph,
-    ) -> Result<(), ModuleTreeError> {
+    ) -> Result<ImportLink, ModuleTreeError> {
         let module_entry = match self.modules.get(&module_id) {
             Some(module) => module,
             None => return Err(ModuleTreeError::ModuleNotFound(module_id)),
@@ -1383,7 +1410,7 @@ impl ModuleTree {
             .ok_or(ModuleTreeError::ModuleNotFound(target_module_id))?;
 
         let Some(items) = module.items() else {
-            return Ok(());
+            return Ok(ImportLink::EmptyGlob(target_module_id));
         };
 
         let item_ids: Vec<PrimaryNodeId> = items.iter().copied().collect();
@@ -1395,6 +1422,7 @@ impl ModuleTree {
             item_ids.len()
         );
 
+        let mut link = ImportLink::EmptyGlob(target_module_id);
         for child_id in item_ids {
             if !self.is_glob_visible_child(child_id, graph)? {
                 continue;
@@ -1404,6 +1432,7 @@ impl ModuleTree {
                 target: import_node.id,
             };
             self.add_rel(relation.into());
+            link = ImportLink::Made;
             log::debug!(
                 target: LOG_TARGET_MOD_TREE_BUILD,
                 "link_module_scope_items: linked child {:?} to glob {}",
@@ -1412,7 +1441,7 @@ impl ModuleTree {
             );
         }
 
-        Ok(())
+        Ok(link)
     }
 
     fn is_glob_visible_child(
@@ -1600,11 +1629,12 @@ impl ModuleTree {
 
     /// Finds the NodeId of the definition module corresponding to a declaration module ID.
     #[allow(dead_code)]
-    fn find_definition_for_declaration(&self, decl_id: ModuleNodeId) -> Option<ModuleNodeId> {
-        self.tree_relations
-            .iter()
-            .filter_map(|tr| tr.rel().resolves_to_defn(decl_id))
-            .next()
+    pub(super) fn find_definition_for_declaration(
+        &self,
+        decl_id: ModuleNodeId,
+    ) -> Option<ModuleNodeId> {
+        self.get_iter_relations_from(&decl_id.as_any())?
+            .find_map(|tr| tr.rel().resolves_to_defn(decl_id))
     }
 
     /// Finds the parent `ModuleNodeId` of a given `ModuleNodeId`.

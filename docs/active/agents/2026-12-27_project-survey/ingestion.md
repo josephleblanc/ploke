@@ -85,17 +85,18 @@ the consts; code that walks `consts` finds associated ones mixed with free ones.
 Each kind has its own ID type, and relations accept only the kinds that make sense (ADR-013). Only the parser is meant to create
 them (ADR-014).
 
-An ID is a hash of: crate **name**, **absolute file path**, module path, enclosing item, kind, name, and `cfg` text.
+An ID is a hash of: crate **name**, **file path inside the package**, module path, enclosing item, kind, name, and `cfg` text.
 
 | Change | Does the ID change? |
 |---|---|
 | Edit an item's body, or add code above it | No, except as below |
-| Add code above an **impl** | **Yes**, for the impl and everything in it. Its byte position is part of its name (KL-001, F51). **Ran** |
+| Add code above an **impl** | No, since 2026-12-28 (F51) |
+| Add an impl with the **same header** above an impl | Yes. Impls with equal headers in one module are numbered in order |
 | Add another `const _` above a `const _` | Yes. They are numbered in order within a file |
-| Same code in a different folder | **Yes, every ID.** **Ran** |
+| Same code in a different folder | No, since 2026-12-28. Two copies in one database are refused |
 | New version of the same crate | No, if the folder is the same |
 
-Two items get the same ID if all those inputs match, for example a macro defined twice in one module (F52). Nothing reports this
+Repeated macros and imports are numbered. Any other two items for which all those inputs match are refused with an error that names both (F52). Before 2026-12-28 nothing reported this
 in a normal build. The duplicate-edge check needs the `validate` feature, off by default since `59bc120f6` (2026-03-31). It panics and is quadratic; a linear check
 that returns an error should replace it, once repeated macros have distinct IDs. If the file is then pruned, the counts
 disagree and the parser panics.
@@ -204,9 +205,9 @@ Reasons are in the Claude doc of this guide, under "Deliberate choices".
    `get_crate_files` plans to store it on `file_mod`. Direction: finish that. Needs a new column.
 2. **Associated consts and types.** Kept apart for historical reasons: the visitor follows the Rust reference's grouping, and associated items came later. Leave them, and make
    the rescan follow owner edges. `items_in_file` in `scan_for_change_target` already collects them, but the loop meant to use it is empty.
-3. **Impl IDs.** Follow rustc: each block is its own item, numbered instead of placed by position, and a type's impls are found by a query. Proposed: number only blocks
+3. **Impl IDs.** *Done 2026-12-28 as proposed.* Follow rustc: each block is its own item, numbered instead of placed by position, and a type's impls are found by a query. Proposed: number only blocks
    with the same header, so that adding an unrelated impl changes nothing.
-4. **Paths in IDs.** Prefer relative paths, so worktrees share IDs and embeddings. Different module paths must still give different IDs. To settle: two copies of one crate in one
+4. **Paths in IDs.** *Done 2026-12-28 with `PackagePath`; two copies in one database are refused.* Prefer relative paths, so worktrees share IDs and embeddings. Different module paths must still give different IDs. To settle: two copies of one crate in one
    database would clash, `#[path]` can point outside the crate, and `TrackingHash` contains the path too.
 5. **`type Item;`** was an oversight. `TypeAliasNode.type_id` is required, so the node needs a design.
 

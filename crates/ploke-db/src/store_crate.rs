@@ -83,7 +83,7 @@ impl Database {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
-        update.also_write(self.retracted_search_rows(&outdated)?);
+        update.also_write(self.retracted_search_rows(&outdated)?)?;
         update.write(self)
     }
 

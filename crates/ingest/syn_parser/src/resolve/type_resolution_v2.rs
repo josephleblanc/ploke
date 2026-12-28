@@ -294,7 +294,17 @@ impl<'a> TypeRelationResolver<'a> {
         is_fully_qualified: bool,
     ) -> Result<Cause, SynParserError> {
         if is_fully_qualified {
-            return Ok(Cause::NeedsTypes);
+            // For a trait this means `::path`, and for other types `<T as Trait>::path`.
+            return Ok(match source {
+                UnresolvedTypeSource::Trait(_) => {
+                    let mut path = path.to_vec();
+                    path.insert(0, String::new());
+                    self.names.explain(module, &path, None, |id| {
+                        self.prove_trait_target(id.as_any()).is_some()
+                    })
+                }
+                _ => Cause::NeedsTypes,
+            });
         }
         if path.first().is_some_and(|name| name == "Self") {
             // `Self` alone fails only for a type that is itself without a target, or has no name.
@@ -317,6 +327,7 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(self.names.explain(module, path, None, |id| match source {
             UnresolvedTypeSource::Ordinary(_) => self.prove_ordinary_target(id.as_any()).is_some(),
             UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
+            UnresolvedTypeSource::Macro(_) => false,
         }))
     }
 
@@ -441,7 +452,9 @@ impl<'a> TypeRelationResolver<'a> {
         let mut idx = 0usize;
         while let Some(segment) = path.get(idx).map(String::as_str) {
             match segment {
-                "crate" => {
+                // `::name`
+                "" if !self.tree.paths_from_root() => return Ok(path.len()),
+                "" | "crate" => {
                     *current_module = self.tree.root();
                     idx += 1;
                 }
@@ -1678,7 +1691,12 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 self.push_ordinary_children_rev(&node.parameters);
                 Ok(None)
             }
-            TypeNode::Never(_) | TypeNode::Inferred(_) | TypeNode::Macro(_) => Ok(None),
+            TypeNode::Never(_) | TypeNode::Inferred(_) => Ok(None),
+            TypeNode::Macro(node) => Ok(Some(TypeUse::Unresolved(UnresolvedType {
+                source: UnresolvedTypeSource::Macro(node.id),
+                path: vec![format!("{}!", node.name)],
+                cause: Cause::Macro,
+            }))),
             TypeNode::RawPointer(node) => {
                 self.push(TypeWorkItem::Ordinary(node.pointee));
                 Ok(None)

@@ -2625,8 +2625,10 @@ use statement ident: {:?}
             .unwrap_or_else(|| extern_crate.ident.to_string()); // Otherwise, use the original identifier
 
         // Register the new node ID and get parent module ID
-        let registration_result = self.register_new_node_id(
-            &visible_name,
+        // Two crates may both be `as _`, and one crate may be named twice.
+        let id_key = format!("{} as {visible_name}", extern_crate.ident);
+        let registration_result = self.register_repeatable(
+            &id_key,
             ItemKind::ExternCrate, // Use correct kind
             cfg_bytes.as_deref(),  // Pass CFG bytes
         );

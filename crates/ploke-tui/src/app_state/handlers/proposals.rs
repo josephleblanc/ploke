@@ -21,7 +21,11 @@ fn read_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Vec<T>> {
     match serde_json::from_str(&content) {
         Ok(list) => Some(list),
         Err(error) => {
-            let kept = path.with_extension("unreadable.json");
+            // An earlier one is kept too.
+            let kept = std::iter::once(path.with_extension("unreadable.json"))
+                .chain((2..).map(|n| path.with_extension(format!("unreadable-{n}.json"))))
+                .find(|kept| !kept.exists())
+                .expect("the numbers do not end");
             let moved = std::fs::rename(path, &kept);
             tracing::error!(
                 "cannot read the proposals in {}: {error}. Moved to {}: {moved:?}",

@@ -717,6 +717,10 @@ pub(super) fn resolve_path_relative_to(
             })?,
             None => current_module_id, // Start in the initial/adjusted module
         };
+        // The items of `mod name;` are in its file.
+        let search_in_module_id = tree
+            .find_definition_for_declaration(search_in_module_id)
+            .unwrap_or(search_in_module_id);
 
         // 5. Find items named `segment` directly contained within `search_in_module_id` using AnyNodeId
         if segment == "self" {
@@ -738,7 +742,10 @@ pub(super) fn resolve_path_relative_to(
             tree.log_resolve_segment_relation(target_any_id);
             match graph.find_node_unique(target_any_id) {
                 Ok(target_node) => {
-                    let name_matches = target_node.name() == segment;
+                    // Only a module can have more of the path after it. A function may share its name.
+                    let is_last = i == remaining_segments.len() - 1;
+                    let name_matches = target_node.name() == segment
+                        && (is_last || target_node.as_module().is_some());
                     tree.log_resolve_segment_found_node(target_node, segment, name_matches);
                     if name_matches {
                         // 5. Visibility Check (Simplified)
@@ -816,8 +823,8 @@ pub(super) fn resolve_path_relative_to(
             }
         }
     }
-    // Should be unreachable if path_segments is not empty, but handle defensively
-    Err(ModuleTreeError::UnresolvedReExportTarget {
+    // The path ended in `name::self`, which is the module `name`.
+    resolved_any_id.ok_or(ModuleTreeError::UnresolvedReExportTarget {
         path: NodePath::try_from(path_segments.to_vec())?,
         import_node_id: None,
     })

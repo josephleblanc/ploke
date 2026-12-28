@@ -39,6 +39,8 @@ pub use kinds::*;
 use kinds::One as _;
 use kinds::One as _;
 use kinds::Two as _;
+extern crate alpha as _;
+extern crate beta as _;
 "#;
 
 #[test]
@@ -50,11 +52,12 @@ fn repeated_macros_and_imports_are_all_kept() {
         let imports: HashSet<_> = graph.use_statements().iter().map(|node| node.id).collect();
         assert_eq!(
             (graph.use_statements().len(), imports.len()),
-            (5, 5),
+            (7, 7),
             "{edition}"
         );
         let hidden = graph.use_statements().iter();
-        let hidden = hidden.filter(|import| import.visible_name == "_");
+        let hidden =
+            hidden.filter(|import| import.visible_name == "_" && !import.is_extern_crate());
         for import in hidden {
             assert_eq!(import.source_path().len(), 2, "{:?}", import.source_path());
         }

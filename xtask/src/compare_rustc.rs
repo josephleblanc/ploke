@@ -13,12 +13,15 @@ use std::process::Command;
 
 use itertools::Itertools;
 use quote::ToTokens;
+use syn_parser::discovery::TargetKind;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId, TypeDefNode,
+    AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, MethodNode, ModuleNode, ModuleNodeId,
+    TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::visitor::ActiveCfg;
+use syn_parser::resolve::module_tree::ModuleTree;
 
 use crate::error::XtaskError;
 
@@ -222,7 +225,7 @@ fn without_test_packages(manifest: &str) -> Result<String, toml::de::Error> {
         .get_mut("features")
         .and_then(|value| value.as_table_mut());
     for (_, enabled) in features.into_iter().flatten() {
-        for enabled in enabled.as_array_mut() {
+        if let Some(enabled) = enabled.as_array_mut() {
             enabled.retain(|feature| {
                 let package = feature.as_str().and_then(|feature| feature.split_once('/'));
                 !package.is_some_and(|(package, _)| {
@@ -378,15 +381,23 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         .as_ref()
         .ok_or_else(|| failed(&package, "no crate context"))?;
     let cfg = ActiveCfg::from_crate_context(context).map_err(|e| failed(&package, e))?;
+    // An item that no build has is kept here, so that it is counted as extra.
+    let only_in_tests = |cfgs: &[String]| cfg.includes(cfgs) && !cfg.includes_without_tests(cfgs);
 
     let mut parents: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
     let mut declarations: HashMap<ModuleNodeId, ModuleNodeId> = HashMap::new();
     let mut owned: HashMap<AnyNodeId, HashSet<AnyNodeId>> = HashMap::new();
+    // rustc's list is of the library. Programs of the same package are trees of their own.
+    let library = context.targets.iter().find(|t| t.kind == TargetKind::Lib);
+    let library = library.ok_or_else(|| failed(&package, "no library"))?;
     let trees = output.extract_module_trees();
-    let links = trees
-        .iter()
-        .flat_map(|tree| tree.tree_relations())
-        .map(|link| link.rel());
+    let is_library = |tree: &&ModuleTree| {
+        let root = tree.modules().get(&tree.root());
+        root.and_then(|module| module.file_path()) == Some(&library.root)
+    };
+    let tree = trees.iter().find(is_library);
+    let tree = tree.ok_or_else(|| failed(&package, "no tree for the library"))?;
+    let links = tree.tree_relations().iter().map(|link| link.rel());
     for relation in graph.relations().iter().chain(links) {
         match relation {
             SyntacticRelation::Contains { source, target } => {
@@ -415,6 +426,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     let modules: HashMap<ModuleNodeId, &ModuleNode> = graph
         .modules()
         .iter()
+        .filter(|module| tree.modules().contains_key(&module.id))
         .map(|module| (module.id, module))
         .collect();
     let module_of = |id: AnyNodeId| parents.get(&id).and_then(|id| modules.get(id)).copied();
@@ -424,10 +436,13 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     let consts = graph
         .consts()
         .iter()
+        .filter(|n| !only_in_tests(&n.cfgs))
         .map(|n| (n.id.as_any(), ("assoc const", n.name.as_str())));
     names.extend(consts);
     for node in graph.defined_types() {
-        if let TypeDefNode::TypeAlias(node) = node {
+        if let TypeDefNode::TypeAlias(node) = node
+            && !only_in_tests(&node.cfgs)
+        {
             names.insert(node.id.as_any(), ("assoc type", &node.name));
         }
     }
@@ -437,7 +452,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         let (mut active, mut file) = (true, None);
         let mut next = modules.get(&id).copied();
         while let Some(module) = next {
-            active &= cfg.includes_without_tests(&module.cfgs);
+            active &= !only_in_tests(&module.cfgs);
             file = file.or(module.file_path());
             next = match declarations.get(&module.id) {
                 Some(declaration) => modules.get(declaration).copied(),
@@ -449,8 +464,9 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     let place = |id: AnyNodeId, cfgs: &[String]| {
         let module = module_of(id)?;
         let (active, file) = place_of(module.id);
-        (active && cfg.includes_without_tests(cfgs)).then(|| (module.path.join("::"), file))
+        (active && !only_in_tests(cfgs)).then(|| (module.path.join("::"), file))
     };
+    let included = |method: &&MethodNode| !only_in_tests(&method.cfgs);
     let mut items = Items::new();
     let mut add = |item: String| *items.entry(item).or_default() += 1;
 
@@ -482,7 +498,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         place(node.any_id(), cfgs).map(|(path, _)| add(format!("{kind} {path}::{}", node.name())));
     }
     for node in graph.modules().iter().filter(|module| !module.is_decl()) {
-        if node.path.len() > 1 && place_of(node.id).0 {
+        if node.path.len() > 1 && modules.contains_key(&node.id) && place_of(node.id).0 {
             add(format!("mod {}", node.path.join("::")));
         }
     }
@@ -491,7 +507,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             continue;
         };
         add(format!("trait {path}::{}", node.name));
-        for method in &node.methods {
+        for method in node.methods.iter().filter(included) {
             add(format!("method {path}::{}::{}", node.name, method.name));
         }
         for part in owned.get(&node.id.as_any()).into_iter().flatten() {
@@ -515,7 +531,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         let parsed: syn::ItemImpl = syn::parse_str(text).map_err(|e| failed(file.display(), e))?;
         let label = impl_label(&parsed);
         add(format!("impl {path}::{label}"));
-        for method in &node.methods {
+        for method in node.methods.iter().filter(included) {
             add(format!("method {path}::{label}::{}", method.name));
         }
         for part in owned.get(&node.id.as_any()).into_iter().flatten() {
@@ -578,11 +594,18 @@ mod tests {
     #[test]
     fn items_of_test_builds_are_left_out() {
         let dir = package(&format!(
-            "{PLAIN}\n#[cfg(test)] mod tests;\n#[cfg(all(test, unix))] fn helper() {{}}\n#[test] fn alone() {{}}\n"
+            "{PLAIN}\n#[cfg(test)] mod tests;\n#[cfg(all(test, unix))] fn helper() {{}}\n#[test] fn alone() {{}}\n\
+             impl Colour {{ #[cfg(test)] fn only_tests() {{}} #[cfg(test)] const TESTS: u8 = 1; #[cfg(windows)] fn nowhere() {{}} }}\n"
         ));
         let tests = "mod nested { fn a() {} }\n#[test] fn b() {}\n";
         std::fs::write(dir.path().join("src/tests.rs"), tests).expect("tests");
-        assert_eq!(ploke_items(dir.path()).expect("items"), expected(PLAIN));
+        let program = "fn main() {}\nmod part { pub struct Program; }\n";
+        std::fs::write(dir.path().join("src/main.rs"), program).expect("program");
+        let mut expected = expected(PLAIN);
+        expected.insert("impl crate::<Colour>".to_string(), 1);
+        // A fault of ploke that this command must show (F28).
+        expected.insert("method crate::<Colour>::nowhere".to_string(), 1);
+        assert_eq!(ploke_items(dir.path()).expect("items"), expected);
     }
 
     #[test]

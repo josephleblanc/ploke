@@ -7,12 +7,13 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::discovery::TargetKind;
 use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AsAnyNodeId, ImportKind, ImportNode, ImportNodeId, MacroCallOwner, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, TraitTypeSourceId,
+        AsAnyNodeId, ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId,
+        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, TraitTypeSourceId,
     },
     relations::SyntacticRelation,
 };
@@ -38,6 +39,7 @@ pub struct UnresolvedType {
 pub enum UnresolvedTypeSource {
     Ordinary(OrdinaryTypeSourceId),
     Trait(TraitTypeSourceId),
+    Macro(MacroTypeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +50,8 @@ pub enum Cause {
     OtherCrate(String),
     /// Depends on the type of something: `T::Item`, `<T as Trait>::Out`, or `Self` in a trait.
     NeedsTypes,
+    /// A macro call in place of a type. What it expands to is not known.
+    Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
     InsideItem(PrimaryNodeId),
     /// The path leads to an item of a kind that does not fit, such as a function in place of a type.
@@ -71,6 +75,7 @@ impl Cause {
             Cause::Builtin => "builtin",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
+            Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",
             Cause::ThroughImport(_) => "through import",
@@ -92,6 +97,8 @@ pub(super) struct ModuleNames<'a> {
     failed_imports: HashMap<ImportNodeId, &'a Cause>,
     with_macros: HashSet<ModuleNodeId>,
     globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
+    /// The name of the library in this package, by which its programs and tests import it.
+    own_library: Option<String>,
 }
 
 impl<'a> ModuleNames<'a> {
@@ -145,6 +152,7 @@ impl<'a> ModuleNames<'a> {
             })
             .collect();
 
+        let context = graph.crate_context.as_ref();
         Self {
             graph,
             tree,
@@ -154,6 +162,11 @@ impl<'a> ModuleNames<'a> {
             failed_imports,
             with_macros,
             globs,
+            own_library: context.and_then(|context| {
+                let mut targets = context.targets.iter();
+                let library = targets.find(|target| target.kind == TargetKind::Lib)?;
+                Some(library.name.replace('-', "_"))
+            }),
         }
     }
 
@@ -188,6 +201,15 @@ impl<'a> ModuleNames<'a> {
     ) -> Cause {
         let mut module = self.definition_of(module);
         let mut names = path.iter().map(String::as_str).peekable();
+        if names.next_if(|name| name.is_empty()).is_some() {
+            // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
+            match names.peek() {
+                Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
+                    return Cause::OtherCrate(name.to_string());
+                }
+                _ => module = self.tree.root(),
+            }
+        }
         let mut relative = true;
         while let Some(keyword) = names.next_if(|name| matches!(*name, "crate" | "self" | "super"))
         {
@@ -240,6 +262,14 @@ impl<'a> ModuleNames<'a> {
         Cause::Missed(module.into())
     }
 
+    /// Why a glob import of `module` brings in nothing. `None` if there is nothing to bring in.
+    pub(super) fn why_empty(&self, module: ModuleNodeId) -> Option<Cause> {
+        match self.not_in(self.definition_of(module)) {
+            Cause::NotFound { .. } => None,
+            cause => Some(cause),
+        }
+    }
+
     fn explain_import(&self, import: &ImportNode) -> Cause {
         if let Some(cause) = self.failed_imports.get(&import.id) {
             return (*cause).clone();
@@ -268,6 +298,7 @@ impl<'a> ModuleNames<'a> {
     fn is_crate_name(&self, name: &str) -> bool {
         matches!(name, "std" | "core" | "alloc" | "proc_macro" | "test")
             || self.graph.is_dependency(name)
+            || self.own_library.as_deref() == Some(name)
     }
 
     fn not_in(&self, module: ModuleNodeId) -> Cause {

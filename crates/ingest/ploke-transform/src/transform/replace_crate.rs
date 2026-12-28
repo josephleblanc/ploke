@@ -44,8 +44,14 @@ pub struct CrateUpdate {
 
 impl CrateUpdate {
     /// Adds rows of tables that do not hold parsed crates, such as embeddings.
-    pub fn also_write(&mut self, rows: BTreeMap<String, NamedRows>) {
-        self.writes.extend(rows);
+    pub fn also_write(&mut self, rows: BTreeMap<String, NamedRows>) -> Result<(), TransformError> {
+        for (table, rows) in rows {
+            if self.writes.contains_key(&table) {
+                return Err(TransformError::TableWrittenTwice(table));
+            }
+            self.writes.insert(table, rows);
+        }
+        Ok(())
     }
 
     pub fn write(self, db: &Db<MemStorage>) -> Result<CrateChange, TransformError> {

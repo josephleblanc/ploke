@@ -186,4 +186,10 @@ async fn proposals_load_corrupted_file_is_graceful() {
     let kept = std::fs::read_to_string(dir.path().join("proposals.unreadable.json"));
     assert_eq!(kept.expect("the file is kept"), "{ not: valid json [");
     assert!(!path.exists(), "the next save must not replace it");
+
+    std::fs::write(&path, "[ also not json").expect("write corrupted");
+    ploke_tui::app_state::handlers::proposals::load_proposals_from_path(&state, &path).await;
+    let read = |name| std::fs::read_to_string(dir.path().join(name)).expect(name);
+    assert_eq!(read("proposals.unreadable.json"), "{ not: valid json [");
+    assert_eq!(read("proposals.unreadable-2.json"), "[ also not json");
 }

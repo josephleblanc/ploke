@@ -17,7 +17,20 @@ measuring, on a developer's machine. ploke itself never runs rustc. Build script
 
 | Crate | rustc | ploke | derived | missing | extra |
 |---|---|---|---|---|---|
+| anyhow-1.0.100 | 258 | 258 | 4 | 5 | 9 |
+| hyper-1.7.0 | 282 | 280 | 18 | 18 | 34 |
+| indexmap-2.14.0 | 1311 | 1052 | 42 | 220 | 3 |
+| itertools-0.14.0 | 1916 | 1158 | 277 | 481 | 0 |
+| petgraph-0.8.3 | 3362 | 2144 | 640 | 584 | 6 |
+| rayon-core-1.13.0 | 487 | 419 | 64 | 4 | 0 |
+| reqwest-0.13.3 | 930 | 80 | 131 | 719 | 0 |
+| rustix-1.1.2 | 630 | 158 | 66 | 406 | 0 |
+| semver-1.0.27 | 228 | 151 | 77 | 0 | 0 |
+| syn-2.0.100 | 3605 | 1555 | 0 | 2080 | 30 |
+| thiserror-2.0.18 | 42 | 40 | 0 | 2 | 0 |
+| tokio-1.52.3 | 544 | 364 | 61 | 119 | 0 |
 
+The first run also counted items of a package's programs and methods that only a test build has. That added three to "extra" and is corrected here.
 
 ## Why
 

@@ -17,7 +17,7 @@ use ploke_core::TypeKind;
 use quote::ToTokens;
 use syn::{
     AngleBracketedGenericArguments, GenericArgument, Path, PathArguments, ReturnType, TraitBound,
-    Type, TypeParamBound, TypePath, TypeReference,
+    Type, TypeImplTrait, TypeParamBound, TypePath, TypeReference,
 };
 
 /// Gets or creates a TypeId for a given syn::Type.
@@ -85,6 +85,15 @@ fn collect_path_segments_and_type_arguments_until(
                             GenericArgument::AssocType(assoc_type) => {
                                 arguments.push(get_or_create_type(state, &assoc_type.ty));
                             }
+                            // `Item: Bound` means that `Item` is some type with that bound, which is what `impl Bound` says.
+                            GenericArgument::Constraint(constraint) => {
+                                let some_type = Type::ImplTrait(TypeImplTrait {
+                                    impl_token: Default::default(),
+                                    bounds: constraint.bounds.clone(),
+                                });
+                                arguments.push(get_or_create_type(state, &some_type));
+                            }
+                            // Lifetimes and const values have no type of their own.
                             _ => {}
                         }
                     }
@@ -181,7 +190,12 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
     match ty {
         Type::Path(TypePath { path, qself }) => {
             let mut arguments = Vec::new();
-            let segments = collect_path_segments_and_type_arguments(state, path, &mut arguments);
+            let mut segments =
+                collect_path_segments_and_type_arguments(state, path, &mut arguments);
+            if qself.is_none() && path.leading_colon.is_some() {
+                // `::name::Type`, kept as an import keeps it.
+                segments.insert(0, String::new());
+            }
             let qualified_self = qself
                 .as_ref()
                 .map(|qualified_self| get_or_create_type(state, &qualified_self.ty));

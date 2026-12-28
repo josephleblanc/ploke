@@ -87,6 +87,7 @@ use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
 use crate::error::CodeVisitorError; // Import the new error type
+use crate::parser::utils::convert_generics_syn1_to_syn2;
 use crate::utils::LogStyleDebug;
 use crate::utils::logging::LogErrorConversion as _;
 use colored::*;
@@ -167,9 +168,9 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
-    fn process_generics_syn1(&mut self, _generics: &syn1::Generics) -> Vec<GenericParamNode> {
-        // TODO: Implement proper syn1 version
-        Vec::new()
+    fn process_generics_syn1(&mut self, generics: &syn1::Generics) -> Vec<GenericParamNode> {
+        let generics = convert_generics_syn1_to_syn2(generics);
+        self.state.process_generics(&generics)
     }
 
     fn process_where_predicates_syn1(
@@ -2532,8 +2533,10 @@ use statement ident: {:?}
             .unwrap_or_else(|| extern_crate.ident.to_string()); // Otherwise, use the original identifier
 
         // Register the new node ID and get parent module ID
-        let registration_result = self.register_new_node_id(
-            &visible_name,
+        // Two crates may both be `as _`, and one crate may be named twice.
+        let id_key = format!("{} as {visible_name}", extern_crate.ident);
+        let registration_result = self.register_repeatable(
+            &id_key,
             ItemKind::ExternCrate, // Use correct kind
             cfg_bytes.as_deref(),  // Pass CFG bytes
         );

@@ -532,3 +532,15 @@ definition path". An item that should be gone and has no twin stays without a me
 
 **F87. The hash that says a stored crate is current did not cover the code that makes the IDs.** It covered `ploke-transform` and `syn_parser`, and not `ploke-core`, the parser's macros or `Cargo.lock`. After a change there, a crate
 with the old IDs would have counted as current. *Read by a reviewer; fixed 2026-12-28* (`ploke-transform/build.rs`).
+
+**F88. An import whose path goes through `mod name;` was often not linked.** `resolve_path_relative_to` looked for the next name in the declaration, which has no items, as in F84. It also gave up when a module and a function
+share a name, as in `use crate::algo::astar::*`. An index of paths hid this for most items, but the index does not hold modules. *Fixed 2026-12-28.* On 936 packages: 915 more imports and 4,517 more type paths have a link, none fewer. Test:
+`an_import_path_goes_through_file_modules`. Left: `use crate::EitherOrBoth::*` in `itertools`, where the enum is itself imported.
+
+**F89. In edition 2015, generic parameters were never stored.** `process_generics_syn1` was a TODO that returned nothing, so each use of `T` was a name that nobody defines. *Fixed 2026-12-28*: 2,816 more type links in 49 packages. Test:
+`both_editions_have_the_same_generic_parameters`. **Associated consts and types are missing there too**, with their own TODOs; that is part of task 6.
+
+**F90. `extern "C" { .. }` blocks are not visited.** Functions, statics and types declared there have no node and no message. rustc has them as items of the kinds `ForeignItemFn`, `Static` and `ForeignTy`. *Read by a reviewer. Not fixed.*
+
+**F91. `use a::*` links only `pub` and `pub(crate)` items.** rustc takes everything the importing module may see, so `use super::*` in a child module also brings the parent's private items and imports. ploke leaves these out without a message
+if at least one other item was linked. *Read 2026-12-28. Next.*

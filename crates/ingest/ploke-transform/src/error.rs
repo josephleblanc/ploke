@@ -20,6 +20,9 @@ pub enum TransformError {
     #[error("Schema validation failed: {0}")]
     SchemaValidation(String),
 
+    #[error("both a crate and something else would write to the table `{0}`")]
+    TableWrittenTwice(String),
+
     #[error("Data transformation failed: {0}")]
     Transformation(String),
 

@@ -102,8 +102,17 @@ pub fn run_discovery_phase_with_target(
         };
 
         let features = features_from_cargo_toml(manifest.features.clone());
-        let dependencies = dependencies_from_cargo_toml(manifest.dependencies.clone());
-        let dev_dependencies = dev_dependencies_from_cargo_toml(manifest.dev_dependencies.clone());
+        // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
+        let (mut normal, mut dev) = (
+            manifest.dependencies.clone(),
+            manifest.dev_dependencies.clone(),
+        );
+        for target in manifest.target.values().cloned() {
+            normal.extend(target.dependencies);
+            dev.extend(target.dev_dependencies);
+        }
+        let dependencies = dependencies_from_cargo_toml(normal);
+        let dev_dependencies = dev_dependencies_from_cargo_toml(dev);
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
