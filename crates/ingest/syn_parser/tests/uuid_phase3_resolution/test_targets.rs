@@ -4,16 +4,25 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use ploke_core::IdTrait;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphNode;
-use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId};
+use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, PrimaryNodeId};
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
+use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
-use syn_parser::{GraphAccess, ModuleTree, ParserOutput, try_run_phases_and_merge};
+use syn_parser::{
+    GraphAccess, ModuleTree, ParserOutput, try_run_phases_and_merge, try_run_phases_and_resolve,
+};
+
+const MANIFEST: &str = "[package]\nname = \"targets\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
 fn parse(files: &[(&str, &str)]) -> Result<ParserOutput, SynParserError> {
+    parse_with(MANIFEST, files)
+}
+
+fn parse_with(manifest: &str, files: &[(&str, &str)]) -> Result<ParserOutput, SynParserError> {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let manifest = "[package]\nname = \"targets\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     for (file, text) in files {
         let file = dir.path().join(file);
@@ -383,4 +392,359 @@ fn extern_crate_names_the_library_everywhere() {
     assert_eq!(unlinked(&output, "src/lib.rs"), Vec::<String>::new());
     let expected = ["other::inner::Gone: not found"];
     assert_eq!(unlinked(&output, "tests/user.rs"), expected);
+}
+
+/// `path -> crate::module::Item` for each type path and import of a target that leads to an item.
+fn linked(output: &ParserOutput, root: &str) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let is_root = |tree: &ModuleTree| {
+        let module = &tree.modules()[&tree.root()];
+        module.file_path().is_some_and(|file| file.ends_with(root))
+    };
+    let place = output
+        .module_trees
+        .iter()
+        .position(is_root)
+        .expect("a tree");
+    let tree = &output.module_trees[place];
+    let item = |id: AnyNodeId| {
+        let mut modules = graph.modules().iter();
+        let contains = |item: &PrimaryNodeId| item.as_any() == id;
+        let home = modules.find(|module| {
+            module
+                .items()
+                .is_some_and(|items| items.iter().any(contains))
+        });
+        let node = graph.find_node_unique(id).expect("the item");
+        let home = home.map_or(String::new(), |home| home.path.join("::"));
+        let kind = format!("{id:?}");
+        let kind = kind.split('(').next().unwrap_or_default();
+        format!("{home}::{} ({kind})", node.name())
+    };
+    let imports = tree
+        .tree_relations()
+        .iter()
+        .filter_map(|link| match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } => {
+                let import = graph
+                    .use_statements()
+                    .iter()
+                    .find(|import| import.id == *target)?;
+                let glob = if import.is_glob { "::*" } else { "" };
+                Some(format!(
+                    "use {}{glob} -> {}",
+                    import.source_path().join("::"),
+                    item(source.as_any())
+                ))
+            }
+            _ => None,
+        });
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types resolve");
+    let types = reports[place]
+        .relations
+        .iter()
+        .filter_map(|link| match link {
+            TypeRelation::Ordinary { source, target } => {
+                let mut types = graph.type_graph().iter();
+                let node = types.find(|node| node.id().uuid() == source.uuid())?;
+                let TypeNode::Named(node) = node else {
+                    return None;
+                };
+                Some(format!(
+                    "{} -> {}",
+                    node.path.join("::"),
+                    item(target.as_any())
+                ))
+            }
+            _ => None,
+        });
+    let mut all: Vec<_> = imports.chain(types).collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+#[test]
+fn a_glob_import_brings_in_only_what_the_module_may_see() {
+    let output = parse(&[
+        (
+            "src/lib.rs",
+            "pub mod shapes {
+    mod imp { pub(super) struct Lamp; pub(crate) struct Fan; pub struct Torch; }
+    pub use self::imp::*;
+}
+mod home { pub struct Lamp; }
+use shapes::*;
+use home::*;
+pub fn check(a: Lamp, b: Torch) {}
+",
+        ),
+        (
+            "tests/t.rs",
+            "mod helpers { pub struct Lamp; pub struct Fan; }
+use helpers::*;
+use targets::shapes::*;
+fn check(a: Lamp, b: Fan, c: Torch) {}
+",
+        ),
+    ])
+    .expect("what a module cannot see is no second candidate");
+
+    let library = linked(&output, "src/lib.rs");
+    assert!(library.contains(&"Lamp -> crate::home::Lamp (Struct)".to_string()));
+    assert!(library.contains(&"Torch -> crate::shapes::imp::Torch (Struct)".to_string()));
+    let test = linked(&output, "tests/t.rs");
+    for expected in [
+        "Fan -> crate::helpers::Fan (Struct)",
+        "Lamp -> crate::helpers::Lamp (Struct)",
+        "Torch -> crate::shapes::imp::Torch (Struct)",
+    ] {
+        assert!(
+            test.contains(&expected.to_string()),
+            "{expected}: {test:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_private_alias_of_the_library_is_not_the_name_from_std() {
+    let output = parse(&[
+        (
+            "src/lib.rs",
+            "mod imp { pub(crate) type Result<T> = std::result::Result<T, u8>; pub struct Lamp; }
+pub mod api { pub use crate::imp::*; }
+",
+        ),
+        (
+            "tests/t.rs",
+            "use targets::api::*;\nfn run() -> Result<Lamp, u8> { Ok(Lamp) }\n",
+        ),
+    ])
+    .expect("the package parses");
+    let test = linked(&output, "tests/t.rs");
+    assert!(test.contains(&"Lamp -> crate::imp::Lamp (Struct)".to_string()));
+    let result = test.iter().find(|link| link.starts_with("Result -> "));
+    assert_eq!(result, None);
+}
+
+#[test]
+fn a_private_module_does_not_hide_the_function_of_the_same_name() {
+    let output = parse(&[
+        (
+            "src/lib.rs",
+            "mod connect { pub fn connect() {} pub struct Link; }\npub use connect::*;\n",
+        ),
+        (
+            "tests/t.rs",
+            "use targets::connect;\nfn t() { connect() }\n",
+        ),
+    ])
+    .expect("the package parses");
+    assert_eq!(
+        linked(&output, "tests/t.rs"),
+        ["use targets::connect -> crate::connect::connect (Function)"]
+    );
+}
+
+#[test]
+fn a_shared_file_reached_through_the_library_names_the_items_of_the_library() {
+    let output = parse(&[
+        ("src/lib.rs", "pub mod shared;\npub struct Lamp;\n"),
+        ("src/shared.rs", "pub use crate::Lamp;\n"),
+        (
+            "src/main.rs",
+            "mod shared;
+pub struct Lamp;
+use targets::shared::Lamp as LibLamp;
+fn check(a: LibLamp, b: targets::shared::Lamp, c: targets::Lamp, d: shared::Lamp) {}
+",
+        ),
+    ])
+    .expect("the package parses");
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types resolve");
+    let lamp_of = |root: &str| {
+        let module = graph.modules().iter().find(|module| {
+            let file = module.file_path();
+            file.is_some_and(|file| file.ends_with(root))
+        });
+        let items = module.and_then(|module| module.items()).expect("items");
+        let lamp = graph.defined_types().iter().find(|node| {
+            let id = node.any_id();
+            node.name() == "Lamp" && items.iter().any(|item| item.as_any() == id)
+        });
+        lamp.expect("the struct").any_id()
+    };
+    let place = output.module_trees.iter().position(|tree| {
+        let root = tree.modules()[&tree.root()].file_path();
+        root.is_some_and(|file| file.ends_with("src/main.rs"))
+    });
+    let links: BTreeSet<_> = reports[place.expect("a tree")]
+        .relations
+        .iter()
+        .filter_map(|link| {
+            let TypeRelation::Ordinary { source, target } = link else {
+                return None;
+            };
+            let mut types = graph.type_graph().iter();
+            let TypeNode::Named(node) = types.find(|node| node.id().uuid() == source.uuid())?
+            else {
+                return None;
+            };
+            let from_library = target.as_any() == lamp_of("src/lib.rs");
+            assert!(from_library || target.as_any() == lamp_of("src/main.rs"));
+            Some((node.path.join("::"), from_library))
+        })
+        .collect();
+    let expected = [
+        ("LibLamp", true),
+        ("shared::Lamp", false),
+        ("targets::Lamp", true),
+        ("targets::shared::Lamp", true),
+    ];
+    assert_eq!(
+        links,
+        BTreeSet::from(expected.map(|(path, library)| (path.to_string(), library)))
+    );
+}
+
+#[test]
+fn a_path_from_the_outside_never_starts_in_a_local_module() {
+    let output = parse(&[
+        ("src/lib.rs", "pub struct Torch;\n"),
+        (
+            "tests/t.rs",
+            "mod inside {
+    mod targets { pub struct Torch; }
+    use ::targets::Torch as Outer;
+    use self::targets::Torch as Inner;
+    fn f(_: Outer, _: Inner) {}
+}
+",
+        ),
+    ])
+    .expect("the package parses");
+    let test = linked(&output, "tests/t.rs");
+    for expected in [
+        "Inner -> crate::inside::targets::Torch (Struct)",
+        "Outer -> crate::Torch (Struct)",
+    ] {
+        assert!(
+            test.contains(&expected.to_string()),
+            "{expected}: {test:#?}"
+        );
+    }
+}
+
+// Discovery lists `src`, and `tests` and the like only if Cargo looks for targets there.
+#[test]
+fn the_files_that_mod_lines_name_are_read_wherever_they_are() {
+    let manifest = format!(
+        "{MANIFEST}autotests = false
+[lib]
+path = \"lib.rs\"
+[[test]]
+name = \"all\"
+path = \"tests/all/main.rs\"
+[[test]]
+name = \"checks\"
+path = \"checks/it.rs\"
+[[example]]
+name = \"demo\"
+path = \"demos/demo.rs\"
+"
+    );
+    let files = [
+        ("lib.rs", "pub mod beside;\n"),
+        ("beside.rs", "pub mod deep { pub mod below; }\n"),
+        ("beside/deep/below.rs", "pub fn in_library() {}\n"),
+        ("tests/all/main.rs", "mod lamps;\n"),
+        ("tests/all/lamps.rs", "fn lamp_works() {}\n"),
+        ("checks/it.rs", "mod helper;\n"),
+        ("checks/helper/mod.rs", "fn help() {}\n"),
+        (
+            "demos/demo.rs",
+            "#[path = \"../extra/part.rs\"]\nmod part;\n",
+        ),
+        ("extra/part.rs", "mod inner;\nfn part() {}\n"),
+        ("extra/inner.rs", "fn inner() {}\n"),
+        ("extra/unused.rs", "fn unused() {}\n"),
+    ];
+    let output = parse_with(&manifest, &files).expect("the package parses");
+    let expected = ["help", "in_library", "inner", "lamp_works", "part"];
+    assert_eq!(functions(&output), BTreeSet::from(expected));
+
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    assert!(graph.skipped_targets.is_empty());
+    let below = graph.modules().iter().find(|module| {
+        let file = module.file_path();
+        file.is_some_and(|file| file.ends_with("below.rs"))
+    });
+    let path = below.map(|module| module.path.join("::"));
+    assert_eq!(path.as_deref(), Some("crate::beside::deep::below"));
+    // The stored list of files tells later what may have changed.
+    let context = graph.crate_context.as_ref().expect("a context");
+    let listed = |name: &str| context.files.iter().any(|file| file.ends_with(name));
+    assert!(listed("extra/inner.rs") && !listed("extra/unused.rs"));
+}
+
+#[test]
+fn an_error_in_a_file_outside_the_usual_folders_counts_for_who_uses_it() {
+    let broken = "fn broken( {}\n";
+    let library = "[lib]\npath = \"code/lib.rs\"\n";
+    let test = "[[test]]\nname = \"it\"\npath = \"checks/it.rs\"\n";
+    let manifest = format!("{MANIFEST}{library}{test}");
+    let files = [
+        ("code/lib.rs", "pub fn product() {}\n"),
+        ("checks/it.rs", "mod helper;\n"),
+        ("checks/helper.rs", broken),
+    ];
+    let output = parse_with(&manifest, &files).expect("only the test is left out");
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    assert_eq!(graph.skipped_targets.len(), 1);
+
+    let files = [
+        ("code/lib.rs", "mod helper;\n"),
+        ("code/helper.rs", broken),
+        ("checks/it.rs", "fn it() {}\n"),
+    ];
+    let error = parse_with(&manifest, &files).map(|_| ());
+    assert!(error.is_err(), "the library needs the file");
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_not_taken_for_an_empty_one() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let write = |file: &str, text: &str| {
+        let file = dir.path().join(file);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+        std::fs::write(file, text).expect("source file");
+    };
+    write("Cargo.toml", MANIFEST);
+    write("src/lib.rs", "pub fn product() {}\n");
+    write("tests/bad.rs", "fn broken( {}\n");
+    let files = try_run_phases_and_resolve(dir.path()).expect("the library parses");
+    assert_eq!(files.graphs.len(), 1);
+    assert!(files.unparsed[0].path.ends_with("tests/bad.rs"));
+    assert!(files.all_parsed().is_err());
+}
+
+// `find` may use its private `Tool`, and so may `inner`, but `pub use find::*` in the root cannot take it.
+#[test]
+fn a_glob_import_takes_only_what_its_own_module_may_see() {
+    let output = parse(&[(
+        "src/lib.rs",
+        "mod find { pub struct Finder; use crate::Tool; mod inner { use crate::Tool; } }
+pub use find::*;
+mod tool { pub struct Tool; }
+pub use tool::*;
+",
+    )])
+    .expect("the package parses");
+    let links = linked(&output, "src/lib.rs");
+    let of_tool: Vec<_> = links
+        .iter()
+        .filter(|link| link.contains("use crate::Tool "))
+        .collect();
+    assert_eq!(of_tool, ["use crate::Tool -> crate::tool::Tool (Struct)"]);
 }

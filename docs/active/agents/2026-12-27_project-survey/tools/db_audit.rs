@@ -10,7 +10,7 @@ use syn_parser::parser::graph::ParsedCodeGraph;
 use syn_parser::parser::nodes::{AnyTypeId, GraphNode};
 use syn_parser::parser::relations::TypeRelation;
 use syn_parser::parser::type_nodes::TypeNode;
-use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 fn q(db: &Db<MemStorage>, s: &str) -> Vec<Vec<cozo::DataValue>> {
     db.run_script(s, BTreeMap::new(), ScriptMutability::Immutable).map(|r| r.rows).unwrap_or_else(|e| panic!("{s}: {e}"))
@@ -22,9 +22,9 @@ fn main() {
     let mut out = match syn_parser::try_run_phases_and_merge(&p) { Ok(o) => o, Err(_) => { println!("{}", json!({"name": name, "error": "parse"})); return } };
     let parse_ms = t0.elapsed().as_millis() as u64;
     let g: ParsedCodeGraph = out.extract_merged_graph().unwrap();
-    let tree = out.extract_module_trees().remove(0);
+    let trees = out.extract_module_trees();
     let t1 = Instant::now();
-    let rep = match resolve_type_relations_after_tree(&g, &tree) { Ok(r) => r, Err(e) => { println!("{}", json!({"name": name, "error": format!("resolve: {e}")})); return } };
+    let rep = match resolve_types_of_trees(&g, &trees) { Ok(mut r) => r.remove(0), Err(e) => { println!("{}", json!({"name": name, "error": format!("resolve: {e}")})); return } };
     let resolve_ms = t1.elapsed().as_millis() as u64;
     let mut trait_src: HashSet<AnyTypeId> = HashSet::new();
     let mut ord_src: HashSet<AnyTypeId> = HashSet::new();
@@ -57,7 +57,7 @@ fn main() {
     let db = Db::new(MemStorage::default()).unwrap(); db.initialize().unwrap();
     ploke_transform::schema::create_schema_all(&db).unwrap();
     let t2 = Instant::now();
-    if let Err(e) = ploke_transform::transform::transform_parsed_graph(&db, g, &tree) { println!("{}", json!({"name": name, "error": format!("transform: {e}")})); return }
+    if let Err(e) = ploke_transform::transform::transform_parsed_graph(&db, g, &trees) { println!("{}", json!({"name": name, "error": format!("transform: {e}")})); return }
     let transform_ms = t2.elapsed().as_millis() as u64;
     if let Ok(s) = std::env::var("QUERY") { for r in q(&db, &s) { println!("{r:?}"); } return }
     let mut ids: HashSet<String> = HashSet::new(); let mut rows = 0usize; let mut empty = vec![]; let mut dup: BTreeMap<String, usize> = BTreeMap::new();

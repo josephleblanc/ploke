@@ -34,10 +34,10 @@ fn bench_analyze_files_parallel(c: &mut Criterion) {
 
 fn bench_merge_new(c: &mut Criterion) {
     let root = fixture_crate_root();
-    let graphs = try_run_phases_and_resolve(&root).expect("resolve");
+    let files = try_run_phases_and_resolve(&root).expect("resolve");
     c.bench_function("merge_new", |b| {
         b.iter(|| {
-            let v: Vec<ParsedCodeGraph> = graphs.iter().cloned().collect();
+            let v: Vec<ParsedCodeGraph> = files.graphs.clone();
             black_box(ParsedCodeGraph::merge_new(v).expect("merge"));
         })
     });

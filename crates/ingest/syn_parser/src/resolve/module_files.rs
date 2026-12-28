@@ -49,6 +49,81 @@ impl Place {
             None => self.dir.clone(),
         }
     }
+
+    /// Where the files of the modules declared in `mod name { .. }` are.
+    fn of_inline(&self, module: &ModuleNode) -> Self {
+        let dir = match extract_path_attr_from_node(module) {
+            Some(attr) => self.dir.join(attr),
+            None => self.inside().join(file_stem(module)),
+        };
+        Self { dir, folder: None }
+    }
+
+    /// The files that `mod name;` can stand for, each with the place of the modules declared in it: the
+    /// one of its `#[path]`, or else `name.rs` and `name/mod.rs`.
+    fn files_of(&self, module: &ModuleNode) -> Result<Vec<(PathBuf, Self)>, ModuleTreeError> {
+        if let Some(attr) = extract_path_attr_from_node(module) {
+            let file = self.dir.join(attr).normalize();
+            let place = Self::of_file(&file, None)?;
+            return Ok(vec![(file, place)]);
+        }
+        let stem = file_stem(module);
+        let beside = self.inside().join(format!("{stem}.rs")).normalize();
+        let within = self.inside().join(stem).join("mod.rs").normalize();
+        let of_beside = Self::of_file(&beside, Some(stem.to_string()))?;
+        let of_within = Self::of_file(&within, None)?;
+        Ok(vec![(beside, of_beside), (within, of_within)])
+    }
+}
+
+fn file_stem(module: &ModuleNode) -> &str {
+    module.name.trim_start_matches("r#")
+}
+
+fn children_of(graph: &ParsedCodeGraph) -> HashMap<ModuleNodeId, Vec<&ModuleNode>> {
+    let modules = graph.modules().iter();
+    let by_id: HashMap<_, _> = modules.map(|module| (module.id, module)).collect();
+    let mut children: HashMap<_, Vec<_>> = HashMap::new();
+    for relation in graph.relations() {
+        if let SyntacticRelation::Contains { source, target } = relation
+            && let Ok(target) = ModuleNodeId::try_from(*target)
+            && let Some(child) = by_id.get(&target)
+        {
+            children.entry(*source).or_default().push(*child);
+        }
+    }
+    children
+}
+
+/// The files that the `mod name;` lines of one parsed file can stand for, whether they exist or not.
+///
+/// How the file itself is declared decides whether its modules are beside it or in a folder with its name.
+/// That is not known here, so both count.
+pub(crate) fn declared_files(file: &ParsedCodeGraph) -> Result<Vec<PathBuf>, ModuleTreeError> {
+    let children = children_of(file);
+    let Some(root) = file.modules().iter().find(|module| module.is_file_based()) else {
+        return Ok(Vec::new());
+    };
+    let path = root.file_path();
+    let path = path.ok_or(ModuleTreeError::RootModuleNotFileBased(root.id))?;
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned());
+    let mut open = vec![
+        (root.id, Place::of_file(path, None)?),
+        (root.id, Place::of_file(path, stem)?),
+    ];
+    let mut files = Vec::new();
+    while let Some((parent, place)) = open.pop() {
+        for child in children.get(&parent).into_iter().flatten() {
+            if child.is_inline() {
+                open.push((child.id, place.of_inline(child)));
+            } else {
+                files.extend(place.files_of(child)?.into_iter().map(|(file, _)| file));
+            }
+        }
+    }
+    Ok(files)
 }
 
 impl ModuleFiles {
@@ -57,21 +132,11 @@ impl ModuleFiles {
         graph: &ParsedCodeGraph,
     ) -> Result<Self, ModuleTreeError> {
         let modules = graph.modules();
-        let by_id: HashMap<ModuleNodeId, &ModuleNode> =
-            modules.iter().map(|module| (module.id, module)).collect();
         let by_file: HashMap<PathBuf, &ModuleNode> = modules
             .iter()
             .filter_map(|module| Some((module.file_path()?.normalize(), module)))
             .collect();
-        let mut children: HashMap<ModuleNodeId, Vec<&ModuleNode>> = HashMap::new();
-        for relation in graph.relations() {
-            if let SyntacticRelation::Contains { source, target } = relation
-                && let Ok(target) = ModuleNodeId::try_from(*target)
-                && let Some(child) = by_id.get(&target)
-            {
-                children.entry(*source).or_default().push(child);
-            }
-        }
+        let children = children_of(graph);
 
         let root_file = &root
             .file_path()
@@ -87,50 +152,34 @@ impl ModuleFiles {
                 path.push(child.name.clone());
                 found.paths.insert(child.id, path.clone());
 
-                let attr = extract_path_attr_from_node(*child);
-                let file_stem = child.name.trim_start_matches("r#");
                 if child.is_inline() {
-                    let dir = match attr {
-                        Some(attr) => place.dir.join(attr),
-                        None => place.inside().join(file_stem),
-                    };
-                    queue.push_back((child.id, Place { dir, folder: None }));
+                    queue.push_back((child.id, place.of_inline(child)));
                     continue;
                 }
 
-                let (file, place) = match attr {
-                    Some(attr) => {
-                        let path = place.dir.join(attr).normalize();
-                        check_parsed(graph, &path)?;
-                        let file = by_file.get(path.as_path()).copied();
-                        if file.is_none() {
-                            missing_path_attr(child, &path, root_file)?;
-                        }
-                        (file, Place::of_file(&path, None)?)
+                let attr = extract_path_attr_from_node(*child);
+                let mut file = None;
+                for (candidate, place) in place.files_of(child)? {
+                    if let Some(error) = graph.unparsed_files.get(&candidate) {
+                        return Err(ModuleTreeError::SynParserError(Box::new(error.clone())));
                     }
-                    None => {
-                        let beside = place.inside().join(format!("{file_stem}.rs")).normalize();
-                        let within = place.inside().join(file_stem).join("mod.rs").normalize();
-                        check_parsed(graph, &beside)?;
-                        check_parsed(graph, &within)?;
-                        let found = (by_file.get(&*beside), by_file.get(&*within));
-                        match found {
-                            (Some(first), Some(second)) => {
-                                return Err(ModuleTreeError::DuplicatePath {
-                                    path: NodePath::try_from(path)?,
-                                    existing_id: first.id.as_any(),
-                                    conflicting_id: second.id.as_any(),
-                                });
-                            }
-                            (None, file) => (file.copied(), Place::of_file(&within, None)?),
-                            (file, None) => (
-                                file.copied(),
-                                Place::of_file(&beside, Some(file_stem.to_string()))?,
-                            ),
+                    match (by_file.get(&candidate), file.take()) {
+                        (Some(second), Some((first, _))) => {
+                            let first: &ModuleNode = first;
+                            return Err(ModuleTreeError::DuplicatePath {
+                                path: NodePath::try_from(path)?,
+                                existing_id: first.id.as_any(),
+                                conflicting_id: second.id.as_any(),
+                            });
                         }
+                        (Some(found), None) => file = Some((*found, place)),
+                        (None, _) if attr.is_some() => {
+                            missing_path_attr(child, &candidate, root_file)?;
+                        }
+                        (None, found) => file = found,
                     }
-                };
-                let Some(file) = file else {
+                }
+                let Some((file, place)) = file else {
                     tracing::warn!("no file for `mod {};` in `{}`", child.name, path.join("::"));
                     continue;
                 };
@@ -174,14 +223,8 @@ impl ModuleFiles {
     }
 }
 
-fn check_parsed(graph: &ParsedCodeGraph, file: &Path) -> Result<(), ModuleTreeError> {
-    match graph.unparsed_files.get(file) {
-        Some(error) => Err(ModuleTreeError::SynParserError(Box::new(error.clone()))),
-        None => Ok(()),
-    }
-}
-
-/// Files outside the folder of the root file are not read, so only a file inside it must exist.
+/// Files outside the package are not read, and published packages can lack those outside the folder of the
+/// root file, so only a file inside that folder must exist.
 fn missing_path_attr(
     module: &ModuleNode,
     file: &Path,

@@ -22,8 +22,9 @@ what the project does today, then use them to set priorities.
 - [improvement-loop.md](improvement-loop.md): how the loop runs, and which design claims hold.
 - [ui-performance.md](ui-performance.md): why the UIs are slow.
 - [priorities.md](priorities.md): proposed order of work.
-- [design-macro-expansion.md](design-macro-expansion.md), [design-call-graph.md](design-call-graph.md), [design-parser-as-checker.md](design-parser-as-checker.md),
-  [test-targets.md](test-targets.md): proposals of 2026-12-28, not built, each with questions for the owner
+- [design-macro-expansion.md](design-macro-expansion.md), [design-call-graph.md](design-call-graph.md), [design-parser-as-checker.md](design-parser-as-checker.md):
+  proposals of 2026-12-28, not built, each with questions for the owner
+- [test-targets.md](test-targets.md): how tests, examples and benches are indexed. Built on 2026-12-28; the questions for the owner are open.
 - [design-history.md](design-history.md): what was decided, tried and dropped, with sources. Read before proposing a design.
 - [stale-docs.md](stale-docs.md): old documents proposed for removal.
 - [findings.md](findings.md): problems found along the way, with evidence.

@@ -899,7 +899,9 @@ impl ModuleTree {
     ) -> Result<ImportLink, ModuleTreeError> {
         let path_segments = import_node.source_path();
 
-        if path_segments.is_empty() {
+        // `::name` is another crate, or the package's library, which the second pass looks for.
+        let is_global = path_segments.first().is_some_and(String::is_empty);
+        if path_segments.is_empty() || (is_global && !paths_from_root) {
             return Ok(ImportLink::None);
         }
 
@@ -1259,7 +1261,7 @@ impl ModuleTree {
 
     /// Whether `item`, declared in `home`, may be named in the module `user`. A private item is visible in
     /// its own module and everything below.
-    pub(super) fn is_visible_in(
+    fn is_visible_in(
         &self,
         item: PrimaryNodeId,
         home: ModuleNodeId,
@@ -1269,7 +1271,17 @@ impl ModuleTree {
         let node = graph
             .find_node_unique(item.as_any())
             .map_err(ModuleTreeError::from)?;
-        let scope = match node.visibility() {
+        self.is_in_scope(node.visibility(), home, user)
+    }
+
+    /// The same for an item in `home` with this visibility.
+    pub(super) fn is_in_scope(
+        &self,
+        visibility: &VisibilityKind,
+        home: ModuleNodeId,
+        user: ModuleNodeId,
+    ) -> Result<bool, ModuleTreeError> {
+        let scope = match visibility {
             VisibilityKind::Public | VisibilityKind::Crate => return Ok(true),
             VisibilityKind::Inherited => home,
             VisibilityKind::Restricted(path) => self
@@ -1611,7 +1623,7 @@ impl ModuleTree {
     }
 }
 // Extension trait for Path normalization
-pub(super) trait PathNormalize {
+pub(crate) trait PathNormalize {
     fn normalize(&self) -> PathBuf;
 }
 

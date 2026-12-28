@@ -36,7 +36,7 @@ the path inside the package, so they do not clash. A file that several targets d
 4. **Link names that go through the library.** Nearly every test writes `use its_library::Item`. In that path, the first name is the library target of the same package. The library's tree is built first, and the path is
    continued in it from its root, for public names only. Without this, tests can be found and edited, but nothing says which items a test uses. The same step links programs to their library (task 6.5).
 
-Steps 1 to 3 belong together. Step 4 is a separate commit. `resolve_types_of_trees` takes all trees of a package at once, so that no caller can forget the library.
+Steps 1 to 3 belong together. Step 4 is a separate commit. `resolve_types_of_trees` takes all trees of a package at once, and there is no other public way to resolve types, so no caller can forget the library.
 
 What stays without a link: names whose items are written by a macro, as for 391 imports in `tokio` 1.52.3, and names from other packages, also from other members of the same workspace.
 
@@ -51,6 +51,8 @@ What stays without a link: names whose items are written by a macro, as for 391 
 1. Should a search show tests next to other code, or only when asked? This design shows them.
 2. Dependencies of a package would bring their tests too, if ploke indexes dependencies one day. Should that be limited to the workspace?
 3. Should a file in `src/` that does not parse and that no `mod` line reaches still make a package fail? rustc never reads it. Accepting it would loosen a check, so it is left as it is.
-4. Is leaving out a broken test, with a message, right? The other way is to refuse the package until the test is repaired. Then an agent that breaks a test cannot use the code graph at all, as is the case for the library today.
+4. Is leaving out a broken test, with a message, right? This also covers a test with two items of one ID. For that case "an ID clash does make a package fail" was decided, and the code now does it only for libraries and programs. The other way is to refuse the package until the test is repaired. Then an agent that breaks a test cannot use the code graph at all, as is the case for the library today.
 5. A file can start with a condition for all of it, such as `#![cfg(feature = "full")]`. rustc leaves such a file out if the condition is false. ploke does not look at it. In 936 packages 793 files have one, 633 of them in `tests/`, and many name a feature that is off by default. Following rustc would hide those tests from an agent.
    Should ploke follow rustc here, keep the file and mark it, or let the user choose the features to index with? The last is the full answer, for all code.
+6. `ploke-eval` stores a package and drops the list of targets that were left out (`runner/mod.rs`, `runner/replay.rs`). A run could then work with a graph that lacks a test, and nothing in its records would say so. It was not changed, since that crate needs the owner. Should a run record the list, or stop?
+7. Should ploke read a file outside the package that `#[path]` names, as rustc does (F99)?

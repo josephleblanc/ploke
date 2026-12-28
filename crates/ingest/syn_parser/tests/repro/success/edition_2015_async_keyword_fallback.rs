@@ -47,7 +47,8 @@ edition = "2015"
 fn repro_try_run_phases_and_resolve_accepts_bare_async_identifier_crate_under_feature() {
     let td = create_edition_2015_async_ident_crate();
     let graphs = try_run_phases_and_resolve(td.path())
-        .expect("feature-gated fallback should parse edition-2015 async identifier crate");
+        .expect("feature-gated fallback should parse edition-2015 async identifier crate")
+        .graphs;
 
     assert_eq!(graphs.len(), 1, "expected one parsed file graph");
     let graph = &graphs[0].graph;

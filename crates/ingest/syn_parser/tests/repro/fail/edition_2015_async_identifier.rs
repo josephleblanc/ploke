@@ -72,7 +72,9 @@ fn repro_try_run_phases_and_resolve_parses_2015_async_identifier_crate() {
 
     // With dual-syn support, edition 2015 crates should now parse successfully
     // using syn1 (which accepts `async` as an identifier)
-    let graphs = result.expect("parser should succeed on edition-2015 async identifier crate");
+    let graphs = result
+        .expect("parser should succeed on edition-2015 async identifier crate")
+        .graphs;
 
     assert_eq!(graphs.len(), 1, "expected one parsed file");
     let graph = &graphs[0].graph;

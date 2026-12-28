@@ -24,7 +24,7 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use itertools::{Either, Itertools};
 use rayon::prelude::*;
@@ -43,7 +43,7 @@ use crate::{
             StaticNodeId, TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
-        types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate, VisibilityKind},
+        types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
     },
 };
 
@@ -51,11 +51,10 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, UnresolvedType, UnresolvedTypeSource,
+        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Place, UnresolvedType, UnresolvedTypeSource,
     },
 };
 
-const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 const MAX_TYPE_TREE_STACK: usize = 128;
 const MAX_TYPE_TREE_STEPS: usize = 4096;
 
@@ -403,56 +402,52 @@ impl<'a> TypeRelationResolver<'a> {
         let containing_module = context
             .containing_module
             .or_else(|| self.containing_module(context.resolution_context_owner.as_any()));
-        let Some(mut current_module) = containing_module else {
+        let Some(module) = containing_module else {
             return Ok(None);
         };
-
-        let mut start_idx =
-            self.start_segment_index(path, is_fully_qualified, &mut current_module)?;
-        if !is_fully_qualified
-            && let Some((idx, root)) = self.crate_segment(path, current_module)?
-        {
-            (start_idx, current_module) = (idx, root);
-        }
-        if start_idx >= path.len() {
+        if is_fully_qualified {
             return Ok(None);
         }
 
-        for idx in start_idx..path.len() {
-            let is_last = idx == path.len() - 1;
-            let segment = path[idx].as_str();
-            if is_last {
-                return self.resolve_terminal_target(current_module, segment, &mut prove_target);
-            }
-
-            current_module = match self.resolve_module_segment(current_module, segment)? {
-                Some(module_id) => module_id,
+        let user = self.names.at(module);
+        let Some((start, mut place)) = self.start_of_path(path, user)? else {
+            return Ok(None);
+        };
+        let Some((name, modules)) = path[start..].split_last() else {
+            return Ok(None);
+        };
+        for name in modules {
+            place = match self.resolve_module(place, name, user)? {
+                Some(place) => place,
                 None => return Ok(None),
             };
         }
-
-        Ok(None)
+        self.resolve_target(place, name, user, &mut prove_target)
     }
 
-    /// If `path` starts with the name of the package's library or a name for this crate: where the path goes
-    /// on, and the root of that crate. A name declared in `module` comes before that of a crate.
-    fn crate_segment(
-        &self,
+    /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
+    /// another package.
+    fn start_of_path<'n>(
+        &'n self,
         path: &[String],
-        module: ModuleNodeId,
-    ) -> Result<Option<(usize, ModuleNodeId)>, SynParserError> {
+        user: Place<'n>,
+    ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
         let is_global = path.first().is_some_and(String::is_empty);
-        let idx = usize::from(is_global);
-        let Some(name) = path.get(idx) else {
-            return Ok(None);
-        };
-        let Some(root) = self.names.crate_root(name) else {
-            return Ok(None);
-        };
-        if !is_global && self.resolve_module_segment(module, name)?.is_some() {
+        let first = usize::from(is_global);
+        // The name of the package's library or a name for this crate. A name declared in the module comes
+        // before that of a crate, except after `::`.
+        if let Some(name) = path.get(first)
+            && let Some(root) = self.names.crate_root(name)
+            && (is_global || self.resolve_module(user, name, user)?.is_none())
+        {
+            return Ok(Some((first + 1, root)));
+        }
+        if is_global && !self.tree.paths_from_root() {
             return Ok(None);
         }
-        Ok(Some((idx + 1, root)))
+        let mut module = user.module;
+        let start = self.skip_keywords(path, &mut module)?;
+        Ok(Some((start, self.names.at(module))))
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Result<&'a ImportNode, SynParserError> {
@@ -477,115 +472,55 @@ impl<'a> TypeRelationResolver<'a> {
         let path = import.source_path();
         if let ImportKind::ExternCrate = import.kind {
             let root = self.names.root_of_extern_crate(import);
-            return Ok(root.into_iter().map(PrimaryNodeId::from).collect());
+            return Ok(root.map(|root| root.module.into()).into_iter().collect());
         }
-        let mut current = self
-            .tree
-            .import_base(module, import, self.tree.paths_from_root());
-        let mut start = self.start_segment_index(path, false, &mut current)?;
-        if let Some((idx, root)) = self.crate_segment(path, current)? {
-            (start, current) = (idx, root);
-        } else if start == path.len() && path.first().is_some_and(String::is_empty) {
-            // `::other_crate::name`
-            return Ok(Vec::new());
-        }
-        let Some(rest) = path.get(start..) else {
+        let user = self.names.at(module);
+        let paths_from_root = self.tree.paths_from_root();
+        let base = self.tree.import_base(module, import, paths_from_root);
+        let Some((start, mut place)) = self.start_of_path(path, self.names.at(base))? else {
             return Ok(Vec::new());
         };
-        let modules = match rest.split_last() {
-            Some((_, modules)) if !import.is_glob => modules,
-            _ => rest,
+        let mut names = path[start..].iter().filter(|name| *name != "self");
+        let last = if import.is_glob {
+            None
+        } else {
+            names.next_back()
         };
-        for name in modules.iter().filter(|name| *name != "self") {
-            match self.resolve_module_segment(current, name)? {
-                Some(module) => current = module,
+        for name in names {
+            match self.resolve_module(place, name, user)? {
+                Some(inner) => place = inner,
                 None => return Ok(Vec::new()),
             }
         }
         if import.is_glob {
-            let all = self.names.all_in(current);
-            let others = all.filter(|id| *id != import.id.into());
-            return others
-                .filter_map(|id| match self.is_visible(id, current, module) {
-                    Ok(visible) => visible.then_some(Ok(id)),
-                    Err(error) => Some(Err(error)),
-                })
-                .collect();
+            let mut all = place.visible_to(user)?;
+            all.retain(|id| *id != import.id.into());
+            return Ok(all);
         }
-        match rest.last().map(String::as_str) {
-            None | Some("self") => Ok(vec![current.into()]),
-            Some(name) => self.bindings(current, name, module, import.id),
-        }
-    }
-
-    /// Whether `item` of the module `home` may be named in `user`.
-    fn is_visible(
-        &self,
-        item: PrimaryNodeId,
-        home: ModuleNodeId,
-        user: ModuleNodeId,
-    ) -> Result<bool, SynParserError> {
-        if self.tree.modules().contains_key(&home) {
-            return Ok(self.tree.is_visible_in(item, home, user, self.graph)?);
-        }
-        let node = self.graph.find_node_unique(item.as_any())?;
-        Ok(*node.visibility() == VisibilityKind::Public)
-    }
-
-    /// The items and imports that `name` stands for in `module` when `user` names it, without the import
-    /// `skip`. A name of the module itself hides the same name from its glob imports.
-    fn bindings(
-        &self,
-        module: ModuleNodeId,
-        name: &str,
-        user: ModuleNodeId,
-        skip: ImportNodeId,
-    ) -> Result<Vec<PrimaryNodeId>, SynParserError> {
-        let named = self.names.named(module, name).iter().copied();
-        let named = named.filter(|id| *id != skip.into()).collect_vec();
-        if !named.is_empty() {
-            return Ok(named);
-        }
-        let mut found = Vec::new();
-        let mut seen = HashSet::from([skip]);
-        let mut globs = Vec::new();
-        for &glob in self.names.globs_in(module) {
-            if self.is_visible(glob.into(), module, user)? {
-                globs.push(glob);
+        // `use lamp::{self}` and `use my_library as other`
+        let Some(name) = last.filter(|_| path.last().is_some_and(|name| name != "self")) else {
+            let module = match last {
+                Some(name) => self.resolve_module(place, name, user)?,
+                None => Some(place),
+            };
+            return Ok(module
+                .map(|place| place.module.into())
+                .into_iter()
+                .collect());
+        };
+        let mut targets = Vec::new();
+        for binding in place.lookup(name, user, Some(import.id))? {
+            // An import in a file that both targets use leads to other items in the library than here.
+            let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);
+            if is_shared && !binding.items.is_empty() {
+                targets.extend(binding.items.iter().map(|(_, id)| *id));
+            } else {
+                targets.push(binding.id);
             }
         }
-        while let Some(glob) = globs.pop() {
-            if !seen.insert(glob) {
-                continue;
-            }
-            let (inner, items) = self.glob_sources(glob);
-            let before = found.len();
-            found.extend(
-                items
-                    .into_iter()
-                    .filter(|id| self.names.name_of(*id) == Some(name)),
-            );
-            if found.len() == before {
-                globs.extend(inner);
-            }
-        }
-        found.retain(|id| *id != skip.into());
-        found.sort_unstable();
-        found.dedup();
-        Ok(found)
-    }
-
-    /// What a glob import was linked to: the glob imports of the module it reads, and everything else.
-    fn glob_sources(&self, glob: ImportNodeId) -> (Vec<ImportNodeId>, Vec<PrimaryNodeId>) {
-        let sources = self.names.sources_of(glob).into_iter();
-        sources.partition_map(|source| match source {
-            PrimaryNodeId::Import(id) if self.is_glob(id) => Either::Left(id),
-            _ => Either::Right(source),
-        })
-    }
-
-    fn is_glob(&self, import: ImportNodeId) -> bool {
-        self.names.import(import).is_some_and(|node| node.is_glob)
+        targets.sort_unstable();
+        targets.dedup();
+        Ok(targets)
     }
 
     fn prove_ordinary_target(&self, target: AnyNodeId) -> Option<OrdinaryTypeTargetId> {
@@ -609,183 +544,89 @@ impl<'a> TypeRelationResolver<'a> {
         }
     }
 
-    fn start_segment_index(
+    /// Follows `crate`, `self` and `super` at the start of `path`, and `::` in edition 2015.
+    fn skip_keywords(
         &self,
         path: &[String],
-        is_fully_qualified: bool,
-        current_module: &mut ModuleNodeId,
+        module: &mut ModuleNodeId,
     ) -> Result<usize, SynParserError> {
-        if is_fully_qualified {
-            return Ok(path.len());
-        }
-
         let mut idx = 0usize;
         while let Some(segment) = path.get(idx).map(String::as_str) {
             match segment {
-                // `::name`
-                "" if !self.tree.paths_from_root() => return Ok(path.len()),
-                "" | "crate" => {
-                    *current_module = self.tree.root();
-                    idx += 1;
-                }
-                "self" => {
-                    idx += 1;
-                }
+                "" | "crate" => *module = self.tree.root(),
+                "self" => {}
                 "super" => {
-                    *current_module = self
-                        .tree
-                        .get_parent_module_id(*current_module)
-                        .ok_or_else(|| {
-                            SynParserError::InternalState(format!(
-                                "type resolution could not find parent module for {} while resolving {}",
-                                current_module,
-                                path.join("::")
-                            ))
-                        })?;
-                    idx += 1;
+                    *module = self.tree.get_parent_module_id(*module).ok_or_else(|| {
+                        SynParserError::InternalState(format!(
+                            "type resolution could not find parent module for {module} while resolving {}",
+                            path.join("::")
+                        ))
+                    })?;
                 }
                 _ => break,
             }
+            idx += 1;
         }
-
         Ok(idx)
     }
 
-    /// Visits what `segment` can mean in a module. `sink` returns whether it accepts a candidate.
-    ///
-    /// A name declared or imported explicitly shadows the same name from a glob import.
-    fn visit_scope_candidates(
-        &self,
-        module_id: ModuleNodeId,
-        segment: &str,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
-    ) -> Result<(), SynParserError> {
-        let mut bound = false;
-        for candidate in self.names.named(module_id, segment) {
-            bound |= self.visit_binding_terminals(candidate.as_any(), 0, sink)?;
-        }
-
-        if !bound {
-            let mut seen = HashSet::new();
-            for &import_id in self.names.globs_in(module_id) {
-                self.visit_glob_candidates(import_id, segment, &mut seen, sink)?;
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Returns whether the glob import binds the name. A name of the module it reads hides the same name from
-    /// the glob imports of that module.
-    fn visit_glob_candidates(
-        &self,
-        import_id: ImportNodeId,
-        segment: &str,
-        seen: &mut HashSet<ImportNodeId>,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
-    ) -> Result<bool, SynParserError> {
-        if !seen.insert(import_id) {
-            return Ok(false);
-        }
-        let (inner, items) = self.glob_sources(import_id);
-        let mut bound = false;
-        for source in items {
-            if self.names.name_of(source) == Some(segment) {
-                bound |= self.visit_binding_terminals(source.as_any(), 0, sink)?;
-            }
-        }
-        if !bound {
-            for glob in inner {
-                bound |= self.visit_glob_candidates(glob, segment, seen, sink)?;
-            }
-        }
-        Ok(bound)
-    }
-
-    /// Follows imports from `start` to definitions. Returns whether the name is bound here as a type,
-    /// trait or module: a definition was accepted, or the import names something in std.
-    ///
-    /// A name imported from any other crate may be a macro, such as a derive that shares its trait's
-    /// name, so it does not count as bound.
-    fn visit_binding_terminals(
-        &self,
-        start: AnyNodeId,
-        depth: usize,
-        sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
-    ) -> Result<bool, SynParserError> {
-        if depth > MAX_IMPORT_CHAIN_DEPTH {
-            return Err(SynParserError::InternalState(format!(
-                "type resolution exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {start}"
-            )));
-        }
-
-        let Ok(import_id) = ImportNodeId::try_from(start) else {
-            return sink(start);
-        };
-
-        let import_node = self.import(import_id)?;
-        let mut bound = import_node
-            .source_path()
-            .first()
-            .is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
-        for source in self.names.sources_of(import_id) {
-            bound |= self.visit_binding_terminals(source.as_any(), depth + 1, sink)?;
-        }
-
-        Ok(bound)
-    }
-
-    fn resolve_module_segment(
-        &self,
-        module_id: ModuleNodeId,
-        segment: &str,
-    ) -> Result<Option<ModuleNodeId>, SynParserError> {
-        let mut resolved_module = None;
-        self.visit_scope_candidates(module_id, segment, &mut |candidate| {
-            let Ok(candidate_module) = ModuleNodeId::try_from(candidate) else {
-                return Ok(false);
-            };
-            // `mod name;` has no items. They are in the module of the file.
-            let candidate_module = self.names.definition_of(candidate_module);
-            if let Some(existing) = resolved_module
-                && existing != candidate_module
-            {
-                return Err(SynParserError::InternalState(format!(
-                    "type resolution found multiple module candidates for segment `{segment}`: {existing} and {candidate_module}"
-                )));
-            }
-            resolved_module = Some(candidate_module);
-            Ok(true)
-        })?;
-        Ok(resolved_module)
-    }
-
-    fn resolve_terminal_target<T>(
-        &self,
-        module_id: ModuleNodeId,
-        segment: &str,
-        prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
-    ) -> Result<Option<T>, SynParserError> {
-        let mut resolved_target = None;
-        self.visit_scope_candidates(module_id, segment, &mut |candidate| {
-            if let Some(target) = prove_target(candidate) {
-                if let Some((existing_id, _)) = &resolved_target
-                    && *existing_id != candidate
+    /// The module that `name` stands for in `place` when `user` names it.
+    fn resolve_module<'n>(
+        &'n self,
+        place: Place<'n>,
+        name: &str,
+        user: Place<'n>,
+    ) -> Result<Option<Place<'n>>, SynParserError> {
+        let mut resolved: Option<Place<'n>> = None;
+        for binding in place.lookup(name, user, None)? {
+            for (names, id) in binding.items {
+                let PrimaryNodeId::Module(module) = id else {
+                    continue;
+                };
+                // `mod name;` has no items. They are in the module of the file.
+                let found = names.at(module).definition();
+                if let Some(existing) = resolved
+                    && existing.module != found.module
                 {
                     return Err(SynParserError::InternalState(format!(
-                        "type resolution found multiple type candidates for `{segment}`: {existing_id} and {candidate}"
+                        "type resolution found multiple module candidates for segment `{name}`: {} and {}",
+                        existing.module, found.module
                     )));
                 }
-                resolved_target = Some((candidate, target));
-                return Ok(true);
+                resolved = Some(found);
             }
-            Ok(false)
-        })?;
-
-        match resolved_target {
-            Some((_, target)) => Ok(Some(target)),
-            None => Ok(None),
         }
+        Ok(resolved)
+    }
+
+    /// The item that `name` stands for in `place` when `user` names it, if it is one that `prove_target`
+    /// accepts.
+    fn resolve_target<'n, T>(
+        &'n self,
+        place: Place<'n>,
+        name: &str,
+        user: Place<'n>,
+        prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
+    ) -> Result<Option<T>, SynParserError> {
+        let mut resolved: Option<(PrimaryNodeId, T)> = None;
+        for binding in place.lookup(name, user, None)? {
+            for (_, id) in binding.items {
+                let Some(target) = prove_target(id.as_any()) else {
+                    continue;
+                };
+                if let Some((existing, _)) = &resolved
+                    && *existing != id
+                {
+                    return Err(SynParserError::InternalState(format!(
+                        "type resolution found multiple type candidates for `{name}`: {} and {}",
+                        existing.as_any(),
+                        id.as_any()
+                    )));
+                }
+                resolved = Some((id, target));
+            }
+        }
+        Ok(resolved.map(|(_, target)| target))
     }
 
     fn containing_module(&self, owner: AnyNodeId) -> Option<ModuleNodeId> {
@@ -2015,15 +1856,6 @@ impl Iterator for TypeTreeRelationIter<'_, '_> {
 
         None
     }
-}
-
-/// Resolves type uses into typed v2 relation facts after the `ModuleTree` has
-/// been built. For a package with several targets, use [`resolve_types_of_trees`].
-pub fn resolve_type_relations_after_tree(
-    graph: &ParsedCodeGraph,
-    tree: &ModuleTree,
-) -> Result<TypeRelationReport, SynParserError> {
-    TypeRelationResolver::new(&GraphIndex::new(graph), tree, None).resolve_type_relations()
 }
 
 /// Resolves the type uses of every target of a package, with one report for each tree, in the same order.

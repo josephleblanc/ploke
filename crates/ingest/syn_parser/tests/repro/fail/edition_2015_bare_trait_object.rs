@@ -83,7 +83,9 @@ fn repro_try_run_phases_and_resolve_parses_2015_bare_trait_object_crate() {
 
     // With dual-syn support, edition 2015 crates should now parse successfully
     // using syn1 (which accepts bare trait objects)
-    let graphs = result.expect("parser should succeed on edition-2015 bare trait object crate");
+    let graphs = result
+        .expect("parser should succeed on edition-2015 bare trait object crate")
+        .graphs;
 
     assert_eq!(graphs.len(), 1, "expected one parsed file");
     let graph = &graphs[0].graph;

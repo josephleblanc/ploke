@@ -35,13 +35,16 @@ The first run also counted items of a package's programs and methods that only a
 After associated consts and types got their own nodes (F64, the same day), "missing" is smaller by one for each `type Item;` in a trait, and "extra" is the same: anyhow 4, hyper 12, indexmap 216, itertools 470, petgraph 576, rustix 404, syn 2077,
 thiserror 1, tokio 117.
 
+After `cfg` counted on associated items (task 11, the same day), "extra" is 0 everywhere but in anyhow, where it is 1: the other branch for `Backtrace`. anyhow misses 6, two more than before: both methods named `backtrace` are under a `cfg` that its build script sets, and
+ploke had them only because it ignored `cfg` there.
+
 ## Why
 
 - **Macros (F34)** cause almost all of "missing". `reqwest` has nearly its whole library inside one macro call, `if_hyper!`. `syn` writes its node types with `ast_struct!`, and its `Debug` and `Clone`
   impls with others. `itertools`, `petgraph` and `indexmap` repeat impls with a local `macro_rules!`.
 - **`cfg` set by a build script (F28):** `rustix` loses its whole `backend` module. `anyhow` takes the other branch for `Backtrace` and lacks two functions.
 - **Code written by a build script:** `thiserror` includes a module, `__private18`, from a file that its build script writes.
-- **`cfg` on an associated item is ignored (F28).** Most of "extra", such as `Incoming::ffi` in `hyper`.
+- **`cfg` on an associated item was ignored (F28, fixed the same day).** It caused most of "extra", such as `Incoming::ffi` in `hyper`.
 - **A file mounted with `#[path]` was stored under the wrong path (F69, fixed the same day).** `syn` has `crate::parse::discouraged`; ploke had `crate::discouraged`. Since the fix, `syn` has 2059 missing and 12 extra. `rustix` has 400 missing, since `cfg` inside an
   active `cfg_attr` counts now (F85).
 

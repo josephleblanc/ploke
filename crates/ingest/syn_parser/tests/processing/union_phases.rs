@@ -55,7 +55,9 @@ fn union_baseline_fields() {
 #[test]
 fn union_masks_resolve() {
     let crate_root = fixture_cfg_cu_root();
-    let resolve = try_run_phases_and_resolve(&crate_root).expect("resolve phase");
+    let resolve = try_run_phases_and_resolve(&crate_root)
+        .expect("resolve phase")
+        .graphs;
     let mut union_out = try_run_phases_union_for_crate_with_dimensions(
         &crate_root,
         &CompilationUnitDimensionRequest::baseline_default(),
@@ -65,7 +67,8 @@ fn union_masks_resolve() {
     let masks = union_out
         .parsed_graphs_for_masks
         .take()
-        .expect("masks should be retained for CU pipeline");
+        .expect("masks should be retained for CU pipeline")
+        .graphs;
 
     assert_eq!(
         resolve.len(),
@@ -84,7 +87,9 @@ fn union_masks_resolve() {
 #[test]
 fn union_baseline_cu_keys() {
     let crate_root = fixture_cfg_cu_root();
-    let resolve = try_run_phases_and_resolve(&crate_root).expect("resolve");
+    let resolve = try_run_phases_and_resolve(&crate_root)
+        .expect("resolve")
+        .graphs;
     let ctx = resolve
         .iter()
         .find_map(|g| g.crate_context.as_ref())
@@ -138,7 +143,7 @@ fn union_crate() {
     assert!(fn_names.contains("always_present"));
 
     assert!(
-        !masks.is_empty(),
+        !masks.graphs.is_empty(),
         "mask snapshot should list every parsed file graph from resolve"
     );
     assert!(

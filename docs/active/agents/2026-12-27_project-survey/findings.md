@@ -141,7 +141,7 @@ Existing 2015 tests use a single file and stop before the merge, so they miss it
 The union mode (`PLOKE_COMPILATION_UNION`, off by default) merges all roots.
 
 **F24. The parser can crash the program.** `typenum` overflows the stack, which aborts
-the process. `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
+the process: the threads that parse have 2 MB of stack, and 8 MB are enough for it. `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
 (`parsed_graph.rs:793`).
 
 **F25. Modules that differ only by `cfg` cause most parse failures.** Seven of 18
@@ -212,8 +212,8 @@ default features. `cfg-expr` supplies the platform tables. Items for test builds
 - If the package has a build script, names that only it could set count as unset. They are listed in
   `ParsedCodeGraph::undecided_cfgs`, with one warning for each package.
 - A malformed condition is now an error with its location.
-- **Not done:** conditions on fields, variants, associated items and whole files (`#![cfg]`) are not applied, so too much is kept.
-  `cfg_attr(a, cfg(b))` is not evaluated. Dependencies made optional for one platform only are not seen as features.
+- Conditions on fields, variants and associated items count since 2026-12-28 (task 11), and `cfg_attr(a, cfg(b))` too (F85).
+- **Not done:** conditions on whole files (`#![cfg]`) are not applied (question 5 in test-targets.md). Dependencies made optional for one platform only are not seen as features.
 
 **F29. `extern` blocks are not visited.** 12 of 294 sample crates have them, with 113
 functions. The graph has no node for them and nothing is reported.
@@ -558,7 +558,7 @@ if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the
 results and now finds it at place 13, behind two such types. Trait methods without a body have the same problem. *Proved with `test_search_unions`, which now asks for 15.* Not fixed: what to embed for a short item is a design question.
 
 **F93. A library outside `src/` loses its modules.** With `path = "lib.rs"` in the manifest, `mod foo;` is `foo.rs` beside it, but discovery reads only `src/` and the root file. `gl_generator` 0.14.0 loses two modules. Now logged for each `mod` line. It is the only one of
-936 packages. *Proved. Not fixed.*
+936 packages. *Proved.* *Fixed 2026-12-28 with F97:* `gl_generator` now has 630 links in its library, before 20.
 
 **F94. An import through a glob re-export is not linked.** For `pub mod dense { pub use dense_imp::*; }`, `use dense::DenseDFA` finds nothing, since the item is not in `dense` itself. rustc follows the glob. `cargo xtask unresolved` counts these under "perhaps from a
 glob import" or "through an import". *Proved with `regex-automata` 0.1.10 and a small package.* *Fixed 2026-12-28.* A second pass over the imports that the first one left follows other imports and glob imports, and repeats until nothing new is found. As in rustc, a glob import gives a name only to modules that may see it, a module's own names hide those of its glob imports,
@@ -577,3 +577,26 @@ and an import is never linked in a circle. Test file: `test_targets.rs`.
 - *Open:* a `mod` line without a file is only logged. rustc stops. In the 936 packages there are 9 such lines, so refusing is possible (question for the owner).
 - *Open, read but not tested:* `[target.*.dependencies]` entries replace a main dependency of the same name, with its `optional` flag (`discovery/mod.rs`). A trailing comma in the `where` clause of an impl probably changes its ID. `#[cfg_attr(not(test), cfg(..))]` is judged for a normal build only.
 - ADR-026 replaces the mechanism of the accepted ADR-025, and the owner has not accepted it yet. The uniqueness check runs once, after merging, and no longer after files are removed.
+
+**F96. The names of struct and union fields were stored wrong, and fields after the 255th were lost.** The code that makes a field's ID wrote into the name itself, so `lamp` was stored as `idunnamed_fieldlamp` with a zero byte. Fields were counted with a `u8`, and `zip` ended with it. Old, and met while doing task 11.
+*Proved, fixed 2026-12-28* (`fields_keep_their_names_and_none_is_lost`). Field IDs change, so a stored workspace has to be indexed again.
+
+**F97. Faults of tasks 8 and 9 that a review found.** *Fixed 2026-12-28*, each with a test that failed first, or with the reviewer's package as proof. Tests are in `test_targets.rs`.
+
+- A valid package could be refused with "multiple type candidates": names behind nested glob imports were taken without asking who may see them. For the same reason `Result` in a test could lead to a private alias of the library.
+- `use my_lib::connect` led to the private module `connect` and not to the function or macro of that name. In 936 packages 27 had such a link, for example `use syn::parse_quote` and `use crossbeam_channel::select`.
+- A file used by the library and by a program, reached through the name of the library, was looked up in the program.
+- `use ::core::fmt` could lead to a local module `core` (`indexmap`). Older than task 9.
+- With `autotests = false`, or with a target outside `src/`, `tests/`, `examples/` and `benches/`, the modules of the target were lost with only a log line. Files that a `mod` line names are now read wherever they are in the package, in a further round of parallel parsing: 2,451 functions more in 936 packages.
+- A test file that does not parse was handed on as an empty graph. It is now an error in the results, and `ParsedFiles` carries it to the merge.
+- The function that resolved types without knowing the library is gone.
+
+All lookups of names now go through one function, `Place::lookup` in `resolve/unresolved.rs`. A `Place` is a module together with the target that looks at it, so a file of two targets cannot be looked up in the wrong one by mistake.
+Known difference from rustc: a glob import that brings nothing visible counts as reading no module.
+
+**F98. Items inside a block of an initializer are stored as items of the module.** In `static A: X = Lazy::new(|| { let a = { static B: .. }; let b = { static B: .. }; .. })`, both `B` get the same ID, as if they stood beside `A`. This is valid Rust. `regex-automata` 0.4.9 has it in a generated test, so its integration test is left out, with a message.
+Items inside function bodies are not modelled at all (ADR-024). rustc gives each block with items its own scope.
+The same in `const _: () = { pub struct Null; .. }`: there the IDs differ, since the const is part of them, but the names count for the whole module. `typenum` has two such `Null` in one module, and with enough stack to parse it (F24) it is refused with "multiple type candidates". An import could also lead to such an item, which rustc
+does not allow. *Proved. Not fixed:* the graph has no edge from a const or static to the items in it, so this is a change of the model (task 15 in RUN.md).
+
+**F99. A file outside the package that `#[path]` names is not read.** rustc reads it. An existing test, `test_path_attribute_handling`, expects that there is no link. Published packages cannot have such files, so the 936 packages say nothing. Reading them would let ploke index files outside the folder that the user chose, so this is a question for the owner.

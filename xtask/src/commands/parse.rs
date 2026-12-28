@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use syn_parser::{
-    CodeGraph, ParseWorkspaceConfig, TargetSelector, discovery::TargetKind,
-    discovery::run_discovery_phase, parse_workspace, parse_workspace_with_config,
-    try_run_phases_and_merge, try_run_phases_and_resolve,
+    CodeGraph, ParseWorkspaceConfig, ParsedCodeGraph, ParsedFiles, TargetSelector,
+    discovery::TargetKind, discovery::run_discovery_phase, parse_workspace,
+    parse_workspace_with_config, try_run_phases_and_merge, try_run_phases_and_resolve,
 };
 
 use super::{CommandContext, XtaskError};
@@ -181,8 +181,9 @@ impl Command for PhasesResolve {
         let _ = (&self.detailed, &self.output);
         let canon = resolve_parse_path(ctx, &self.path)?;
         let start = Instant::now();
-        let graphs =
+        let files =
             try_run_phases_and_resolve(&canon).map_err(|e| XtaskError::Parse(e.to_string()))?;
+        let graphs = report_unparsed(files);
         let duration_ms = start.elapsed().as_millis() as u64;
         let nodes_parsed: usize = graphs
             .iter()
@@ -196,6 +197,14 @@ impl Command for PhasesResolve {
             duration_ms,
         })
     }
+}
+
+/// The files that parse. Prints the others, which may matter to some tests, examples or benches.
+pub(crate) fn report_unparsed(files: ParsedFiles) -> Vec<ParsedCodeGraph> {
+    for file in &files.unparsed {
+        eprintln!("not parsed: {}: {}", file.path.display(), file.error);
+    }
+    files.graphs
 }
 
 /// Phases merge command

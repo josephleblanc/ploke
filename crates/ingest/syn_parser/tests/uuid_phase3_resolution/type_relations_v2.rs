@@ -52,13 +52,9 @@ use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use syn_parser::{
     parser::ParsedCodeGraph,
-    resolve::{
-        module_tree::ModuleTree,
-        type_resolution_v2::{TypeRelationReport, resolve_type_relations_after_tree},
-    },
+    resolve::{module_tree::ModuleTree, type_resolution_v2::TypeRelationReport},
 };
 
-use crate::common::build_tree_for_tests;
 use crate::common::type_relation_resolution::{
     FieldSelector, TypeUseSourceSlot, enum_variant_field, impl_associated_const,
     impl_associated_type, impl_block, impl_selector, item, method, named, ordinary_item,
@@ -66,30 +62,24 @@ use crate::common::type_relation_resolution::{
     trait_associated_const, trait_associated_type, trait_item, trait_relation, trait_source,
     union_field,
 };
+use crate::common::{build_tree_for_tests, type_report};
 use crate::{type_relation_cases, type_relations_exact_sources_case};
 
 lazy_static! {
     static ref FIXTURE_TYPE_RESOLUTION_V2: (ParsedCodeGraph, ModuleTree) =
         build_tree_for_tests("fixture_type_resolution_v2");
     static ref FIXTURE_TYPE_RESOLUTION_V2_REPORT: TypeRelationReport =
-        resolve_type_relations_after_tree(
-            &FIXTURE_TYPE_RESOLUTION_V2.0,
-            &FIXTURE_TYPE_RESOLUTION_V2.1
-        )
-        .expect("fixture_type_resolution_v2 type relation report");
+        type_report(&FIXTURE_TYPE_RESOLUTION_V2.0, &FIXTURE_TYPE_RESOLUTION_V2.1);
     static ref FIXTURE_TYPES: (ParsedCodeGraph, ModuleTree) = build_tree_for_tests("fixture_types");
     static ref FIXTURE_TYPES_REPORT: TypeRelationReport =
-        resolve_type_relations_after_tree(&FIXTURE_TYPES.0, &FIXTURE_TYPES.1)
-            .expect("fixture_types type relation report");
+        type_report(&FIXTURE_TYPES.0, &FIXTURE_TYPES.1);
     static ref FIXTURE_NODES: (ParsedCodeGraph, ModuleTree) = build_tree_for_tests("fixture_nodes");
     static ref FIXTURE_NODES_REPORT: TypeRelationReport =
-        resolve_type_relations_after_tree(&FIXTURE_NODES.0, &FIXTURE_NODES.1)
-            .expect("fixture_nodes type relation report");
+        type_report(&FIXTURE_NODES.0, &FIXTURE_NODES.1);
     static ref FIXTURE_CONFLATION: (ParsedCodeGraph, ModuleTree) =
         build_tree_for_tests("fixture_conflation");
     static ref FIXTURE_CONFLATION_REPORT: TypeRelationReport =
-        resolve_type_relations_after_tree(&FIXTURE_CONFLATION.0, &FIXTURE_CONFLATION.1)
-            .expect("fixture_conflation type relation report");
+        type_report(&FIXTURE_CONFLATION.0, &FIXTURE_CONFLATION.1);
 }
 
 type_relation_cases!(

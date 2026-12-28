@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use syn_parser::parser::nodes::{AsAnyNodeId, AssocConstNode, AssocTypeNode, GraphNode};
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
-use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
 use syn_parser::{GraphAccess, ParsedCodeGraph, resolve::module_tree::ModuleTree};
 
 const LIB: &str = r#"
@@ -127,7 +126,7 @@ fn associated_consts_and_types_are_in_their_impl_or_trait() {
 fn types_in_associated_items_are_linked() {
     for edition in ["2015", "2021"] {
         let (graph, tree) = parse(edition, LIB);
-        let report = resolve_type_relations_after_tree(&graph, &tree).expect("types resolve");
+        let report = crate::common::type_report(&graph, &tree);
         let missed = report
             .unresolved
             .iter()
@@ -169,7 +168,7 @@ fn a_generic_associated_type_has_its_own_parameters() {
         assert_eq!(node.generic_params.len(), 2);
         assert_eq!(node.where_predicates.len(), 1);
     }
-    let report = resolve_type_relations_after_tree(&graph, &tree).expect("types resolve");
+    let report = crate::common::type_report(&graph, &tree);
     let missed = report.unresolved.iter().map(|u| u.path.join("::"));
     assert!(missed.into_iter().all(|path| path != "U"), "{report:#?}");
 }

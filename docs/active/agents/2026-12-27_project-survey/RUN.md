@@ -51,6 +51,7 @@ Added on 2026-12-28 under the rule below, worst first. Evidence in brackets.
 | 12 | Read `extern` blocks (F29, F90) [72 of 936 packages have them, and their items are lost without a message] | Their functions and statics are items of the module, as in rustc |
 | 13 | A deeply nested type must not abort the program (F24) [`typenum`, 2 versions] | Both parse, or give an error |
 | 14 | Link imports without reading the whole graph for each name (F83, TASKS 6.6) [`ash` does not finish in 100 s] | `ash` finishes; the links are the same |
+| 15 | Give items in the block of a const or static their own scope (F98) [valid Rust is refused: `typenum` twice, and a test of `regex-automata`] | The const or static contains them, not the module. Names in the block come before those of the module, as in rustc |
 
 ## After the queue
 
@@ -166,3 +167,17 @@ One entry for each session: date, task, result, commit, what is next.
   The first version also made `tokio` 2.8 times slower. Now the index of the graph and the names of the library are made once for all trees, and `resolve_types_of_trees` takes all trees at once, so a caller cannot forget the library. `tokio` with types: 2.1 s, before 3.1 s (debug build). No new failure in fifteen suites.
   The disk ran full during the first test run; `cargo clean --workspace` (build output only) gave 6 GB back.
 - 2026-12-28: Four tasks added to the queue (11 to 14), each with a measurement. Next: the review of tasks 8 and 9 by a new sub-agent, and task 11.
+- 2026-12-28: **Review of tasks 8 and 9**: eleven findings, seven of them proved with small packages (kept in the scratch folder, `review89/*.spec`). In work, before anything else is committed:
+  1. Regression of `2d9790958`: names behind nested glob imports are taken without asking whether the user may see them, so valid packages can be refused ("multiple type candidates"), or `Result` is linked to a private alias (finding 4).
+  2. With `autotests = false` the submodules of tests are lost with only a log line. The same for a target outside the usual folders (F93).
+  3. `use my_lib::connect` links the private module `connect` and not the function that `pub use connect::*` brings.
+  5. A file of two targets, reached through the name of the library, is looked up in the wrong target. 11. `use ::name` can lead to a local module (older).
+  7, 9, 10. A file that does not parse is stored as an empty graph; a function that forgets the library is still public; the union mode has no test for this case; README is out of date.
+  For the owner: 6. an ID clash in a test leaves the test out, although "an ID clash does make a package fail" was decided (question 4 in test-targets.md). 8. `ploke-eval` ignores the list of left-out targets; not changed, since that crate is off limits without the owner.
+- 2026-12-28: **Field names (F96) and task 11 done.** Two fields of one struct could get one ID, so a field was lost; found while testing task 11. Task 11: `cfg` counts on associated items, fields and variants, as in rustc, where `struct Pair(#[cfg(off)] u8, u16)` has one field.
+  On 936 packages 930 parse, one more than before and none newly refused. Fewer associated items (179,744 to 177,055), fields (79,343 to 78,792) and variants (30,411 to 29,103), all under an inactive `cfg`. In `compare-rustc`, "extra" goes from 64 to 1 over 12 crates.
+  "Missing" is larger by two in `anyhow`: methods under a `cfg` that its build script sets. ploke had them only because it ignored `cfg` there. That is the known gap of F28, now the same everywhere. A test of `compare-rustc` expected the old fault and does no longer.
+- 2026-12-28: **Review of tasks 8 and 9, fixed** (1 to 5, 7, 9 to 11 of the list above; 6 and 8 wait for the owner). One lookup, `Place::lookup`, now serves imports and types and asks at each step who may see the name. Files that `mod` lines name are read wherever they are in the package. A file that does not parse is kept apart, with its error, and not as an empty graph.
+  Five of the new tests fail on the old lookup. On 936 packages the lookup alone removes 64 links and adds 63, all of the 64 wrong ones, such as `syn::parse_quote` linked to the private module of that name (F97). Reading more files adds 2,451 functions, 547 types and 870 modules. The items of the library are the same in 926 packages, and the other four are explained.
+  Checks: fifteen suites, no new failure except the outdated expectation above (the `walk_client` tests vary, F17); 45 packages stored, and the row counts equal the graph.
+  My slip: I ran `cargo clean` while the sub-agent was building the benches. Only build output was lost.

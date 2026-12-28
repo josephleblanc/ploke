@@ -57,7 +57,8 @@ fn repro_syn_parse_file_accepts_raw_async_identifier() {
 fn repro_try_run_phases_and_resolve_accepts_raw_async_identifier_crate() {
     let td = create_edition_2015_raw_async_ident_crate();
     let graphs = try_run_phases_and_resolve(td.path())
-        .expect("raw identifier form should parse through the public parser entrypoint");
+        .expect("raw identifier form should parse through the public parser entrypoint")
+        .graphs;
 
     assert_eq!(graphs.len(), 1, "expected a single parsed file graph");
 }

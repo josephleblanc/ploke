@@ -52,7 +52,7 @@ pub enum CodeVisitorError {
 }
 
 /// Custom error type for the syn_parser crate.
-use crate::parser::graph::ParsedGraphError;
+use crate::parser::graph::{ParsedGraphError, UnparsedFile};
 
 /// Wrapper to allow partial equality check on errors containing ParsedCodeGraph (which doesn't implement PartialEq).
 #[derive(Debug, Clone)]
@@ -84,6 +84,11 @@ pub enum SynParserError {
         successes: PartialSuccess<Vec<ParsedCodeGraph>>,
         errors: Vec<SynParserError>,
     },
+
+    /// A file does not parse, but it may be that no target uses it, or only tests, examples and benches.
+    /// See [`ParsedFiles`](crate::parser::graph::ParsedFiles).
+    #[error("`{}` is not parsed: {}", .0.path.display(), .0.error)]
+    OptionalFile(Box<UnparsedFile>),
 
     /// An error occurred in a test helper.
     #[error("Test helper error: {0}")]
@@ -506,6 +511,7 @@ impl DiagnosticInfo for SynParserError {
         match self {
             SynParserError::MultipleErrors(_) => "multiple_errors",
             SynParserError::PartialParsing { .. } => "partial_parsing",
+            SynParserError::OptionalFile(file) => file.error.diagnostic_kind(),
             SynParserError::Discovery(err) => err.diagnostic_kind(),
             SynParserError::Syn { .. } => "syn_parse",
             SynParserError::InternalState(_) => "internal_state",
@@ -561,6 +567,7 @@ impl DiagnosticInfo for SynParserError {
                 successes.0.len(),
                 errors.len()
             )),
+            SynParserError::OptionalFile(file) => file.error.diagnostic_detail(),
             SynParserError::Discovery(err) => err.diagnostic_detail(),
             SynParserError::Syn { message, .. } => Some(message.clone()),
             _ => None,
@@ -569,6 +576,7 @@ impl DiagnosticInfo for SynParserError {
 
     fn diagnostic_source_path(&self) -> Option<&Path> {
         match self {
+            SynParserError::OptionalFile(file) => file.error.diagnostic_source_path(),
             SynParserError::Discovery(err) => err.diagnostic_source_path(),
             SynParserError::Syn { source_path, .. } => Some(source_path.as_path()),
             _ => None,
@@ -577,6 +585,7 @@ impl DiagnosticInfo for SynParserError {
 
     fn diagnostic_span(&self) -> Option<&dyn DiagnosticSpan> {
         match self {
+            SynParserError::OptionalFile(file) => file.error.diagnostic_span(),
             SynParserError::Discovery(err) => err.diagnostic_span(),
             SynParserError::Syn {
                 source_span: Some(source_span),
@@ -588,6 +597,7 @@ impl DiagnosticInfo for SynParserError {
 
     fn diagnostic_context(&self) -> Vec<DiagnosticField> {
         match self {
+            SynParserError::OptionalFile(file) => file.error.diagnostic_context(),
             SynParserError::Discovery(err) => err.diagnostic_context(),
             SynParserError::MultipleErrors(errors) => vec![DiagnosticField {
                 key: "error_count",
@@ -613,6 +623,7 @@ impl DiagnosticInfo for SynParserError {
 
     fn diagnostic_emission_site(&self) -> Option<&DiagnosticSite> {
         match self {
+            SynParserError::OptionalFile(file) => file.error.diagnostic_emission_site(),
             SynParserError::Discovery(err) => err.diagnostic_emission_site(),
             SynParserError::Syn { emission_site, .. } => Some(emission_site),
             _ => None,
@@ -621,6 +632,7 @@ impl DiagnosticInfo for SynParserError {
 
     fn diagnostic_backtrace(&self) -> Option<&Backtrace> {
         match self {
+            SynParserError::OptionalFile(file) => file.error.diagnostic_backtrace(),
             SynParserError::Discovery(err) => err.diagnostic_backtrace(),
             SynParserError::Syn { backtrace, .. } => Some(backtrace.as_ref()),
             _ => None,

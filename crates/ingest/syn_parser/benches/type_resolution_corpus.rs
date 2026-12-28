@@ -76,11 +76,11 @@ fn resolved_count_result(
     graph: &ParsedCodeGraph,
     tree: &ModuleTree,
 ) -> Result<usize, SynParserError> {
-    syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree(
+    syn_parser::resolve::type_resolution_v2::resolve_types_of_trees(
         black_box(graph),
-        black_box(tree),
+        black_box(std::slice::from_ref(tree)),
     )
-    .map(|report| black_box(report.relations.len()))
+    .map(|reports| black_box(reports[0].relations.len()))
 }
 
 fn panic_message(panic_value: Box<dyn std::any::Any + Send>) -> String {

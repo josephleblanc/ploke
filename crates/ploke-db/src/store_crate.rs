@@ -10,7 +10,7 @@ use ploke_transform::transform::{
     store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
-use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedWorkspace};
+use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
 
 use crate::Database;
@@ -30,11 +30,11 @@ impl Database {
     /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
     pub fn store_crate_with_units(
         &self,
-        graphs: Vec<ParsedCodeGraph>,
+        files: ParsedFiles,
         units: Option<Vec<CompilationUnitKey>>,
     ) -> Result<CrateChange, TransformError> {
         self.write_update(compare_union_crate_and_structural_masks(
-            self, graphs, units,
+            self, files, units,
         )?)
     }
 

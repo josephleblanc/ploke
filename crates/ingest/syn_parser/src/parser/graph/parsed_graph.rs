@@ -2,11 +2,12 @@
 use crate::parser::diagnostics::emit_json_diagnostic;
 use crate::{
     discovery::{DependencyMap as _, TargetKind},
+    error::PartialSuccess,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
     resolve::{
         PruningResult, TreeRelation,
         module_files::ModuleFiles,
-        module_tree::ModuleTree,
+        module_tree::{ModuleTree, PathNormalize},
         unresolved::{GraphIndex, ModuleNames},
     },
 };
@@ -47,8 +48,7 @@ pub struct ParsedCodeGraph {
     /// `cfg` names on items that only the package's build script could decide. They count as unset.
     #[serde(default)]
     pub undecided_cfgs: BTreeSet<String>,
-    /// Files of tests, examples and benches that do not parse, with the error. A target that uses one is
-    /// left out.
+    /// Files that do not parse, with the error. It counts for the targets that use the file.
     #[serde(skip)]
     pub(crate) unparsed_files: BTreeMap<PathBuf, SynParserError>,
     /// Tests, examples and benches that could not be read. What only they use is not in the graph.
@@ -61,6 +61,78 @@ pub struct ParsedCodeGraph {
 pub struct SkippedTarget {
     pub root: PathBuf,
     pub error: SynParserError,
+}
+
+/// A file that does not parse, and that the library and the programs may not need.
+#[derive(Debug, Clone)]
+pub struct UnparsedFile {
+    pub path: PathBuf,
+    pub error: SynParserError,
+}
+
+/// The files of one package, each parsed by itself.
+#[derive(Debug, Clone, Default)]
+pub struct ParsedFiles {
+    pub graphs: Vec<ParsedCodeGraph>,
+    /// Only [`ParsedCodeGraph::merge_targets`] can tell which targets use these.
+    pub unparsed: Vec<UnparsedFile>,
+}
+
+/// For files that have all been parsed.
+impl From<Vec<ParsedCodeGraph>> for ParsedFiles {
+    fn from(graphs: Vec<ParsedCodeGraph>) -> Self {
+        let unparsed = Vec::new();
+        Self { graphs, unparsed }
+    }
+}
+
+impl ParsedFiles {
+    /// Fails if a file does not parse that is not [optional](SynParserError::OptionalFile).
+    pub fn collect(
+        results: Vec<Result<ParsedCodeGraph, SynParserError>>,
+    ) -> Result<Self, SynParserError> {
+        let mut files = Self::default();
+        let mut errors = Vec::new();
+        for result in results {
+            match result {
+                Ok(graph) => files.graphs.push(graph),
+                Err(SynParserError::OptionalFile(file)) => files.unparsed.push(*file),
+                Err(error) => errors.push(error),
+            }
+        }
+        if errors.is_empty() || !files.graphs.is_empty() {
+            files.context()?;
+        }
+        match (errors.is_empty(), files.graphs.is_empty()) {
+            (true, _) => Ok(files),
+            (false, true) => Err(SynParserError::MultipleErrors(errors)),
+            (false, false) => Err(SynParserError::PartialParsing {
+                successes: PartialSuccess(files.graphs),
+                errors,
+            }),
+        }
+    }
+
+    /// The graphs, if every file parses.
+    pub fn all_parsed(self) -> Result<Vec<ParsedCodeGraph>, SynParserError> {
+        match self.unparsed.into_iter().next() {
+            Some(file) => Err(SynParserError::OptionalFile(Box::new(file))),
+            None => Ok(self.graphs),
+        }
+    }
+
+    /// What discovery found out about the package. The root file of each target has it.
+    pub fn context(&self) -> Result<&CrateContext, SynParserError> {
+        let mut contexts = self
+            .graphs
+            .iter()
+            .filter_map(ParsedCodeGraph::crate_context);
+        match (contexts.next(), self.unparsed.first()) {
+            (Some(context), _) => Ok(context),
+            (None, Some(file)) => Err(file.error.clone()),
+            (None, None) => Err(ParsedGraphError::MissingCrateContext.into()),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -111,17 +183,6 @@ impl ParsedCodeGraph {
             unparsed_files: BTreeMap::new(),
             skipped_targets: Vec::new(),
         }
-    }
-
-    /// Stands for a file that does not parse and that perhaps no target uses.
-    pub(crate) fn unparsed_file(
-        file_path: PathBuf,
-        crate_namespace: Uuid,
-        error: SynParserError,
-    ) -> Self {
-        let mut file = Self::new(file_path.clone(), crate_namespace, CodeGraph::default());
-        file.unparsed_files.insert(file_path, error);
-        file
     }
 
     /// Returns a set of dependency names declared in the crate's Cargo.toml.
@@ -223,43 +284,35 @@ impl ParsedCodeGraph {
         Ok(merged)
     }
 
-    /// Merge all root graphs plus the merged non-root graph from a [`RootGraphPartition`].
-    pub fn merge_union_from_partition(
-        partition: &RootGraphPartition,
-    ) -> Result<Self, SynParserError> {
-        let mut graphs: Vec<Self> = partition.root_graphs.iter().cloned().collect();
-        if let Some(nr) = &partition.merged_non_root_graph {
-            graphs.push(nr.clone());
-        }
-        Self::merge_union_all_roots(graphs)
-    }
-
     /// Merges the files of one package and builds a [`ModuleTree`] for each Cargo target root.
     ///
     /// `crate::` means something different in a library and in each binary, so targets are linked
     /// separately. The graph is shared: it keeps every file that at least one target reaches, once.
-    #[instrument(target = TRACE_TARGET_MERGE, skip_all, fields(graph_count = graphs.len()))]
-    pub fn merge_targets(graphs: Vec<Self>) -> Result<(Self, Vec<ModuleTree>), SynParserError> {
-        if graphs.is_empty() {
+    #[instrument(target = TRACE_TARGET_MERGE, skip_all)]
+    pub fn merge_targets(
+        files: impl Into<ParsedFiles>,
+    ) -> Result<(Self, Vec<ModuleTree>), SynParserError> {
+        let files = files.into();
+        if files.graphs.is_empty() && files.unparsed.is_empty() {
             return Err(SynParserError::MergeRequiresInput);
         }
-        let (mut graphs, others): (Vec<_>, Vec<_>) = graphs
-            .into_iter()
-            .partition(|graph| graph.crate_context.is_some());
-        let Some(context) = graphs.first().and_then(Self::crate_context) else {
-            return Err(ParsedGraphError::MissingCrateContext.into());
-        };
+        let context = files.context()?;
         // The library and the programs come first: a file that a test shares with them keeps the path
         // that it has there.
         let products: HashSet<PathBuf> = context.product_roots().map(Path::to_path_buf).collect();
-        let mut roots = graphs
-            .iter()
-            .map(|graph| graph.file_path.clone())
-            .collect_vec();
+        let targets = context.targets.iter();
+        let mut roots = targets.map(|target| target.root.clone()).collect_vec();
         roots.sort_by_key(|root| (!products.contains(root), root.clone()));
 
-        graphs.extend(others);
+        // A graph with the context comes first, and gives it to the merged graph.
+        let mut graphs = files.graphs;
+        graphs.sort_by_key(|graph| graph.crate_context.is_none());
         let mut merged = Self::merge_union_all_roots(graphs.clone())?;
+        let unparsed = files.unparsed.into_iter();
+        merged.unparsed_files = unparsed
+            .map(|file| (file.path.normalize(), file.error))
+            .collect();
+
         let mut trees = Vec::with_capacity(roots.len());
         for root in roots {
             match merged.tree_of_target(&root, &graphs) {
@@ -309,7 +362,7 @@ impl ParsedCodeGraph {
     ///
     /// With all files for each target, a package with many tests would take their number times its size.
     fn tree_of_target(&self, root: &Path, files: &[Self]) -> Result<ModuleTree, SynParserError> {
-        if let Some(error) = self.unparsed_files.get(root) {
+        if let Some(error) = self.unparsed_files.get(&root.normalize()) {
             return Err(error.clone());
         }
         let root_module = self.find_module_by_file_path_checked(root)?;
@@ -474,7 +527,6 @@ impl ParsedCodeGraph {
     pub fn append_all(&mut self, mut other: Self) -> Result<(), SynParserError> {
         self.graph.append_all(other.graph);
         self.undecided_cfgs.append(&mut other.undecided_cfgs);
-        self.unparsed_files.append(&mut other.unparsed_files);
 
         #[cfg(feature = "validate")]
         {

@@ -4,7 +4,7 @@ use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     hash::Hasher,
 };
 use syn::visit::Visit;
@@ -30,12 +30,15 @@ pub use state::VisitorState;
 #[cfg(feature = "validate")]
 use crate::parser::{diagnostics::emit_json_diagnostic, graph::GraphAccess};
 use crate::{
+    discovery::CrateContext,
     error::SynParserError,
     parser::{
         diagnostics::TRACE_TARGET_INVARIANTS,
+        graph::UnparsedFile,
         nodes::{ModuleNodeInfo, PrimaryNodeId},
         relations::SyntacticRelation,
     },
+    resolve::{module_files::declared_files, module_tree::PathNormalize},
     utils::{LOG_TARGET_RELS, LogStyle, LogStyleDebug},
 };
 
@@ -1286,50 +1289,7 @@ pub fn analyze_files_parallel(
         .crate_contexts
         .values()
         .par_bridge()
-        .flat_map(|crate_context| {
-            let parse_inputs = build_parse_inputs(crate_context);
-            let selected_roots: std::collections::HashSet<PathBuf> =
-                crate_context.targets.iter().map(|target| target.root.clone()).collect();
-
-            parse_inputs.into_par_iter().map(move |input| {
-                let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
-                // Call the single-file worker function with its specific context + logical path
-                #[cfg(not(feature = "cfg_eval"))]
-                let parsed = analyze_file_phase2(
-                    input.file_path.clone(),
-                    package_path,
-                    crate_context.namespace,
-                    input.logical_path, // Pass the derived path
-
-                )
-                .map(|pg| set_root_context(crate_context, &selected_roots, pg))
-                .map_err(|e| SynParserError::syn_parse_in_file(input.file_path.clone(), e))
-                .inspect(|pg| { log::debug!(target: "crate_context", "{}", info_crate_context(crate_context, pg)) });
-
-                log::debug!(target: "debug_dup", "file path in par_iter: {}", input.file_path.display());
-                #[cfg(feature = "cfg_eval")]
-                let parsed = analyze_file_phase2(
-                    input.file_path.clone(),
-                    package_path,
-                    crate_context.namespace,
-                    input.logical_path, // Pass the derived path
-                    crate_context
-                )
-                .map(|pg| set_root_context(crate_context, &selected_roots, pg))
-                .map_err(|e| {
-                    tracing::trace!("Error found: {} (file: {})", e, input.file_path.display());
-                    SynParserError::syn_parse_in_file(input.file_path.clone(), e)
-                })
-                .inspect(|pg| { log::debug!(target: "crate_context", "{}", info_crate_context(crate_context, pg)) });
-                match parsed {
-                    Err(error) if input.only_for_tests => {
-                        let file = ParsedCodeGraph::unparsed_file(input.file_path, crate_context.namespace, error);
-                        Ok(set_root_context(crate_context, &selected_roots, file))
-                    }
-                    parsed => parsed,
-                }
-            })
-        })
+        .flat_map(parse_package)
         .collect(); // Collect all results (Result<ParsedCodeGraph, Error>) into a Vec
 
     let crate_count = parsed_results
@@ -1353,13 +1313,81 @@ pub fn analyze_files_parallel(
     parsed_results
 }
 
+/// Parses the files of a package, then those that their `mod` lines name and that discovery did not list:
+/// it does not look outside `src`, `tests`, `examples` and `benches`. Files outside the package are not read.
+fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
+    let mut inputs = build_parse_inputs(crate_context);
+    let paths = inputs.iter().map(|input| input.file_path.normalize());
+    let mut known: HashSet<PathBuf> = paths.collect();
+    let package = crate_context.root_path.normalize();
+    let mut context = crate_context.clone();
+    let mut parsed = Vec::new();
+    while !inputs.is_empty() {
+        let round: Vec<_> = inputs
+            .into_par_iter()
+            .map(|input| parse_input(crate_context, input))
+            .collect();
+        let mut named = BTreeSet::new();
+        for file in round.iter().flatten() {
+            match declared_files(file) {
+                Ok(files) => named.extend(files),
+                Err(error) => parsed.push(Err(error.into())),
+            }
+        }
+        named.retain(|file| file.starts_with(&package) && !known.contains(file) && file.is_file());
+        parsed.extend(round);
+        known.extend(named.iter().cloned());
+        context.files.extend(named.iter().cloned());
+        inputs = named
+            .into_iter()
+            .map(|file_path| ParseInput {
+                logical_path: guessed_module_path(&crate_context.root_path, &file_path),
+                file_path,
+                is_optional: true,
+            })
+            .collect();
+    }
+    context.files.sort();
+
+    let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
+    for file in parsed.iter_mut().flatten() {
+        if roots.contains(file.file_path.as_path()) {
+            file.crate_context = Some(context.clone());
+        }
+    }
+    parsed
+}
+
+fn parse_input(
+    crate_context: &CrateContext,
+    input: ParseInput,
+) -> Result<ParsedCodeGraph, SynParserError> {
+    let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
+    analyze_file_phase2(
+        input.file_path.clone(),
+        package_path,
+        crate_context.namespace,
+        input.logical_path,
+        #[cfg(feature = "cfg_eval")]
+        crate_context,
+    )
+    .map_err(|error| {
+        let error = SynParserError::syn_parse_in_file(input.file_path.clone(), error);
+        if !input.is_optional {
+            return error;
+        }
+        let path = input.file_path;
+        SynParserError::OptionalFile(Box::new(UnparsedFile { path, error }))
+    })
+}
+
 #[derive(Debug, Clone)]
 struct ParseInput {
     file_path: PathBuf,
     logical_path: Vec<String>,
-    /// Whether an error in this file concerns only the tests, examples and benches that use it. Folders
-    /// such as `tests/ui` also hold files that are wrong on purpose and that no target uses.
-    only_for_tests: bool,
+    /// Whether an error in this file concerns only the targets that use it. Folders such as `tests/ui` hold
+    /// files that are wrong on purpose and that no target uses.
+    is_optional: bool,
 }
 
 /// The files to parse: the root of each target, then every other file in the folders of the targets.
@@ -1378,7 +1406,7 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
             parse_inputs.push(ParseInput {
                 file_path: target.root.clone(),
                 logical_path: logical_module_path_for_file(&src_dir, &target.root),
-                only_for_tests: !products.contains(target.root.as_path()),
+                is_optional: !products.contains(target.root.as_path()),
             });
         }
     }
@@ -1388,45 +1416,26 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
         if !is_read || !seen_files.insert(file_path) {
             continue;
         }
-        // `src`, `tests`, `examples` or `benches`
-        let folder = file_path
-            .strip_prefix(root_path)
-            .ok()
-            .and_then(|path| path.components().next())
-            .map_or_else(|| src_dir.clone(), |first| root_path.join(first));
         parse_inputs.push(ParseInput {
             file_path: file_path.clone(),
-            logical_path: logical_module_path_for_file(&folder, file_path),
-            only_for_tests: !in_src,
+            logical_path: guessed_module_path(root_path, file_path),
+            is_optional: !in_src,
         });
     }
     parse_inputs
 }
 
-fn set_root_context(
-    crate_context: &crate::discovery::CrateContext,
-    selected_roots: &std::collections::HashSet<PathBuf>,
-    mut pg: ParsedCodeGraph,
-) -> ParsedCodeGraph {
-    if selected_roots.contains(&pg.file_path) {
-        pg.crate_context = Some(crate_context.clone());
-    }
-    pg
-}
-
-fn info_crate_context(
-    crate_context: &crate::discovery::CrateContext,
-    pg: &ParsedCodeGraph,
-) -> String {
-    let crate_root = &crate_context.root_path;
-    format!(
-        "parsed_graph file_path: {}, crate_context: {:#?}",
-        pg.file_path
-            .strip_prefix(crate_root)
-            .as_ref()
-            .log_path_debug(),
-        pg.crate_context
-    )
+/// The module path that the place of a file suggests, counted from `src`, `tests`, `examples`, `benches` or
+/// another folder of the package. The declarations give the real one later.
+fn guessed_module_path(package: &Path, file: &Path) -> Vec<String> {
+    let inside = file.strip_prefix(package).ok();
+    let folder = inside.and_then(|path| path.parent()?.components().next());
+    let folder = match (folder, file.parent()) {
+        (Some(folder), _) => package.join(folder),
+        (None, Some(parent)) => parent.to_path_buf(),
+        (None, None) => package.to_path_buf(),
+    };
+    logical_module_path_for_file(&folder, file)
 }
 
 /// Calculates a hash for a list of raw CFG strings.

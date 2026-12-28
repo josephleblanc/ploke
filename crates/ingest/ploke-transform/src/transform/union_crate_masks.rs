@@ -2,12 +2,12 @@
 
 use cozo::{Db, MemStorage};
 use ploke_core::CompilationUnitKey;
-use syn_parser::ParsedCodeGraph;
 use syn_parser::compilation_unit::{
     CompilationUnitDimensionRequest, build_structural_compilation_unit_slices,
     compilation_unit_keys_for_targets, default_target_triple,
 };
 use syn_parser::parser::visitor::ActiveCfg;
+use syn_parser::{ParsedCodeGraph, ParsedFiles};
 
 use crate::error::TransformError;
 
@@ -19,35 +19,26 @@ use super::{insert_structural_compilation_unit_slice, write_graph};
 /// per discovered target (same triple/profile/features baseline).
 pub fn transform_union_crate_and_structural_masks(
     db: &Db<MemStorage>,
-    parsed_graphs: Vec<ParsedCodeGraph>,
+    parsed_files: impl Into<ParsedFiles>,
     compilation_units: Option<Vec<CompilationUnitKey>>,
 ) -> Result<CrateChange, TransformError> {
-    compare_union_crate_and_structural_masks(db, parsed_graphs, compilation_units)?.write(db)
+    compare_union_crate_and_structural_masks(db, parsed_files, compilation_units)?.write(db)
 }
 
 /// The same without writing it yet.
 pub fn compare_union_crate_and_structural_masks(
     db: &Db<MemStorage>,
-    parsed_graphs: Vec<ParsedCodeGraph>,
+    parsed_files: impl Into<ParsedFiles>,
     compilation_units: Option<Vec<CompilationUnitKey>>,
 ) -> Result<CrateUpdate, TransformError> {
-    if parsed_graphs.is_empty() {
-        return Err(TransformError::Transformation(
-            "transform_union_crate_and_structural_masks: empty parsed_graphs".into(),
-        ));
-    }
-    let (namespace, targets) = parsed_graphs
-        .iter()
-        .find_map(|g| g.crate_context.as_ref())
-        .map(|ctx| (ctx.namespace, ctx.targets.clone()))
-        .ok_or_else(|| {
-            TransformError::Transformation(
-                "transform_union_crate_and_structural_masks: missing crate context".into(),
-            )
-        })?;
+    let files: ParsedFiles = parsed_files.into();
+    let context = files
+        .context()
+        .map_err(|e| TransformError::Transformation(e.to_string()))?;
+    let (namespace, targets) = (context.namespace, context.targets.clone());
 
-    let parsed_for_masks = parsed_graphs.clone();
-    let (mut merged, trees) = ParsedCodeGraph::merge_targets(parsed_graphs)
+    let parsed_for_masks = files.graphs.clone();
+    let (mut merged, trees) = ParsedCodeGraph::merge_targets(files)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let skipped_targets = std::mem::take(&mut merged.skipped_targets);
     let parsed = empty_database()?;
@@ -204,5 +195,64 @@ mod tests {
         assert_eq!(observed_counts, expected_counts);
         assert!(expected_counts.contains_key(&key_with.compilation_unit_id()));
         assert!(expected_counts.contains_key(&key_without.compilation_unit_id()));
+    }
+
+    // The masks are built from the files of each target, also of tests, and a broken one has none.
+    #[test]
+    fn a_unit_with_a_test_enables_only_what_is_stored() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let files = [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", "pub fn product() {}\n"),
+            ("tests/good.rs", "mod common;\nfn good() {}\n"),
+            ("tests/common/mod.rs", "pub fn help() {}\n"),
+            ("tests/bad.rs", "fn broken( {}\n"),
+            ("tests/unused/mod.rs", "fn unused() {}\n"),
+        ];
+        for (file, text) in files {
+            let file = dir.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+            std::fs::write(file, text).expect("source file");
+        }
+        let mut parsed =
+            syn_parser::try_run_phases_union_for_crate(dir.path()).expect("the package parses");
+        let files = parsed.extract_parsed_graphs_for_masks().expect("files");
+        let units = parsed.extract_compilation_units();
+
+        let db = Db::new(MemStorage::default()).expect("db");
+        db.initialize().expect("init");
+        create_schema_all(&db).expect("schema");
+        let change = transform_union_crate_and_structural_masks(&db, files, units)
+            .expect("the package is stored");
+        assert_eq!(change.skipped_targets.len(), 1);
+
+        let query = "?[root, name] := *compilation_unit{id: cu_id, target_root: root},
+            *compilation_unit_enabled_node{cu_id, node_id}, *function{id: node_id, name @ 'NOW'}";
+        let rows = db.run_script(query, Default::default(), ScriptMutability::Immutable);
+        let rows = rows.expect("query").rows;
+        let mut enabled: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let root = row[0].get_str().expect("a path");
+                let root = root.rsplit('/').next().unwrap_or_default();
+                (
+                    root.to_string(),
+                    row[1].get_str().expect("a name").to_string(),
+                )
+            })
+            .collect();
+        enabled.sort();
+        let expected = [
+            ("good.rs", "good"),
+            ("good.rs", "help"),
+            ("lib.rs", "product"),
+        ];
+        assert_eq!(
+            enabled,
+            expected.map(|(root, name)| (root.to_string(), name.to_string()))
+        );
     }
 }

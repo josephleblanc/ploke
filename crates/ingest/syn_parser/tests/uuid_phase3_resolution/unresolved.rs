@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use syn_parser::parser::nodes::{AsAnyNodeId, MacroCallOwner, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
-use syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree;
 use syn_parser::{GraphAccess, ParsedCodeGraph, resolve::module_tree::ModuleTree};
 
 fn parse(edition: &str, files: &[(&str, &str)]) -> (ParsedCodeGraph, ModuleTree) {
@@ -38,7 +37,7 @@ fn causes(graph: &ParsedCodeGraph, tree: &ModuleTree) -> BTreeMap<String, &'stat
         let path = import[0].source_path().join("::");
         found.insert(format!("use {path}"), unresolved.cause.label());
     }
-    let report = resolve_type_relations_after_tree(graph, tree).expect("types resolve");
+    let report = crate::common::type_report(graph, tree);
     for unresolved in &report.unresolved {
         found.insert(unresolved.path.join("::"), unresolved.cause.label());
     }

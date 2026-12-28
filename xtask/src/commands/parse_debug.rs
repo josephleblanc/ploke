@@ -82,7 +82,7 @@ use syn_parser::{
     try_run_phases_and_resolve,
 };
 
-use super::parse::{count_code_graph_nodes, resolve_parse_path};
+use super::parse::{count_code_graph_nodes, report_unparsed, resolve_parse_path};
 use super::{CommandContext, XtaskError};
 use crate::executor::Command;
 
@@ -481,7 +481,8 @@ impl Command for DebugWorkspace {
                 let res = try_run_phases_and_resolve(member);
                 let r_ms = r_start.elapsed().as_millis() as u64;
                 resolve = Some(match res {
-                    Ok(graphs) => {
+                    Ok(files) => {
+                        let graphs = report_unparsed(files);
                         let nodes: usize = graphs
                             .iter()
                             .map(|pg| count_code_graph_nodes(&pg.graph))
@@ -585,7 +586,8 @@ impl Command for DebugPipeline {
         let resolve_out = try_run_phases_and_resolve(&canon);
         let r_ms = r_start.elapsed().as_millis() as u64;
         let resolve = match resolve_out {
-            Ok(graphs) => {
+            Ok(files) => {
+                let graphs = report_unparsed(files);
                 let nodes: usize = graphs
                     .iter()
                     .map(|pg| count_code_graph_nodes(&pg.graph))
@@ -772,8 +774,9 @@ impl Command for DebugModulesPremerge {
 
     fn execute(&self, ctx: &CommandContext) -> Result<Self::Output, Self::Error> {
         let canon = resolve_parse_path(ctx, &self.path)?;
-        let graphs = try_run_phases_and_resolve(&canon)
+        let files = try_run_phases_and_resolve(&canon)
             .map_err(|e| XtaskError::Parse(format!("Resolve phase failed: {e}")))?;
+        let graphs = report_unparsed(files);
 
         let mut total_module_nodes = 0usize;
         let mut summaries = Vec::with_capacity(graphs.len());
@@ -844,8 +847,9 @@ impl Command for DebugPathCollisions {
 
     fn execute(&self, ctx: &CommandContext) -> Result<Self::Output, Self::Error> {
         let canon = resolve_parse_path(ctx, &self.path)?;
-        let graphs = try_run_phases_and_resolve(&canon)
+        let files = try_run_phases_and_resolve(&canon)
             .map_err(|e| XtaskError::Parse(format!("Resolve phase failed: {e}")))?;
+        let graphs = report_unparsed(files);
         let partition = ParsedCodeGraph::partition_by_selected_roots(graphs)
             .map_err(|e| XtaskError::Parse(format!("Merge failed: {e}")))?;
 
@@ -4376,12 +4380,13 @@ fn run_corpus_stage_for_path(
         }
         CorpusStageName::Resolve => {
             run_corpus_stage("resolve", target_artifact_dir, progress_label, || {
-                let graphs = try_run_phases_and_resolve(checkout_path).map_err(|e| {
+                let files = try_run_phases_and_resolve(checkout_path).map_err(|e| {
                     CorpusStageFailure::new(
                         e.diagnostic_summary(),
                         Some(corpus_diagnostic_from_syn_parser_error(&e)),
                     )
                 })?;
+                let graphs = report_unparsed(files);
                 let nodes: usize = graphs
                     .iter()
                     .map(|pg| count_code_graph_nodes(&pg.graph))

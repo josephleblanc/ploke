@@ -7,6 +7,7 @@ use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ImportNodeId, PrimaryNodeId};
 use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::type_resolution_v2::{TypeRelationReport, resolve_types_of_trees};
 use syn_parser::{
     error::SynParserError,
     parser::{graph::CodeGraph, nodes::GraphNode},
@@ -21,6 +22,12 @@ pub fn try_build_tree_for_tests(
     let mut merged_graph = ParsedCodeGraph::merge_new(results)?;
     let tree = merged_graph.build_tree_and_prune()?; // dirty, placeholder
     Ok((merged_graph, tree))
+}
+
+/// The type relations of a target that names no library.
+pub fn type_report(graph: &ParsedCodeGraph, tree: &ModuleTree) -> TypeRelationReport {
+    let reports = resolve_types_of_trees(graph, std::slice::from_ref(tree));
+    reports.expect("types resolve").remove(0)
 }
 
 pub fn build_tree_for_tests(fixture_name: &str) -> (ParsedCodeGraph, ModuleTree) {

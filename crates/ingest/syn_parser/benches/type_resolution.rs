@@ -37,12 +37,12 @@ fn parsed_fixture(fixture: &str) -> (ParsedCodeGraph, ModuleTree) {
 }
 
 fn resolved_count(graph: &ParsedCodeGraph, tree: &ModuleTree) -> usize {
-    let report = syn_parser::resolve::type_resolution_v2::resolve_type_relations_after_tree(
+    let reports = syn_parser::resolve::type_resolution_v2::resolve_types_of_trees(
         black_box(graph),
-        black_box(tree),
+        black_box(std::slice::from_ref(tree)),
     )
     .expect("v2 type-relation resolution");
-    black_box(report.relations.len())
+    black_box(reports[0].relations.len())
 }
 
 fn bench_type_resolution(c: &mut Criterion) {

@@ -327,7 +327,7 @@ fn strs_to_strings(strs: &[&str]) -> Vec<String> {
 use {syn_parser::discovery::run_discovery_phase, syn_parser::parser::analyze_files_parallel};
 
 use ploke_common::fixtures_crates_dir;
-pub use resolution::build_tree_for_tests;
+pub use resolution::{build_tree_for_tests, type_report};
 
 pub fn run_phase1_phase2(fixture_name: &str) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
     let crate_path = fixtures_crates_dir().join(fixture_name);

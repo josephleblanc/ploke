@@ -68,7 +68,7 @@ pub use ploke_core::TypeId; // Re-export the enum/struct from ploke-core
 pub use parser::nodes::test_ids::TestIds;
 
 // Main types for access in other crates
-pub use parser::graph::{GraphAccess, ParsedCodeGraph, SkippedTarget};
+pub use parser::graph::{GraphAccess, ParsedCodeGraph, ParsedFiles, SkippedTarget, UnparsedFile};
 pub use resolve::module_tree::ModuleTree;
 
 use crate::compilation_unit::{CompilationUnitDimensionRequest, enumerate_compilation_unit_keys};
@@ -212,9 +212,7 @@ fn normalize_selected_crates(workspace_root: &Path, selected_crates: &[&Path]) -
 /// target dir itself must be the crate root, and is assumed to contain a crate-level (as opposed
 /// to workspace-level) `Cargo.toml` file.
 #[instrument()]
-pub fn try_run_phases_and_resolve(
-    target_crate_dir: &Path,
-) -> Result<Vec<ParsedCodeGraph>, SynParserError> {
+pub fn try_run_phases_and_resolve(target_crate_dir: &Path) -> Result<ParsedFiles, SynParserError> {
     try_run_phases_and_resolve_with_target(target_crate_dir, None)
 }
 
@@ -224,7 +222,7 @@ pub fn try_run_phases_and_resolve(
 pub fn try_run_phases_and_resolve_with_target(
     target_crate_dir: &Path,
     selected_target: Option<&TargetSelector>,
-) -> Result<Vec<ParsedCodeGraph>, SynParserError> {
+) -> Result<ParsedFiles, SynParserError> {
     // NOTE: Although the `run_discovery_phase` fuction takes two arguments, one for root path to a
     // workspace dir and another for the paths of multiple crates, it currently does not use the
     // argument for the root path, and so is left empty below for convenience.
@@ -239,38 +237,8 @@ pub fn try_run_phases_and_resolve_with_target(
     // the target crate's syntax (e.g. a `ub fn some_func() {}` instead of `pub fn some_func() {}`)
     // .unwrap_or_else(|e| panic!("Phase 1 Discovery failed for {}: {:?}", fixture_name, e));
 
-    let results: Vec<Result<ParsedCodeGraph, SynParserError>> =
-        analyze_files_parallel(&discovery_output, 0); // num_workers ignored by rayon bridge
-
-    // Separate successes and errors
-    let (successes_res, errors_res): (Vec<_>, Vec<_>) =
-        results.into_iter().partition(Result::is_ok);
-
-    let successes: Vec<ParsedCodeGraph> = successes_res.into_iter().map(Result::unwrap).collect();
-    let error_list: Vec<SynParserError> = errors_res.into_iter().map(Result::unwrap_err).collect();
-
-    // Check if at least one crate carries the context (critical for merging)
-    if !successes.is_empty() && !successes.iter().any(|pr| pr.crate_context.is_some()) {
-        return Err(SynParserError::ParsedGraphError(
-            crate::parser::graph::ParsedGraphError::MissingCrateContext,
-        ));
-    }
-
-    if !error_list.is_empty() {
-        if successes.is_empty() {
-            // All failed - return combined errors
-            return Err(SynParserError::MultipleErrors(error_list));
-        } else {
-            // Partial success - return successes and errors
-            // The caller can match on this error to retrieve the partial successes if needed.
-            return Err(SynParserError::PartialParsing {
-                successes: PartialSuccess(successes),
-                errors: error_list,
-            });
-        }
-    }
-
-    Ok(successes)
+    // num_workers ignored by rayon bridge
+    ParsedFiles::collect(analyze_files_parallel(&discovery_output, 0))
 }
 
 /// Runs the discovery and parsing phases and collects the `ParsedCodeGraph`s.
@@ -294,6 +262,10 @@ pub fn try_run_phases_and_resolve_with_target(
 /// fixture directory or its `Cargo.toml` cannot be found). This is intended
 /// for test environments where fixtures are expected to be present.
 pub fn run_phases_and_collect(fixture_name: &str) -> Result<Vec<ParsedCodeGraph>, SynParserError> {
+    parse_fixture(fixture_name)?.all_parsed()
+}
+
+fn parse_fixture(fixture_name: &str) -> Result<ParsedFiles, SynParserError> {
     let crate_path = fixtures_crates_dir().join(fixture_name);
     let discovery_output = run_discovery_phase(None, std::slice::from_ref(&crate_path))
         .map_err(SynParserError::from)?;
@@ -304,38 +276,7 @@ pub fn run_phases_and_collect(fixture_name: &str) -> Result<Vec<ParsedCodeGraph>
     // the target crate's syntax (e.g. a `ub fn some_func() {}` instead of `pub fn some_func() {}`)
     // .unwrap_or_else(|e| panic!("Phase 1 Discovery failed for {}: {:?}", fixture_name, e));
 
-    let results: Vec<Result<ParsedCodeGraph, SynParserError>> =
-        analyze_files_parallel(&discovery_output, 0); // num_workers ignored by rayon bridge
-
-    // Separate successes and errors
-    let (successes_res, errors_res): (Vec<_>, Vec<_>) =
-        results.into_iter().partition(Result::is_ok);
-
-    let successes: Vec<ParsedCodeGraph> = successes_res.into_iter().map(Result::unwrap).collect();
-    let error_list: Vec<SynParserError> = errors_res.into_iter().map(Result::unwrap_err).collect();
-
-    // Check if at least one crate carries the context (critical for merging)
-    if !successes.is_empty() && !successes.iter().any(|pr| pr.crate_context.is_some()) {
-        return Err(SynParserError::ParsedGraphError(
-            crate::parser::graph::ParsedGraphError::MissingCrateContext,
-        ));
-    }
-
-    if !error_list.is_empty() {
-        if successes.is_empty() {
-            // All failed - return combined errors
-            return Err(SynParserError::MultipleErrors(error_list));
-        } else {
-            // Partial success - return successes and errors
-            // The caller can match on this error to retrieve the partial successes if needed.
-            return Err(SynParserError::PartialParsing {
-                successes: PartialSuccess(successes),
-                errors: error_list,
-            });
-        }
-    }
-
-    Ok(successes)
+    ParsedFiles::collect(analyze_files_parallel(&discovery_output, 0))
 }
 
 /// Runs the full parsing pipeline and returns a `ParserOutput`.
@@ -358,8 +299,7 @@ pub fn run_phases_and_collect(fixture_name: &str) -> Result<Vec<ParsedCodeGraph>
 /// This function will panic if the initial discovery phase fails, similar to
 /// [`run_phases_and_collect`].
 pub fn run_phases_and_merge(fixture_name: &str) -> Result<ParserOutput, ploke_error::Error> {
-    let parsed_graphs = run_phases_and_collect(fixture_name)?;
-    merge_parsed_files(parsed_graphs).map_err(Into::into)
+    merge_parsed_files(parse_fixture(fixture_name)?).map_err(Into::into)
 }
 
 /// Like [`try_run_phases_and_merge`], but also retains [`ParserOutput::parsed_graphs_for_masks`] for structural compilation-unit slices.
@@ -375,17 +315,14 @@ pub fn try_run_phases_union_for_crate_with_dimensions(
     target_crate: &Path,
     dimensions: &CompilationUnitDimensionRequest,
 ) -> Result<ParserOutput, SynParserError> {
-    let parsed_graphs = try_run_phases_and_resolve_with_target(target_crate, None)?;
-    let parsed_for_masks = parsed_graphs.clone();
-    let compilation_units = parsed_for_masks
-        .iter()
-        .find_map(|g| g.crate_context.as_ref())
-        .map(|ctx| enumerate_compilation_unit_keys(ctx.namespace, &ctx.targets, dimensions))
-        .unwrap_or_default();
+    let files = try_run_phases_and_resolve_with_target(target_crate, None)?;
+    let context = files.context()?;
+    let compilation_units =
+        enumerate_compilation_unit_keys(context.namespace, &context.targets, dimensions);
     Ok(ParserOutput {
-        parsed_graphs_for_masks: Some(parsed_for_masks),
+        parsed_graphs_for_masks: Some(files.clone()),
         compilation_units: Some(compilation_units),
-        ..merge_parsed_files(parsed_graphs)?
+        ..merge_parsed_files(files)?
     })
 }
 
@@ -400,15 +337,15 @@ pub fn try_run_phases_and_merge_with_target(
     target_crate: &Path,
     selected_target: Option<&TargetSelector>,
 ) -> Result<ParserOutput, SynParserError> {
-    let parsed_graphs = try_run_phases_and_resolve_with_target(target_crate, selected_target)?;
-    merge_parsed_files(parsed_graphs)
+    merge_parsed_files(try_run_phases_and_resolve_with_target(
+        target_crate,
+        selected_target,
+    )?)
 }
 
 /// Merges parsed files into one graph with a module tree for each target.
-pub fn merge_parsed_files(
-    parsed_graphs: Vec<ParsedCodeGraph>,
-) -> Result<ParserOutput, SynParserError> {
-    let (merged, module_trees) = ParsedCodeGraph::merge_targets(parsed_graphs)?;
+pub fn merge_parsed_files(files: impl Into<ParsedFiles>) -> Result<ParserOutput, SynParserError> {
+    let (merged, module_trees) = ParsedCodeGraph::merge_targets(files)?;
     if !merged.undecided_cfgs.is_empty() {
         tracing::warn!(
             package = merged.crate_context.as_ref().map(|context| &context.name),
@@ -444,7 +381,7 @@ pub struct ParserOutput {
     /// [`ParsedCodeGraph::skipped_targets`].
     pub module_trees: Vec<ModuleTree>,
     /// When set (e.g. [`try_run_phases_union_for_crate`]), original per-file graphs for CU masks.
-    pub parsed_graphs_for_masks: Option<Vec<ParsedCodeGraph>>,
+    pub parsed_graphs_for_masks: Option<ParsedFiles>,
     /// When set (e.g. union parse), pre-enumerated compilation-unit keys for mask construction.
     pub compilation_units: Option<Vec<ploke_core::CompilationUnitKey>>,
 }
@@ -461,7 +398,7 @@ impl ParserOutput {
     }
 
     /// Extracts per-file graphs retained for structural CU masks.
-    pub fn extract_parsed_graphs_for_masks(&mut self) -> Option<Vec<ParsedCodeGraph>> {
+    pub fn extract_parsed_graphs_for_masks(&mut self) -> Option<ParsedFiles> {
         self.parsed_graphs_for_masks.take()
     }
 
@@ -706,7 +643,7 @@ edition = "2021"
     fn resolved_type_names(edition: &str, source: &str) -> Vec<String> {
         use crate::parser::nodes::AsAnyNodeId;
         use crate::parser::relations::TypeRelation;
-        use crate::resolve::type_resolution_v2::resolve_type_relations_after_tree;
+        use crate::resolve::type_resolution_v2::resolve_types_of_trees;
 
         let tmp = tempdir().unwrap();
         fs::create_dir_all(tmp.path().join("src")).unwrap();
@@ -720,7 +657,7 @@ edition = "2021"
         let mut output = try_run_phases_and_merge(tmp.path()).expect("crate parses");
         let graph = output.extract_merged_graph().expect("merged graph");
         let trees = output.extract_module_trees();
-        let report = resolve_type_relations_after_tree(&graph, &trees[0]).expect("types resolve");
+        let report = &resolve_types_of_trees(&graph, &trees).expect("types resolve")[0];
         let mut names = report
             .relations
             .iter()

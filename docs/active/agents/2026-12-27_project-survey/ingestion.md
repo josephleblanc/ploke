@@ -40,7 +40,9 @@ parser cannot know its real module path, its `mod` line, or anything in another 
 4. For each item: evaluate `cfg`, make the ID, enter the item's scope, visit its types and generics, leave the scope, then add
    the node and its `Contains` edge.
 
-All targets are parsed: library, binaries, tests, examples and benches (F68). If a file that only a test, example or bench uses cannot be parsed, the error is kept with the file, and stage 3 decides.
+All targets are parsed: library, binaries, tests, examples and benches (F68). If a file that only a test, example or bench uses cannot be parsed, the error is kept in `ParsedFiles`, and stage 3 decides.
+
+Files that a `mod` line names and that discovery did not list, for example beside a library outside `src/`, are parsed in a further parallel round. Files outside the package are not read (F99).
 
 ### Stage 3: the module tree
 
