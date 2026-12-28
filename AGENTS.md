@@ -86,6 +86,9 @@ When the user asks you to "check the logs", "read the logs", "look into the logs
 - If a possible fix would make the system more permissive, tolerate previously invalid states, silently skip expected data, or weaken invariants, stop and ask before implementing it.
 - When presenting such a proposal, describe the tradeoff plainly: what invariant would be weakened, what failures would stop surfacing, and what safer alternatives exist.
 
+## Cozo Queries
+- Before writing or changing a CozoScript query, read [docs/dependency_details/cozo/time-travel-in-ploke.md](docs/dependency_details/cozo/time-travel-in-ploke.md). Our tables keep history, so a missing `@ 'NOW'` returns deleted rows, and `not *table{.. @ 'NOW'}` panics.
+
 ## Backup Fixtures
 - Treat backup fixture databases under `tests/backup_dbs/` as schema-coupled fixtures, not as long-term compatibility targets by default.
 - When schema changes add, remove, or rename stored relations, prefer regenerating backup fixtures or adding an explicit migration path rather than loosening import behavior.

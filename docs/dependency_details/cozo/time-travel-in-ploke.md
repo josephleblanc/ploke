@@ -1,0 +1,49 @@
+# Time travel in ploke's Cozo tables
+
+How `Validity` behaves in our tables, and the mistakes it invites. Checked on Cozo 0.7.6 on 2026-12-28 by running
+[`cozo_time_travel.rs`](../../active/agents/2026-12-27_project-survey/tools/cozo_time_travel.rs).
+Cozo's own description is in [`types/time-travel.md`](types/time-travel.md).
+
+Every table that `ploke-transform` creates, and every embedding table, ends its key with `at: Validity`. Nothing is
+overwritten: an update adds a row, and a deletion adds a `RETRACT` row. The old rows stay.
+
+## Reading
+
+| Written as | Gives |
+|---|---|
+| `*function{id, name @ 'NOW'}` | current rows |
+| `*function{id, name}` | the whole history, **including deleted rows and old values** |
+| `*function{id, at: 'NOW'}` | nothing, and no error: it compares `at` with the text `NOW` |
+
+- Write `@ 'NOW'` on every table in a query unless you want history. Each table needs its own.
+- `?[count(id)] := *t{id}` counts history rows, not items.
+- The time after `@` must be a constant, not a variable from the query.
+- `@` on a table without a `Validity` key is an error.
+
+## "Has no row": use a rule
+
+**Never write `not *table{.. @ 'NOW'}`. Cozo panics** (`entered unreachable code`, `query/ra.rs`). Running it under `::explain`
+is worse: every later query on that database panics too.
+
+Leaving out `@ 'NOW'` avoids the panic but gives a wrong answer: a deleted row still counts as present.
+That is how edited items lost their embeddings without anyone noticing (F43).
+
+Give the current rows a name and negate that:
+
+```text
+embedded[id] := *vectors{node_id: id @ 'NOW'}
+?[id] := *function{id @ 'NOW'}, not embedded[id]
+```
+
+`script_embedded_rule` in `ploke-db/src/multi_embedding/db_ext.rs` does this for embeddings.
+
+## Writing
+
+- `at` has no default in our tables. Pass `'ASSERT'` or `'RETRACT'`.
+- To retract, `:put` a row with `at = 'RETRACT'`. The other columns still have to be given, so read them first,
+  with `@ 'NOW'`.
+- Retracting something that was never there succeeds, and leaves a row that queries without `@` will see.
+- `:rm` needs the exact `at` and erases history. Deleting an item means retracting it, not `:rm`.
+- One script has one timestamp, and at the same timestamp `ASSERT` wins. So retract then assert in one script works, but
+  **assert then retract in one script leaves the row in place**. Use separate scripts for that.
+- A later statement in the same script sees earlier writes at `'NOW'`.

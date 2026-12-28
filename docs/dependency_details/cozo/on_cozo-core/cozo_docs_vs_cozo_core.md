@@ -45,7 +45,7 @@ Okay, here is a summary of the key points from the CozoDB documentation, focusin
 
 **7. Features Less Relevant for Embedded In-Memory:**
 
-*   **Time Travel:** The `Validity` type and `@` syntax are not needed unless you specifically model history.
+*   **Time Travel:** This was written before ploke used it. Our tables now depend on `Validity` and `@`: see [time-travel-in-ploke.md](../time-travel-in-ploke.md).
 *   **Persistence Details:** Specifics of RocksDB (BlobDB) or SQLite storage are irrelevant.
 *   **Backup/Restore (File-based):** Less critical, though `import_relations` might conceptually load from an in-memory representation derived from a file.
 *   **System Ops:** `::compact` is not applicable.
