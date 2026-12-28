@@ -1,16 +1,14 @@
-use syn_parser::utils::LogStyleDebug;
 use tracing::instrument;
 
 use crate::schema::primary_nodes_multi::ImportNodeSchema;
 
 use crate::macro_traits::HasAnyNodeId;
-use crate::utils::log_db_error;
 
 use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_imports(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     imports: Vec<ImportNode>,
 ) -> Result<(), TransformError> {
     for import in imports.into_iter() {
@@ -51,26 +49,7 @@ pub(super) fn transform_imports(
 
         // TODO: Add attribute once attribute tracking added to ImportNode in `syn_parser`
 
-        let script = schema.script_put(&import_params);
-        // temporary clone() for logging
-
-        db.run_script(&script, import_params.clone(), ScriptMutability::Mutable)
-            .inspect_err(|_| {
-                tracing::error!(target: "db", "{} {} {}\n  {} {}\n  {} {}\n{} {:#?}",
-                    "Error processing import".log_error(),
-                    import.visible_name.log_name(),
-                    import.id.to_string().log_id(),
-                    "Full ID:",
-                    import.id.log_id_debug(),
-                    "put script".log_step(),
-                    &script,
-                    "import_params:".log_step(),
-                    import_params
-                );
-
-                schema.log_create_script();
-            })
-            .map_err(log_db_error)?;
+        db.put_row(schema.relation, import_params)?;
     }
 
     Ok(())

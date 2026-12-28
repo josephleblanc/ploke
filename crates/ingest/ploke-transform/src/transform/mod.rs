@@ -1,7 +1,7 @@
 //! Transforms CodeGraph into CozoDB relations
 
 // -- external
-use cozo::{DataValue, Db, MemStorage, Num, ScriptMutability};
+use cozo::{DataValue, Db, MemStorage, Num};
 
 use crate_context::transform_crate_context;
 pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
@@ -31,7 +31,7 @@ use impls::transform_impls;
 use imports::transform_imports;
 use macros::transform_macros;
 use module::transform_modules;
-use replace_crate::{compare_crate, empty_database};
+use replace_crate::{ParsedRows, compare_crate};
 use statics::transform_statics;
 use std::collections::{BTreeMap, BTreeSet};
 use structs::transform_structs;
@@ -54,7 +54,7 @@ pub use union_crate_masks::{
 mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
-pub use replace_crate::{CrateChange, CrateRows, CrateUpdate, remove_crate, rows_of_crate};
+pub use replace_crate::{CrateChange, CrateRows, CrateUpdate, PutRow, remove_crate, rows_of_crate};
 mod workspace;
 // -- primary nodes --
 mod consts;
@@ -148,16 +148,16 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
-    let parsed = empty_database()?;
+    let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
-    let mut update = compare_crate(db, &parsed)?;
+    let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
     Ok(update)
 }
 
-/// Writes a crate to a database that has nothing of it yet.
+/// Hands over the rows of a crate.
 fn write_graph(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
@@ -237,7 +237,7 @@ fn write_graph(
 
 #[instrument(skip_all)]
 fn transform_defined_types(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     defined_types: Vec<TypeDefNode>,
 ) -> Result<(), TransformError> {
     let mut structs = Vec::new();

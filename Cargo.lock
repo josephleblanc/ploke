@@ -7193,7 +7193,6 @@ dependencies = [
  "ploke-error",
  "ploke-test-utils",
  "serde",
- "serde_json",
  "syn_parser",
  "tempfile",
  "thiserror 2.0.18",

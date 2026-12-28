@@ -11,7 +11,7 @@ use syn_parser::{ParsedCodeGraph, ParsedFiles};
 
 use crate::error::TransformError;
 
-use super::replace_crate::{CrateChange, CrateUpdate, compare_crate, empty_database};
+use super::replace_crate::{CrateChange, CrateUpdate, ParsedRows, compare_crate};
 use super::{insert_structural_compilation_unit_slice, write_graph};
 
 /// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], write the graph
@@ -41,7 +41,7 @@ pub fn compare_union_crate_and_structural_masks(
     let (mut merged, trees) = ParsedCodeGraph::merge_targets(files)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let skipped_targets = std::mem::take(&mut merged.skipped_targets);
-    let parsed = empty_database()?;
+    let parsed = ParsedRows::new()?;
     write_graph(&parsed, merged, &trees)?;
 
     let mut keys = compilation_units.unwrap_or_else(|| {
@@ -92,7 +92,7 @@ pub fn compare_union_crate_and_structural_masks(
         );
         insert_structural_compilation_unit_slice(&parsed, &cfg_refined)?;
     }
-    let mut update = compare_crate(db, &parsed)?;
+    let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
     Ok(update)
 }

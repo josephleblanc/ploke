@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
-use cozo::{DataValue, Db, MemStorage, Num, ScriptMutability, UuidWrapper};
+use cozo::{DataValue, Num, UuidWrapper};
 use ploke_core::CompilationUnitTargetKind;
 use syn_parser::compilation_unit::{
     COMPILATION_UNIT_ID_NAMESPACE, CompilationUnitKey, StructuralCompilationUnitSlice,
@@ -17,12 +17,13 @@ use crate::{
         CompilationUnitEnabledEdgeSchema, CompilationUnitEnabledFileSchema,
         CompilationUnitEnabledNodeSchema, CompilationUnitMetaSchema, CompilationUnitSchema,
     },
+    transform::PutRow,
 };
 
 /// Persists one compilation unit row plus membership rows for a structural slice.
 #[instrument(skip_all, fields(cu_id = %slice.cu_id))]
 pub fn insert_structural_compilation_unit_slice(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     slice: &StructuralCompilationUnitSlice,
 ) -> Result<(), TransformError> {
     insert_compilation_unit_row(db, &slice.key)?;
@@ -34,7 +35,7 @@ pub fn insert_structural_compilation_unit_slice(
 }
 
 fn insert_compilation_unit_row(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     key: &CompilationUnitKey,
 ) -> Result<(), TransformError> {
     let schema = &CompilationUnitSchema::SCHEMA;
@@ -89,13 +90,12 @@ fn insert_compilation_unit_row(
         ),
     ]);
 
-    let script = schema.script_put(&params);
-    db.run_script(&script, params, ScriptMutability::Mutable)?;
+    db.put_row(schema.relation, params)?;
     Ok(())
 }
 
 fn insert_enabled_nodes(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     cu_id: Uuid,
     nodes: &HashSet<Uuid>,
 ) -> Result<(), TransformError> {
@@ -111,14 +111,13 @@ fn insert_enabled_nodes(
                 DataValue::Uuid(UuidWrapper(*node_id)),
             ),
         ]);
-        let script = schema.script_put(&params);
-        db.run_script(&script, params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, params)?;
     }
     Ok(())
 }
 
 fn insert_enabled_edges(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     cu_id: Uuid,
     edges: &[syn_parser::compilation_unit::EnabledSyntacticEdge],
 ) -> Result<(), TransformError> {
@@ -154,14 +153,13 @@ fn insert_enabled_edges(
                 DataValue::from(e.relation_kind.as_str()),
             ),
         ]);
-        let script = schema.script_put(&params);
-        db.run_script(&script, params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, params)?;
     }
     Ok(())
 }
 
 fn insert_enabled_files(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     cu_id: Uuid,
     paths: &HashSet<PathBuf>,
 ) -> Result<(), TransformError> {
@@ -183,14 +181,13 @@ fn insert_enabled_files(
             ),
             (schema.file_path().to_string(), DataValue::from(s.as_ref())),
         ]);
-        let script = schema.script_put(&params);
-        db.run_script(&script, params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, params)?;
     }
     Ok(())
 }
 
 fn insert_meta(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     slice: &StructuralCompilationUnitSlice,
 ) -> Result<(), TransformError> {
     let schema = &CompilationUnitMetaSchema::SCHEMA;
@@ -212,8 +209,7 @@ fn insert_meta(
             DataValue::Num(Num::Int(slice.enabled_file_paths.len() as i64)),
         ),
     ]);
-    let script = schema.script_put(&params);
-    db.run_script(&script, params, ScriptMutability::Mutable)?;
+    db.put_row(schema.relation, params)?;
     Ok(())
 }
 

@@ -7,7 +7,7 @@ use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_macros(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     macros: Vec<MacroNode>,
 ) -> Result<(), TransformError> {
     for macro_node in macros.into_iter() {
@@ -34,16 +34,14 @@ pub(super) fn transform_macros(
         macro_node_params.insert(schema.proc_kind().to_string(), cozo_proc_kind);
         macro_node_params.insert(schema.body().to_string(), cozo_body);
 
-        let script = schema.script_put(&macro_node_params);
-        db.run_script(&script, macro_node_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, macro_node_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
         for (i, attr) in macro_node.attributes.iter().enumerate() {
             let attr_params = process_attributes(macro_node.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 

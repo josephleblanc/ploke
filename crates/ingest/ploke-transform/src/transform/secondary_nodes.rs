@@ -1,12 +1,9 @@
 use syn_parser::parser::types::GenericParamKind;
 
 use super::*;
-use crate::{
-    schema::secondary_nodes::{
-        FieldNodeSchema, GenericConstNodeSchema, GenericLifetimeNodeSchema, GenericTypeNodeSchema,
-        ParamNodeSchema,
-    },
-    transform::functions::LOG_TARGET_TRANSFORM,
+use crate::schema::secondary_nodes::{
+    FieldNodeSchema, GenericConstNodeSchema, GenericLifetimeNodeSchema, GenericTypeNodeSchema,
+    ParamNodeSchema,
 };
 
 pub(super) fn process_attributes(
@@ -93,7 +90,7 @@ pub(super) fn process_generic_params(
     any_id: AnyNodeId,
     i: i64,
     generic_param: syn_parser::parser::types::GenericParamNode,
-) -> (BTreeMap<String, DataValue>, String) {
+) -> (&'static str, BTreeMap<String, DataValue>) {
     let cozo_id: DataValue = generic_param.id.into();
     let name: DataValue = generic_param
         .kind
@@ -132,14 +129,7 @@ pub(super) fn process_generic_params(
                 (schema.bounds().to_string(), DataValue::List(cozo_bounds)),
                 (schema.default().to_string(), cozo_default),
             ]);
-            let script = schema.script_put(&params);
-            tracing::trace!(target: LOG_TARGET_TRANSFORM,
-                "{}: {} | {}",
-                "Form Script".log_step(),
-                schema.relation.log_name(),
-                script.log_magenta()
-            );
-            (params, script)
+            (schema.relation, params)
         }
         // NOTE: Lifetime bounds currently just a String. When we actually start handling
         // lifetime bounds this will have to be improved.
@@ -161,14 +151,7 @@ pub(super) fn process_generic_params(
                     DataValue::List(cozo_lifetime_bounds),
                 ),
             ]);
-            let script = schema.script_put(&params);
-            tracing::trace!(target: LOG_TARGET_TRANSFORM,
-                "{}: {} | {}",
-                "Form Script".log_step(),
-                schema.relation.log_name(),
-                script.log_magenta()
-            );
-            (params, script)
+            (schema.relation, params)
         }
         GenericParamKind::Const { name: _, type_id } => {
             let schema = GenericConstNodeSchema::SCHEMA;
@@ -183,14 +166,7 @@ pub(super) fn process_generic_params(
                 (schema.name().to_string(), name),
                 (schema.type_id().to_string(), type_id.to_cozo_uuid()),
             ]);
-            let script = schema.script_put(&params);
-            tracing::trace!(target: LOG_TARGET_TRANSFORM,
-                "{}: {} | {}",
-                "Form Script".log_step(),
-                schema.relation.log_name(),
-                script.log_magenta()
-            );
-            (params, script)
+            (schema.relation, params)
         }
     }
 }

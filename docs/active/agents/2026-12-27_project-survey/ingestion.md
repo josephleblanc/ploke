@@ -118,7 +118,7 @@ and a type from `std` look the same.
 
 - A table's key is its columns named in `ID_KEYWORDS`, plus those in `keyed_by`. If two rows share a key, the later one silently replaces the earlier (F38).
 - Every row keeps its history. See the [Cozo guide](../../../dependency_details/cozo/time-travel-in-ploke.md).
-- A crate is written row by row to an empty database in memory, and its differences then go to the real one in one transaction.
+- The rows of a crate are collected in memory, compared with the stored ones, and the differences go to the database in one transaction.
 - The links of the module trees are stored with the other edges since 2026-12-28: `ResolvesToDefinition` and `CustomPath` from a `mod` line to its file, and `ImportedBy` from an item to an import (F39).
 
 ## 3. What happens after an edit
@@ -127,7 +127,7 @@ and a type from `std` look the same.
 
 1. Hash the crate's source files, build script and every `Cargo.toml` from its folder upwards, and compare the result with the hash stored at the last parse
    (`crate_context.inputs_hash`). If they are equal, stop.
-2. Otherwise parse the whole crate and store it with the function a full index uses, `Database::store_crate`. It writes the parse to an empty database, compares that
+2. Otherwise parse the whole crate and store it with the function a full index uses, `Database::store_crate`. It collects the rows of the parse in memory, compares them
    with the crate's stored rows, and writes only the differences, in one transaction.
 3. Drop the embeddings and keyword rows of removed items and of all items in changed files, then ask for those to be made again.
 

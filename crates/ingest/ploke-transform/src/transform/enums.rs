@@ -10,7 +10,7 @@ use super::{secondary_nodes::process_fields, *};
 
 #[instrument(skip_all)]
 pub(super) fn transform_enums(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     enums: Vec<EnumNode>,
 ) -> Result<(), TransformError> {
     for enm in enums.into_iter() {
@@ -30,43 +30,19 @@ pub(super) fn transform_enums(
 
             for (i, field) in variant.fields.iter().enumerate() {
                 let field_params = process_fields(variant.id.as_any(), field_schema, i, field);
-                let script = field_schema.script_put(&field_params);
-
-                tracing::trace!(
-                    "  {} {} {:?}",
-                    "field put:".log_step(),
-                    script,
-                    field_params
-                );
-                db.run_script(&script, field_params, ScriptMutability::Mutable)?;
+                db.put_row(field_schema.relation, field_params)?;
             }
             let variant_params = process_variants(enm_any_id, variant_schema, i, variant);
-            let script = variant_schema.script_put(&variant_params);
-
-            tracing::trace!(
-                "  {} {} {:?}",
-                "variant put:".log_step(),
-                script,
-                variant_params
-            );
-            db.run_script(&script, variant_params, ScriptMutability::Mutable)?;
+            db.put_row(variant_schema.relation, variant_params)?;
         }
 
         enm_params.insert(schema.variants().to_string(), DataValue::List(variant_ids));
-        let script = schema.script_put(&enm_params);
-        tracing::trace!("  {} {}", "enum put:".log_step(), script);
-        db.run_script(&script, enm_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, enm_params)?;
 
         // Add generic parameters
         for (i, generic_param) in enm.generic_params.into_iter().enumerate() {
-            let (params, script) = process_generic_params(enm_any_id, i as i64, generic_param);
-            tracing::trace!(
-                "  {} {} {:?}",
-                "generic_param put:".log_step(),
-                script,
-                params
-            );
-            db.run_script(&script, params, ScriptMutability::Mutable)?;
+            let (table, row) = process_generic_params(enm_any_id, i as i64, generic_param);
+            db.put_row(table, row)?;
         }
 
         // Add attributes
@@ -74,9 +50,7 @@ pub(super) fn transform_enums(
         for (i, attr) in enm.attributes.iter().enumerate() {
             let attr_params = process_attributes(enm.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            tracing::trace!("  {} {} {:?}", "attr put:".log_step(), script, attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 

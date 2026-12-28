@@ -6,11 +6,11 @@ use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_types(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     type_nodes: Vec<TypeNode>,
 ) -> Result<(), TransformError> {
     for type_node in type_nodes {
-        let (script, params) = match &type_node {
+        let (table, row) = match &type_node {
             TypeNode::Named(node) => {
                 let schema = NamedTypeSchema::SCHEMA;
                 let cozo_path = DataValue::List(
@@ -27,7 +27,7 @@ pub(super) fn transform_types(
                         DataValue::Bool(node.is_fully_qualified),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Reference(node) => {
                 let schema = ReferenceTypeSchema::SCHEMA;
@@ -48,7 +48,7 @@ pub(super) fn transform_types(
                         node.referenced.to_cozo_uuid(),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Slice(node) => {
                 let schema = SliceTypeSchema::SCHEMA;
@@ -59,7 +59,7 @@ pub(super) fn transform_types(
                         node.element.to_cozo_uuid(),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Array(node) => {
                 let schema = ArrayTypeSchema::SCHEMA;
@@ -75,7 +75,7 @@ pub(super) fn transform_types(
                     ),
                     (schema.size().to_string(), cozo_size),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Tuple(node) => {
                 let schema = TupleTypeSchema::SCHEMA;
@@ -86,7 +86,7 @@ pub(super) fn transform_types(
                         cozo_type_list(node.elements.iter().copied()),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Function(node) => {
                 let schema = FunctionTypeSchema::SCHEMA;
@@ -107,19 +107,19 @@ pub(super) fn transform_types(
                     ),
                     (schema.abi().to_string(), cozo_abi),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Never(_) => {
                 let schema = NeverTypeSchema::SCHEMA;
                 let params =
                     BTreeMap::from([(schema.type_id().to_string(), type_node.id().to_cozo_uuid())]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Inferred(_) => {
                 let schema = InferredTypeSchema::SCHEMA;
                 let params =
                     BTreeMap::from([(schema.type_id().to_string(), type_node.id().to_cozo_uuid())]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::RawPointer(node) => {
                 let schema = RawPointerTypeSchema::SCHEMA;
@@ -131,7 +131,7 @@ pub(super) fn transform_types(
                     ),
                     (schema.points_to().to_string(), node.pointee.to_cozo_uuid()),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::TraitObject(node) => {
                 let schema = TraitObjectTypeSchema::SCHEMA;
@@ -146,7 +146,7 @@ pub(super) fn transform_types(
                         cozo_type_list(node.bounds.iter().copied()),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::ImplTrait(node) => {
                 let schema = ImplTraitTypeSchema::SCHEMA;
@@ -157,7 +157,7 @@ pub(super) fn transform_types(
                         cozo_type_list(node.bounds.iter().copied()),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::TraitBound(node) => {
                 let schema = TraitBoundTypeSchema::SCHEMA;
@@ -179,7 +179,7 @@ pub(super) fn transform_types(
                         cozo_type_list(node.arguments.iter().copied()),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Paren(node) => {
                 let schema = ParenTypeSchema::SCHEMA;
@@ -187,7 +187,7 @@ pub(super) fn transform_types(
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (schema.inner_type().to_string(), node.inner.to_cozo_uuid()),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
             TypeNode::Macro(node) => {
                 let schema = MacroTypeSchema::SCHEMA;
@@ -202,11 +202,11 @@ pub(super) fn transform_types(
                         DataValue::Str((&node.tokens).into()),
                     ),
                 ]);
-                (schema.script_put(&params), params)
+                (schema.relation, params)
             }
         };
 
-        db.run_script(&script, params, ScriptMutability::Mutable)?;
+        db.put_row(table, row)?;
     }
 
     Ok(())

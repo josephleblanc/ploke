@@ -1,18 +1,15 @@
 use cozo::Num;
-use itertools::Itertools;
 use tracing::instrument;
 // crate-local imports
 use crate::schema::primary_nodes_multi::FunctionNodeSchema;
 
 use crate::schema::secondary_nodes::{AttributeNodeSchema, ParamNodeSchema};
 
-pub const LOG_TARGET_TRANSFORM: &str = "transform";
-
 use super::*;
 /// Transforms function nodes into the functions relation
 #[instrument(skip_all)]
 pub(super) fn transform_functions(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     functions: Vec<FunctionNode>,
     trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
@@ -23,35 +20,19 @@ pub(super) fn transform_functions(
         let schema = &FunctionNodeSchema::SCHEMA;
         let func_params = process_func(trees, &mut function, schema);
 
-        let script = script_put(&func_params, schema.relation);
-        db.run_script(&script, func_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, func_params)?;
 
         let param_schema = &ParamNodeSchema::SCHEMA;
         // Add function parameters
         for (i, param) in function.parameters.iter().enumerate() {
             let param_params = process_params(&function, param_schema, i, param);
-            let script = script_put(&param_params, param_schema.relation);
-
-            tracing::trace!(
-                "{}: {}\n{}\n{:#?}",
-                "transform_functions".log_step(),
-                "script",
-                script,
-                param_params
-            );
-            db.run_script(&script, param_params, ScriptMutability::Mutable)?;
+            db.put_row(param_schema.relation, param_params)?;
         }
 
         // Add generic parameters
         for (i, generic_param) in function.generic_params.into_iter().enumerate() {
-            let (params, script) = process_generic_params(function_any_id, i as i64, generic_param);
-            tracing::trace!(
-                "{}: {}\n{}",
-                "transform_functions".log_step(),
-                "script",
-                script
-            );
-            db.run_script(&script, params, ScriptMutability::Mutable)?;
+            let (table, row) = process_generic_params(function_any_id, i as i64, generic_param);
+            db.put_row(table, row)?;
         }
 
         // Add attributes
@@ -59,13 +40,7 @@ pub(super) fn transform_functions(
         for (i, attr) in function.attributes.iter().enumerate() {
             let attr_params = process_attributes(function.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(
-                // "?[owner_id, attr_index, name, value] <- [[$owner_id, $attr_index, $name, $value]] :put attributes",
-                &script,
-                attr_params,
-                ScriptMutability::Mutable,
-            )?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 
@@ -159,42 +134,6 @@ fn process_func(
     func_params
 }
 
-fn script_put(params: &BTreeMap<String, DataValue>, relation_name: &str) -> String {
-    // let entry_names = params.keys().join(", ");
-    let id_keywords = &["id", "function_id"];
-
-    let key_names = params
-        .keys()
-        .filter(|k| id_keywords.contains(&k.as_str()) && k.as_str() != "at")
-        .join(", ");
-    let entry_names = params
-        .keys()
-        .filter(|k| !id_keywords.contains(&k.as_str()) && k.as_str() != "at")
-        .join(", ");
-    // let entry_names = params.keys().filter(|k| k.as_str() != "id" && k.as_str() != "at").join(", ");
-
-    // let param_names = params.keys().map(|k| format!("${}", k)).join(", ");
-
-    let key_param_names = params
-        .keys()
-        .filter(|k| id_keywords.contains(&k.as_str()) && k.as_str() != "at")
-        .map(|k| format!("${}", k))
-        .join(", ");
-    let param_names = params
-        .keys()
-        .filter(|k| !id_keywords.contains(&k.as_str()) && k.as_str() != "at")
-        .map(|k| format!("${}", k))
-        .join(", ");
-
-    // Should come out looking like:
-    // "?[owner_id, param_index, kind, name, type_id] <- [[$owner_id, $param_index, $kind, $name, $type_id]] :put generic_params",
-    let script = format!(
-        "?[at, {}, {}] <- [['ASSERT', {}, {}]] :put {}",
-        key_names, entry_names, key_param_names, param_names, relation_name
-    );
-    script
-}
-
 fn vis_to_dataval(function: &FunctionNode) -> (DataValue, Option<DataValue>) {
     let (vis_kind, vis_path) = match &function.visibility {
         VisibilityKind::Public => (DataValue::from("public".to_string()), None),
@@ -217,6 +156,7 @@ mod test {
 
     use cozo::DataValue;
     use cozo::{Db, MemStorage};
+    use itertools::Itertools;
     use ploke_test_utils::test_run_phases_and_collect;
     use syn_parser::parser::ParsedCodeGraph;
     use syn_parser::parser::nodes::{AsAnyNodeId, ToCozoUuid};
@@ -226,7 +166,7 @@ mod test {
     use crate::error::TransformError;
     use crate::schema::primary_nodes::FunctionNodeSchema;
     use crate::schema::secondary_nodes::ParamNodeSchema;
-    use crate::transform::functions::script_put;
+    use crate::transform::PutRow;
     use crate::transform::functions::{process_func, process_generic_params};
     // use ploke_test_utils::init_test_tracing;
 
@@ -419,12 +359,48 @@ mod test {
         // This function doesn't have any generics, so this is kind of a non-op,
         // but good to check it works on targets without generics as well I suppose.
         for (i, generic_param) in func_node.generic_params.into_iter().enumerate() {
-            let (params, script) =
+            let (table, row) =
                 process_generic_params(func_node.id.as_any(), i as i64, generic_param);
-            db.run_script(&script, params, cozo::ScriptMutability::Mutable)?;
+            db.put_row(table, row)?;
         }
 
         Ok(())
+    }
+
+    fn script_put(params: &BTreeMap<String, DataValue>, relation_name: &str) -> String {
+        // let entry_names = params.keys().join(", ");
+        let id_keywords = &["id", "function_id"];
+
+        let key_names = params
+            .keys()
+            .filter(|k| id_keywords.contains(&k.as_str()) && k.as_str() != "at")
+            .join(", ");
+        let entry_names = params
+            .keys()
+            .filter(|k| !id_keywords.contains(&k.as_str()) && k.as_str() != "at")
+            .join(", ");
+        // let entry_names = params.keys().filter(|k| k.as_str() != "id" && k.as_str() != "at").join(", ");
+
+        // let param_names = params.keys().map(|k| format!("${}", k)).join(", ");
+
+        let key_param_names = params
+            .keys()
+            .filter(|k| id_keywords.contains(&k.as_str()) && k.as_str() != "at")
+            .map(|k| format!("${}", k))
+            .join(", ");
+        let param_names = params
+            .keys()
+            .filter(|k| !id_keywords.contains(&k.as_str()) && k.as_str() != "at")
+            .map(|k| format!("${}", k))
+            .join(", ");
+
+        // Should come out looking like:
+        // "?[owner_id, param_index, kind, name, type_id] <- [[$owner_id, $param_index, $kind, $name, $type_id]] :put generic_params",
+        let script = format!(
+            "?[at, {}, {}] <- [['ASSERT', {}, {}]] :put {}",
+            key_names, entry_names, key_param_names, param_names, relation_name
+        );
+        script
     }
 
     fn log_db_result(db_result: cozo::NamedRows) {

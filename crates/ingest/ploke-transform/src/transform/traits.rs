@@ -11,7 +11,7 @@ use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_traits(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     traits: Vec<TraitNode>,
 ) -> Result<(), TransformError> {
     // ANCHOR: transform_traits_methods
@@ -27,8 +27,7 @@ pub(super) fn transform_traits(
         for (i, attr) in trayt.attributes.iter().enumerate() {
             let attr_params = process_attributes(trayt.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
 
         let method_schema = &MethodNodeSchema::SCHEMA;
@@ -36,15 +35,7 @@ pub(super) fn transform_traits(
         for method in trayt.methods.into_iter() {
             method_ids.push(method.cozo_id());
             let method_params = process_methods(trayt_any_id, method);
-            let script = method_schema.script_put(&method_params);
-
-            tracing::trace!(
-                "  {} {} {:?}",
-                "method put:".log_step(),
-                script,
-                method_params
-            );
-            db.run_script(&script, method_params, ScriptMutability::Mutable)?;
+            db.put_row(method_schema.relation, method_params)?;
         }
         transform_assoc_consts(db, trayt.id.into(), trayt.assoc_consts)?;
         transform_assoc_types(db, trayt.id.into(), trayt.assoc_types)?;
@@ -54,8 +45,7 @@ pub(super) fn transform_traits(
             DataValue::List(method_ids)
         };
         trayt_params.insert(schema.methods().to_string(), cozo_methods);
-        let script = schema.script_put(&trayt_params);
-        db.run_script(&script, trayt_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, trayt_params)?;
     }
 
     Ok(())

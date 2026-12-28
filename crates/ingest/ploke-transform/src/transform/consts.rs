@@ -1,14 +1,14 @@
 use crate::schema::primary_nodes_multi::ConstNodeSchema;
 use tracing::instrument;
 
-use crate::{macro_traits::CommonFields, utils::log_db_error};
+use crate::macro_traits::CommonFields;
 
 use super::*;
 
 /// Transforms value nodes into the values relation
 #[instrument(skip_all)]
 pub(super) fn transform_consts(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     consts: Vec<ConstNode>,
 ) -> Result<(), TransformError> {
     for consta in consts.into_iter() {
@@ -23,50 +23,18 @@ pub(super) fn transform_consts(
         consta_params.insert(schema.value().to_string(), value_cozo);
         consta_params.insert(schema.ty_id().to_string(), cozo_ty_id);
 
-        let script = schema.script_put(&consta_params);
-        db.run_script_log(&script, consta_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, consta_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
         for (i, attr) in consta.attributes.iter().enumerate() {
             let attr_params = process_attributes(consta.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script_log(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 
     Ok(())
-}
-
-pub trait LogScript {
-    fn run_script_log(
-        &self,
-        script: &str,
-        params: BTreeMap<String, DataValue>,
-        mutability: ScriptMutability,
-    ) -> Result<(), TransformError>;
-}
-
-impl LogScript for &Db<MemStorage> {
-    fn run_script_log(
-        &self,
-        script: &str,
-        rel_params: BTreeMap<String, DataValue>,
-        mutability: ScriptMutability,
-    ) -> Result<(), TransformError> {
-        self.run_script(script, rel_params.clone(), mutability)
-            .inspect_err(|_| {
-                tracing::error!(target: "db", "{} {}\n{} {:#?}",
-                    "put script".log_step(),
-                    &script,
-                    "rel_params:".log_step(),
-                    rel_params
-                );
-            })
-            .map_err(log_db_error)?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -78,7 +78,6 @@
 //  experience with queries.
 //
 
-use cozo::{Db, MemStorage};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
 use tracing::instrument;
@@ -89,7 +88,7 @@ use crate::schema::edges::TypeRelationSchema;
 
 #[instrument(skip_all)]
 pub(super) fn transform_relations(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     relations: impl IntoIterator<Item = SyntacticRelation>,
 ) -> Result<(), TransformError> {
     let schema = &SyntacticRelationSchema::SCHEMA;
@@ -101,7 +100,7 @@ pub(super) fn transform_relations(
 
 #[instrument(skip_all)]
 pub(super) fn transform_type_relations(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     relations: &[TypeRelation],
 ) -> Result<(), TransformError> {
     let schema = &TypeRelationSchema::SCHEMA;

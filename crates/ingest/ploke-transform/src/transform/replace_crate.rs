@@ -1,14 +1,16 @@
 //! Puts a parsed crate in the place of what the database holds of it.
 //!
-//! The parse is first written to an empty database. Comparing the two shows which rows are gone, new
-//! or changed, so afterwards the rows of the crate are those a fresh database would have, whatever
+//! The rows of the parse are collected in memory. Comparing them with the stored ones shows which are gone,
+//! new or changed, so afterwards the rows of the crate are those a fresh database would have, whatever
 //! changed in the source. [`CrateUpdate`] holds the differences until they are written, so that a caller can
 //! add rows that must change with them. Everything is written in one transaction.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
-use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper};
+use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
 use syn_parser::SkippedTarget;
 use uuid::Uuid;
@@ -63,33 +65,70 @@ impl CrateUpdate {
     }
 }
 
-/// An empty database with every table.
-pub(super) fn empty_database() -> Result<Db<MemStorage>, TransformError> {
-    let db = Db::new(MemStorage::default())?;
-    db.initialize()?;
-    create_schema_all(&db)?;
-    Ok(db)
+/// Takes the rows that the `transform_*` functions make.
+pub trait PutRow {
+    /// `row` has a value for every column but `at`. It takes the place of an earlier row with the same key.
+    fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError>;
+}
+
+/// Writes the row at once, which is slow. A whole crate goes through [`ParsedRows`].
+impl PutRow for Db<MemStorage> {
+    fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
+        let columns = row.keys().join(", ");
+        let values = row.keys().map(|column| format!("${column}")).join(", ");
+        let script = format!("?[{columns}, at] <- [[{values}, 'ASSERT']] :put {table}");
+        self.run_script(&script, row, ScriptMutability::Mutable)?;
+        Ok(())
+    }
+}
+
+type Tables = BTreeMap<String, (Table, Rows)>;
+
+/// The rows of one parsed crate, in memory.
+pub(super) struct ParsedRows(RefCell<Tables>);
+
+impl ParsedRows {
+    pub(super) fn new() -> Result<Self, TransformError> {
+        let tables = crate_tables()?
+            .iter()
+            .map(|table| (table.name.clone(), (table.clone(), Rows::new())));
+        Ok(Self(RefCell::new(tables.collect())))
+    }
+}
+
+impl PutRow for ParsedRows {
+    fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
+        let mut tables = self.0.borrow_mut();
+        let (table, rows) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
+        let (key, vals) = table.key_and_vals(row)?;
+        rows.insert(key, vals);
+        Ok(())
+    }
+}
+
+fn no_table(name: &str) -> TransformError {
+    TransformError::SchemaValidation(format!("no table `{name}` for parsed crates"))
 }
 
 /// What has to be written to make the rows of one crate in `db` equal to those in `parsed`, which holds
 /// only that crate.
 pub(super) fn compare_crate(
     db: &Db<MemStorage>,
-    parsed: &Db<MemStorage>,
+    parsed: ParsedRows,
 ) -> Result<CrateUpdate, TransformError> {
-    let (namespace, replaced) = replaced_crates(db, parsed)?;
+    let (namespace, replaced) = replaced_crates(db, &parsed)?;
     differences(db, parsed, namespace, replaced)
 }
 
 /// Removes every row of a crate.
 pub fn remove_crate(db: &Db<MemStorage>, namespace: Uuid) -> Result<CrateChange, TransformError> {
     let replaced = BTreeSet::from([namespace]);
-    differences(db, &empty_database()?, namespace, replaced)?.write(db)
+    differences(db, ParsedRows::new()?, namespace, replaced)?.write(db)
 }
 
 fn differences(
     db: &Db<MemStorage>,
-    parsed: &Db<MemStorage>,
+    parsed: ParsedRows,
     namespace: Uuid,
     replaced: BTreeSet<Uuid>,
 ) -> Result<CrateUpdate, TransformError> {
@@ -97,11 +136,12 @@ fn differences(
     let mut ids = BTreeSet::new();
     let mut writes = BTreeMap::new();
 
-    for table in crate_tables(parsed)? {
-        if table.name == IdCrateSchema::SCHEMA.relation {
-            continue;
-        }
-        let new = table.all_rows(parsed)?;
+    let mut tables = parsed.0.into_inner();
+    // Its rows come from the IDs in the other tables.
+    let id_crate = IdCrateSchema::SCHEMA.relation;
+    let (id_table, _) = tables.remove(id_crate).ok_or_else(|| no_table(id_crate))?;
+
+    for (table, new) in tables.into_values() {
         for key in new.keys() {
             ids.insert(first_id(key)?);
         }
@@ -112,20 +152,19 @@ fn differences(
         change.rows += table.push_changes(old, new, &mut writes);
     }
 
-    let table = Table::describe(parsed, IdCrateSchema::SCHEMA.relation.to_string())?;
     let owner = DataValue::Uuid(UuidWrapper(namespace));
     let new = ids
         .iter()
         .map(|id| (vec![DataValue::Uuid(UuidWrapper(*id))], vec![owner.clone()]))
         .collect();
-    let old = table.crate_rows(db, &replaced)?;
+    let old = id_table.crate_rows(db, &replaced)?;
     for key in old.keys() {
         let id = first_id(key)?;
         if !ids.contains(&id) {
             change.removed.insert(id);
         }
     }
-    change.rows += table.push_changes(old, new, &mut writes);
+    change.rows += id_table.push_changes(old, new, &mut writes);
 
     Ok(CrateUpdate { change, writes })
 }
@@ -145,8 +184,8 @@ pub fn rows_of_crate(
     db: &Db<MemStorage>,
     namespace: Uuid,
 ) -> Result<Vec<CrateRows>, TransformError> {
-    crate_tables(&empty_database()?)?
-        .into_iter()
+    crate_tables()?
+        .iter()
         .map(|table| {
             let rows = table.crate_rows(db, &BTreeSet::from([namespace]))?;
             Ok(CrateRows {
@@ -154,21 +193,30 @@ pub fn rows_of_crate(
                     .into_iter()
                     .map(|(key, vals)| [key, vals].concat())
                     .collect(),
-                table: table.name,
-                keys: table.keys,
-                vals: table.vals,
+                table: table.name.clone(),
+                keys: table.keys.clone(),
+                vals: table.vals.clone(),
             })
         })
         .collect()
 }
 
-/// Every table that holds rows of parsed crates. `db` must hold no other tables than the schema's.
-fn crate_tables(db: &Db<MemStorage>) -> Result<Vec<Table>, TransformError> {
-    list_stored_relations(db)?
+/// Every table that holds rows of parsed crates, as the schema creates them. Cozo has to create the tables to
+/// tell their columns, so this is done once and kept.
+fn crate_tables() -> Result<&'static [Table], TransformError> {
+    static TABLES: OnceLock<Vec<Table>> = OnceLock::new();
+    if let Some(tables) = TABLES.get() {
+        return Ok(tables);
+    }
+    let db = Db::new(MemStorage::default())?;
+    db.initialize()?;
+    create_schema_all(&db)?;
+    let tables = list_stored_relations(&db)?
         .into_iter()
         .filter(|name| !OTHER_TABLES.contains(&name.as_str()))
-        .map(|name| Table::describe(db, name))
-        .collect()
+        .map(|name| Table::describe(&db, name))
+        .collect::<Result<_, _>>()?;
+    Ok(TABLES.get_or_init(|| tables))
 }
 
 /// The namespace of the parsed crate, and those of the stored crates it takes the place of: itself, and
@@ -178,14 +226,15 @@ fn crate_tables(db: &Db<MemStorage>) -> Result<Vec<Table>, TransformError> {
 /// have the same namespace, so storing one would remove the other.
 fn replaced_crates(
     db: &Db<MemStorage>,
-    parsed: &Db<MemStorage>,
+    parsed: &ParsedRows,
 ) -> Result<(Uuid, BTreeSet<Uuid>), TransformError> {
-    let table = Table::describe(parsed, CrateContextSchema::SCHEMA.relation.to_string())?;
+    let tables = parsed.0.borrow();
+    let context = CrateContextSchema::SCHEMA.relation;
+    let (table, crates) = tables.get(context).ok_or_else(|| no_table(context))?;
     let root = |vals: &Vec<DataValue>| {
         let text = table.text(vals, CrateContextSchema::SCHEMA.root_path())?;
         Ok::<_, TransformError>(PathBuf::from(text))
     };
-    let crates = table.all_rows(parsed)?;
     let (key, vals) = crates.iter().exactly_one().map_err(|found| {
         TransformError::Transformation(format!("expected one parsed crate, found {}", found.len()))
     })?;
@@ -230,30 +279,42 @@ fn changed_files(
 /// The rows of a table, values by key, without the time of writing.
 type Rows = BTreeMap<Vec<DataValue>, Vec<DataValue>>;
 
+#[derive(Clone)]
 struct Table {
     name: String,
     keys: Vec<String>,
     vals: Vec<String>,
+    /// Of `keys`, then `vals`.
+    types: Vec<String>,
 }
 
 impl Table {
     fn describe(db: &Db<MemStorage>, name: String) -> Result<Self, TransformError> {
         let columns = query(db, &format!("::columns {name}"), BTreeMap::new())?;
-        let (mut keys, mut vals) = (Vec::new(), Vec::new());
+        let (mut keys, mut vals, mut types) = (Vec::new(), Vec::new(), Vec::new());
         for column in columns {
-            let (Some(column_name), Some(is_key)) = (column[0].get_str(), column[1].get_bool())
-            else {
+            let (Some(column_name), Some(is_key), Some(column_type)) = (
+                column[0].get_str(),
+                column[1].get_bool(),
+                column[3].get_str(),
+            ) else {
                 return Err(TransformError::Database(format!(
                     "unexpected column description in `{name}`: {column:?}"
                 )));
             };
             match (column_name, is_key) {
-                ("at", true) => {}
+                ("at", true) => continue,
                 (key, true) => keys.push(key.to_string()),
                 (val, false) => vals.push(val.to_string()),
             }
+            types.push(column_type.to_string());
         }
-        Ok(Self { name, keys, vals })
+        Ok(Self {
+            name,
+            keys,
+            vals,
+            types,
+        })
     }
 
     fn columns(&self) -> String {
@@ -293,6 +354,34 @@ impl Table {
                 (key, vals)
             })
             .collect()
+    }
+
+    /// Splits a row into its key and its values, in the order of the columns. The types are checked here
+    /// because Cozo would find a wrong one only when the whole crate is written, and not name the column.
+    fn key_and_vals(
+        &self,
+        mut row: BTreeMap<String, DataValue>,
+    ) -> Result<(Vec<DataValue>, Vec<DataValue>), TransformError> {
+        let mut key = Vec::with_capacity(self.types.len());
+        for (column, column_type) in self.keys.iter().chain(&self.vals).zip(&self.types) {
+            match row.remove(column) {
+                Some(value) if has_type(&value, column_type) => key.push(value),
+                found => {
+                    return Err(TransformError::SchemaValidation(format!(
+                        "`{}.{column}` must be `{column_type}`, found {found:?}",
+                        self.name
+                    )));
+                }
+            }
+        }
+        if let Some(column) = row.keys().next() {
+            return Err(TransformError::SchemaValidation(format!(
+                "`{}` has no `{column}`",
+                self.name
+            )));
+        }
+        let vals = key.split_off(self.keys.len());
+        Ok((key, vals))
     }
 
     fn val_index(&self, column: &str) -> Result<usize, TransformError> {
@@ -349,6 +438,33 @@ impl Table {
     }
 }
 
+/// Whether a value is of a type that the schema uses, without converting it.
+fn has_type(value: &DataValue, column_type: &str) -> bool {
+    if let Some(inner) = column_type.strip_suffix('?') {
+        return *value == DataValue::Null || has_type(value, inner);
+    }
+    let list = column_type
+        .strip_prefix('[')
+        .and_then(|list| list.strip_suffix(']'));
+    if let Some(list) = list {
+        let (item, len) = match list.split_once(';') {
+            Some((item, len)) => (item, Some(len)),
+            None => (list, None),
+        };
+        return matches!(value, DataValue::List(values)
+            if len.is_none_or(|len| len == values.len().to_string())
+                && values.iter().all(|value| has_type(value, item)));
+    }
+    match column_type {
+        "Uuid" => matches!(value, DataValue::Uuid(_)),
+        "String" => matches!(value, DataValue::Str(_)),
+        "Int" => matches!(value, DataValue::Num(Num::Int(_))),
+        "Bool" => matches!(value, DataValue::Bool(_)),
+        "Bytes" => matches!(value, DataValue::Bytes(_)),
+        _ => false,
+    }
+}
+
 fn first_id(key: &[DataValue]) -> Result<Uuid, TransformError> {
     match key.first() {
         Some(DataValue::Uuid(UuidWrapper(id))) => Ok(*id),
@@ -366,4 +482,48 @@ fn query(
     Ok(db
         .run_script(script, params, ScriptMutability::Immutable)?
         .rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_that_does_not_fit_its_table_is_refused_by_name() {
+        let schema = CrateContextSchema::SCHEMA;
+        let id = DataValue::Uuid(UuidWrapper(Uuid::nil()));
+        let text = |text: &str| DataValue::from(text);
+        let fitting = BTreeMap::from([
+            (schema.id().to_string(), id.clone()),
+            (schema.name().to_string(), text("lamp")),
+            (schema.version().to_string(), text("0.1.0")),
+            (schema.namespace().to_string(), id),
+            (schema.root_path().to_string(), text("/lamp")),
+            (schema.files().to_string(), DataValue::List(vec![text("a")])),
+            (schema.inputs_hash().to_string(), DataValue::Null),
+        ]);
+        let rows = ParsedRows::new().expect("the tables of the schema");
+        let put = |table: &str, change: &dyn Fn(&mut BTreeMap<String, DataValue>)| {
+            let mut row = fitting.clone();
+            change(&mut row);
+            rows.put_row(table, row).map_err(|error| error.to_string())
+        };
+        put(schema.relation, &|_| {}).expect("a fitting row");
+
+        let name = schema.name();
+        let refused = |change: &dyn Fn(&mut BTreeMap<String, DataValue>), column: &str| {
+            let error = put(schema.relation, change).expect_err("a row that does not fit");
+            assert!(error.contains(schema.relation), "{error}");
+            assert!(error.contains(column), "{error}");
+        };
+        refused(&|row| drop(row.remove(name)), name);
+        refused(&|row| drop(row.insert(name.into(), DataValue::Null)), name);
+        refused(&|row| drop(row.insert(name.into(), 1.into())), name);
+        refused(
+            &|row| drop(row.insert(schema.files().into(), DataValue::List(vec![1.into()]))),
+            schema.files(),
+        );
+        refused(&|row| drop(row.insert("extra".into(), 1.into())), "extra");
+        put("no_such_table", &|_| {}).expect_err("an unknown table");
+    }
 }

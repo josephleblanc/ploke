@@ -11,26 +11,13 @@ use super::*;
 /// Transforms a CrateContext into a node in the database using CrateContextSchema
 #[instrument(skip_all)]
 pub(super) fn transform_crate_context(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     crate_context: CrateContext,
 ) -> Result<(), TransformError> {
     let schema = &CrateContextSchema::SCHEMA;
     let crate_params = process_crate_context(&crate_context, schema)?;
 
-    let script = schema.script_put(&crate_params);
-    db.run_script(&script, crate_params, ScriptMutability::Mutable)
-        .inspect_err(|e| {
-            tracing::error!(target: "transform_crate",
-                "{} {}\n\t{} {}\n\t{} {}",
-                "CrateContext:".log_header(),
-                e.to_string(),
-                "create schema:".log_step(),
-                schema.script_create(),
-                "put script:".log_step(),
-                script
-            );
-        })?;
-    Ok(())
+    db.put_row(schema.relation, crate_params)
 }
 
 fn process_crate_context(

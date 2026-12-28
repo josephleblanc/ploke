@@ -7,14 +7,14 @@
 use crate::define_schema;
 
 use super::*;
+use crate::transform::PutRow;
 use cozo::{Db, MemStorage};
 use itertools::Itertools;
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
-use syn_parser::resolve::Colorize;
-use syn_parser::utils::{LogStyle, LogStyleDebug};
+use syn_parser::utils::LogStyle;
 
 define_schema!(SyntacticRelationSchema {
     "syntax_edge" keyed_by [relation_kind],
@@ -56,7 +56,7 @@ impl TypeUseSchema {
     }
 
     pub fn insert_relation(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         id: cozo::DataValue,
         owner_id: cozo::DataValue,
         root_type_id: cozo::DataValue,
@@ -68,73 +68,56 @@ impl TypeUseSchema {
         params.insert("root_type_id".to_string(), root_type_id);
         params.insert("role".to_string(), cozo::DataValue::from(role));
 
-        db.run_script(
-            r#"?[id, at, owner_id, root_type_id, role] :=
-                id = $id,
-                owner_id = $owner_id,
-                root_type_id = $root_type_id,
-                role = $role,
-                at = 'ASSERT'
-            :put type_use { id, at => owner_id, root_type_id, role }"#,
-            params,
-            cozo::ScriptMutability::Mutable,
-        )?;
-        Ok(())
+        db.put_row(Self::RELATION, params)
     }
 
     pub fn insert_param_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         param_index: usize,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
             db,
             "type_use_param_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("param_index", int(param_index)),
             ],
-            "param_index",
         )
     }
 
     pub fn insert_field_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         field_index: usize,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
             db,
             "type_use_field_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("field_index", int(field_index)),
             ],
-            "field_index",
         )
     }
 
     pub fn insert_trait_super_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         supertrait_index: usize,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
             db,
             "type_use_trait_super_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("supertrait_index", int(supertrait_index)),
             ],
-            "supertrait_index",
         )
     }
 
     pub fn insert_generic_bound_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         generic_param_index: usize,
         bound_index: usize,
@@ -142,18 +125,16 @@ impl TypeUseSchema {
         insert_coordinate_relation(
             db,
             "type_use_generic_bound_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("generic_param_index", int(generic_param_index)),
                 ("bound_index", int(bound_index)),
             ],
-            "generic_param_index, bound_index",
         )
     }
 
     pub fn insert_generic_param_bound_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         containing_owner_id: cozo::DataValue,
         generic_param_index: usize,
@@ -162,36 +143,32 @@ impl TypeUseSchema {
         insert_coordinate_relation(
             db,
             "type_use_generic_param_bound_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("containing_owner_id", containing_owner_id),
                 ("generic_param_index", int(generic_param_index)),
                 ("bound_index", int(bound_index)),
             ],
-            "containing_owner_id, generic_param_index, bound_index",
         )
     }
 
     pub fn insert_where_subject_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         predicate_index: usize,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
             db,
             "type_use_where_subject_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("predicate_index", int(predicate_index)),
             ],
-            "predicate_index",
         )
     }
 
     pub fn insert_where_bound_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         predicate_index: usize,
         bound_index: usize,
@@ -199,18 +176,16 @@ impl TypeUseSchema {
         insert_coordinate_relation(
             db,
             "type_use_where_bound_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("predicate_index", int(predicate_index)),
                 ("bound_index", int(bound_index)),
             ],
-            "predicate_index, bound_index",
         )
     }
 
     pub fn insert_where_generic_param_bound_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         containing_owner_id: cozo::DataValue,
         predicate_index: usize,
@@ -219,19 +194,17 @@ impl TypeUseSchema {
         insert_coordinate_relation(
             db,
             "type_use_where_generic_param_bound_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("containing_owner_id", containing_owner_id),
                 ("predicate_index", int(predicate_index)),
                 ("bound_index", int(bound_index)),
             ],
-            "containing_owner_id, predicate_index, bound_index",
         )
     }
 
     pub fn insert_associated_type_bound_slot(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         type_use_id: cozo::DataValue,
         associated_type_index: usize,
         associated_type_name: &str,
@@ -240,7 +213,6 @@ impl TypeUseSchema {
         insert_coordinate_relation(
             db,
             "type_use_associated_type_bound_slot",
-            &["type_use_id", "at"],
             &[
                 ("type_use_id", type_use_id),
                 ("associated_type_index", int(associated_type_index)),
@@ -250,7 +222,6 @@ impl TypeUseSchema {
                 ),
                 ("bound_index", int(bound_index)),
             ],
-            "associated_type_index, associated_type_name, bound_index",
         )
     }
 }
@@ -317,30 +288,15 @@ fn create_type_use_coordinate_schema(db: &Db<MemStorage>) -> Result<(), Transfor
 }
 
 fn insert_coordinate_relation(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     relation: &str,
-    key_fields: &[&str],
     values: &[(&str, cozo::DataValue)],
-    value_fields: &str,
 ) -> Result<(), TransformError> {
-    let mut params = BTreeMap::new();
-    let mut assignments = Vec::with_capacity(values.len() + 1);
-    for (name, value) in values {
-        params.insert((*name).to_string(), value.clone());
-        assignments.push(format!("{name} = ${name}"));
-    }
-    assignments.push("at = 'ASSERT'".to_string());
-
-    let key_fields = key_fields.join(", ");
-    let assignments = assignments.join(",\n                ");
-    let script = format!(
-        r#"?[{key_fields}, {value_fields}] :=
-                {assignments}
-            :put {relation} {{ {key_fields} => {value_fields} }}"#
-    );
-
-    db.run_script(&script, params, cozo::ScriptMutability::Mutable)?;
-    Ok(())
+    let row = values
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.clone()))
+        .collect();
+    db.put_row(relation, row)
 }
 
 fn int(value: usize) -> cozo::DataValue {
@@ -368,7 +324,7 @@ impl TypeContainsSchema {
     }
 
     pub fn insert_relation(
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         parent_type_id: cozo::DataValue,
         child_type_id: cozo::DataValue,
         kind: &'static str,
@@ -383,18 +339,7 @@ impl TypeContainsSchema {
             cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
         );
 
-        db.run_script(
-            r#"?[parent_type_id, child_type_id, kind, position, at] :=
-                parent_type_id = $parent_type_id,
-                child_type_id = $child_type_id,
-                kind = $kind,
-                position = $position,
-                at = 'ASSERT'
-            :put type_contains { parent_type_id, child_type_id, kind, position, at }"#,
-            params,
-            cozo::ScriptMutability::Mutable,
-        )?;
-        Ok(())
+        db.put_row(Self::RELATION, params)
     }
 }
 
@@ -455,28 +400,18 @@ impl SyntacticRelationSchema {
     /// Inserts a syntactic relation into the database
     pub fn insert_relation(
         &self,
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         relation: &SyntacticRelation,
     ) -> Result<(), TransformError> {
         let params = self.relation_to_params(relation);
-        let script = &self.script_put(&params);
-        db.run_script(script, params, cozo::ScriptMutability::Mutable)
-            .inspect_err(|&_| {
-                tracing::error!(target: "db", "{} {}\n{} {}",
-                    "Error:".log_error().bold(),
-                    format_args!("running script {}", script.log_orange()),
-                    "type_node info:".log_foreground_primary_debug(),
-                    format!("{:#?}", relation).log_orange()
-                );
-            })?;
-        Ok(())
+        db.put_row(self.relation, params)
     }
 }
 
 impl TypeRelationSchema {
     pub fn insert_relation(
         &self,
-        db: &Db<MemStorage>,
+        db: &impl PutRow,
         relation: &TypeRelation,
     ) -> Result<(), TransformError> {
         let schema = &TypeRelationSchema::SCHEMA;
@@ -521,10 +456,7 @@ impl TypeRelationSchema {
             ]),
         };
 
-        let script = schema.script_put(&params);
-        db.run_script(&script, params, cozo::ScriptMutability::Mutable)?;
-
-        Ok(())
+        db.put_row(schema.relation, params)
     }
 }
 

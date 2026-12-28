@@ -11,7 +11,7 @@ use super::*;
 /// Transforms impl nodes into the impls relation
 #[instrument(skip_all)]
 pub(super) fn transform_impls(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     impls: Vec<ImplNode>,
 ) -> Result<(), TransformError> {
     // ANCHOR: transform_impls_methods
@@ -29,40 +29,19 @@ pub(super) fn transform_impls(
         for method in imple.methods.into_iter() {
             method_ids.push(method.cozo_id());
             let method_params = process_methods(imple_any_id, method);
-            let script = method_schema.script_put(&method_params);
-
-            tracing::trace!(
-                "  {} {} {:?}",
-                "method put:".log_step(),
-                script,
-                method_params
-            );
-            db.run_script(&script, method_params, ScriptMutability::Mutable)?;
+            db.put_row(method_schema.relation, method_params)?;
         }
 
         transform_assoc_consts(db, imple.id.into(), imple.assoc_consts)?;
         transform_assoc_types(db, imple.id.into(), imple.assoc_types)?;
 
         imple_params.insert(schema.methods().to_string(), DataValue::List(method_ids));
-        let script = schema.script_put(&imple_params);
-        tracing::trace!(
-            "  {} {} {:?}",
-            "impl put:".log_step(),
-            script,
-            &imple_params
-        );
-        db.run_script(&script, imple_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, imple_params)?;
 
         // Add generic parameters
         for (i, generic_param) in imple.generic_params.into_iter().enumerate() {
-            let (params, script) = process_generic_params(imple_any_id, i as i64, generic_param);
-            tracing::trace!(
-                "  {} {} {:?}",
-                "generic_param put:".log_step(),
-                script,
-                params
-            );
-            db.run_script(&script, params, ScriptMutability::Mutable)?;
+            let (table, row) = process_generic_params(imple_any_id, i as i64, generic_param);
+            db.put_row(table, row)?;
         }
 
         // TODO: Add attributes
@@ -126,7 +105,7 @@ pub(super) fn process_methods(
 
 /// Stores the consts of one impl or trait.
 pub(super) fn transform_assoc_consts(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     owner: AssociatedItemOwnerId,
     consts: Vec<AssocConstNode>,
 ) -> Result<(), TransformError> {
@@ -140,11 +119,7 @@ pub(super) fn transform_assoc_consts(
         params.insert(schema.value().to_string(), value);
         params.insert(schema.ty_id().to_string(), node.type_id.to_cozo_uuid());
         params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
-        db.run_script(
-            &schema.script_put(&params),
-            params,
-            ScriptMutability::Mutable,
-        )?;
+        db.put_row(schema.relation, params)?;
         transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
     }
     Ok(())
@@ -152,7 +127,7 @@ pub(super) fn transform_assoc_consts(
 
 /// Stores the types of one impl or trait.
 pub(super) fn transform_assoc_types(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     owner: AssociatedItemOwnerId,
     types: Vec<AssocTypeNode>,
 ) -> Result<(), TransformError> {
@@ -162,29 +137,21 @@ pub(super) fn transform_assoc_types(
         let ty_id = node.type_id.map_or(DataValue::Null, |id| id.to_cozo_uuid());
         params.insert(schema.ty_id().to_string(), ty_id);
         params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
-        db.run_script(
-            &schema.script_put(&params),
-            params,
-            ScriptMutability::Mutable,
-        )?;
+        db.put_row(schema.relation, params)?;
         transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
     }
     Ok(())
 }
 
 fn transform_assoc_attributes(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     owner: AssociatedItemNodeId,
     attributes: &[Attribute],
 ) -> Result<(), TransformError> {
     let schema = AttributeNodeSchema::SCHEMA;
     for (i, attribute) in attributes.iter().enumerate() {
         let params = process_attributes(owner.as_any(), i, attribute);
-        db.run_script(
-            &schema.script_put(&params),
-            params,
-            ScriptMutability::Mutable,
-        )?;
+        db.put_row(schema.relation, params)?;
     }
     Ok(())
 }

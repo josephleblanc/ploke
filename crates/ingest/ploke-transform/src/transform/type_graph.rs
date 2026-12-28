@@ -1,4 +1,4 @@
-use cozo::{DataValue, Db, MemStorage, UuidWrapper};
+use cozo::{DataValue, UuidWrapper};
 use ploke_core::PROJECT_NAMESPACE_UUID;
 use syn_parser::parser::{
     graph::CodeGraph,
@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     error::TransformError,
     schema::edges::{TypeContainsSchema, TypeUseSchema},
+    transform::PutRow,
 };
 
 // Cross-pipeline coverage note:
@@ -387,7 +388,7 @@ impl TypeUseRecord {
 }
 
 pub(super) fn transform_type_graph_edges(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     graph: &CodeGraph,
 ) -> Result<(), TransformError> {
     transform_type_uses(db, graph)?;
@@ -395,7 +396,7 @@ pub(super) fn transform_type_graph_edges(
     Ok(())
 }
 
-fn transform_type_uses(db: &Db<MemStorage>, graph: &CodeGraph) -> Result<(), TransformError> {
+fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), TransformError> {
     for function in &graph.functions {
         transform_generic_bound_type_uses(db, function.id.as_any(), &function.generic_params)?;
         transform_where_predicate_type_uses(
@@ -551,7 +552,7 @@ fn transform_type_uses(db: &Db<MemStorage>, graph: &CodeGraph) -> Result<(), Tra
 }
 
 fn transform_method_type_uses(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     method: &syn_parser::parser::nodes::MethodNode,
     type_graph: &[TypeNode],
 ) -> Result<(), TransformError> {
@@ -576,7 +577,7 @@ fn transform_method_type_uses(
 }
 
 fn transform_assoc_const_type_uses(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     consts: &[syn_parser::parser::nodes::AssocConstNode],
 ) -> Result<(), TransformError> {
     for node in consts {
@@ -586,7 +587,7 @@ fn transform_assoc_const_type_uses(
 }
 
 fn transform_assoc_type_type_uses(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     types: &[syn_parser::parser::nodes::AssocTypeNode],
     type_graph: &[TypeNode],
 ) -> Result<(), TransformError> {
@@ -608,7 +609,7 @@ fn transform_assoc_type_type_uses(
 }
 
 fn transform_generic_bound_type_uses(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     owner_id: AnyNodeId,
     generic_params: &[GenericParamNode],
 ) -> Result<(), TransformError> {
@@ -638,7 +639,7 @@ fn transform_generic_bound_type_uses(
 }
 
 fn transform_where_predicate_type_uses(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     owner_id: AnyNodeId,
     generic_params: &[GenericParamNode],
     where_predicates: &[TypeWherePredicate],
@@ -708,7 +709,7 @@ fn direct_type_param_subject<'a>(
     })
 }
 
-fn insert_type_use(db: &Db<MemStorage>, record: TypeUseRecord) -> Result<(), TransformError> {
+fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), TransformError> {
     TypeUseSchema::insert_relation(
         db,
         DataValue::Uuid(UuidWrapper(record.id)),
@@ -866,7 +867,7 @@ impl TypeUseCoordinateRecord {
 }
 
 fn transform_type_contains(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     type_nodes: &[TypeNode],
 ) -> Result<(), TransformError> {
     for type_node in type_nodes {
@@ -1010,7 +1011,7 @@ fn transform_type_contains(
 }
 
 fn insert_type_contains(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     parent_type_id: impl ToCozoUuid,
     child_type_id: impl ToCozoUuid,
     kind: TypeContainmentKind,

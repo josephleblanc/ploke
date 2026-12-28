@@ -4,7 +4,6 @@ use tracing::instrument;
 use std::path::PathBuf;
 
 use cozo::UuidWrapper;
-use syn_parser::utils::LogStyleDebug;
 use uuid::Uuid;
 
 use crate::{macro_traits::CommonFields, schema::subnode_variants::FileModuleNodeSchema};
@@ -30,7 +29,7 @@ pub struct FileModuleNode {
 
 #[instrument(skip_all)]
 pub(super) fn transform_modules(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     modules: Vec<ModuleNode>,
     namespace: Uuid,
 ) -> Result<(), TransformError> {
@@ -56,34 +55,17 @@ pub(super) fn transform_modules(
         for (i, attr) in module.attributes.iter().enumerate() {
             let attr_params = process_attributes(module.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
 
-        let script = schema.script_put(&module_params);
-        // temporary clone() for logging
-        db.run_script(&script, module_params.clone(), ScriptMutability::Mutable)
-            .inspect_err(|_| {
-                tracing::error!(target: "db", "{} {} {}\n  {} {}\n  {} {}\n{} {:#?}",
-                    "Error processing module".log_error(),
-                    module.name.log_name(),
-                    module.id.to_string().log_id(),
-                    "Full ID:",
-                    module.id.log_id_debug(),
-                    "put script".log_step(),
-                    &script,
-                    "module_params:".log_step(),
-                    module_params
-                );
-                schema.log_create_script();
-            })?;
+        db.put_row(schema.relation, module_params)?;
     }
 
     Ok(())
 }
 
 fn process_module_def(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     module_def: ModuleKind,
     module_id: ModuleNodeId,
     namespace: Uuid,
@@ -124,8 +106,7 @@ fn process_module_def(
             for (i, attr) in file_attrs.iter().enumerate() {
                 let attr_params = process_attributes(module_id.as_any(), i, attr);
 
-                let script = attr_schema.script_put(&attr_params);
-                db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+                db.put_row(attr_schema.relation, attr_params)?;
             }
             let cozo_namespace = DataValue::Uuid(UuidWrapper(namespace));
 
@@ -140,8 +121,7 @@ fn process_module_def(
                 (schema.items().to_string(), cozo_items),
                 (schema.namespace().to_string(), cozo_namespace),
             ]);
-            let put_script = schema.script_put(&params);
-            db.run_script(&put_script, params, ScriptMutability::Mutable)?;
+            db.put_row(schema.relation, params)?;
             Ok("FileBased".to_string())
         }
         ModuleKind::Inline { .. } => Ok("Inline".to_string()),

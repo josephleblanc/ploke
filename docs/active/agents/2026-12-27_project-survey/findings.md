@@ -439,7 +439,7 @@ hashes are different types, so neither can be passed for the other.
 again: only changed files are passed to `retract_file_descendants`, not removed ones. A function in a new file was not added by the scan, because
 only files already stored are kept; a code comment leaves that to a later indexing step. A full index does add the new
 file. *Proved with `tools/rescan_probe.rs` and `tools/reindex_probe.rs`. Fixed 2026-12-28, with F61 and F66:* a rescan and a full index now take the same path (`Database::store_crate`). The parse
-is written to an empty database, compared with the stored rows of the crate, and only the differences are written, in one transaction (`ploke-transform/src/transform/replace_crate.rs`).
+is turned into rows in memory, compared with the stored rows of the crate, and only the differences are written, in one transaction (`ploke-transform/src/transform/replace_crate.rs`).
 A table, `id_crate`, records which crate owns each ID, so "the rows of this crate" is known and not worked out from edges. `rescan_equals_index.rs` compares every row with those of a fresh
 index after each kind of change.
 

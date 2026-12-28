@@ -7,7 +7,7 @@ use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_statics(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     statics: Vec<StaticNode>,
 ) -> Result<(), TransformError> {
     for stat in statics.into_iter() {
@@ -25,16 +25,14 @@ pub(super) fn transform_statics(
         stat_params.insert(schema.ty_id().to_string(), cozo_ty_id);
         stat_params.insert(schema.is_mutable().to_string(), cozo_is_mut);
 
-        let script = schema.script_put(&stat_params);
-        db.run_script(&script, stat_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, stat_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
         for (i, attr) in stat.attributes.iter().enumerate() {
             let attr_params = process_attributes(stat.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 

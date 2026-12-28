@@ -7,7 +7,7 @@ use super::*;
 
 #[instrument(skip_all)]
 pub(super) fn transform_type_aliases(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     type_aliases: Vec<TypeAliasNode>,
 ) -> Result<(), TransformError> {
     for type_alias in type_aliases.into_iter() {
@@ -19,16 +19,14 @@ pub(super) fn transform_type_aliases(
 
         type_alias_params.insert(schema.ty_id().to_string(), cozo_ty_id);
 
-        let script = schema.script_put(&type_alias_params);
-        db.run_script(&script, type_alias_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, type_alias_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
         for (i, attr) in type_alias.attributes.iter().enumerate() {
             let attr_params = process_attributes(type_alias.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 

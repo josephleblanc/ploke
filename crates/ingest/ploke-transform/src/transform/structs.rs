@@ -7,7 +7,7 @@ use super::{secondary_nodes::process_fields, *};
 
 #[instrument(skip_all)]
 pub(super) fn transform_structs(
-    db: &Db<MemStorage>,
+    db: &impl PutRow,
     structs: Vec<StructNode>,
 ) -> Result<(), TransformError> {
     for strukt in structs.into_iter() {
@@ -16,22 +16,19 @@ pub(super) fn transform_structs(
         let schema = &StructNodeSchema::SCHEMA;
         let strukt_params = strukt.cozo_btree();
 
-        let script = schema.script_put(&strukt_params);
-        db.run_script(&script, strukt_params, ScriptMutability::Mutable)?;
+        db.put_row(schema.relation, strukt_params)?;
 
         let field_schema = &FieldNodeSchema::SCHEMA;
         // Add function parameters
         for (i, field) in strukt.fields.iter().enumerate() {
             let field_params = process_fields(struct_any_id, field_schema, i, field);
-            let script = field_schema.script_put(&field_params);
-
-            db.run_script(&script, field_params, ScriptMutability::Mutable)?;
+            db.put_row(field_schema.relation, field_params)?;
         }
 
         // Add generic parameters
         for (i, generic_param) in strukt.generic_params.into_iter().enumerate() {
-            let (params, script) = process_generic_params(struct_any_id, i as i64, generic_param);
-            db.run_script(&script, params, ScriptMutability::Mutable)?;
+            let (table, row) = process_generic_params(struct_any_id, i as i64, generic_param);
+            db.put_row(table, row)?;
         }
 
         // Add attributes
@@ -39,8 +36,7 @@ pub(super) fn transform_structs(
         for (i, attr) in strukt.attributes.iter().enumerate() {
             let attr_params = process_attributes(strukt.id.as_any(), i, attr);
 
-            let script = attr_schema.script_put(&attr_params);
-            db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
+            db.put_row(attr_schema.relation, attr_params)?;
         }
     }
 
