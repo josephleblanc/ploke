@@ -1,6 +1,6 @@
 # Unattended work order
 
-Prepared 2026-12-28. **Not active until the owner says go.** Read this whole file at the start of every work session, after every context summary, and before choosing a task.
+**Active: the owner said go on 2026-12-28.** Branch `nomon/ingestion-fixes`. Read this whole file at the start of every work session, after every context summary, and before choosing a task.
 Record state here and in [TASKS.md](TASKS.md), not only in the conversation.
 
 ## What this is for
@@ -20,6 +20,11 @@ If the answer to either is no, do not do it. Write it down instead.
 - **Correct by construction inside, errors at the borders.** Prefer a type that cannot hold the wrong value to a check that callers must remember. Files, Cargo data, the database and tool
   input are borders: convert there, once, into typed values or a typed error.
 - The model to copy is `parser/nodes/ids/internal/`: private constructors, sets of IDs as enums, `From` to widen, `TryFrom` to narrow, relations whose ends are typed. Its known gaps are F70.
+- **Use the narrowest ID that works.** Do not widen to `AnyNodeId` or `PrimaryNodeId` when a specific type or a smaller set would do, in signatures, in edge methods and in lookups.
+- **Prefer doing it properly to doing it fast.** Existing escape hatches were stopgaps. Do not add new ones to production code; test construction may have one, kept where production code cannot call it.
+- IDs are `Copy` and carry their meaning, so compare and pass IDs, not the data behind them.
+- From F70: replace `new_test` in the rescan with a checked, typed lookup (task 2); move unresolved imports out of `PrimaryNodeId` into a report with causes (task 4); give associated consts and types their
+  own ID types (task 6). Leave the visitor's `unwrap`s and the `Deserialize` derives.
 
 ## Queue
 
@@ -60,7 +65,7 @@ it passes the two questions above; it needs no new dependency and no choice only
 
 ## Decided in advance, so that nothing waits
 
-These are proposals until the owner says go.
+The owner agreed to these on 2026-12-28.
 
 - **Work on a new branch**, `nomon/ingestion-fixes`, from `nomon/project-survey`. No merges, no pull requests, nothing deleted from GitHub.
 - Test databases may be regenerated when the schema or IDs change. The review of the fixture list (last done 2026-06-22) is part of task 1.
@@ -76,3 +81,5 @@ messages to anyone.
 ## Log
 
 One entry for each session: date, task, result, commit, what is next.
+
+- 2026-12-28: Owner said go. Branch created, half-hourly timer started. Next: task 1.
