@@ -1,0 +1,272 @@
+# Library of hyper-1.7.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+1 assoc type crate::body::incoming::<Body for Incoming>::Data
+1 assoc type crate::body::incoming::<Body for Incoming>::Error
+1 assoc type crate::service::http::<HttpService for T>::Error
+1 assoc type crate::service::http::<HttpService for T>::Future
+1 assoc type crate::service::http::<HttpService for T>::ResBody
+1 assoc type crate::service::http::HttpService::Error
+1 assoc type crate::service::http::HttpService::Future
+1 assoc type crate::service::http::HttpService::ResBody
+2 assoc type crate::service::service::<Service for &S>::Error
+2 assoc type crate::service::service::<Service for &S>::Future
+2 assoc type crate::service::service::<Service for &S>::Response
+1 assoc type crate::service::service::<Service for Arc>::Error
+1 assoc type crate::service::service::<Service for Arc>::Future
+1 assoc type crate::service::service::<Service for Arc>::Response
+1 assoc type crate::service::service::<Service for Box>::Error
+1 assoc type crate::service::service::<Service for Box>::Future
+1 assoc type crate::service::service::<Service for Box>::Response
+1 assoc type crate::service::service::<Service for Rc>::Error
+1 assoc type crate::service::service::<Service for Rc>::Future
+1 assoc type crate::service::service::<Service for Rc>::Response
+1 assoc type crate::service::service::Service::Error
+1 assoc type crate::service::service::Service::Future
+1 assoc type crate::service::service::Service::Response
+1 assoc type crate::service::util::<Service for ServiceFn>::Error
+1 assoc type crate::service::util::<Service for ServiceFn>::Future
+1 assoc type crate::service::util::<Service for ServiceFn>::Response
+1 assoc type crate::upgrade::<Future for OnUpgrade>::Output
+1 enum crate::body::incoming::Kind
+1 enum crate::error::Kind
+1 enum crate::error::Parse
+1 enum crate::error::User
+1 fn crate::body::_assert_send_sync
+1 fn crate::rt::io::pin_as_deref_mut
+1 fn crate::service::util::service_fn
+1 fn crate::upgrade::on
+1 impl crate::body::incoming::<Body for Incoming>
+1 impl crate::body::incoming::<Debug for Incoming>
+1 impl crate::body::incoming::<Incoming>
+1 impl crate::common::io::rewind::<Debug for Rewind> (derived)
+1 impl crate::common::io::rewind::<Read for Rewind>
+1 impl crate::common::io::rewind::<Rewind>
+1 impl crate::common::io::rewind::<Write for Rewind>
+1 impl crate::error::<Debug for Error>
+1 impl crate::error::<Debug for Kind> (derived)
+1 impl crate::error::<Debug for Parse> (derived)
+1 impl crate::error::<Debug for TimedOut> (derived)
+1 impl crate::error::<Debug for User> (derived)
+1 impl crate::error::<Display for Error>
+1 impl crate::error::<Display for TimedOut>
+1 impl crate::error::<Error>
+1 impl crate::error::<From for Error>
+4 impl crate::error::<From for Parse>
+1 impl crate::error::<StdError for Error>
+1 impl crate::error::<StdError for TimedOut>
+1 impl crate::rt::io::<Debug for ReadBuf>
+1 impl crate::rt::io::<Debug for ReadBufCursor> (derived)
+1 impl crate::rt::io::<Read for &T>
+1 impl crate::rt::io::<Read for Box>
+1 impl crate::rt::io::<Read for Pin>
+1 impl crate::rt::io::<ReadBuf>
+1 impl crate::rt::io::<ReadBufCursor>
+1 impl crate::rt::io::<Write for &T>
+1 impl crate::rt::io::<Write for Box>
+1 impl crate::rt::io::<Write for Pin>
+1 impl crate::rt::timer::<dyn Sleep>
+1 impl crate::service::http::<HttpService for T>
+1 impl crate::service::http::<Sealed for T>
+2 impl crate::service::service::<Service for &S>
+1 impl crate::service::service::<Service for Arc>
+1 impl crate::service::service::<Service for Box>
+1 impl crate::service::service::<Service for Rc>
+1 impl crate::service::util::<Clone for ServiceFn>
+1 impl crate::service::util::<Copy for ServiceFn>
+1 impl crate::service::util::<Debug for ServiceFn>
+1 impl crate::service::util::<Service for ServiceFn>
+1 impl crate::upgrade::<Clone for OnUpgrade> (derived)
+1 impl crate::upgrade::<Debug for OnUpgrade>
+1 impl crate::upgrade::<Debug for Parts> (derived)
+1 impl crate::upgrade::<Debug for UpgradeExpected> (derived)
+1 impl crate::upgrade::<Debug for Upgraded>
+1 impl crate::upgrade::<Display for UpgradeExpected>
+1 impl crate::upgrade::<Future for OnUpgrade>
+1 impl crate::upgrade::<Io for T>
+1 impl crate::upgrade::<OnUpgrade>
+1 impl crate::upgrade::<Read for Upgraded>
+1 impl crate::upgrade::<StdError for UpgradeExpected>
+1 impl crate::upgrade::<Upgraded>
+1 impl crate::upgrade::<Write for Upgraded>
+1 impl crate::upgrade::<dyn Io + Send>
+1 impl crate::upgrade::sealed::<CanUpgrade for &Request>
+1 impl crate::upgrade::sealed::<CanUpgrade for &Response>
+1 impl crate::upgrade::sealed::<CanUpgrade for Request>
+1 impl crate::upgrade::sealed::<CanUpgrade for Response>
+1 macro crate::cfg::cfg_feature
+1 macro crate::cfg::cfg_proto
+1 macro crate::rt::io::deref_async_read
+1 macro crate::rt::io::deref_async_write
+1 macro crate::trace::debug
+1 macro crate::trace::debug_span
+1 macro crate::trace::error
+1 macro crate::trace::error_span
+1 macro crate::trace::info
+1 macro crate::trace::info_span
+1 macro crate::trace::span
+1 macro crate::trace::trace
+1 macro crate::trace::trace_span
+1 macro crate::trace::warn
+1 macro crate::trace::warn_span
+1 method crate::body::incoming::<Body for Incoming>::is_end_stream
+1 method crate::body::incoming::<Body for Incoming>::poll_frame
+1 method crate::body::incoming::<Body for Incoming>::size_hint
+1 method crate::body::incoming::<Debug for Incoming>::fmt
+1 method crate::body::incoming::<Incoming>::empty
+1 method crate::body::incoming::<Incoming>::new
+1 method crate::common::io::rewind::<Debug for Rewind>::fmt (derived)
+1 method crate::common::io::rewind::<Read for Rewind>::poll_read
+1 method crate::common::io::rewind::<Rewind>::into_inner
+1 method crate::common::io::rewind::<Rewind>::new_buffered
+1 method crate::common::io::rewind::<Write for Rewind>::is_write_vectored
+1 method crate::common::io::rewind::<Write for Rewind>::poll_flush
+1 method crate::common::io::rewind::<Write for Rewind>::poll_shutdown
+1 method crate::common::io::rewind::<Write for Rewind>::poll_write
+1 method crate::common::io::rewind::<Write for Rewind>::poll_write_vectored
+1 method crate::error::<Debug for Error>::fmt
+1 method crate::error::<Debug for Kind>::fmt (derived)
+1 method crate::error::<Debug for Parse>::fmt (derived)
+1 method crate::error::<Debug for TimedOut>::fmt (derived)
+1 method crate::error::<Debug for User>::fmt (derived)
+1 method crate::error::<Display for Error>::fmt
+1 method crate::error::<Display for TimedOut>::fmt
+1 method crate::error::<Error>::description
+1 method crate::error::<Error>::find_source
+1 method crate::error::<Error>::is_body_write_aborted
+1 method crate::error::<Error>::is_canceled
+1 method crate::error::<Error>::is_closed
+1 method crate::error::<Error>::is_incomplete_message
+1 method crate::error::<Error>::is_parse
+1 method crate::error::<Error>::is_parse_status
+1 method crate::error::<Error>::is_shutdown
+1 method crate::error::<Error>::is_timeout
+1 method crate::error::<Error>::is_user
+1 method crate::error::<Error>::new
+1 method crate::error::<Error>::new_canceled
+1 method crate::error::<Error>::new_user
+1 method crate::error::<Error>::new_user_no_upgrade
+1 method crate::error::<Error>::with
+1 method crate::error::<From for Error>::from
+4 method crate::error::<From for Parse>::from
+1 method crate::error::<StdError for Error>::source
+1 method crate::rt::Executor::execute
+1 method crate::rt::io::<Debug for ReadBuf>::fmt
+1 method crate::rt::io::<Debug for ReadBufCursor>::fmt (derived)
+1 method crate::rt::io::<Read for &T>::poll_read
+1 method crate::rt::io::<Read for Box>::poll_read
+1 method crate::rt::io::<Read for Pin>::poll_read
+1 method crate::rt::io::<ReadBuf>::capacity
+1 method crate::rt::io::<ReadBuf>::filled
+1 method crate::rt::io::<ReadBuf>::new
+1 method crate::rt::io::<ReadBuf>::remaining
+1 method crate::rt::io::<ReadBuf>::unfilled
+1 method crate::rt::io::<ReadBuf>::uninit
+1 method crate::rt::io::<ReadBufCursor>::advance
+1 method crate::rt::io::<ReadBufCursor>::as_mut
+1 method crate::rt::io::<ReadBufCursor>::put_slice
+1 method crate::rt::io::<ReadBufCursor>::remaining
+1 method crate::rt::io::<Write for &T>::is_write_vectored
+1 method crate::rt::io::<Write for &T>::poll_flush
+1 method crate::rt::io::<Write for &T>::poll_shutdown
+1 method crate::rt::io::<Write for &T>::poll_write
+1 method crate::rt::io::<Write for &T>::poll_write_vectored
+1 method crate::rt::io::<Write for Box>::is_write_vectored
+1 method crate::rt::io::<Write for Box>::poll_flush
+1 method crate::rt::io::<Write for Box>::poll_shutdown
+1 method crate::rt::io::<Write for Box>::poll_write
+1 method crate::rt::io::<Write for Box>::poll_write_vectored
+1 method crate::rt::io::<Write for Pin>::is_write_vectored
+1 method crate::rt::io::<Write for Pin>::poll_flush
+1 method crate::rt::io::<Write for Pin>::poll_shutdown
+1 method crate::rt::io::<Write for Pin>::poll_write
+1 method crate::rt::io::<Write for Pin>::poll_write_vectored
+1 method crate::rt::io::Read::poll_read
+1 method crate::rt::io::Write::is_write_vectored
+1 method crate::rt::io::Write::poll_flush
+1 method crate::rt::io::Write::poll_shutdown
+1 method crate::rt::io::Write::poll_write
+1 method crate::rt::io::Write::poll_write_vectored
+1 method crate::rt::timer::<dyn Sleep>::downcast_mut_pin
+1 method crate::rt::timer::<dyn Sleep>::is
+1 method crate::rt::timer::Sleep::__type_id
+1 method crate::rt::timer::Timer::reset
+1 method crate::rt::timer::Timer::sleep
+1 method crate::rt::timer::Timer::sleep_until
+1 method crate::service::http::<HttpService for T>::call
+1 method crate::service::http::HttpService::call
+2 method crate::service::service::<Service for &S>::call
+1 method crate::service::service::<Service for Arc>::call
+1 method crate::service::service::<Service for Box>::call
+1 method crate::service::service::<Service for Rc>::call
+1 method crate::service::service::Service::call
+1 method crate::service::util::<Clone for ServiceFn>::clone
+1 method crate::service::util::<Debug for ServiceFn>::fmt
+1 method crate::service::util::<Service for ServiceFn>::call
+1 method crate::upgrade::<Clone for OnUpgrade>::clone (derived)
+1 method crate::upgrade::<Debug for OnUpgrade>::fmt
+1 method crate::upgrade::<Debug for Parts>::fmt (derived)
+1 method crate::upgrade::<Debug for UpgradeExpected>::fmt (derived)
+1 method crate::upgrade::<Debug for Upgraded>::fmt
+1 method crate::upgrade::<Display for UpgradeExpected>::fmt
+1 method crate::upgrade::<Future for OnUpgrade>::poll
+1 method crate::upgrade::<OnUpgrade>::none
+1 method crate::upgrade::<Read for Upgraded>::poll_read
+1 method crate::upgrade::<Upgraded>::downcast
+1 method crate::upgrade::<Write for Upgraded>::is_write_vectored
+1 method crate::upgrade::<Write for Upgraded>::poll_flush
+1 method crate::upgrade::<Write for Upgraded>::poll_shutdown
+1 method crate::upgrade::<Write for Upgraded>::poll_write
+1 method crate::upgrade::<Write for Upgraded>::poll_write_vectored
+1 method crate::upgrade::<dyn Io + Send>::__hyper_downcast
+1 method crate::upgrade::<dyn Io + Send>::__hyper_is
+1 method crate::upgrade::Io::__hyper_type_id
+1 method crate::upgrade::sealed::<CanUpgrade for &Request>::on_upgrade
+1 method crate::upgrade::sealed::<CanUpgrade for &Response>::on_upgrade
+1 method crate::upgrade::sealed::<CanUpgrade for Request>::on_upgrade
+1 method crate::upgrade::sealed::<CanUpgrade for Response>::on_upgrade
+1 method crate::upgrade::sealed::CanUpgrade::on_upgrade
+1 mod crate::body
+1 mod crate::body::incoming
+1 mod crate::cfg
+1 mod crate::common
+1 mod crate::common::io
+1 mod crate::common::io::rewind
+1 mod crate::error
+1 mod crate::ext
+1 mod crate::rt
+1 mod crate::rt::bounds
+1 mod crate::rt::io
+1 mod crate::rt::timer
+1 mod crate::rt::timer::private
+1 mod crate::service
+1 mod crate::service::http
+1 mod crate::service::http::sealed
+1 mod crate::service::service
+1 mod crate::service::util
+1 mod crate::trace
+1 mod crate::upgrade
+1 mod crate::upgrade::sealed
+1 struct crate::body::incoming::Incoming
+1 struct crate::common::io::rewind::Rewind
+1 struct crate::error::Error
+1 struct crate::error::ErrorImpl
+1 struct crate::error::TimedOut
+1 struct crate::rt::io::ReadBuf
+1 struct crate::rt::io::ReadBufCursor
+1 struct crate::rt::timer::private::Sealed
+1 struct crate::service::util::ServiceFn
+1 struct crate::upgrade::OnUpgrade
+1 struct crate::upgrade::Parts
+1 struct crate::upgrade::UpgradeExpected
+1 struct crate::upgrade::Upgraded
+1 trait crate::rt::Executor
+1 trait crate::rt::io::Read
+1 trait crate::rt::io::Write
+1 trait crate::rt::timer::Sleep
+1 trait crate::rt::timer::Timer
+1 trait crate::service::http::HttpService
+1 trait crate::service::http::sealed::Sealed
+1 trait crate::service::service::Service
+1 trait crate::upgrade::Io
+1 trait crate::upgrade::sealed::CanUpgrade
+1 type crate::error::Cause
+1 type crate::error::Result

@@ -1,0 +1,3428 @@
+# Library of syn-2.0.100, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+1 assoc const crate::expr::<Expr>::PLACEHOLDER
+1 assoc const crate::ext::IdentExt::peek_any
+1 assoc const crate::fixup::<FixupContext>::NONE
+1 assoc const crate::precedence::<Precedence>::MIN
+1 assoc type crate::attr::<FilterAttrs for &[Attribute]>::Ret
+1 assoc type crate::attr::FilterAttrs::Ret
+2 assoc type crate::data::<IntoIterator for &Fields>::IntoIter
+2 assoc type crate::data::<IntoIterator for &Fields>::Item
+1 assoc type crate::data::<IntoIterator for Fields>::IntoIter
+1 assoc type crate::data::<IntoIterator for Fields>::Item
+1 assoc type crate::data::<Iterator for Members>::Item
+1 assoc type crate::drops::<Deref for NoDrop>::Target
+1 assoc type crate::error::<IntoIterator for &Error>::IntoIter
+1 assoc type crate::error::<IntoIterator for &Error>::Item
+1 assoc type crate::error::<IntoIterator for Error>::IntoIter
+1 assoc type crate::error::<IntoIterator for Error>::Item
+1 assoc type crate::error::<Iterator for IntoIter>::Item
+1 assoc type crate::error::<Iterator for Iter>::Item
+1 assoc type crate::ext::<Peek for PeekFn>::Token
+1 assoc type crate::generics::<Iterator for ConstParams>::Item
+1 assoc type crate::generics::<Iterator for ConstParamsMut>::Item
+1 assoc type crate::generics::<Iterator for Lifetimes>::Item
+1 assoc type crate::generics::<Iterator for LifetimesMut>::Item
+1 assoc type crate::generics::<Iterator for TypeParams>::Item
+1 assoc type crate::generics::<Iterator for TypeParamsMut>::Item
+1 assoc type crate::lookahead::<Peek for End>::Token
+1 assoc type crate::lookahead::<Peek for F>::Token
+1 assoc type crate::lookahead::Peek::Token
+1 assoc type crate::parse::<Deref for StepCursor>::Target
+1 assoc type crate::parse::<Parser for F>::Output
+1 assoc type crate::parse::Parser::Output
+1 assoc type crate::punctuated::<Index for Punctuated>::Output
+2 assoc type crate::punctuated::<IntoIterator for &Punctuated>::IntoIter
+2 assoc type crate::punctuated::<IntoIterator for &Punctuated>::Item
+1 assoc type crate::punctuated::<IntoIterator for Punctuated>::IntoIter
+1 assoc type crate::punctuated::<IntoIterator for Punctuated>::Item
+1 assoc type crate::punctuated::<Iterator for IntoIter>::Item
+1 assoc type crate::punctuated::<Iterator for IntoPairs>::Item
+1 assoc type crate::punctuated::<Iterator for Iter>::Item
+1 assoc type crate::punctuated::<Iterator for IterMut>::Item
+1 assoc type crate::punctuated::<Iterator for Pairs>::Item
+1 assoc type crate::punctuated::<Iterator for PairsMut>::Item
+1 assoc type crate::punctuated::<Iterator for PrivateIter>::Item
+1 assoc type crate::punctuated::<Iterator for PrivateIterMut>::Item
+1 assoc type crate::token::<Deref for And>::Target
+1 assoc type crate::token::<Deref for At>::Target
+1 assoc type crate::token::<Deref for Caret>::Target
+1 assoc type crate::token::<Deref for Colon>::Target
+1 assoc type crate::token::<Deref for Comma>::Target
+1 assoc type crate::token::<Deref for Dollar>::Target
+1 assoc type crate::token::<Deref for Dot>::Target
+1 assoc type crate::token::<Deref for Eq>::Target
+1 assoc type crate::token::<Deref for Gt>::Target
+1 assoc type crate::token::<Deref for Lt>::Target
+1 assoc type crate::token::<Deref for Minus>::Target
+1 assoc type crate::token::<Deref for Not>::Target
+1 assoc type crate::token::<Deref for Or>::Target
+1 assoc type crate::token::<Deref for Percent>::Target
+1 assoc type crate::token::<Deref for Plus>::Target
+1 assoc type crate::token::<Deref for Pound>::Target
+1 assoc type crate::token::<Deref for Question>::Target
+1 assoc type crate::token::<Deref for Semi>::Target
+1 assoc type crate::token::<Deref for Slash>::Target
+1 assoc type crate::token::<Deref for Star>::Target
+1 assoc type crate::token::<Deref for Tilde>::Target
+1 assoc type crate::token::<Deref for Underscore>::Target
+1 enum crate::attr::AttrStyle
+1 enum crate::attr::Meta
+1 enum crate::buffer::Entry
+1 enum crate::data::Fields
+1 enum crate::derive::Data
+1 enum crate::expr::Expr
+1 enum crate::expr::Member
+1 enum crate::generics::GenericParam
+1 enum crate::generics::TraitBoundModifier
+1 enum crate::generics::TypeParamBound
+1 enum crate::generics::WherePredicate
+1 enum crate::lit::Lit
+1 enum crate::lit::StrStyle
+1 enum crate::lookahead::TokenMarker
+1 enum crate::mac::MacroDelimiter
+1 enum crate::op::BinOp
+1 enum crate::op::UnOp
+1 enum crate::parse::Unexpected
+1 enum crate::path::GenericArgument
+1 enum crate::path::PathArguments
+1 enum crate::path::printing::PathStyle
+1 enum crate::precedence::Precedence
+1 enum crate::punctuated::Pair
+1 enum crate::restriction::FieldMutability
+1 enum crate::restriction::Visibility
+1 enum crate::scan_expr::Action
+1 enum crate::scan_expr::Input
+1 enum crate::ty::ReturnType
+1 enum crate::ty::Type
+1 fn crate::attr::parsing::parse_inner
+1 fn crate::attr::parsing::parse_meta_after_path
+1 fn crate::attr::parsing::parse_meta_list_after_path
+1 fn crate::attr::parsing::parse_meta_name_value_after_path
+1 fn crate::attr::parsing::parse_outermost_meta_path
+1 fn crate::attr::parsing::single_parse_inner
+1 fn crate::attr::parsing::single_parse_outer
+1 fn crate::buffer::cmp_assuming_same_buffer
+1 fn crate::buffer::open_span_of_group
+1 fn crate::buffer::same_buffer
+1 fn crate::buffer::same_scope
+1 fn crate::buffer::start_of_buffer
+1 fn crate::classify::trailing_unparameterized_path
+1 fn crate::derive::parsing::data_enum
+1 fn crate::derive::parsing::data_struct
+1 fn crate::derive::parsing::data_union
+1 fn crate::error::new2
+1 fn crate::error::new_at
+1 fn crate::expr::parsing::ambiguous_expr
+1 fn crate::expr::parsing::atom_expr
+1 fn crate::expr::parsing::check_cast
+1 fn crate::expr::parsing::expr_group
+1 fn crate::expr::parsing::expr_struct_helper
+1 fn crate::expr::parsing::multi_index
+1 fn crate::expr::parsing::paren_or_tuple
+1 fn crate::expr::parsing::parse_binop_rhs
+1 fn crate::expr::parsing::parse_expr
+1 fn crate::expr::parsing::path_or_macro_or_struct
+1 fn crate::expr::parsing::peek_precedence
+1 fn crate::expr::parsing::rest_of_path_or_macro_or_struct
+1 fn crate::expr::parsing::trailer_expr
+1 fn crate::expr::parsing::unary_expr
+1 fn crate::expr::printing::outer_attrs_to_tokens
+1 fn crate::expr::printing::print_expr
+1 fn crate::expr::printing::print_expr_binary
+1 fn crate::expr::printing::print_expr_call
+1 fn crate::expr::printing::print_expr_cast
+1 fn crate::expr::printing::print_expr_field
+1 fn crate::expr::printing::print_expr_index
+1 fn crate::expr::printing::print_expr_method_call
+1 fn crate::expr::printing::print_expr_reference
+1 fn crate::expr::printing::print_expr_unary
+1 fn crate::expr::printing::print_subexpression
+1 fn crate::generics::printing::print_const_argument
+1 fn crate::group::parse_braces
+1 fn crate::group::parse_brackets
+1 fn crate::group::parse_delimited
+1 fn crate::group::parse_group
+1 fn crate::group::parse_parens
+1 fn crate::ident::Ident
+1 fn crate::ident::parsing::accept_as_ident
+1 fn crate::ident::xid_ok
+1 fn crate::lifetime::Lifetime
+1 fn crate::lit::Lit
+1 fn crate::lit::LitBool
+1 fn crate::lit::LitByte
+1 fn crate::lit::LitByteStr
+1 fn crate::lit::LitCStr
+1 fn crate::lit::LitChar
+1 fn crate::lit::LitFloat
+1 fn crate::lit::LitInt
+1 fn crate::lit::LitStr
+1 fn crate::lit::parsing::parse_negative_lit
+1 fn crate::lit::parsing::peek_impl
+1 fn crate::lit::value::backslash_u
+1 fn crate::lit::value::backslash_x
+1 fn crate::lit::value::byte
+1 fn crate::lit::value::next_chr
+1 fn crate::lit::value::parse_lit_byte
+1 fn crate::lit::value::parse_lit_byte_str
+1 fn crate::lit::value::parse_lit_byte_str_cooked
+1 fn crate::lit::value::parse_lit_byte_str_raw
+1 fn crate::lit::value::parse_lit_c_str
+1 fn crate::lit::value::parse_lit_c_str_cooked
+1 fn crate::lit::value::parse_lit_c_str_raw
+1 fn crate::lit::value::parse_lit_char
+1 fn crate::lit::value::parse_lit_float
+1 fn crate::lit::value::parse_lit_int
+1 fn crate::lit::value::parse_lit_str
+1 fn crate::lit::value::parse_lit_str_cooked
+1 fn crate::lit::value::parse_lit_str_raw
+1 fn crate::lookahead::new
+1 fn crate::lookahead::peek_impl
+1 fn crate::mac::parse_delimiter
+1 fn crate::meta::parse_meta_path
+1 fn crate::meta::parse_nested_meta
+1 fn crate::meta::parser
+1 fn crate::parse
+1 fn crate::parse2
+1 fn crate::parse::advance_step_cursor
+1 fn crate::parse::cell_clone
+1 fn crate::parse::err_unexpected_token
+1 fn crate::parse::get_unexpected
+1 fn crate::parse::inner_unexpected
+1 fn crate::parse::new_parse_buffer
+1 fn crate::parse::parse_scoped
+1 fn crate::parse::span_of_unexpected_ignoring_nones
+1 fn crate::parse::tokens_to_parse_buffer
+1 fn crate::parse_quote::parse
+1 fn crate::parse_str
+1 fn crate::path::parsing::const_argument
+1 fn crate::path::parsing::qpath
+1 fn crate::path::printing::conditionally_print_turbofish
+1 fn crate::path::printing::print_angle_bracketed_generic_arguments
+1 fn crate::path::printing::print_parenthesized_generic_arguments
+1 fn crate::path::printing::print_path
+1 fn crate::path::printing::print_path_arguments
+1 fn crate::path::printing::print_path_segment
+1 fn crate::path::printing::print_qpath
+1 fn crate::punctuated::do_extend
+1 fn crate::punctuated::empty_punctuated_iter
+1 fn crate::punctuated::empty_punctuated_iter_mut
+1 fn crate::scan_expr::scan_expr
+1 fn crate::token::Abstract
+1 fn crate::token::And
+1 fn crate::token::AndAnd
+1 fn crate::token::AndEq
+1 fn crate::token::As
+1 fn crate::token::Async
+1 fn crate::token::At
+1 fn crate::token::Auto
+1 fn crate::token::Await
+1 fn crate::token::Become
+1 fn crate::token::Box
+1 fn crate::token::Brace
+1 fn crate::token::Bracket
+1 fn crate::token::Break
+1 fn crate::token::Caret
+1 fn crate::token::CaretEq
+1 fn crate::token::Colon
+1 fn crate::token::Comma
+1 fn crate::token::Const
+1 fn crate::token::Continue
+1 fn crate::token::Crate
+1 fn crate::token::Default
+1 fn crate::token::Do
+1 fn crate::token::Dollar
+1 fn crate::token::Dot
+1 fn crate::token::DotDot
+1 fn crate::token::DotDotDot
+1 fn crate::token::DotDotEq
+1 fn crate::token::Dyn
+1 fn crate::token::Else
+1 fn crate::token::Enum
+1 fn crate::token::Eq
+1 fn crate::token::EqEq
+1 fn crate::token::Extern
+1 fn crate::token::FatArrow
+1 fn crate::token::Final
+1 fn crate::token::Fn
+1 fn crate::token::For
+1 fn crate::token::Ge
+1 fn crate::token::Group
+1 fn crate::token::Gt
+1 fn crate::token::If
+1 fn crate::token::Impl
+1 fn crate::token::In
+1 fn crate::token::LArrow
+1 fn crate::token::Le
+1 fn crate::token::Let
+1 fn crate::token::Loop
+1 fn crate::token::Lt
+1 fn crate::token::Macro
+1 fn crate::token::Match
+1 fn crate::token::Minus
+1 fn crate::token::MinusEq
+1 fn crate::token::Mod
+1 fn crate::token::Move
+1 fn crate::token::Mut
+1 fn crate::token::Ne
+1 fn crate::token::Not
+1 fn crate::token::Or
+1 fn crate::token::OrEq
+1 fn crate::token::OrOr
+1 fn crate::token::Override
+1 fn crate::token::Paren
+1 fn crate::token::PathSep
+1 fn crate::token::Percent
+1 fn crate::token::PercentEq
+1 fn crate::token::Plus
+1 fn crate::token::PlusEq
+1 fn crate::token::Pound
+1 fn crate::token::Priv
+1 fn crate::token::Pub
+1 fn crate::token::Question
+1 fn crate::token::RArrow
+1 fn crate::token::Raw
+1 fn crate::token::Ref
+1 fn crate::token::Return
+1 fn crate::token::SelfType
+1 fn crate::token::SelfValue
+1 fn crate::token::Semi
+1 fn crate::token::Shl
+1 fn crate::token::ShlEq
+1 fn crate::token::Shr
+1 fn crate::token::ShrEq
+1 fn crate::token::Slash
+1 fn crate::token::SlashEq
+1 fn crate::token::Star
+1 fn crate::token::StarEq
+1 fn crate::token::Static
+1 fn crate::token::Struct
+1 fn crate::token::Super
+1 fn crate::token::Tilde
+1 fn crate::token::Trait
+1 fn crate::token::Try
+1 fn crate::token::Type
+1 fn crate::token::Typeof
+1 fn crate::token::Underscore
+1 fn crate::token::Union
+1 fn crate::token::Unsafe
+1 fn crate::token::Unsized
+1 fn crate::token::Use
+1 fn crate::token::Virtual
+1 fn crate::token::Where
+1 fn crate::token::While
+1 fn crate::token::Yield
+1 fn crate::token::parsing::keyword
+1 fn crate::token::parsing::peek_keyword
+1 fn crate::token::parsing::peek_punct
+1 fn crate::token::parsing::punct
+1 fn crate::token::parsing::punct_helper
+1 fn crate::token::printing::delim
+1 fn crate::token::printing::keyword
+1 fn crate::token::printing::punct
+1 fn crate::ty::parsing::ambig_ty
+1 fn crate::ty::parsing::parse_bare_fn_arg
+1 fn crate::ty::parsing::parse_bare_variadic
+1 fn crate::verbatim::between
+1 impl crate::attr::<Attribute>
+1 impl crate::attr::<FilterAttrs for &[Attribute]>
+3 impl crate::attr::<From for Meta>
+1 impl crate::attr::<Meta>
+1 impl crate::attr::<MetaList>
+1 impl crate::attr::parsing::<Display for DisplayAttrStyle>
+1 impl crate::attr::parsing::<Display for DisplayPath>
+1 impl crate::attr::parsing::<Parse for Meta>
+1 impl crate::attr::parsing::<Parse for MetaList>
+1 impl crate::attr::parsing::<Parse for MetaNameValue>
+1 impl crate::attr::printing::<ToTokens for Attribute>
+1 impl crate::attr::printing::<ToTokens for Meta>
+1 impl crate::attr::printing::<ToTokens for MetaList>
+1 impl crate::attr::printing::<ToTokens for MetaNameValue>
+1 impl crate::bigint::<AddAssign for BigInt>
+1 impl crate::bigint::<BigInt>
+1 impl crate::bigint::<MulAssign for BigInt>
+1 impl crate::buffer::<Clone for Cursor>
+1 impl crate::buffer::<Copy for Cursor>
+1 impl crate::buffer::<Cursor>
+1 impl crate::buffer::<Eq for Cursor>
+1 impl crate::buffer::<PartialEq for Cursor>
+1 impl crate::buffer::<PartialOrd for Cursor>
+1 impl crate::buffer::<TokenBuffer>
+1 impl crate::data::<Clone for Members>
+1 impl crate::data::<Fields>
+2 impl crate::data::<From for Fields>
+2 impl crate::data::<IntoIterator for &Fields>
+1 impl crate::data::<IntoIterator for Fields>
+1 impl crate::data::<Iterator for Members>
+1 impl crate::data::<ToTokens for Fields>
+1 impl crate::data::parsing::<Field>
+1 impl crate::data::parsing::<Parse for FieldsNamed>
+1 impl crate::data::parsing::<Parse for FieldsUnnamed>
+1 impl crate::data::parsing::<Parse for Variant>
+1 impl crate::data::printing::<ToTokens for Field>
+1 impl crate::data::printing::<ToTokens for FieldsNamed>
+1 impl crate::data::printing::<ToTokens for FieldsUnnamed>
+1 impl crate::data::printing::<ToTokens for Variant>
+1 impl crate::derive::parsing::<Parse for DeriveInput>
+1 impl crate::derive::printing::<ToTokens for DeriveInput>
+1 impl crate::drops::<Deref for NoDrop>
+1 impl crate::drops::<DerefMut for NoDrop>
+1 impl crate::drops::<NoDrop>
+1 impl crate::drops::<TrivialDrop for Empty>
+2 impl crate::drops::<TrivialDrop for IntoIter>
+1 impl crate::drops::<TrivialDrop for Iter>
+1 impl crate::drops::<TrivialDrop for IterMut>
+1 impl crate::error::<Clone for Error>
+1 impl crate::error::<Clone for ErrorMessage>
+1 impl crate::error::<Clone for SpanRange>
+1 impl crate::error::<Copy for SpanRange>
+1 impl crate::error::<Debug for Error>
+1 impl crate::error::<Debug for ErrorMessage>
+1 impl crate::error::<Display for Error>
+1 impl crate::error::<Error for Error>
+1 impl crate::error::<Error>
+1 impl crate::error::<ErrorMessage>
+1 impl crate::error::<Extend for Error>
+1 impl crate::error::<From for Error>
+1 impl crate::error::<IntoIterator for &Error>
+1 impl crate::error::<IntoIterator for Error>
+1 impl crate::error::<Iterator for IntoIter>
+1 impl crate::error::<Iterator for Iter>
+1 impl crate::expr::<Eq for Index>
+1 impl crate::expr::<Eq for Member>
+1 impl crate::expr::<Expr>
+39 impl crate::expr::<From for Expr>
+1 impl crate::expr::<From for Index>
+3 impl crate::expr::<From for Member>
+1 impl crate::expr::<Hash for Index>
+1 impl crate::expr::<Hash for Member>
+1 impl crate::expr::<IdentFragment for Index>
+1 impl crate::expr::<IdentFragment for Member>
+1 impl crate::expr::<Member>
+1 impl crate::expr::<PartialEq for Index>
+1 impl crate::expr::<PartialEq for Member>
+1 impl crate::expr::<ToTokens for Expr>
+1 impl crate::expr::<ToTokens for ExprArray>
+1 impl crate::expr::<ToTokens for ExprAssign>
+1 impl crate::expr::<ToTokens for ExprAsync>
+1 impl crate::expr::<ToTokens for ExprAwait>
+1 impl crate::expr::<ToTokens for ExprBlock>
+1 impl crate::expr::<ToTokens for ExprBreak>
+1 impl crate::expr::<ToTokens for ExprClosure>
+1 impl crate::expr::<ToTokens for ExprConst>
+1 impl crate::expr::<ToTokens for ExprContinue>
+1 impl crate::expr::<ToTokens for ExprForLoop>
+1 impl crate::expr::<ToTokens for ExprIf>
+1 impl crate::expr::<ToTokens for ExprInfer>
+1 impl crate::expr::<ToTokens for ExprLet>
+1 impl crate::expr::<ToTokens for ExprLoop>
+1 impl crate::expr::<ToTokens for ExprMatch>
+1 impl crate::expr::<ToTokens for ExprRange>
+1 impl crate::expr::<ToTokens for ExprRawAddr>
+1 impl crate::expr::<ToTokens for ExprRepeat>
+1 impl crate::expr::<ToTokens for ExprReturn>
+1 impl crate::expr::<ToTokens for ExprTry>
+1 impl crate::expr::<ToTokens for ExprTryBlock>
+1 impl crate::expr::<ToTokens for ExprUnsafe>
+1 impl crate::expr::<ToTokens for ExprWhile>
+1 impl crate::expr::<ToTokens for ExprYield>
+1 impl crate::expr::parsing::<Parse for Expr>
+1 impl crate::expr::parsing::<Parse for ExprLit>
+1 impl crate::expr::parsing::<Parse for ExprMacro>
+1 impl crate::expr::parsing::<Parse for ExprPath>
+1 impl crate::expr::parsing::<Parse for ExprStruct>
+1 impl crate::expr::parsing::<Parse for FieldValue>
+1 impl crate::expr::parsing::<Parse for Index>
+1 impl crate::expr::parsing::<Parse for Member>
+1 impl crate::expr::printing::<ToTokens for ExprBinary>
+1 impl crate::expr::printing::<ToTokens for ExprCall>
+1 impl crate::expr::printing::<ToTokens for ExprCast>
+1 impl crate::expr::printing::<ToTokens for ExprField>
+1 impl crate::expr::printing::<ToTokens for ExprGroup>
+1 impl crate::expr::printing::<ToTokens for ExprIndex>
+1 impl crate::expr::printing::<ToTokens for ExprLit>
+1 impl crate::expr::printing::<ToTokens for ExprMacro>
+1 impl crate::expr::printing::<ToTokens for ExprMethodCall>
+1 impl crate::expr::printing::<ToTokens for ExprParen>
+1 impl crate::expr::printing::<ToTokens for ExprPath>
+1 impl crate::expr::printing::<ToTokens for ExprReference>
+1 impl crate::expr::printing::<ToTokens for ExprStruct>
+1 impl crate::expr::printing::<ToTokens for ExprTuple>
+1 impl crate::expr::printing::<ToTokens for ExprUnary>
+1 impl crate::expr::printing::<ToTokens for FieldValue>
+1 impl crate::expr::printing::<ToTokens for Index>
+1 impl crate::expr::printing::<ToTokens for Member>
+1 impl crate::ext::<CustomToken for IdentAny>
+1 impl crate::ext::<IdentExt for Ident>
+1 impl crate::ext::<Peek for PeekFn>
+1 impl crate::ext::<Sealed for PeekFn>
+1 impl crate::ext::private::<Clone for PeekFn>
+1 impl crate::ext::private::<Copy for PeekFn>
+1 impl crate::ext::private::<Sealed for Ident>
+1 impl crate::fixup::<Clone for FixupContext>
+1 impl crate::fixup::<Copy for FixupContext>
+1 impl crate::fixup::<FixupContext>
+1 impl crate::gen::clone::<Clone for Abi>
+1 impl crate::gen::clone::<Clone for AngleBracketedGenericArguments>
+1 impl crate::gen::clone::<Clone for AssocConst>
+1 impl crate::gen::clone::<Clone for AssocType>
+1 impl crate::gen::clone::<Clone for AttrStyle>
+1 impl crate::gen::clone::<Clone for Attribute>
+1 impl crate::gen::clone::<Clone for BareFnArg>
+1 impl crate::gen::clone::<Clone for BareVariadic>
+1 impl crate::gen::clone::<Clone for BinOp>
+1 impl crate::gen::clone::<Clone for BoundLifetimes>
+1 impl crate::gen::clone::<Clone for ConstParam>
+1 impl crate::gen::clone::<Clone for Constraint>
+1 impl crate::gen::clone::<Clone for Data>
+1 impl crate::gen::clone::<Clone for DataEnum>
+1 impl crate::gen::clone::<Clone for DataStruct>
+1 impl crate::gen::clone::<Clone for DataUnion>
+1 impl crate::gen::clone::<Clone for DeriveInput>
+1 impl crate::gen::clone::<Clone for Expr>
+1 impl crate::gen::clone::<Clone for ExprBinary>
+1 impl crate::gen::clone::<Clone for ExprCall>
+1 impl crate::gen::clone::<Clone for ExprCast>
+1 impl crate::gen::clone::<Clone for ExprField>
+1 impl crate::gen::clone::<Clone for ExprGroup>
+1 impl crate::gen::clone::<Clone for ExprIndex>
+1 impl crate::gen::clone::<Clone for ExprLit>
+1 impl crate::gen::clone::<Clone for ExprMacro>
+1 impl crate::gen::clone::<Clone for ExprMethodCall>
+1 impl crate::gen::clone::<Clone for ExprParen>
+1 impl crate::gen::clone::<Clone for ExprPath>
+1 impl crate::gen::clone::<Clone for ExprReference>
+1 impl crate::gen::clone::<Clone for ExprStruct>
+1 impl crate::gen::clone::<Clone for ExprTuple>
+1 impl crate::gen::clone::<Clone for ExprUnary>
+1 impl crate::gen::clone::<Clone for Field>
+1 impl crate::gen::clone::<Clone for FieldMutability>
+1 impl crate::gen::clone::<Clone for FieldValue>
+1 impl crate::gen::clone::<Clone for Fields>
+1 impl crate::gen::clone::<Clone for FieldsNamed>
+1 impl crate::gen::clone::<Clone for FieldsUnnamed>
+1 impl crate::gen::clone::<Clone for GenericArgument>
+1 impl crate::gen::clone::<Clone for GenericParam>
+1 impl crate::gen::clone::<Clone for Generics>
+1 impl crate::gen::clone::<Clone for Index>
+1 impl crate::gen::clone::<Clone for LifetimeParam>
+1 impl crate::gen::clone::<Clone for Lit>
+1 impl crate::gen::clone::<Clone for LitBool>
+1 impl crate::gen::clone::<Clone for Macro>
+1 impl crate::gen::clone::<Clone for MacroDelimiter>
+1 impl crate::gen::clone::<Clone for Member>
+1 impl crate::gen::clone::<Clone for Meta>
+1 impl crate::gen::clone::<Clone for MetaList>
+1 impl crate::gen::clone::<Clone for MetaNameValue>
+1 impl crate::gen::clone::<Clone for ParenthesizedGenericArguments>
+1 impl crate::gen::clone::<Clone for Path>
+1 impl crate::gen::clone::<Clone for PathArguments>
+1 impl crate::gen::clone::<Clone for PathSegment>
+1 impl crate::gen::clone::<Clone for PredicateLifetime>
+1 impl crate::gen::clone::<Clone for PredicateType>
+1 impl crate::gen::clone::<Clone for QSelf>
+1 impl crate::gen::clone::<Clone for ReturnType>
+1 impl crate::gen::clone::<Clone for TraitBound>
+1 impl crate::gen::clone::<Clone for TraitBoundModifier>
+1 impl crate::gen::clone::<Clone for Type>
+1 impl crate::gen::clone::<Clone for TypeArray>
+1 impl crate::gen::clone::<Clone for TypeBareFn>
+1 impl crate::gen::clone::<Clone for TypeGroup>
+1 impl crate::gen::clone::<Clone for TypeImplTrait>
+1 impl crate::gen::clone::<Clone for TypeInfer>
+1 impl crate::gen::clone::<Clone for TypeMacro>
+1 impl crate::gen::clone::<Clone for TypeNever>
+1 impl crate::gen::clone::<Clone for TypeParam>
+1 impl crate::gen::clone::<Clone for TypeParamBound>
+1 impl crate::gen::clone::<Clone for TypeParen>
+1 impl crate::gen::clone::<Clone for TypePath>
+1 impl crate::gen::clone::<Clone for TypePtr>
+1 impl crate::gen::clone::<Clone for TypeReference>
+1 impl crate::gen::clone::<Clone for TypeSlice>
+1 impl crate::gen::clone::<Clone for TypeTraitObject>
+1 impl crate::gen::clone::<Clone for TypeTuple>
+1 impl crate::gen::clone::<Clone for UnOp>
+1 impl crate::gen::clone::<Clone for Variant>
+1 impl crate::gen::clone::<Clone for VisRestricted>
+1 impl crate::gen::clone::<Clone for Visibility>
+1 impl crate::gen::clone::<Clone for WhereClause>
+1 impl crate::gen::clone::<Clone for WherePredicate>
+1 impl crate::gen::clone::<Copy for AttrStyle>
+1 impl crate::gen::clone::<Copy for BinOp>
+1 impl crate::gen::clone::<Copy for TraitBoundModifier>
+1 impl crate::gen::clone::<Copy for UnOp>
+1 impl crate::generics::<Clone for ImplGenerics>
+1 impl crate::generics::<Clone for Turbofish>
+1 impl crate::generics::<Clone for TypeGenerics>
+1 impl crate::generics::<Default for BoundLifetimes>
+1 impl crate::generics::<Default for Generics>
+3 impl crate::generics::<From for GenericParam>
+1 impl crate::generics::<From for TypeParam>
+3 impl crate::generics::<From for TypeParamBound>
+2 impl crate::generics::<From for WherePredicate>
+1 impl crate::generics::<Generics>
+1 impl crate::generics::<Iterator for ConstParams>
+1 impl crate::generics::<Iterator for ConstParamsMut>
+1 impl crate::generics::<Iterator for Lifetimes>
+1 impl crate::generics::<Iterator for LifetimesMut>
+1 impl crate::generics::<Iterator for TypeParams>
+1 impl crate::generics::<Iterator for TypeParamsMut>
+1 impl crate::generics::<LifetimeParam>
+1 impl crate::generics::<ToTokens for GenericParam>
+1 impl crate::generics::<ToTokens for PreciseCapture>
+1 impl crate::generics::<ToTokens for TypeParamBound>
+1 impl crate::generics::<ToTokens for WherePredicate>
+1 impl crate::generics::<TypeGenerics>
+1 impl crate::generics::parsing::<Parse for BoundLifetimes>
+1 impl crate::generics::parsing::<Parse for ConstParam>
+1 impl crate::generics::parsing::<Parse for GenericParam>
+1 impl crate::generics::parsing::<Parse for Generics>
+1 impl crate::generics::parsing::<Parse for LifetimeParam>
+2 impl crate::generics::parsing::<Parse for Option>
+1 impl crate::generics::parsing::<Parse for TraitBound>
+1 impl crate::generics::parsing::<Parse for TraitBoundModifier>
+1 impl crate::generics::parsing::<Parse for TypeParam>
+1 impl crate::generics::parsing::<Parse for TypeParamBound>
+1 impl crate::generics::parsing::<Parse for WhereClause>
+1 impl crate::generics::parsing::<Parse for WherePredicate>
+1 impl crate::generics::parsing::<TypeParamBound>
+1 impl crate::generics::printing::<ToTokens for BoundLifetimes>
+1 impl crate::generics::printing::<ToTokens for ConstParam>
+1 impl crate::generics::printing::<ToTokens for Generics>
+1 impl crate::generics::printing::<ToTokens for ImplGenerics>
+1 impl crate::generics::printing::<ToTokens for LifetimeParam>
+1 impl crate::generics::printing::<ToTokens for PredicateLifetime>
+1 impl crate::generics::printing::<ToTokens for PredicateType>
+1 impl crate::generics::printing::<ToTokens for TraitBound>
+1 impl crate::generics::printing::<ToTokens for TraitBoundModifier>
+1 impl crate::generics::printing::<ToTokens for Turbofish>
+1 impl crate::generics::printing::<ToTokens for TypeGenerics>
+1 impl crate::generics::printing::<ToTokens for TypeParam>
+1 impl crate::generics::printing::<ToTokens for WhereClause>
+6 impl crate::ident::<From for Ident>
+1 impl crate::ident::parsing::<Parse for Ident>
+1 impl crate::ident::parsing::<Token for Ident>
+1 impl crate::lifetime::<Clone for Lifetime>
+1 impl crate::lifetime::<Display for Lifetime>
+1 impl crate::lifetime::<Eq for Lifetime>
+1 impl crate::lifetime::<Hash for Lifetime>
+1 impl crate::lifetime::<Lifetime>
+1 impl crate::lifetime::<Ord for Lifetime>
+1 impl crate::lifetime::<PartialEq for Lifetime>
+1 impl crate::lifetime::<PartialOrd for Lifetime>
+1 impl crate::lifetime::parsing::<Parse for Lifetime>
+1 impl crate::lifetime::printing::<ToTokens for Lifetime>
+1 impl crate::lit::<Clone for LitByte>
+1 impl crate::lit::<Clone for LitByteStr>
+1 impl crate::lit::<Clone for LitCStr>
+1 impl crate::lit::<Clone for LitChar>
+1 impl crate::lit::<Clone for LitFloat>
+1 impl crate::lit::<Clone for LitFloatRepr>
+1 impl crate::lit::<Clone for LitInt>
+1 impl crate::lit::<Clone for LitIntRepr>
+1 impl crate::lit::<Clone for LitRepr>
+1 impl crate::lit::<Clone for LitStr>
+1 impl crate::lit::<Display for LitFloat>
+1 impl crate::lit::<Display for LitInt>
+8 impl crate::lit::<From for Lit>
+1 impl crate::lit::<From for LitFloat>
+1 impl crate::lit::<From for LitInt>
+1 impl crate::lit::<LitBool>
+1 impl crate::lit::<LitByte>
+1 impl crate::lit::<LitByteStr>
+1 impl crate::lit::<LitCStr>
+1 impl crate::lit::<LitChar>
+1 impl crate::lit::<LitFloat>
+1 impl crate::lit::<LitInt>
+1 impl crate::lit::<LitStr>
+1 impl crate::lit::<ToTokens for Lit>
+1 impl crate::lit::parsing::<Parse for Lit>
+1 impl crate::lit::parsing::<Parse for LitBool>
+1 impl crate::lit::parsing::<Parse for LitByte>
+1 impl crate::lit::parsing::<Parse for LitByteStr>
+1 impl crate::lit::parsing::<Parse for LitCStr>
+1 impl crate::lit::parsing::<Parse for LitChar>
+1 impl crate::lit::parsing::<Parse for LitFloat>
+1 impl crate::lit::parsing::<Parse for LitInt>
+1 impl crate::lit::parsing::<Parse for LitStr>
+1 impl crate::lit::parsing::<Sealed for Lit>
+1 impl crate::lit::parsing::<Sealed for LitBool>
+1 impl crate::lit::parsing::<Sealed for LitByte>
+1 impl crate::lit::parsing::<Sealed for LitByteStr>
+1 impl crate::lit::parsing::<Sealed for LitCStr>
+1 impl crate::lit::parsing::<Sealed for LitChar>
+1 impl crate::lit::parsing::<Sealed for LitFloat>
+1 impl crate::lit::parsing::<Sealed for LitInt>
+1 impl crate::lit::parsing::<Sealed for LitStr>
+1 impl crate::lit::parsing::<Token for Lit>
+1 impl crate::lit::parsing::<Token for LitBool>
+1 impl crate::lit::parsing::<Token for LitByte>
+1 impl crate::lit::parsing::<Token for LitByteStr>
+1 impl crate::lit::parsing::<Token for LitCStr>
+1 impl crate::lit::parsing::<Token for LitChar>
+1 impl crate::lit::parsing::<Token for LitFloat>
+1 impl crate::lit::parsing::<Token for LitInt>
+1 impl crate::lit::parsing::<Token for LitStr>
+1 impl crate::lit::printing::<ToTokens for LitBool>
+1 impl crate::lit::printing::<ToTokens for LitByte>
+1 impl crate::lit::printing::<ToTokens for LitByteStr>
+1 impl crate::lit::printing::<ToTokens for LitCStr>
+1 impl crate::lit::printing::<ToTokens for LitChar>
+1 impl crate::lit::printing::<ToTokens for LitFloat>
+1 impl crate::lit::printing::<ToTokens for LitInt>
+1 impl crate::lit::printing::<ToTokens for LitStr>
+1 impl crate::lit::value::<Lit>
+1 impl crate::lookahead::<Clone for End>
+1 impl crate::lookahead::<Copy for End>
+1 impl crate::lookahead::<CustomToken for End>
+1 impl crate::lookahead::<IntoSpans for TokenMarker>
+1 impl crate::lookahead::<Lookahead1>
+1 impl crate::lookahead::<Peek for End>
+1 impl crate::lookahead::<Peek for F>
+1 impl crate::lookahead::<Sealed for End>
+1 impl crate::lookahead::<Sealed for F>
+1 impl crate::mac::<Macro>
+1 impl crate::mac::<MacroDelimiter>
+1 impl crate::mac::parsing::<Parse for Macro>
+1 impl crate::mac::printing::<MacroDelimiter>
+1 impl crate::mac::printing::<ToTokens for Macro>
+1 impl crate::meta::<ParseNestedMeta>
+1 impl crate::op::parsing::<Parse for BinOp>
+1 impl crate::op::parsing::<Parse for UnOp>
+1 impl crate::op::printing::<ToTokens for BinOp>
+1 impl crate::op::printing::<ToTokens for UnOp>
+1 impl crate::parse::<Clone for Nothing>
+1 impl crate::parse::<Clone for StepCursor>
+1 impl crate::parse::<Clone for Unexpected>
+1 impl crate::parse::<Copy for Nothing>
+1 impl crate::parse::<Copy for StepCursor>
+1 impl crate::parse::<Debug for ParseBuffer>
+1 impl crate::parse::<Default for Unexpected>
+1 impl crate::parse::<Deref for StepCursor>
+1 impl crate::parse::<Display for ParseBuffer>
+1 impl crate::parse::<Drop for ParseBuffer>
+1 impl crate::parse::<Parse for Box>
+1 impl crate::parse::<Parse for Group>
+1 impl crate::parse::<Parse for Literal>
+1 impl crate::parse::<Parse for Nothing>
+1 impl crate::parse::<Parse for Option>
+1 impl crate::parse::<Parse for Punct>
+1 impl crate::parse::<Parse for TokenStream>
+1 impl crate::parse::<Parse for TokenTree>
+1 impl crate::parse::<ParseBuffer>
+1 impl crate::parse::<Parser for F>
+1 impl crate::parse::<RefUnwindSafe for ParseBuffer>
+1 impl crate::parse::<StepCursor>
+1 impl crate::parse::<ToTokens for Nothing>
+1 impl crate::parse::<UnwindSafe for ParseBuffer>
+1 impl crate::parse::discouraged::<AnyDelimiter for ParseBuffer>
+1 impl crate::parse::discouraged::<Speculative for ParseBuffer>
+1 impl crate::parse_quote::<ParseQuote for Attribute>
+1 impl crate::parse_quote::<ParseQuote for Field>
+1 impl crate::parse_quote::<ParseQuote for Punctuated>
+1 impl crate::parse_quote::<ParseQuote for T>
+1 impl crate::parse_quote::<ParseQuote for Vec>
+1 impl crate::path::<Default for PathArguments>
+1 impl crate::path::<From for Path>
+1 impl crate::path::<From for PathSegment>
+1 impl crate::path::<Path>
+1 impl crate::path::<PathArguments>
+1 impl crate::path::parsing::<AngleBracketedGenericArguments>
+1 impl crate::path::parsing::<Parse for AngleBracketedGenericArguments>
+1 impl crate::path::parsing::<Parse for GenericArgument>
+1 impl crate::path::parsing::<Parse for ParenthesizedGenericArguments>
+1 impl crate::path::parsing::<Parse for Path>
+1 impl crate::path::parsing::<Parse for PathSegment>
+1 impl crate::path::parsing::<Path>
+1 impl crate::path::parsing::<PathSegment>
+1 impl crate::path::printing::<Clone for PathStyle>
+1 impl crate::path::printing::<Copy for PathStyle>
+1 impl crate::path::printing::<Spanned for QSelf>
+1 impl crate::path::printing::<ToTokens for AngleBracketedGenericArguments>
+1 impl crate::path::printing::<ToTokens for AssocConst>
+1 impl crate::path::printing::<ToTokens for AssocType>
+1 impl crate::path::printing::<ToTokens for Constraint>
+1 impl crate::path::printing::<ToTokens for GenericArgument>
+1 impl crate::path::printing::<ToTokens for ParenthesizedGenericArguments>
+1 impl crate::path::printing::<ToTokens for Path>
+1 impl crate::path::printing::<ToTokens for PathArguments>
+1 impl crate::path::printing::<ToTokens for PathSegment>
+1 impl crate::precedence::<Clone for Precedence>
+1 impl crate::precedence::<Copy for Precedence>
+1 impl crate::precedence::<PartialEq for Precedence>
+1 impl crate::precedence::<PartialOrd for Precedence>
+1 impl crate::precedence::<Precedence>
+1 impl crate::print::<ToTokens for TokensOrDefault>
+1 impl crate::punctuated::<Clone for IntoIter>
+1 impl crate::punctuated::<Clone for IntoPairs>
+1 impl crate::punctuated::<Clone for Iter>
+1 impl crate::punctuated::<Clone for Pair>
+1 impl crate::punctuated::<Clone for Pairs>
+1 impl crate::punctuated::<Clone for PrivateIter>
+1 impl crate::punctuated::<Clone for Punctuated>
+1 impl crate::punctuated::<Copy for Pair>
+1 impl crate::punctuated::<Default for Punctuated>
+1 impl crate::punctuated::<DoubleEndedIterator for IntoIter>
+1 impl crate::punctuated::<DoubleEndedIterator for IntoPairs>
+1 impl crate::punctuated::<DoubleEndedIterator for Iter>
+1 impl crate::punctuated::<DoubleEndedIterator for IterMut>
+1 impl crate::punctuated::<DoubleEndedIterator for Pairs>
+1 impl crate::punctuated::<DoubleEndedIterator for PairsMut>
+1 impl crate::punctuated::<DoubleEndedIterator for PrivateIter>
+1 impl crate::punctuated::<DoubleEndedIterator for PrivateIterMut>
+1 impl crate::punctuated::<ExactSizeIterator for IntoIter>
+1 impl crate::punctuated::<ExactSizeIterator for IntoPairs>
+1 impl crate::punctuated::<ExactSizeIterator for Iter>
+1 impl crate::punctuated::<ExactSizeIterator for IterMut>
+1 impl crate::punctuated::<ExactSizeIterator for Pairs>
+1 impl crate::punctuated::<ExactSizeIterator for PairsMut>
+1 impl crate::punctuated::<ExactSizeIterator for PrivateIter>
+1 impl crate::punctuated::<ExactSizeIterator for PrivateIterMut>
+2 impl crate::punctuated::<Extend for Punctuated>
+2 impl crate::punctuated::<FromIterator for Punctuated>
+1 impl crate::punctuated::<Index for Punctuated>
+1 impl crate::punctuated::<IndexMut for Punctuated>
+2 impl crate::punctuated::<IntoIterator for &Punctuated>
+1 impl crate::punctuated::<IntoIterator for Punctuated>
+1 impl crate::punctuated::<IterMutTrait for I>
+1 impl crate::punctuated::<IterTrait for I>
+1 impl crate::punctuated::<Iterator for IntoIter>
+1 impl crate::punctuated::<Iterator for IntoPairs>
+1 impl crate::punctuated::<Iterator for Iter>
+1 impl crate::punctuated::<Iterator for IterMut>
+1 impl crate::punctuated::<Iterator for Pairs>
+1 impl crate::punctuated::<Iterator for PairsMut>
+1 impl crate::punctuated::<Iterator for PrivateIter>
+1 impl crate::punctuated::<Iterator for PrivateIterMut>
+2 impl crate::punctuated::<Pair>
+1 impl crate::punctuated::<Punctuated>
+1 impl crate::punctuated::<TrivialDrop for PrivateIter>
+1 impl crate::punctuated::<TrivialDrop for PrivateIterMut>
+1 impl crate::punctuated::printing::<ToTokens for Pair>
+1 impl crate::punctuated::printing::<ToTokens for Punctuated>
+1 impl crate::restriction::parsing::<Parse for Visibility>
+1 impl crate::restriction::parsing::<Visibility>
+1 impl crate::restriction::printing::<ToTokens for VisRestricted>
+1 impl crate::restriction::printing::<ToTokens for Visibility>
+1 impl crate::span::<IntoSpans for DelimSpan>
+5 impl crate::span::<IntoSpans for Span>
+3 impl crate::span::<IntoSpans for [Span; _]>
+1 impl crate::spanned::<Spanned for T>
+1 impl crate::spanned::private::<Sealed for QSelf>
+1 impl crate::spanned::private::<Sealed for T>
+1 impl crate::thread::<Clone for ThreadBound>
+1 impl crate::thread::<Copy for ThreadBound>
+1 impl crate::thread::<Debug for ThreadBound>
+1 impl crate::thread::<Send for ThreadBound>
+1 impl crate::thread::<Sync for ThreadBound>
+1 impl crate::thread::<ThreadBound>
+1 impl crate::token::<Brace>
+1 impl crate::token::<Bracket>
+1 impl crate::token::<Clone for Abstract>
+1 impl crate::token::<Clone for And>
+1 impl crate::token::<Clone for AndAnd>
+1 impl crate::token::<Clone for AndEq>
+1 impl crate::token::<Clone for As>
+1 impl crate::token::<Clone for Async>
+1 impl crate::token::<Clone for At>
+1 impl crate::token::<Clone for Auto>
+1 impl crate::token::<Clone for Await>
+1 impl crate::token::<Clone for Become>
+1 impl crate::token::<Clone for Box>
+1 impl crate::token::<Clone for Brace>
+1 impl crate::token::<Clone for Bracket>
+1 impl crate::token::<Clone for Break>
+1 impl crate::token::<Clone for Caret>
+1 impl crate::token::<Clone for CaretEq>
+1 impl crate::token::<Clone for Colon>
+1 impl crate::token::<Clone for Comma>
+1 impl crate::token::<Clone for Const>
+1 impl crate::token::<Clone for Continue>
+1 impl crate::token::<Clone for Crate>
+1 impl crate::token::<Clone for Default>
+1 impl crate::token::<Clone for Do>
+1 impl crate::token::<Clone for Dollar>
+1 impl crate::token::<Clone for Dot>
+1 impl crate::token::<Clone for DotDot>
+1 impl crate::token::<Clone for DotDotDot>
+1 impl crate::token::<Clone for DotDotEq>
+1 impl crate::token::<Clone for Dyn>
+1 impl crate::token::<Clone for Else>
+1 impl crate::token::<Clone for Enum>
+1 impl crate::token::<Clone for Eq>
+1 impl crate::token::<Clone for EqEq>
+1 impl crate::token::<Clone for Extern>
+1 impl crate::token::<Clone for FatArrow>
+1 impl crate::token::<Clone for Final>
+1 impl crate::token::<Clone for Fn>
+1 impl crate::token::<Clone for For>
+1 impl crate::token::<Clone for Ge>
+1 impl crate::token::<Clone for Group>
+1 impl crate::token::<Clone for Gt>
+1 impl crate::token::<Clone for If>
+1 impl crate::token::<Clone for Impl>
+1 impl crate::token::<Clone for In>
+1 impl crate::token::<Clone for LArrow>
+1 impl crate::token::<Clone for Le>
+1 impl crate::token::<Clone for Let>
+1 impl crate::token::<Clone for Loop>
+1 impl crate::token::<Clone for Lt>
+1 impl crate::token::<Clone for Macro>
+1 impl crate::token::<Clone for Match>
+1 impl crate::token::<Clone for Minus>
+1 impl crate::token::<Clone for MinusEq>
+1 impl crate::token::<Clone for Mod>
+1 impl crate::token::<Clone for Move>
+1 impl crate::token::<Clone for Mut>
+1 impl crate::token::<Clone for Ne>
+1 impl crate::token::<Clone for Not>
+1 impl crate::token::<Clone for Or>
+1 impl crate::token::<Clone for OrEq>
+1 impl crate::token::<Clone for OrOr>
+1 impl crate::token::<Clone for Override>
+1 impl crate::token::<Clone for Paren>
+1 impl crate::token::<Clone for PathSep>
+1 impl crate::token::<Clone for Percent>
+1 impl crate::token::<Clone for PercentEq>
+1 impl crate::token::<Clone for Plus>
+1 impl crate::token::<Clone for PlusEq>
+1 impl crate::token::<Clone for Pound>
+1 impl crate::token::<Clone for Priv>
+1 impl crate::token::<Clone for Pub>
+1 impl crate::token::<Clone for Question>
+1 impl crate::token::<Clone for RArrow>
+1 impl crate::token::<Clone for Raw>
+1 impl crate::token::<Clone for Ref>
+1 impl crate::token::<Clone for Return>
+1 impl crate::token::<Clone for SelfType>
+1 impl crate::token::<Clone for SelfValue>
+1 impl crate::token::<Clone for Semi>
+1 impl crate::token::<Clone for Shl>
+1 impl crate::token::<Clone for ShlEq>
+1 impl crate::token::<Clone for Shr>
+1 impl crate::token::<Clone for ShrEq>
+1 impl crate::token::<Clone for Slash>
+1 impl crate::token::<Clone for SlashEq>
+1 impl crate::token::<Clone for Star>
+1 impl crate::token::<Clone for StarEq>
+1 impl crate::token::<Clone for Static>
+1 impl crate::token::<Clone for Struct>
+1 impl crate::token::<Clone for Super>
+1 impl crate::token::<Clone for Tilde>
+1 impl crate::token::<Clone for Trait>
+1 impl crate::token::<Clone for Try>
+1 impl crate::token::<Clone for Type>
+1 impl crate::token::<Clone for Typeof>
+1 impl crate::token::<Clone for Underscore>
+1 impl crate::token::<Clone for Union>
+1 impl crate::token::<Clone for Unsafe>
+1 impl crate::token::<Clone for Unsized>
+1 impl crate::token::<Clone for Use>
+1 impl crate::token::<Clone for Virtual>
+1 impl crate::token::<Clone for Where>
+1 impl crate::token::<Clone for While>
+1 impl crate::token::<Clone for Yield>
+1 impl crate::token::<Copy for Abstract>
+1 impl crate::token::<Copy for And>
+1 impl crate::token::<Copy for AndAnd>
+1 impl crate::token::<Copy for AndEq>
+1 impl crate::token::<Copy for As>
+1 impl crate::token::<Copy for Async>
+1 impl crate::token::<Copy for At>
+1 impl crate::token::<Copy for Auto>
+1 impl crate::token::<Copy for Await>
+1 impl crate::token::<Copy for Become>
+1 impl crate::token::<Copy for Box>
+1 impl crate::token::<Copy for Brace>
+1 impl crate::token::<Copy for Bracket>
+1 impl crate::token::<Copy for Break>
+1 impl crate::token::<Copy for Caret>
+1 impl crate::token::<Copy for CaretEq>
+1 impl crate::token::<Copy for Colon>
+1 impl crate::token::<Copy for Comma>
+1 impl crate::token::<Copy for Const>
+1 impl crate::token::<Copy for Continue>
+1 impl crate::token::<Copy for Crate>
+1 impl crate::token::<Copy for Default>
+1 impl crate::token::<Copy for Do>
+1 impl crate::token::<Copy for Dollar>
+1 impl crate::token::<Copy for Dot>
+1 impl crate::token::<Copy for DotDot>
+1 impl crate::token::<Copy for DotDotDot>
+1 impl crate::token::<Copy for DotDotEq>
+1 impl crate::token::<Copy for Dyn>
+1 impl crate::token::<Copy for Else>
+1 impl crate::token::<Copy for Enum>
+1 impl crate::token::<Copy for Eq>
+1 impl crate::token::<Copy for EqEq>
+1 impl crate::token::<Copy for Extern>
+1 impl crate::token::<Copy for FatArrow>
+1 impl crate::token::<Copy for Final>
+1 impl crate::token::<Copy for Fn>
+1 impl crate::token::<Copy for For>
+1 impl crate::token::<Copy for Ge>
+1 impl crate::token::<Copy for Group>
+1 impl crate::token::<Copy for Gt>
+1 impl crate::token::<Copy for If>
+1 impl crate::token::<Copy for Impl>
+1 impl crate::token::<Copy for In>
+1 impl crate::token::<Copy for LArrow>
+1 impl crate::token::<Copy for Le>
+1 impl crate::token::<Copy for Let>
+1 impl crate::token::<Copy for Loop>
+1 impl crate::token::<Copy for Lt>
+1 impl crate::token::<Copy for Macro>
+1 impl crate::token::<Copy for Match>
+1 impl crate::token::<Copy for Minus>
+1 impl crate::token::<Copy for MinusEq>
+1 impl crate::token::<Copy for Mod>
+1 impl crate::token::<Copy for Move>
+1 impl crate::token::<Copy for Mut>
+1 impl crate::token::<Copy for Ne>
+1 impl crate::token::<Copy for Not>
+1 impl crate::token::<Copy for Or>
+1 impl crate::token::<Copy for OrEq>
+1 impl crate::token::<Copy for OrOr>
+1 impl crate::token::<Copy for Override>
+1 impl crate::token::<Copy for Paren>
+1 impl crate::token::<Copy for PathSep>
+1 impl crate::token::<Copy for Percent>
+1 impl crate::token::<Copy for PercentEq>
+1 impl crate::token::<Copy for Plus>
+1 impl crate::token::<Copy for PlusEq>
+1 impl crate::token::<Copy for Pound>
+1 impl crate::token::<Copy for Priv>
+1 impl crate::token::<Copy for Pub>
+1 impl crate::token::<Copy for Question>
+1 impl crate::token::<Copy for RArrow>
+1 impl crate::token::<Copy for Raw>
+1 impl crate::token::<Copy for Ref>
+1 impl crate::token::<Copy for Return>
+1 impl crate::token::<Copy for SelfType>
+1 impl crate::token::<Copy for SelfValue>
+1 impl crate::token::<Copy for Semi>
+1 impl crate::token::<Copy for Shl>
+1 impl crate::token::<Copy for ShlEq>
+1 impl crate::token::<Copy for Shr>
+1 impl crate::token::<Copy for ShrEq>
+1 impl crate::token::<Copy for Slash>
+1 impl crate::token::<Copy for SlashEq>
+1 impl crate::token::<Copy for Star>
+1 impl crate::token::<Copy for StarEq>
+1 impl crate::token::<Copy for Static>
+1 impl crate::token::<Copy for Struct>
+1 impl crate::token::<Copy for Super>
+1 impl crate::token::<Copy for Tilde>
+1 impl crate::token::<Copy for Trait>
+1 impl crate::token::<Copy for Try>
+1 impl crate::token::<Copy for Type>
+1 impl crate::token::<Copy for Typeof>
+1 impl crate::token::<Copy for Underscore>
+1 impl crate::token::<Copy for Union>
+1 impl crate::token::<Copy for Unsafe>
+1 impl crate::token::<Copy for Unsized>
+1 impl crate::token::<Copy for Use>
+1 impl crate::token::<Copy for Virtual>
+1 impl crate::token::<Copy for Where>
+1 impl crate::token::<Copy for While>
+1 impl crate::token::<Copy for Yield>
+1 impl crate::token::<Default for Abstract>
+1 impl crate::token::<Default for And>
+1 impl crate::token::<Default for AndAnd>
+1 impl crate::token::<Default for AndEq>
+1 impl crate::token::<Default for As>
+1 impl crate::token::<Default for Async>
+1 impl crate::token::<Default for At>
+1 impl crate::token::<Default for Auto>
+1 impl crate::token::<Default for Await>
+1 impl crate::token::<Default for Become>
+1 impl crate::token::<Default for Box>
+1 impl crate::token::<Default for Brace>
+1 impl crate::token::<Default for Bracket>
+1 impl crate::token::<Default for Break>
+1 impl crate::token::<Default for Caret>
+1 impl crate::token::<Default for CaretEq>
+1 impl crate::token::<Default for Colon>
+1 impl crate::token::<Default for Comma>
+1 impl crate::token::<Default for Const>
+1 impl crate::token::<Default for Continue>
+1 impl crate::token::<Default for Crate>
+1 impl crate::token::<Default for Default>
+1 impl crate::token::<Default for Do>
+1 impl crate::token::<Default for Dollar>
+1 impl crate::token::<Default for Dot>
+1 impl crate::token::<Default for DotDot>
+1 impl crate::token::<Default for DotDotDot>
+1 impl crate::token::<Default for DotDotEq>
+1 impl crate::token::<Default for Dyn>
+1 impl crate::token::<Default for Else>
+1 impl crate::token::<Default for Enum>
+1 impl crate::token::<Default for Eq>
+1 impl crate::token::<Default for EqEq>
+1 impl crate::token::<Default for Extern>
+1 impl crate::token::<Default for FatArrow>
+1 impl crate::token::<Default for Final>
+1 impl crate::token::<Default for Fn>
+1 impl crate::token::<Default for For>
+1 impl crate::token::<Default for Ge>
+1 impl crate::token::<Default for Group>
+1 impl crate::token::<Default for Gt>
+1 impl crate::token::<Default for If>
+1 impl crate::token::<Default for Impl>
+1 impl crate::token::<Default for In>
+1 impl crate::token::<Default for LArrow>
+1 impl crate::token::<Default for Le>
+1 impl crate::token::<Default for Let>
+1 impl crate::token::<Default for Loop>
+1 impl crate::token::<Default for Lt>
+1 impl crate::token::<Default for Macro>
+1 impl crate::token::<Default for Match>
+1 impl crate::token::<Default for Minus>
+1 impl crate::token::<Default for MinusEq>
+1 impl crate::token::<Default for Mod>
+1 impl crate::token::<Default for Move>
+1 impl crate::token::<Default for Mut>
+1 impl crate::token::<Default for Ne>
+1 impl crate::token::<Default for Not>
+1 impl crate::token::<Default for Or>
+1 impl crate::token::<Default for OrEq>
+1 impl crate::token::<Default for OrOr>
+1 impl crate::token::<Default for Override>
+1 impl crate::token::<Default for Paren>
+1 impl crate::token::<Default for PathSep>
+1 impl crate::token::<Default for Percent>
+1 impl crate::token::<Default for PercentEq>
+1 impl crate::token::<Default for Plus>
+1 impl crate::token::<Default for PlusEq>
+1 impl crate::token::<Default for Pound>
+1 impl crate::token::<Default for Priv>
+1 impl crate::token::<Default for Pub>
+1 impl crate::token::<Default for Question>
+1 impl crate::token::<Default for RArrow>
+1 impl crate::token::<Default for Raw>
+1 impl crate::token::<Default for Ref>
+1 impl crate::token::<Default for Return>
+1 impl crate::token::<Default for SelfType>
+1 impl crate::token::<Default for SelfValue>
+1 impl crate::token::<Default for Semi>
+1 impl crate::token::<Default for Shl>
+1 impl crate::token::<Default for ShlEq>
+1 impl crate::token::<Default for Shr>
+1 impl crate::token::<Default for ShrEq>
+1 impl crate::token::<Default for Slash>
+1 impl crate::token::<Default for SlashEq>
+1 impl crate::token::<Default for Star>
+1 impl crate::token::<Default for StarEq>
+1 impl crate::token::<Default for Static>
+1 impl crate::token::<Default for Struct>
+1 impl crate::token::<Default for Super>
+1 impl crate::token::<Default for Tilde>
+1 impl crate::token::<Default for Trait>
+1 impl crate::token::<Default for Try>
+1 impl crate::token::<Default for Type>
+1 impl crate::token::<Default for Typeof>
+1 impl crate::token::<Default for Underscore>
+1 impl crate::token::<Default for Union>
+1 impl crate::token::<Default for Unsafe>
+1 impl crate::token::<Default for Unsized>
+1 impl crate::token::<Default for Use>
+1 impl crate::token::<Default for Virtual>
+1 impl crate::token::<Default for Where>
+1 impl crate::token::<Default for While>
+1 impl crate::token::<Default for Yield>
+1 impl crate::token::<Deref for And>
+1 impl crate::token::<Deref for At>
+1 impl crate::token::<Deref for Caret>
+1 impl crate::token::<Deref for Colon>
+1 impl crate::token::<Deref for Comma>
+1 impl crate::token::<Deref for Dollar>
+1 impl crate::token::<Deref for Dot>
+1 impl crate::token::<Deref for Eq>
+1 impl crate::token::<Deref for Gt>
+1 impl crate::token::<Deref for Lt>
+1 impl crate::token::<Deref for Minus>
+1 impl crate::token::<Deref for Not>
+1 impl crate::token::<Deref for Or>
+1 impl crate::token::<Deref for Percent>
+1 impl crate::token::<Deref for Plus>
+1 impl crate::token::<Deref for Pound>
+1 impl crate::token::<Deref for Question>
+1 impl crate::token::<Deref for Semi>
+1 impl crate::token::<Deref for Slash>
+1 impl crate::token::<Deref for Star>
+1 impl crate::token::<Deref for Tilde>
+1 impl crate::token::<Deref for Underscore>
+1 impl crate::token::<DerefMut for And>
+1 impl crate::token::<DerefMut for At>
+1 impl crate::token::<DerefMut for Caret>
+1 impl crate::token::<DerefMut for Colon>
+1 impl crate::token::<DerefMut for Comma>
+1 impl crate::token::<DerefMut for Dollar>
+1 impl crate::token::<DerefMut for Dot>
+1 impl crate::token::<DerefMut for Eq>
+1 impl crate::token::<DerefMut for Gt>
+1 impl crate::token::<DerefMut for Lt>
+1 impl crate::token::<DerefMut for Minus>
+1 impl crate::token::<DerefMut for Not>
+1 impl crate::token::<DerefMut for Or>
+1 impl crate::token::<DerefMut for Percent>
+1 impl crate::token::<DerefMut for Plus>
+1 impl crate::token::<DerefMut for Pound>
+1 impl crate::token::<DerefMut for Question>
+1 impl crate::token::<DerefMut for Semi>
+1 impl crate::token::<DerefMut for Slash>
+1 impl crate::token::<DerefMut for Star>
+1 impl crate::token::<DerefMut for Tilde>
+1 impl crate::token::<DerefMut for Underscore>
+1 impl crate::token::<Group>
+1 impl crate::token::<Paren>
+1 impl crate::token::<Parse for Abstract>
+1 impl crate::token::<Parse for And>
+1 impl crate::token::<Parse for AndAnd>
+1 impl crate::token::<Parse for AndEq>
+1 impl crate::token::<Parse for As>
+1 impl crate::token::<Parse for Async>
+1 impl crate::token::<Parse for At>
+1 impl crate::token::<Parse for Auto>
+1 impl crate::token::<Parse for Await>
+1 impl crate::token::<Parse for Become>
+1 impl crate::token::<Parse for Box>
+1 impl crate::token::<Parse for Break>
+1 impl crate::token::<Parse for Caret>
+1 impl crate::token::<Parse for CaretEq>
+1 impl crate::token::<Parse for Colon>
+1 impl crate::token::<Parse for Comma>
+1 impl crate::token::<Parse for Const>
+1 impl crate::token::<Parse for Continue>
+1 impl crate::token::<Parse for Crate>
+1 impl crate::token::<Parse for Default>
+1 impl crate::token::<Parse for Do>
+1 impl crate::token::<Parse for Dollar>
+1 impl crate::token::<Parse for Dot>
+1 impl crate::token::<Parse for DotDot>
+1 impl crate::token::<Parse for DotDotDot>
+1 impl crate::token::<Parse for DotDotEq>
+1 impl crate::token::<Parse for Dyn>
+1 impl crate::token::<Parse for Else>
+1 impl crate::token::<Parse for Enum>
+1 impl crate::token::<Parse for Eq>
+1 impl crate::token::<Parse for EqEq>
+1 impl crate::token::<Parse for Extern>
+1 impl crate::token::<Parse for FatArrow>
+1 impl crate::token::<Parse for Final>
+1 impl crate::token::<Parse for Fn>
+1 impl crate::token::<Parse for For>
+1 impl crate::token::<Parse for Ge>
+1 impl crate::token::<Parse for Gt>
+1 impl crate::token::<Parse for If>
+1 impl crate::token::<Parse for Impl>
+1 impl crate::token::<Parse for In>
+1 impl crate::token::<Parse for LArrow>
+1 impl crate::token::<Parse for Le>
+1 impl crate::token::<Parse for Let>
+1 impl crate::token::<Parse for Loop>
+1 impl crate::token::<Parse for Lt>
+1 impl crate::token::<Parse for Macro>
+1 impl crate::token::<Parse for Match>
+1 impl crate::token::<Parse for Minus>
+1 impl crate::token::<Parse for MinusEq>
+1 impl crate::token::<Parse for Mod>
+1 impl crate::token::<Parse for Move>
+1 impl crate::token::<Parse for Mut>
+1 impl crate::token::<Parse for Ne>
+1 impl crate::token::<Parse for Not>
+1 impl crate::token::<Parse for Or>
+1 impl crate::token::<Parse for OrEq>
+1 impl crate::token::<Parse for OrOr>
+1 impl crate::token::<Parse for Override>
+1 impl crate::token::<Parse for PathSep>
+1 impl crate::token::<Parse for Percent>
+1 impl crate::token::<Parse for PercentEq>
+1 impl crate::token::<Parse for Plus>
+1 impl crate::token::<Parse for PlusEq>
+1 impl crate::token::<Parse for Pound>
+1 impl crate::token::<Parse for Priv>
+1 impl crate::token::<Parse for Pub>
+1 impl crate::token::<Parse for Question>
+1 impl crate::token::<Parse for RArrow>
+1 impl crate::token::<Parse for Raw>
+1 impl crate::token::<Parse for Ref>
+1 impl crate::token::<Parse for Return>
+1 impl crate::token::<Parse for SelfType>
+1 impl crate::token::<Parse for SelfValue>
+1 impl crate::token::<Parse for Semi>
+1 impl crate::token::<Parse for Shl>
+1 impl crate::token::<Parse for ShlEq>
+1 impl crate::token::<Parse for Shr>
+1 impl crate::token::<Parse for ShrEq>
+1 impl crate::token::<Parse for Slash>
+1 impl crate::token::<Parse for SlashEq>
+1 impl crate::token::<Parse for Star>
+1 impl crate::token::<Parse for StarEq>
+1 impl crate::token::<Parse for Static>
+1 impl crate::token::<Parse for Struct>
+1 impl crate::token::<Parse for Super>
+1 impl crate::token::<Parse for Tilde>
+1 impl crate::token::<Parse for Trait>
+1 impl crate::token::<Parse for Try>
+1 impl crate::token::<Parse for Type>
+1 impl crate::token::<Parse for Typeof>
+1 impl crate::token::<Parse for Underscore>
+1 impl crate::token::<Parse for Union>
+1 impl crate::token::<Parse for Unsafe>
+1 impl crate::token::<Parse for Unsized>
+1 impl crate::token::<Parse for Use>
+1 impl crate::token::<Parse for Virtual>
+1 impl crate::token::<Parse for Where>
+1 impl crate::token::<Parse for While>
+1 impl crate::token::<Parse for Yield>
+1 impl crate::token::<Sealed for Abstract>
+1 impl crate::token::<Sealed for And>
+1 impl crate::token::<Sealed for AndAnd>
+1 impl crate::token::<Sealed for AndEq>
+1 impl crate::token::<Sealed for As>
+1 impl crate::token::<Sealed for Async>
+1 impl crate::token::<Sealed for At>
+1 impl crate::token::<Sealed for Auto>
+1 impl crate::token::<Sealed for Await>
+1 impl crate::token::<Sealed for Become>
+1 impl crate::token::<Sealed for Box>
+1 impl crate::token::<Sealed for Brace>
+1 impl crate::token::<Sealed for Bracket>
+1 impl crate::token::<Sealed for Break>
+1 impl crate::token::<Sealed for Caret>
+1 impl crate::token::<Sealed for CaretEq>
+1 impl crate::token::<Sealed for Colon>
+1 impl crate::token::<Sealed for Comma>
+1 impl crate::token::<Sealed for Const>
+1 impl crate::token::<Sealed for Continue>
+1 impl crate::token::<Sealed for Crate>
+1 impl crate::token::<Sealed for Default>
+1 impl crate::token::<Sealed for Do>
+1 impl crate::token::<Sealed for Dollar>
+1 impl crate::token::<Sealed for Dot>
+1 impl crate::token::<Sealed for DotDot>
+1 impl crate::token::<Sealed for DotDotDot>
+1 impl crate::token::<Sealed for DotDotEq>
+1 impl crate::token::<Sealed for Dyn>
+1 impl crate::token::<Sealed for Else>
+1 impl crate::token::<Sealed for Enum>
+1 impl crate::token::<Sealed for Eq>
+1 impl crate::token::<Sealed for EqEq>
+1 impl crate::token::<Sealed for Extern>
+1 impl crate::token::<Sealed for FatArrow>
+1 impl crate::token::<Sealed for Final>
+1 impl crate::token::<Sealed for Fn>
+1 impl crate::token::<Sealed for For>
+1 impl crate::token::<Sealed for Ge>
+2 impl crate::token::<Sealed for Group>
+1 impl crate::token::<Sealed for Gt>
+1 impl crate::token::<Sealed for Ident>
+1 impl crate::token::<Sealed for If>
+1 impl crate::token::<Sealed for Impl>
+1 impl crate::token::<Sealed for In>
+1 impl crate::token::<Sealed for LArrow>
+1 impl crate::token::<Sealed for Le>
+1 impl crate::token::<Sealed for Let>
+1 impl crate::token::<Sealed for Lifetime>
+1 impl crate::token::<Sealed for Literal>
+1 impl crate::token::<Sealed for Loop>
+1 impl crate::token::<Sealed for Lt>
+1 impl crate::token::<Sealed for Macro>
+1 impl crate::token::<Sealed for Match>
+1 impl crate::token::<Sealed for Minus>
+1 impl crate::token::<Sealed for MinusEq>
+1 impl crate::token::<Sealed for Mod>
+1 impl crate::token::<Sealed for Move>
+1 impl crate::token::<Sealed for Mut>
+1 impl crate::token::<Sealed for Ne>
+1 impl crate::token::<Sealed for Not>
+1 impl crate::token::<Sealed for Or>
+1 impl crate::token::<Sealed for OrEq>
+1 impl crate::token::<Sealed for OrOr>
+1 impl crate::token::<Sealed for Override>
+1 impl crate::token::<Sealed for Paren>
+1 impl crate::token::<Sealed for PathSep>
+1 impl crate::token::<Sealed for Percent>
+1 impl crate::token::<Sealed for PercentEq>
+1 impl crate::token::<Sealed for Plus>
+1 impl crate::token::<Sealed for PlusEq>
+1 impl crate::token::<Sealed for Pound>
+1 impl crate::token::<Sealed for Priv>
+1 impl crate::token::<Sealed for Pub>
+1 impl crate::token::<Sealed for Punct>
+1 impl crate::token::<Sealed for Question>
+1 impl crate::token::<Sealed for RArrow>
+1 impl crate::token::<Sealed for Raw>
+1 impl crate::token::<Sealed for Ref>
+1 impl crate::token::<Sealed for Return>
+1 impl crate::token::<Sealed for SelfType>
+1 impl crate::token::<Sealed for SelfValue>
+1 impl crate::token::<Sealed for Semi>
+1 impl crate::token::<Sealed for Shl>
+1 impl crate::token::<Sealed for ShlEq>
+1 impl crate::token::<Sealed for Shr>
+1 impl crate::token::<Sealed for ShrEq>
+1 impl crate::token::<Sealed for Slash>
+1 impl crate::token::<Sealed for SlashEq>
+1 impl crate::token::<Sealed for Star>
+1 impl crate::token::<Sealed for StarEq>
+1 impl crate::token::<Sealed for Static>
+1 impl crate::token::<Sealed for Struct>
+1 impl crate::token::<Sealed for Super>
+1 impl crate::token::<Sealed for T>
+1 impl crate::token::<Sealed for Tilde>
+1 impl crate::token::<Sealed for TokenTree>
+1 impl crate::token::<Sealed for Trait>
+1 impl crate::token::<Sealed for Try>
+1 impl crate::token::<Sealed for Type>
+1 impl crate::token::<Sealed for Typeof>
+1 impl crate::token::<Sealed for Underscore>
+1 impl crate::token::<Sealed for Union>
+1 impl crate::token::<Sealed for Unsafe>
+1 impl crate::token::<Sealed for Unsized>
+1 impl crate::token::<Sealed for Use>
+1 impl crate::token::<Sealed for Virtual>
+1 impl crate::token::<Sealed for Where>
+1 impl crate::token::<Sealed for While>
+1 impl crate::token::<Sealed for Yield>
+1 impl crate::token::<ToTokens for Abstract>
+1 impl crate::token::<ToTokens for And>
+1 impl crate::token::<ToTokens for AndAnd>
+1 impl crate::token::<ToTokens for AndEq>
+1 impl crate::token::<ToTokens for As>
+1 impl crate::token::<ToTokens for Async>
+1 impl crate::token::<ToTokens for At>
+1 impl crate::token::<ToTokens for Auto>
+1 impl crate::token::<ToTokens for Await>
+1 impl crate::token::<ToTokens for Become>
+1 impl crate::token::<ToTokens for Box>
+1 impl crate::token::<ToTokens for Break>
+1 impl crate::token::<ToTokens for Caret>
+1 impl crate::token::<ToTokens for CaretEq>
+1 impl crate::token::<ToTokens for Colon>
+1 impl crate::token::<ToTokens for Comma>
+1 impl crate::token::<ToTokens for Const>
+1 impl crate::token::<ToTokens for Continue>
+1 impl crate::token::<ToTokens for Crate>
+1 impl crate::token::<ToTokens for Default>
+1 impl crate::token::<ToTokens for Do>
+1 impl crate::token::<ToTokens for Dollar>
+1 impl crate::token::<ToTokens for Dot>
+1 impl crate::token::<ToTokens for DotDot>
+1 impl crate::token::<ToTokens for DotDotDot>
+1 impl crate::token::<ToTokens for DotDotEq>
+1 impl crate::token::<ToTokens for Dyn>
+1 impl crate::token::<ToTokens for Else>
+1 impl crate::token::<ToTokens for Enum>
+1 impl crate::token::<ToTokens for Eq>
+1 impl crate::token::<ToTokens for EqEq>
+1 impl crate::token::<ToTokens for Extern>
+1 impl crate::token::<ToTokens for FatArrow>
+1 impl crate::token::<ToTokens for Final>
+1 impl crate::token::<ToTokens for Fn>
+1 impl crate::token::<ToTokens for For>
+1 impl crate::token::<ToTokens for Ge>
+1 impl crate::token::<ToTokens for Gt>
+1 impl crate::token::<ToTokens for If>
+1 impl crate::token::<ToTokens for Impl>
+1 impl crate::token::<ToTokens for In>
+1 impl crate::token::<ToTokens for LArrow>
+1 impl crate::token::<ToTokens for Le>
+1 impl crate::token::<ToTokens for Let>
+1 impl crate::token::<ToTokens for Loop>
+1 impl crate::token::<ToTokens for Lt>
+1 impl crate::token::<ToTokens for Macro>
+1 impl crate::token::<ToTokens for Match>
+1 impl crate::token::<ToTokens for Minus>
+1 impl crate::token::<ToTokens for MinusEq>
+1 impl crate::token::<ToTokens for Mod>
+1 impl crate::token::<ToTokens for Move>
+1 impl crate::token::<ToTokens for Mut>
+1 impl crate::token::<ToTokens for Ne>
+1 impl crate::token::<ToTokens for Not>
+1 impl crate::token::<ToTokens for Or>
+1 impl crate::token::<ToTokens for OrEq>
+1 impl crate::token::<ToTokens for OrOr>
+1 impl crate::token::<ToTokens for Override>
+1 impl crate::token::<ToTokens for PathSep>
+1 impl crate::token::<ToTokens for Percent>
+1 impl crate::token::<ToTokens for PercentEq>
+1 impl crate::token::<ToTokens for Plus>
+1 impl crate::token::<ToTokens for PlusEq>
+1 impl crate::token::<ToTokens for Pound>
+1 impl crate::token::<ToTokens for Priv>
+1 impl crate::token::<ToTokens for Pub>
+1 impl crate::token::<ToTokens for Question>
+1 impl crate::token::<ToTokens for RArrow>
+1 impl crate::token::<ToTokens for Raw>
+1 impl crate::token::<ToTokens for Ref>
+1 impl crate::token::<ToTokens for Return>
+1 impl crate::token::<ToTokens for SelfType>
+1 impl crate::token::<ToTokens for SelfValue>
+1 impl crate::token::<ToTokens for Semi>
+1 impl crate::token::<ToTokens for Shl>
+1 impl crate::token::<ToTokens for ShlEq>
+1 impl crate::token::<ToTokens for Shr>
+1 impl crate::token::<ToTokens for ShrEq>
+1 impl crate::token::<ToTokens for Slash>
+1 impl crate::token::<ToTokens for SlashEq>
+1 impl crate::token::<ToTokens for Star>
+1 impl crate::token::<ToTokens for StarEq>
+1 impl crate::token::<ToTokens for Static>
+1 impl crate::token::<ToTokens for Struct>
+1 impl crate::token::<ToTokens for Super>
+1 impl crate::token::<ToTokens for Tilde>
+1 impl crate::token::<ToTokens for Trait>
+1 impl crate::token::<ToTokens for Try>
+1 impl crate::token::<ToTokens for Type>
+1 impl crate::token::<ToTokens for Typeof>
+1 impl crate::token::<ToTokens for Underscore>
+1 impl crate::token::<ToTokens for Union>
+1 impl crate::token::<ToTokens for Unsafe>
+1 impl crate::token::<ToTokens for Unsized>
+1 impl crate::token::<ToTokens for Use>
+1 impl crate::token::<ToTokens for Virtual>
+1 impl crate::token::<ToTokens for Where>
+1 impl crate::token::<ToTokens for While>
+1 impl crate::token::<ToTokens for Yield>
+1 impl crate::token::<Token for Abstract>
+1 impl crate::token::<Token for And>
+1 impl crate::token::<Token for AndAnd>
+1 impl crate::token::<Token for AndEq>
+1 impl crate::token::<Token for As>
+1 impl crate::token::<Token for Async>
+1 impl crate::token::<Token for At>
+1 impl crate::token::<Token for Auto>
+1 impl crate::token::<Token for Await>
+1 impl crate::token::<Token for Become>
+1 impl crate::token::<Token for Box>
+1 impl crate::token::<Token for Brace>
+1 impl crate::token::<Token for Bracket>
+1 impl crate::token::<Token for Break>
+1 impl crate::token::<Token for Caret>
+1 impl crate::token::<Token for CaretEq>
+1 impl crate::token::<Token for Colon>
+1 impl crate::token::<Token for Comma>
+1 impl crate::token::<Token for Const>
+1 impl crate::token::<Token for Continue>
+1 impl crate::token::<Token for Crate>
+1 impl crate::token::<Token for Default>
+1 impl crate::token::<Token for Do>
+1 impl crate::token::<Token for Dollar>
+1 impl crate::token::<Token for Dot>
+1 impl crate::token::<Token for DotDot>
+1 impl crate::token::<Token for DotDotDot>
+1 impl crate::token::<Token for DotDotEq>
+1 impl crate::token::<Token for Dyn>
+1 impl crate::token::<Token for Else>
+1 impl crate::token::<Token for Enum>
+1 impl crate::token::<Token for Eq>
+1 impl crate::token::<Token for EqEq>
+1 impl crate::token::<Token for Extern>
+1 impl crate::token::<Token for FatArrow>
+1 impl crate::token::<Token for Final>
+1 impl crate::token::<Token for Fn>
+1 impl crate::token::<Token for For>
+1 impl crate::token::<Token for Ge>
+2 impl crate::token::<Token for Group>
+1 impl crate::token::<Token for Gt>
+1 impl crate::token::<Token for If>
+1 impl crate::token::<Token for Impl>
+1 impl crate::token::<Token for In>
+1 impl crate::token::<Token for LArrow>
+1 impl crate::token::<Token for Le>
+1 impl crate::token::<Token for Let>
+1 impl crate::token::<Token for Lifetime>
+1 impl crate::token::<Token for Literal>
+1 impl crate::token::<Token for Loop>
+1 impl crate::token::<Token for Lt>
+1 impl crate::token::<Token for Macro>
+1 impl crate::token::<Token for Match>
+1 impl crate::token::<Token for Minus>
+1 impl crate::token::<Token for MinusEq>
+1 impl crate::token::<Token for Mod>
+1 impl crate::token::<Token for Move>
+1 impl crate::token::<Token for Mut>
+1 impl crate::token::<Token for Ne>
+1 impl crate::token::<Token for Not>
+1 impl crate::token::<Token for Or>
+1 impl crate::token::<Token for OrEq>
+1 impl crate::token::<Token for OrOr>
+1 impl crate::token::<Token for Override>
+1 impl crate::token::<Token for Paren>
+1 impl crate::token::<Token for PathSep>
+1 impl crate::token::<Token for Percent>
+1 impl crate::token::<Token for PercentEq>
+1 impl crate::token::<Token for Plus>
+1 impl crate::token::<Token for PlusEq>
+1 impl crate::token::<Token for Pound>
+1 impl crate::token::<Token for Priv>
+1 impl crate::token::<Token for Pub>
+1 impl crate::token::<Token for Punct>
+1 impl crate::token::<Token for Question>
+1 impl crate::token::<Token for RArrow>
+1 impl crate::token::<Token for Raw>
+1 impl crate::token::<Token for Ref>
+1 impl crate::token::<Token for Return>
+1 impl crate::token::<Token for SelfType>
+1 impl crate::token::<Token for SelfValue>
+1 impl crate::token::<Token for Semi>
+1 impl crate::token::<Token for Shl>
+1 impl crate::token::<Token for ShlEq>
+1 impl crate::token::<Token for Shr>
+1 impl crate::token::<Token for ShrEq>
+1 impl crate::token::<Token for Slash>
+1 impl crate::token::<Token for SlashEq>
+1 impl crate::token::<Token for Star>
+1 impl crate::token::<Token for StarEq>
+1 impl crate::token::<Token for Static>
+1 impl crate::token::<Token for Struct>
+1 impl crate::token::<Token for Super>
+1 impl crate::token::<Token for T>
+1 impl crate::token::<Token for Tilde>
+1 impl crate::token::<Token for TokenTree>
+1 impl crate::token::<Token for Trait>
+1 impl crate::token::<Token for Try>
+1 impl crate::token::<Token for Type>
+1 impl crate::token::<Token for Typeof>
+1 impl crate::token::<Token for Underscore>
+1 impl crate::token::<Token for Union>
+1 impl crate::token::<Token for Unsafe>
+1 impl crate::token::<Token for Unsized>
+1 impl crate::token::<Token for Use>
+1 impl crate::token::<Token for Virtual>
+1 impl crate::token::<Token for Where>
+1 impl crate::token::<Token for While>
+1 impl crate::token::<Token for Yield>
+14 impl crate::ty::<From for Type>
+1 impl crate::ty::<ToTokens for Type>
+1 impl crate::ty::parsing::<Parse for Abi>
+1 impl crate::ty::parsing::<Parse for BareFnArg>
+1 impl crate::ty::parsing::<Parse for Option>
+1 impl crate::ty::parsing::<Parse for ReturnType>
+1 impl crate::ty::parsing::<Parse for Type>
+1 impl crate::ty::parsing::<Parse for TypeArray>
+1 impl crate::ty::parsing::<Parse for TypeBareFn>
+1 impl crate::ty::parsing::<Parse for TypeGroup>
+1 impl crate::ty::parsing::<Parse for TypeImplTrait>
+1 impl crate::ty::parsing::<Parse for TypeInfer>
+1 impl crate::ty::parsing::<Parse for TypeMacro>
+1 impl crate::ty::parsing::<Parse for TypeNever>
+1 impl crate::ty::parsing::<Parse for TypeParen>
+1 impl crate::ty::parsing::<Parse for TypePath>
+1 impl crate::ty::parsing::<Parse for TypePtr>
+1 impl crate::ty::parsing::<Parse for TypeReference>
+1 impl crate::ty::parsing::<Parse for TypeSlice>
+1 impl crate::ty::parsing::<Parse for TypeTraitObject>
+1 impl crate::ty::parsing::<Parse for TypeTuple>
+1 impl crate::ty::parsing::<ReturnType>
+1 impl crate::ty::parsing::<Type>
+1 impl crate::ty::parsing::<TypeImplTrait>
+1 impl crate::ty::parsing::<TypeParen>
+1 impl crate::ty::parsing::<TypeTraitObject>
+1 impl crate::ty::printing::<ToTokens for Abi>
+1 impl crate::ty::printing::<ToTokens for BareFnArg>
+1 impl crate::ty::printing::<ToTokens for BareVariadic>
+1 impl crate::ty::printing::<ToTokens for ReturnType>
+1 impl crate::ty::printing::<ToTokens for TypeArray>
+1 impl crate::ty::printing::<ToTokens for TypeBareFn>
+1 impl crate::ty::printing::<ToTokens for TypeGroup>
+1 impl crate::ty::printing::<ToTokens for TypeImplTrait>
+1 impl crate::ty::printing::<ToTokens for TypeInfer>
+1 impl crate::ty::printing::<ToTokens for TypeMacro>
+1 impl crate::ty::printing::<ToTokens for TypeNever>
+1 impl crate::ty::printing::<ToTokens for TypeParen>
+1 impl crate::ty::printing::<ToTokens for TypePath>
+1 impl crate::ty::printing::<ToTokens for TypePtr>
+1 impl crate::ty::printing::<ToTokens for TypeReference>
+1 impl crate::ty::printing::<ToTokens for TypeSlice>
+1 impl crate::ty::printing::<ToTokens for TypeTraitObject>
+1 impl crate::ty::printing::<ToTokens for TypeTuple>
+1 macro crate::custom_keyword::custom_keyword
+1 macro crate::custom_keyword::impl_clone_for_custom_keyword
+1 macro crate::custom_keyword::impl_extra_traits_for_custom_keyword
+1 macro crate::custom_keyword::impl_parse_for_custom_keyword
+1 macro crate::custom_keyword::impl_to_tokens_for_custom_keyword
+1 macro crate::custom_punctuation::custom_punctuation
+1 macro crate::custom_punctuation::custom_punctuation_len
+1 macro crate::custom_punctuation::custom_punctuation_repr
+1 macro crate::custom_punctuation::custom_punctuation_unexpected
+1 macro crate::custom_punctuation::impl_clone_for_custom_punctuation
+1 macro crate::custom_punctuation::impl_extra_traits_for_custom_punctuation
+1 macro crate::custom_punctuation::impl_parse_for_custom_punctuation
+1 macro crate::custom_punctuation::impl_to_tokens_for_custom_punctuation
+1 macro crate::custom_punctuation::stringify_punct
+1 macro crate::expr::parsing::impl_by_parsing_expr
+1 macro crate::generics::generics_wrapper_impls
+1 macro crate::group::braced
+1 macro crate::group::bracketed
+1 macro crate::group::parenthesized
+1 macro crate::ident::ident_from_token
+1 macro crate::lit::lit_extra_traits
+1 macro crate::lit::parsing::impl_token
+1 macro crate::macros::ast_enum
+1 macro crate::macros::ast_enum_from_struct
+1 macro crate::macros::ast_enum_of_structs
+1 macro crate::macros::ast_enum_of_structs_impl
+1 macro crate::macros::ast_struct
+1 macro crate::macros::check_keyword_matches
+1 macro crate::macros::generate_to_tokens
+1 macro crate::macros::pub_if_not_doc
+1 macro crate::macros::return_impl_trait
+1 macro crate::parse_macro_input::parse_macro_input
+1 macro crate::parse_quote::parse_quote
+1 macro crate::parse_quote::parse_quote_spanned
+1 macro crate::token::Token
+1 macro crate::token::define_delimiters
+1 macro crate::token::define_keywords
+1 macro crate::token::define_punctuation
+1 macro crate::token::define_punctuation_structs
+1 macro crate::token::impl_deref_if_len_is_1
+1 macro crate::token::impl_low_level_token
+1 method crate::attr::<Attribute>::parse_args
+1 method crate::attr::<Attribute>::parse_args_with
+1 method crate::attr::<Attribute>::parse_inner
+1 method crate::attr::<Attribute>::parse_nested_meta
+1 method crate::attr::<Attribute>::parse_outer
+1 method crate::attr::<Attribute>::path
+1 method crate::attr::<FilterAttrs for &[Attribute]>::outer
+3 method crate::attr::<From for Meta>::from
+1 method crate::attr::<Meta>::path
+1 method crate::attr::<Meta>::require_list
+1 method crate::attr::<Meta>::require_name_value
+1 method crate::attr::<Meta>::require_path_only
+1 method crate::attr::<MetaList>::parse_args
+1 method crate::attr::<MetaList>::parse_args_with
+1 method crate::attr::<MetaList>::parse_nested_meta
+1 method crate::attr::FilterAttrs::outer
+1 method crate::attr::parsing::<Display for DisplayAttrStyle>::fmt
+1 method crate::attr::parsing::<Display for DisplayPath>::fmt
+1 method crate::attr::parsing::<Parse for Meta>::parse
+1 method crate::attr::parsing::<Parse for MetaList>::parse
+1 method crate::attr::parsing::<Parse for MetaNameValue>::parse
+1 method crate::attr::printing::<ToTokens for Attribute>::to_tokens
+1 method crate::attr::printing::<ToTokens for Meta>::to_tokens
+1 method crate::attr::printing::<ToTokens for MetaList>::to_tokens
+1 method crate::attr::printing::<ToTokens for MetaNameValue>::to_tokens
+1 method crate::bigint::<AddAssign for BigInt>::add_assign
+1 method crate::bigint::<BigInt>::new
+1 method crate::bigint::<BigInt>::reserve_two_digits
+1 method crate::bigint::<BigInt>::to_string
+1 method crate::bigint::<MulAssign for BigInt>::mul_assign
+1 method crate::buffer::<Clone for Cursor>::clone
+1 method crate::buffer::<Cursor>::any_group
+1 method crate::buffer::<Cursor>::any_group_token
+1 method crate::buffer::<Cursor>::bump_ignore_group
+1 method crate::buffer::<Cursor>::create
+1 method crate::buffer::<Cursor>::empty
+1 method crate::buffer::<Cursor>::entry
+1 method crate::buffer::<Cursor>::eof
+1 method crate::buffer::<Cursor>::group
+1 method crate::buffer::<Cursor>::ident
+1 method crate::buffer::<Cursor>::ignore_none
+1 method crate::buffer::<Cursor>::lifetime
+1 method crate::buffer::<Cursor>::literal
+1 method crate::buffer::<Cursor>::prev_span
+1 method crate::buffer::<Cursor>::punct
+1 method crate::buffer::<Cursor>::scope_delimiter
+1 method crate::buffer::<Cursor>::skip
+1 method crate::buffer::<Cursor>::span
+1 method crate::buffer::<Cursor>::token_stream
+1 method crate::buffer::<Cursor>::token_tree
+1 method crate::buffer::<PartialEq for Cursor>::eq
+1 method crate::buffer::<PartialOrd for Cursor>::partial_cmp
+1 method crate::buffer::<TokenBuffer>::begin
+1 method crate::buffer::<TokenBuffer>::new
+1 method crate::buffer::<TokenBuffer>::new2
+1 method crate::buffer::<TokenBuffer>::recursive_new
+1 method crate::data::<Clone for Members>::clone
+1 method crate::data::<Fields>::is_empty
+1 method crate::data::<Fields>::iter
+1 method crate::data::<Fields>::iter_mut
+1 method crate::data::<Fields>::len
+1 method crate::data::<Fields>::members
+2 method crate::data::<From for Fields>::from
+2 method crate::data::<IntoIterator for &Fields>::into_iter
+1 method crate::data::<IntoIterator for Fields>::into_iter
+1 method crate::data::<Iterator for Members>::next
+1 method crate::data::<ToTokens for Fields>::to_tokens
+1 method crate::data::parsing::<Field>::parse_named
+1 method crate::data::parsing::<Field>::parse_unnamed
+1 method crate::data::parsing::<Parse for FieldsNamed>::parse
+1 method crate::data::parsing::<Parse for FieldsUnnamed>::parse
+1 method crate::data::parsing::<Parse for Variant>::parse
+1 method crate::data::printing::<ToTokens for Field>::to_tokens
+1 method crate::data::printing::<ToTokens for FieldsNamed>::to_tokens
+1 method crate::data::printing::<ToTokens for FieldsUnnamed>::to_tokens
+1 method crate::data::printing::<ToTokens for Variant>::to_tokens
+1 method crate::derive::parsing::<Parse for DeriveInput>::parse
+1 method crate::derive::printing::<ToTokens for DeriveInput>::to_tokens
+1 method crate::drops::<Deref for NoDrop>::deref
+1 method crate::drops::<DerefMut for NoDrop>::deref_mut
+1 method crate::drops::<NoDrop>::new
+1 method crate::error::<Clone for Error>::clone
+1 method crate::error::<Clone for ErrorMessage>::clone
+1 method crate::error::<Clone for SpanRange>::clone
+1 method crate::error::<Debug for Error>::fmt
+1 method crate::error::<Debug for ErrorMessage>::fmt
+1 method crate::error::<Display for Error>::fmt
+1 method crate::error::<Error>::combine
+1 method crate::error::<Error>::into_compile_error
+1 method crate::error::<Error>::new
+1 method crate::error::<Error>::new_spanned
+1 method crate::error::<Error>::span
+1 method crate::error::<Error>::to_compile_error
+1 method crate::error::<ErrorMessage>::to_compile_error
+1 method crate::error::<Extend for Error>::extend
+1 method crate::error::<From for Error>::from
+1 method crate::error::<IntoIterator for &Error>::into_iter
+1 method crate::error::<IntoIterator for Error>::into_iter
+1 method crate::error::<Iterator for IntoIter>::next
+1 method crate::error::<Iterator for Iter>::next
+1 method crate::expr::<Expr>::peek
+39 method crate::expr::<From for Expr>::from
+1 method crate::expr::<From for Index>::from
+3 method crate::expr::<From for Member>::from
+1 method crate::expr::<Hash for Index>::hash
+1 method crate::expr::<Hash for Member>::hash
+1 method crate::expr::<IdentFragment for Index>::fmt
+1 method crate::expr::<IdentFragment for Index>::span
+1 method crate::expr::<IdentFragment for Member>::fmt
+1 method crate::expr::<IdentFragment for Member>::span
+1 method crate::expr::<Member>::is_named
+1 method crate::expr::<PartialEq for Index>::eq
+1 method crate::expr::<PartialEq for Member>::eq
+1 method crate::expr::<ToTokens for Expr>::to_tokens
+1 method crate::expr::<ToTokens for ExprArray>::to_tokens
+1 method crate::expr::<ToTokens for ExprAssign>::to_tokens
+1 method crate::expr::<ToTokens for ExprAsync>::to_tokens
+1 method crate::expr::<ToTokens for ExprAwait>::to_tokens
+1 method crate::expr::<ToTokens for ExprBlock>::to_tokens
+1 method crate::expr::<ToTokens for ExprBreak>::to_tokens
+1 method crate::expr::<ToTokens for ExprClosure>::to_tokens
+1 method crate::expr::<ToTokens for ExprConst>::to_tokens
+1 method crate::expr::<ToTokens for ExprContinue>::to_tokens
+1 method crate::expr::<ToTokens for ExprForLoop>::to_tokens
+1 method crate::expr::<ToTokens for ExprIf>::to_tokens
+1 method crate::expr::<ToTokens for ExprInfer>::to_tokens
+1 method crate::expr::<ToTokens for ExprLet>::to_tokens
+1 method crate::expr::<ToTokens for ExprLoop>::to_tokens
+1 method crate::expr::<ToTokens for ExprMatch>::to_tokens
+1 method crate::expr::<ToTokens for ExprRange>::to_tokens
+1 method crate::expr::<ToTokens for ExprRawAddr>::to_tokens
+1 method crate::expr::<ToTokens for ExprRepeat>::to_tokens
+1 method crate::expr::<ToTokens for ExprReturn>::to_tokens
+1 method crate::expr::<ToTokens for ExprTry>::to_tokens
+1 method crate::expr::<ToTokens for ExprTryBlock>::to_tokens
+1 method crate::expr::<ToTokens for ExprUnsafe>::to_tokens
+1 method crate::expr::<ToTokens for ExprWhile>::to_tokens
+1 method crate::expr::<ToTokens for ExprYield>::to_tokens
+1 method crate::expr::parsing::<Parse for Expr>::parse
+1 method crate::expr::parsing::<Parse for ExprLit>::parse
+1 method crate::expr::parsing::<Parse for ExprMacro>::parse
+1 method crate::expr::parsing::<Parse for ExprPath>::parse
+1 method crate::expr::parsing::<Parse for ExprStruct>::parse
+1 method crate::expr::parsing::<Parse for FieldValue>::parse
+1 method crate::expr::parsing::<Parse for Index>::parse
+1 method crate::expr::parsing::<Parse for Member>::parse
+1 method crate::expr::printing::<ToTokens for ExprBinary>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprCall>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprCast>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprField>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprGroup>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprIndex>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprLit>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprMacro>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprMethodCall>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprParen>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprPath>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprReference>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprStruct>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprTuple>::to_tokens
+1 method crate::expr::printing::<ToTokens for ExprUnary>::to_tokens
+1 method crate::expr::printing::<ToTokens for FieldValue>::to_tokens
+1 method crate::expr::printing::<ToTokens for Index>::to_tokens
+1 method crate::expr::printing::<ToTokens for Member>::to_tokens
+1 method crate::ext::<CustomToken for IdentAny>::display
+1 method crate::ext::<CustomToken for IdentAny>::peek
+1 method crate::ext::<IdentExt for Ident>::parse_any
+1 method crate::ext::<IdentExt for Ident>::unraw
+1 method crate::ext::IdentExt::parse_any
+1 method crate::ext::IdentExt::unraw
+1 method crate::ext::private::<Clone for PeekFn>::clone
+1 method crate::fixup::<Clone for FixupContext>::clone
+1 method crate::fixup::<FixupContext>::leftmost_subexpression_precedence
+1 method crate::fixup::<FixupContext>::leftmost_subexpression_with_dot
+1 method crate::fixup::<FixupContext>::leftmost_subexpression_with_operator
+1 method crate::fixup::<FixupContext>::precedence
+1 method crate::fixup::<FixupContext>::rightmost_subexpression
+1 method crate::fixup::<FixupContext>::rightmost_subexpression_fixup
+1 method crate::fixup::<FixupContext>::rightmost_subexpression_precedence
+1 method crate::gen::clone::<Clone for Abi>::clone
+1 method crate::gen::clone::<Clone for AngleBracketedGenericArguments>::clone
+1 method crate::gen::clone::<Clone for AssocConst>::clone
+1 method crate::gen::clone::<Clone for AssocType>::clone
+1 method crate::gen::clone::<Clone for AttrStyle>::clone
+1 method crate::gen::clone::<Clone for Attribute>::clone
+1 method crate::gen::clone::<Clone for BareFnArg>::clone
+1 method crate::gen::clone::<Clone for BareVariadic>::clone
+1 method crate::gen::clone::<Clone for BinOp>::clone
+1 method crate::gen::clone::<Clone for BoundLifetimes>::clone
+1 method crate::gen::clone::<Clone for ConstParam>::clone
+1 method crate::gen::clone::<Clone for Constraint>::clone
+1 method crate::gen::clone::<Clone for Data>::clone
+1 method crate::gen::clone::<Clone for DataEnum>::clone
+1 method crate::gen::clone::<Clone for DataStruct>::clone
+1 method crate::gen::clone::<Clone for DataUnion>::clone
+1 method crate::gen::clone::<Clone for DeriveInput>::clone
+1 method crate::gen::clone::<Clone for Expr>::clone
+1 method crate::gen::clone::<Clone for ExprBinary>::clone
+1 method crate::gen::clone::<Clone for ExprCall>::clone
+1 method crate::gen::clone::<Clone for ExprCast>::clone
+1 method crate::gen::clone::<Clone for ExprField>::clone
+1 method crate::gen::clone::<Clone for ExprGroup>::clone
+1 method crate::gen::clone::<Clone for ExprIndex>::clone
+1 method crate::gen::clone::<Clone for ExprLit>::clone
+1 method crate::gen::clone::<Clone for ExprMacro>::clone
+1 method crate::gen::clone::<Clone for ExprMethodCall>::clone
+1 method crate::gen::clone::<Clone for ExprParen>::clone
+1 method crate::gen::clone::<Clone for ExprPath>::clone
+1 method crate::gen::clone::<Clone for ExprReference>::clone
+1 method crate::gen::clone::<Clone for ExprStruct>::clone
+1 method crate::gen::clone::<Clone for ExprTuple>::clone
+1 method crate::gen::clone::<Clone for ExprUnary>::clone
+1 method crate::gen::clone::<Clone for Field>::clone
+1 method crate::gen::clone::<Clone for FieldMutability>::clone
+1 method crate::gen::clone::<Clone for FieldValue>::clone
+1 method crate::gen::clone::<Clone for Fields>::clone
+1 method crate::gen::clone::<Clone for FieldsNamed>::clone
+1 method crate::gen::clone::<Clone for FieldsUnnamed>::clone
+1 method crate::gen::clone::<Clone for GenericArgument>::clone
+1 method crate::gen::clone::<Clone for GenericParam>::clone
+1 method crate::gen::clone::<Clone for Generics>::clone
+1 method crate::gen::clone::<Clone for Index>::clone
+1 method crate::gen::clone::<Clone for LifetimeParam>::clone
+1 method crate::gen::clone::<Clone for Lit>::clone
+1 method crate::gen::clone::<Clone for LitBool>::clone
+1 method crate::gen::clone::<Clone for Macro>::clone
+1 method crate::gen::clone::<Clone for MacroDelimiter>::clone
+1 method crate::gen::clone::<Clone for Member>::clone
+1 method crate::gen::clone::<Clone for Meta>::clone
+1 method crate::gen::clone::<Clone for MetaList>::clone
+1 method crate::gen::clone::<Clone for MetaNameValue>::clone
+1 method crate::gen::clone::<Clone for ParenthesizedGenericArguments>::clone
+1 method crate::gen::clone::<Clone for Path>::clone
+1 method crate::gen::clone::<Clone for PathArguments>::clone
+1 method crate::gen::clone::<Clone for PathSegment>::clone
+1 method crate::gen::clone::<Clone for PredicateLifetime>::clone
+1 method crate::gen::clone::<Clone for PredicateType>::clone
+1 method crate::gen::clone::<Clone for QSelf>::clone
+1 method crate::gen::clone::<Clone for ReturnType>::clone
+1 method crate::gen::clone::<Clone for TraitBound>::clone
+1 method crate::gen::clone::<Clone for TraitBoundModifier>::clone
+1 method crate::gen::clone::<Clone for Type>::clone
+1 method crate::gen::clone::<Clone for TypeArray>::clone
+1 method crate::gen::clone::<Clone for TypeBareFn>::clone
+1 method crate::gen::clone::<Clone for TypeGroup>::clone
+1 method crate::gen::clone::<Clone for TypeImplTrait>::clone
+1 method crate::gen::clone::<Clone for TypeInfer>::clone
+1 method crate::gen::clone::<Clone for TypeMacro>::clone
+1 method crate::gen::clone::<Clone for TypeNever>::clone
+1 method crate::gen::clone::<Clone for TypeParam>::clone
+1 method crate::gen::clone::<Clone for TypeParamBound>::clone
+1 method crate::gen::clone::<Clone for TypeParen>::clone
+1 method crate::gen::clone::<Clone for TypePath>::clone
+1 method crate::gen::clone::<Clone for TypePtr>::clone
+1 method crate::gen::clone::<Clone for TypeReference>::clone
+1 method crate::gen::clone::<Clone for TypeSlice>::clone
+1 method crate::gen::clone::<Clone for TypeTraitObject>::clone
+1 method crate::gen::clone::<Clone for TypeTuple>::clone
+1 method crate::gen::clone::<Clone for UnOp>::clone
+1 method crate::gen::clone::<Clone for Variant>::clone
+1 method crate::gen::clone::<Clone for VisRestricted>::clone
+1 method crate::gen::clone::<Clone for Visibility>::clone
+1 method crate::gen::clone::<Clone for WhereClause>::clone
+1 method crate::gen::clone::<Clone for WherePredicate>::clone
+1 method crate::generics::<Clone for ImplGenerics>::clone
+1 method crate::generics::<Clone for Turbofish>::clone
+1 method crate::generics::<Clone for TypeGenerics>::clone
+1 method crate::generics::<Default for BoundLifetimes>::default
+1 method crate::generics::<Default for Generics>::default
+3 method crate::generics::<From for GenericParam>::from
+1 method crate::generics::<From for TypeParam>::from
+3 method crate::generics::<From for TypeParamBound>::from
+2 method crate::generics::<From for WherePredicate>::from
+1 method crate::generics::<Generics>::const_params
+1 method crate::generics::<Generics>::const_params_mut
+1 method crate::generics::<Generics>::lifetimes
+1 method crate::generics::<Generics>::lifetimes_mut
+1 method crate::generics::<Generics>::make_where_clause
+1 method crate::generics::<Generics>::split_for_impl
+1 method crate::generics::<Generics>::type_params
+1 method crate::generics::<Generics>::type_params_mut
+1 method crate::generics::<Iterator for ConstParams>::next
+1 method crate::generics::<Iterator for ConstParamsMut>::next
+1 method crate::generics::<Iterator for Lifetimes>::next
+1 method crate::generics::<Iterator for LifetimesMut>::next
+1 method crate::generics::<Iterator for TypeParams>::next
+1 method crate::generics::<Iterator for TypeParamsMut>::next
+1 method crate::generics::<LifetimeParam>::new
+1 method crate::generics::<ToTokens for GenericParam>::to_tokens
+1 method crate::generics::<ToTokens for PreciseCapture>::to_tokens
+1 method crate::generics::<ToTokens for TypeParamBound>::to_tokens
+1 method crate::generics::<ToTokens for WherePredicate>::to_tokens
+1 method crate::generics::<TypeGenerics>::as_turbofish
+1 method crate::generics::parsing::<Parse for BoundLifetimes>::parse
+1 method crate::generics::parsing::<Parse for ConstParam>::parse
+1 method crate::generics::parsing::<Parse for GenericParam>::parse
+1 method crate::generics::parsing::<Parse for Generics>::parse
+1 method crate::generics::parsing::<Parse for LifetimeParam>::parse
+2 method crate::generics::parsing::<Parse for Option>::parse
+1 method crate::generics::parsing::<Parse for TraitBound>::parse
+1 method crate::generics::parsing::<Parse for TraitBoundModifier>::parse
+1 method crate::generics::parsing::<Parse for TypeParam>::parse
+1 method crate::generics::parsing::<Parse for TypeParamBound>::parse
+1 method crate::generics::parsing::<Parse for WhereClause>::parse
+1 method crate::generics::parsing::<Parse for WherePredicate>::parse
+1 method crate::generics::parsing::<TypeParamBound>::parse_multiple
+1 method crate::generics::parsing::<TypeParamBound>::parse_single
+1 method crate::generics::printing::<ToTokens for BoundLifetimes>::to_tokens
+1 method crate::generics::printing::<ToTokens for ConstParam>::to_tokens
+1 method crate::generics::printing::<ToTokens for Generics>::to_tokens
+1 method crate::generics::printing::<ToTokens for ImplGenerics>::to_tokens
+1 method crate::generics::printing::<ToTokens for LifetimeParam>::to_tokens
+1 method crate::generics::printing::<ToTokens for PredicateLifetime>::to_tokens
+1 method crate::generics::printing::<ToTokens for PredicateType>::to_tokens
+1 method crate::generics::printing::<ToTokens for TraitBound>::to_tokens
+1 method crate::generics::printing::<ToTokens for TraitBoundModifier>::to_tokens
+1 method crate::generics::printing::<ToTokens for Turbofish>::to_tokens
+1 method crate::generics::printing::<ToTokens for TypeGenerics>::to_tokens
+1 method crate::generics::printing::<ToTokens for TypeParam>::to_tokens
+1 method crate::generics::printing::<ToTokens for WhereClause>::to_tokens
+6 method crate::ident::<From for Ident>::from
+1 method crate::ident::parsing::<Parse for Ident>::parse
+1 method crate::ident::parsing::<Token for Ident>::display
+1 method crate::ident::parsing::<Token for Ident>::peek
+1 method crate::lifetime::<Clone for Lifetime>::clone
+1 method crate::lifetime::<Display for Lifetime>::fmt
+1 method crate::lifetime::<Hash for Lifetime>::hash
+1 method crate::lifetime::<Lifetime>::new
+1 method crate::lifetime::<Lifetime>::set_span
+1 method crate::lifetime::<Lifetime>::span
+1 method crate::lifetime::<Ord for Lifetime>::cmp
+1 method crate::lifetime::<PartialEq for Lifetime>::eq
+1 method crate::lifetime::<PartialOrd for Lifetime>::partial_cmp
+1 method crate::lifetime::parsing::<Parse for Lifetime>::parse
+1 method crate::lifetime::printing::<ToTokens for Lifetime>::to_tokens
+1 method crate::lit::<Clone for LitByte>::clone
+1 method crate::lit::<Clone for LitByteStr>::clone
+1 method crate::lit::<Clone for LitCStr>::clone
+1 method crate::lit::<Clone for LitChar>::clone
+1 method crate::lit::<Clone for LitFloat>::clone
+1 method crate::lit::<Clone for LitFloatRepr>::clone
+1 method crate::lit::<Clone for LitInt>::clone
+1 method crate::lit::<Clone for LitIntRepr>::clone
+1 method crate::lit::<Clone for LitRepr>::clone
+1 method crate::lit::<Clone for LitStr>::clone
+1 method crate::lit::<Display for LitFloat>::fmt
+1 method crate::lit::<Display for LitInt>::fmt
+8 method crate::lit::<From for Lit>::from
+1 method crate::lit::<From for LitFloat>::from
+1 method crate::lit::<From for LitInt>::from
+1 method crate::lit::<LitBool>::new
+1 method crate::lit::<LitBool>::set_span
+1 method crate::lit::<LitBool>::span
+1 method crate::lit::<LitBool>::token
+1 method crate::lit::<LitBool>::value
+1 method crate::lit::<LitByte>::new
+1 method crate::lit::<LitByte>::set_span
+1 method crate::lit::<LitByte>::span
+1 method crate::lit::<LitByte>::suffix
+1 method crate::lit::<LitByte>::token
+1 method crate::lit::<LitByte>::value
+1 method crate::lit::<LitByteStr>::new
+1 method crate::lit::<LitByteStr>::set_span
+1 method crate::lit::<LitByteStr>::span
+1 method crate::lit::<LitByteStr>::suffix
+1 method crate::lit::<LitByteStr>::token
+1 method crate::lit::<LitByteStr>::value
+1 method crate::lit::<LitCStr>::new
+1 method crate::lit::<LitCStr>::set_span
+1 method crate::lit::<LitCStr>::span
+1 method crate::lit::<LitCStr>::suffix
+1 method crate::lit::<LitCStr>::token
+1 method crate::lit::<LitCStr>::value
+1 method crate::lit::<LitChar>::new
+1 method crate::lit::<LitChar>::set_span
+1 method crate::lit::<LitChar>::span
+1 method crate::lit::<LitChar>::suffix
+1 method crate::lit::<LitChar>::token
+1 method crate::lit::<LitChar>::value
+1 method crate::lit::<LitFloat>::base10_digits
+1 method crate::lit::<LitFloat>::base10_parse
+1 method crate::lit::<LitFloat>::new
+1 method crate::lit::<LitFloat>::set_span
+1 method crate::lit::<LitFloat>::span
+1 method crate::lit::<LitFloat>::suffix
+1 method crate::lit::<LitFloat>::token
+1 method crate::lit::<LitInt>::base10_digits
+1 method crate::lit::<LitInt>::base10_parse
+1 method crate::lit::<LitInt>::new
+1 method crate::lit::<LitInt>::set_span
+1 method crate::lit::<LitInt>::span
+1 method crate::lit::<LitInt>::suffix
+1 method crate::lit::<LitInt>::token
+1 method crate::lit::<LitStr>::new
+1 method crate::lit::<LitStr>::parse
+1 method crate::lit::<LitStr>::parse_with
+1 method crate::lit::<LitStr>::set_span
+1 method crate::lit::<LitStr>::span
+1 method crate::lit::<LitStr>::suffix
+1 method crate::lit::<LitStr>::token
+1 method crate::lit::<LitStr>::value
+1 method crate::lit::<ToTokens for Lit>::to_tokens
+1 method crate::lit::parsing::<Parse for Lit>::parse
+1 method crate::lit::parsing::<Parse for LitBool>::parse
+1 method crate::lit::parsing::<Parse for LitByte>::parse
+1 method crate::lit::parsing::<Parse for LitByteStr>::parse
+1 method crate::lit::parsing::<Parse for LitCStr>::parse
+1 method crate::lit::parsing::<Parse for LitChar>::parse
+1 method crate::lit::parsing::<Parse for LitFloat>::parse
+1 method crate::lit::parsing::<Parse for LitInt>::parse
+1 method crate::lit::parsing::<Parse for LitStr>::parse
+1 method crate::lit::parsing::<Token for Lit>::display
+1 method crate::lit::parsing::<Token for Lit>::peek
+1 method crate::lit::parsing::<Token for LitBool>::display
+1 method crate::lit::parsing::<Token for LitBool>::peek
+1 method crate::lit::parsing::<Token for LitByte>::display
+1 method crate::lit::parsing::<Token for LitByte>::peek
+1 method crate::lit::parsing::<Token for LitByteStr>::display
+1 method crate::lit::parsing::<Token for LitByteStr>::peek
+1 method crate::lit::parsing::<Token for LitCStr>::display
+1 method crate::lit::parsing::<Token for LitCStr>::peek
+1 method crate::lit::parsing::<Token for LitChar>::display
+1 method crate::lit::parsing::<Token for LitChar>::peek
+1 method crate::lit::parsing::<Token for LitFloat>::display
+1 method crate::lit::parsing::<Token for LitFloat>::peek
+1 method crate::lit::parsing::<Token for LitInt>::display
+1 method crate::lit::parsing::<Token for LitInt>::peek
+1 method crate::lit::parsing::<Token for LitStr>::display
+1 method crate::lit::parsing::<Token for LitStr>::peek
+1 method crate::lit::printing::<ToTokens for LitBool>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitByte>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitByteStr>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitCStr>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitChar>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitFloat>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitInt>::to_tokens
+1 method crate::lit::printing::<ToTokens for LitStr>::to_tokens
+1 method crate::lit::value::<Lit>::new
+1 method crate::lit::value::<Lit>::set_span
+1 method crate::lit::value::<Lit>::span
+1 method crate::lit::value::<Lit>::suffix
+1 method crate::lookahead::<Clone for End>::clone
+1 method crate::lookahead::<CustomToken for End>::display
+1 method crate::lookahead::<CustomToken for End>::peek
+1 method crate::lookahead::<IntoSpans for TokenMarker>::into_spans
+1 method crate::lookahead::<Lookahead1>::error
+1 method crate::lookahead::<Lookahead1>::peek
+1 method crate::mac::<Macro>::parse_body
+1 method crate::mac::<Macro>::parse_body_with
+1 method crate::mac::<MacroDelimiter>::span
+1 method crate::mac::parsing::<Parse for Macro>::parse
+1 method crate::mac::printing::<MacroDelimiter>::surround
+1 method crate::mac::printing::<ToTokens for Macro>::to_tokens
+1 method crate::meta::<ParseNestedMeta>::error
+1 method crate::meta::<ParseNestedMeta>::parse_nested_meta
+1 method crate::meta::<ParseNestedMeta>::value
+1 method crate::op::parsing::<Parse for BinOp>::parse
+1 method crate::op::parsing::<Parse for UnOp>::parse
+1 method crate::op::printing::<ToTokens for BinOp>::to_tokens
+1 method crate::op::printing::<ToTokens for UnOp>::to_tokens
+1 method crate::parse::<Clone for Nothing>::clone
+1 method crate::parse::<Clone for StepCursor>::clone
+1 method crate::parse::<Clone for Unexpected>::clone
+1 method crate::parse::<Debug for ParseBuffer>::fmt
+1 method crate::parse::<Default for Unexpected>::default
+1 method crate::parse::<Deref for StepCursor>::deref
+1 method crate::parse::<Display for ParseBuffer>::fmt
+1 method crate::parse::<Drop for ParseBuffer>::drop
+1 method crate::parse::<Parse for Box>::parse
+1 method crate::parse::<Parse for Group>::parse
+1 method crate::parse::<Parse for Literal>::parse
+1 method crate::parse::<Parse for Nothing>::parse
+1 method crate::parse::<Parse for Option>::parse
+1 method crate::parse::<Parse for Punct>::parse
+1 method crate::parse::<Parse for TokenStream>::parse
+1 method crate::parse::<Parse for TokenTree>::parse
+1 method crate::parse::<ParseBuffer>::call
+1 method crate::parse::<ParseBuffer>::check_unexpected
+1 method crate::parse::<ParseBuffer>::cursor
+1 method crate::parse::<ParseBuffer>::error
+1 method crate::parse::<ParseBuffer>::fork
+1 method crate::parse::<ParseBuffer>::is_empty
+1 method crate::parse::<ParseBuffer>::lookahead1
+1 method crate::parse::<ParseBuffer>::parse
+1 method crate::parse::<ParseBuffer>::parse_terminated
+1 method crate::parse::<ParseBuffer>::peek
+1 method crate::parse::<ParseBuffer>::peek2
+1 method crate::parse::<ParseBuffer>::peek3
+1 method crate::parse::<ParseBuffer>::span
+1 method crate::parse::<ParseBuffer>::step
+1 method crate::parse::<Parser for F>::__parse_scoped
+1 method crate::parse::<Parser for F>::parse2
+1 method crate::parse::<StepCursor>::error
+1 method crate::parse::<ToTokens for Nothing>::to_tokens
+1 method crate::parse::Parse::parse
+1 method crate::parse::Parser::__parse_scoped
+1 method crate::parse::Parser::parse
+1 method crate::parse::Parser::parse2
+1 method crate::parse::Parser::parse_str
+1 method crate::parse::discouraged::<AnyDelimiter for ParseBuffer>::parse_any_delimiter
+1 method crate::parse::discouraged::<Speculative for ParseBuffer>::advance_to
+1 method crate::parse::discouraged::AnyDelimiter::parse_any_delimiter
+1 method crate::parse::discouraged::Speculative::advance_to
+1 method crate::parse_quote::<ParseQuote for Attribute>::parse
+1 method crate::parse_quote::<ParseQuote for Field>::parse
+1 method crate::parse_quote::<ParseQuote for Punctuated>::parse
+1 method crate::parse_quote::<ParseQuote for T>::parse
+1 method crate::parse_quote::<ParseQuote for Vec>::parse
+1 method crate::parse_quote::ParseQuote::parse
+1 method crate::path::<Default for PathArguments>::default
+1 method crate::path::<From for Path>::from
+1 method crate::path::<From for PathSegment>::from
+1 method crate::path::<Path>::get_ident
+1 method crate::path::<Path>::is_ident
+1 method crate::path::<Path>::require_ident
+1 method crate::path::<PathArguments>::is_empty
+1 method crate::path::<PathArguments>::is_none
+1 method crate::path::parsing::<AngleBracketedGenericArguments>::do_parse
+1 method crate::path::parsing::<Parse for AngleBracketedGenericArguments>::parse
+1 method crate::path::parsing::<Parse for GenericArgument>::parse
+1 method crate::path::parsing::<Parse for ParenthesizedGenericArguments>::parse
+1 method crate::path::parsing::<Parse for Path>::parse
+1 method crate::path::parsing::<Parse for PathSegment>::parse
+1 method crate::path::parsing::<Path>::is_mod_style
+1 method crate::path::parsing::<Path>::parse_helper
+1 method crate::path::parsing::<Path>::parse_mod_style
+1 method crate::path::parsing::<Path>::parse_rest
+1 method crate::path::parsing::<PathSegment>::parse_helper
+1 method crate::path::printing::<Clone for PathStyle>::clone
+1 method crate::path::printing::<Spanned for QSelf>::span
+1 method crate::path::printing::<ToTokens for AngleBracketedGenericArguments>::to_tokens
+1 method crate::path::printing::<ToTokens for AssocConst>::to_tokens
+1 method crate::path::printing::<ToTokens for AssocType>::to_tokens
+1 method crate::path::printing::<ToTokens for Constraint>::to_tokens
+1 method crate::path::printing::<ToTokens for GenericArgument>::to_tokens
+1 method crate::path::printing::<ToTokens for ParenthesizedGenericArguments>::to_tokens
+1 method crate::path::printing::<ToTokens for Path>::to_tokens
+1 method crate::path::printing::<ToTokens for PathArguments>::to_tokens
+1 method crate::path::printing::<ToTokens for PathSegment>::to_tokens
+1 method crate::precedence::<Clone for Precedence>::clone
+1 method crate::precedence::<PartialEq for Precedence>::eq
+1 method crate::precedence::<PartialOrd for Precedence>::partial_cmp
+1 method crate::precedence::<Precedence>::of
+1 method crate::precedence::<Precedence>::of_binop
+1 method crate::print::<ToTokens for TokensOrDefault>::to_tokens
+1 method crate::punctuated::<Clone for IntoIter>::clone
+1 method crate::punctuated::<Clone for IntoPairs>::clone
+1 method crate::punctuated::<Clone for Iter>::clone
+1 method crate::punctuated::<Clone for Pair>::clone
+1 method crate::punctuated::<Clone for Pairs>::clone
+1 method crate::punctuated::<Clone for PrivateIter>::clone
+1 method crate::punctuated::<Clone for Punctuated>::clone
+1 method crate::punctuated::<Clone for Punctuated>::clone_from
+1 method crate::punctuated::<Default for Punctuated>::default
+1 method crate::punctuated::<DoubleEndedIterator for IntoIter>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for IntoPairs>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for Iter>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for IterMut>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for Pairs>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for PairsMut>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for PrivateIter>::next_back
+1 method crate::punctuated::<DoubleEndedIterator for PrivateIterMut>::next_back
+1 method crate::punctuated::<ExactSizeIterator for IntoIter>::len
+1 method crate::punctuated::<ExactSizeIterator for IntoPairs>::len
+1 method crate::punctuated::<ExactSizeIterator for Iter>::len
+1 method crate::punctuated::<ExactSizeIterator for IterMut>::len
+1 method crate::punctuated::<ExactSizeIterator for Pairs>::len
+1 method crate::punctuated::<ExactSizeIterator for PairsMut>::len
+1 method crate::punctuated::<ExactSizeIterator for PrivateIter>::len
+1 method crate::punctuated::<ExactSizeIterator for PrivateIterMut>::len
+2 method crate::punctuated::<Extend for Punctuated>::extend
+2 method crate::punctuated::<FromIterator for Punctuated>::from_iter
+1 method crate::punctuated::<Index for Punctuated>::index
+1 method crate::punctuated::<IndexMut for Punctuated>::index_mut
+2 method crate::punctuated::<IntoIterator for &Punctuated>::into_iter
+1 method crate::punctuated::<IntoIterator for Punctuated>::into_iter
+1 method crate::punctuated::<IterTrait for I>::clone_box
+1 method crate::punctuated::<Iterator for IntoIter>::next
+1 method crate::punctuated::<Iterator for IntoIter>::size_hint
+1 method crate::punctuated::<Iterator for IntoPairs>::next
+1 method crate::punctuated::<Iterator for IntoPairs>::size_hint
+1 method crate::punctuated::<Iterator for Iter>::next
+1 method crate::punctuated::<Iterator for Iter>::size_hint
+1 method crate::punctuated::<Iterator for IterMut>::next
+1 method crate::punctuated::<Iterator for IterMut>::size_hint
+1 method crate::punctuated::<Iterator for Pairs>::next
+1 method crate::punctuated::<Iterator for Pairs>::size_hint
+1 method crate::punctuated::<Iterator for PairsMut>::next
+1 method crate::punctuated::<Iterator for PairsMut>::size_hint
+1 method crate::punctuated::<Iterator for PrivateIter>::next
+1 method crate::punctuated::<Iterator for PrivateIterMut>::next
+1 method crate::punctuated::<Pair>::cloned
+1 method crate::punctuated::<Pair>::into_tuple
+1 method crate::punctuated::<Pair>::into_value
+1 method crate::punctuated::<Pair>::new
+1 method crate::punctuated::<Pair>::punct
+1 method crate::punctuated::<Pair>::punct_mut
+1 method crate::punctuated::<Pair>::value
+1 method crate::punctuated::<Pair>::value_mut
+1 method crate::punctuated::<Punctuated>::clear
+1 method crate::punctuated::<Punctuated>::empty_or_trailing
+1 method crate::punctuated::<Punctuated>::first
+1 method crate::punctuated::<Punctuated>::first_mut
+1 method crate::punctuated::<Punctuated>::get
+1 method crate::punctuated::<Punctuated>::get_mut
+1 method crate::punctuated::<Punctuated>::insert
+1 method crate::punctuated::<Punctuated>::into_pairs
+1 method crate::punctuated::<Punctuated>::is_empty
+1 method crate::punctuated::<Punctuated>::iter
+1 method crate::punctuated::<Punctuated>::iter_mut
+1 method crate::punctuated::<Punctuated>::last
+1 method crate::punctuated::<Punctuated>::last_mut
+1 method crate::punctuated::<Punctuated>::len
+1 method crate::punctuated::<Punctuated>::new
+1 method crate::punctuated::<Punctuated>::pairs
+1 method crate::punctuated::<Punctuated>::pairs_mut
+1 method crate::punctuated::<Punctuated>::parse_separated_nonempty
+1 method crate::punctuated::<Punctuated>::parse_separated_nonempty_with
+1 method crate::punctuated::<Punctuated>::parse_terminated
+1 method crate::punctuated::<Punctuated>::parse_terminated_with
+1 method crate::punctuated::<Punctuated>::pop
+1 method crate::punctuated::<Punctuated>::pop_punct
+1 method crate::punctuated::<Punctuated>::push
+1 method crate::punctuated::<Punctuated>::push_punct
+1 method crate::punctuated::<Punctuated>::push_value
+1 method crate::punctuated::<Punctuated>::trailing_punct
+1 method crate::punctuated::IterTrait::clone_box
+1 method crate::punctuated::printing::<ToTokens for Pair>::to_tokens
+1 method crate::punctuated::printing::<ToTokens for Punctuated>::to_tokens
+1 method crate::restriction::parsing::<Parse for Visibility>::parse
+1 method crate::restriction::parsing::<Visibility>::parse_pub
+1 method crate::restriction::printing::<ToTokens for VisRestricted>::to_tokens
+1 method crate::restriction::printing::<ToTokens for Visibility>::to_tokens
+1 method crate::span::<IntoSpans for DelimSpan>::into_spans
+5 method crate::span::<IntoSpans for Span>::into_spans
+3 method crate::span::<IntoSpans for [Span; _]>::into_spans
+1 method crate::span::IntoSpans::into_spans
+1 method crate::spanned::<Spanned for T>::span
+1 method crate::spanned::Spanned::span
+1 method crate::thread::<Clone for ThreadBound>::clone
+1 method crate::thread::<Debug for ThreadBound>::fmt
+1 method crate::thread::<ThreadBound>::get
+1 method crate::thread::<ThreadBound>::new
+1 method crate::token::<Brace>::surround
+1 method crate::token::<Bracket>::surround
+1 method crate::token::<Clone for Abstract>::clone
+1 method crate::token::<Clone for And>::clone
+1 method crate::token::<Clone for AndAnd>::clone
+1 method crate::token::<Clone for AndEq>::clone
+1 method crate::token::<Clone for As>::clone
+1 method crate::token::<Clone for Async>::clone
+1 method crate::token::<Clone for At>::clone
+1 method crate::token::<Clone for Auto>::clone
+1 method crate::token::<Clone for Await>::clone
+1 method crate::token::<Clone for Become>::clone
+1 method crate::token::<Clone for Box>::clone
+1 method crate::token::<Clone for Brace>::clone
+1 method crate::token::<Clone for Bracket>::clone
+1 method crate::token::<Clone for Break>::clone
+1 method crate::token::<Clone for Caret>::clone
+1 method crate::token::<Clone for CaretEq>::clone
+1 method crate::token::<Clone for Colon>::clone
+1 method crate::token::<Clone for Comma>::clone
+1 method crate::token::<Clone for Const>::clone
+1 method crate::token::<Clone for Continue>::clone
+1 method crate::token::<Clone for Crate>::clone
+1 method crate::token::<Clone for Default>::clone
+1 method crate::token::<Clone for Do>::clone
+1 method crate::token::<Clone for Dollar>::clone
+1 method crate::token::<Clone for Dot>::clone
+1 method crate::token::<Clone for DotDot>::clone
+1 method crate::token::<Clone for DotDotDot>::clone
+1 method crate::token::<Clone for DotDotEq>::clone
+1 method crate::token::<Clone for Dyn>::clone
+1 method crate::token::<Clone for Else>::clone
+1 method crate::token::<Clone for Enum>::clone
+1 method crate::token::<Clone for Eq>::clone
+1 method crate::token::<Clone for EqEq>::clone
+1 method crate::token::<Clone for Extern>::clone
+1 method crate::token::<Clone for FatArrow>::clone
+1 method crate::token::<Clone for Final>::clone
+1 method crate::token::<Clone for Fn>::clone
+1 method crate::token::<Clone for For>::clone
+1 method crate::token::<Clone for Ge>::clone
+1 method crate::token::<Clone for Group>::clone
+1 method crate::token::<Clone for Gt>::clone
+1 method crate::token::<Clone for If>::clone
+1 method crate::token::<Clone for Impl>::clone
+1 method crate::token::<Clone for In>::clone
+1 method crate::token::<Clone for LArrow>::clone
+1 method crate::token::<Clone for Le>::clone
+1 method crate::token::<Clone for Let>::clone
+1 method crate::token::<Clone for Loop>::clone
+1 method crate::token::<Clone for Lt>::clone
+1 method crate::token::<Clone for Macro>::clone
+1 method crate::token::<Clone for Match>::clone
+1 method crate::token::<Clone for Minus>::clone
+1 method crate::token::<Clone for MinusEq>::clone
+1 method crate::token::<Clone for Mod>::clone
+1 method crate::token::<Clone for Move>::clone
+1 method crate::token::<Clone for Mut>::clone
+1 method crate::token::<Clone for Ne>::clone
+1 method crate::token::<Clone for Not>::clone
+1 method crate::token::<Clone for Or>::clone
+1 method crate::token::<Clone for OrEq>::clone
+1 method crate::token::<Clone for OrOr>::clone
+1 method crate::token::<Clone for Override>::clone
+1 method crate::token::<Clone for Paren>::clone
+1 method crate::token::<Clone for PathSep>::clone
+1 method crate::token::<Clone for Percent>::clone
+1 method crate::token::<Clone for PercentEq>::clone
+1 method crate::token::<Clone for Plus>::clone
+1 method crate::token::<Clone for PlusEq>::clone
+1 method crate::token::<Clone for Pound>::clone
+1 method crate::token::<Clone for Priv>::clone
+1 method crate::token::<Clone for Pub>::clone
+1 method crate::token::<Clone for Question>::clone
+1 method crate::token::<Clone for RArrow>::clone
+1 method crate::token::<Clone for Raw>::clone
+1 method crate::token::<Clone for Ref>::clone
+1 method crate::token::<Clone for Return>::clone
+1 method crate::token::<Clone for SelfType>::clone
+1 method crate::token::<Clone for SelfValue>::clone
+1 method crate::token::<Clone for Semi>::clone
+1 method crate::token::<Clone for Shl>::clone
+1 method crate::token::<Clone for ShlEq>::clone
+1 method crate::token::<Clone for Shr>::clone
+1 method crate::token::<Clone for ShrEq>::clone
+1 method crate::token::<Clone for Slash>::clone
+1 method crate::token::<Clone for SlashEq>::clone
+1 method crate::token::<Clone for Star>::clone
+1 method crate::token::<Clone for StarEq>::clone
+1 method crate::token::<Clone for Static>::clone
+1 method crate::token::<Clone for Struct>::clone
+1 method crate::token::<Clone for Super>::clone
+1 method crate::token::<Clone for Tilde>::clone
+1 method crate::token::<Clone for Trait>::clone
+1 method crate::token::<Clone for Try>::clone
+1 method crate::token::<Clone for Type>::clone
+1 method crate::token::<Clone for Typeof>::clone
+1 method crate::token::<Clone for Underscore>::clone
+1 method crate::token::<Clone for Union>::clone
+1 method crate::token::<Clone for Unsafe>::clone
+1 method crate::token::<Clone for Unsized>::clone
+1 method crate::token::<Clone for Use>::clone
+1 method crate::token::<Clone for Virtual>::clone
+1 method crate::token::<Clone for Where>::clone
+1 method crate::token::<Clone for While>::clone
+1 method crate::token::<Clone for Yield>::clone
+1 method crate::token::<Default for Abstract>::default
+1 method crate::token::<Default for And>::default
+1 method crate::token::<Default for AndAnd>::default
+1 method crate::token::<Default for AndEq>::default
+1 method crate::token::<Default for As>::default
+1 method crate::token::<Default for Async>::default
+1 method crate::token::<Default for At>::default
+1 method crate::token::<Default for Auto>::default
+1 method crate::token::<Default for Await>::default
+1 method crate::token::<Default for Become>::default
+1 method crate::token::<Default for Box>::default
+1 method crate::token::<Default for Brace>::default
+1 method crate::token::<Default for Bracket>::default
+1 method crate::token::<Default for Break>::default
+1 method crate::token::<Default for Caret>::default
+1 method crate::token::<Default for CaretEq>::default
+1 method crate::token::<Default for Colon>::default
+1 method crate::token::<Default for Comma>::default
+1 method crate::token::<Default for Const>::default
+1 method crate::token::<Default for Continue>::default
+1 method crate::token::<Default for Crate>::default
+1 method crate::token::<Default for Default>::default
+1 method crate::token::<Default for Do>::default
+1 method crate::token::<Default for Dollar>::default
+1 method crate::token::<Default for Dot>::default
+1 method crate::token::<Default for DotDot>::default
+1 method crate::token::<Default for DotDotDot>::default
+1 method crate::token::<Default for DotDotEq>::default
+1 method crate::token::<Default for Dyn>::default
+1 method crate::token::<Default for Else>::default
+1 method crate::token::<Default for Enum>::default
+1 method crate::token::<Default for Eq>::default
+1 method crate::token::<Default for EqEq>::default
+1 method crate::token::<Default for Extern>::default
+1 method crate::token::<Default for FatArrow>::default
+1 method crate::token::<Default for Final>::default
+1 method crate::token::<Default for Fn>::default
+1 method crate::token::<Default for For>::default
+1 method crate::token::<Default for Ge>::default
+1 method crate::token::<Default for Group>::default
+1 method crate::token::<Default for Gt>::default
+1 method crate::token::<Default for If>::default
+1 method crate::token::<Default for Impl>::default
+1 method crate::token::<Default for In>::default
+1 method crate::token::<Default for LArrow>::default
+1 method crate::token::<Default for Le>::default
+1 method crate::token::<Default for Let>::default
+1 method crate::token::<Default for Loop>::default
+1 method crate::token::<Default for Lt>::default
+1 method crate::token::<Default for Macro>::default
+1 method crate::token::<Default for Match>::default
+1 method crate::token::<Default for Minus>::default
+1 method crate::token::<Default for MinusEq>::default
+1 method crate::token::<Default for Mod>::default
+1 method crate::token::<Default for Move>::default
+1 method crate::token::<Default for Mut>::default
+1 method crate::token::<Default for Ne>::default
+1 method crate::token::<Default for Not>::default
+1 method crate::token::<Default for Or>::default
+1 method crate::token::<Default for OrEq>::default
+1 method crate::token::<Default for OrOr>::default
+1 method crate::token::<Default for Override>::default
+1 method crate::token::<Default for Paren>::default
+1 method crate::token::<Default for PathSep>::default
+1 method crate::token::<Default for Percent>::default
+1 method crate::token::<Default for PercentEq>::default
+1 method crate::token::<Default for Plus>::default
+1 method crate::token::<Default for PlusEq>::default
+1 method crate::token::<Default for Pound>::default
+1 method crate::token::<Default for Priv>::default
+1 method crate::token::<Default for Pub>::default
+1 method crate::token::<Default for Question>::default
+1 method crate::token::<Default for RArrow>::default
+1 method crate::token::<Default for Raw>::default
+1 method crate::token::<Default for Ref>::default
+1 method crate::token::<Default for Return>::default
+1 method crate::token::<Default for SelfType>::default
+1 method crate::token::<Default for SelfValue>::default
+1 method crate::token::<Default for Semi>::default
+1 method crate::token::<Default for Shl>::default
+1 method crate::token::<Default for ShlEq>::default
+1 method crate::token::<Default for Shr>::default
+1 method crate::token::<Default for ShrEq>::default
+1 method crate::token::<Default for Slash>::default
+1 method crate::token::<Default for SlashEq>::default
+1 method crate::token::<Default for Star>::default
+1 method crate::token::<Default for StarEq>::default
+1 method crate::token::<Default for Static>::default
+1 method crate::token::<Default for Struct>::default
+1 method crate::token::<Default for Super>::default
+1 method crate::token::<Default for Tilde>::default
+1 method crate::token::<Default for Trait>::default
+1 method crate::token::<Default for Try>::default
+1 method crate::token::<Default for Type>::default
+1 method crate::token::<Default for Typeof>::default
+1 method crate::token::<Default for Underscore>::default
+1 method crate::token::<Default for Union>::default
+1 method crate::token::<Default for Unsafe>::default
+1 method crate::token::<Default for Unsized>::default
+1 method crate::token::<Default for Use>::default
+1 method crate::token::<Default for Virtual>::default
+1 method crate::token::<Default for Where>::default
+1 method crate::token::<Default for While>::default
+1 method crate::token::<Default for Yield>::default
+1 method crate::token::<Deref for And>::deref
+1 method crate::token::<Deref for At>::deref
+1 method crate::token::<Deref for Caret>::deref
+1 method crate::token::<Deref for Colon>::deref
+1 method crate::token::<Deref for Comma>::deref
+1 method crate::token::<Deref for Dollar>::deref
+1 method crate::token::<Deref for Dot>::deref
+1 method crate::token::<Deref for Eq>::deref
+1 method crate::token::<Deref for Gt>::deref
+1 method crate::token::<Deref for Lt>::deref
+1 method crate::token::<Deref for Minus>::deref
+1 method crate::token::<Deref for Not>::deref
+1 method crate::token::<Deref for Or>::deref
+1 method crate::token::<Deref for Percent>::deref
+1 method crate::token::<Deref for Plus>::deref
+1 method crate::token::<Deref for Pound>::deref
+1 method crate::token::<Deref for Question>::deref
+1 method crate::token::<Deref for Semi>::deref
+1 method crate::token::<Deref for Slash>::deref
+1 method crate::token::<Deref for Star>::deref
+1 method crate::token::<Deref for Tilde>::deref
+1 method crate::token::<Deref for Underscore>::deref
+1 method crate::token::<DerefMut for And>::deref_mut
+1 method crate::token::<DerefMut for At>::deref_mut
+1 method crate::token::<DerefMut for Caret>::deref_mut
+1 method crate::token::<DerefMut for Colon>::deref_mut
+1 method crate::token::<DerefMut for Comma>::deref_mut
+1 method crate::token::<DerefMut for Dollar>::deref_mut
+1 method crate::token::<DerefMut for Dot>::deref_mut
+1 method crate::token::<DerefMut for Eq>::deref_mut
+1 method crate::token::<DerefMut for Gt>::deref_mut
+1 method crate::token::<DerefMut for Lt>::deref_mut
+1 method crate::token::<DerefMut for Minus>::deref_mut
+1 method crate::token::<DerefMut for Not>::deref_mut
+1 method crate::token::<DerefMut for Or>::deref_mut
+1 method crate::token::<DerefMut for Percent>::deref_mut
+1 method crate::token::<DerefMut for Plus>::deref_mut
+1 method crate::token::<DerefMut for Pound>::deref_mut
+1 method crate::token::<DerefMut for Question>::deref_mut
+1 method crate::token::<DerefMut for Semi>::deref_mut
+1 method crate::token::<DerefMut for Slash>::deref_mut
+1 method crate::token::<DerefMut for Star>::deref_mut
+1 method crate::token::<DerefMut for Tilde>::deref_mut
+1 method crate::token::<DerefMut for Underscore>::deref_mut
+1 method crate::token::<Group>::surround
+1 method crate::token::<Paren>::surround
+1 method crate::token::<Parse for Abstract>::parse
+1 method crate::token::<Parse for And>::parse
+1 method crate::token::<Parse for AndAnd>::parse
+1 method crate::token::<Parse for AndEq>::parse
+1 method crate::token::<Parse for As>::parse
+1 method crate::token::<Parse for Async>::parse
+1 method crate::token::<Parse for At>::parse
+1 method crate::token::<Parse for Auto>::parse
+1 method crate::token::<Parse for Await>::parse
+1 method crate::token::<Parse for Become>::parse
+1 method crate::token::<Parse for Box>::parse
+1 method crate::token::<Parse for Break>::parse
+1 method crate::token::<Parse for Caret>::parse
+1 method crate::token::<Parse for CaretEq>::parse
+1 method crate::token::<Parse for Colon>::parse
+1 method crate::token::<Parse for Comma>::parse
+1 method crate::token::<Parse for Const>::parse
+1 method crate::token::<Parse for Continue>::parse
+1 method crate::token::<Parse for Crate>::parse
+1 method crate::token::<Parse for Default>::parse
+1 method crate::token::<Parse for Do>::parse
+1 method crate::token::<Parse for Dollar>::parse
+1 method crate::token::<Parse for Dot>::parse
+1 method crate::token::<Parse for DotDot>::parse
+1 method crate::token::<Parse for DotDotDot>::parse
+1 method crate::token::<Parse for DotDotEq>::parse
+1 method crate::token::<Parse for Dyn>::parse
+1 method crate::token::<Parse for Else>::parse
+1 method crate::token::<Parse for Enum>::parse
+1 method crate::token::<Parse for Eq>::parse
+1 method crate::token::<Parse for EqEq>::parse
+1 method crate::token::<Parse for Extern>::parse
+1 method crate::token::<Parse for FatArrow>::parse
+1 method crate::token::<Parse for Final>::parse
+1 method crate::token::<Parse for Fn>::parse
+1 method crate::token::<Parse for For>::parse
+1 method crate::token::<Parse for Ge>::parse
+1 method crate::token::<Parse for Gt>::parse
+1 method crate::token::<Parse for If>::parse
+1 method crate::token::<Parse for Impl>::parse
+1 method crate::token::<Parse for In>::parse
+1 method crate::token::<Parse for LArrow>::parse
+1 method crate::token::<Parse for Le>::parse
+1 method crate::token::<Parse for Let>::parse
+1 method crate::token::<Parse for Loop>::parse
+1 method crate::token::<Parse for Lt>::parse
+1 method crate::token::<Parse for Macro>::parse
+1 method crate::token::<Parse for Match>::parse
+1 method crate::token::<Parse for Minus>::parse
+1 method crate::token::<Parse for MinusEq>::parse
+1 method crate::token::<Parse for Mod>::parse
+1 method crate::token::<Parse for Move>::parse
+1 method crate::token::<Parse for Mut>::parse
+1 method crate::token::<Parse for Ne>::parse
+1 method crate::token::<Parse for Not>::parse
+1 method crate::token::<Parse for Or>::parse
+1 method crate::token::<Parse for OrEq>::parse
+1 method crate::token::<Parse for OrOr>::parse
+1 method crate::token::<Parse for Override>::parse
+1 method crate::token::<Parse for PathSep>::parse
+1 method crate::token::<Parse for Percent>::parse
+1 method crate::token::<Parse for PercentEq>::parse
+1 method crate::token::<Parse for Plus>::parse
+1 method crate::token::<Parse for PlusEq>::parse
+1 method crate::token::<Parse for Pound>::parse
+1 method crate::token::<Parse for Priv>::parse
+1 method crate::token::<Parse for Pub>::parse
+1 method crate::token::<Parse for Question>::parse
+1 method crate::token::<Parse for RArrow>::parse
+1 method crate::token::<Parse for Raw>::parse
+1 method crate::token::<Parse for Ref>::parse
+1 method crate::token::<Parse for Return>::parse
+1 method crate::token::<Parse for SelfType>::parse
+1 method crate::token::<Parse for SelfValue>::parse
+1 method crate::token::<Parse for Semi>::parse
+1 method crate::token::<Parse for Shl>::parse
+1 method crate::token::<Parse for ShlEq>::parse
+1 method crate::token::<Parse for Shr>::parse
+1 method crate::token::<Parse for ShrEq>::parse
+1 method crate::token::<Parse for Slash>::parse
+1 method crate::token::<Parse for SlashEq>::parse
+1 method crate::token::<Parse for Star>::parse
+1 method crate::token::<Parse for StarEq>::parse
+1 method crate::token::<Parse for Static>::parse
+1 method crate::token::<Parse for Struct>::parse
+1 method crate::token::<Parse for Super>::parse
+1 method crate::token::<Parse for Tilde>::parse
+1 method crate::token::<Parse for Trait>::parse
+1 method crate::token::<Parse for Try>::parse
+1 method crate::token::<Parse for Type>::parse
+1 method crate::token::<Parse for Typeof>::parse
+1 method crate::token::<Parse for Underscore>::parse
+1 method crate::token::<Parse for Union>::parse
+1 method crate::token::<Parse for Unsafe>::parse
+1 method crate::token::<Parse for Unsized>::parse
+1 method crate::token::<Parse for Use>::parse
+1 method crate::token::<Parse for Virtual>::parse
+1 method crate::token::<Parse for Where>::parse
+1 method crate::token::<Parse for While>::parse
+1 method crate::token::<Parse for Yield>::parse
+1 method crate::token::<ToTokens for Abstract>::to_tokens
+1 method crate::token::<ToTokens for And>::to_tokens
+1 method crate::token::<ToTokens for AndAnd>::to_tokens
+1 method crate::token::<ToTokens for AndEq>::to_tokens
+1 method crate::token::<ToTokens for As>::to_tokens
+1 method crate::token::<ToTokens for Async>::to_tokens
+1 method crate::token::<ToTokens for At>::to_tokens
+1 method crate::token::<ToTokens for Auto>::to_tokens
+1 method crate::token::<ToTokens for Await>::to_tokens
+1 method crate::token::<ToTokens for Become>::to_tokens
+1 method crate::token::<ToTokens for Box>::to_tokens
+1 method crate::token::<ToTokens for Break>::to_tokens
+1 method crate::token::<ToTokens for Caret>::to_tokens
+1 method crate::token::<ToTokens for CaretEq>::to_tokens
+1 method crate::token::<ToTokens for Colon>::to_tokens
+1 method crate::token::<ToTokens for Comma>::to_tokens
+1 method crate::token::<ToTokens for Const>::to_tokens
+1 method crate::token::<ToTokens for Continue>::to_tokens
+1 method crate::token::<ToTokens for Crate>::to_tokens
+1 method crate::token::<ToTokens for Default>::to_tokens
+1 method crate::token::<ToTokens for Do>::to_tokens
+1 method crate::token::<ToTokens for Dollar>::to_tokens
+1 method crate::token::<ToTokens for Dot>::to_tokens
+1 method crate::token::<ToTokens for DotDot>::to_tokens
+1 method crate::token::<ToTokens for DotDotDot>::to_tokens
+1 method crate::token::<ToTokens for DotDotEq>::to_tokens
+1 method crate::token::<ToTokens for Dyn>::to_tokens
+1 method crate::token::<ToTokens for Else>::to_tokens
+1 method crate::token::<ToTokens for Enum>::to_tokens
+1 method crate::token::<ToTokens for Eq>::to_tokens
+1 method crate::token::<ToTokens for EqEq>::to_tokens
+1 method crate::token::<ToTokens for Extern>::to_tokens
+1 method crate::token::<ToTokens for FatArrow>::to_tokens
+1 method crate::token::<ToTokens for Final>::to_tokens
+1 method crate::token::<ToTokens for Fn>::to_tokens
+1 method crate::token::<ToTokens for For>::to_tokens
+1 method crate::token::<ToTokens for Ge>::to_tokens
+1 method crate::token::<ToTokens for Gt>::to_tokens
+1 method crate::token::<ToTokens for If>::to_tokens
+1 method crate::token::<ToTokens for Impl>::to_tokens
+1 method crate::token::<ToTokens for In>::to_tokens
+1 method crate::token::<ToTokens for LArrow>::to_tokens
+1 method crate::token::<ToTokens for Le>::to_tokens
+1 method crate::token::<ToTokens for Let>::to_tokens
+1 method crate::token::<ToTokens for Loop>::to_tokens
+1 method crate::token::<ToTokens for Lt>::to_tokens
+1 method crate::token::<ToTokens for Macro>::to_tokens
+1 method crate::token::<ToTokens for Match>::to_tokens
+1 method crate::token::<ToTokens for Minus>::to_tokens
+1 method crate::token::<ToTokens for MinusEq>::to_tokens
+1 method crate::token::<ToTokens for Mod>::to_tokens
+1 method crate::token::<ToTokens for Move>::to_tokens
+1 method crate::token::<ToTokens for Mut>::to_tokens
+1 method crate::token::<ToTokens for Ne>::to_tokens
+1 method crate::token::<ToTokens for Not>::to_tokens
+1 method crate::token::<ToTokens for Or>::to_tokens
+1 method crate::token::<ToTokens for OrEq>::to_tokens
+1 method crate::token::<ToTokens for OrOr>::to_tokens
+1 method crate::token::<ToTokens for Override>::to_tokens
+1 method crate::token::<ToTokens for PathSep>::to_tokens
+1 method crate::token::<ToTokens for Percent>::to_tokens
+1 method crate::token::<ToTokens for PercentEq>::to_tokens
+1 method crate::token::<ToTokens for Plus>::to_tokens
+1 method crate::token::<ToTokens for PlusEq>::to_tokens
+1 method crate::token::<ToTokens for Pound>::to_tokens
+1 method crate::token::<ToTokens for Priv>::to_tokens
+1 method crate::token::<ToTokens for Pub>::to_tokens
+1 method crate::token::<ToTokens for Question>::to_tokens
+1 method crate::token::<ToTokens for RArrow>::to_tokens
+1 method crate::token::<ToTokens for Raw>::to_tokens
+1 method crate::token::<ToTokens for Ref>::to_tokens
+1 method crate::token::<ToTokens for Return>::to_tokens
+1 method crate::token::<ToTokens for SelfType>::to_tokens
+1 method crate::token::<ToTokens for SelfValue>::to_tokens
+1 method crate::token::<ToTokens for Semi>::to_tokens
+1 method crate::token::<ToTokens for Shl>::to_tokens
+1 method crate::token::<ToTokens for ShlEq>::to_tokens
+1 method crate::token::<ToTokens for Shr>::to_tokens
+1 method crate::token::<ToTokens for ShrEq>::to_tokens
+1 method crate::token::<ToTokens for Slash>::to_tokens
+1 method crate::token::<ToTokens for SlashEq>::to_tokens
+1 method crate::token::<ToTokens for Star>::to_tokens
+1 method crate::token::<ToTokens for StarEq>::to_tokens
+1 method crate::token::<ToTokens for Static>::to_tokens
+1 method crate::token::<ToTokens for Struct>::to_tokens
+1 method crate::token::<ToTokens for Super>::to_tokens
+1 method crate::token::<ToTokens for Tilde>::to_tokens
+1 method crate::token::<ToTokens for Trait>::to_tokens
+1 method crate::token::<ToTokens for Try>::to_tokens
+1 method crate::token::<ToTokens for Type>::to_tokens
+1 method crate::token::<ToTokens for Typeof>::to_tokens
+1 method crate::token::<ToTokens for Underscore>::to_tokens
+1 method crate::token::<ToTokens for Union>::to_tokens
+1 method crate::token::<ToTokens for Unsafe>::to_tokens
+1 method crate::token::<ToTokens for Unsized>::to_tokens
+1 method crate::token::<ToTokens for Use>::to_tokens
+1 method crate::token::<ToTokens for Virtual>::to_tokens
+1 method crate::token::<ToTokens for Where>::to_tokens
+1 method crate::token::<ToTokens for While>::to_tokens
+1 method crate::token::<ToTokens for Yield>::to_tokens
+1 method crate::token::<Token for Abstract>::display
+1 method crate::token::<Token for Abstract>::peek
+1 method crate::token::<Token for And>::display
+1 method crate::token::<Token for And>::peek
+1 method crate::token::<Token for AndAnd>::display
+1 method crate::token::<Token for AndAnd>::peek
+1 method crate::token::<Token for AndEq>::display
+1 method crate::token::<Token for AndEq>::peek
+1 method crate::token::<Token for As>::display
+1 method crate::token::<Token for As>::peek
+1 method crate::token::<Token for Async>::display
+1 method crate::token::<Token for Async>::peek
+1 method crate::token::<Token for At>::display
+1 method crate::token::<Token for At>::peek
+1 method crate::token::<Token for Auto>::display
+1 method crate::token::<Token for Auto>::peek
+1 method crate::token::<Token for Await>::display
+1 method crate::token::<Token for Await>::peek
+1 method crate::token::<Token for Become>::display
+1 method crate::token::<Token for Become>::peek
+1 method crate::token::<Token for Box>::display
+1 method crate::token::<Token for Box>::peek
+1 method crate::token::<Token for Brace>::display
+1 method crate::token::<Token for Brace>::peek
+1 method crate::token::<Token for Bracket>::display
+1 method crate::token::<Token for Bracket>::peek
+1 method crate::token::<Token for Break>::display
+1 method crate::token::<Token for Break>::peek
+1 method crate::token::<Token for Caret>::display
+1 method crate::token::<Token for Caret>::peek
+1 method crate::token::<Token for CaretEq>::display
+1 method crate::token::<Token for CaretEq>::peek
+1 method crate::token::<Token for Colon>::display
+1 method crate::token::<Token for Colon>::peek
+1 method crate::token::<Token for Comma>::display
+1 method crate::token::<Token for Comma>::peek
+1 method crate::token::<Token for Const>::display
+1 method crate::token::<Token for Const>::peek
+1 method crate::token::<Token for Continue>::display
+1 method crate::token::<Token for Continue>::peek
+1 method crate::token::<Token for Crate>::display
+1 method crate::token::<Token for Crate>::peek
+1 method crate::token::<Token for Default>::display
+1 method crate::token::<Token for Default>::peek
+1 method crate::token::<Token for Do>::display
+1 method crate::token::<Token for Do>::peek
+1 method crate::token::<Token for Dollar>::display
+1 method crate::token::<Token for Dollar>::peek
+1 method crate::token::<Token for Dot>::display
+1 method crate::token::<Token for Dot>::peek
+1 method crate::token::<Token for DotDot>::display
+1 method crate::token::<Token for DotDot>::peek
+1 method crate::token::<Token for DotDotDot>::display
+1 method crate::token::<Token for DotDotDot>::peek
+1 method crate::token::<Token for DotDotEq>::display
+1 method crate::token::<Token for DotDotEq>::peek
+1 method crate::token::<Token for Dyn>::display
+1 method crate::token::<Token for Dyn>::peek
+1 method crate::token::<Token for Else>::display
+1 method crate::token::<Token for Else>::peek
+1 method crate::token::<Token for Enum>::display
+1 method crate::token::<Token for Enum>::peek
+1 method crate::token::<Token for Eq>::display
+1 method crate::token::<Token for Eq>::peek
+1 method crate::token::<Token for EqEq>::display
+1 method crate::token::<Token for EqEq>::peek
+1 method crate::token::<Token for Extern>::display
+1 method crate::token::<Token for Extern>::peek
+1 method crate::token::<Token for FatArrow>::display
+1 method crate::token::<Token for FatArrow>::peek
+1 method crate::token::<Token for Final>::display
+1 method crate::token::<Token for Final>::peek
+1 method crate::token::<Token for Fn>::display
+1 method crate::token::<Token for Fn>::peek
+1 method crate::token::<Token for For>::display
+1 method crate::token::<Token for For>::peek
+1 method crate::token::<Token for Ge>::display
+1 method crate::token::<Token for Ge>::peek
+2 method crate::token::<Token for Group>::display
+2 method crate::token::<Token for Group>::peek
+1 method crate::token::<Token for Gt>::display
+1 method crate::token::<Token for Gt>::peek
+1 method crate::token::<Token for If>::display
+1 method crate::token::<Token for If>::peek
+1 method crate::token::<Token for Impl>::display
+1 method crate::token::<Token for Impl>::peek
+1 method crate::token::<Token for In>::display
+1 method crate::token::<Token for In>::peek
+1 method crate::token::<Token for LArrow>::display
+1 method crate::token::<Token for LArrow>::peek
+1 method crate::token::<Token for Le>::display
+1 method crate::token::<Token for Le>::peek
+1 method crate::token::<Token for Let>::display
+1 method crate::token::<Token for Let>::peek
+1 method crate::token::<Token for Lifetime>::display
+1 method crate::token::<Token for Lifetime>::peek
+1 method crate::token::<Token for Literal>::display
+1 method crate::token::<Token for Literal>::peek
+1 method crate::token::<Token for Loop>::display
+1 method crate::token::<Token for Loop>::peek
+1 method crate::token::<Token for Lt>::display
+1 method crate::token::<Token for Lt>::peek
+1 method crate::token::<Token for Macro>::display
+1 method crate::token::<Token for Macro>::peek
+1 method crate::token::<Token for Match>::display
+1 method crate::token::<Token for Match>::peek
+1 method crate::token::<Token for Minus>::display
+1 method crate::token::<Token for Minus>::peek
+1 method crate::token::<Token for MinusEq>::display
+1 method crate::token::<Token for MinusEq>::peek
+1 method crate::token::<Token for Mod>::display
+1 method crate::token::<Token for Mod>::peek
+1 method crate::token::<Token for Move>::display
+1 method crate::token::<Token for Move>::peek
+1 method crate::token::<Token for Mut>::display
+1 method crate::token::<Token for Mut>::peek
+1 method crate::token::<Token for Ne>::display
+1 method crate::token::<Token for Ne>::peek
+1 method crate::token::<Token for Not>::display
+1 method crate::token::<Token for Not>::peek
+1 method crate::token::<Token for Or>::display
+1 method crate::token::<Token for Or>::peek
+1 method crate::token::<Token for OrEq>::display
+1 method crate::token::<Token for OrEq>::peek
+1 method crate::token::<Token for OrOr>::display
+1 method crate::token::<Token for OrOr>::peek
+1 method crate::token::<Token for Override>::display
+1 method crate::token::<Token for Override>::peek
+1 method crate::token::<Token for Paren>::display
+1 method crate::token::<Token for Paren>::peek
+1 method crate::token::<Token for PathSep>::display
+1 method crate::token::<Token for PathSep>::peek
+1 method crate::token::<Token for Percent>::display
+1 method crate::token::<Token for Percent>::peek
+1 method crate::token::<Token for PercentEq>::display
+1 method crate::token::<Token for PercentEq>::peek
+1 method crate::token::<Token for Plus>::display
+1 method crate::token::<Token for Plus>::peek
+1 method crate::token::<Token for PlusEq>::display
+1 method crate::token::<Token for PlusEq>::peek
+1 method crate::token::<Token for Pound>::display
+1 method crate::token::<Token for Pound>::peek
+1 method crate::token::<Token for Priv>::display
+1 method crate::token::<Token for Priv>::peek
+1 method crate::token::<Token for Pub>::display
+1 method crate::token::<Token for Pub>::peek
+1 method crate::token::<Token for Punct>::display
+1 method crate::token::<Token for Punct>::peek
+1 method crate::token::<Token for Question>::display
+1 method crate::token::<Token for Question>::peek
+1 method crate::token::<Token for RArrow>::display
+1 method crate::token::<Token for RArrow>::peek
+1 method crate::token::<Token for Raw>::display
+1 method crate::token::<Token for Raw>::peek
+1 method crate::token::<Token for Ref>::display
+1 method crate::token::<Token for Ref>::peek
+1 method crate::token::<Token for Return>::display
+1 method crate::token::<Token for Return>::peek
+1 method crate::token::<Token for SelfType>::display
+1 method crate::token::<Token for SelfType>::peek
+1 method crate::token::<Token for SelfValue>::display
+1 method crate::token::<Token for SelfValue>::peek
+1 method crate::token::<Token for Semi>::display
+1 method crate::token::<Token for Semi>::peek
+1 method crate::token::<Token for Shl>::display
+1 method crate::token::<Token for Shl>::peek
+1 method crate::token::<Token for ShlEq>::display
+1 method crate::token::<Token for ShlEq>::peek
+1 method crate::token::<Token for Shr>::display
+1 method crate::token::<Token for Shr>::peek
+1 method crate::token::<Token for ShrEq>::display
+1 method crate::token::<Token for ShrEq>::peek
+1 method crate::token::<Token for Slash>::display
+1 method crate::token::<Token for Slash>::peek
+1 method crate::token::<Token for SlashEq>::display
+1 method crate::token::<Token for SlashEq>::peek
+1 method crate::token::<Token for Star>::display
+1 method crate::token::<Token for Star>::peek
+1 method crate::token::<Token for StarEq>::display
+1 method crate::token::<Token for StarEq>::peek
+1 method crate::token::<Token for Static>::display
+1 method crate::token::<Token for Static>::peek
+1 method crate::token::<Token for Struct>::display
+1 method crate::token::<Token for Struct>::peek
+1 method crate::token::<Token for Super>::display
+1 method crate::token::<Token for Super>::peek
+1 method crate::token::<Token for T>::display
+1 method crate::token::<Token for T>::peek
+1 method crate::token::<Token for Tilde>::display
+1 method crate::token::<Token for Tilde>::peek
+1 method crate::token::<Token for TokenTree>::display
+1 method crate::token::<Token for TokenTree>::peek
+1 method crate::token::<Token for Trait>::display
+1 method crate::token::<Token for Trait>::peek
+1 method crate::token::<Token for Try>::display
+1 method crate::token::<Token for Try>::peek
+1 method crate::token::<Token for Type>::display
+1 method crate::token::<Token for Type>::peek
+1 method crate::token::<Token for Typeof>::display
+1 method crate::token::<Token for Typeof>::peek
+1 method crate::token::<Token for Underscore>::display
+1 method crate::token::<Token for Underscore>::peek
+1 method crate::token::<Token for Union>::display
+1 method crate::token::<Token for Union>::peek
+1 method crate::token::<Token for Unsafe>::display
+1 method crate::token::<Token for Unsafe>::peek
+1 method crate::token::<Token for Unsized>::display
+1 method crate::token::<Token for Unsized>::peek
+1 method crate::token::<Token for Use>::display
+1 method crate::token::<Token for Use>::peek
+1 method crate::token::<Token for Virtual>::display
+1 method crate::token::<Token for Virtual>::peek
+1 method crate::token::<Token for Where>::display
+1 method crate::token::<Token for Where>::peek
+1 method crate::token::<Token for While>::display
+1 method crate::token::<Token for While>::peek
+1 method crate::token::<Token for Yield>::display
+1 method crate::token::<Token for Yield>::peek
+1 method crate::token::Token::display
+1 method crate::token::Token::peek
+1 method crate::token::private::CustomToken::display
+1 method crate::token::private::CustomToken::peek
+14 method crate::ty::<From for Type>::from
+1 method crate::ty::<ToTokens for Type>::to_tokens
+1 method crate::ty::parsing::<Parse for Abi>::parse
+1 method crate::ty::parsing::<Parse for BareFnArg>::parse
+1 method crate::ty::parsing::<Parse for Option>::parse
+1 method crate::ty::parsing::<Parse for ReturnType>::parse
+1 method crate::ty::parsing::<Parse for Type>::parse
+1 method crate::ty::parsing::<Parse for TypeArray>::parse
+1 method crate::ty::parsing::<Parse for TypeBareFn>::parse
+1 method crate::ty::parsing::<Parse for TypeGroup>::parse
+1 method crate::ty::parsing::<Parse for TypeImplTrait>::parse
+1 method crate::ty::parsing::<Parse for TypeInfer>::parse
+1 method crate::ty::parsing::<Parse for TypeMacro>::parse
+1 method crate::ty::parsing::<Parse for TypeNever>::parse
+1 method crate::ty::parsing::<Parse for TypeParen>::parse
+1 method crate::ty::parsing::<Parse for TypePath>::parse
+1 method crate::ty::parsing::<Parse for TypePtr>::parse
+1 method crate::ty::parsing::<Parse for TypeReference>::parse
+1 method crate::ty::parsing::<Parse for TypeSlice>::parse
+1 method crate::ty::parsing::<Parse for TypeTraitObject>::parse
+1 method crate::ty::parsing::<Parse for TypeTuple>::parse
+1 method crate::ty::parsing::<ReturnType>::parse
+1 method crate::ty::parsing::<ReturnType>::without_plus
+1 method crate::ty::parsing::<Type>::without_plus
+1 method crate::ty::parsing::<TypeImplTrait>::parse
+1 method crate::ty::parsing::<TypeImplTrait>::without_plus
+1 method crate::ty::parsing::<TypeParen>::parse
+1 method crate::ty::parsing::<TypeTraitObject>::parse
+1 method crate::ty::parsing::<TypeTraitObject>::parse_bounds
+1 method crate::ty::parsing::<TypeTraitObject>::without_plus
+1 method crate::ty::printing::<ToTokens for Abi>::to_tokens
+1 method crate::ty::printing::<ToTokens for BareFnArg>::to_tokens
+1 method crate::ty::printing::<ToTokens for BareVariadic>::to_tokens
+1 method crate::ty::printing::<ToTokens for ReturnType>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeArray>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeBareFn>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeGroup>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeImplTrait>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeInfer>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeMacro>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeNever>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeParen>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypePath>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypePtr>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeReference>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeSlice>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeTraitObject>::to_tokens
+1 method crate::ty::printing::<ToTokens for TypeTuple>::to_tokens
+1 mod crate::__private
+1 mod crate::attr
+1 mod crate::attr::parsing
+1 mod crate::attr::printing
+1 mod crate::bigint
+1 mod crate::buffer
+1 mod crate::classify
+1 mod crate::custom_keyword
+1 mod crate::custom_punctuation
+1 mod crate::data
+1 mod crate::data::parsing
+1 mod crate::data::printing
+1 mod crate::derive
+1 mod crate::derive::parsing
+1 mod crate::derive::printing
+1 mod crate::drops
+1 mod crate::error
+1 mod crate::expr
+1 mod crate::expr::parsing
+1 mod crate::expr::printing
+1 mod crate::ext
+1 mod crate::ext::private
+1 mod crate::fixup
+1 mod crate::gen
+1 mod crate::gen::clone
+1 mod crate::generics
+1 mod crate::generics::parsing
+1 mod crate::generics::printing
+1 mod crate::group
+1 mod crate::ident
+1 mod crate::ident::parsing
+1 mod crate::lifetime
+1 mod crate::lifetime::parsing
+1 mod crate::lifetime::printing
+1 mod crate::lit
+1 mod crate::lit::parsing
+1 mod crate::lit::printing
+1 mod crate::lit::value
+1 mod crate::lookahead
+1 mod crate::mac
+1 mod crate::mac::parsing
+1 mod crate::mac::printing
+1 mod crate::macros
+1 mod crate::meta
+1 mod crate::op
+1 mod crate::op::parsing
+1 mod crate::op::printing
+1 mod crate::parse
+1 mod crate::parse::discouraged
+1 mod crate::parse_macro_input
+1 mod crate::parse_quote
+1 mod crate::path
+1 mod crate::path::parsing
+1 mod crate::path::printing
+1 mod crate::precedence
+1 mod crate::print
+1 mod crate::punctuated
+1 mod crate::punctuated::printing
+1 mod crate::restriction
+1 mod crate::restriction::parsing
+1 mod crate::restriction::printing
+1 mod crate::scan_expr
+1 mod crate::sealed
+1 mod crate::sealed::lookahead
+1 mod crate::span
+1 mod crate::spanned
+1 mod crate::spanned::private
+1 mod crate::thread
+1 mod crate::token
+1 mod crate::token::parsing
+1 mod crate::token::printing
+1 mod crate::token::private
+1 mod crate::ty
+1 mod crate::ty::parsing
+1 mod crate::ty::printing
+1 mod crate::verbatim
+1 static crate::scan_expr::ASYNC
+1 static crate::scan_expr::BLOCK
+1 static crate::scan_expr::BREAK_LABEL
+1 static crate::scan_expr::BREAK_VALUE
+1 static crate::scan_expr::CLOSURE
+1 static crate::scan_expr::CLOSURE_ARGS
+1 static crate::scan_expr::CLOSURE_RET
+1 static crate::scan_expr::CONST
+1 static crate::scan_expr::CONTINUE
+1 static crate::scan_expr::DOT
+1 static crate::scan_expr::FOR
+1 static crate::scan_expr::IF_ELSE
+1 static crate::scan_expr::IF_THEN
+1 static crate::scan_expr::INIT
+1 static crate::scan_expr::METHOD
+1 static crate::scan_expr::PATH
+1 static crate::scan_expr::PATTERN
+1 static crate::scan_expr::POSTFIX
+1 static crate::scan_expr::RANGE
+1 static crate::scan_expr::RAW
+1 static crate::scan_expr::REFERENCE
+1 static crate::scan_expr::RETURN
+1 struct crate::__private::private
+1 struct crate::attr::Attribute
+1 struct crate::attr::MetaList
+1 struct crate::attr::MetaNameValue
+1 struct crate::attr::parsing::DisplayAttrStyle
+1 struct crate::attr::parsing::DisplayPath
+1 struct crate::bigint::BigInt
+1 struct crate::buffer::Cursor
+1 struct crate::buffer::TokenBuffer
+1 struct crate::data::Field
+1 struct crate::data::FieldsNamed
+1 struct crate::data::FieldsUnnamed
+1 struct crate::data::Members
+1 struct crate::data::Variant
+1 struct crate::derive::DataEnum
+1 struct crate::derive::DataStruct
+1 struct crate::derive::DataUnion
+1 struct crate::derive::DeriveInput
+1 struct crate::drops::NoDrop
+1 struct crate::error::Error
+1 struct crate::error::ErrorMessage
+1 struct crate::error::IntoIter
+1 struct crate::error::Iter
+1 struct crate::error::SpanRange
+1 struct crate::expr::ExprArray
+1 struct crate::expr::ExprAssign
+1 struct crate::expr::ExprAsync
+1 struct crate::expr::ExprAwait
+1 struct crate::expr::ExprBinary
+1 struct crate::expr::ExprBlock
+1 struct crate::expr::ExprBreak
+1 struct crate::expr::ExprCall
+1 struct crate::expr::ExprCast
+1 struct crate::expr::ExprClosure
+1 struct crate::expr::ExprConst
+1 struct crate::expr::ExprContinue
+1 struct crate::expr::ExprField
+1 struct crate::expr::ExprForLoop
+1 struct crate::expr::ExprGroup
+1 struct crate::expr::ExprIf
+1 struct crate::expr::ExprIndex
+1 struct crate::expr::ExprInfer
+1 struct crate::expr::ExprLet
+1 struct crate::expr::ExprLit
+1 struct crate::expr::ExprLoop
+1 struct crate::expr::ExprMacro
+1 struct crate::expr::ExprMatch
+1 struct crate::expr::ExprMethodCall
+1 struct crate::expr::ExprParen
+1 struct crate::expr::ExprPath
+1 struct crate::expr::ExprRange
+1 struct crate::expr::ExprRawAddr
+1 struct crate::expr::ExprReference
+1 struct crate::expr::ExprRepeat
+1 struct crate::expr::ExprReturn
+1 struct crate::expr::ExprStruct
+1 struct crate::expr::ExprTry
+1 struct crate::expr::ExprTryBlock
+1 struct crate::expr::ExprTuple
+1 struct crate::expr::ExprUnary
+1 struct crate::expr::ExprUnsafe
+1 struct crate::expr::ExprWhile
+1 struct crate::expr::ExprYield
+1 struct crate::expr::FieldValue
+1 struct crate::expr::Index
+1 struct crate::ext::private::IdentAny
+1 struct crate::ext::private::PeekFn
+1 struct crate::fixup::FixupContext
+1 struct crate::generics::BoundLifetimes
+1 struct crate::generics::ConstParam
+1 struct crate::generics::ConstParams
+1 struct crate::generics::ConstParamsMut
+1 struct crate::generics::Generics
+1 struct crate::generics::ImplGenerics
+1 struct crate::generics::LifetimeParam
+1 struct crate::generics::Lifetimes
+1 struct crate::generics::LifetimesMut
+1 struct crate::generics::PreciseCapture
+1 struct crate::generics::PredicateLifetime
+1 struct crate::generics::PredicateType
+1 struct crate::generics::TraitBound
+1 struct crate::generics::Turbofish
+1 struct crate::generics::TypeGenerics
+1 struct crate::generics::TypeParam
+1 struct crate::generics::TypeParams
+1 struct crate::generics::TypeParamsMut
+1 struct crate::generics::WhereClause
+1 struct crate::group::Braces
+1 struct crate::group::Brackets
+1 struct crate::group::Group
+1 struct crate::group::Parens
+1 struct crate::lifetime::Lifetime
+1 struct crate::lit::LitBool
+1 struct crate::lit::LitByte
+1 struct crate::lit::LitByteStr
+1 struct crate::lit::LitCStr
+1 struct crate::lit::LitChar
+1 struct crate::lit::LitFloat
+1 struct crate::lit::LitFloatRepr
+1 struct crate::lit::LitInt
+1 struct crate::lit::LitIntRepr
+1 struct crate::lit::LitRepr
+1 struct crate::lit::LitStr
+1 struct crate::lookahead::End
+1 struct crate::lookahead::Lookahead1
+1 struct crate::mac::Macro
+1 struct crate::meta::ParseNestedMeta
+1 struct crate::parse::Nothing
+1 struct crate::parse::ParseBuffer
+1 struct crate::parse::StepCursor
+1 struct crate::path::AngleBracketedGenericArguments
+1 struct crate::path::AssocConst
+1 struct crate::path::AssocType
+1 struct crate::path::Constraint
+1 struct crate::path::ParenthesizedGenericArguments
+1 struct crate::path::Path
+1 struct crate::path::PathSegment
+1 struct crate::path::QSelf
+1 struct crate::print::TokensOrDefault
+1 struct crate::punctuated::IntoIter
+1 struct crate::punctuated::IntoPairs
+1 struct crate::punctuated::Iter
+1 struct crate::punctuated::IterMut
+1 struct crate::punctuated::Pairs
+1 struct crate::punctuated::PairsMut
+1 struct crate::punctuated::PrivateIter
+1 struct crate::punctuated::PrivateIterMut
+1 struct crate::punctuated::Punctuated
+1 struct crate::restriction::VisRestricted
+1 struct crate::thread::ThreadBound
+1 struct crate::token::Abstract
+1 struct crate::token::And
+1 struct crate::token::AndAnd
+1 struct crate::token::AndEq
+1 struct crate::token::As
+1 struct crate::token::Async
+1 struct crate::token::At
+1 struct crate::token::Auto
+1 struct crate::token::Await
+1 struct crate::token::Become
+1 struct crate::token::Box
+1 struct crate::token::Brace
+1 struct crate::token::Bracket
+1 struct crate::token::Break
+1 struct crate::token::Caret
+1 struct crate::token::CaretEq
+1 struct crate::token::Colon
+1 struct crate::token::Comma
+1 struct crate::token::Const
+1 struct crate::token::Continue
+1 struct crate::token::Crate
+1 struct crate::token::Default
+1 struct crate::token::Do
+1 struct crate::token::Dollar
+1 struct crate::token::Dot
+1 struct crate::token::DotDot
+1 struct crate::token::DotDotDot
+1 struct crate::token::DotDotEq
+1 struct crate::token::Dyn
+1 struct crate::token::Else
+1 struct crate::token::Enum
+1 struct crate::token::Eq
+1 struct crate::token::EqEq
+1 struct crate::token::Extern
+1 struct crate::token::FatArrow
+1 struct crate::token::Final
+1 struct crate::token::Fn
+1 struct crate::token::For
+1 struct crate::token::Ge
+1 struct crate::token::Group
+1 struct crate::token::Gt
+1 struct crate::token::If
+1 struct crate::token::Impl
+1 struct crate::token::In
+1 struct crate::token::LArrow
+1 struct crate::token::Le
+1 struct crate::token::Let
+1 struct crate::token::Loop
+1 struct crate::token::Lt
+1 struct crate::token::Macro
+1 struct crate::token::Match
+1 struct crate::token::Minus
+1 struct crate::token::MinusEq
+1 struct crate::token::Mod
+1 struct crate::token::Move
+1 struct crate::token::Mut
+1 struct crate::token::Ne
+1 struct crate::token::Not
+1 struct crate::token::Or
+1 struct crate::token::OrEq
+1 struct crate::token::OrOr
+1 struct crate::token::Override
+1 struct crate::token::Paren
+1 struct crate::token::PathSep
+1 struct crate::token::Percent
+1 struct crate::token::PercentEq
+1 struct crate::token::Plus
+1 struct crate::token::PlusEq
+1 struct crate::token::Pound
+1 struct crate::token::Priv
+1 struct crate::token::Pub
+1 struct crate::token::Question
+1 struct crate::token::RArrow
+1 struct crate::token::Raw
+1 struct crate::token::Ref
+1 struct crate::token::Return
+1 struct crate::token::SelfType
+1 struct crate::token::SelfValue
+1 struct crate::token::Semi
+1 struct crate::token::Shl
+1 struct crate::token::ShlEq
+1 struct crate::token::Shr
+1 struct crate::token::ShrEq
+1 struct crate::token::Slash
+1 struct crate::token::SlashEq
+1 struct crate::token::Star
+1 struct crate::token::StarEq
+1 struct crate::token::Static
+1 struct crate::token::Struct
+1 struct crate::token::Super
+1 struct crate::token::Tilde
+1 struct crate::token::Trait
+1 struct crate::token::Try
+1 struct crate::token::Type
+1 struct crate::token::Typeof
+1 struct crate::token::Underscore
+1 struct crate::token::Union
+1 struct crate::token::Unsafe
+1 struct crate::token::Unsized
+1 struct crate::token::Use
+1 struct crate::token::Virtual
+1 struct crate::token::Where
+1 struct crate::token::While
+1 struct crate::token::Yield
+1 struct crate::token::private::WithSpan
+1 struct crate::ty::Abi
+1 struct crate::ty::BareFnArg
+1 struct crate::ty::BareVariadic
+1 struct crate::ty::TypeArray
+1 struct crate::ty::TypeBareFn
+1 struct crate::ty::TypeGroup
+1 struct crate::ty::TypeImplTrait
+1 struct crate::ty::TypeInfer
+1 struct crate::ty::TypeMacro
+1 struct crate::ty::TypeNever
+1 struct crate::ty::TypeParen
+1 struct crate::ty::TypePath
+1 struct crate::ty::TypePtr
+1 struct crate::ty::TypeReference
+1 struct crate::ty::TypeSlice
+1 struct crate::ty::TypeTraitObject
+1 struct crate::ty::TypeTuple
+1 trait crate::attr::FilterAttrs
+1 trait crate::drops::TrivialDrop
+1 trait crate::ext::IdentExt
+1 trait crate::ext::private::Sealed
+1 trait crate::lookahead::Peek
+1 trait crate::parse::Parse
+1 trait crate::parse::Parser
+1 trait crate::parse::discouraged::AnyDelimiter
+1 trait crate::parse::discouraged::Speculative
+1 trait crate::parse_quote::ParseQuote
+1 trait crate::punctuated::IterMutTrait
+1 trait crate::punctuated::IterTrait
+1 trait crate::sealed::lookahead::Sealed
+1 trait crate::span::IntoSpans
+1 trait crate::spanned::Spanned
+1 trait crate::spanned::private::Sealed
+1 trait crate::token::Token
+1 trait crate::token::private::CustomToken
+1 trait crate::token::private::Sealed
+1 type crate::__private::FmtResult
+1 type crate::__private::Formatter
+1 type crate::__private::Span
+1 type crate::__private::TokenStream
+1 type crate::__private::TokenStream2
+1 type crate::__private::bool
+1 type crate::__private::str
+1 type crate::error::Result
+1 type crate::parse::ParseStream

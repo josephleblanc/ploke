@@ -1,0 +1,484 @@
+# Library of rayon-core-1.13.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+1 assoc const crate::sleep::counters::<JobsEventCounter>::DUMMY
+1 assoc type crate::latch::<Deref for LatchRef>::Target
+1 const crate::CURRENT_THREAD_ALREADY_IN_POOL
+1 const crate::GLOBAL_POOL_ALREADY_INITIALIZED
+1 const crate::latch::SET
+1 const crate::latch::SLEEPING
+1 const crate::latch::SLEEPY
+1 const crate::latch::UNSET
+1 const crate::registry::WORKER_THREAD_STATE
+1 const crate::sleep::ROUNDS_UNTIL_SLEEPING
+1 const crate::sleep::ROUNDS_UNTIL_SLEEPY
+1 const crate::sleep::counters::INACTIVE_SHIFT
+1 const crate::sleep::counters::JEC_SHIFT
+1 const crate::sleep::counters::ONE_INACTIVE
+1 const crate::sleep::counters::ONE_JEC
+1 const crate::sleep::counters::ONE_SLEEPING
+1 const crate::sleep::counters::SLEEPING_SHIFT
+1 const crate::sleep::counters::THREADS_BITS
+1 const crate::sleep::counters::THREADS_MAX
+1 enum crate::ErrorKind
+1 enum crate::job::JobResult
+1 enum crate::latch::CountLatchKind
+1 enum crate::thread_pool::Yield
+1 fn crate::broadcast::broadcast
+1 fn crate::broadcast::broadcast_in
+1 fn crate::broadcast::spawn_broadcast
+1 fn crate::broadcast::spawn_broadcast_in
+1 fn crate::current_num_threads
+1 fn crate::initialize
+1 fn crate::join::join
+1 fn crate::join::join_context
+1 fn crate::join::join_recover_from_panic
+1 fn crate::max_num_threads
+1 fn crate::registry::default_global_registry
+1 fn crate::registry::global_registry
+1 fn crate::registry::in_worker
+1 fn crate::registry::init_global_registry
+1 fn crate::registry::main_loop
+1 fn crate::registry::set_global_registry
+1 fn crate::scope::do_in_place_scope
+1 fn crate::scope::do_in_place_scope_fifo
+1 fn crate::scope::get_in_place_thread_registry
+1 fn crate::scope::in_place_scope
+1 fn crate::scope::in_place_scope_fifo
+1 fn crate::scope::scope
+1 fn crate::scope::scope_fifo
+1 fn crate::sleep::counters::select_jec
+1 fn crate::sleep::counters::select_thread
+1 fn crate::spawn::spawn
+1 fn crate::spawn::spawn_fifo
+1 fn crate::spawn::spawn_fifo_in
+1 fn crate::spawn::spawn_in
+1 fn crate::spawn::spawn_job
+1 fn crate::thread_pool::current_thread_has_pending_tasks
+1 fn crate::thread_pool::current_thread_index
+1 fn crate::thread_pool::yield_local
+1 fn crate::thread_pool::yield_now
+1 fn crate::unwind::halt_unwinding
+1 fn crate::unwind::resume_unwinding
+1 impl crate::<Configuration>
+1 impl crate::<Debug for Configuration>
+1 impl crate::<Debug for ErrorKind> (derived)
+1 impl crate::<Debug for FnContext> (derived)
+1 impl crate::<Debug for ThreadPoolBuildError> (derived)
+1 impl crate::<Debug for ThreadPoolBuilder>
+1 impl crate::<Default for Configuration> (derived)
+1 impl crate::<Default for ThreadPoolBuilder>
+1 impl crate::<Display for ThreadPoolBuildError>
+1 impl crate::<Error for ThreadPoolBuildError>
+2 impl crate::<FnContext>
+1 impl crate::<ThreadPoolBuildError>
+4 impl crate::<ThreadPoolBuilder>
+1 impl crate::broadcast::<BroadcastContext>
+1 impl crate::broadcast::<Debug for BroadcastContext>
+1 impl crate::job::<ArcJob>
+1 impl crate::job::<HeapJob>
+1 impl crate::job::<Job for ArcJob>
+1 impl crate::job::<Job for HeapJob>
+1 impl crate::job::<Job for JobFifo>
+1 impl crate::job::<Job for StackJob>
+1 impl crate::job::<JobFifo>
+1 impl crate::job::<JobRef>
+1 impl crate::job::<JobResult>
+1 impl crate::job::<Send for JobRef>
+1 impl crate::job::<StackJob>
+1 impl crate::job::<Sync for JobRef>
+1 impl crate::latch::<AsCoreLatch for CoreLatch>
+1 impl crate::latch::<AsCoreLatch for OnceLatch>
+1 impl crate::latch::<AsCoreLatch for SpinLatch>
+1 impl crate::latch::<CoreLatch>
+1 impl crate::latch::<CountLatch>
+1 impl crate::latch::<Debug for CoreLatch> (derived)
+1 impl crate::latch::<Debug for CountLatch> (derived)
+1 impl crate::latch::<Debug for CountLatchKind>
+1 impl crate::latch::<Debug for LockLatch> (derived)
+1 impl crate::latch::<Debug for OnceLatch> (derived)
+1 impl crate::latch::<Deref for LatchRef>
+1 impl crate::latch::<Latch for CountLatch>
+1 impl crate::latch::<Latch for LatchRef>
+1 impl crate::latch::<Latch for LockLatch>
+1 impl crate::latch::<Latch for SpinLatch>
+1 impl crate::latch::<LatchRef>
+1 impl crate::latch::<LockLatch>
+1 impl crate::latch::<OnceLatch>
+1 impl crate::latch::<SpinLatch>
+1 impl crate::latch::<Sync for LatchRef>
+1 impl crate::registry::<Clone for RegistryId> (derived)
+1 impl crate::registry::<Copy for RegistryId> (derived)
+1 impl crate::registry::<CustomSpawn>
+1 impl crate::registry::<Debug for CustomSpawn> (derived)
+1 impl crate::registry::<Debug for DefaultSpawn> (derived)
+1 impl crate::registry::<Debug for RegistryId> (derived)
+1 impl crate::registry::<Debug for ThreadBuilder>
+1 impl crate::registry::<Default for DefaultSpawn> (derived)
+1 impl crate::registry::<Drop for Terminator>
+1 impl crate::registry::<Drop for WorkerThread>
+1 impl crate::registry::<Eq for RegistryId> (derived)
+1 impl crate::registry::<From for WorkerThread>
+1 impl crate::registry::<Ord for RegistryId> (derived)
+1 impl crate::registry::<PartialEq for RegistryId> (derived)
+1 impl crate::registry::<PartialOrd for RegistryId> (derived)
+1 impl crate::registry::<Registry>
+1 impl crate::registry::<StructuralPartialEq for RegistryId> (derived)
+1 impl crate::registry::<ThreadBuilder>
+1 impl crate::registry::<ThreadInfo>
+1 impl crate::registry::<ThreadSpawn for CustomSpawn>
+1 impl crate::registry::<ThreadSpawn for DefaultSpawn>
+1 impl crate::registry::<TrivialClone for RegistryId> (derived)
+1 impl crate::registry::<WorkerThread>
+1 impl crate::registry::<XorShift64Star>
+1 impl crate::scope::<Debug for Scope>
+1 impl crate::scope::<Debug for ScopeFifo>
+1 impl crate::scope::<Scope>
+1 impl crate::scope::<ScopeBase>
+1 impl crate::scope::<ScopeFifo>
+1 impl crate::scope::<ScopePtr>
+1 impl crate::scope::<Send for ScopePtr>
+1 impl crate::scope::<Sync for ScopePtr>
+1 impl crate::sleep::<Default for WorkerSleepState> (derived)
+1 impl crate::sleep::<IdleState>
+1 impl crate::sleep::<Sleep>
+1 impl crate::sleep::counters::<AtomicCounters>
+1 impl crate::sleep::counters::<Clone for Counters> (derived)
+1 impl crate::sleep::counters::<Clone for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<Copy for Counters> (derived)
+1 impl crate::sleep::counters::<Copy for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<Counters>
+1 impl crate::sleep::counters::<Debug for Counters>
+1 impl crate::sleep::counters::<Debug for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<JobsEventCounter>
+1 impl crate::sleep::counters::<PartialEq for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<PartialOrd for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<StructuralPartialEq for JobsEventCounter> (derived)
+1 impl crate::sleep::counters::<TrivialClone for Counters> (derived)
+1 impl crate::sleep::counters::<TrivialClone for JobsEventCounter> (derived)
+1 impl crate::thread_pool::<Clone for Yield> (derived)
+1 impl crate::thread_pool::<Copy for Yield> (derived)
+1 impl crate::thread_pool::<Debug for ThreadPool>
+1 impl crate::thread_pool::<Debug for Yield> (derived)
+1 impl crate::thread_pool::<Drop for ThreadPool>
+1 impl crate::thread_pool::<Eq for Yield> (derived)
+1 impl crate::thread_pool::<PartialEq for Yield> (derived)
+1 impl crate::thread_pool::<StructuralPartialEq for Yield> (derived)
+1 impl crate::thread_pool::<ThreadPool>
+1 impl crate::thread_pool::<TrivialClone for Yield> (derived)
+1 impl crate::unwind::<Drop for AbortIfPanic>
+1 macro crate::private::private_decl
+1 macro crate::private::private_impl
+1 method crate::<Configuration>::breadth_first
+1 method crate::<Configuration>::build
+1 method crate::<Configuration>::exit_handler
+1 method crate::<Configuration>::into_builder
+1 method crate::<Configuration>::new
+1 method crate::<Configuration>::num_threads
+1 method crate::<Configuration>::panic_handler
+1 method crate::<Configuration>::stack_size
+1 method crate::<Configuration>::start_handler
+1 method crate::<Configuration>::thread_name
+1 method crate::<Debug for Configuration>::fmt
+1 method crate::<Debug for ErrorKind>::fmt (derived)
+1 method crate::<Debug for FnContext>::fmt (derived)
+1 method crate::<Debug for ThreadPoolBuildError>::fmt (derived)
+1 method crate::<Debug for ThreadPoolBuilder>::fmt
+1 method crate::<Default for Configuration>::default (derived)
+1 method crate::<Default for ThreadPoolBuilder>::default
+1 method crate::<Display for ThreadPoolBuildError>::fmt
+1 method crate::<Error for ThreadPoolBuildError>::description
+1 method crate::<Error for ThreadPoolBuildError>::source
+1 method crate::<FnContext>::migrated
+1 method crate::<FnContext>::new
+1 method crate::<ThreadPoolBuildError>::is_unsupported
+1 method crate::<ThreadPoolBuildError>::new
+1 method crate::<ThreadPoolBuilder>::breadth_first
+1 method crate::<ThreadPoolBuilder>::build
+1 method crate::<ThreadPoolBuilder>::build_global
+1 method crate::<ThreadPoolBuilder>::build_scoped
+1 method crate::<ThreadPoolBuilder>::exit_handler
+1 method crate::<ThreadPoolBuilder>::get_breadth_first
+1 method crate::<ThreadPoolBuilder>::get_num_threads
+1 method crate::<ThreadPoolBuilder>::get_spawn_handler
+1 method crate::<ThreadPoolBuilder>::get_stack_size
+1 method crate::<ThreadPoolBuilder>::get_thread_name
+1 method crate::<ThreadPoolBuilder>::new
+1 method crate::<ThreadPoolBuilder>::num_threads
+1 method crate::<ThreadPoolBuilder>::panic_handler
+1 method crate::<ThreadPoolBuilder>::spawn_handler
+1 method crate::<ThreadPoolBuilder>::stack_size
+1 method crate::<ThreadPoolBuilder>::start_handler
+1 method crate::<ThreadPoolBuilder>::take_exit_handler
+1 method crate::<ThreadPoolBuilder>::take_panic_handler
+1 method crate::<ThreadPoolBuilder>::take_start_handler
+1 method crate::<ThreadPoolBuilder>::thread_name
+1 method crate::<ThreadPoolBuilder>::use_current_thread
+1 method crate::broadcast::<BroadcastContext>::index
+1 method crate::broadcast::<BroadcastContext>::num_threads
+1 method crate::broadcast::<BroadcastContext>::with
+1 method crate::broadcast::<Debug for BroadcastContext>::fmt
+1 method crate::job::<ArcJob>::as_job_ref
+1 method crate::job::<ArcJob>::as_static_job_ref
+1 method crate::job::<ArcJob>::new
+1 method crate::job::<HeapJob>::into_job_ref
+1 method crate::job::<HeapJob>::into_static_job_ref
+1 method crate::job::<HeapJob>::new
+1 method crate::job::<Job for ArcJob>::execute
+1 method crate::job::<Job for HeapJob>::execute
+1 method crate::job::<Job for JobFifo>::execute
+1 method crate::job::<Job for StackJob>::execute
+1 method crate::job::<JobFifo>::new
+1 method crate::job::<JobFifo>::push
+1 method crate::job::<JobRef>::execute
+1 method crate::job::<JobRef>::id
+1 method crate::job::<JobRef>::new
+1 method crate::job::<JobResult>::call
+1 method crate::job::<JobResult>::into_return_value
+1 method crate::job::<StackJob>::as_job_ref
+1 method crate::job::<StackJob>::into_result
+1 method crate::job::<StackJob>::new
+1 method crate::job::<StackJob>::run_inline
+1 method crate::job::Job::execute
+1 method crate::latch::<AsCoreLatch for CoreLatch>::as_core_latch
+1 method crate::latch::<AsCoreLatch for OnceLatch>::as_core_latch
+1 method crate::latch::<AsCoreLatch for SpinLatch>::as_core_latch
+1 method crate::latch::<CoreLatch>::fall_asleep
+1 method crate::latch::<CoreLatch>::get_sleepy
+1 method crate::latch::<CoreLatch>::new
+1 method crate::latch::<CoreLatch>::probe
+1 method crate::latch::<CoreLatch>::set
+1 method crate::latch::<CoreLatch>::wake_up
+1 method crate::latch::<CountLatch>::increment
+1 method crate::latch::<CountLatch>::new
+1 method crate::latch::<CountLatch>::wait
+1 method crate::latch::<CountLatch>::with_count
+1 method crate::latch::<Debug for CoreLatch>::fmt (derived)
+1 method crate::latch::<Debug for CountLatch>::fmt (derived)
+1 method crate::latch::<Debug for CountLatchKind>::fmt
+1 method crate::latch::<Debug for LockLatch>::fmt (derived)
+1 method crate::latch::<Debug for OnceLatch>::fmt (derived)
+1 method crate::latch::<Deref for LatchRef>::deref
+1 method crate::latch::<Latch for CountLatch>::set
+1 method crate::latch::<Latch for LatchRef>::set
+1 method crate::latch::<Latch for LockLatch>::set
+1 method crate::latch::<Latch for SpinLatch>::set
+1 method crate::latch::<LatchRef>::new
+1 method crate::latch::<LockLatch>::new
+1 method crate::latch::<LockLatch>::wait
+1 method crate::latch::<LockLatch>::wait_and_reset
+1 method crate::latch::<OnceLatch>::new
+1 method crate::latch::<OnceLatch>::set_and_tickle_one
+1 method crate::latch::<SpinLatch>::cross
+1 method crate::latch::<SpinLatch>::new
+1 method crate::latch::<SpinLatch>::probe
+1 method crate::latch::AsCoreLatch::as_core_latch
+1 method crate::latch::Latch::set
+1 method crate::registry::<Clone for RegistryId>::clone (derived)
+1 method crate::registry::<CustomSpawn>::new
+1 method crate::registry::<Debug for CustomSpawn>::fmt (derived)
+1 method crate::registry::<Debug for DefaultSpawn>::fmt (derived)
+1 method crate::registry::<Debug for RegistryId>::fmt (derived)
+1 method crate::registry::<Debug for ThreadBuilder>::fmt
+1 method crate::registry::<Default for DefaultSpawn>::default (derived)
+1 method crate::registry::<Drop for Terminator>::drop
+1 method crate::registry::<Drop for WorkerThread>::drop
+1 method crate::registry::<Eq for RegistryId>::assert_fields_are_eq (derived)
+1 method crate::registry::<From for WorkerThread>::from
+1 method crate::registry::<Ord for RegistryId>::cmp (derived)
+1 method crate::registry::<PartialEq for RegistryId>::eq (derived)
+1 method crate::registry::<PartialOrd for RegistryId>::partial_cmp (derived)
+1 method crate::registry::<Registry>::catch_unwind
+1 method crate::registry::<Registry>::current
+1 method crate::registry::<Registry>::current_num_threads
+1 method crate::registry::<Registry>::current_thread
+1 method crate::registry::<Registry>::has_injected_job
+1 method crate::registry::<Registry>::id
+1 method crate::registry::<Registry>::in_worker
+1 method crate::registry::<Registry>::in_worker_cold
+1 method crate::registry::<Registry>::in_worker_cross
+1 method crate::registry::<Registry>::increment_terminate_count
+1 method crate::registry::<Registry>::inject
+1 method crate::registry::<Registry>::inject_broadcast
+1 method crate::registry::<Registry>::inject_or_push
+1 method crate::registry::<Registry>::new
+1 method crate::registry::<Registry>::notify_worker_latch_is_set
+1 method crate::registry::<Registry>::num_threads
+1 method crate::registry::<Registry>::pop_injected_job
+1 method crate::registry::<Registry>::terminate
+1 method crate::registry::<Registry>::wait_until_primed
+1 method crate::registry::<ThreadBuilder>::index
+1 method crate::registry::<ThreadBuilder>::name
+1 method crate::registry::<ThreadBuilder>::run
+1 method crate::registry::<ThreadBuilder>::stack_size
+1 method crate::registry::<ThreadInfo>::new
+1 method crate::registry::<ThreadSpawn for CustomSpawn>::__rayon_private__
+1 method crate::registry::<ThreadSpawn for CustomSpawn>::spawn
+1 method crate::registry::<ThreadSpawn for DefaultSpawn>::__rayon_private__
+1 method crate::registry::<ThreadSpawn for DefaultSpawn>::spawn
+1 method crate::registry::<WorkerThread>::current
+1 method crate::registry::<WorkerThread>::execute
+1 method crate::registry::<WorkerThread>::find_work
+1 method crate::registry::<WorkerThread>::has_injected_job
+1 method crate::registry::<WorkerThread>::index
+1 method crate::registry::<WorkerThread>::local_deque_is_empty
+1 method crate::registry::<WorkerThread>::push
+1 method crate::registry::<WorkerThread>::push_fifo
+1 method crate::registry::<WorkerThread>::registry
+1 method crate::registry::<WorkerThread>::set_current
+1 method crate::registry::<WorkerThread>::steal
+1 method crate::registry::<WorkerThread>::take_local_job
+1 method crate::registry::<WorkerThread>::wait_until
+1 method crate::registry::<WorkerThread>::wait_until_cold
+1 method crate::registry::<WorkerThread>::wait_until_out_of_work
+1 method crate::registry::<WorkerThread>::yield_local
+1 method crate::registry::<WorkerThread>::yield_now
+1 method crate::registry::<XorShift64Star>::new
+1 method crate::registry::<XorShift64Star>::next
+1 method crate::registry::<XorShift64Star>::next_usize
+1 method crate::registry::ThreadSpawn::__rayon_private__
+1 method crate::registry::ThreadSpawn::spawn
+1 method crate::scope::<Debug for Scope>::fmt
+1 method crate::scope::<Debug for ScopeFifo>::fmt
+1 method crate::scope::<Scope>::new
+1 method crate::scope::<Scope>::spawn
+1 method crate::scope::<Scope>::spawn_broadcast
+1 method crate::scope::<ScopeBase>::complete
+1 method crate::scope::<ScopeBase>::execute_job
+1 method crate::scope::<ScopeBase>::execute_job_closure
+1 method crate::scope::<ScopeBase>::heap_job_ref
+1 method crate::scope::<ScopeBase>::inject_broadcast
+1 method crate::scope::<ScopeBase>::job_panicked
+1 method crate::scope::<ScopeBase>::maybe_propagate_panic
+1 method crate::scope::<ScopeBase>::new
+1 method crate::scope::<ScopeFifo>::new
+1 method crate::scope::<ScopeFifo>::spawn_broadcast
+1 method crate::scope::<ScopeFifo>::spawn_fifo
+1 method crate::scope::<ScopePtr>::as_ref
+1 method crate::sleep::<Default for WorkerSleepState>::default (derived)
+1 method crate::sleep::<IdleState>::wake_fully
+1 method crate::sleep::<IdleState>::wake_partly
+1 method crate::sleep::<Sleep>::announce_sleepy
+1 method crate::sleep::<Sleep>::new
+1 method crate::sleep::<Sleep>::new_injected_jobs
+1 method crate::sleep::<Sleep>::new_internal_jobs
+1 method crate::sleep::<Sleep>::new_jobs
+1 method crate::sleep::<Sleep>::no_work_found
+1 method crate::sleep::<Sleep>::notify_worker_latch_is_set
+1 method crate::sleep::<Sleep>::sleep
+1 method crate::sleep::<Sleep>::start_looking
+1 method crate::sleep::<Sleep>::wake_any_threads
+1 method crate::sleep::<Sleep>::wake_specific_thread
+1 method crate::sleep::<Sleep>::work_found
+1 method crate::sleep::counters::<AtomicCounters>::add_inactive_thread
+1 method crate::sleep::counters::<AtomicCounters>::increment_jobs_event_counter_if
+1 method crate::sleep::counters::<AtomicCounters>::load
+1 method crate::sleep::counters::<AtomicCounters>::new
+1 method crate::sleep::counters::<AtomicCounters>::sub_inactive_thread
+1 method crate::sleep::counters::<AtomicCounters>::sub_sleeping_thread
+1 method crate::sleep::counters::<AtomicCounters>::try_add_sleeping_thread
+1 method crate::sleep::counters::<AtomicCounters>::try_exchange
+1 method crate::sleep::counters::<Clone for Counters>::clone (derived)
+1 method crate::sleep::counters::<Clone for JobsEventCounter>::clone (derived)
+1 method crate::sleep::counters::<Counters>::awake_but_idle_threads
+1 method crate::sleep::counters::<Counters>::inactive_threads
+1 method crate::sleep::counters::<Counters>::increment_jobs_counter
+1 method crate::sleep::counters::<Counters>::jobs_counter
+1 method crate::sleep::counters::<Counters>::new
+1 method crate::sleep::counters::<Counters>::sleeping_threads
+1 method crate::sleep::counters::<Debug for Counters>::fmt
+1 method crate::sleep::counters::<Debug for JobsEventCounter>::fmt (derived)
+1 method crate::sleep::counters::<JobsEventCounter>::as_usize
+1 method crate::sleep::counters::<JobsEventCounter>::is_active
+1 method crate::sleep::counters::<JobsEventCounter>::is_sleepy
+1 method crate::sleep::counters::<PartialEq for JobsEventCounter>::eq (derived)
+1 method crate::sleep::counters::<PartialOrd for JobsEventCounter>::partial_cmp (derived)
+1 method crate::thread_pool::<Clone for Yield>::clone (derived)
+1 method crate::thread_pool::<Debug for ThreadPool>::fmt
+1 method crate::thread_pool::<Debug for Yield>::fmt (derived)
+1 method crate::thread_pool::<Drop for ThreadPool>::drop
+1 method crate::thread_pool::<PartialEq for Yield>::eq (derived)
+1 method crate::thread_pool::<ThreadPool>::broadcast
+1 method crate::thread_pool::<ThreadPool>::build
+1 method crate::thread_pool::<ThreadPool>::current_num_threads
+1 method crate::thread_pool::<ThreadPool>::current_thread_has_pending_tasks
+1 method crate::thread_pool::<ThreadPool>::current_thread_index
+1 method crate::thread_pool::<ThreadPool>::in_place_scope
+1 method crate::thread_pool::<ThreadPool>::in_place_scope_fifo
+1 method crate::thread_pool::<ThreadPool>::install
+1 method crate::thread_pool::<ThreadPool>::join
+1 method crate::thread_pool::<ThreadPool>::new
+1 method crate::thread_pool::<ThreadPool>::scope
+1 method crate::thread_pool::<ThreadPool>::scope_fifo
+1 method crate::thread_pool::<ThreadPool>::spawn
+1 method crate::thread_pool::<ThreadPool>::spawn_broadcast
+1 method crate::thread_pool::<ThreadPool>::spawn_fifo
+1 method crate::thread_pool::<ThreadPool>::yield_local
+1 method crate::thread_pool::<ThreadPool>::yield_now
+1 method crate::unwind::<Drop for AbortIfPanic>::drop
+1 mod crate::broadcast
+1 mod crate::compile_fail
+1 mod crate::compile_fail::quicksort_race1
+1 mod crate::compile_fail::quicksort_race2
+1 mod crate::compile_fail::quicksort_race3
+1 mod crate::compile_fail::rc_return
+1 mod crate::compile_fail::rc_return::left
+1 mod crate::compile_fail::rc_return::right
+1 mod crate::compile_fail::rc_upvar
+1 mod crate::compile_fail::scope_join_bad
+1 mod crate::job
+1 mod crate::join
+1 mod crate::latch
+1 mod crate::private
+1 mod crate::registry
+1 mod crate::scope
+1 mod crate::sleep
+1 mod crate::sleep::counters
+1 mod crate::spawn
+1 mod crate::thread_pool
+1 mod crate::unwind
+1 static crate::registry::THE_REGISTRY
+1 static crate::registry::THE_REGISTRY_SET
+1 struct crate::Configuration
+1 struct crate::FnContext
+1 struct crate::ThreadPoolBuildError
+1 struct crate::ThreadPoolBuilder
+1 struct crate::broadcast::BroadcastContext
+1 struct crate::job::ArcJob
+1 struct crate::job::HeapJob
+1 struct crate::job::JobFifo
+1 struct crate::job::JobRef
+1 struct crate::job::StackJob
+1 struct crate::latch::CoreLatch
+1 struct crate::latch::CountLatch
+1 struct crate::latch::LatchRef
+1 struct crate::latch::LockLatch
+1 struct crate::latch::OnceLatch
+1 struct crate::latch::SpinLatch
+1 struct crate::private::PrivateMarker
+1 struct crate::registry::CustomSpawn
+1 struct crate::registry::DefaultSpawn
+1 struct crate::registry::Registry
+1 struct crate::registry::RegistryId
+1 struct crate::registry::Terminator
+1 struct crate::registry::ThreadBuilder
+1 struct crate::registry::ThreadInfo
+1 struct crate::registry::WorkerThread
+1 struct crate::registry::XorShift64Star
+1 struct crate::scope::Scope
+1 struct crate::scope::ScopeBase
+1 struct crate::scope::ScopeFifo
+1 struct crate::scope::ScopePtr
+1 struct crate::sleep::IdleState
+1 struct crate::sleep::Sleep
+1 struct crate::sleep::WorkerSleepState
+1 struct crate::sleep::counters::AtomicCounters
+1 struct crate::sleep::counters::Counters
+1 struct crate::sleep::counters::JobsEventCounter
+1 struct crate::thread_pool::ThreadPool
+1 struct crate::unwind::AbortIfPanic
+1 trait crate::job::Job
+1 trait crate::latch::AsCoreLatch
+1 trait crate::latch::Latch
+1 trait crate::registry::ThreadSpawn
+1 type crate::ExitHandler
+1 type crate::PanicHandler
+1 type crate::StartHandler

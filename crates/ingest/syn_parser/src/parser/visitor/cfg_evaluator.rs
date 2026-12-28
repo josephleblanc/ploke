@@ -94,14 +94,23 @@ impl ActiveCfg {
     /// # Panics
     /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
     pub fn includes<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
-        let conditions: Vec<Expression> = conditions
-            .iter()
-            .map(|text| parse_condition(text.as_ref()).expect("checked by `supported_syntax`"))
-            .collect();
-        [false, true].into_iter().any(|test| {
-            conditions
-                .iter()
-                .all(|condition| self.eval(condition, test, Some(false)) == Some(true))
+        [false, true]
+            .into_iter()
+            .any(|test| self.includes_when(conditions, test))
+    }
+
+    /// Whether an item with these `cfg` conditions exists in a normal build.
+    ///
+    /// # Panics
+    /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
+    pub fn includes_without_tests<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        self.includes_when(conditions, false)
+    }
+
+    fn includes_when<S: AsRef<str>>(&self, conditions: &[S], test: bool) -> bool {
+        conditions.iter().all(|text| {
+            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
+            self.eval(&condition, test, Some(false)) == Some(true)
         })
     }
 

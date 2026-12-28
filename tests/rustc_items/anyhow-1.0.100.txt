@@ -1,0 +1,249 @@
+# Library of anyhow-1.0.100, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+1 assoc type crate::chain::<Iterator for Chain>::Item
+1 assoc type crate::error::<Deref for Error>::Target
+1 assoc type crate::ptr::<CastTo for T>::Target
+1 assoc type crate::ptr::CastTo::Target
+1 enum crate::chain::ChainState
+1 fn crate::Ok
+1 fn crate::__private::format_err
+1 fn crate::__private::must_use
+1 fn crate::__private::not
+1 fn crate::backtrace::_assert_send_sync
+1 fn crate::ensure::render
+1 fn crate::error::context_backtrace
+1 fn crate::error::context_chain_downcast
+1 fn crate::error::context_chain_drop_rest
+1 fn crate::error::context_downcast
+1 fn crate::error::context_drop_rest
+1 fn crate::error::no_backtrace
+1 fn crate::error::object_boxed
+1 fn crate::error::object_downcast
+1 fn crate::error::object_drop
+1 fn crate::error::object_drop_front
+1 fn crate::error::object_reallocate_boxed
+1 fn crate::error::object_ref
+1 fn crate::error::vtable
+1 impl crate::<Clone for Chain> (derived)
+1 impl crate::__private::not::<Bool for &bool>
+1 impl crate::__private::not::<Bool for bool>
+1 impl crate::chain::<Chain>
+1 impl crate::chain::<Clone for ChainState> (derived)
+1 impl crate::chain::<Default for Chain>
+1 impl crate::chain::<DoubleEndedIterator for Chain>
+1 impl crate::chain::<ExactSizeIterator for Chain>
+1 impl crate::chain::<Iterator for Chain>
+1 impl crate::context::<Context for Option>
+1 impl crate::context::<Context for Result>
+1 impl crate::context::<Debug for ContextError>
+1 impl crate::context::<Debug for Quoted>
+1 impl crate::context::<Display for ContextError>
+2 impl crate::context::<StdError for ContextError>
+1 impl crate::context::<Write for Quoted>
+1 impl crate::context::ext::<StdError for E>
+1 impl crate::context::ext::<StdError for Error>
+1 impl crate::context::private::<Sealed for Option>
+1 impl crate::context::private::<Sealed for Result>
+1 impl crate::ensure::<BothDebug for (A, B)>
+1 impl crate::ensure::<Buf>
+1 impl crate::ensure::<NotBothDebug for &(A, B)>
+1 impl crate::ensure::<Write for Buf>
+2 impl crate::error::<AsRef for Error>
+1 impl crate::error::<Debug for Error>
+1 impl crate::error::<Debug for ErrorImpl>
+1 impl crate::error::<Deref for Error>
+1 impl crate::error::<DerefMut for Error>
+1 impl crate::error::<Display for Error>
+1 impl crate::error::<Display for ErrorImpl>
+1 impl crate::error::<Drop for Error>
+1 impl crate::error::<Error>
+2 impl crate::error::<ErrorImpl>
+3 impl crate::error::<From for Box>
+1 impl crate::error::<From for Error>
+1 impl crate::error::<RefUnwindSafe for Error>
+1 impl crate::error::<StdError for ErrorImpl>
+1 impl crate::error::<UnwindSafe for Error>
+1 impl crate::fmt::<ErrorImpl>
+1 impl crate::fmt::<Write for Indented>
+1 impl crate::kind::<Adhoc>
+1 impl crate::kind::<AdhocKind for &T>
+1 impl crate::kind::<Boxed>
+1 impl crate::kind::<BoxedKind for Box>
+1 impl crate::kind::<Trait>
+1 impl crate::kind::<TraitKind for E>
+1 impl crate::ptr::<CastTo for T>
+1 impl crate::ptr::<Clone for Mut>
+1 impl crate::ptr::<Clone for Own>
+1 impl crate::ptr::<Clone for Ref>
+1 impl crate::ptr::<Copy for Mut>
+1 impl crate::ptr::<Copy for Own>
+1 impl crate::ptr::<Copy for Ref>
+2 impl crate::ptr::<Mut>
+1 impl crate::ptr::<Own>
+1 impl crate::ptr::<Ref>
+1 impl crate::ptr::<Send for Own>
+1 impl crate::ptr::<Sync for Own>
+1 impl crate::wrapper::<Debug for BoxedError>
+1 impl crate::wrapper::<Debug for DisplayError>
+1 impl crate::wrapper::<Debug for MessageError>
+1 impl crate::wrapper::<Display for BoxedError>
+1 impl crate::wrapper::<Display for DisplayError>
+1 impl crate::wrapper::<Display for MessageError>
+1 impl crate::wrapper::<StdError for BoxedError>
+1 impl crate::wrapper::<StdError for DisplayError>
+1 impl crate::wrapper::<StdError for MessageError>
+1 macro crate::backtrace::backtrace
+1 macro crate::backtrace::backtrace_if_absent
+1 macro crate::backtrace::impl_backtrace
+1 macro crate::ensure::__fallback_ensure
+1 macro crate::ensure::__fancy_ensure
+1 macro crate::ensure::__parse_ensure
+1 macro crate::macros::__anyhow
+1 macro crate::macros::__ensure
+1 macro crate::macros::anyhow
+1 macro crate::macros::bail
+1 macro crate::macros::ensure
+1 method crate::<Clone for Chain>::clone (derived)
+1 method crate::Context::context
+1 method crate::Context::with_context
+1 method crate::__private::not::<Bool for &bool>::not
+1 method crate::__private::not::<Bool for bool>::not
+1 method crate::__private::not::Bool::not
+1 method crate::chain::<Chain>::new
+1 method crate::chain::<Clone for ChainState>::clone (derived)
+1 method crate::chain::<Default for Chain>::default
+1 method crate::chain::<DoubleEndedIterator for Chain>::next_back
+1 method crate::chain::<ExactSizeIterator for Chain>::len
+1 method crate::chain::<Iterator for Chain>::next
+1 method crate::chain::<Iterator for Chain>::size_hint
+1 method crate::context::<Context for Option>::context
+1 method crate::context::<Context for Option>::with_context
+1 method crate::context::<Context for Result>::context
+1 method crate::context::<Context for Result>::with_context
+1 method crate::context::<Debug for ContextError>::fmt
+1 method crate::context::<Debug for Quoted>::fmt
+1 method crate::context::<Display for ContextError>::fmt
+2 method crate::context::<StdError for ContextError>::source
+1 method crate::context::<Write for Quoted>::write_str
+1 method crate::context::ext::<StdError for E>::ext_context
+1 method crate::context::ext::<StdError for Error>::ext_context
+1 method crate::context::ext::StdError::ext_context
+1 method crate::ensure::<BothDebug for (A, B)>::__dispatch_ensure
+1 method crate::ensure::<Buf>::as_str
+1 method crate::ensure::<Buf>::new
+1 method crate::ensure::<NotBothDebug for &(A, B)>::__dispatch_ensure
+1 method crate::ensure::<Write for Buf>::write_str
+1 method crate::ensure::BothDebug::__dispatch_ensure
+1 method crate::ensure::NotBothDebug::__dispatch_ensure
+2 method crate::error::<AsRef for Error>::as_ref
+1 method crate::error::<Debug for Error>::fmt
+1 method crate::error::<Debug for ErrorImpl>::fmt
+1 method crate::error::<Deref for Error>::deref
+1 method crate::error::<DerefMut for Error>::deref_mut
+1 method crate::error::<Display for Error>::fmt
+1 method crate::error::<Display for ErrorImpl>::fmt
+1 method crate::error::<Drop for Error>::drop
+1 method crate::error::<Error>::backtrace
+1 method crate::error::<Error>::chain
+1 method crate::error::<Error>::construct
+1 method crate::error::<Error>::construct_from_adhoc
+1 method crate::error::<Error>::construct_from_boxed
+1 method crate::error::<Error>::construct_from_context
+1 method crate::error::<Error>::construct_from_display
+1 method crate::error::<Error>::construct_from_std
+1 method crate::error::<Error>::context
+1 method crate::error::<Error>::downcast
+1 method crate::error::<Error>::downcast_mut
+1 method crate::error::<Error>::downcast_ref
+1 method crate::error::<Error>::from_boxed
+1 method crate::error::<Error>::into_boxed_dyn_error
+1 method crate::error::<Error>::is
+1 method crate::error::<Error>::msg
+1 method crate::error::<Error>::new
+1 method crate::error::<Error>::reallocate_into_boxed_dyn_error_without_backtrace
+1 method crate::error::<Error>::root_cause
+1 method crate::error::<ErrorImpl>::backtrace
+1 method crate::error::<ErrorImpl>::chain
+1 method crate::error::<ErrorImpl>::erase
+1 method crate::error::<ErrorImpl>::error
+1 method crate::error::<ErrorImpl>::error_mut
+3 method crate::error::<From for Box>::from
+1 method crate::error::<From for Error>::from
+1 method crate::error::<StdError for ErrorImpl>::source
+1 method crate::fmt::<ErrorImpl>::debug
+1 method crate::fmt::<ErrorImpl>::display
+1 method crate::fmt::<Write for Indented>::write_str
+1 method crate::kind::<Adhoc>::new
+1 method crate::kind::<Boxed>::new
+1 method crate::kind::<Trait>::new
+1 method crate::kind::AdhocKind::anyhow_kind
+1 method crate::kind::BoxedKind::anyhow_kind
+1 method crate::kind::TraitKind::anyhow_kind
+1 method crate::ptr::<Clone for Mut>::clone
+1 method crate::ptr::<Clone for Own>::clone
+1 method crate::ptr::<Clone for Ref>::clone
+1 method crate::ptr::<Mut>::by_ref
+1 method crate::ptr::<Mut>::cast
+1 method crate::ptr::<Mut>::deref_mut
+1 method crate::ptr::<Mut>::extend
+1 method crate::ptr::<Mut>::read
+1 method crate::ptr::<Own>::boxed
+1 method crate::ptr::<Own>::by_mut
+1 method crate::ptr::<Own>::by_ref
+1 method crate::ptr::<Own>::cast
+1 method crate::ptr::<Own>::new
+1 method crate::ptr::<Ref>::as_ptr
+1 method crate::ptr::<Ref>::by_mut
+1 method crate::ptr::<Ref>::cast
+1 method crate::ptr::<Ref>::deref
+1 method crate::ptr::<Ref>::from_raw
+1 method crate::ptr::<Ref>::new
+1 method crate::wrapper::<Debug for BoxedError>::fmt
+1 method crate::wrapper::<Debug for DisplayError>::fmt
+1 method crate::wrapper::<Debug for MessageError>::fmt
+1 method crate::wrapper::<Display for BoxedError>::fmt
+1 method crate::wrapper::<Display for DisplayError>::fmt
+1 method crate::wrapper::<Display for MessageError>::fmt
+1 method crate::wrapper::<StdError for BoxedError>::source
+1 mod crate::__private
+1 mod crate::__private::kind
+1 mod crate::__private::not
+1 mod crate::backtrace
+1 mod crate::chain
+1 mod crate::context
+1 mod crate::context::ext
+1 mod crate::context::private
+1 mod crate::ensure
+1 mod crate::error
+1 mod crate::fmt
+1 mod crate::kind
+1 mod crate::macros
+1 mod crate::ptr
+1 mod crate::wrapper
+1 struct crate::Chain
+1 struct crate::Error
+1 struct crate::context::Quoted
+1 struct crate::ensure::Buf
+1 struct crate::error::ContextError
+1 struct crate::error::ErrorImpl
+1 struct crate::error::ErrorVTable
+1 struct crate::fmt::Indented
+1 struct crate::kind::Adhoc
+1 struct crate::kind::Boxed
+1 struct crate::kind::Trait
+1 struct crate::ptr::Mut
+1 struct crate::ptr::Own
+1 struct crate::ptr::Ref
+1 struct crate::wrapper::BoxedError
+1 struct crate::wrapper::DisplayError
+1 struct crate::wrapper::MessageError
+1 trait crate::Context
+1 trait crate::__private::not::Bool
+1 trait crate::context::ext::StdError
+1 trait crate::context::private::Sealed
+1 trait crate::ensure::BothDebug
+1 trait crate::ensure::NotBothDebug
+1 trait crate::kind::AdhocKind
+1 trait crate::kind::BoxedKind
+1 trait crate::kind::TraitKind
+1 trait crate::ptr::CastTo
+1 type crate::Result
