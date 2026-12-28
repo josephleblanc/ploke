@@ -87,10 +87,11 @@ pub(super) struct ModuleNames<'a> {
     graph: &'a ParsedCodeGraph,
     tree: &'a ModuleTree,
     names: HashMap<ModuleNodeId, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+    name_of: HashMap<PrimaryNodeId, &'a str>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
     failed_imports: HashMap<ImportNodeId, &'a Cause>,
     with_macros: HashSet<ModuleNodeId>,
-    with_globs: HashSet<ModuleNodeId>,
+    globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
 }
 
 impl<'a> ModuleNames<'a> {
@@ -115,18 +116,19 @@ impl<'a> ModuleNames<'a> {
         );
 
         let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
-        let mut with_globs = HashSet::new();
-        for module in tree.modules().values() {
-            let own = names.entry(module.id).or_default();
-            for item in module.items().into_iter().flatten() {
-                if let PrimaryNodeId::Import(id) = item
-                    && imports.get(id).is_some_and(|import| import.is_glob)
-                {
-                    with_globs.insert(module.id);
-                }
-                if let Some(name) = name_of.get(item) {
-                    own.entry(*name).or_default().push(*item);
-                }
+        let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
+        for relation in tree.tree_relations() {
+            let SyntacticRelation::Contains { source, target } = relation.rel() else {
+                continue;
+            };
+            if let PrimaryNodeId::Import(id) = target
+                && imports.get(id).is_some_and(|import| import.is_glob)
+            {
+                globs.entry(*source).or_default().push(*id);
+            }
+            if let Some(name) = name_of.get(target) {
+                let own = names.entry(*source).or_default();
+                own.entry(*name).or_default().push(*target);
             }
         }
         let failed_imports = tree
@@ -147,11 +149,31 @@ impl<'a> ModuleNames<'a> {
             graph,
             tree,
             names,
+            name_of,
             imports,
             failed_imports,
             with_macros,
-            with_globs,
+            globs,
         }
+    }
+
+    /// What `module` declares or imports as `name`, without glob imports.
+    pub(super) fn named(&self, module: ModuleNodeId, name: &str) -> &[PrimaryNodeId] {
+        let own = self.names.get(&module);
+        own.and_then(|own| own.get(name)).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn globs_in(&self, module: ModuleNodeId) -> &[ImportNodeId] {
+        self.globs.get(&module).map_or(&[], Vec::as_slice)
+    }
+
+    /// The name of an item, or for an import the name it brings in. A glob import has none.
+    pub(super) fn name_of(&self, id: PrimaryNodeId) -> Option<&'a str> {
+        self.name_of.get(&id).copied()
+    }
+
+    pub(super) fn import(&self, id: ImportNodeId) -> Option<&'a ImportNode> {
+        self.imports.get(&id).copied()
     }
 
     /// Why `path`, written in `module`, was not linked to an item that `fits`.
@@ -182,9 +204,10 @@ impl<'a> ModuleNames<'a> {
 
         while let Some(name) = names.next() {
             let first = std::mem::take(&mut relative);
-            let found = self.names.get(&module).and_then(|own| own.get(name));
-            let found = found.into_iter().flatten().copied();
-            let found: Vec<_> = found
+            let found: Vec<_> = self
+                .named(module, name)
+                .iter()
+                .copied()
                 .filter(|id| skip.is_none_or(|skip| *id != PrimaryNodeId::Import(skip)))
                 .collect();
 
@@ -250,7 +273,7 @@ impl<'a> ModuleNames<'a> {
     fn not_in(&self, module: ModuleNodeId) -> Cause {
         if self.with_macros.contains(&module) {
             Cause::MaybeFromMacro { module }
-        } else if self.with_globs.contains(&module) {
+        } else if self.globs.contains_key(&module) {
             Cause::MaybeFromGlob { module }
         } else {
             Cause::NotFound { module }
@@ -258,7 +281,7 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// The module with the items: for `mod name;`, the one in the file.
-    fn definition_of(&self, module: ModuleNodeId) -> ModuleNodeId {
+    pub(super) fn definition_of(&self, module: ModuleNodeId) -> ModuleNodeId {
         let source = module.as_any();
         let relations = self.tree.get_iter_relations_from(&source);
         relations

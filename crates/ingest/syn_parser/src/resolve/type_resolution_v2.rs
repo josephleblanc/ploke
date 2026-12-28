@@ -371,7 +371,7 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         }
 
-        if self.is_builtin_path(path) || self.is_external_root(path.first().map(String::as_str)) {
+        if self.is_builtin_path(path) {
             return Ok(None);
         }
 
@@ -478,34 +478,12 @@ impl<'a> TypeRelationResolver<'a> {
         sink: &mut impl FnMut(AnyNodeId) -> Result<bool, SynParserError>,
     ) -> Result<(), SynParserError> {
         let mut bound = false;
-        let mut globs = Vec::new();
-        for relation in self
-            .tree
-            .get_iter_relations_from(&module_id.as_any())
-            .into_iter()
-            .flatten()
-        {
-            let SyntacticRelation::Contains { target, .. } = relation.rel() else {
-                continue;
-            };
-            let target_any = target.as_any();
-            let Ok(node) = self.graph.find_node_unique(target_any) else {
-                continue;
-            };
-
-            if node.name() == segment {
-                bound |= self.visit_binding_terminals(target_any, 0, sink)?;
-            }
-
-            if let Some(import_node) = node.as_import()
-                && import_node.is_glob
-            {
-                globs.push(import_node.id);
-            }
+        for candidate in self.names.named(module_id, segment) {
+            bound |= self.visit_binding_terminals(candidate.as_any(), 0, sink)?;
         }
 
         if !bound {
-            for import_id in globs {
+            for &import_id in self.names.globs_in(module_id) {
                 self.visit_glob_candidates(import_id, segment, sink)?;
             }
         }
@@ -526,12 +504,8 @@ impl<'a> TypeRelationResolver<'a> {
             if *target != import_id {
                 continue;
             }
-            let source_any = source.as_any();
-            let Ok(source_node) = self.graph.find_node_unique(source_any) else {
-                continue;
-            };
-            if source_node.name() == segment {
-                self.visit_binding_terminals(source_any, 0, sink)?;
+            if self.names.name_of(*source) == Some(segment) {
+                self.visit_binding_terminals(source.as_any(), 0, sink)?;
             }
         }
 
@@ -559,7 +533,9 @@ impl<'a> TypeRelationResolver<'a> {
             return sink(start);
         };
 
-        let import_node = self.graph.get_import_checked(import_id)?;
+        let import_node = self.names.import(import_id).ok_or_else(|| {
+            SynParserError::InternalState(format!("import {import_id} is not in the graph"))
+        })?;
         let mut bound = import_node
             .source_path()
             .first()
@@ -587,6 +563,8 @@ impl<'a> TypeRelationResolver<'a> {
             let Ok(candidate_module) = ModuleNodeId::try_from(candidate) else {
                 return Ok(false);
             };
+            // `mod name;` has no items. They are in the module of the file.
+            let candidate_module = self.names.definition_of(candidate_module);
             if let Some(existing) = resolved_module
                 && existing != candidate_module
             {
@@ -912,12 +890,6 @@ impl<'a> TypeRelationResolver<'a> {
 
     fn is_builtin_path(&self, path: &[String]) -> bool {
         path.len() == 1 && BUILTIN_TYPES.contains(&path[0].as_str())
-    }
-
-    fn is_external_root(&self, first_segment: Option<&str>) -> bool {
-        first_segment.is_some_and(|segment| {
-            matches!(segment, "std" | "core" | "alloc") || self.graph.is_dependency(segment)
-        })
     }
 
     fn type_resolution_roots(

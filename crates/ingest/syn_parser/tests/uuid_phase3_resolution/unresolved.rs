@@ -156,3 +156,15 @@ fn an_item_of_another_target_is_reported_once() {
     paths.sort();
     assert_eq!(paths, ["Nothing", "Nowhere"]);
 }
+
+#[test]
+fn a_type_path_follows_file_modules_and_prefers_local_names() {
+    let lib = r#"
+mod file;
+mod other_crate { pub struct Local; }
+pub struct Uses(file::InFile, file::nested::Deep, other_crate::Local);
+"#;
+    let file = "pub struct InFile;\npub mod nested { pub struct Deep; }\n";
+    let (graph, tree) = parse("2021", &[("lib.rs", lib), ("file.rs", file)]);
+    assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}

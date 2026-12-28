@@ -513,5 +513,10 @@ wrong module. *Fixed 2026-12-28.* Test: `every_gap_has_a_cause`.
 
 **F82. `use crate::hex` was taken for the external crate `hex` when a dependency has that name.** *Fixed 2026-12-28.* `crate::` always means this crate. Same test.
 
-**F83. Linking takes time that grows with the square of the crate.** `find_node_unique` reads every list of the graph for one ID, and the module tree and type resolver call it for each candidate name. In a debug build, building and
-linking `syn` takes 16 s, and the types of `petgraph` 7 s. `ash` does not finish in 100 s. *Measured 2026-12-28.*
+**F83. Linking takes time that grows with the square of the crate.** `find_node_unique` reads every list of the graph for one ID, and the module tree and the type resolver called it for each candidate name. In a debug build,
+building and linking `syn` takes 16 s and `ash` does not finish in 100 s. *Fixed 2026-12-28 for types,* which now look names up in an index of the modules: `petgraph` went from 7 s to 0.06 s with the same links.
+*Not fixed for imports.*
+
+**F84. A type path through a file module had no link.** In `file::Type`, with `mod file;`, the resolver looked for `Type` in the declaration, which has no items, and never in the file. It also took every path that starts with the
+name of a dependency for external, even if a local module has that name. *Fixed 2026-12-28:* 421,308 type links in 936 packages became 428,030, in 259 packages, with none fewer. Found by the report of task 4, as "missed".
+Test: `a_type_path_follows_file_modules_and_prefers_local_names`.

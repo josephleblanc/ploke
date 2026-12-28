@@ -103,3 +103,8 @@ One entry for each session: date, task, result, commit, what is next.
 - 2026-12-28: **Task 3 done.** `cargo xtask compare-rustc`; numbers and causes in [rustc-comparison.md](rustc-comparison.md). Most of what is missing is inside macro calls. The 936 packages parse exactly as before.
 - 2026-12-28: Task 4, plan. Resolving an import or a type use returns the definition or a cause, never "nothing": from another crate, built in, needs type checking (`T::Item`), hidden by an unexpanded macro, removed by `cfg`,
   or not found. A failed import becomes an entry in that report, so `UnresolvedNodeId` and its made-up `ImportedBy` link go away. Macro calls that can produce items are recorded with their module. One command prints counts by cause.
+- 2026-12-28: **Task 4 done.** `cargo xtask unresolved` prints the counts for the 12 pinned crates or for any package. Storing a crate logs them. Causes: another crate, built in, needs types, inside another item, wrong kind, through an
+  import, perhaps from a macro, perhaps from a glob import, not found, missed. An item removed by `cfg` shows as "not found": what `cfg` removed is not recorded. Nothing of this is in the database yet; the navigation tools (task 8) are
+  the first reader. The report found five faults in linking, all fixed (F80 to F82, F84). Import links on 936 packages: four gained, none lost.
+- 2026-12-28: Task 5, plan. A macro defined again in one module gets a number in its ID, as rustc numbers repeated definitions. After merging, one linear pass checks that every ID is used once and every relation is
+  there once, and a clash is an error that names both items. The count check in `prune` that panics compares sets of IDs instead.
