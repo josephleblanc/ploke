@@ -1035,6 +1035,51 @@ pub trait GraphAccess {
 }
 
 /// Core trait for all graph nodes
+/// The items, modules and imports of a graph by ID, for passes that look up many of them.
+/// [`GraphAccess::find_node_unique`] reads the whole graph each time.
+pub(crate) struct PrimaryNodes<'a>(HashMap<PrimaryNodeId, &'a dyn GraphNode>);
+
+impl<'a> PrimaryNodes<'a> {
+    pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
+        let mut nodes = HashMap::new();
+        let mut add = |id: PrimaryNodeId, node: &'a dyn GraphNode| nodes.insert(id, node);
+        for node in graph.functions() {
+            add(node.id.into(), node);
+        }
+        for node in graph.defined_types() {
+            let id = node.any_id().try_into();
+            add(id.expect("type definitions are primary"), node);
+        }
+        for node in graph.impls() {
+            add(node.id.into(), node);
+        }
+        for node in graph.traits() {
+            add(node.id.into(), node);
+        }
+        for node in graph.modules() {
+            add(node.id.into(), node);
+        }
+        for node in graph.consts() {
+            add(node.id.into(), node);
+        }
+        for node in graph.statics() {
+            add(node.id.into(), node);
+        }
+        for node in graph.macros() {
+            add(node.id.into(), node);
+        }
+        for node in graph.use_statements() {
+            add(node.id.into(), node);
+        }
+        Self(nodes)
+    }
+
+    pub(crate) fn get(&self, id: PrimaryNodeId) -> Result<&'a dyn GraphNode, SynParserError> {
+        let node = self.0.get(&id).copied();
+        node.ok_or_else(|| SynParserError::NotFound(id.as_any()))
+    }
+}
+
 pub trait GraphNode {
     fn any_id(&self) -> AnyNodeId;
     fn visibility(&self) -> &VisibilityKind;

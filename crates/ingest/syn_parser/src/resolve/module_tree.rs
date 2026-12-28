@@ -1,4 +1,4 @@
-use crate::parser::graph::{GraphAccess, GraphNode};
+use crate::parser::graph::PrimaryNodes;
 use crate::parser::nodes::{ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
@@ -575,6 +575,8 @@ impl ModuleTree {
         };
 
         let mut new_relations: Vec<TreeRelation> = Vec::new();
+        let nodes = PrimaryNodes::new(graph);
+        let nodes = PrimaryNodes::new(graph);
         for export in pending {
             // Iterate over the owned Vec
             // get the target node:
@@ -671,10 +673,11 @@ impl ModuleTree {
             }
         };
 
+        let nodes = PrimaryNodes::new(graph);
         for export in pending {
             // Iterate over the owned Vec
             // Call the helper function to resolve this single export
-            match self.resolve_single_export(&export, graph) {
+            match self.resolve_single_export(&export, graph, &nodes) {
                 Ok((relation, public_reexport_path)) => {
                     // Log the correctly formed relation
                     // Note: The target_node_id is relation.target
@@ -714,7 +717,8 @@ impl ModuleTree {
     fn resolve_single_export(
         &self,
         export: &PendingExport,
-        graph: &ParsedCodeGraph, // Needed for graph lookups during relative resolution
+        graph: &ParsedCodeGraph,
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<(SyntacticRelation, NodePath), ModuleTreeError> {
         // Changed return type
         let source_mod_id = export.containing_mod_id();
@@ -752,15 +756,12 @@ impl ModuleTree {
         }
 
         // Resolve the path, expecting AnyNodeId
-        let target_any_id: AnyNodeId = self // Changed: Expect AnyNodeId
-            .resolve_path_relative_to(
-                base_module_id,
-                segments_to_resolve,
-                graph, // Pass graph access
-            )
-            .map_err(|e| {
-                self.wrap_resolution_error(e, export_node_id.as_any(), target_path_segments)
-            })?;
+        let target_any_id: AnyNodeId =
+            self // Changed: Expect AnyNodeId
+                .resolve_path_relative_to(base_module_id, segments_to_resolve, nodes)
+                .map_err(|e| {
+                    self.wrap_resolution_error(e, export_node_id.as_any(), target_path_segments)
+                })?;
 
         // --- If target_any_id was found ---
 
@@ -804,9 +805,9 @@ impl ModuleTree {
         &self,
         base_module_id: ModuleNodeId,
         path_segments: &[String],
-        graph: &ParsedCodeGraph, // Need graph access
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<AnyNodeId, ModuleTreeError> {
-        resolve_path_relative_to(self, base_module_id, path_segments, graph)
+        resolve_path_relative_to(self, base_module_id, path_segments, nodes)
     }
 
     /// Adds backlinks from definition nodes to the ImportNodes that bring them into scope.
@@ -816,6 +817,7 @@ impl ModuleTree {
         graph: &ParsedCodeGraph,
     ) -> Result<(), ModuleTreeError> {
         // ANCHOR: link_definition_imports
+        let nodes = PrimaryNodes::new(graph);
         log::debug!(
             target: LOG_TARGET_MOD_TREE_BUILD,
             "link_definition_imports: pending imports {} (reexports tracked: {})",
@@ -825,7 +827,7 @@ impl ModuleTree {
                 .map(|exports| exports.len())
                 .unwrap_or(0)
         );
-        self.ensure_definition_index(graph)?;
+        self.ensure_definition_index(&nodes)?;
         let paths_from_root = graph
             .crate_context
             .as_ref()
@@ -843,7 +845,7 @@ impl ModuleTree {
             .map(|pending| (pending.containing_mod_id(), pending.export_node()));
         let (mut unlinked, mut empty) = (Vec::new(), Vec::new());
         for (module, import) in private.chain(public) {
-            match self.try_link_single_import(module, import, paths_from_root, graph)? {
+            match self.try_link_single_import(module, import, paths_from_root, graph, &nodes)? {
                 ImportLink::Made => {}
                 ImportLink::EmptyGlob(target) => empty.push((import.id, target)),
                 ImportLink::None => unlinked.push((module, import)),
@@ -896,6 +898,7 @@ impl ModuleTree {
         import_node: &ImportNode,
         paths_from_root: bool,
         graph: &ParsedCodeGraph,
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<ImportLink, ModuleTreeError> {
         let path_segments = import_node.source_path();
 
@@ -958,7 +961,7 @@ impl ModuleTree {
                         target_module_id,
                         source_mod_id,
                         import_node,
-                        graph,
+                        nodes,
                     );
                 }
             }
@@ -968,7 +971,7 @@ impl ModuleTree {
                 import_node,
                 base_module_id,
                 segments_to_resolve,
-                graph,
+                nodes,
             );
         }
 
@@ -1011,7 +1014,7 @@ impl ModuleTree {
         }
 
         let target_any_id =
-            match self.resolve_path_relative_to(base_module_id, segments_to_resolve, graph) {
+            match self.resolve_path_relative_to(base_module_id, segments_to_resolve, nodes) {
                 Ok(id) if id != import_node.id.as_any() => id,
                 other => {
                     tracing::debug!(
@@ -1146,7 +1149,7 @@ impl ModuleTree {
         import_node: &ImportNode,
         base_module_id: ModuleNodeId,
         segments_to_resolve: &[String],
-        graph: &ParsedCodeGraph,
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<ImportLink, ModuleTreeError> {
         if segments_to_resolve.is_empty() {
             return Ok(ImportLink::None);
@@ -1155,10 +1158,10 @@ impl ModuleTree {
         // A module is preferred to a function of the same name: `name::self` can only be a module.
         let mut module_path = segments_to_resolve.to_vec();
         module_path.push("self".to_string());
-        let in_module = self.resolve_path_relative_to(base_module_id, &module_path, graph);
+        let in_module = self.resolve_path_relative_to(base_module_id, &module_path, nodes);
 
         let target_any_id = match in_module
-            .or_else(|_| self.resolve_path_relative_to(base_module_id, segments_to_resolve, graph))
+            .or_else(|_| self.resolve_path_relative_to(base_module_id, segments_to_resolve, nodes))
         {
             Ok(id) => id,
             Err(e) => {
@@ -1177,7 +1180,7 @@ impl ModuleTree {
                 target_module_id,
                 importing_module,
                 import_node,
-                graph,
+                nodes,
             );
         }
 
@@ -1200,7 +1203,7 @@ impl ModuleTree {
         module_id: ModuleNodeId,
         importing_module: ModuleNodeId,
         import_node: &ImportNode,
-        graph: &ParsedCodeGraph,
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<ImportLink, ModuleTreeError> {
         let module_entry = match self.modules.get(&module_id) {
             Some(module) => module,
@@ -1238,7 +1241,7 @@ impl ModuleTree {
         let mut link = ImportLink::EmptyGlob(target_module_id);
         for child_id in item_ids {
             if child_id == import_node.id.into()
-                || !self.is_visible_in(child_id, target_module_id, importing_module, graph)?
+                || !self.is_visible_in(child_id, target_module_id, importing_module, nodes)?
             {
                 continue;
             }
@@ -1266,11 +1269,9 @@ impl ModuleTree {
         item: PrimaryNodeId,
         home: ModuleNodeId,
         user: ModuleNodeId,
-        graph: &ParsedCodeGraph,
+        nodes: &PrimaryNodes<'_>,
     ) -> Result<bool, ModuleTreeError> {
-        let node = graph
-            .find_node_unique(item.as_any())
-            .map_err(ModuleTreeError::from)?;
+        let node = nodes.get(item)?;
         self.is_in_scope(node.visibility(), home, user)
     }
 
@@ -1318,64 +1319,12 @@ impl ModuleTree {
         std::iter::successors(Some(module), |module| self.get_parent_module_id(*module)).collect()
     }
 
-    fn ensure_definition_index(&mut self, graph: &ParsedCodeGraph) -> Result<(), ModuleTreeError> {
+    fn ensure_definition_index(&mut self, nodes: &PrimaryNodes<'_>) -> Result<(), ModuleTreeError> {
         if self.definition_index_ready {
             return Ok(());
         }
 
         // ANCHOR: definition_index_primary_nodes
-        let mut primary_names: HashMap<PrimaryNodeId, &str> = HashMap::new();
-        primary_names.extend(
-            graph
-                .functions()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        primary_names.extend(graph.defined_types().iter().map(|node| {
-            (
-                node.any_id().try_into().expect("typedef ids are primary"),
-                node.name(),
-            )
-        }));
-        primary_names.extend(
-            graph
-                .impls()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        primary_names.extend(
-            graph
-                .traits()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        primary_names.extend(
-            graph
-                .consts()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        primary_names.extend(
-            graph
-                .statics()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        primary_names.extend(
-            graph
-                .macros()
-                .iter()
-                .map(|node| (node.id.into(), node.name())),
-        );
-        // `process_use_tree` registers imports via `register_new_node_id`, so Import IDs appear in
-        // `module.items()` alongside other primaries; `GraphNode::name` for imports is `visible_name`.
-        primary_names.extend(
-            graph
-                .use_statements()
-                .iter()
-                .map(|node| (node.id.into(), node.visible_name.as_str())),
-        );
-
         let mut index = HashMap::new();
         for module in self.modules.values() {
             if module.is_decl() {
@@ -1389,10 +1338,7 @@ impl ModuleTree {
                     continue;
                 }
                 let mut node_path_vec = module.path().clone();
-                let node_name = primary_names
-                    .get(item_id)
-                    .copied()
-                    .ok_or_else(|| ModuleTreeError::ContainingModuleNotFound(item_id.as_any()))?;
+                let node_name = nodes.get(*item_id)?.name();
                 node_path_vec.push(node_name.to_string());
                 let node_path = NodePath::try_from(node_path_vec)
                     .map_err(|e| ModuleTreeError::NodePathValidation(Box::new(e)))?;

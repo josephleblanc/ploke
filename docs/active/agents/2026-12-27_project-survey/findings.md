@@ -141,7 +141,8 @@ Existing 2015 tests use a single file and stop before the merge, so they miss it
 The union mode (`PLOKE_COMPILATION_UNION`, off by default) merges all roots.
 
 **F24. The parser can crash the program.** `typenum` overflows the stack, which aborts
-the process: the threads that parse have 2 MB of stack, and 8 MB are enough for it. `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
+the process: the threads that parse have 2 MB of stack, and 8 MB are enough for it. *Fixed 2026-12-28:* they have 64 MB now, of which only what is used costs memory. That is enough for more than 1,000 levels of nesting in a debug build; rustc accepts 128 by default.
+Far deeper nesting still aborts; rustc avoids that by growing its stack, for which ploke would need a new dependency. Test: `deeply_nested_type.rs`. `typenum` now ends in an error (F98). `serde_with` and `term` hit an `assert_eq!` in `ParsedCodeGraph::prune`
 (`parsed_graph.rs:793`).
 
 **F25. Modules that differ only by `cfg` cause most parse failures.** Seven of 18
@@ -216,7 +217,7 @@ default features. `cfg-expr` supplies the platform tables. Items for test builds
 - **Not done:** conditions on whole files (`#![cfg]`) are not applied (question 5 in test-targets.md). Dependencies made optional for one platform only are not seen as features.
 
 **F29. `extern` blocks are not visited.** 12 of 294 sample crates have them, with 113
-functions. The graph has no node for them and nothing is reported.
+functions. The graph has no node for them and nothing is reported. *Fixed 2026-12-28*, see F90.
 
 **F30. Failed imports are recorded and then lost.**
 `link_definition_imports` runs after pruning has already taken the `unresolved_nodes`
@@ -527,7 +528,8 @@ wrong module. *Fixed 2026-12-28.* Test: `every_gap_has_a_cause`.
 
 **F83. Linking takes time that grows with the square of the crate.** `find_node_unique` reads every list of the graph for one ID, and the module tree and the type resolver called it for each candidate name. In a debug build,
 building and linking `syn` takes 16 s and `ash` does not finish in 100 s. *Fixed 2026-12-28 for types,* which now look names up in an index of the modules: `petgraph` went from 7 s to 0.06 s with the same links.
-*Not fixed for imports.*
+*Fixed 2026-12-28 for imports too* (task 14): the items are put in one table by ID for each tree, and the modules that a glob import reads are found once and not at every lookup. In a debug build `syn` takes 1.7 s for everything, before 32 s with its tests; `petgraph` 0.8 s, before 5.3 s; `ash` 11.4 s, of which nearly
+all is parsing 3 MB of source, and before it did not finish in two minutes. The results for the other packages are the same, byte for byte.
 
 **F84. A type path through a file module had no link.** In `file::Type`, with `mod file;`, the resolver looked for `Type` in the declaration, which has no items, and never in the file. It also took every path that starts with the
 name of a dependency for external, even if a local module has that name. *Fixed 2026-12-28:* 421,308 type links in 936 packages became 428,030, in 259 packages, with none fewer. Found by the report of task 4, as "missed".
@@ -549,7 +551,9 @@ share a name, as in `use crate::algo::astar::*`. An index of paths hid this for 
 **F89. In edition 2015, generic parameters were never stored.** `process_generics_syn1` was a TODO that returned nothing, so each use of `T` was a name that nobody defines. *Fixed 2026-12-28*: 2,816 more type links in 49 packages. Test:
 `both_editions_have_the_same_generic_parameters`. Associated consts and types were missing there too; fixed with F64.
 
-**F90. `extern "C" { .. }` blocks are not visited.** Functions, statics and types declared there have no node and no message. rustc has them as items of the kinds `ForeignItemFn`, `Static` and `ForeignTy`. *Read by a reviewer. Not fixed.*
+**F90. `extern "C" { .. }` blocks are not visited.** Functions, statics and types declared there have no node and no message. rustc has them as items of the kinds `ForeignItemFn`, `Static` and `ForeignTy`. *Read by a reviewer.*
+*Fixed 2026-12-28:* functions and statics are items of the module around the block, as in rustc, without a body or value. The `cfg` of the block counts for each. `unsafe`, `safe`, the ABI, `#[link]` and a final `...` are not stored. Tests: `extern_blocks.rs`.
+`type Name;` has no fitting node: in nightly Rust it is a type of unknown size, and under `#[wasm_bindgen]` a macro makes a struct of it. It is listed in `foreign_types()` of the graph, like the macro calls that are not expanded, and `cargo xtask unresolved` shows it. *Question for the owner:* should it get a node of its own?
 
 **F91. `use a::*` links only `pub` and `pub(crate)` items.** rustc takes everything the importing module may see, so `use super::*` in a child module also brings the parent's private items and imports. ploke leaves these out without a message
 if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the importing module may see, also for `pub(super)` and `pub(in path)`. On 936 packages 235 more imports and 1,340 more type paths have a link, none fewer. Test: `a_glob_brings_in_what_the_importing_module_may_see`.

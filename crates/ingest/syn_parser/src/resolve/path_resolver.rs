@@ -2,12 +2,13 @@ use std::collections::HashSet;
 
 use log::debug;
 
+#[cfg(feature = "public_path")]
+use crate::parser::{ParsedCodeGraph, graph::GraphAccess};
 use crate::{
     error::SynParserError,
     parser::{
-        ParsedCodeGraph,
-        graph::{GraphAccess, GraphNode},
-        nodes::{AnyNodeId, AsAnyNodeId, ImportNodeId, ModuleNodeId, NodePath},
+        graph::{GraphNode, PrimaryNodes},
+        nodes::{AnyNodeId, AsAnyNodeId, ImportNodeId, ModuleNodeId, NodePath, PrimaryNodeId},
         relations::SyntacticRelation,
         types::VisibilityKind,
     },
@@ -647,7 +648,7 @@ pub(super) fn resolve_path_relative_to(
     tree: &ModuleTree,
     base_module_id: ModuleNodeId,
     path_segments: &[String],
-    graph: &ParsedCodeGraph, // Need graph access
+    nodes: &PrimaryNodes<'_>,
 ) -> Result<AnyNodeId, ModuleTreeError> {
     // Changed: Return AnyNodeId
     if path_segments.is_empty() {
@@ -723,7 +724,10 @@ pub(super) fn resolve_path_relative_to(
             // Iterate by reference
             let target_any_id = rel_ref.rel().target(); // Target is AnyNodeId
             tree.log_resolve_segment_relation(target_any_id);
-            match graph.find_node_unique(target_any_id) {
+            let node = PrimaryNodeId::try_from(target_any_id)
+                .map_err(|_| SynParserError::NotFound(target_any_id))
+                .and_then(|id| nodes.get(id));
+            match node {
                 Ok(target_node) => {
                     // Only a module can have more of the path after it. A function may share its name.
                     let is_last = i == remaining_segments.len() - 1;
@@ -786,7 +790,7 @@ pub(super) fn resolve_path_relative_to(
                     return Ok(found_any_id); // Changed: Return AnyNodeId
                 } else {
                     // More segments remain, ensure the found item is a module
-                    if graph.find_node_unique(found_any_id)?.as_module().is_none() {
+                    if ModuleNodeId::try_from(found_any_id).is_err() {
                         return Err(ModuleTreeError::UnresolvedReExportTarget {
                             // Or a more specific error like "PathNotAModule"
                             path: NodePath::try_from(path_segments.to_vec())?,

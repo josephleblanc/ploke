@@ -13,12 +13,12 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId,
-        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId,
-        TypeDefNode,
+        AnyTypeId, AsAnyNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
+        ImportKind, ImportNode, ImportNodeId, MacroCallOwner, MacroTypeId, ModuleNodeId,
+        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId, TypeDefNode,
     },
     relations::SyntacticRelation,
-    types::{TypeNode, VisibilityKind},
+    types::{GenericParamNode, TypeNode, VisibilityKind},
 };
 
 use super::{RelationIndexer, module_tree::ModuleTree};
@@ -147,6 +147,9 @@ struct Named<'a> {
 pub(crate) struct GraphIndex<'a> {
     pub(super) graph: &'a ParsedCodeGraph,
     pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
+    pub(super) impls: HashMap<ImplNodeId, &'a ImplNode>,
+    pub(super) params_of_owner: HashMap<GenericParamOwnerId, &'a [GenericParamNode]>,
+    pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
     items: HashMap<PrimaryNodeId, Named<'a>>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
     with_macros: HashSet<ModuleNodeId>,
@@ -206,11 +209,16 @@ impl<'a> GraphIndex<'a> {
                 MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
             })
             .collect();
+        let params_of_owner = params_of_owners(graph);
+        let params = params_of_owner.values().copied().flatten();
         let types = graph.type_graph().iter();
         let context = graph.crate_context.as_ref();
         Self {
             graph,
             type_by_id: types.map(|node| (node.id(), node)).collect(),
+            impls: graph.impls().iter().map(|n| (n.id, n)).collect(),
+            generic_params: params.map(|param| (param.id, param)).collect(),
+            params_of_owner,
             items,
             imports,
             with_macros,
@@ -223,12 +231,50 @@ impl<'a> GraphIndex<'a> {
     }
 }
 
+/// The generic parameters of every item that has some.
+fn params_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, &[GenericParamNode]> {
+    let mut all = HashMap::new();
+    for node in graph.functions() {
+        all.insert(node.id.into(), &node.generic_params[..]);
+    }
+    for node in graph.defined_types() {
+        let (id, params) = match node {
+            TypeDefNode::Struct(node) => (node.id.into(), &node.generic_params),
+            TypeDefNode::Enum(node) => (node.id.into(), &node.generic_params),
+            TypeDefNode::Union(node) => (node.id.into(), &node.generic_params),
+            TypeDefNode::TypeAlias(node) => (node.id.into(), &node.generic_params),
+        };
+        all.insert(id, &params[..]);
+    }
+    let (impls, traits) = (graph.impls(), graph.traits());
+    for node in impls {
+        all.insert(node.id.into(), &node.generic_params[..]);
+    }
+    for node in traits {
+        all.insert(node.id.into(), &node.generic_params[..]);
+    }
+    let methods = impls.iter().flat_map(|node| &node.methods);
+    for node in methods.chain(traits.iter().flat_map(|node| &node.methods)) {
+        all.insert(node.id.into(), &node.generic_params[..]);
+    }
+    let types = impls.iter().flat_map(|node| &node.assoc_types);
+    for node in types.chain(traits.iter().flat_map(|node| &node.assoc_types)) {
+        all.insert(node.id.into(), &node.generic_params[..]);
+    }
+    all.retain(|_, params| !params.is_empty());
+    all
+}
+
 /// The names that each module of a tree declares or imports.
 pub(crate) struct ModuleNames<'a> {
     index: &'a GraphIndex<'a>,
     tree: &'a ModuleTree,
     names: HashMap<ModuleNodeId, HashMap<&'a str, Vec<PrimaryNodeId>>>,
     globs: HashMap<ModuleNodeId, Vec<ImportNodeId>>,
+    /// The modules that each glob import reads, in this target or in the library.
+    read_by_glob: HashMap<ImportNodeId, Vec<ModuleNodeId>>,
+    /// The module of the file for each `mod name;`.
+    definitions: HashMap<ModuleNodeId, ModuleNodeId>,
     /// The module that has each item and import.
     homes: HashMap<PrimaryNodeId, ModuleNodeId>,
     failed_imports: HashMap<ImportNodeId, &'a Cause>,
@@ -245,9 +291,16 @@ impl<'a> ModuleNames<'a> {
         let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
         let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
         let mut homes = HashMap::new();
+        let mut definitions = HashMap::new();
         for relation in tree.tree_relations() {
-            let SyntacticRelation::Contains { source, target } = relation.rel() else {
-                continue;
+            let (source, target) = match relation.rel() {
+                SyntacticRelation::Contains { source, target } => (source, target),
+                SyntacticRelation::ResolvesToDefinition { source, target }
+                | SyntacticRelation::CustomPath { source, target } => {
+                    definitions.entry(*source).or_insert(*target);
+                    continue;
+                }
+                _ => continue,
             };
             homes.insert(*target, *source);
             if let PrimaryNodeId::Import(id) = target
@@ -257,6 +310,23 @@ impl<'a> ModuleNames<'a> {
             } else if let Some(item) = index.items.get(target) {
                 let own = names.entry(*source).or_default();
                 own.entry(item.name).or_default().push(*target);
+            }
+        }
+        let mut read_by_glob: HashMap<_, Vec<ModuleNodeId>> = HashMap::new();
+        for relation in tree.tree_relations() {
+            let SyntacticRelation::ImportedBy { source, target } = relation.rel() else {
+                continue;
+            };
+            let is_glob = index
+                .imports
+                .get(target)
+                .is_some_and(|import| import.is_glob);
+            let in_library = || library.and_then(|library| library.homes.get(source));
+            if is_glob && let Some(home) = homes.get(source).or_else(in_library) {
+                let modules = read_by_glob.entry(*target).or_default();
+                if !modules.contains(home) {
+                    modules.push(*home);
+                }
             }
         }
         let failed_imports = tree
@@ -269,6 +339,8 @@ impl<'a> ModuleNames<'a> {
             tree,
             names,
             globs,
+            read_by_glob,
+            definitions,
             homes,
             failed_imports,
             library,
@@ -337,24 +409,10 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// The modules that a glob import reads.
-    fn read_by(&'a self, glob: ImportNodeId) -> Vec<Place<'a>> {
+    fn read_by(&'a self, glob: ImportNodeId) -> impl Iterator<Item = Place<'a>> {
         let names = self.target_of(glob);
-        let mut places: Vec<Place<'a>> = Vec::new();
-        for source in names.sources_of(glob) {
-            let own = names.homes.get(&source);
-            let place = match (own, names.library) {
-                (Some(home), _) => names.at(*home),
-                (None, Some(library)) => match library.homes.get(&source) {
-                    Some(home) => library.at(*home),
-                    None => continue,
-                },
-                (None, None) => continue,
-            };
-            if !places.iter().any(|known| known.module == place.module) {
-                places.push(place);
-            }
-        }
-        places
+        let modules = names.read_by_glob.get(&glob).into_iter().flatten();
+        modules.map(|module| names.at(*module))
     }
 
     /// Follows imports from `id` to the items.
@@ -653,18 +711,9 @@ impl<'a> Place<'a> {
 
     /// The place with the items: for `mod name;`, the module of the file.
     pub(super) fn definition(self) -> Self {
-        let source = self.module.as_any();
-        let relations = self.names.tree.get_iter_relations_from(&source);
-        let target = relations
-            .into_iter()
-            .flatten()
-            .find_map(|relation| match relation.rel() {
-                SyntacticRelation::ResolvesToDefinition { target, .. }
-                | SyntacticRelation::CustomPath { target, .. } => Some(*target),
-                _ => None,
-            });
+        let definition = self.names.definitions.get(&self.module);
         Place {
-            module: target.unwrap_or(self.module),
+            module: definition.copied().unwrap_or(self.module),
             ..self
         }
     }

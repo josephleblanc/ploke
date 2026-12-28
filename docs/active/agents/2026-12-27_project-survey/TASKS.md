@@ -85,10 +85,12 @@
 - [x] 6.3 Search: methods embedded (F41), code in keyword search (F42, F53, F54), edited items embedded again (F43)
 - [x] 6.4 Local test databases regenerated; no test changed its result
 - [x] 6.5 Link the names that programs, tests, examples and benches take from their library (2026-12-28), and imports through glob re-exports (F94)
-- [ ] 6.6 Merge and store time on large crates: node lookups scan whole lists
+- [x] 6.6 Merge and link time on large crates: node lookups scanned whole lists (F83, 2026-12-28)
 - [x] 6.7 Repeated macros share an ID (F52, fixed 2026-12-28)
 - [x] 6.8 `cfg` on fields, variants and associated items (F28, 2026-12-28). Whole files: question 5 in [test-targets.md](test-targets.md)
 - [ ] 6.12 Give items inside the blocks of an initializer their own scope (F98)
+- [x] 6.13 Read `extern` blocks (F29, F90, 2026-12-28)
+- [x] 6.14 A deeply nested type does not abort the program (F24, 2026-12-28)
 - [ ] 6.9 Do not return an item together with what contains it (F56)
 - [ ] 6.11 Lookups by path (F59, F60). Waits for the owner to check [item-identity.md](item-identity.md)
 - [x] 6.10 Show a method with its type, and check the type when editing (F57, F58)

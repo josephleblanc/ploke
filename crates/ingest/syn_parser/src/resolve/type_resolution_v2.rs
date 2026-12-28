@@ -24,8 +24,6 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
-use std::collections::HashMap;
-
 use itertools::{Either, Itertools};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -38,9 +36,9 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
             AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamOwnerId,
-            ImportKind, ImportNode, ImportNodeId, MethodNode, MethodNodeId, ModuleNodeId,
-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId,
-            StaticNodeId, TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
+            ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId, OrdinaryTypeSourceId,
+            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StaticNodeId,
+            TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
@@ -153,7 +151,7 @@ enum TypeWorkItem {
 pub(crate) struct TypeRelationResolver<'a> {
     graph: &'a ParsedCodeGraph,
     tree: &'a ModuleTree,
-    type_by_id: &'a HashMap<AnyTypeId, &'a TypeNode>,
+    index: &'a GraphIndex<'a>,
     names: ModuleNames<'a>,
 }
 
@@ -167,7 +165,7 @@ impl<'a> TypeRelationResolver<'a> {
         Self {
             graph: index.graph,
             tree,
-            type_by_id: &index.type_by_id,
+            index,
             names: ModuleNames::new(index, tree, library),
         }
     }
@@ -205,7 +203,7 @@ impl<'a> TypeRelationResolver<'a> {
 
     fn type_node(&self, type_id: impl Into<AnyTypeId>) -> Result<&'a TypeNode, SynParserError> {
         let type_id = type_id.into();
-        self.type_by_id.get(&type_id).copied().ok_or_else(|| {
+        self.index.type_by_id.get(&type_id).copied().ok_or_else(|| {
             SynParserError::InternalState(format!("type id {type_id} was not found in type graph"))
         })
     }
@@ -530,7 +528,9 @@ impl<'a> TypeRelationResolver<'a> {
             AnyNodeId::Union(id) => Some(id.into()),
             AnyNodeId::TypeAlias(id) => Some(id.into()),
             AnyNodeId::GenericParam(id) => self
-                .generic_param_node(id)
+                .index
+                .generic_params
+                .get(&id)
                 .and_then(|param| TypeGenericParamNodeId::try_refine(id, &param.kind).ok())
                 .map(OrdinaryTypeTargetId::from),
             _ => None,
@@ -682,7 +682,9 @@ impl<'a> TypeRelationResolver<'a> {
         owner: GenericParamOwnerId,
         name: &str,
     ) -> Option<TypeGenericParamNodeId> {
-        self.generic_params_for_owner(owner)?
+        self.index
+            .params_of_owner
+            .get(&owner)?
             .iter()
             .find_map(|param| match &param.kind {
                 GenericParamKind::Type {
@@ -744,7 +746,7 @@ impl<'a> TypeRelationResolver<'a> {
                 AssociatedItemOwnerId::Trait(_) => return None,
             },
         };
-        self.graph.impls().iter().find(|node| node.id == id)
+        self.index.impls.get(&id).copied()
     }
 
     fn generic_owner_for_associated_owner(
@@ -755,161 +757,6 @@ impl<'a> TypeRelationResolver<'a> {
             AssociatedItemOwnerId::Trait(id) => GenericParamOwnerId::from(id),
             AssociatedItemOwnerId::Impl(id) => GenericParamOwnerId::from(id),
         }
-    }
-
-    fn generic_params_for_owner(
-        &self,
-        owner: GenericParamOwnerId,
-    ) -> Option<&'a [GenericParamNode]> {
-        match owner {
-            GenericParamOwnerId::Function(id) => self
-                .graph
-                .functions()
-                .iter()
-                .find(|node| node.id == id)
-                .map(|node| node.generic_params.as_slice()),
-            GenericParamOwnerId::Method(id) => self
-                .find_method(id)
-                .map(|node| node.generic_params.as_slice()),
-            GenericParamOwnerId::AssocType(id) => self
-                .assoc_types()
-                .find(|node| node.id == id)
-                .map(|node| node.generic_params.as_slice()),
-            GenericParamOwnerId::Struct(id) => {
-                self.graph
-                    .defined_types()
-                    .iter()
-                    .find_map(|node| match node {
-                        crate::parser::nodes::TypeDefNode::Struct(node) if node.id == id => {
-                            Some(node.generic_params.as_slice())
-                        }
-                        _ => None,
-                    })
-            }
-            GenericParamOwnerId::Enum(id) => {
-                self.graph
-                    .defined_types()
-                    .iter()
-                    .find_map(|node| match node {
-                        crate::parser::nodes::TypeDefNode::Enum(node) if node.id == id => {
-                            Some(node.generic_params.as_slice())
-                        }
-                        _ => None,
-                    })
-            }
-            GenericParamOwnerId::Union(id) => {
-                self.graph
-                    .defined_types()
-                    .iter()
-                    .find_map(|node| match node {
-                        crate::parser::nodes::TypeDefNode::Union(node) if node.id == id => {
-                            Some(node.generic_params.as_slice())
-                        }
-                        _ => None,
-                    })
-            }
-            GenericParamOwnerId::TypeAlias(id) => {
-                self.graph
-                    .defined_types()
-                    .iter()
-                    .find_map(|node| match node {
-                        crate::parser::nodes::TypeDefNode::TypeAlias(node) if node.id == id => {
-                            Some(node.generic_params.as_slice())
-                        }
-                        _ => None,
-                    })
-            }
-            GenericParamOwnerId::Trait(id) => self
-                .graph
-                .traits()
-                .iter()
-                .find(|node| node.id == id)
-                .map(|node| node.generic_params.as_slice()),
-            GenericParamOwnerId::Impl(id) => self
-                .graph
-                .impls()
-                .iter()
-                .find(|node| node.id == id)
-                .map(|node| node.generic_params()),
-        }
-    }
-
-    fn generic_param_node(
-        &self,
-        id: crate::parser::nodes::GenericParamNodeId,
-    ) -> Option<&'a GenericParamNode> {
-        self.graph
-            .functions()
-            .iter()
-            .flat_map(|node| node.generic_params.iter())
-            .chain(
-                self.graph
-                    .defined_types()
-                    .iter()
-                    .flat_map(|node| match node {
-                        crate::parser::nodes::TypeDefNode::Struct(node) => {
-                            node.generic_params.iter()
-                        }
-                        crate::parser::nodes::TypeDefNode::Enum(node) => node.generic_params.iter(),
-                        crate::parser::nodes::TypeDefNode::Union(node) => {
-                            node.generic_params.iter()
-                        }
-                        crate::parser::nodes::TypeDefNode::TypeAlias(node) => {
-                            node.generic_params.iter()
-                        }
-                    }),
-            )
-            .chain(
-                self.graph
-                    .traits()
-                    .iter()
-                    .flat_map(|node| node.generic_params.iter()),
-            )
-            .chain(
-                self.graph
-                    .impls()
-                    .iter()
-                    .flat_map(|node| node.generic_params.iter()),
-            )
-            .chain(
-                self.graph
-                    .impls()
-                    .iter()
-                    .flat_map(|node| node.methods.iter())
-                    .flat_map(|node| node.generic_params.iter()),
-            )
-            .chain(
-                self.graph
-                    .traits()
-                    .iter()
-                    .flat_map(|node| node.methods.iter())
-                    .flat_map(|node| node.generic_params.iter()),
-            )
-            .chain(
-                self.assoc_types()
-                    .flat_map(|node| node.generic_params.iter()),
-            )
-            .find(|param| param.id == id)
-    }
-
-    fn find_method(&self, id: MethodNodeId) -> Option<&'a crate::parser::nodes::MethodNode> {
-        self.graph
-            .impls()
-            .iter()
-            .flat_map(|node| node.methods.iter())
-            .chain(
-                self.graph
-                    .traits()
-                    .iter()
-                    .flat_map(|node| node.methods.iter()),
-            )
-            .find(|method| method.id == id)
-    }
-
-    fn assoc_types(&self) -> impl Iterator<Item = &'a AssocTypeNode> {
-        let in_impls = self.graph.impls().iter().flat_map(|n| &n.assoc_types);
-        let in_traits = self.graph.traits().iter().flat_map(|n| &n.assoc_types);
-        in_impls.chain(in_traits)
     }
 
     fn is_builtin_path(&self, path: &[String]) -> bool {
