@@ -561,7 +561,7 @@ share a name, as in `use crate::algo::astar::*`. An index of paths hid this for 
 if at least one other item was linked. *Fixed 2026-12-28*: a glob links what the importing module may see, also for `pub(super)` and `pub(in path)`. On 936 packages 235 more imports and 1,340 more type paths have a link, none fewer. Test: `a_glob_brings_in_what_the_importing_module_may_see`.
 
 **F92. A dense search returns bare associated items before better matches.** `type Output;` is embedded as that text alone, without its trait, so it is near any short generic query. The test for `GenericUnion` found the union among the first 10
-results and now finds it at place 13, behind two such types. Trait methods without a body have the same problem. *Proved with `test_search_unions`, which now asks for 15.* Not fixed: what to embed for a short item is a design question.
+results and now finds it at place 13, behind two such types. Trait methods without a body have the same problem. *Proved with `test_search_unions`, which asks for 10 and fails.* Not fixed: what to embed for a short item is a design question.
 
 **F93. A library outside `src/` loses its modules.** With `path = "lib.rs"` in the manifest, `mod foo;` is `foo.rs` beside it, but discovery reads only `src/` and the root file. `gl_generator` 0.14.0 loses two modules. Now logged for each `mod` line. It is the only one of
 936 packages. *Proved.* *Fixed 2026-12-28 with F97:* `gl_generator` now has 630 links in its library, before 20.
