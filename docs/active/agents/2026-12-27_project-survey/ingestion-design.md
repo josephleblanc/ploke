@@ -1,5 +1,8 @@
 # Proposal: ingest each target the way rustc does
 
+**Not the plan of record (2026-12-28).** The owner chose to keep the current parsing pipeline and fix faults inside it; see
+[decisions.md](decisions.md). Kept for its evidence and rejected options.
+
 **For the owner to accept or change, 2026-12-27. Nothing here is built.** Evidence is in
 [compilation-model.md](compilation-model.md); past attempts are in [design-history.md](design-history.md).
 

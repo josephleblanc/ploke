@@ -8,8 +8,8 @@ several decisions. The questions asked on 2026-12-27 all follow from them.
 
 | # | Question | Depends on | Settles | State |
 |---|---|---|---|---|
-| 0 | **What shape should the pipeline have?** Parallel per file, or a walk from each root | - | Speed, and what the later steps may assume | **open, discussing** |
-| 1 | **What is the graph a picture of?** One build, or the source a person edits? | 0 | Whether one configuration is enough, and which | waiting |
+| 0 | What shape should the pipeline have? Parallel per file, or a walk from each root | - | Speed, and what the later steps may assume | **decided: keep the current one** |
+| 1 | **What is the graph a picture of?** One build, or the source a person edits? | 0 | Whether one configuration is enough, and which | next, raised only as a fix needs it |
 | 2 | Which roots count? Libraries, binaries, tests, examples, benches, build scripts, files nothing reaches | 1 | Targets, test code | waiting |
 | 3 | What happens when ploke cannot know? Hidden modules, unexpanded macros, missing `cfg` values | 1, 2 | Rejecting crates, and what a failed lookup may claim | waiting |
 | 4 | What may ploke run to find out? `cargo metadata`, `cargo check`, build scripts | 3 | Permission, offline use, failure when a build fails | waiting |
@@ -20,6 +20,10 @@ The working definition is the result of these four, not a separate question.
 
 **rustc is the reference for the right answer, not for the architecture** (owner, 2026-12-28). Follow it where it suits a tool for
 retrieval and semantic edits. How ploke gets to the answer is a separate choice.
+
+**Keep the current parallel parsing pipeline** (owner, 2026-12-28). Macro expansion will need a later pass. Moving `cfg` evaluation, module
+paths and IDs out of the workers was proposed and set aside: no large gain in correctness or speed is expected, and there are bigger
+faults to fix first. It may be revisited with performance work. Faults are fixed inside the current pipeline, not by redesigning it.
 
 ## Question 0: the pipeline
 
@@ -43,7 +47,7 @@ Measured in release builds, best of three, 4 threads, milliseconds. Embedding is
 - The two ploke crates link almost no types because their library is lost (F27).
 - In the macro experiment, 572 of 881 crates expanded nothing. The prototype needed one pass for 735 and at most four.
 
-**Suggested, not built or tested:**
+**Suggested and set aside, except for macro expansion as a later pass:**
 
 1. In parallel, turn each file into plain data: items with their conditions, `mod` lines, macro definitions and macro calls.
    This depends only on the file, so it can be cached by content and reused for another configuration.
