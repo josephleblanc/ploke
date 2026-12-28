@@ -1,7 +1,7 @@
 # Backup DB Fixtures
 
-Last reviewed: 2026-06-22
-Last updated: 2026-06-22
+Last reviewed: 2026-12-28
+Last updated: 2026-12-28
 
 This document is the current inventory for backup database fixtures under
 the shared DB snapshot fixture directory. It records which source targets
@@ -27,6 +27,18 @@ exists. Their committed registered path is a fallback and compatibility anchor,
 not proof that the DB is valid for every worktree. Operational path-only
 consumers must call `FixtureDb::checked_path()` so the effective path is loaded
 and validated before it is copied or staged.
+
+## Review of 2026-12-28
+
+- `file_mod` gained the required column `file_hash` (`Bytes`, 32 bytes, blake3 of the file). A backup made before this
+  date does not import; regenerate it. The import was not loosened.
+- Regenerated in this checkout with `recreate-backup-db`: `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`,
+  `ws_fixture_01_canonical` and `ws_fixture_01_member_single`.
+- Not present on the machine that did this review, so not regenerated: `ploke_db_primary`, every `corpus_*` fixture and the
+  legacy snapshot. The `corpus_*_openrouter_embeddings` fixtures need an OpenRouter key. Tests that load a missing fixture
+  fail when they open it.
+- The dated files named under "File" below are not in git. The only dated backup in git is
+  `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
 ## Review cadence
 

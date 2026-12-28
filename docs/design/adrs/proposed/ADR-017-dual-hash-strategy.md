@@ -3,6 +3,8 @@
 ## Status
 PROPOSED
 
+> 2026-12-28: built. `file_mod.file_hash` holds the `FileHash`; `ploke-io` compares it before every read or edit by position.
+
 ## Context
 The system needs a way to verify that the content of a file on disk has not changed since it was last indexed. This is crucial for the `ploke-io` actor, which reads file snippets based on byte offsets provided by the database. If the file has changed, these offsets may be incorrect, leading to corrupted data.
 

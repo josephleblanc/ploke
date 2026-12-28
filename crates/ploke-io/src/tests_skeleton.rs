@@ -128,7 +128,7 @@ async fn test_actor_shutdown_during_ops() {
             io_manager
                 .get_snippets_batch(vec![EmbeddingData {
                     file_path,
-                    file_tracking_hash: tracking_hash(&content),
+                    file_hash: FileHash::from_bytes(content.as_bytes()),
 
                     node_tracking_hash: tracking_hash(&content),
                     start_byte: content.find("VAL_0").unwrap(),

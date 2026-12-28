@@ -519,7 +519,7 @@ async fn wait_tool_applied(
     event_rx: &mut tokio::sync::broadcast::Receiver<AppEvent>,
     request: &ToolRequestRecord,
     context: &str,
-) -> Option<ploke_core::TrackingHash> {
+) -> Option<String> {
     let (request_id, _, call_id) = request_ids(request);
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
@@ -548,8 +548,7 @@ async fn wait_tool_applied(
                             .and_then(|results| results.first())
                             .and_then(|result| result.get("new_file_hash"))
                             .and_then(|hash| hash.as_str())
-                            .and_then(|hash| uuid::Uuid::parse_str(hash).ok())
-                            .map(ploke_core::TrackingHash);
+                            .map(str::to_owned);
                     }
                 }
                 AppEvent::System(SystemEvent::ToolCallFailed {
@@ -608,7 +607,7 @@ async fn expect_insert_applied(
     event_bus: Arc<EventBus>,
     request: &ToolRequestRecord,
     context: &str,
-) -> Result<(Uuid, Option<ploke_core::TrackingHash>), ploke_error::Error> {
+) -> Result<(Uuid, Option<String>), ploke_error::Error> {
     let mut event_rx = event_bus.subscribe(EventPriority::Realtime);
     let proposal_id = replay_insert(state, Arc::clone(&event_bus), request).await?;
     let file_hash = wait_tool_applied(&mut event_rx, request, context).await;

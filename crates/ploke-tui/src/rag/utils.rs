@@ -54,7 +54,7 @@ pub enum Edit {
     // TODO:cleanup verify we still do/don't use this
     Splice {
         file_path: String,
-        expected_file_hash: ploke_core::TrackingHash,
+        expected_file_hash: ploke_core::file_hash::FileHash,
         start_byte: u32,
         end_byte: u32,
         replacement: String,
@@ -222,7 +222,7 @@ pub struct LegacyApplyDirect {
 #[derive(Debug, Deserialize)]
 pub struct LegacySpliceInput {
     pub file_path: String,
-    pub expected_file_hash: ploke_core::TrackingHash,
+    pub expected_file_hash: ploke_core::file_hash::FileHash,
     pub start_byte: u64,
     pub end_byte: u64,
     pub replacement: String,

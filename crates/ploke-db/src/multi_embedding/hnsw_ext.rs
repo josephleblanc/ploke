@@ -411,8 +411,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, distance] :=
     has_embedding[id, name, hash, span, distance],
     ancestor[id, mod_id],
     is_root_module[mod_id],
-    *module{{id: mod_id, tracking_hash: file_hash @ 'NOW'}},
-    *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW'}}
+    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}
 
 ?[id, name, file_path, file_hash, hash, span, namespace, distance] :=
     batch[id, name, file_path, file_hash, hash, span, namespace, distance]{scope_filter_clause}
@@ -1361,8 +1360,7 @@ embedding  @ 'NOW' }} or  *type_alias {{id, name, span, tracking_hash, embedding
 *{rel}{{ id, name, tracking_hash: hash, span @ 'NOW' }},
 ancestor[id, mod_id],
 is_root_module[mod_id],
-*module{{id: mod_id, tracking_hash: file_hash @ 'NOW'}},
-*file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW'}}
+*file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}
     "#
         );
 

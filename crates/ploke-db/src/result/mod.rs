@@ -6,7 +6,9 @@ mod snippet;
 use std::path::PathBuf;
 
 pub use formatter::ResultFormatter;
-use ploke_core::{EmbeddingData, FileData, TrackingHash, rag_types::CanonPath};
+use ploke_core::{
+    EmbeddingData, FileData, TrackingHash, file_hash::FileHash, rag_types::CanonPath,
+};
 pub use snippet::CodeSnippet;
 use uuid::Uuid;
 pub mod typed_rows;
@@ -55,14 +57,13 @@ impl QueryResult {
             .map(|row| {
                 let id = row.get::<Uuid>("id").map_err(map_err)?;
                 let file_path_str = row.get::<String>("file_path").map_err(map_err)?;
-                let file_tracking_hash =
-                    TrackingHash(row.get::<Uuid>("tracking_hash").map_err(map_err)?);
+                let file_hash = row.get::<FileHash>("file_hash").map_err(map_err)?;
                 let namespace = row.get::<Uuid>("namespace").map_err(map_err)?;
 
                 Ok(FileData {
                     id,
                     file_path: PathBuf::from(file_path_str),
-                    file_tracking_hash,
+                    file_hash,
                     namespace,
                 })
             })
@@ -86,8 +87,7 @@ impl QueryResult {
                 let name = row.get::<String>("name").map_err(map_err)?;
                 let file_path_str = row.get::<String>("file_path").map_err(map_err)?;
                 let node_tracking_hash = TrackingHash(row.get::<Uuid>("hash").map_err(map_err)?);
-                let file_tracking_hash =
-                    TrackingHash(row.get::<Uuid>("file_hash").map_err(map_err)?);
+                let file_hash = row.get::<FileHash>("file_hash").map_err(map_err)?;
                 let namespace = row.get::<Uuid>("namespace").map_err(map_err)?;
                 let span_value = row.data_value(span_index).map_err(map_err)?;
                 let span_slice = span_value
@@ -106,7 +106,7 @@ impl QueryResult {
                     start_byte,
                     end_byte,
                     node_tracking_hash,
-                    file_tracking_hash,
+                    file_hash,
                     namespace,
                 })
             })
@@ -563,6 +563,22 @@ impl CozoDecode for Uuid {
         match dv {
             DataValue::Uuid(uuid_wrapper) => Ok(uuid_wrapper.0),
             other => Err(type_mismatch("Uuid", &other)),
+        }
+    }
+}
+
+impl CozoDecode for FileHash {
+    type Error = DbError;
+
+    fn try_decode(dv: DataValue) -> Result<Self, Self::Error> {
+        match dv {
+            DataValue::Bytes(bytes) => bytes.try_into().map(FileHash).map_err(|bytes: Vec<u8>| {
+                DbError::Cozo(format!(
+                    "Expected a 32 byte file hash, found {} bytes",
+                    bytes.len()
+                ))
+            }),
+            other => Err(type_mismatch("Bytes", &other)),
         }
     }
 }

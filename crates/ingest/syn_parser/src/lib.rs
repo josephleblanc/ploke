@@ -666,6 +666,39 @@ edition = "2021"
         assert_eq!(merged_multi_file_items(""), expected);
     }
 
+    #[test]
+    fn positions_count_a_byte_order_mark_and_a_shebang_line() {
+        let item = "pub fn first() {}";
+        for edition in ["2015", "2021"] {
+            for prefix in ["", "\u{feff}", "#!/usr/bin/env run\n", "\u{feff}#!/é\n"] {
+                let source = format!("{prefix}{item}\npub fn second() {{}}\n");
+                let tmp = tempdir().unwrap();
+                fs::create_dir_all(tmp.path().join("src")).unwrap();
+                fs::write(
+                    tmp.path().join("Cargo.toml"),
+                    format!(
+                        "[package]\nname = \"spans\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n"
+                    ),
+                )
+                .unwrap();
+                fs::write(tmp.path().join("src/lib.rs"), &source).unwrap();
+
+                let mut output = try_run_phases_and_merge(tmp.path()).expect("crate parses");
+                let graph = output.extract_merged_graph().expect("merged graph");
+                let first = graph
+                    .functions()
+                    .iter()
+                    .find(|f| f.name == "first")
+                    .unwrap();
+                assert_eq!(
+                    source.get(first.span.0..first.span.1),
+                    Some(item),
+                    "edition {edition}, prefix {prefix:?}"
+                );
+            }
+        }
+    }
+
     /// Parses a one-file crate and returns the sorted names its type uses resolve to.
     #[cfg(feature = "typed_type_graph")]
     fn resolved_type_names(edition: &str, source: &str) -> Vec<String> {

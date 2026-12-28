@@ -420,7 +420,9 @@ from traits in the test package). Methods survive because they are inside the im
 hashes tokens, which leave out comments and whitespace, but the stored positions are in bytes. After one comment was added at the top of a file, the
 rescan reported no change and reading `second` returned part of `first`. With a comment as long as the line it displaced, editing
 `second` **replaced `first` and reported success**. Otherwise the edit was refused, but only because the result did not parse. Running `cargo fmt` or adding a comment
-outside ploke is enough. ADR-017 describes this problem and its fix; ADR-018 assumes the token hash detects it. *Proved with `tools/stale_probe.rs`; not fixed.*
+outside ploke is enough. ADR-017 describes this problem and its fix; ADR-018 assumes the token hash detects it. *Proved with `tools/stale_probe.rs`. Fixed 2026-12-28:* `file_mod.file_hash` holds the
+`FileHash` of the bytes that were parsed, and every read or edit by position and every rescan compares it. A changed file is refused with `ContentMismatch`. The two
+hashes are different types, so neither can be passed for the other.
 
 **F63. Rescanning does not handle added or deleted files.** A function in a deleted file stayed in the database, even after indexing the crate
 again: only changed files are passed to `retract_file_descendants`, not removed ones. A function in a new file was not added by the scan, because
@@ -464,5 +466,12 @@ the right path, but it is not written back. Exact lookup compares the stored pat
 **The uniqueness check, run on published packages.** `tools/dup_rels.rs` applies the `validate` rule in linear time. Of 936 packages, 931 could be checked and nine have repeated
 edges, the same nine as in F52. `ahash`, `matrixmultiply`, `portable-atomic`, `serde_with` and `term` already fail to index; `litrs`, `self_cell`, `sqlite` and `strum_macros` succeed, and one item
 replaces another. No repeated edge has an impl as its cause. *Proved, except the overwriting, which was read.*
+
+**F71. Positions were wrong in a file that starts with a byte order mark or a `#!` line.** `syn::parse_file` and `syn1::parse_file` cut both off before parsing, so every stored position was
+too small by their length (3 bytes for the mark), and the file hash cannot notice because the file has not changed. Two of about 34,000 files in the local registry have a `#!` line and none has the mark,
+which some Windows editors add. *Fixed 2026-12-28 with F62:* both are replaced by as many spaces before parsing. Test: `positions_count_a_byte_order_mark_and_a_shebang_line`.
+
+**F72. Four queries for listing nodes read old rows.** `get_unembed_rel`, `get_embed_rel`, `get_nodes_by_file_with_cursor` and the unused half of `get_unembedded_node_data` read tables without `@ 'NOW'`, so after a
+rescan they also return deleted items and replaced file hashes. Only tests and `xtask` call them; indexing uses `get_rel_with_cursor`, which is correct. *Read; not fixed.*
 
 See [eval-storage.md](eval-storage.md) and [ui-performance.md](ui-performance.md).

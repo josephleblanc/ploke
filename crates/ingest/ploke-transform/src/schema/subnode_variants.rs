@@ -9,6 +9,7 @@ define_schema!(FileModuleNodeSchema {
     "file_mod",
     owner_id: "Uuid",
     file_path: "String",
+    file_hash: "Bytes",
     file_docs: "String?",
     items: "[Uuid]",
     namespace: "Uuid",

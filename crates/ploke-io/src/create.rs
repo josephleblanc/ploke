@@ -6,7 +6,7 @@ Implements an IO-level API to create (or overwrite) a file with full safety:
 - Supports creating missing parent directories when `create_parents` is true.
 - Restricts to Rust source files (`.rs`).
 - Writes content atomically: temp file in parent dir + fsync + rename.
-- Computes and returns a `TrackingHash` based on the final content.
+- Computes and returns the `FileHash` of the final content.
 */
 
 use super::*;
@@ -158,11 +158,9 @@ pub(crate) async fn create_file(
         });
     }
 
-    // Compute hash from intended content
-    let new_hash = {
-        let tokens = parse_tokens_from_str(&req.content, &target_path)?;
-        TrackingHash::generate(req.namespace, &target_path, &tokens)
-    };
+    // Refuse content that does not parse, then hash it
+    parse_tokens_from_str(&req.content, &target_path)?;
+    let new_hash = FileHash::from_bytes(req.content.as_bytes());
 
     // Atomic write via temp file then rename
     let tmp_path = target_path

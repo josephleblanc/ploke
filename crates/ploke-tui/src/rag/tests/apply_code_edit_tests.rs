@@ -4,10 +4,10 @@ use crate::rag::editing::approve_edits;
 use crate::rag::tools::{apply_code_edit_tool, apply_ns_code_edit_tool, resolve_code_edit_request};
 use crate::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
 use crate::test_utils::new_test_harness::AppHarness;
-use ploke_core::{PROJECT_NAMESPACE_UUID, TrackingHash, rag_types::ApplyCodeEditResult};
+use ploke_core::{PROJECT_NAMESPACE_UUID, file_hash::FileHash, rag_types::ApplyCodeEditResult};
 use ploke_db::NodeType;
 use ploke_db::helpers::graph_resolve_exact;
-use ploke_io::read::generate_hash_for_file;
+use ploke_io::read::read_and_compute_filehash;
 use ploke_llm::response::FunctionCall;
 use ploke_test_utils::workspace_root;
 use serde_json::json;
@@ -472,7 +472,7 @@ async fn resolve_code_edit_request_returns_write_data_without_staging() {
 #[tokio::test(flavor = "multi_thread")]
 async fn resolve_code_edit_request_returns_splice_write_data_without_staging() {
     let (_fixture_guard, harness) = spawn_fixture_harness().await;
-    let expected_file_hash = TrackingHash(Uuid::new_v4());
+    let expected_file_hash = FileHash([7; 32]);
     let edit_request = ApplyCodeEditRequest {
         edits: vec![Edit::Splice {
             file_path: "src/structs.rs".to_string(),
@@ -986,7 +986,6 @@ async fn test_manual_approve_marks_semantic_edit_failed_when_file_changed_after_
     use crate::rag::editing::approve_edits;
     use chrono::Utc;
     use ploke_core::{ArcStr, PROJECT_NAMESPACE_UUID, WriteSnippetData};
-    use ploke_io::read::read_and_compute_filehash;
     use std::{fs, path::PathBuf};
     use tempfile::tempdir;
 
@@ -997,7 +996,7 @@ async fn test_manual_approve_marks_semantic_edit_failed_when_file_changed_after_
     let initial = "fn before() {}\n";
     fs::write(&file_path, initial).expect("write initial temp file");
 
-    let file_hash = read_and_compute_filehash(&file_path, PROJECT_NAMESPACE_UUID)
+    let file_hash = read_and_compute_filehash(&file_path)
         .await
         .expect("compute file hash");
 
@@ -1231,11 +1230,12 @@ async fn semantic_approval_refreshes_file_hash_before_returning() {
     assert_eq!(resolved.len(), 1, "edited struct should resolve uniquely");
 
     let node = resolved.remove(0);
-    let actual_hash = generate_hash_for_file(&target_path, node.namespace)
+    let actual_hash = read_and_compute_filehash(&target_path)
         .await
-        .expect("compute live file hash");
+        .expect("compute live file hash")
+        .hash;
     assert_eq!(
-        node.file_tracking_hash, actual_hash,
+        node.file_hash, actual_hash,
         "approve_edits should not return until the rescanned file hash matches the live file"
     );
 }
@@ -1292,11 +1292,12 @@ async fn ns_patch_approval_refreshes_file_hash_before_returning() {
     );
 
     let node = resolved.remove(0);
-    let actual_hash = generate_hash_for_file(&target_path, node.namespace)
+    let actual_hash = read_and_compute_filehash(&target_path)
         .await
-        .expect("compute live file hash");
+        .expect("compute live file hash")
+        .hash;
     assert_eq!(
-        node.file_tracking_hash, actual_hash,
+        node.file_hash, actual_hash,
         "ns_patch approval should not return until the rescanned file hash matches the live file"
     );
 

@@ -191,7 +191,7 @@ async fn plan_insert_edit(
     abs_path: &Path,
     params: &InsertRustItemParamsOwned,
 ) -> Result<WriteSnippetData, ploke_error::Error> {
-    let file_data = ploke_io::read::read_and_compute_filehash(abs_path, PROJECT_NAMESPACE_UUID)
+    let file_data = ploke_io::read::read_and_compute_filehash(abs_path)
         .await
         .map_err(map_insert_planning_error)?;
     let content = file_data.contents;

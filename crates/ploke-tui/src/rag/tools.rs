@@ -965,7 +965,7 @@ pub async fn resolve_code_edit_request(
                     id: uuid::Uuid::new_v4(),
                     name: canon.clone(),
                     file_path: ed.file_path.clone(),
-                    expected_file_hash: ed.file_tracking_hash,
+                    expected_file_hash: ed.file_hash,
                     start_byte: ed.start_byte,
                     end_byte: ed.end_byte,
                     replacement: code.clone(),

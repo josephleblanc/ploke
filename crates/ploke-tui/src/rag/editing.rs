@@ -218,7 +218,7 @@ async fn apply_ns_edit(
                 .map(|(res, edit)| match res {
                     Ok(write_res) => serde_json::json!({
                         "file_path": edit.file_path.display().to_string(),
-                        "new_file_hash": format!("{:?}", write_res.new_file_hash ),
+                        "new_file_hash": write_res.new_file_hash.to_string(),
                     }),
                     Err(err) => serde_json::json!({
                         "file_path": edit.file_path.display().to_string(),
@@ -457,7 +457,7 @@ async fn apply_semantic_edit(
                 .map(|(res, edit)| match res {
                     Ok(write_res) => serde_json::json!({
                         "file_path": edit.file_path.display().to_string(),
-                        "new_file_hash": write_res.new_file_hash.0.to_string(),
+                        "new_file_hash": write_res.new_file_hash.to_string(),
                     }),
                     Err(err) => serde_json::json!({
                         "file_path": edit.file_path.display().to_string(),
@@ -1139,7 +1139,7 @@ pub async fn approve_creations(state: &Arc<AppState>, event_bus: &Arc<EventBus>,
                 applied += 1;
                 results_json.push(serde_json::json!({
                     "file_path": req.file_path.display().to_string(),
-                    "new_file_hash": res.new_file_hash.0.to_string(),
+                    "new_file_hash": res.new_file_hash.to_string(),
                 }));
             }
             Ok(Err(err)) => {

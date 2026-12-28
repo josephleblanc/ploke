@@ -68,7 +68,7 @@ async fn make_pending_proposal(
     end_byte: usize,
     replacement: &str,
 ) -> EditProposal {
-    let file_hash = read_and_compute_filehash(&file_path, PROJECT_NAMESPACE_UUID)
+    let file_hash = read_and_compute_filehash(&file_path)
         .await
         .expect("compute file hash");
     let call_id = ArcStr::from("test_call_id");
@@ -210,10 +210,10 @@ async fn semantic_batch_results_follow_edit_paths() {
     fs::write(&b_path, b_source).expect("write b.rs");
     index_temp_crate(&harness, tmp.path(), "mod a;\nmod b;\n").await;
 
-    let a_hash = read_and_compute_filehash(&a_path, PROJECT_NAMESPACE_UUID)
+    let a_hash = read_and_compute_filehash(&a_path)
         .await
         .expect("compute a.rs hash");
-    let b_hash = read_and_compute_filehash(&b_path, PROJECT_NAMESPACE_UUID)
+    let b_hash = read_and_compute_filehash(&b_path)
         .await
         .expect("compute b.rs hash");
     fs::write(&a_path, "fn changed_before_apply() {}\n").expect("make a.rs stale");

@@ -1233,19 +1233,19 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             .expect("fixture should contain use_all_const_static");
         let node_id: Uuid = row.get("id").map_err(Error::from)?;
         let file_mod_id: Uuid = row.get("file_mod_id").map_err(Error::from)?;
-        let stale_hash = Uuid::new_v4();
-        let stale_module_script = format!(
+        // The file is as if indexed from other bytes: 43 `A` and `=` are 32 zero bytes.
+        let zero_hash = format!("{}=", "A".repeat(43));
+        let stale_file_script = format!(
             r#"
-?[id, at, name, path, vis_kind, vis_path, docstring, span, tracking_hash, module_kind, cfgs] :=
-    *module{{id, name, path, vis_kind, vis_path, docstring, span, tracking_hash: _old_hash, module_kind, cfgs @ 'NOW'}},
-    id = to_uuid("{file_mod_id}"),
+?[owner_id, at, file_path, file_hash, file_docs, items, namespace] :=
+    *file_mod{{owner_id, file_path, file_docs, items, namespace @ 'NOW'}},
+    owner_id = to_uuid("{file_mod_id}"),
     at = 'ASSERT',
-    tracking_hash = to_uuid("{stale_hash}")
-:put module {{ id, at => name, path, vis_kind, vis_path, docstring, span, tracking_hash, module_kind, cfgs }}
+    file_hash = decode_base64("{zero_hash}")
+:put file_mod {{ owner_id, at => file_path, file_hash, file_docs, items, namespace }}
 "#
         );
-        db.raw_query_mut(&stale_module_script)
-            .map_err(Error::from)?;
+        db.raw_query_mut(&stale_file_script).map_err(Error::from)?;
 
         let context = crate::context::assemble_context(
             "use_all_const_static",

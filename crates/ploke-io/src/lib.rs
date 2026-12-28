@@ -31,17 +31,14 @@
 //! Quick start (read snippets)
 //! ```rust,ignore
 //! use ploke_io::IoManagerHandle;
-//! use ploke_core::{EmbeddingData, TrackingHash, PROJECT_NAMESPACE_UUID};
+//! use ploke_core::{EmbeddingData, TrackingHash, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
 //! use uuid::Uuid;
-//! use quote::ToTokens;
 //!
-//! // Prepare a file and compute its tracking hash from tokens.
+//! // Prepare a file and hash its bytes.
 //! let dir = tempfile::tempdir().unwrap();
 //! let file = dir.path().join("ex.rs");
 //! std::fs::write(&file, "fn demo() { let x = 1; }\n").unwrap();
-//! let file_ast = syn::parse_file("fn demo() { let x = 1; }\n").unwrap();
-//! let tokens = file_ast.into_token_stream();
-//! let file_hash = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
+//! let file_hash = FileHash::from_bytes(&std::fs::read(&file).unwrap());
 //!
 //! // Read the "demo" identifier
 //! let content = std::fs::read_to_string(&file).unwrap();
@@ -52,7 +49,7 @@
 //!     id: Uuid::new_v4(),
 //!     name: "demo_fn".into(),
 //!     file_path: file.clone(),
-//!     file_tracking_hash: file_hash,
+//!     file_hash,
 //!     start_byte: start,
 //!     end_byte: end,
 //!     node_tracking_hash: TrackingHash(Uuid::new_v4()),
@@ -71,8 +68,7 @@
 //! Scanning for changes
 //! ```rust,ignore
 //! use ploke_io::IoManagerHandle;
-//! use ploke_core::{FileData, TrackingHash, PROJECT_NAMESPACE_UUID};
-//! use quote::ToTokens;
+//! use ploke_core::{FileData, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
 //! use uuid::Uuid;
 //!
 //! let dir = tempfile::tempdir().unwrap();
@@ -80,13 +76,12 @@
 //! let initial = "fn a() {}\n";
 //! std::fs::write(&file, initial).unwrap();
 //!
-//! let tokens = syn::parse_file(initial).unwrap().into_token_stream();
-//! let old_hash = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
+//! let old_hash = FileHash::from_bytes(initial.as_bytes());
 //!
 //! let req = FileData {
 //!     id: Uuid::new_v4(),
 //!     namespace: PROJECT_NAMESPACE_UUID,
-//!     file_tracking_hash: old_hash,
+//!     file_hash: old_hash,
 //!     file_path: file.clone(),
 //! };
 //!
@@ -104,8 +99,7 @@
 //! Writing snippets (atomic and serialized per file)
 //! ```rust,ignore
 //! use ploke_io::IoManagerHandle;
-//! use ploke_core::{WriteSnippetData, TrackingHash, PROJECT_NAMESPACE_UUID};
-//! use quote::ToTokens;
+//! use ploke_core::{WriteSnippetData, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
 //! use uuid::Uuid;
 //!
 //! let dir = tempfile::tempdir().unwrap();
@@ -113,8 +107,7 @@
 //! let initial = "fn hello() {}\n";
 //! std::fs::write(&file, initial).unwrap();
 //!
-//! let tokens = syn::parse_file(initial).unwrap().into_token_stream();
-//! let expected = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
+//! let expected = FileHash::from_bytes(initial.as_bytes());
 //! let start = initial.find("hello").unwrap();
 //! let end = start + "hello".len();
 //!
@@ -220,7 +213,7 @@ pub struct ReadRange {
 pub enum ReadStrategy {
     Plain,
     Verified {
-        expected_hash: TrackingHash,
+        expected_hash: FileHash,
         namespace: Uuid,
     },
 }

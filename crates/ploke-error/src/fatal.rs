@@ -52,7 +52,7 @@ pub enum FatalError {
     ContentMismatch {
         name: String,
         id: uuid::Uuid,
-        file_tracking_hash: uuid::Uuid,
+        expected_file_hash: String,
         namespace: uuid::Uuid,
         path: PathBuf,
     },
@@ -147,14 +147,14 @@ impl Clone for FatalError {
             Self::ContentMismatch {
                 name,
                 id,
-                file_tracking_hash,
+                expected_file_hash,
                 namespace,
                 path,
             } => Self::ContentMismatch {
                 path: path.clone(),
                 name: name.clone(),
                 id: *id,
-                file_tracking_hash: *file_tracking_hash,
+                expected_file_hash: expected_file_hash.clone(),
                 namespace: *namespace,
             },
             Self::ShutdownInitiated => Self::ShutdownInitiated,

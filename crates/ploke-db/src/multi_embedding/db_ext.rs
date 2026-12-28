@@ -480,8 +480,7 @@ ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc
 batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     has_embedding[id, name, hash, span],
     ancestor[id, mod_id],
-    *module{{id: mod_id, tracking_hash: file_hash @ 'NOW'}},
-    *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW'}},
+    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}},
     target_ids[id, ordering]
 
 ?[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
@@ -559,8 +558,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         needs_embedding[id, name, hash, span],
         ancestor[id, mod_id],
         is_root_module[mod_id],
-        *module{{ id: mod_id, tracking_hash: file_hash @ 'NOW' }},
-        *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW' }},
+        *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW' }},
         to_string(id) > to_string($cursor),
         string_id = to_string(id)
 
@@ -675,8 +673,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         needs_embedding[id, name, hash, span],
         ancestor[id, mod_id],
         is_root_module[mod_id],
-        *module{{ id: mod_id, tracking_hash: file_hash }},
-        *file_mod {{  owner_id: mod_id, file_path, namespace  }},
+        *file_mod {{  owner_id: mod_id, file_path, file_hash, namespace  }},
 
     ?[id, name, file_path, file_hash, hash, span, namespace] :=
         batch[id, name, file_path, file_hash, hash, span, namespace]

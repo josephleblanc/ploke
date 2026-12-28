@@ -1,4 +1,5 @@
 use super::*;
+use ploke_core::file_hash::FileHash;
 // Target module for read-path helpers and batch processing
 
 pub(crate) async fn read_file_to_string_abs(path: &Path) -> Result<String, IoError> {
@@ -77,40 +78,23 @@ pub(crate) fn extract_snippet_str(
 // async fn process_file(file_path: PathBuf, requests: Vec<OrderedRequest>, semaphore: Arc<Semaphore>) -> Vec<(usize, Result<String, PlokeError>)> { ... }
 // async fn process_file_with_roots(file_path: PathBuf, requests: Vec<OrderedRequest>, semaphore: Arc<Semaphore>, roots: Option<Arc<Vec<PathBuf>>>) -> Vec<(usize, Result<String, PlokeError>)> { ... }
 
-pub async fn generate_hash_for_file(
-    abs_path: &Path,
-    namespace: uuid::Uuid,
-) -> Result<TrackingHash, IoError> {
+pub async fn read_and_compute_filehash(abs_path: &Path) -> Result<FileHashData, IoError> {
     let contents = read_file_to_string_abs(abs_path).await?;
-    let tokens = parse_tokens_from_str(&contents, abs_path)?;
-
-    let new_hash = TrackingHash::generate(namespace, abs_path, &tokens);
-    Ok(new_hash)
-}
-
-pub async fn read_and_compute_filehash(
-    abs_path: &Path,
-    namespace: uuid::Uuid,
-) -> Result<FileHashData, IoError> {
-    let contents = read_file_to_string_abs(abs_path).await?;
-    let tokens = parse_tokens_from_str(&contents, abs_path)?;
-
-    let new_hash = TrackingHash::generate(namespace, abs_path, &tokens);
-    let file_data = FileHashData::from((new_hash, contents));
-    Ok(file_data)
+    parse_tokens_from_str(&contents, abs_path)?;
+    Ok(FileHashData::from(contents))
 }
 
 #[derive(Clone, Debug)]
 pub struct FileHashData {
-    pub hash: TrackingHash,
+    pub hash: FileHash,
     pub contents: String,
 }
 
-impl From<(TrackingHash, String)> for FileHashData {
-    fn from(value: (TrackingHash, String)) -> Self {
+impl From<String> for FileHashData {
+    fn from(contents: String) -> Self {
         Self {
-            hash: value.0,
-            contents: value.1,
+            hash: FileHash::from_bytes(contents.as_bytes()),
+            contents,
         }
     }
 }
@@ -172,7 +156,7 @@ pub(crate) mod tests {
         let requests = vec![
             EmbeddingData {
                 file_path: file_path1.clone(),
-                file_tracking_hash: tracking_hash(content1),
+                file_hash: FileHash::from_bytes(content1.as_bytes()),
 
                 node_tracking_hash: tracking_hash(content1),
                 start_byte: content1.find("world").unwrap(),
@@ -183,7 +167,7 @@ pub(crate) mod tests {
             },
             EmbeddingData {
                 file_path: file_path2.clone(),
-                file_tracking_hash: tracking_hash(content2),
+                file_hash: FileHash::from_bytes(content2.as_bytes()),
 
                 node_tracking_hash: tracking_hash(content2),
                 start_byte: content2.find("This").unwrap(),
@@ -194,7 +178,7 @@ pub(crate) mod tests {
             },
             EmbeddingData {
                 file_path: file_path1.clone(),
-                file_tracking_hash: tracking_hash(content1),
+                file_hash: FileHash::from_bytes(content1.as_bytes()),
 
                 node_tracking_hash: tracking_hash(content1),
                 start_byte: content1.find("Hello").unwrap(),
@@ -228,7 +212,7 @@ pub(crate) mod tests {
         let io_manager = IoManagerHandle::new();
         let requests = vec![EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: TrackingHash(Uuid::new_v4()),
+            file_hash: FileHash([0; 32]),
 
             node_tracking_hash: TrackingHash(Uuid::new_v4()),
             start_byte: 0,
@@ -260,7 +244,7 @@ pub(crate) mod tests {
         let results = io_manager
             .get_snippets_batch(vec![EmbeddingData {
                 file_path: PathBuf::from("/non/existent"),
-                file_tracking_hash: tracking_hash(content),
+                file_hash: FileHash::from_bytes(content.as_bytes()),
 
                 node_tracking_hash: tracking_hash(content),
                 start_byte: 0,
@@ -296,7 +280,7 @@ pub(crate) mod tests {
                 fs::write(&file_path, &content).unwrap();
                 EmbeddingData {
                     file_path: file_path.to_owned(),
-                    file_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
+                    file_hash: FileHash::from_bytes(content.as_bytes()),
                     node_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
                     start_byte: content.find("FILE").unwrap(),
                     end_byte: content.find("FILE").unwrap() + 8,
@@ -327,7 +311,7 @@ pub(crate) mod tests {
         let results = io_manager
             .get_snippets_batch(vec![EmbeddingData {
                 file_path: file_path.to_owned(),
-                file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+                file_hash: FileHash::from_bytes(content.as_bytes()),
 
                 node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
                 start_byte: 0,
@@ -363,7 +347,7 @@ pub(crate) mod tests {
         let namespace = Uuid::nil();
         let requests = vec![EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
 
             node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
             start_byte: pos,
@@ -402,14 +386,14 @@ pub(crate) mod tests {
         let file_path_mismatch = dir.path().join("mismatch_file.rs");
         let content_mismatch = "fn mismatch() {}";
         fs::write(&file_path_mismatch, content_mismatch).unwrap();
-        let hash_mismatch = TrackingHash(Uuid::new_v4()); // random non-matching UUID
+        let hash_mismatch = FileHash([0; 32]); // matches no file
 
         let namespace = Uuid::nil();
         let requests = vec![
             // Valid request 1: "valid"
             EmbeddingData {
                 file_path: file_path1.clone(),
-                file_tracking_hash: tracking_hash_with_path_ns(content1, &file_path1, namespace),
+                file_hash: FileHash::from_bytes(content1.as_bytes()),
 
                 node_tracking_hash: tracking_hash_with_path_ns(content1, &file_path1, namespace),
                 start_byte: content1.find("valid").unwrap(),
@@ -421,11 +405,7 @@ pub(crate) mod tests {
             // Invalid request: non-existent file
             EmbeddingData {
                 file_path: non_existent_file.clone(),
-                file_tracking_hash: tracking_hash_with_path_ns(
-                    "fn dummy() {}",
-                    &non_existent_file,
-                    namespace,
-                ),
+                file_hash: FileHash::from_bytes(b"fn dummy() {}"),
 
                 node_tracking_hash: tracking_hash_with_path_ns(
                     "fn dummy() {}",
@@ -441,7 +421,7 @@ pub(crate) mod tests {
             // Valid request 2: "another"
             EmbeddingData {
                 file_path: file_path2.clone(),
-                file_tracking_hash: tracking_hash_with_path_ns(content2, &file_path2, namespace),
+                file_hash: FileHash::from_bytes(content2.as_bytes()),
 
                 node_tracking_hash: tracking_hash_with_path_ns(content2, &file_path2, namespace),
                 start_byte: content2.find("another").unwrap(),
@@ -453,8 +433,8 @@ pub(crate) mod tests {
             // Invalid request: content hash mismatch
             EmbeddingData {
                 file_path: file_path_mismatch.clone(),
-                file_tracking_hash: hash_mismatch,
-                node_tracking_hash: hash_mismatch,
+                file_hash: hash_mismatch,
+                node_tracking_hash: TrackingHash(Uuid::new_v4()),
                 start_byte: 0,
                 end_byte: 10,
                 id: Uuid::new_v4(),
@@ -464,7 +444,7 @@ pub(crate) mod tests {
             // Valid request 3: from file1 again
             EmbeddingData {
                 file_path: file_path1.clone(),
-                file_tracking_hash: tracking_hash_with_path_ns(content1, &file_path1, namespace),
+                file_hash: FileHash::from_bytes(content1.as_bytes()),
 
                 node_tracking_hash: tracking_hash_with_path_ns(content1, &file_path1, namespace),
                 start_byte: content1.find("fn").unwrap(),
@@ -504,26 +484,21 @@ pub(crate) mod tests {
     #[tokio::test]
     #[allow(unreachable_code)]
     async fn test_concurrent_modification() {
-        use std::time::Duration;
         let io_manager = IoManagerHandle::new();
         let dir = tempdir().unwrap();
         let file_path = dir.path().join("modify_test.rs");
         let initial_content = "fn initial() {}";
         fs::write(&file_path, initial_content).unwrap();
 
-        // Spawn file modifier task
-        let file_path_clone = file_path.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-            let new_content = "fn modified() {}";
-            fs::write(&file_path_clone, new_content).unwrap();
-        });
+        // The file changes after its hash was taken
+        let hash = FileHash::from_bytes(initial_content.as_bytes());
+        fs::write(&file_path, "fn modified() {}").unwrap();
 
         let namespace = Uuid::nil();
         let results = io_manager
             .get_snippets_batch(vec![EmbeddingData {
                 file_path: file_path.clone(),
-                file_tracking_hash: tracking_hash(initial_content),
+                file_hash: hash,
 
                 node_tracking_hash: tracking_hash(initial_content),
                 start_byte: initial_content.find("initial").unwrap(),
@@ -552,7 +527,7 @@ pub(crate) mod tests {
         let io_manager = IoManagerHandle::new();
         let requests = vec![EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: TrackingHash(Uuid::new_v4()),
+            file_hash: FileHash([0; 32]),
 
             node_tracking_hash: TrackingHash(Uuid::new_v4()),
             start_byte: 0,
@@ -580,7 +555,7 @@ pub(crate) mod tests {
 
         let requests = vec![EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: TrackingHash(Uuid::new_v4()),
+            file_hash: FileHash([0; 32]),
 
             node_tracking_hash: TrackingHash(Uuid::new_v4()),
             start_byte: 0,
@@ -610,7 +585,7 @@ pub(crate) mod tests {
         // Valid snippet: whole multi-byte character
         let valid_request = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
 
             node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
             start_byte: content.find("こ").unwrap(),
@@ -623,7 +598,7 @@ pub(crate) mod tests {
         // Invalid snippet: partial multi-byte character
         let invalid_request = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
 
             node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
             start_byte: content.find("こ").unwrap() + 1,
@@ -655,7 +630,7 @@ pub(crate) mod tests {
         // Case 1: start_byte > end_byte
         let reverse_request = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
 
             node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
             start_byte: 10,
@@ -668,7 +643,7 @@ pub(crate) mod tests {
         // Case 2: start_byte == end_byte (but file is shorter)
         let equal_request = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
 
             node_tracking_hash: tracking_hash_with_path_ns(content, &file_path, namespace),
             start_byte: 100,
@@ -719,7 +694,7 @@ pub(crate) mod tests {
             fs::write(&file_path, &content).unwrap();
             requests.push(EmbeddingData {
                 file_path: file_path.to_owned(),
-                file_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
+                file_hash: FileHash::from_bytes(content.as_bytes()),
 
                 node_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
                 start_byte: content.find("FILE").unwrap(),
@@ -753,7 +728,7 @@ pub(crate) mod tests {
         let namespace = Uuid::nil();
         let requests = vec![EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash("fn main() {}"),
+            file_hash: FileHash::from_bytes(b"fn main() {}"),
 
             node_tracking_hash: tracking_hash("fn main() {}"),
             start_byte: 0,
@@ -793,7 +768,7 @@ pub(crate) mod tests {
 
         let req = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
+            file_hash: FileHash::from_bytes(content.as_bytes()),
             node_tracking_hash: tracking_hash_with_path_ns(&content, &file_path, namespace),
             start_byte: start,
             end_byte: end,
@@ -819,8 +794,8 @@ pub(crate) mod tests {
         std::fs::write(&file_path, content).unwrap();
 
         let namespace = uuid::Uuid::new_v4();
-        let good_hash = tracking_hash_with_path_ns(content, &file_path, namespace);
-        let bad_hash = TrackingHash(uuid::Uuid::new_v4());
+        let good_hash = FileHash::from_bytes(content.as_bytes());
+        let bad_hash = FileHash([0; 32]);
 
         let alpha_start = content.find("alpha").unwrap();
         let alpha_end = alpha_start + "alpha".len();
@@ -830,8 +805,8 @@ pub(crate) mod tests {
         let reqs = vec![
             EmbeddingData {
                 file_path: file_path.clone(),
-                file_tracking_hash: good_hash,
-                node_tracking_hash: good_hash,
+                file_hash: good_hash,
+                node_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
                 start_byte: alpha_start,
                 end_byte: alpha_end,
                 id: uuid::Uuid::new_v4(),
@@ -840,8 +815,8 @@ pub(crate) mod tests {
             },
             EmbeddingData {
                 file_path: file_path.clone(),
-                file_tracking_hash: bad_hash,
-                node_tracking_hash: bad_hash,
+                file_hash: bad_hash,
+                node_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
                 start_byte: beta_start,
                 end_byte: beta_end,
                 id: uuid::Uuid::new_v4(),
@@ -860,7 +835,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn test_parse_error_invalid_rust() {
+    async fn test_file_broken_since_indexing_is_refused() {
         let io_manager = IoManagerHandle::new();
         let dir = tempfile::tempdir().unwrap();
         let file_path = dir.path().join("invalid.rs");
@@ -869,7 +844,7 @@ pub(crate) mod tests {
         let namespace = uuid::Uuid::nil();
         let req = EmbeddingData {
             file_path: file_path.clone(),
-            file_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
+            file_hash: FileHash([0; 32]),
             node_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
             start_byte: 0,
             end_byte: 1,
@@ -881,7 +856,7 @@ pub(crate) mod tests {
         let results = io_manager.get_snippets_batch(vec![req]).await.unwrap();
         assert!(matches!(
             results[0],
-            Err(PlokeError::Fatal(FatalError::SyntaxError(..)))
+            Err(PlokeError::Fatal(FatalError::ContentMismatch { .. }))
         ));
     }
 
@@ -893,7 +868,7 @@ pub(crate) mod tests {
         let namespace = uuid::Uuid::nil();
         let req = EmbeddingData {
             file_path: rel_path.clone(),
-            file_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
+            file_hash: FileHash([0; 32]),
             node_tracking_hash: TrackingHash(uuid::Uuid::new_v4()),
             start_byte: 0,
             end_byte: 0,
@@ -932,7 +907,7 @@ pub(crate) mod tests {
 
         let ok_req = EmbeddingData {
             file_path: in_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(in_content, &in_path, namespace),
+            file_hash: FileHash::from_bytes(in_content.as_bytes()),
             node_tracking_hash: tracking_hash_with_path_ns(in_content, &in_path, namespace),
             start_byte: in_content.find("inside").unwrap(),
             end_byte: in_content.find("inside").unwrap() + "inside".len(),
@@ -943,7 +918,7 @@ pub(crate) mod tests {
 
         let bad_req = EmbeddingData {
             file_path: out_path.clone(),
-            file_tracking_hash: tracking_hash_with_path_ns(out_content, &out_path, namespace),
+            file_hash: FileHash::from_bytes(out_content.as_bytes()),
             node_tracking_hash: tracking_hash_with_path_ns(out_content, &out_path, namespace),
             start_byte: 0,
             end_byte: 1,

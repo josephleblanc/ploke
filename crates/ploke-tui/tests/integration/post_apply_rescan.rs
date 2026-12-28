@@ -86,7 +86,7 @@ async fn seed_and_approve_semantic_proposal(state: &Arc<AppState>, event_bus: &A
         parse_failure.is_none(),
         "temp crate should index before the post-apply rescan: {parse_failure:?}"
     );
-    let file_hash = read_and_compute_filehash(&file_path, PROJECT_NAMESPACE_UUID)
+    let file_hash = read_and_compute_filehash(&file_path)
         .await
         .expect("compute file hash");
 

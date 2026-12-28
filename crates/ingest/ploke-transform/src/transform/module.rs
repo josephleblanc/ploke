@@ -94,6 +94,7 @@ fn process_module_def(
         ModuleKind::FileBased {
             items,
             file_path,
+            file_hash,
             file_attrs,
             file_docs,
         } => {
@@ -132,6 +133,10 @@ fn process_module_def(
                 (schema.file_docs().to_string(), cozo_file_docs),
                 (schema.owner_id().to_string(), cozo_owner),
                 (schema.file_path().to_string(), cozo_file_path.into()),
+                (
+                    schema.file_hash().to_string(),
+                    DataValue::Bytes(file_hash.0.to_vec()),
+                ),
                 (schema.items().to_string(), cozo_items),
                 (schema.namespace().to_string(), cozo_namespace),
             ]);

@@ -3,10 +3,10 @@ Phase 5 — Minimal Write Path (splice + atomic rename)
 
 This module implements the initial version of the write path:
 - UTF-8 read of the current file content
-- Compute actual TrackingHash and verify against the expected
+- Hash the current bytes and verify against the expected
 - Byte-range splice with UTF-8 boundary validation
 - Atomic temp-write + fsync + rename (+ best-effort parent fsync)
-- Return new TrackingHash
+- Return the hash of the new bytes
 
 Notes:
 - Per-file locking and watcher-origin propagation will be added in subsequent steps.
@@ -432,16 +432,13 @@ async fn process_one_write(
     let content = read_file_to_string_abs(&file_path).await?;
 
     // 2) Verify expected file hash
-    let actual_hash = {
-        let tokens = parse_tokens_from_str(&content, &file_path)?;
-        TrackingHash::generate(req.namespace, &file_path, &tokens)
-    };
+    let actual_hash = FileHash::from_bytes(content.as_bytes());
     if actual_hash != req.expected_file_hash {
         return Err(IoError::ContentMismatch {
             path: file_path.clone(),
             name: Some(req.name.clone()),
             id: Some(req.id),
-            file_tracking_hash: req.expected_file_hash.0,
+            expected_file_hash: req.expected_file_hash,
             namespace: req.namespace,
         });
     }
@@ -472,11 +469,9 @@ async fn process_one_write(
     new_content.push_str(&req.replacement);
     new_content.push_str(tail);
 
-    // 5) Compute new hash from new content
-    let new_hash = {
-        let new_tokens = parse_tokens_from_str(&new_content, &file_path)?;
-        TrackingHash::generate(req.namespace, &file_path, &new_tokens)
-    };
+    // 5) Refuse a result that does not parse, then hash it
+    parse_tokens_from_str(&new_content, &file_path)?;
+    let new_hash = FileHash::from_bytes(new_content.as_bytes());
 
     // 6) Atomic write (temp file in same directory)
     let parent = file_path

@@ -47,6 +47,9 @@ mod editor_command;
 #[path = "integration/eval_embedding_selection_live.rs"]
 mod eval_embedding_selection_live;
 
+#[path = "integration/file_changed_outside.rs"]
+mod file_changed_outside;
+
 #[path = "integration/get_code_edges_regression.rs"]
 mod get_code_edges_regression;
 

@@ -104,11 +104,11 @@ disagree and the parser panics.
 
 | Hash | Of what | Ignores | Used for |
 |---|---|---|---|
-| `TrackingHash` | Tokens of an item, or of a whole file | Comments and formatting | Noticing a changed item or file; checking a file before reading or writing by position |
-| `FileHash` | The file's bytes | Nothing | Text patches only |
+| `TrackingHash` | Tokens of an item, or of a whole file | Comments and formatting | Noticing a changed item |
+| `FileHash` | The file's bytes | Nothing | Noticing a changed file; checking a file before reading or writing by position; text patches |
 
-**A token hash cannot protect byte positions**, which is F62 below. ADR-017 proposed a byte hash for this. ADR-018 instead relied on
-the token hash and says it detects formatting changes; it does not.
+**A token hash cannot protect byte positions**, which was F62 below. ADR-017 proposed a byte hash for this, now stored as
+`file_mod.file_hash`. ADR-018 instead relied on the token hash and says it detects formatting changes; it does not.
 
 ### Types
 
@@ -139,7 +139,7 @@ I ran it on a small package:
 | Change | Result | Finding |
 |---|---|---|
 | Any code change in a file | **Every associated const and type in that file disappears** from the graph. Indexing the crate again restores them | F61 |
-| Only a comment or formatting | **Not noticed.** All stored positions below it are wrong. Reading a function returned other code; an edit of `second` replaced `first` and reported success | F62 |
+| Only a comment or formatting | Noticed since 2026-12-28. A read or edit with old positions is refused | F62 (fixed) |
 | A file deleted | Its function stayed, even after indexing the crate again | F63 |
 | A file added | Its function was not added by the scan | F63 |
 | Code moved or deleted, then a full index without a scan | Old rows stay; a moved impl is stored twice | F66 |
@@ -163,7 +163,7 @@ These matter most for the loop, which edits, rescans and then looks things up.
 | 9 | A link is stored only when proved | Types and resolver | Yes, but misses are silent (F30, F31) |
 | 10 | The database holds exactly the items in the source | Nothing | No: F61, F63, F66 |
 | 11 | Every edge points to a stored item | Nothing | Not after a rescan (F61) |
-| 12 | A stored position is used only if the file has not changed since it was stored | Run time, with the wrong hash | No: F62 |
+| 12 | A stored position is used only if the file has not changed since it was stored | Run time, by the hash of the bytes | Yes |
 | 13 | Both visitors produce the same graph for code that both editions accept | Nothing | No: F10 |
 
 Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start there.

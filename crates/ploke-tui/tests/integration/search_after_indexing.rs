@@ -30,7 +30,7 @@ use ploke_tui::{AppEvent, EventPriority};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
-const SOURCE: &str = r#"
+pub(crate) const SOURCE: &str = r#"
 pub struct Lamp;
 
 impl Lamp {
@@ -56,15 +56,15 @@ pub fn plain() -> &'static str {
 }
 "#;
 
-struct Indexed {
-    state: Arc<AppState>,
-    event_bus: Arc<EventBus>,
-    source_file: PathBuf,
+pub(crate) struct Indexed {
+    pub(crate) state: Arc<AppState>,
+    pub(crate) event_bus: Arc<EventBus>,
+    pub(crate) source_file: PathBuf,
     package: tempfile::TempDir,
 }
 
 impl Indexed {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let package = tempfile::tempdir().expect("temp package");
         let root = std::fs::canonicalize(package.path()).expect("canonical root");
         let manifest = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_core::{EmbeddingData, TrackingHash};
+use ploke_core::{EmbeddingData, TrackingHash, file_hash::FileHash};
 use ploke_db::NodeType;
 use ploke_test_utils::{FIXTURE_NODES_CANONICAL, fresh_backup_fixture_db, workspace_root};
 use tokio::sync::oneshot;
@@ -1741,12 +1741,12 @@ fn tui_apply_valid_after_artifact_validation_produces_delta() {
 #[test]
 fn tui_adapter_wraps_db_resolved_embedding_data() {
     let target = graph::Target::new("src/lib.rs", "child");
-    let hash = TrackingHash(Uuid::new_v4());
+    let hash = FileHash([7; 32]);
     let data = EmbeddingData {
         id: Uuid::new_v4(),
         name: "child".to_string(),
         file_path: PathBuf::from("src/lib.rs"),
-        file_tracking_hash: hash,
+        file_hash: hash,
         start_byte: 10,
         end_byte: 40,
         node_tracking_hash: TrackingHash(Uuid::new_v4()),
@@ -1758,7 +1758,7 @@ fn tui_adapter_wraps_db_resolved_embedding_data() {
     assert_eq!(material.path(), &PathBuf::from("src/lib.rs"));
     assert_eq!(
         material.expected_hash(),
-        &surface::Hash::new(hash.0.to_string())
+        &surface::Hash::new(hash.to_string())
     );
     assert!(matches!(
         material.source(),
@@ -1787,7 +1787,7 @@ async fn real_tui_resolver_touch_is_checked_before_adapter_apply() {
     .expect("fixture struct resolves");
     assert_eq!(expected_nodes.len(), 1, "fixture canonical must be unique");
     let expected_node = expected_nodes.remove(0);
-    let expected_hash = href(&expected_node.file_tracking_hash.0.to_string());
+    let expected_hash = href(&expected_node.file_hash.to_string());
     let expected_target = graph::Target::new(expected_path.clone(), "SampleStruct");
     let request = ploke_tui::rag::utils::ApplyCodeEditRequest {
         edits: vec![ploke_tui::rag::utils::Edit::Canonical {
@@ -1804,7 +1804,7 @@ async fn real_tui_resolver_touch_is_checked_before_adapter_apply() {
     assert_eq!(writes.len(), 1, "fixture canonical edit should resolve");
     let write = &writes[0];
     assert_eq!(write.file_path, expected_path);
-    assert_eq!(write.expected_file_hash, expected_node.file_tracking_hash);
+    assert_eq!(write.expected_file_hash, expected_node.file_hash);
     assert_eq!(write.start_byte, expected_node.start_byte);
     assert_eq!(write.end_byte, expected_node.end_byte);
 
@@ -1885,7 +1885,7 @@ fn tui_bounds_touches_requires_one_target_per_write() {
         id: Uuid::new_v4(),
         name: "child".to_string(),
         file_path: PathBuf::from("src/lib.rs"),
-        expected_file_hash: TrackingHash(Uuid::new_v4()),
+        expected_file_hash: FileHash([7; 32]),
         start_byte: 10,
         end_byte: 40,
         replacement: "fn child() {}".to_string(),
@@ -1999,7 +1999,7 @@ async fn live_tui_router_staged_proposal_lowers_to_checked_artifact_delta() {
     .expect("fixture struct resolves");
     assert_eq!(expected_nodes.len(), 1, "fixture canonical must be unique");
     let expected_node = expected_nodes.remove(0);
-    let expected_hash = href(&expected_node.file_tracking_hash.0.to_string());
+    let expected_hash = href(&expected_node.file_hash.to_string());
     let expected_target = graph::Target::new(expected_path.clone(), "SampleStruct");
 
     let prompt = r#"Call the apply_code_edit tool exactly once. Do not call any other tool. Do not answer in prose before the tool call.
@@ -2146,7 +2146,7 @@ Use exactly this JSON payload:
     assert_eq!(staged.edits.len(), 1, "expected one live staged edit");
     let write = &staged.edits[0];
     assert_eq!(write.file_path, expected_path);
-    assert_eq!(write.expected_file_hash, expected_node.file_tracking_hash);
+    assert_eq!(write.expected_file_hash, expected_node.file_hash);
     assert_eq!(write.start_byte, expected_node.start_byte);
     assert_eq!(write.end_byte, expected_node.end_byte);
 

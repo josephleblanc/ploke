@@ -1,6 +1,7 @@
 use colored::Colorize;
 use ploke_core::ItemKind;
 use ploke_core::byte_hasher::ByteHasher;
+use ploke_core::file_hash::FileHash;
 use quote::ToTokens;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -36,6 +37,20 @@ use crate::{
 };
 
 use std::path::{Component, Path, PathBuf}; // Add Path and Component
+
+/// The file with its byte order mark and `#!` line replaced by as many spaces, if it has either.
+///
+/// `syn::parse_file` and `syn1::parse_file` cut both off before parsing and return the `shebang`, so
+/// their spans are too small by that length. Spans from parsing this text count every byte.
+fn blank_cut_prefix(file_content: &str, shebang: Option<&str>) -> Option<String> {
+    let mark = if file_content.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let cut = mark + shebang.map_or(0, str::len);
+    (cut > 0).then(|| " ".repeat(cut) + &file_content[cut..])
+}
 
 #[cfg(feature = "convert_keyword_2015")]
 #[derive(Debug, Clone)]
@@ -671,12 +686,18 @@ fn analyze_file_phase2_syn1(
     use super::nodes::ModuleKind;
 
     // Parse with syn1
-    let file = syn1::parse_file(&file_content).map_err(|e| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            format!("syn1 parse error: {}", e),
-        )
-    })?;
+    let parse = |content: &str| {
+        syn1::parse_file(content).map_err(|e| {
+            syn::Error::new(
+                proc_macro2::Span::call_site(),
+                format!("syn1 parse error: {}", e),
+            )
+        })
+    };
+    let mut file = parse(&file_content)?;
+    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
+        file = parse(&blanked)?;
+    }
     let conditions = supported_syntax::check_file_syn1(&file)?;
     let (active_cfg, undecided_cfgs) = active_configuration(crate_context, &conditions)?;
 
@@ -732,6 +753,7 @@ fn analyze_file_phase2_syn1(
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
+            file_hash: FileHash::from_bytes(file_content.as_bytes()),
             file_attrs: attribute_processing_syn1::extract_file_level_attributes(&file.attrs),
             file_docs: attribute_processing_syn1::extract_file_level_docstring(&file.attrs),
         },
@@ -803,8 +825,12 @@ pub fn analyze_file_phase2(
     }
 
     // Use syn2 for Rust 2018+ editions
-    let (file, legacy_rewrite) =
+    let (mut file, mut legacy_rewrite) =
         try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
+    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
+        (file, legacy_rewrite) =
+            try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context)?;
+    }
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
     let conditions = supported_syntax::check_file(&file)?;
@@ -875,6 +901,7 @@ pub fn analyze_file_phase2(
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
+            file_hash: FileHash::from_bytes(file_content.as_bytes()),
             file_attrs: extract_file_level_attributes(&file.attrs), // Non-CFG attributes
             file_docs: extract_file_level_docstring(&file.attrs),
             // cfgs removed from here, belongs on ModuleNode
@@ -972,7 +999,10 @@ pub fn analyze_file_phase2(
             format!("Failed to read file {}: {}", file_path.display(), e),
         )
     })?;
-    let file = syn::parse_file(&file_content)?;
+    let mut file = syn::parse_file(&file_content)?;
+    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
+        file = syn::parse_file(&blanked)?;
+    }
     supported_syntax::check_file(&file)?;
 
     // 1. Create VisitorState with the provided context
@@ -1040,6 +1070,7 @@ pub fn analyze_file_phase2(
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
+            file_hash: FileHash::from_bytes(file_content.as_bytes()),
             file_attrs: extract_file_level_attributes(&file.attrs), // Non-CFG attributes
             file_docs: extract_file_level_docstring(&file.attrs),
             // cfgs removed from here, belongs on ModuleNode

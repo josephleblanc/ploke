@@ -124,16 +124,14 @@ impl IoManagerHandle {
     /// - Errors include content mismatches, invalid ranges, parse failures, and path-policy violations.
     ///
     /// ```rust,ignore
-    /// use ploke_core::{EmbeddingData, TrackingHash, PROJECT_NAMESPACE_UUID};
+    /// use ploke_core::{EmbeddingData, TrackingHash, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
     /// use uuid::Uuid;
-    /// use quote::ToTokens;
     ///
     /// let dir = tempfile::tempdir().unwrap();
     /// let file = dir.path().join("ex.rs");
     /// let src = "fn foo() {}\n";
     /// std::fs::write(&file, src).unwrap();
-    /// let tokens = syn::parse_file(src).unwrap().into_token_stream();
-    /// let file_hash = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
+    /// let file_hash = FileHash::from_bytes(&std::fs::read(&file).unwrap());
     /// let start = src.find("foo").unwrap();
     /// let end = start + "foo".len();
     ///
@@ -141,7 +139,7 @@ impl IoManagerHandle {
     ///     id: Uuid::new_v4(),
     ///     name: "n".into(),
     ///     file_path: file.clone(),
-    ///     file_tracking_hash: file_hash,
+    ///     file_hash,
     ///     start_byte: start,
     ///     end_byte: end,
     ///     node_tracking_hash: TrackingHash(Uuid::new_v4()),
@@ -175,16 +173,15 @@ impl IoManagerHandle {
         response_rx.await.map_err(|_| RecvError::RecvError)
     }
 
-    /// Read and verify the entire file content against an expected TrackingHash.
+    /// Read and verify the entire file content against an expected FileHash.
     ///
     /// Normalizes the path against configured roots and symlink policy (if set),
-    /// reads the file as UTF-8, parses as Rust to compute the tracking hash,
-    /// and compares it to expected_hash.
+    /// reads the file as UTF-8, and compares the hash of its bytes to expected_hash.
     #[tracing::instrument(skip(self))]
     pub async fn read_full_verified(
         &self,
         file_path: std::path::PathBuf,
-        expected_hash: TrackingHash,
+        expected_hash: FileHash,
         namespace: uuid::Uuid,
     ) -> Result<Result<String, PlokeError>, errors::RecvError> {
         let (responder, response_rx) = oneshot::channel();
@@ -225,17 +222,15 @@ impl IoManagerHandle {
     /// errors are propagated as `Err(PlokeError)`.
     ///
     /// ```rust,ignore
-    /// use ploke_core::{FileData, TrackingHash, PROJECT_NAMESPACE_UUID};
+    /// use ploke_core::{FileData, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
     /// use uuid::Uuid;
-    /// use quote::ToTokens;
     ///
     /// let dir = tempfile::tempdir().unwrap();
     /// let file = dir.path().join("scan.rs");
     /// let initial = "fn a() {}\n";
     /// std::fs::write(&file, initial).unwrap();
-    /// let tokens = syn::parse_file(initial).unwrap().into_token_stream();
-    /// let old_hash = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
-    /// let req = FileData { id: Uuid::new_v4(), namespace: PROJECT_NAMESPACE_UUID, file_tracking_hash: old_hash, file_path: file.clone() };
+    /// let old_hash = FileHash::from_bytes(initial.as_bytes());
+    /// let req = FileData { id: Uuid::new_v4(), namespace: PROJECT_NAMESPACE_UUID, file_hash: old_hash, file_path: file.clone() };
     /// std::fs::write(&file, "fn a() { let _ = 1; }\n").unwrap();
     ///
     /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -292,16 +287,14 @@ impl IoManagerHandle {
     /// - On success (and when the watcher feature is enabled), a Modified event is broadcast.
     ///
     /// ```rust,ignore
-    /// use ploke_core::{WriteSnippetData, TrackingHash, PROJECT_NAMESPACE_UUID};
-    /// use quote::ToTokens;
+    /// use ploke_core::{WriteSnippetData, PROJECT_NAMESPACE_UUID, file_hash::FileHash};
     /// use uuid::Uuid;
     ///
     /// let dir = tempfile::tempdir().unwrap();
     /// let file = dir.path().join("w.rs");
     /// let initial = "fn hello() {}\n";
     /// std::fs::write(&file, initial).unwrap();
-    /// let tokens = syn::parse_file(initial).unwrap().into_token_stream();
-    /// let expected = TrackingHash::generate(PROJECT_NAMESPACE_UUID, &file, &tokens);
+    /// let expected = FileHash::from_bytes(initial.as_bytes());
     /// let start = initial.find("hello").unwrap();
     /// let end = start + "hello".len();
     /// let req = WriteSnippetData {

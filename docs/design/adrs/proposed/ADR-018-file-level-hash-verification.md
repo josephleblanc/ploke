@@ -3,6 +3,9 @@
 ## Status
 PROPOSED
 
+> 2026-12-28: the check is done as described here, but with the hash of the bytes from ADR-017. A token hash does not notice
+> comments or formatting, which move the stored positions.
+
 ## Context
 The `ploke-io` actor is responsible for reading specific byte ranges (snippets) from source files. The database provides these byte ranges based on a previous parsing phase. A critical problem arises if a file is modified on disk after being parsed but before the snippet is read: the stored byte ranges may become invalid, pointing to incorrect or garbled code. This is the "Stale Span Problem".
 

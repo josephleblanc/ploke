@@ -122,7 +122,7 @@ pub(crate) mod test_instrumentation {
 
 #[cfg(test)]
 mod tests {
-    use crate::{read::tests::tracking_hash_with_path_ns, scan::test_instrumentation};
+    use crate::scan::test_instrumentation;
 
     use super::*;
     use ploke_common::{fixtures_crates_dir, workspace_root};
@@ -140,11 +140,11 @@ mod tests {
         let make_unchanged = |name: &str, content: &str| {
             let path = dir.path().join(name);
             std::fs::write(&path, content).unwrap();
-            let hash = tracking_hash_with_path_ns(content, &path, namespace);
+            let hash = FileHash::from_bytes(content.as_bytes());
             FileData {
                 id: uuid::Uuid::new_v4(),
                 namespace,
-                file_tracking_hash: hash,
+                file_hash: hash,
                 file_path: path,
             }
         };
@@ -154,12 +154,12 @@ mod tests {
             let path = dir.path().join(name);
             // Write old, compute hash, then overwrite with new
             std::fs::write(&path, old_content).unwrap();
-            let old_hash = tracking_hash_with_path_ns(old_content, &path, namespace);
+            let old_hash = FileHash::from_bytes(old_content.as_bytes());
             std::fs::write(&path, new_content).unwrap();
             FileData {
                 id: uuid::Uuid::new_v4(),
                 namespace,
-                file_tracking_hash: old_hash,
+                file_hash: old_hash,
                 file_path: path,
             }
         };
@@ -209,7 +209,7 @@ mod tests {
             let path = dir.path().join(format!("g{:02}.rs", i));
             let old = format!("fn f{}() {{}}", i);
             std::fs::write(&path, &old).unwrap();
-            let old_hash = tracking_hash_with_path_ns(&old, &path, namespace);
+            let old_hash = FileHash::from_bytes(old.as_bytes());
 
             // Change file after computing old hash so it registers as "changed"
             let new = format!("fn f{}() {{ let _x: usize = {}; }}", i, i);
@@ -218,7 +218,7 @@ mod tests {
             reqs.push(FileData {
                 id: uuid::Uuid::new_v4(),
                 namespace,
-                file_tracking_hash: old_hash,
+                file_hash: old_hash,
                 file_path: path,
             });
         }

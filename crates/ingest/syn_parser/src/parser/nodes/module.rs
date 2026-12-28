@@ -1,7 +1,7 @@
 #![allow(unused_must_use)]
 // Needed to get rid of proc-macro induced warning for `ExpectedData`
 use derive_test_helpers::ExpectedData;
-use ploke_core::TrackingHash;
+use ploke_core::{TrackingHash, file_hash::FileHash};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -222,6 +222,8 @@ pub enum ModuleKind {
         items: Vec<PrimaryNodeId>,
         /// The absolute path to the file containing the module definition.
         file_path: PathBuf,
+        /// Hash of the bytes the spans in this file were taken from.
+        file_hash: FileHash,
         /// Inner attributes (`#![...]`) found at the top of the module file.
         file_attrs: Vec<Attribute>,
         /// Inner documentation (`//! ...`) found at the top of the module file.

@@ -54,8 +54,7 @@ file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module
   ancestor[id, mod_id],
   *module{{ id: mod_id, path: mod_path @ 'NOW' }},
   file_owner_for_module[mod_id, file_owner_id],
-  *module{{ id: file_owner_id, tracking_hash: file_hash @ 'NOW' }},
-  *file_mod{{ owner_id: file_owner_id, file_path, namespace @ 'NOW' }},
+  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
   name == {item_name_lit},
   file_path == {file_path_lit},
   mod_path == {mod_path_lit}
@@ -204,8 +203,7 @@ resolve_item[id, name, file_path, file_hash, hash, span, namespace, mod_path] :=
   ancestor[id, mod_id],
   *module{{ id: mod_id, path: mod_path @ 'NOW' }},
   file_owner_for_module[mod_id, file_owner_id],
-  *module{{ id: file_owner_id, tracking_hash: file_hash @ 'NOW' }},
-  *file_mod{{ owner_id: file_owner_id, file_path, namespace @ 'NOW' }},
+  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
   name == {item_name_lit},
   file_path == {file_path_lit},
   mod_path == {mod_path_lit}
@@ -421,8 +419,7 @@ file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module
   ancestor[id, mod_id],
   *module{{ id: mod_id, path: mod_path @ 'NOW' }},
   file_owner_for_module[mod_id, file_owner_id],
-  *module{{ id: file_owner_id, tracking_hash: file_hash @ 'NOW' }},
-  *file_mod{{ owner_id: file_owner_id, file_path, namespace @ 'NOW' }},
+  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
   name == {item_name_lit},
   mod_path == {mod_path_lit}
 "#,

@@ -2,11 +2,11 @@
 use crate::scan::test_instrumentation;
 use crate::{
     path_policy::{SymlinkPolicy, normalize_against_roots, normalize_against_roots_with_policy},
-    read::{extract_snippet_str, parse_tokens_from_str, read_file_to_string_abs},
+    read::{extract_snippet_str, read_file_to_string_abs},
     write::{NsWriteResult, write_snippets_batch, write_snippets_batch_ns},
 };
 use ploke_core::{
-    CreateFileData, CreateFileResult, TrackingHash, WriteResult, WriteSnippetData,
+    CreateFileData, CreateFileResult, WriteResult, WriteSnippetData,
     file_hash::{HashOutcome, LargeFilePolicy, hash_file_blake3_bounded},
 };
 use tracing::{debug, error};
@@ -58,7 +58,7 @@ pub enum IoRequest {
     },
     ReadFullVerified {
         file_path: PathBuf,
-        expected_hash: TrackingHash,
+        expected_hash: FileHash,
         namespace: uuid::Uuid,
         responder: oneshot::Sender<Result<String, PlokeError>>,
     },
@@ -284,14 +284,12 @@ impl IoManager {
                     // Read, parse, and verify hash
                     let res: Result<String, PlokeError> = async {
                         let content = read_file_to_string_abs(&path).await?;
-                        let tokens = parse_tokens_from_str(&content, &path)?;
-                        let actual = TrackingHash::generate(namespace, &path, &tokens);
-                        if actual != expected_hash {
+                        if FileHash::from_bytes(content.as_bytes()) != expected_hash {
                             return Err(IoError::ContentMismatch {
                                 path: path.clone(),
                                 name: None,
                                 id: None,
-                                file_tracking_hash: expected_hash.0,
+                                expected_file_hash: expected_hash,
                                 namespace,
                             }
                             .into());
@@ -435,19 +433,17 @@ impl IoManager {
     async fn read_verified_file(
         path: PathBuf,
         max_bytes: Option<usize>,
-        expected_hash: TrackingHash,
+        expected_hash: FileHash,
         namespace: uuid::Uuid,
     ) -> Result<ReadFileResponse, PlokeError> {
         match read_file_to_string_abs(&path).await {
             Ok(content) => {
-                let tokens = parse_tokens_from_str(&content, &path)?;
-                let actual = TrackingHash::generate(namespace, &path, &tokens);
-                if actual != expected_hash {
+                if FileHash::from_bytes(content.as_bytes()) != expected_hash {
                     return Err(IoError::ContentMismatch {
                         path: path.clone(),
                         name: None,
                         id: None,
-                        file_tracking_hash: expected_hash.0,
+                        expected_file_hash: expected_hash,
                         namespace,
                     }
                     .into());
@@ -655,35 +651,24 @@ impl IoManager {
             }
         };
 
-        let file_tokens = match parse_tokens_from_str(&file_content, &file_path) {
-            Ok(tokens) => tokens,
-            Err(e) => {
-                let err = e.clone();
-                for req in requests {
-                    results.push((req.idx, Err(err.clone().into())));
-                }
-                return results;
-            }
-        };
-
-        // Generate tracking hash from token stream
+        // The hash of the bytes, because the requested positions are byte offsets
         let namespace = requests
             .first()
             .expect("All read requests must have at least one request")
             .request
             .namespace;
-        let actual_tracking_hash = TrackingHash::generate(namespace, &file_path, &file_tokens);
+        let actual_hash = FileHash::from_bytes(file_content.as_bytes());
 
-        // Verify per-request against the expected tracking hash (handled in the loop below)
+        // Verify per-request against the expected hash (handled in the loop below)
 
         // Extract snippets from the in-memory content
         for req in requests {
             // Per-request hash verification
-            if actual_tracking_hash != req.request.file_tracking_hash {
+            if actual_hash != req.request.file_hash {
                 tracing::error!(
                     "file: {}, database: {}\nfull request dump:\n{:#?}",
-                    actual_tracking_hash.0,
-                    req.request.file_tracking_hash.0,
+                    actual_hash,
+                    req.request.file_hash,
                     req
                 );
                 results.push((
@@ -693,7 +678,7 @@ impl IoManager {
                         name: Some(req.request.name.clone()),
                         id: Some(req.request.id),
                         namespace,
-                        file_tracking_hash: req.request.file_tracking_hash.0,
+                        expected_file_hash: req.request.file_hash,
                     }
                     .into()),
                 ));
@@ -744,7 +729,7 @@ impl IoManager {
     }
 
     /// Scans a batch of `FileData` in parallel, bounded by the given semaphore,
-    /// and returns the paths whose contents no longer match their stored tracking hash.
+    /// and returns the paths whose contents no longer match their stored hash.
     ///
     /// Files that have changed are returned as `Some(path)`; unchanged files are omitted
     /// (`None`).  I/O or parse errors are propagated as `Err`.
@@ -847,11 +832,11 @@ impl IoManager {
         }
     }
 
-    /// Computes a fresh tracking hash for a single file and compares it to the store value.
+    /// Computes a fresh hash for a single file and compares it to the store value.
     ///
     /// Acquires one semaphore permit while the file is read.
     /// Returns `Some(path)` if the hash differs, `None` if it matches, or an error in the
-    /// file cannot be read or parsed.
+    /// file cannot be read.
     async fn check_file_hash(
         file_data: FileData,
         semaphore: Arc<Semaphore>,
@@ -869,11 +854,9 @@ impl IoManager {
             .inspect_err(|e| {
                 error!(target: "read_file", "Error reading file: {e}");
             })?;
-        let tokens = parse_tokens_from_str(&file_content, &file_data.file_path)?;
+        let new_hash = FileHash::from_bytes(file_content.as_bytes());
 
-        let new_hash = TrackingHash::generate(file_data.namespace, &file_data.file_path, &tokens);
-
-        if new_hash != file_data.file_tracking_hash {
+        if new_hash != file_data.file_hash {
             Ok(Some(ChangedFileData::from_file_data(file_data, new_hash)))
         } else {
             Ok(None)

@@ -15,10 +15,11 @@ use crate::result::{get_byte_offsets, get_pos};
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
 use lazy_static::lazy_static;
-use ploke_core::{EmbeddingData, FileData, TrackingHash};
+use ploke_core::{EmbeddingData, FileData, TrackingHash, file_hash::FileHash};
 use ploke_error::Error as PlokeError;
 use ploke_transform::schema::assoc_nodes::MethodNodeSchema;
 use ploke_transform::schema::meta::Bm25MetaSchema;
+use ploke_transform::schema::subnode_variants::FileModuleNodeSchema;
 use serde::{Deserialize, Serialize};
 use syn_parser::parser::nodes::{AnyNodeId, ToCozoUuid};
 use tracing::{debug, info, instrument, trace, warn};
@@ -84,8 +85,7 @@ fn snippet_context_nodes(
             let file_path_str = row.get::<String>("file_path").map_err(PlokeError::from)?;
             let node_tracking_hash =
                 TrackingHash(row.get::<Uuid>("hash").map_err(PlokeError::from)?);
-            let file_tracking_hash =
-                TrackingHash(row.get::<Uuid>("file_hash").map_err(PlokeError::from)?);
+            let file_hash = row.get::<FileHash>("file_hash").map_err(PlokeError::from)?;
             let namespace = row.get::<Uuid>("namespace").map_err(PlokeError::from)?;
             let span_value = row.data_value(span_index).map_err(PlokeError::from)?;
             let span_slice = span_value.get_slice().ok_or_else(|| {
@@ -114,7 +114,7 @@ fn snippet_context_nodes(
                     start_byte,
                     end_byte,
                     node_tracking_hash,
-                    file_tracking_hash,
+                    file_hash,
                     namespace,
                 },
                 NodePaths {
@@ -554,31 +554,6 @@ target[node_id] := input[id_str], node_id = to_uuid(id_str)
                 "namespace".to_string(),
                 "root_path".to_string(),
                 "files".to_string(),
-            ],
-            rows: self.raw_query(&script)?.rows,
-        })
-    }
-
-    fn collect_file_mod_rows_for_namespace(
-        &self,
-        namespace: Uuid,
-    ) -> Result<RelationExportRows, DbError> {
-        let namespace_lit = namespace.to_string();
-        let script = format!(
-            r#"
-?[owner_id, file_path, file_docs, items, namespace] :=
-    *file_mod {{ owner_id, file_path, file_docs, items, namespace @ 'NOW' }},
-    namespace = to_uuid("{namespace_lit}")
-"#
-        );
-        Ok(RelationExportRows {
-            relation: "file_mod".to_string(),
-            key_fields: vec!["owner_id".to_string()],
-            val_fields: vec![
-                "file_path".to_string(),
-                "file_docs".to_string(),
-                "items".to_string(),
-                "namespace".to_string(),
             ],
             rows: self.raw_query(&script)?.rows,
         })
@@ -1589,21 +1564,13 @@ desc[id] := parent_of[id, parent], desc[parent], not file_root[id]
     //
     // 2. use the crate namespace to find file-mod node.
     //
-    // 3. use file-mod node (via owner_id) to get module (for tracking_hash)
-    //
-    // So ultimately, this is returning all the information on the file, and then the tracking hash
-    // of the node.
-    //
-    // NOTE:refactor:file_hash 2025-12-03
-    //  What we could do instead of matching on the TrackngHash here is add a field to the the
-    //  file_mod node in the database, which is the same FileHash type we have started adopting in
-    //  ploke-io and ploke-core for a faster hash of the entire module.
+    // The hash is of the file's bytes, so a change that moves positions without changing tokens (a new
+    // comment, `cargo fmt`) is noticed.
     pub fn get_crate_files(&self, crate_name: &str) -> Result<Vec<FileData>, PlokeError> {
         let script = format!(
             "{} \"{}\"",
-            r#"?[id, tracking_hash, namespace, file_path] := 
-    *module { id, tracking_hash @ 'NOW' },
-    *file_mod { file_path, namespace, owner_id: id @ 'NOW' },
+            r#"?[id, file_hash, namespace, file_path] := 
+    *file_mod { file_path, file_hash, namespace, owner_id: id @ 'NOW' },
     *crate_context { name: crate_name, namespace @ 'NOW' },
     crate_name = "#,
             crate_name
@@ -2813,22 +2780,13 @@ desc[id] := parent_of[id, parent], desc[parent]
         self.retract_bm25_doc_meta_for_ids(&inventory.descendant_ids)?;
 
         let namespace_lit = namespace.to_string();
-        let file_mod_script = format!(
-            r#"
-?[owner_id, file_path, file_docs, items, namespace, at] :=
-    *file_mod {{ owner_id, file_path, file_docs, items, namespace }},
-    namespace = to_uuid("{namespace_lit}"),
-    at = 'RETRACT'
-
-:put file_mod {{ owner_id, at => file_path, file_docs, items, namespace }}
-"#
-        );
-        self.run_script(
-            &file_mod_script,
-            BTreeMap::new(),
-            cozo::ScriptMutability::Mutable,
-        )
-        .map_err(DbError::from)?;
+        let file_mod = &FileModuleNodeSchema::SCHEMA;
+        self.retract_relation_rows_by_id(
+            file_mod.relation,
+            &file_mod.keys().copied().collect::<Vec<_>>(),
+            &file_mod.vals().copied().collect::<Vec<_>>(),
+            &inventory.file_module_owner_ids,
+        )?;
 
         let crate_context_script = format!(
             r#"
@@ -2867,9 +2825,15 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     pub fn export_namespace(&self, namespace: Uuid) -> Result<NamespaceExportArtifact, DbError> {
         let inventory = self.collect_namespace_inventory(namespace)?;
+        let file_mod = &FileModuleNodeSchema::SCHEMA;
         let mut relation_exports = vec![
             self.collect_crate_context_rows_for_namespace(namespace)?,
-            self.collect_file_mod_rows_for_namespace(namespace)?,
+            self.collect_relation_rows_by_id(
+                file_mod.relation,
+                &file_mod.keys().copied().collect::<Vec<_>>(),
+                &file_mod.vals().copied().collect::<Vec<_>>(),
+                &inventory.file_module_owner_ids,
+            )?,
             self.collect_syntax_edge_rows_for_ids(&inventory.descendant_ids)?,
             self.collect_bm25_doc_meta_for_ids(&inventory.descendant_ids)?,
         ];
@@ -3201,10 +3165,9 @@ desc[id] := parent_of[id, parent], desc[parent]
     // Most likely this will involve repalcing the Vec<EmbeddingData> with a hashmap.
     pub fn get_file_data(&self) -> Result<Vec<FileData>, PlokeError> {
         let script = r#"
-            ?[id, tracking_hash, namespace, file_path] := 
-                *module { id, tracking_hash },
-                *file_mod { owner_id: id, namespace, file_path },
-                *crate_context { namespace }
+            ?[id, file_hash, namespace, file_path] := 
+                *file_mod { owner_id: id, file_hash, namespace, file_path @ 'NOW' },
+                *crate_context { namespace @ 'NOW' }
         "#;
 
         let named_rows = self
@@ -3341,8 +3304,7 @@ own_module[id, mod_id] :=
 batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
     snippet_node[id, name, hash, span],
     ancestor[id, mod_id],
-    *module{{id: mod_id, tracking_hash: file_hash @ 'NOW'}},
-    *file_mod {{ owner_id: mod_id, file_path, namespace @ 'NOW'}},
+    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}},
     own_module[id, own_id],
     *module{{id: own_id, path: canon_path @ 'NOW'}},
     target_ids[id, ordering]
@@ -3417,8 +3379,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
         has_embedding[id, name, hash, span],
         ancestor[id, mod_id],
         is_root_module[mod_id],
-        *module{id: mod_id, tracking_hash: file_hash},
-        *file_mod { owner_id: mod_id, file_path, namespace },
+        *file_mod { owner_id: mod_id, file_path, file_hash, namespace },
 
     ?[id, name, file_path, file_hash, hash, span, namespace] := 
         batch[id, name, file_path, file_hash, hash, span, namespace]
@@ -3530,8 +3491,7 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
     needs_update[id, name, hash, span],
     ancestor[id, mod_id],
     is_root_module[mod_id],
-    *module{id: mod_id, tracking_hash: file_hash },
-    *file_mod {owner_id: mod_id, file_path: target_file, namespace },
+    *file_mod {owner_id: mod_id, file_path: target_file, file_hash, namespace },
     target_file = "crates/ploke-tui/src/lib.rs",
     to_string(id) > to_string($cursor),
     string_id = to_string(id)
@@ -5289,13 +5249,19 @@ id = to_uuid("{seeded_node}")"#
         );
 
         let file_mod_export = relation_export("file_mod");
+        let namespace_column = file_mod_export.key_fields.len()
+            + file_mod_export
+                .val_fields
+                .iter()
+                .position(|field| field == "namespace")
+                .expect("file_mod has a namespace");
         assert_eq!(
             file_mod_export.rows.len(),
             exported_inventory.file_module_owner_ids.len()
         );
         for row in &file_mod_export.rows {
             assert_eq!(
-                to_uuid(&row[4])?,
+                to_uuid(&row[namespace_column])?,
                 exported.namespace,
                 "file_mod export should only contain the target namespace"
             );

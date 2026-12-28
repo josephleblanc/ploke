@@ -83,3 +83,10 @@ messages to anyone.
 One entry for each session: date, task, result, commit, what is next.
 
 - 2026-12-28: Owner said go. Branch created, half-hourly timer started. Next: task 1.
+- 2026-12-28: Task 1. Plan: `file_mod` gets `file_hash`, and every read, edit and rescan by position compares it with the bytes on disk. `ploke-eval` was adapted to the new
+  type only: it turns the hash into text and compares it for equality, as before. Found on the way: positions were wrong after a byte order mark or a `#!` line (F71, fixed), and two queries that name
+  the columns of `file_mod` by hand, for removing and exporting a crate, which now take them from the schema.
+- 2026-12-28: Task 2, plan. The rescan parses the whole crate already, then tries to work out which part of it to write; that is where F61, F63 and F66 come from. Instead, write the parse to an
+  empty database in memory, compare its rows with the crate's current rows, retract what is gone and write what is new. A full index takes the same path, so the two cannot differ.
+- 2026-12-28: **Task 1 done.** No new failures in twelve crates; the 936 packages parse exactly as before. Stored positions from before this change are not usable: saved workspaces must be indexed
+  again, and an old backup is refused (`BackupLayout`). Next: task 2. Its plan gained one part: a table that records which crate owns each ID, so "the rows of this crate" is known, not worked out.

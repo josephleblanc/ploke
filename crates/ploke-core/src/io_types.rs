@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::TrackingHash;
+use crate::{TrackingHash, file_hash::FileHash};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddingData {
     pub id: Uuid,
     pub name: String,
     pub file_path: PathBuf,
-    pub file_tracking_hash: TrackingHash,
+    pub file_hash: FileHash,
     pub start_byte: usize,
     pub end_byte: usize,
     pub node_tracking_hash: TrackingHash,
@@ -28,7 +28,7 @@ pub struct EmbeddingDataBuilder {
     id: Option<Uuid>,
     name: Option<String>,
     file_path: Option<PathBuf>,
-    file_tracking_hash: Option<TrackingHash>,
+    file_hash: Option<FileHash>,
     start_byte: Option<usize>,
     end_byte: Option<usize>,
     node_tracking_hash: Option<TrackingHash>,
@@ -51,8 +51,8 @@ impl EmbeddingDataBuilder {
         self
     }
 
-    pub fn file_tracking_hash(mut self, file_tracking_hash: TrackingHash) -> Self {
-        self.file_tracking_hash = Some(file_tracking_hash);
+    pub fn file_hash(mut self, file_hash: FileHash) -> Self {
+        self.file_hash = Some(file_hash);
         self
     }
 
@@ -84,11 +84,9 @@ impl EmbeddingDataBuilder {
         let file_path = self
             .file_path
             .ok_or(EmbeddingDataBuilderError::MissingField("file_path"))?;
-        let file_tracking_hash =
-            self.file_tracking_hash
-                .ok_or(EmbeddingDataBuilderError::MissingField(
-                    "file_tracking_hash",
-                ))?;
+        let file_hash = self
+            .file_hash
+            .ok_or(EmbeddingDataBuilderError::MissingField("file_hash"))?;
         let start_byte = self
             .start_byte
             .ok_or(EmbeddingDataBuilderError::MissingField("start_byte"))?;
@@ -116,7 +114,7 @@ impl EmbeddingDataBuilder {
             id,
             name,
             file_path,
-            file_tracking_hash,
+            file_hash,
             start_byte,
             end_byte,
             node_tracking_hash,
@@ -141,7 +139,7 @@ pub struct FileData {
     /// Uuid is of the owner file-level module
     pub id: Uuid,
     pub namespace: Uuid,
-    pub file_tracking_hash: TrackingHash,
+    pub file_hash: FileHash,
     pub file_path: PathBuf,
 }
 
@@ -150,24 +148,24 @@ pub struct ChangedFileData {
     /// Uuid is of the owner file-level module
     pub id: Uuid,
     pub namespace: Uuid,
-    pub old_tracking_hash: TrackingHash,
-    pub new_tracking_hash: TrackingHash,
+    pub old_file_hash: FileHash,
+    pub new_file_hash: FileHash,
     pub file_path: PathBuf,
 }
 
 impl ChangedFileData {
-    pub fn from_file_data(value: FileData, new_tracking_hash: TrackingHash) -> Self {
+    pub fn from_file_data(value: FileData, new_file_hash: FileHash) -> Self {
         let FileData {
             id,
             namespace,
-            file_tracking_hash,
+            file_hash,
             file_path,
         } = value;
         Self {
             id,
             namespace,
-            old_tracking_hash: file_tracking_hash,
-            new_tracking_hash,
+            old_file_hash: file_hash,
+            new_file_hash,
             file_path,
         }
     }
@@ -179,7 +177,7 @@ pub struct WriteSnippetData {
     pub id: uuid::Uuid,
     pub name: String,
     pub file_path: PathBuf,
-    pub expected_file_hash: TrackingHash,
+    pub expected_file_hash: FileHash,
     pub start_byte: usize,
     pub end_byte: usize,
     pub replacement: String,
@@ -188,11 +186,11 @@ pub struct WriteSnippetData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WriteResult {
-    pub new_file_hash: TrackingHash,
+    pub new_file_hash: FileHash,
 }
 
 impl WriteResult {
-    pub fn new(new_file_hash: TrackingHash) -> Self {
+    pub fn new(new_file_hash: FileHash) -> Self {
         Self { new_file_hash }
     }
 }
@@ -221,5 +219,5 @@ pub struct CreateFileData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateFileResult {
-    pub new_file_hash: TrackingHash,
+    pub new_file_hash: FileHash,
 }

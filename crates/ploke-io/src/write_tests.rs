@@ -1,11 +1,10 @@
 use crate::handle::IoManagerHandle;
 use crate::{Diff, NsWriteSnippetData, PatchApplyOptions};
-use ploke_core::file_hash::LargeFilePolicy;
+use ploke_core::file_hash::{FileHash, LargeFilePolicy};
 use ploke_core::{CreateFileData, CreateFileResult, OnExists};
-use ploke_core::{PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData};
-use quote::ToTokens;
+use ploke_core::{PROJECT_NAMESPACE_UUID, WriteSnippetData};
+use ploke_error::{Error as PlokeError, FatalError};
 use std::fs;
-use std::path::Path;
 use tempfile::tempdir;
 use uuid::Uuid;
 
@@ -18,10 +17,8 @@ const SIMPLE_NS_PATCH_DIFF: &str = r#"--- a/notes.txt
  gamma
 "#;
 
-pub(crate) fn compute_hash(content: &str, file_path: &Path, namespace: Uuid) -> TrackingHash {
-    let file = syn::parse_file(content).expect("Failed to parse content");
-    let tokens = file.into_token_stream();
-    TrackingHash::generate(namespace, file_path, &tokens)
+fn compute_hash(content: &str) -> FileHash {
+    FileHash::from_bytes(content.as_bytes())
 }
 
 #[tokio::test]
@@ -49,7 +46,7 @@ async fn test_create_file_success_and_hash() {
     assert_eq!(disk, content);
 
     // Verify hash matches recomputed
-    let recomputed = compute_hash(&disk, &file_path, PROJECT_NAMESPACE_UUID);
+    let recomputed = compute_hash(&disk);
     assert_eq!(out.new_file_hash, recomputed);
 
     handle.shutdown().await;
@@ -86,7 +83,7 @@ async fn test_write_splice_and_hash_recompute() {
     fs::write(&file_path, initial).unwrap();
 
     let namespace = PROJECT_NAMESPACE_UUID;
-    let expected = compute_hash(initial, &file_path, namespace);
+    let expected = compute_hash(initial);
 
     let start = initial.find("foo").unwrap();
     let end = start + "foo".len();
@@ -115,7 +112,7 @@ async fn test_write_splice_and_hash_recompute() {
     assert_eq!(new_content, "fn bar() {}\n");
 
     // Verify returned hash matches recomputed hash from file content
-    let recomputed = compute_hash(&new_content, &file_path, namespace);
+    let recomputed = compute_hash(&new_content);
     assert_eq!(wr.new_file_hash, recomputed);
 
     handle.shutdown().await;
@@ -129,7 +126,7 @@ async fn test_write_invalid_range() {
     fs::write(&file_path, initial).unwrap();
 
     let namespace = PROJECT_NAMESPACE_UUID;
-    let expected = compute_hash(initial, &file_path, namespace);
+    let expected = compute_hash(initial);
 
     // Invalid: end beyond length
     let req = WriteSnippetData {
@@ -198,7 +195,7 @@ async fn test_write_roots_enforcement() {
     fs::write(&file_path, initial).unwrap();
 
     let namespace = PROJECT_NAMESPACE_UUID;
-    let expected = compute_hash(initial, &file_path, namespace);
+    let expected = compute_hash(initial);
 
     let req = WriteSnippetData {
         id: Uuid::new_v4(),
@@ -221,6 +218,67 @@ async fn test_write_roots_enforcement() {
         results[0].is_err(),
         "expected write to be rejected due to path outside configured roots"
     );
+
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_write_refuses_a_result_that_does_not_parse() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("broken.rs");
+    let initial = "fn a() {}\n";
+    fs::write(&file_path, initial).unwrap();
+
+    let req = WriteSnippetData {
+        id: Uuid::new_v4(),
+        name: "a".to_string(),
+        file_path: file_path.clone(),
+        expected_file_hash: compute_hash(initial),
+        start_byte: 0,
+        end_byte: initial.len(),
+        replacement: "fn {".to_string(),
+        namespace: PROJECT_NAMESPACE_UUID,
+    };
+
+    let handle = IoManagerHandle::new();
+    let results = handle.write_snippets_batch(vec![req]).await.unwrap();
+    assert!(matches!(
+        &results[0],
+        Err(PlokeError::Fatal(FatalError::SyntaxError(..)))
+    ));
+    assert_eq!(fs::read_to_string(&file_path).unwrap(), initial);
+
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_write_refuses_a_file_with_a_new_comment() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("comment.rs");
+    let indexed = "fn a() {}\nfn b() {}\n";
+    let changed = "// 9bytes\nfn a() {}\nfn b() {}\n";
+    fs::write(&file_path, changed).unwrap();
+
+    // `b` as it was indexed. After the comment, those bytes hold `a`.
+    let req = WriteSnippetData {
+        id: Uuid::new_v4(),
+        name: "b".to_string(),
+        file_path: file_path.clone(),
+        expected_file_hash: compute_hash(indexed),
+        start_byte: indexed.find("fn b").unwrap(),
+        end_byte: indexed.len(),
+        replacement: "fn b() { a() }\n".to_string(),
+        namespace: PROJECT_NAMESPACE_UUID,
+    };
+    assert_eq!(&changed[req.start_byte..req.end_byte], "fn a() {}\n");
+
+    let handle = IoManagerHandle::new();
+    let results = handle.write_snippets_batch(vec![req]).await.unwrap();
+    assert!(matches!(
+        &results[0],
+        Err(PlokeError::Fatal(FatalError::ContentMismatch { path, .. })) if *path == file_path
+    ));
+    assert_eq!(fs::read_to_string(&file_path).unwrap(), changed);
 
     handle.shutdown().await;
 }

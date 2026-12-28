@@ -99,15 +99,15 @@ async fn code_item_edges_handles_trailing_module_separators() {
     )
     .expect("graph_resolve_exact");
     let stored = stored_nodes.first().expect("node present");
-    let stored_file_hash = stored.file_tracking_hash;
-    let actual_file_hash =
-        ploke_io::read::generate_hash_for_file(stored.file_path.as_path(), stored.namespace)
-            .await
-            .expect("compute file hash");
+    let stored_file_hash = stored.file_hash;
+    let actual_file_hash = ploke_io::read::read_and_compute_filehash(stored.file_path.as_path())
+        .await
+        .expect("compute file hash")
+        .hash;
     assert_eq!(
         stored_file_hash,
         actual_file_hash,
-        "tracking hash mismatch for {}; DB likely stale relative to fixture contents",
+        "file hash mismatch for {}; DB likely stale relative to fixture contents",
         stored.file_path.display()
     );
 
@@ -208,15 +208,15 @@ async fn code_item_edges_returns_edges_for_ploke_db_primary_node() {
     )
     .expect("graph_resolve_exact");
     let stored = stored_nodes.first().expect("node present");
-    let stored_file_hash = stored.file_tracking_hash;
-    let actual_file_hash =
-        ploke_io::read::generate_hash_for_file(stored.file_path.as_path(), stored.namespace)
-            .await
-            .expect("compute file hash");
+    let stored_file_hash = stored.file_hash;
+    let actual_file_hash = ploke_io::read::read_and_compute_filehash(stored.file_path.as_path())
+        .await
+        .expect("compute file hash")
+        .hash;
     assert_eq!(
         stored_file_hash,
         actual_file_hash,
-        "tracking hash mismatch for {}; DB likely stale relative to fixture contents",
+        "file hash mismatch for {}; DB likely stale relative to fixture contents",
         stored.file_path.display()
     );
 
@@ -326,15 +326,15 @@ async fn code_item_edges_returns_edges_for_database_struct_in_ploke_db() {
     )
     .expect("graph_resolve_exact");
     let stored = stored_nodes.first().expect("node present");
-    let stored_file_hash = stored.file_tracking_hash;
-    let actual_file_hash =
-        ploke_io::read::generate_hash_for_file(stored.file_path.as_path(), stored.namespace)
-            .await
-            .expect("compute file hash");
+    let stored_file_hash = stored.file_hash;
+    let actual_file_hash = ploke_io::read::read_and_compute_filehash(stored.file_path.as_path())
+        .await
+        .expect("compute file hash")
+        .hash;
     assert_eq!(
         stored_file_hash,
         actual_file_hash,
-        "tracking hash mismatch for {}; DB likely stale relative to fixture contents",
+        "file hash mismatch for {}; DB likely stale relative to fixture contents",
         stored.file_path.display()
     );
 

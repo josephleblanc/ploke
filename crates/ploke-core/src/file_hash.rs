@@ -45,6 +45,13 @@ fn hash_bytes(bytes: &[u8]) -> FileHash {
     FileHash(*hasher.finalize().as_bytes())
 }
 
+impl std::fmt::Display for FileHash {
+    /// Lowercase hex.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
 impl FileHash {
     pub fn from_bytes(bytes: &[u8]) -> Self {
         hash_bytes(bytes)

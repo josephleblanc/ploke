@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ploke_core::{EmbeddingData, TrackingHash, WriteSnippetData};
+use ploke_core::{EmbeddingData, WriteSnippetData, file_hash::FileHash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
@@ -513,7 +513,7 @@ impl MaterialSpan {
             data.file_path.clone(),
             data.start_byte,
             data.end_byte,
-            hash_from_tracking(data.file_tracking_hash),
+            hash_from_file(data.file_hash),
             MaterialSource::DbExact {
                 relation: relation.into(),
                 canon: canon.into(),
@@ -527,7 +527,7 @@ impl MaterialSpan {
             data.file_path.clone(),
             data.start_byte,
             data.end_byte,
-            hash_from_tracking(data.expected_file_hash),
+            hash_from_file(data.expected_file_hash),
             MaterialSource::TuiSplice,
         )
     }
@@ -620,7 +620,7 @@ impl From<&ploke_tui::rag::utils::Edit> for LowerEdit {
                 ..
             } => Self::Splice {
                 file_path: PathBuf::from(file_path),
-                expected_hash: hash_from_tracking(*expected_file_hash),
+                expected_hash: hash_from_file(*expected_file_hash),
                 start: *start_byte as usize,
                 end: *end_byte as usize,
                 replacement: replacement.clone(),
@@ -938,8 +938,8 @@ pub(crate) enum Error {
     },
 }
 
-fn hash_from_tracking(hash: TrackingHash) -> surface::Hash {
-    surface::Hash::new(hash.0.to_string())
+fn hash_from_file(hash: FileHash) -> surface::Hash {
+    surface::Hash::new(hash.to_string())
 }
 
 fn push_source(parts: &mut Vec<Vec<u8>>, source: &Source) {
