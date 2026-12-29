@@ -9,7 +9,10 @@ use crate::error::TransformError;
 /// A saved database of another format is refused, and its user has to index again. The test
 /// `the_data_format_is_known` in `ploke-db` compares the last line and tells what to do when it differs. Never
 /// remove a line: the number of a format is its place here.
-const FORMATS: &[&str] = &["d88414ff-0e47-51ea-b446-1951dadd71ef"];
+const FORMATS: &[&str] = &[
+    "d88414ff-0e47-51ea-b446-1951dadd71ef",
+    "82158a33-cc0f-57bc-9285-c9bfbd166439",
+];
 
 /// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.
 pub const DATA_FORMAT: i64 = FORMATS.len() as i64;

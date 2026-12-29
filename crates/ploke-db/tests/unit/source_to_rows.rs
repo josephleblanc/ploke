@@ -31,7 +31,7 @@ impl<'a, 'b> Lamp<'a, 'b> where 'b: 'a {
     /// Lights up.
     pub(in crate::shapes) fn glow(&mut self, mut level: u8) -> bool { level += 1; level > 0 }
 }
-impl Form for Lamp<'_, '_> {
+#[doc = "Lit up, it has a shape."] #[allow(warnings)] impl Form for Lamp<'_, '_> {
     const SIDES: usize = 4;
     type Unit = (u8, u16);
     fn area(&self) -> Self::Unit { (0, 0) }
