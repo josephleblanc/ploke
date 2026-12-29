@@ -57,6 +57,17 @@ above[id, outer] := wanted[id], outer_of[id, outer]
 above[id, outer] := above[id, inner], outer_of[inner, outer]
 "#;
 
+/// `is_outer[outer]`: every item in `above`. `file_row[file, file_path, file_hash, namespace]`: those that are the
+/// module of a file. Goes after [`ABOVE_WANTED_RULES`].
+///
+/// The row of a file lists all that is in it. Joined to `above`, it would be read again for each wanted item, and
+/// the time would grow with the square of the file.
+pub const ABOVE_FILES_RULES: &str = r#"
+is_outer[outer] := above[_, outer]
+file_row[file, file_path, file_hash, namespace] := is_outer[file],
+    *file_mod{owner_id: file, file_path, file_hash, namespace @ 'NOW'}
+"#;
+
 /// A link cannot be found by its target without reading all links. By default Cozo rewrites a rule for
 /// each place that uses it, and so reads them again for each step up. With this it computes every rule
 /// once, so other rules in the query must not list more rows than it needs.
