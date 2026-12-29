@@ -3,6 +3,7 @@
 //! Each round runs A, B and A again. How far the two runs of A lie apart says how much of a
 //! difference this machine makes by itself at this time.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -212,6 +213,18 @@ fn judge(rounds: &[Round]) -> Verdict {
     } else {
         Verdict::Unseen { limit }
     }
+}
+
+/// The medians of A (0) or B (1), by action and quantity.
+pub fn medians(timed: &Timed, side: usize) -> BTreeMap<String, BTreeMap<String, u64>> {
+    let mut acts: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+    if let Timed::Done(rows) = timed {
+        for row in rows {
+            let quantities = acts.entry(row.act.to_string()).or_default();
+            quantities.insert(row.name.clone(), row.medians[side] as u64);
+        }
+    }
+    acts
 }
 
 impl Verdict {

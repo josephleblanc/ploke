@@ -5,7 +5,8 @@
 #   xtask/perf/export.sh /tmp/perf-commits.tar.xz <A> <B>
 #   cargo xtask perf compare <A> <B> --counts --commits /tmp/perf-commits.tar.xz
 #
-# The archive has one folder for each commit, and `names` says which name stands for which.
+# The archive has one folder for each commit, and `names` says which name stands for which, with the
+# date and the subject.
 # "." stands for the files as they are now.
 set -euo pipefail
 
@@ -26,7 +27,7 @@ trap 'rm -rf "$stage"' EXIT
 
 for name in "$@"; do
     if [ "$name" = . ]; then
-        folder=files
+        folder=files origin=$'\t'
         mkdir -p "$stage/$folder"
         git ls-files -z --cached --others --exclude-standard -- "${sources[@]}" |
             while IFS= read -r -d '' file; do
@@ -37,10 +38,11 @@ for name in "$@"; do
             tar --extract --directory="$stage/$folder"
     else
         folder=$(git rev-parse --verify --end-of-options "$name^{commit}")
+        origin=$(git log -1 --format=%cI%x09%s "$folder")
         mkdir -p "$stage/$folder"
         git archive "$folder" -- "${sources[@]}" | tar --extract --directory="$stage/$folder"
     fi
-    printf '%s %s\n' "$folder" "$name" >>"$stage/names"
+    printf '%s\t%s\t%s\n' "$folder" "$name" "$origin" >>"$stage/names"
 done
 
 # At level 9 xz looks back 64 MB, so what the commits share is stored once.

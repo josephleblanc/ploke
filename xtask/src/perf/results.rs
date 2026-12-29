@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use super::build::{Source, Workshop};
 use super::counts::{Span, spans};
 use super::growth::Grown;
+use super::input::Package;
 use super::measure::{ACTS, Counts, Measured};
 use super::{PerfError, file_error};
 
@@ -65,9 +66,6 @@ struct Costs {
 
 impl Saved {
     pub fn new(source: &Source, workshop: &Workshop) -> Result<Self, PerfError> {
-        let Some(origin) = &source.origin else {
-            return Err(PerfError::NoCommit);
-        };
         let path = "/proc/cpuinfo";
         let processor = fs::read_to_string(path).map_err(file_error(path.as_ref()))?;
         let model = processor
@@ -78,8 +76,8 @@ impl Saved {
             .filter(|line| line.starts_with("processor"));
         Ok(Self {
             commit: source.commit.clone(),
-            date: origin.date.clone(),
-            subject: origin.subject.clone(),
+            date: source.date.clone(),
+            subject: source.subject.clone(),
             tool: workshop.tool_hash()?,
             compiler: workshop
                 .compiler
@@ -100,8 +98,7 @@ impl Saved {
 
     pub fn add_input(
         &mut self,
-        name: &str,
-        hash: &str,
+        package: &Package,
         runs: &[Measured<Counts>],
         times: BTreeMap<String, BTreeMap<String, u64>>,
     ) {
@@ -112,19 +109,22 @@ impl Saved {
             Some((act.to_string(), hash))
         });
         let costs = Costs {
-            hash: hash.to_string(),
+            hash: package.hash.to_string(),
             counts: BTreeMap::from(counts),
             answers: answers.collect(),
             times,
         };
-        self.inputs.insert(name.to_string(), costs);
+        self.inputs.insert(package.name.to_string(), costs);
     }
 
     pub fn add_growth(&mut self, grown: &Grown) {
         for (shape, act, spans) in grown.iter() {
+            if spans.is_empty() {
+                continue;
+            }
             let kept = spans.iter().filter(|(name, _)| LOGGED.contains(&&**name));
             let kept = values(&kept.cloned().collect_vec());
-            let acts = self.growth.entry(shape.to_string()).or_default();
+            let acts = self.growth.entry(format!("{shape:?}")).or_default();
             acts.insert(act.to_string(), kept);
         }
     }

@@ -1,0 +1,2147 @@
+{
+  "commit": "fcef48315ff16f0c25f70ebe445fbe89cae7ac39",
+  "date": "2026-12-29T14:09:27+00:00",
+  "subject": "docs: exported macros merged",
+  "tool": "2fa82e525d231cbe53e4b7fd544505aff739eb342f4e5edaceb7ec9153886f55",
+  "compiler": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "processor": "4 x Intel(R) Xeon(R) Processor",
+  "profile": "release",
+  "inputs": {
+    "petgraph-0.8.3": {
+      "hash": "0921c52d8cd356dd9293360cab142baff103b3ca6bc1ac3eebf9c91b24f54bb1",
+      "counts": {
+        "Edges of an item": {
+          "allocations": [
+            682766,
+            682766
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            165026820,
+            165026820
+          ],
+          "bytes read": [
+            22715,
+            22715
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            1,
+            1
+          ],
+          "files opened, each time counted": [
+            1,
+            1
+          ],
+          "rows visited": [
+            61323,
+            61323
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            7,
+            7
+          ],
+          "steps": [
+            50201791,
+            50245364
+          ]
+        },
+        "Edit, until search is current": {
+          "allocations": [
+            20566388,
+            20581780
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            5570683184,
+            5583531730
+          ],
+          "bytes read": [
+            6114105,
+            6114105
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            120,
+            120
+          ],
+          "files opened, each time counted": [
+            638,
+            638
+          ],
+          "heap in use after it, bytes": [
+            57919539,
+            58013089
+          ],
+          "most heap in use, bytes": [
+            128746772,
+            128834994
+          ],
+          "rows visited": [
+            1544102,
+            1547707
+          ],
+          "rows written": [
+            7992,
+            8069
+          ],
+          "scripts run": [
+            128,
+            128
+          ],
+          "steps": [
+            3880840137,
+            3918822639
+          ],
+          "steps, check for changes": [
+            8623338,
+            8623834
+          ],
+          "steps, discover files": [
+            366272,
+            366299
+          ],
+          "steps, merge, link imports": [
+            22038751,
+            22040946
+          ],
+          "steps, parse": [
+            227816078,
+            227818097
+          ],
+          "steps, search index": [
+            3321849491,
+            3359828811
+          ],
+          "steps, store": [
+            300142188,
+            300155458
+          ]
+        },
+        "Edit, until the tool answers": {
+          "allocations": [
+            10190568,
+            10190632
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            1637205213,
+            1637207072
+          ],
+          "bytes read": [
+            4827004,
+            4827004
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            120,
+            120
+          ],
+          "files opened, each time counted": [
+            524,
+            524
+          ],
+          "heap in use after it, bytes": [
+            56654860,
+            56743626
+          ],
+          "most heap in use, bytes": [
+            128746772,
+            128834994
+          ],
+          "rows visited": [
+            180411,
+            180411
+          ],
+          "rows written": [
+            131,
+            131
+          ],
+          "scripts run": [
+            70,
+            70
+          ],
+          "steps": [
+            550849543,
+            550862750
+          ],
+          "steps, check for changes": [
+            484016,
+            484046
+          ],
+          "steps, discover files": [
+            366272,
+            366299
+          ],
+          "steps, merge, link imports": [
+            22038751,
+            22040946
+          ],
+          "steps, parse": [
+            227816078,
+            227818097
+          ],
+          "steps, store": [
+            300142188,
+            300155458
+          ]
+        },
+        "Index": {
+          "allocations": [
+            107722054,
+            107813847
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            52981045098,
+            53030006361
+          ],
+          "bytes read": [
+            37502470,
+            37502474
+          ],
+          "databases opened": [
+            1,
+            1
+          ],
+          "files opened": [
+            120,
+            120
+          ],
+          "files opened, each time counted": [
+            1804,
+            1804
+          ],
+          "heap in use after it, bytes": [
+            56489585,
+            56577807
+          ],
+          "most heap in use, bytes": [
+            69782721,
+            69846056
+          ],
+          "rows visited": [
+            22375050,
+            22392705
+          ],
+          "rows written": [
+            268901,
+            269257
+          ],
+          "scripts run": [
+            339,
+            339
+          ],
+          "steps": [
+            47869589689,
+            47972144750
+          ],
+          "steps, check for changes": [
+            263191,
+            263191
+          ],
+          "steps, discover files": [
+            366294,
+            366311
+          ],
+          "steps, merge, link imports": [
+            22039153,
+            22040946
+          ],
+          "steps, parse": [
+            227813490,
+            227815555
+          ],
+          "steps, search index": [
+            47550527728,
+            47653184770
+          ],
+          "steps, store": [
+            68475667,
+            68581210
+          ]
+        },
+        "Look up an item": {
+          "allocations": [
+            16884,
+            16884
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            3675845,
+            3675845
+          ],
+          "bytes read": [
+            22715,
+            22715
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            1,
+            1
+          ],
+          "files opened, each time counted": [
+            1,
+            1
+          ],
+          "rows visited": [
+            888,
+            888
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            1,
+            1
+          ],
+          "steps": [
+            1430162,
+            1447234
+          ]
+        },
+        "Search": {
+          "allocations": [
+            461327,
+            461614
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            146093198,
+            146253244
+          ],
+          "bytes read": [
+            219822,
+            219822
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            5,
+            5
+          ],
+          "files opened, each time counted": [
+            5,
+            5
+          ],
+          "rows visited": [
+            56290,
+            56345
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            36,
+            36
+          ],
+          "steps": [
+            50894458,
+            51104675
+          ]
+        }
+      },
+      "answers": {
+        "Edges of an item": "741016f34d44a4e46b3ff9683b04ab5a10638613d7395f61ee04c3c79278cef3",
+        "Look up an item": "6d5607da1cc271c9273baa420204e777b1566c2dda4814cbc0854892861fdb51",
+        "Search": "aea5f173f3dc52e58a22cb03547f984ac9202f9505f4e055acad46f5243684c6"
+      },
+      "times": {}
+    },
+    "semver-1.0.27": {
+      "hash": "98e07fd13788e4af0da16e1738178281c04a0899efc45490c9a15c52986f9e6d",
+      "counts": {
+        "Edges of an item": {
+          "allocations": [
+            65295,
+            65295
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            17688704,
+            17688704
+          ],
+          "bytes read": [
+            4264,
+            4264
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            1,
+            1
+          ],
+          "files opened, each time counted": [
+            1,
+            1
+          ],
+          "rows visited": [
+            2755,
+            2755
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            3,
+            3
+          ],
+          "steps": [
+            8787145,
+            8859989
+          ]
+        },
+        "Edit, until search is current": {
+          "allocations": [
+            1125821,
+            1125881
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            249499412,
+            249516820
+          ],
+          "bytes read": [
+            442178,
+            442178
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            16,
+            16
+          ],
+          "files opened, each time counted": [
+            82,
+            82
+          ],
+          "heap in use after it, bytes": [
+            3609313,
+            3611870
+          ],
+          "most heap in use, bytes": [
+            6897285,
+            6898769
+          ],
+          "rows visited": [
+            59007,
+            59013
+          ],
+          "rows written": [
+            292,
+            293
+          ],
+          "scripts run": [
+            118,
+            118
+          ],
+          "steps": [
+            110826851,
+            110900001
+          ],
+          "steps, check for changes": [
+            2164154,
+            2164751
+          ],
+          "steps, discover files": [
+            81572,
+            81576
+          ],
+          "steps, merge, link imports": [
+            613059,
+            613239
+          ],
+          "steps, parse": [
+            13698818,
+            13700117
+          ],
+          "steps, search index": [
+            75735759,
+            75803067
+          ],
+          "steps, store": [
+            18532381,
+            18539030
+          ]
+        },
+        "Edit, until the tool answers": {
+          "allocations": [
+            570424,
+            570424
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            94095380,
+            94095380
+          ],
+          "bytes read": [
+            340427,
+            340427
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            16,
+            16
+          ],
+          "files opened, each time counted": [
+            66,
+            66
+          ],
+          "heap in use after it, bytes": [
+            3547787,
+            3549271
+          ],
+          "most heap in use, bytes": [
+            6897285,
+            6898769
+          ],
+          "rows visited": [
+            8051,
+            8051
+          ],
+          "rows written": [
+            21,
+            21
+          ],
+          "scripts run": [
+            70,
+            70
+          ],
+          "steps": [
+            33106389,
+            33112949
+          ],
+          "steps, check for changes": [
+            180328,
+            180338
+          ],
+          "steps, discover files": [
+            81572,
+            81576
+          ],
+          "steps, merge, link imports": [
+            613059,
+            613239
+          ],
+          "steps, parse": [
+            13698818,
+            13700117
+          ],
+          "steps, store": [
+            18532381,
+            18539030
+          ]
+        },
+        "Index": {
+          "allocations": [
+            1831249,
+            1833820
+          ],
+          "bulk imports": [
+            1,
+            1
+          ],
+          "bytes allocated": [
+            616001938,
+            616731428
+          ],
+          "bytes read": [
+            715202,
+            715206
+          ],
+          "databases opened": [
+            1,
+            1
+          ],
+          "files opened": [
+            16,
+            16
+          ],
+          "files opened, each time counted": [
+            109,
+            109
+          ],
+          "heap in use after it, bytes": [
+            3519497,
+            3520981
+          ],
+          "most heap in use, bytes": [
+            5982068,
+            5986580
+          ],
+          "rows visited": [
+            241518,
+            241828
+          ],
+          "rows written": [
+            7805,
+            7815
+          ],
+          "scripts run": [
+            200,
+            200
+          ],
+          "steps": [
+            401976823,
+            402707100
+          ],
+          "steps, check for changes": [
+            71720,
+            71840
+          ],
+          "steps, discover files": [
+            81588,
+            81594
+          ],
+          "steps, merge, link imports": [
+            613281,
+            613355
+          ],
+          "steps, parse": [
+            13696390,
+            13698060
+          ],
+          "steps, search index": [
+            381009980,
+            381740261
+          ],
+          "steps, store": [
+            6503382,
+            6505647
+          ]
+        },
+        "Look up an item": {
+          "allocations": [
+            3267,
+            3267
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            1071477,
+            1071477
+          ],
+          "bytes read": [
+            4264,
+            4264
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            1,
+            1
+          ],
+          "files opened, each time counted": [
+            1,
+            1
+          ],
+          "rows visited": [
+            71,
+            71
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            1,
+            1
+          ],
+          "steps": [
+            647605,
+            667042
+          ]
+        },
+        "Search": {
+          "allocations": [
+            76196,
+            76221
+          ],
+          "bulk imports": [
+            0,
+            0
+          ],
+          "bytes allocated": [
+            29801257,
+            29809494
+          ],
+          "bytes read": [
+            74480,
+            74480
+          ],
+          "databases opened": [
+            0,
+            0
+          ],
+          "files opened": [
+            6,
+            6
+          ],
+          "files opened, each time counted": [
+            6,
+            6
+          ],
+          "rows visited": [
+            5708,
+            5712
+          ],
+          "rows written": [
+            0,
+            0
+          ],
+          "scripts run": [
+            24,
+            24
+          ],
+          "steps": [
+            12608967,
+            12646381
+          ]
+        }
+      },
+      "answers": {
+        "Edges of an item": "00824a3f8e724ed13afceaa7ccafd9752dc87b79191b019489d87022c301a65b",
+        "Look up an item": "0db6a46ad22c65b0b399abce56d7dde1027fbdc32a89d5655bb66612d32c59b6",
+        "Search": "ffdb572b32ccb44432c58e93a502bfeb71ecd1e37948078c12ec5419eec0ae60"
+      },
+      "times": {}
+    }
+  },
+  "growth": {
+    "Shape { files: 10, edited: 1, crates: 1, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          17291261,
+          17291261
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          2686,
+          2686
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          8716298,
+          8718046
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          290907760,
+          290908288
+        ],
+        "files opened, each time counted": [
+          62,
+          62
+        ],
+        "heap in use after it, bytes": [
+          3456747,
+          3456789
+        ],
+        "rows visited": [
+          84446,
+          84460
+        ],
+        "rows written": [
+          597,
+          597
+        ],
+        "scripts run": [
+          125,
+          125
+        ],
+        "steps": [
+          175880960,
+          175890312
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          83138583,
+          83138583
+        ],
+        "files opened, each time counted": [
+          49,
+          49
+        ],
+        "heap in use after it, bytes": [
+          3324257,
+          3326139
+        ],
+        "rows visited": [
+          9517,
+          9517
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          70,
+          70
+        ],
+        "steps": [
+          24127073,
+          24205712
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          622446177,
+          622856404
+        ],
+        "files opened, each time counted": [
+          105,
+          105
+        ],
+        "heap in use after it, bytes": [
+          3290212,
+          3293118
+        ],
+        "rows visited": [
+          238703,
+          238910
+        ],
+        "rows written": [
+          8575,
+          8584
+        ],
+        "scripts run": [
+          201,
+          201
+        ],
+        "steps": [
+          498502178,
+          498959609
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1218138,
+          1218138
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          111,
+          111
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          685613,
+          696384
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          12543291,
+          12554301
+        ],
+        "files opened, each time counted": [
+          10,
+          10
+        ],
+        "rows visited": [
+          3616,
+          3621
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          5978122,
+          5984092
+        ]
+      }
+    },
+    "Shape { files: 10, edited: 1, crates: 1, earlier: 20, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          17291261,
+          17291261
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          2686,
+          2686
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          8771944,
+          8792961
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          512717858,
+          513127720
+        ],
+        "files opened, each time counted": [
+          62,
+          62
+        ],
+        "heap in use after it, bytes": [
+          8205625,
+          8218606
+        ],
+        "rows visited": [
+          165249,
+          165430
+        ],
+        "rows written": [
+          1587,
+          1611
+        ],
+        "scripts run": [
+          125,
+          125
+        ],
+        "steps": [
+          568198617,
+          568481155
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          83174897,
+          83174897
+        ],
+        "files opened, each time counted": [
+          49,
+          49
+        ],
+        "heap in use after it, bytes": [
+          7930679,
+          7932960
+        ],
+        "rows visited": [
+          9537,
+          9537
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          70,
+          70
+        ],
+        "steps": [
+          24432688,
+          24467364
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          621218362,
+          621785980
+        ],
+        "files opened, each time counted": [
+          105,
+          105
+        ],
+        "heap in use after it, bytes": [
+          3294602,
+          3295051
+        ],
+        "rows visited": [
+          238278,
+          238441
+        ],
+        "rows written": [
+          8557,
+          8566
+        ],
+        "scripts run": [
+          201,
+          201
+        ],
+        "steps": [
+          497547797,
+          497907066
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1218138,
+          1218138
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          111,
+          111
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          699930,
+          700603
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          17860158,
+          17894426
+        ],
+        "files opened, each time counted": [
+          10,
+          10
+        ],
+        "rows visited": [
+          6462,
+          6475
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          8697213,
+          8708168
+        ]
+      }
+    },
+    "Shape { files: 10, edited: 1, crates: 2, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          22878928,
+          22878928
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          4959,
+          4959
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          10149057,
+          10151097
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          462102904,
+          462318958
+        ],
+        "files opened, each time counted": [
+          75,
+          75
+        ],
+        "heap in use after it, bytes": [
+          5658604,
+          5664232
+        ],
+        "rows visited": [
+          135753,
+          135838
+        ],
+        "rows written": [
+          768,
+          771
+        ],
+        "scripts run": [
+          126,
+          126
+        ],
+        "steps": [
+          296657677,
+          296741477
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          123903840,
+          123903840
+        ],
+        "files opened, each time counted": [
+          51,
+          51
+        ],
+        "heap in use after it, bytes": [
+          5498840,
+          5502950
+        ],
+        "rows visited": [
+          18645,
+          18645
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          71,
+          71
+        ],
+        "steps": [
+          32507014,
+          32728524
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          2121981382,
+          2125482663
+        ],
+        "files opened, each time counted": [
+          297,
+          297
+        ],
+        "heap in use after it, bytes": [
+          5462357,
+          5466467
+        ],
+        "rows visited": [
+          851051,
+          852602
+        ],
+        "rows written": [
+          18562,
+          18594
+        ],
+        "scripts run": [
+          216,
+          216
+        ],
+        "steps": [
+          2127728088,
+          2131476341
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1250658,
+          1250658
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          122,
+          122
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          703162,
+          717428
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          16512596,
+          16544510
+        ],
+        "files opened, each time counted": [
+          15,
+          15
+        ],
+        "rows visited": [
+          5209,
+          5225
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          7776954,
+          7790327
+        ]
+      }
+    },
+    "Shape { files: 10, edited: 1, crates: 4, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          34048176,
+          34048176
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          9505,
+          9505
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          13030024,
+          13030204
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          771705972,
+          771908332
+        ],
+        "files opened, each time counted": [
+          97,
+          97
+        ],
+        "heap in use after it, bytes": [
+          10905571,
+          10905711
+        ],
+        "rows visited": [
+          221873,
+          221933
+        ],
+        "rows written": [
+          1077,
+          1085
+        ],
+        "scripts run": [
+          128,
+          128
+        ],
+        "steps": [
+          497188256,
+          497240478
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          205394658,
+          205395298
+        ],
+        "files opened, each time counted": [
+          51,
+          51
+        ],
+        "heap in use after it, bytes": [
+          10696049,
+          10705691
+        ],
+        "rows visited": [
+          36907,
+          36907
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          73,
+          73
+        ],
+        "steps": [
+          49920054,
+          49926964
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          6708660325,
+          6719547988
+        ],
+        "files opened, each time counted": [
+          715,
+          715
+        ],
+        "heap in use after it, bytes": [
+          10657922,
+          10666924
+        ],
+        "rows visited": [
+          2530198,
+          2538879
+        ],
+        "rows written": [
+          42511,
+          42533
+        ],
+        "scripts run": [
+          247,
+          247
+        ],
+        "steps": [
+          7763943748,
+          7766179082
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1314794,
+          1314794
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          144,
+          144
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          734614,
+          734920
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          23280904,
+          23399136
+        ],
+        "files opened, each time counted": [
+          15,
+          15
+        ],
+        "rows visited": [
+          7606,
+          7620
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          10935064,
+          11033891
+        ]
+      }
+    },
+    "Shape { files: 10, edited: 10, crates: 1, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          17291261,
+          17291261
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          2686,
+          2686
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          8716685,
+          8730873
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          1664874495,
+          1665214123
+        ],
+        "files opened, each time counted": [
+          111,
+          111
+        ],
+        "heap in use after it, bytes": [
+          4928192,
+          4933206
+        ],
+        "rows visited": [
+          722708,
+          722823
+        ],
+        "rows written": [
+          5854,
+          5872
+        ],
+        "scripts run": [
+          133,
+          133
+        ],
+        "steps": [
+          1648460584,
+          1648995388
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          87731329,
+          87731329
+        ],
+        "files opened, each time counted": [
+          49,
+          49
+        ],
+        "heap in use after it, bytes": [
+          3580912,
+          3583336
+        ],
+        "rows visited": [
+          10039,
+          10039
+        ],
+        "rows written": [
+          192,
+          192
+        ],
+        "scripts run": [
+          70,
+          70
+        ],
+        "steps": [
+          24740215,
+          24740411
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          622058414,
+          622822222
+        ],
+        "files opened, each time counted": [
+          105,
+          105
+        ],
+        "heap in use after it, bytes": [
+          3291275,
+          3293699
+        ],
+        "rows visited": [
+          238556,
+          238855
+        ],
+        "rows written": [
+          8565,
+          8574
+        ],
+        "scripts run": [
+          201,
+          201
+        ],
+        "steps": [
+          498172468,
+          499134209
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1218138,
+          1218138
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          111,
+          111
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          683581,
+          685655
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          14411461,
+          14412290
+        ],
+        "files opened, each time counted": [
+          10,
+          10
+        ],
+        "rows visited": [
+          4442,
+          4444
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          7098189,
+          7105956
+        ]
+      }
+    },
+    "Shape { files: 100, edited: 1, crates: 1, earlier: 0, search: false }": {
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          680978421,
+          680978421
+        ],
+        "files opened, each time counted": [
+          409,
+          409
+        ],
+        "heap in use after it, bytes": [
+          10264506,
+          10264506
+        ],
+        "rows visited": [
+          91482,
+          91482
+        ],
+        "rows written": [
+          5,
+          5
+        ],
+        "scripts run": [
+          68,
+          68
+        ],
+        "steps": [
+          187677921,
+          187687355
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          237504385,
+          237504425
+        ],
+        "files opened, each time counted": [
+          307,
+          307
+        ],
+        "heap in use after it, bytes": [
+          10247806,
+          10247846
+        ],
+        "rows visited": [
+          302,
+          302
+        ],
+        "rows written": [
+          49835,
+          49835
+        ],
+        "scripts run": [
+          132,
+          132
+        ],
+        "steps": [
+          70800586,
+          70801122
+        ]
+      }
+    },
+    "Shape { files: 20, edited: 1, crates: 1, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          22868565,
+          22868565
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          4956,
+          4956
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          10143653,
+          10145419
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          502778133,
+          502841781
+        ],
+        "files opened, each time counted": [
+          112,
+          112
+        ],
+        "heap in use after it, bytes": [
+          6122396,
+          6126636
+        ],
+        "rows visited": [
+          149121,
+          149147
+        ],
+        "rows written": [
+          907,
+          907
+        ],
+        "scripts run": [
+          125,
+          125
+        ],
+        "steps": [
+          307520803,
+          307635828
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          149383828,
+          149383828
+        ],
+        "files opened, each time counted": [
+          89,
+          89
+        ],
+        "heap in use after it, bytes": [
+          5945394,
+          5953122
+        ],
+        "rows visited": [
+          18627,
+          18627
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          70,
+          70
+        ],
+        "steps": [
+          41334822,
+          41335258
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          2270660507,
+          2270792516
+        ],
+        "files opened, each time counted": [
+          285,
+          285
+        ],
+        "heap in use after it, bytes": [
+          5910573,
+          5917277
+        ],
+        "rows visited": [
+          995952,
+          995967
+        ],
+        "rows written": [
+          19927,
+          19953
+        ],
+        "scripts run": [
+          210,
+          210
+        ],
+        "steps": [
+          2120129870,
+          2120216805
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1247658,
+          1247658
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          121,
+          121
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          698053,
+          700753
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          17000513,
+          17010731
+        ],
+        "files opened, each time counted": [
+          15,
+          15
+        ],
+        "rows visited": [
+          5622,
+          5628
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          7926930,
+          7928149
+        ]
+      }
+    },
+    "Shape { files: 200, edited: 1, crates: 1, earlier: 0, search: false }": {
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          1348268477,
+          1348268477
+        ],
+        "files opened, each time counted": [
+          809,
+          809
+        ],
+        "heap in use after it, bytes": [
+          19456126,
+          19456126
+        ],
+        "rows visited": [
+          182582,
+          182582
+        ],
+        "rows written": [
+          5,
+          5
+        ],
+        "scripts run": [
+          68,
+          68
+        ],
+        "steps": [
+          379860034,
+          379867233
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          473135065,
+          473135065
+        ],
+        "files opened, each time counted": [
+          607,
+          607
+        ],
+        "heap in use after it, bytes": [
+          19428294,
+          19428294
+        ],
+        "rows visited": [
+          302,
+          302
+        ],
+        "rows written": [
+          99535,
+          99535
+        ],
+        "scripts run": [
+          132,
+          132
+        ],
+        "steps": [
+          140621824,
+          140623479
+        ]
+      }
+    },
+    "Shape { files: 5, edited: 1, crates: 1, earlier: 0, search: true }": {
+      "Edges of an item": {
+        "bytes allocated": [
+          14506699,
+          14506699
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          1551,
+          1551
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          8056809,
+          8076217
+        ]
+      },
+      "Edit, until search is current": {
+        "bytes allocated": [
+          160948168,
+          161064692
+        ],
+        "files opened, each time counted": [
+          37,
+          37
+        ],
+        "heap in use after it, bytes": [
+          2304350,
+          2305750
+        ],
+        "rows visited": [
+          37113,
+          37177
+        ],
+        "rows written": [
+          441,
+          449
+        ],
+        "scripts run": [
+          125,
+          125
+        ],
+        "steps": [
+          91491680,
+          91539833
+        ]
+      },
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          50133779,
+          50134419
+        ],
+        "files opened, each time counted": [
+          29,
+          29
+        ],
+        "heap in use after it, bytes": [
+          2196981,
+          2200649
+        ],
+        "rows visited": [
+          4962,
+          4962
+        ],
+        "rows written": [
+          21,
+          21
+        ],
+        "scripts run": [
+          70,
+          70
+        ],
+        "steps": [
+          15820354,
+          15937074
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          191323545,
+          191705157
+        ],
+        "files opened, each time counted": [
+          44,
+          44
+        ],
+        "heap in use after it, bytes": [
+          2163025,
+          2166053
+        ],
+        "rows visited": [
+          52222,
+          52358
+        ],
+        "rows written": [
+          3848,
+          3848
+        ],
+        "scripts run": [
+          195,
+          195
+        ],
+        "steps": [
+          121121166,
+          121711674
+        ]
+      },
+      "Look up an item": {
+        "bytes allocated": [
+          1203393,
+          1203393
+        ],
+        "files opened, each time counted": [
+          1,
+          1
+        ],
+        "rows visited": [
+          106,
+          106
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          1,
+          1
+        ],
+        "steps": [
+          675355,
+          678275
+        ]
+      },
+      "Search": {
+        "bytes allocated": [
+          9678239,
+          9689532
+        ],
+        "files opened, each time counted": [
+          5,
+          5
+        ],
+        "rows visited": [
+          2144,
+          2149
+        ],
+        "rows written": [
+          0,
+          0
+        ],
+        "scripts run": [
+          3,
+          3
+        ],
+        "steps": [
+          4835004,
+          4837326
+        ]
+      }
+    },
+    "Shape { files: 50, edited: 1, crates: 1, earlier: 0, search: false }": {
+      "Edit, until the tool answers": {
+        "bytes allocated": [
+          348422518,
+          348422518
+        ],
+        "files opened, each time counted": [
+          209,
+          209
+        ],
+        "heap in use after it, bytes": [
+          5671434,
+          5671434
+        ],
+        "rows visited": [
+          45932,
+          45932
+        ],
+        "rows written": [
+          5,
+          5
+        ],
+        "scripts run": [
+          68,
+          68
+        ],
+        "steps": [
+          94813988,
+          94826662
+        ]
+      },
+      "Index": {
+        "bytes allocated": [
+          120610732,
+          120610732
+        ],
+        "files opened, each time counted": [
+          157,
+          157
+        ],
+        "heap in use after it, bytes": [
+          5659796,
+          5659796
+        ],
+        "rows visited": [
+          302,
+          302
+        ],
+        "rows written": [
+          24985,
+          24985
+        ],
+        "scripts run": [
+          132,
+          132
+        ],
+        "steps": [
+          36294331,
+          36294451
+        ]
+      }
+    }
+  }
+}

@@ -144,6 +144,15 @@ pub fn measure(driver: &Driver, workshop: &Workshop) -> Result<Grown, PerfError>
     Ok(Grown(grown.collect()))
 }
 
+impl Grown {
+    pub fn iter(&self) -> impl Iterator<Item = (&Shape, Act, &[(String, Span)])> {
+        self.0.iter().flat_map(|(shape, acts)| {
+            let acts = acts.iter();
+            acts.map(move |(act, spans)| (shape, *act, &spans[..]))
+        })
+    }
+}
+
 impl Axis {
     /// Every count of an action, with its values and the growth in the last step.
     fn counts(&self, grown: &Grown, act: Act) -> Vec<(String, Vec<Span>, Factor)> {
