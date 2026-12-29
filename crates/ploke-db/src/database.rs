@@ -9,8 +9,8 @@ use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
 use crate::multi_embedding::db_ext::{
-    ABOVE_FILES_RULES, ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, PendingItem,
-    READ_LINKS_ONCE,
+    ABOVE_FILES_RULES, ABOVE_WANTED_RULES, EmbeddingExt, FILE_CONTENTS_RULES,
+    METHOD_NODE_ANCESTOR_RULE, PendingItem, READ_LINKS_ONCE,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2941,9 +2941,39 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Retrieves what is needed to read the code of every item that search covers, except whole files.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<EmbeddingData>, PlokeError> {
-        let common = self.get_common_nodes()?;
-        let ids = common.rows.iter().map(|row| to_uuid(&row[0]));
-        self.get_snippet_nodes_ordered(ids.collect::<Result<_, _>>()?)
+        let script = Self::all_items_script();
+        let rows = self
+            .run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        QueryResult::from(rows).to_embedding_nodes()
+    }
+
+    fn all_items_script() -> String {
+        let item_rules = NodeType::primary_and_assoc_nodes()
+            .iter()
+            .map(|ty| {
+                let rel = ty.relation_str();
+                format!(
+                    "item[id, name, hash, span] := *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}}"
+                )
+            })
+            .join("\n");
+        // The row of a file lists all that is in it, so it is read once and not again for each item.
+        format!(
+            r#"
+{item_rules}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+file_row[file, file_path, file_hash, namespace] :=
+    *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
+?[id, name, file_path, file_hash, hash, span, namespace] :=
+    item[id, name, hash, span],
+    in_file[id, file],
+    id != file,
+    file_row[file, file_path, file_hash, namespace]
+{READ_LINKS_ONCE}
+"#
+        )
     }
 
     /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
@@ -3414,6 +3444,38 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashSet};
+
+    /// The row of a file lists all that is in the file. Until 2026-12-29 it was read again for each of these items,
+    /// so that the time grew with the square of the length of a file: 7 s for `ash`.
+    #[test]
+    fn the_row_of_a_file_is_read_once_for_all_its_items() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        let plan = db.raw_query(&format!("::explain {{ {} }}", Database::all_items_script()))?;
+        let column = |name: &str| {
+            let found = plan.headers.iter().position(|head| head == name);
+            found.unwrap_or_else(|| panic!("no {name} in {:?}", plan.headers))
+        };
+        let (op, table) = (column("op"), column("ref"));
+        let rule_of = |row: &[DataValue]| {
+            (
+                row[column("stratum")].clone(),
+                row[column("rule_idx")].clone(),
+            )
+        };
+        let of_files = plan
+            .rows
+            .iter()
+            .filter(|row| row[table].get_str() == Some(":file_mod"));
+        let rules: Vec<_> = of_files.map(|row| rule_of(row)).collect();
+        assert_eq!(rules.len(), 2, "one rule for the IDs, one for the rest");
+        // A rule that joins the table with others reads a row again for each row that it is joined with.
+        let steps = plan.rows.iter().filter(|row| rules.contains(&rule_of(row)));
+        let joins: Vec<_> = steps
+            .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
+            .collect();
+        assert!(joins.is_empty(), "{joins:?}");
+        Ok(())
+    }
 
     use super::*;
     use crate::Database;
