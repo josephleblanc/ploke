@@ -1,7 +1,8 @@
-//! What indexing, rescanning and looking things up costs for one package.
+//! What indexing, rescanning and looking things up costs for one package, or for one member of a workspace.
 //!
 //! `cargo xtask measure` builds this file at two commits and compares the output, so it may use only
-//! functions that exist at both. Usage: `ingest_cost counts|time <package folder>`. The folder is copied.
+//! functions that exist at both. Usage: `ingest_cost counts|time <folder>`. The folder is copied.
+//! In a workspace, `member0` is the crate that is edited, and the steps for a single package are left out.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
@@ -179,22 +180,8 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-#[tokio::main]
-async fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let [_, mode, package] = args.as_slice() else {
-        panic!("usage: ingest_cost counts|time <package folder>");
-    };
-    let folder = tempfile::tempdir().expect("temporary folder");
-    let root = fs::canonicalize(folder.path()).expect("folder").join("pkg");
-    copy(Path::new(package), &root);
-    match mode.as_str() {
-        "counts" => COUNT.store(true, Relaxed),
-        "time" => {}
-        other => panic!("unknown mode {other}"),
-    }
-
-    let files = step("parse", async { try_run_phases_and_resolve(&root) }).await;
+async fn steps_of_package(root: &Path) {
+    let files = step("parse", async { try_run_phases_and_resolve(root) }).await;
     let files = files.expect("package parses");
     let mut parsed = step("link", async { merge_parsed_files(files) })
         .await
@@ -205,7 +192,27 @@ async fn main() {
     let stored = step("store", async { scratch.store_crate(graph, &trees) }).await;
     stored.expect("package is stored");
     print_rows("store", &scratch);
-    drop((scratch, trees, parsed));
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let [_, mode, package] = args.as_slice() else {
+        panic!("usage: ingest_cost counts|time <folder>");
+    };
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = fs::canonicalize(folder.path()).expect("folder").join("pkg");
+    copy(Path::new(package), &root);
+    match mode.as_str() {
+        "counts" => COUNT.store(true, Relaxed),
+        "time" => {}
+        other => panic!("unknown mode {other}"),
+    }
+
+    let is_package = root.join("src/lib.rs").exists();
+    if is_package {
+        steps_of_package(&root).await;
+    }
 
     let state = app();
     let bus = Arc::new(EventBus::new(EventBusCaps::default()));
@@ -213,7 +220,12 @@ async fn main() {
     step("index", index_workspace(&state, &bus, target, true)).await;
     print_rows("index", &state.db);
 
-    let lib = root.join("src/lib.rs");
+    let edited = if is_package {
+        root
+    } else {
+        root.join("member0")
+    };
+    let lib = edited.join("src/lib.rs");
     let source = fs::read_to_string(&lib).expect("src/lib.rs");
     let changed = step("rescan_unchanged", rescan(&state, &bus, &lib)).await;
     assert_eq!(changed, 0, "nothing was edited");

@@ -15,6 +15,9 @@ const PROGRAM: &str = "crates/ploke-tui/examples/ingest_cost.rs";
 const PACKAGES: [&str; 3] = ["semver-1.0.27", "syn-2.0.100", "tokio-1.52.3"];
 /// Files of the generated packages. Each has four times as many as the one before.
 const SIZES: [usize; 3] = [25, 100, 400];
+/// Members of the generated workspace, each a generated package of the smallest size. Shows a cost that grows with
+/// the crates that are stored beside the one that is worked on.
+const MEMBERS: usize = 30;
 const TIME: &str = "time_us";
 const USAGE: &str = "usage: cargo xtask measure <base commit> [<head commit>] [--runs N] [--all]\n\
     Without a head commit, the working tree is measured. --all also lists what did not change.";
@@ -56,9 +59,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     for package in PACKAGES {
         inputs.push((package.to_string(), package_dir(package)?));
     }
+    let name = format!("workspace-{MEMBERS}");
+    inputs.push((name.clone(), generate_workspace(&folder.join(name))?));
+    // Last, since the growth is that between the last two
     for size in SIZES {
         let name = format!("generated-{size}");
-        inputs.push((name.clone(), generate(&folder.join(name), size)?));
+        let root = generate(&folder.join(&name), "generated", size)?;
+        inputs.push((name, root));
     }
 
     println!("base {}, head {}", base.label, head.label);
@@ -173,20 +180,30 @@ fn build(commit: &str, label: Option<&str>) -> Result<Version, XtaskError> {
     })
 }
 
+fn write(path: PathBuf, text: &str) -> Result<(), XtaskError> {
+    std::fs::create_dir_all(path.parent().expect("a file in a folder"))
+        .and_then(|()| std::fs::write(&path, text))
+        .map_err(|e| failed(path.display(), e))
+}
+
+fn generate_workspace(root: &Path) -> Result<PathBuf, XtaskError> {
+    for number in 0..MEMBERS {
+        let name = format!("member{number}");
+        generate(&root.join(&name), &name, SIZES[0])?;
+    }
+    let manifest = "[workspace]\nmembers = [\"member*\"]\nresolver = \"2\"\n";
+    write(root.join("Cargo.toml"), manifest)?;
+    Ok(root.to_path_buf())
+}
+
 /// A package of `size` files with the same content, to see how a cost grows.
-fn generate(root: &Path, size: usize) -> Result<PathBuf, XtaskError> {
-    let write = |file: &str, text: &str| {
-        let path = root.join(file);
-        std::fs::create_dir_all(path.parent().expect("a file in a folder"))
-            .and_then(|()| std::fs::write(&path, text))
-            .map_err(|e| failed(path.display(), e))
-    };
+fn generate(root: &Path, name: &str, size: usize) -> Result<PathBuf, XtaskError> {
     let mut lib = String::new();
     for number in 0..size {
         lib += &format!("pub mod part{number};\n");
         let next = (number + 1) % size;
         write(
-            &format!("src/part{number}.rs"),
+            root.join(format!("src/part{number}.rs")),
             &format!(
                 "use crate::part{next}::Lamp as Other;\n\
                  pub struct Lamp {{ pub watts: u32, pub next: Option<Box<Other>> }}\n\
@@ -197,11 +214,10 @@ fn generate(root: &Path, size: usize) -> Result<PathBuf, XtaskError> {
             ),
         )?;
     }
-    write("src/lib.rs", &lib)?;
-    write(
-        "Cargo.toml",
-        "[package]\nname = \"generated\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )?;
+    write(root.join("src/lib.rs"), &lib)?;
+    let manifest =
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    write(root.join("Cargo.toml"), &manifest)?;
     Ok(root.to_path_buf())
 }
 
