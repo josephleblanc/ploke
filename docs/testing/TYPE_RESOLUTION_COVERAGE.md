@@ -6,6 +6,8 @@ This document inventories the current tests for type resolution and the typed ty
 
 The shared real-corpus matrix lives in `crates/test-utils/src/type_shape_matrix.rs` and is the authority for source-pinned DB/RAG/TUI coverage. Parser fixture tests are summarized by macro table because those tests are generated from in-file rows; DB/RAG/TUI corpus rows are listed one per case.
 
+Since 2026-12-29 `typed_type_graph` is a default feature, so the commands below give the same without `--features typed_type_graph`.
+
 ## Status Snapshot
 
 | Layer | Command or source | Current state on 2026-05-18 | Notes |
@@ -37,7 +39,7 @@ workspace targets: axum, axum-core, axum-macros</code></pre> | `tests/backup_dbs
 
 File: `crates/ingest/syn_parser/tests/uuid_phase3_resolution/type_relations_v2.rs`
 
-Feature: `typed_type_graph`
+Feature: `typed_type_graph` (default)
 
 Fixture locations: `tests/fixture_crates/fixture_type_resolution_v2`, `tests/fixture_crates/fixture_types`, `tests/fixture_crates/fixture_nodes`, `tests/fixture_crates/fixture_conflation`
 
@@ -105,7 +107,7 @@ NestedGeneric&lt;T&gt;(TopLevelStruct&lt;T&gt;)</code></pre> | `fixture_conflati
 
 File: `crates/ingest/syn_parser/tests/uuid_phase3_resolution/type_use_resolution.rs`
 
-Feature state: compiled when `typed_type_graph` is disabled. This is the legacy late type-use resolver surface, not the active typed v2 relation model.
+Feature state: only without `typed_type_graph`, and since 2026-06-07 it does not compile there: it imports the removed `resolve::type_resolution`. This is the legacy late type-use resolver surface, not the active typed v2 relation model, whose tests cover the same cases.
 
 The legacy parser file has 24 generated tests: 21 single-edge tests through `type_use_resolution_case!` and 3 complete-slot tests through `type_use_slot_resolution_case!`.
 

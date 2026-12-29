@@ -43,6 +43,10 @@ and direct local type-param subjects additionally get `WhereGenericParamBound`
 roots on the generic parameter node. Real-corpus backup contracts for these
 where-clause surfaces still need to be added/regenerated.
 
+**Since 2026-12-29** the two surfaces listed above are stored. Lifetime-only predicates are rows of `lifetime_predicate` and
+`lifetime_bound`; the resolver does not link their lifetimes to the parameters. Associated types and consts own their type
+uses, and the bounds of an associated type belong to it, no longer to the trait.
+
 ## Symptom
 
 Earlier strict real-corpus DB contracts in
@@ -79,10 +83,10 @@ children of the named projection node. The resolver walks the qualifier in trait
 position and the transform emits `QualifiedSelf` / `QualifiedTrait`
 `type_contains` edges.
 
-Trait and impl associated type/const parsing still has explicit TODOs in
+Before 2026-12-29, trait and impl associated type/const parsing had explicit TODOs in
 [`visitor/code_visitor.rs`](../../../crates/ingest/syn_parser/src/parser/visitor/code_visitor.rs),
-so associated type bounds are currently owned by the containing trait rather
-than by a precise associated type item node.
+so associated type bounds were owned by the containing trait rather than by a
+precise associated type item node.
 
 ## Relationship to other work
 
@@ -110,7 +114,7 @@ The current restart context is tracked in
 Current focused command:
 
 ```text
-cargo test -p ploke-db --features typed_type_graph type_graph_queries::corpus_contracts -- --nocapture
+cargo test -p ploke-db type_graph_queries::corpus_contracts -- --nocapture
 ```
 
 Expected current result: the ordinary, generic-bound, qualified-projection, and

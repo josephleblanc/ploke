@@ -110,10 +110,14 @@ bounds. Generic defaults and associated type/const items as precise owners are
 not yet represented as complete traversable `type_use -> type_contains ->
 type_relation` surfaces.
 
-**Workarounds (future):** Add first-class typed graph roots for where
+**Since 2026-12-29** generic defaults, the types of const parameters, associated
+types and consts, and lifetime predicates are stored with their own owners. What is
+left are corpus contracts for them, and links for lifetimes.
+
+**Workarounds (future, before that date):** Add first-class typed graph roots for where
 predicates, and parse associated type/const items as precise owners for
 associated defaults and impl associated type definitions.
 
-**Repro tests / fixtures** (`ploke-db`, with `typed_type_graph`):
+**Repro tests / fixtures** (`ploke-db`):
 
 - `type_graph_queries::corpus_contracts::associated_type_bounds::chrono_backup_timezone_associated_offset_bound_reaches_offset_trait`

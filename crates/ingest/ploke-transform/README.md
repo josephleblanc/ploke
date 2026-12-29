@@ -6,7 +6,7 @@ The `ploke-transform` crate serves as the critical bridge between the parsed Rus
 
 1.  **Schema Definition**: Defining the CozoDB schema that represents Rust code semantics. This is primarily handled by the `define_schema!` macro.
 2.  **Data Transformation**: Converting parsed AST nodes from `syn_parser` into database relations. Each node type has a corresponding `transform_*` function.
-3.  **Type System Mapping**: Preserving Rust's rich type system in the database by mapping `syn_parser::TypeNode` and `syn_parser::TypeKind` to a set of detailed type relations.
+3.  **Type System Mapping**: Preserving Rust's rich type system in the database by mapping each kind of `syn_parser::parser::type_nodes::TypeNode` to a set of detailed type relations.
 4.  **Relationship Mapping**: Translating syntactic relationships (e.g., containment, imports) into explicit `syntax_edge` relations in the graph.
 
 `ploke-transform` operates in the "Graph Transformer" stage, receiving a `ParsedCodeGraph` from `syn_parser` and populating a `cozo` database instance, making the code structure queryable for `ploke-db`.
