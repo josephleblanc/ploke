@@ -2,6 +2,10 @@
 pub mod associated_items;
 #[cfg(feature = "typed_type_graph")]
 pub mod initializer_items;
+#[cfg(feature = "typed_type_graph")]
+pub mod editions;
+#[cfg(feature = "typed_type_graph")]
+pub mod merging;
 pub mod mod_tree_construction;
 pub mod module_files;
 
