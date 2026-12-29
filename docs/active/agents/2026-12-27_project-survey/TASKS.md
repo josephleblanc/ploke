@@ -189,7 +189,7 @@ Limit: this covers every kind, value and known edge case, not every combination 
 
 ## Phase 10: test times and performance (proposed 2026-12-29)
 
-- [ ] 10.1 `cargo xtask` command that measures ingestion in a release build on fixed inputs of different size (the fixtures and the five pinned crates): parse, link, store, a rescan after one edit, and the main queries. It should report counts (files read, rows written, queries run, databases opened) next to times, since counts do not vary between runs
-- [ ] 10.2 Save the result per commit and show before and after. Growth with size matters most: the rescan of 2026-12-28 did work for the whole crate for one changed file
+- [x] 10.1 (2026-12-29: `cargo xtask measure`, see [performance.md](performance.md)) `cargo xtask` command that measures ingestion in a release build on fixed inputs of different size (the fixtures and the five pinned crates): parse, link, store, a rescan after one edit, and the main queries. It should report counts (files read, rows written, queries run, databases opened) next to times, since counts do not vary between runs
+- [x] 10.2 (compares any two commits by building both, so results are not saved for each commit) Save the result per commit and show before and after. Growth with size matters most: the rescan of 2026-12-28 did work for the whole crate for one changed file
 - [ ] 10.3 Time of each test suite, saved the same way. Per-test times need a tool or an unstable flag; ask first
 - [ ] Rule for every task: report before and after, and the cost of a change as well as what it fixes

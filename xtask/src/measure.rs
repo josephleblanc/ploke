@@ -1,0 +1,367 @@
+//! `cargo xtask measure`: what a change costs in indexing, rescanning and looking things up.
+//!
+//! Builds `crates/ploke-tui/examples/ingest_cost.rs` at two commits, runs both on the same packages and
+//! compares. Counts of allocations hardly vary between runs, so they show a cost that times would hide.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::compare_rustc::{failed, package_dir};
+use crate::{XtaskError, workspace_root};
+
+const PROGRAM: &str = "crates/ploke-tui/examples/ingest_cost.rs";
+/// Published packages: unlike ploke's own crates, they are the same at every commit.
+const PACKAGES: [&str; 3] = ["semver-1.0.27", "syn-2.0.100", "tokio-1.52.3"];
+/// Files of the generated packages. Each has four times as many as the one before.
+const SIZES: [usize; 3] = [25, 100, 400];
+const TIME: &str = "time_us";
+const USAGE: &str = "usage: cargo xtask measure <base commit> [<head commit>] [--runs N] [--all]\n\
+    Without a head commit, the working tree is measured. --all also lists what did not change.";
+
+type Figure = (String, String);
+/// Every value that was measured for a step and metric.
+type Figures = BTreeMap<Figure, Vec<u64>>;
+
+struct Version {
+    label: String,
+    program: PathBuf,
+}
+
+pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
+    let (mut commits, mut runs, mut all) = (Vec::new(), 3, false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--all" => all = true,
+            "--runs" => {
+                let count = args.next().and_then(|n| n.parse().ok());
+                runs = count.filter(|n| *n > 0).ok_or_else(|| usage("--runs"))?;
+            }
+            _ if arg.starts_with('-') => return Err(usage(&arg)),
+            _ => commits.push(arg),
+        }
+    }
+    let (base, head) = match commits.as_slice() {
+        [base] => (build_commit(base)?, build_working_tree()?),
+        [base, head] => (build_commit(base)?, build_commit(head)?),
+        _ => return Err(usage("commits")),
+    };
+
+    let folder = workspace_root().join("target/measure");
+    let mut inputs = Vec::new();
+    for package in PACKAGES {
+        inputs.push((package.to_string(), package_dir(package)?));
+    }
+    for size in SIZES {
+        let name = format!("generated-{size}");
+        inputs.push((name.clone(), generate(&folder.join(name), size)?));
+    }
+
+    println!("base {}, head {}", base.label, head.label);
+    let mut measured = Vec::new();
+    for (name, package) in &inputs {
+        eprintln!("measuring {name}");
+        let (mut old, mut new) = (Figures::new(), Figures::new());
+        for _ in 0..2 {
+            measure(&base, "counts", package, &mut old)?;
+            measure(&head, "counts", package, &mut new)?;
+        }
+        // Alternating, so that a machine that gets slower slows both.
+        for _ in 0..runs {
+            measure(&base, "time", package, &mut old)?;
+            measure(&head, "time", package, &mut new)?;
+        }
+        measured.push((name.as_str(), old, new));
+    }
+    print_growth(&measured);
+    print_rescan_share(&measured);
+    print_changes(&measured, all);
+    Ok(())
+}
+
+fn usage(wrong: &str) -> XtaskError {
+    failed(wrong, USAGE)
+}
+
+// ---- Building ----------------------------------------------------------------------------------
+
+fn output(command: &mut Command) -> Result<String, XtaskError> {
+    let done = command
+        .output()
+        .map_err(|e| failed(format!("{command:?}"), e))?;
+    if !done.status.success() {
+        let error = String::from_utf8_lossy(&done.stderr);
+        return Err(failed(format!("{command:?}"), error));
+    }
+    Ok(String::from_utf8_lossy(&done.stdout).into_owned())
+}
+
+fn git(folder: &Path, args: &[&str]) -> Result<String, XtaskError> {
+    let printed = output(Command::new("git").current_dir(folder).args(args))?;
+    Ok(printed.trim().to_string())
+}
+
+/// Builds the measuring program in `tree` and keeps it as `name`, since the next build overwrites it.
+fn build(tree: &Path, name: &str) -> Result<PathBuf, XtaskError> {
+    let target = workspace_root().join("target");
+    eprintln!("building {name}");
+    let args = "build --release --locked -p ploke-tui --example ingest_cost";
+    output(
+        Command::new("cargo")
+            .current_dir(tree)
+            .env("CARGO_TARGET_DIR", &target)
+            .args(args.split(' ')),
+    )?;
+    let kept = target.join("measure").join(name);
+    std::fs::create_dir_all(target.join("measure")).map_err(|e| failed(kept.display(), e))?;
+    std::fs::copy(target.join("release/examples/ingest_cost"), &kept)
+        .map_err(|e| failed(kept.display(), e))?;
+    Ok(kept)
+}
+
+fn build_working_tree() -> Result<Version, XtaskError> {
+    Ok(Version {
+        label: "working tree".to_string(),
+        program: build(&workspace_root(), "working-tree")?,
+    })
+}
+
+/// Builds a commit in a worktree of its own, with the measuring program as it is now.
+fn build_commit(commit: &str) -> Result<Version, XtaskError> {
+    let root = workspace_root();
+    let hash = git(
+        &root,
+        &["rev-parse", "--short", &format!("{commit}^{{commit}}")],
+    )?;
+    let tree = root.join("target/measure/tree");
+    if tree.exists() {
+        git(
+            &tree,
+            &["checkout", "--quiet", "--force", "--detach", &hash],
+        )?;
+    } else {
+        let path = tree.display().to_string();
+        git(&root, &["worktree", "prune"])?;
+        git(
+            &root,
+            &["worktree", "add", "--quiet", "--detach", &path, &hash],
+        )?;
+    }
+    let program = tree.join(PROGRAM);
+    std::fs::create_dir_all(program.parent().expect("a file in a folder"))
+        .and_then(|()| std::fs::copy(root.join(PROGRAM), &program))
+        .map_err(|e| failed(program.display(), e))?;
+    let program = build(&tree, &hash)?;
+    Ok(Version {
+        label: hash,
+        program,
+    })
+}
+
+/// A package of `size` files with the same content, to see how a cost grows.
+fn generate(root: &Path, size: usize) -> Result<PathBuf, XtaskError> {
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().expect("a file in a folder"))
+            .and_then(|()| std::fs::write(&path, text))
+            .map_err(|e| failed(path.display(), e))
+    };
+    let mut lib = String::new();
+    for number in 0..size {
+        lib += &format!("pub mod part{number};\n");
+        let next = (number + 1) % size;
+        write(
+            &format!("src/part{number}.rs"),
+            &format!(
+                "use crate::part{next}::Lamp as Other;\n\
+                 pub struct Lamp {{ pub watts: u32, pub next: Option<Box<Other>> }}\n\
+                 pub trait Shine {{ fn shine(&self) -> u32; }}\n\
+                 impl Shine for Lamp {{ fn shine(&self) -> u32 {{ self.watts }} }}\n\
+                 impl Lamp {{ pub fn new(watts: u32) -> Self {{ Self {{ watts, next: None }} }} }}\n\
+                 pub fn swap(lamp: &Lamp, other: Other) -> Vec<Other> {{ vec![other] }}\n"
+            ),
+        )?;
+    }
+    write("src/lib.rs", &lib)?;
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"generated\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )?;
+    Ok(root.to_path_buf())
+}
+
+// ---- Measuring ---------------------------------------------------------------------------------
+
+fn measure(
+    version: &Version,
+    mode: &str,
+    package: &Path,
+    figures: &mut Figures,
+) -> Result<(), XtaskError> {
+    let printed = output(Command::new(&version.program).arg(mode).arg(package))?;
+    for line in printed.lines() {
+        let [step, metric, value] = line.split(' ').collect::<Vec<_>>()[..] else {
+            return Err(failed(line, "not `step metric value`"));
+        };
+        let value = value.parse().map_err(|e| failed(line, e))?;
+        let figure = (step.to_string(), metric.to_string());
+        figures.entry(figure).or_default().push(value);
+    }
+    Ok(())
+}
+
+fn least(figures: &Figures, step: &str, metric: &str) -> Option<u64> {
+    let values = figures.get(&(step.to_string(), metric.to_string()))?;
+    values.iter().min().copied()
+}
+
+/// Whether a figure moved by more than it varies between equal runs.
+fn moved(metric: &str, old: &[u64], new: &[u64]) -> bool {
+    let range = |values: &[u64]| (values.iter().min().copied(), values.iter().max().copied());
+    let ((old_min, old_max), (new_min, new_max)) = (range(old), range(new));
+    let allowed = match metric {
+        TIME => 0.10,
+        // Depends on which files happen to be parsed at the same moment.
+        "peak_bytes" => 0.10,
+        _ => 0.01,
+    };
+    let (Some(from), Some(to)) = (old_min, new_min) else {
+        return true;
+    };
+    (new_min > old_max || new_max < old_min) && from.abs_diff(to) as f64 > allowed * from as f64
+}
+
+// ---- Report ------------------------------------------------------------------------------------
+
+type Measured<'a> = (&'a str, Figures, Figures);
+
+/// 0: the cost does not depend on the size of the package. 1: it doubles with it. More: it grows faster.
+fn growth(small: Option<u64>, large: Option<u64>) -> Option<f64> {
+    let times = SIZES[2] as f64 / SIZES[1] as f64;
+    Some((large? as f64 / small?.max(1) as f64).ln() / times.ln())
+}
+
+fn print_growth(measured: &[Measured]) {
+    let [.., (_, old_small, new_small), (_, old_large, new_large)] = measured else {
+        return;
+    };
+    println!("\nGrowth with the number of files, by allocations (0: none, 1: in proportion)");
+    println!("{:<18} {:>8} {:>8}", "", "base", "head");
+    let steps: BTreeSet<_> = new_large.keys().map(|(step, _)| step).collect();
+    for step in steps {
+        let of = |small, large| {
+            let growth = growth(
+                least(small, step, "allocations"),
+                least(large, step, "allocations"),
+            );
+            growth.map_or("-".to_string(), |growth| format!("{growth:.2}"))
+        };
+        println!(
+            "{step:<18} {:>8} {:>8}",
+            of(old_small, old_large),
+            of(new_small, new_large)
+        );
+    }
+}
+
+fn print_rescan_share(measured: &[Measured]) {
+    println!("\nRescan after one comment, as a share of indexing the whole package");
+    println!("{:<18} {:>17} {:>17}", "", "base", "head");
+    println!(
+        "{:<18} {:>8} {:>8} {:>8} {:>8}",
+        "", "alloc", "time", "alloc", "time"
+    );
+    for (package, old, new) in measured {
+        let share = |figures, metric| {
+            let rescan = least(figures, "rescan_comment", metric);
+            match (rescan, least(figures, "index", metric)) {
+                (Some(rescan), Some(index)) => format!("{}%", rescan * 100 / index.max(1)),
+                _ => "-".to_string(),
+            }
+        };
+        println!(
+            "{package:<18} {:>8} {:>8} {:>8} {:>8}",
+            share(old, "allocated_bytes"),
+            share(old, TIME),
+            share(new, "allocated_bytes"),
+            share(new, TIME)
+        );
+    }
+}
+
+fn print_changes(measured: &[Measured], all: bool) {
+    const METRICS: [&str; 6] = [
+        TIME,
+        "allocations",
+        "allocated_bytes",
+        "peak_bytes",
+        "resting_bytes",
+        "rows",
+    ];
+    println!("\nWhat changed, head against base. `.`: no more than equal runs differ");
+    println!(
+        "{:<14} {:<17} {:>21} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+        "", "", "ms", "time", "allocs", "bytes", "peak", "resting", "rows"
+    );
+    for (package, old, new) in measured {
+        let steps: BTreeSet<_> = old.keys().chain(new.keys()).map(|(step, _)| step).collect();
+        for step in steps {
+            let changes = METRICS.map(|metric| change(old, new, step, metric));
+            if !all && changes.iter().all(|change| change == "." || change == "-") {
+                continue;
+            }
+            let ms = |figures| {
+                let time = least(figures, step, TIME);
+                time.map_or("-".to_string(), |us| format!("{:.1}", us as f64 / 1000.0))
+            };
+            print!(
+                "{package:<14} {step:<17} {:>21}",
+                format!("{} -> {}", ms(old), ms(new))
+            );
+            for change in changes {
+                print!(" {change:>9}");
+            }
+            println!();
+        }
+    }
+}
+
+/// How much a figure changed, `.` if it did not, and `-` if the step has no such figure.
+fn change(old: &Figures, new: &Figures, step: &str, metric: &str) -> String {
+    let figure = (step.to_string(), metric.to_string());
+    match (old.get(&figure), new.get(&figure)) {
+        (None, None) => "-".to_string(),
+        (None, Some(_)) => "new".to_string(),
+        (Some(_), None) => "gone".to_string(),
+        (Some(from), Some(to)) if !moved(metric, from, to) => ".".to_string(),
+        _ => {
+            let (from, to) = (least(old, step, metric), least(new, step, metric));
+            let (from, to) = (from.unwrap_or(0) as f64, to.unwrap_or(0) as f64);
+            format!("{:+.0}%", (to / from.max(1.0) - 1.0) * 100.0)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_figure_moved_only_beyond_its_spread() {
+        assert!(!moved(TIME, &[100, 120], &[110, 130]), "ranges overlap");
+        assert!(!moved(TIME, &[100, 101], &[108, 109]), "less than 10%");
+        assert!(moved(TIME, &[100, 120], &[121, 130]));
+        assert!(moved("allocations", &[1000, 1000], &[1011, 1012]));
+        assert!(!moved("allocations", &[1000, 1000], &[1009, 1009]));
+        assert!(moved("allocations", &[1000], &[900]), "less is a change");
+    }
+
+    #[test]
+    fn growth_is_zero_for_a_constant_and_one_for_a_proportional_cost() {
+        assert_eq!(growth(Some(70), Some(70)), Some(0.0));
+        assert_eq!(growth(Some(70), Some(280)), Some(1.0));
+        assert_eq!(growth(Some(70), Some(1120)), Some(2.0));
+        assert_eq!(growth(None, Some(1)), None);
+    }
+}

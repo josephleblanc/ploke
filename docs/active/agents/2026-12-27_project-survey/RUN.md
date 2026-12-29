@@ -21,6 +21,7 @@ From the owner:
 | # | Task | Done when |
 |---|---|---|
 | 1 | Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
+| 1a | Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
 | 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
@@ -78,3 +79,6 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 ## Log
 
 - 2026-12-29: Written from the talk with the owner, who said go. Branch created. Next: task 1.
+- 2026-12-29: **Task 1 done**, but for suite times (running). `cargo xtask measure`; design of a new sub-agent taken over mine, because it runs the app's own rescan and compares two real commits. Left out of its design: counting queries through a log message of Cozo.
+  Found: F111 (a rescan costs more than a full index; parked, options written down), F112 (lookups grow with the crate), F113 (parsing grows faster than the crate), F114 (packages lost without a message; now task 1a).
+  Task check for F114. Real: proved. Why so: not yet looked up. Fits: Cargo's rule for members. Flattens nothing. Depends on it: workspace rows, loaded crates, rescans, registry.

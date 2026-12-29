@@ -661,3 +661,23 @@ The first two are left out of the expected rows of the test, so it does not call
 **F109. `use a::b::{self}` also links to a function named `b`.** `self` in braces imports only the module. In `rayon-core`, `use crate::broadcast::{self, …}` links to the module and to the function `broadcast`. Found 2026-12-29 by comparing links with rustdoc's output for 9 crates. *Proved. Not fixed.*
 
 **F110. The tests of `syn_parser` do not compile with its default features.** `tests/common/type_use_resolution.rs` and others import `resolve::type_resolution`, removed in `2bda59c9b` (2026-06-07). They compile only with `typed_type_graph`, which switches off the tests of type aliases and unions, so those run in neither setting. *Proved with `cargo check`. Not fixed; see phase 8 in TASKS.md.*
+
+**F111. A rescan costs more than indexing the whole crate again.** Found 2026-12-29 with the measuring program, release build, one comment added to `src/lib.rs`:
+
+| Crate | Full index | Rescan |
+|---|---:|---:|
+| semver 1.0.27 | 26 ms | 46 ms |
+| syn 2.0.100 | 435 ms | 694 ms |
+| tokio 1.52.3 | 624 ms | 982 ms |
+
+Two causes, read in the code: every file is parsed and linked again, and `differences` (`replace_crate.rs`) reads every stored row of the crate to compare it. An unchanged crate costs 0.5 to 7 ms, since only the files' hash is compared.
+*Not changed: how changes are found is parked by the owner.* Options for that talk, not worked out: compare only the tables' rows that belong to files whose hash changed, plus the links; keep the parsed files in memory between rescans;
+or the owner's plan of a kept module skeleton with synthetic and canonical IDs. rust-analyzer keeps a summary of each file ("item tree") and parses only the changed file again, but computes names for the crate anew when a file's items change.
+
+**F112. The cost of finding one item grows with the crate.** `graph_resolve_exact` for a function in the crate root: 0.9 ms in `semver`, 33 ms in a generated crate of 400 files; allocations grow by the power 0.95 of the number of files. `neighbors` the same (0.94).
+The rules walk from the module down through everything in it (`item_rules`, `ABOVE_WANTED_RULES`) and `READ_LINKS_ONCE` reads all links. *Not looked into yet.* rust-analyzer keeps a map from name to item for each module.
+
+**F113. Parsing grows faster than the number of files.** Allocations grow by the power 1.37 between 100 and 400 equal files, measured with `cargo xtask measure`. Something is done again for each file. *Not looked into yet.*
+
+**F114. A package with a `[workspace]` section of its own is not indexed.** `resolve_index_target` (`ploke-tui/src/parser.rs`) and `parse_workspace` take only the packages listed in `members`. Cargo always counts the package of the same `Cargo.toml`
+as a member too. With no other members nothing is stored, without an error; with members the root package is missing. *Proved 2026-12-29* with `semver` and an empty `[workspace]`. First in the queue, since items are lost without a message.
