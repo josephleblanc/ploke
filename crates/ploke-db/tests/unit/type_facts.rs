@@ -1,0 +1,159 @@
+//! What the stored rows say about types, against what the source means in Rust.
+//!
+//! Each case is a claim of `review-type-ids.md` in `docs/active/agents/2026-12-27_project-survey/`, and
+//! the numbers are its sections. An ignored test states what Rust means and was seen to fail. The same
+//! claims about the parser are in `type_meaning.rs` of `syn_parser`. Each source is stored for edition
+//! 2015, which has its own visitor, and for 2021; a failure shows both.
+
+use cozo::DataValue;
+use ploke_db::Database;
+
+fn stored(edition: &str, lib: &str) -> Database {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    std::fs::create_dir(dir.path().join("src")).expect("src");
+    let manifest =
+        format!("[package]\nname = \"parts\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+    std::fs::write(dir.path().join("src/lib.rs"), lib).expect("lib.rs");
+    let output = syn_parser::try_run_phases_and_merge(dir.path());
+    let mut output = output.expect("the package parses");
+    let trees = output.extract_module_trees();
+    let graph = output.extract_merged_graph().expect("a graph");
+    let db = Database::init_with_schema().expect("database");
+    db.store_crate(graph, &trees).expect("stored");
+    db
+}
+
+/// The rows that `script` finds for `lib` in edition 2015 and in 2021, each as a line of text.
+fn rows(lib: &str, script: &str) -> [Vec<String>; 2] {
+    ["2015", "2021"].map(|edition| {
+        let found = stored(edition, lib).raw_query(script).expect("rows");
+        let lines = found.rows.iter().map(|row| {
+            let words = row.iter().map(|value| match value {
+                DataValue::Str(text) => text.to_string(),
+                other => other.to_string(),
+            });
+            words.collect::<Vec<_>>().join(" ")
+        });
+        lines.collect()
+    })
+}
+
+/// The parts of the second parameter of `f`.
+const PARTS: &str = r#"?[kind, position, path] := *function{id, name: "f" @ 'NOW'},
+    *param{function_id: id, param_index: 1, type_id @ 'NOW'},
+    *type_contains{parent_type_id: type_id, child_type_id: child, kind, position @ 'NOW'},
+    *named_type{type_id: child, path @ 'NOW'}
+    :order kind, position"#;
+
+#[test]
+fn fn_pointer_alone() {
+    let lib = "pub fn f(_: u8, _: fn(u8, u16)) {}\n";
+    let expected = [r#"FunctionParam 0 ["u8"]"#, r#"FunctionParam 1 ["u16"]"#];
+    assert_eq!(rows(lib, PARTS), [expected; 2]);
+}
+
+#[test]
+#[ignore = "3.1: the rows of `fn(u8, u16)` after `fn(u8) -> u16` say that `u16` is returned"]
+fn fn_pointer_second() {
+    let lib = "pub fn f(_: fn(u8) -> u16, _: fn(u8, u16)) {}\n";
+    let expected = [r#"FunctionParam 0 ["u8"]"#, r#"FunctionParam 1 ["u16"]"#];
+    assert_eq!(rows(lib, PARTS), [expected; 2]);
+}
+
+#[test]
+#[ignore = "3.4: the bound of an associated type belongs to the trait"]
+fn assoc_bound_owner() {
+    let lib = "pub trait Bound {}\npub trait Tr { type Out: Bound; }\n";
+    let script = r#"?[name] := *type_use{owner_id, role: "AssociatedTypeBound" @ 'NOW'},
+        *assoc_type{id: owner_id, name @ 'NOW'}"#;
+    assert_eq!(rows(lib, script), [["Out"]; 2]);
+}
+
+/// Where the type `Foo` is used.
+const USES: &str = r#"?[id] := *named_type{type_id, path: ["Foo"] @ 'NOW'},
+    *type_use{id, root_type_id: type_id @ 'NOW'}"#;
+
+#[test]
+fn field_use() {
+    let lib = "pub struct Foo;\npub struct S(pub Foo);\n";
+    assert_eq!(rows(lib, USES).map(|found| found.len()), [1; 2]);
+}
+
+#[test]
+#[ignore = "3.5: the default of a type parameter has no `type_use` row"]
+fn default_use() {
+    let lib = "pub struct Foo;\npub trait Tr<X = Foo> {}\n";
+    assert_eq!(rows(lib, USES).map(|found| found.len()), [1; 2]);
+}
+
+#[test]
+#[ignore = "3.5: the type of a const parameter has no `type_use` row"]
+fn const_use() {
+    let lib = "pub type Foo = usize;\npub struct S<const N: Foo>;\n";
+    assert_eq!(rows(lib, USES).map(|found| found.len()), [1; 2]);
+}
+
+/// The type parameters that a `where` puts a bound on.
+const BOUNDED: &str = r#"?[name] := *type_use{owner_id, role: "WhereGenericParamBound" @ 'NOW'},
+    *generic_type{id: owner_id, name @ 'NOW'}"#;
+
+#[test]
+fn own_parameter() {
+    let lib = "pub fn f<T>(_: T) where T: Clone {}\n";
+    assert_eq!(rows(lib, BOUNDED), [["T"]; 2]);
+}
+
+#[test]
+#[ignore = "3.7: a bound in a method on the parameter of its impl has no row for the parameter"]
+fn impl_parameter() {
+    let lib = "pub struct S<T>(T);\nimpl<T> S<T> { pub fn f(&self) where T: Clone {} }\n";
+    assert_eq!(rows(lib, BOUNDED), [["T"]; 2]);
+}
+
+/// `Clone` is the second bound in every place, so its index is 1.
+#[test]
+#[ignore = "3.9: only the bounds of associated types are counted with the lifetimes"]
+fn bound_index() {
+    let lib = "pub trait Tr<A: 'static + Clone>: 'static + Clone where A: 'static + Clone {\n\
+               type Out: 'static + Clone;\n}\npub fn f(_: impl 'static + Clone) {}\n";
+    let script = r#"
+        found[place, index] := *type_use_generic_bound_slot{bound_index: index @ 'NOW'}, place = "parameter"
+        found[place, index] := *type_use_trait_super_slot{supertrait_index: index @ 'NOW'}, place = "super"
+        found[place, index] := *type_use_where_bound_slot{bound_index: index @ 'NOW'}, place = "where"
+        found[place, index] := *type_use_associated_type_bound_slot{bound_index: index @ 'NOW'}, place = "assoc"
+        found[place, index] := *type_contains{kind: "TraitBound", position: index @ 'NOW'}, place = "impl"
+        ?[place, index] := found[place, index]"#;
+    let expected = ["assoc 1", "impl 1", "parameter 1", "super 1", "where 1"];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+#[test]
+#[ignore = "3.11: `extern crate core` stores a type named `core`"]
+fn extern_crate() {
+    let script = "?[path] := *named_type{path @ 'NOW'}";
+    assert_eq!(rows("extern crate core;\n", script), [[""; 0]; 2]);
+}
+
+/// The length of each array among the parameters of `f`.
+const SIZES: &str = r#"?[index, size] := *function{id, name: "f" @ 'NOW'},
+    *param{function_id: id, param_index: index, type_id @ 'NOW'},
+    *array_type{type_id, size @ 'NOW'}"#;
+
+#[test]
+#[ignore = "section 4: the lengths `4usize` and `1_024` are stored as null"]
+fn literal_sizes() {
+    let lib = "pub fn f(_: [u8; 4], _: [u8; 4usize], _: [u8; 1_024]) {}\n";
+    assert_eq!(rows(lib, SIZES), [["0 4", "1 4", "2 1024"]; 2]);
+}
+
+/// How such a length should be stored is not decided, only that it is not left out.
+#[test]
+#[ignore = "section 4: the lengths `N` and `1 + 2` are stored as null"]
+fn expression_sizes() {
+    let lib = "pub fn f<const N: usize>(_: [u8; N], _: [u8; 1 + 2]) {}\n";
+    let found = rows(lib, SIZES);
+    assert_eq!(found.each_ref().map(Vec::len), [2; 2]);
+    let empty = found.map(|lines| lines.iter().filter(|line| line.ends_with("null")).count());
+    assert_eq!(empty, [0; 2]);
+}
