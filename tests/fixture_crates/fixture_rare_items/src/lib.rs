@@ -1,0 +1,22 @@
+//! Items and types that no other fixture has, so that every variant in
+//! `syn_parser/tests/uuid_phase2_partial_graphs/variants.rs` occurs. A package with procedural macros exports only those.
+
+use proc_macro::TokenStream;
+
+mod blocks;
+mod types;
+
+#[proc_macro]
+pub fn call_like(input: TokenStream) -> TokenStream {
+    input
+}
+
+#[proc_macro_attribute]
+pub fn attribute(_arguments: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}
+
+#[proc_macro_derive(Derived)]
+pub fn derive(_item: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
