@@ -4,11 +4,16 @@
 files. Each run is a process of its own. It takes about 4 minutes, plus the builds. All versions are built in one source folder of their own with a build folder of their own: Cargo tells by file times what is up to date, and two source folders that share a build folder can get each other's code. It uses the app's own functions for indexing and rescanning; embeddings are left out.
 
 - **Allocations and bytes allocated** differ by less than 0.3% between equal runs for parsing, linking, storing and rescans, so they show a cost that times hide. Hardware instruction counts are not available on this machine.
-- **Times** are the least of three runs, base and head by turns. A change is shown only if the ranges do not overlap and it is over 10%.
-- **Growth** compares 100 with 400 files: 0 means a cost that does not depend on the size of the crate, 1 in proportion.
+- **Times** are the least of three runs, base and head by turns. Nothing is printed if the ranges overlap. A change below 10% gets a `?`, since three runs do not overlap by chance once in ten times. Run nothing else on the machine meanwhile.
+- **Peak** is the memory above the start of the step; **resting** is all memory after it, the database included. **Rows** are counted in the database that the step wrote to, without history, so items lost by the app show.
+- **Growth** compares 100 with 400 files, by number of allocations and by bytes: 0 means that this does not depend on the size of the crate, 1 in proportion. `lookup` and `neighbors` ask for a function in a module of its own, so their answer has the same size in every package.
 - **Rescan share:** the cost of a rescan after one comment, against a full index.
 
-Check of the tool: with `2b7c5b301` as base and its parent, which had the temporary database of 2026-12-28, as head, storing `syn` goes from 158 to 1,938 ms and allocates 16 times as much. All six inputs show it.
+Check of the tool: with `2b7c5b301` as base and its parent, which had the temporary database of 2026-12-28, as head, storing `syn` goes from 160 to 1,940 ms and allocates 16 times as much. All six inputs show it. Run again on 2026-12-29 with separate builds.
+
+Check with two equal versions (2026-12-29, while other builds ran): no count of allocations, bytes or rows differs by 1%. Of 66 times six are shown, five with `?` and parsing 400 files with +15%. Three peaks of parsing are shown, `semver` with +10%: the peak depends on which files are parsed at the same moment.
+
+Not measured: files read, queries run and databases opened.
 
 ## Against rust-analyzer 1.101.0, 2026-12-29
 

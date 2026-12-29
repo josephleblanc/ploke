@@ -15,8 +15,8 @@ fn main() {
             Err(e) => { println!("{name} parse_err {}", format!("{e}").replace('\n', " ").chars().take(150).collect::<String>()); continue }
         };
         let parse = start.elapsed().as_millis();
-        let parsed_fns: usize = files.iter().map(|f| fns(f)).sum();
-        let file_count = files.len();
+        let parsed_fns: usize = files.graphs.iter().map(fns).sum();
+        let file_count = files.graphs.len();
         let start = Instant::now();
         let mut out = match syn_parser::merge_parsed_files(files) {
             Ok(out) => out,

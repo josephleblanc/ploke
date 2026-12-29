@@ -95,7 +95,7 @@ impl WorkspacePackageMetadata {
 /// assert_eq!(version, "7.8.9");
 /// ```
 pub fn resolve_workspace_version(crate_root: &Path) -> Result<String, DiscoveryError> {
-    // Asked for each member, so it does not look for the members.
+    // Only the version is wanted, so it does not look for the members.
     let (workspace_manifest_path, manifest) = nearest_workspace_manifest(crate_root)?;
 
     manifest
@@ -709,6 +709,25 @@ mod members {
             &[("", "[workspace]\nmembers = [\".\", \"./a\"]\n"), ("a", "")],
             &["ws", "ws/a"],
         );
+    }
+
+    #[test]
+    #[ignore = "one `*`, in the last part, is all that is expanded; the rest needs the `glob` crate that Cargo uses"]
+    fn globs_are_those_of_cargo() {
+        let packages = |members| [("two", ""), ("lib/a/one", ""), ("", members)];
+        let expected = ["ws", "ws/lib/a/one", "ws/two"];
+        let stars = "[workspace]\nmembers = [\"lib/*/*e\", \"two\"]\n";
+        check(&packages(stars), &expected);
+        let others = "[workspace]\nmembers = [\"lib/a/o?e\", \"tw[a-z]\"]\n";
+        check(&packages(others), &expected);
+    }
+
+    /// Cargo takes the spelling before the edition 2024.
+    #[test]
+    #[ignore = "`cargo_toml` does not read this spelling, so the member is missed without an error"]
+    fn dev_dependencies_can_be_spelled_with_an_underscore() {
+        let manifest = "[dev_dependencies]\npinner = { path = \"inner\" }\n[workspace]\n";
+        check(&[("", manifest), ("inner", "")], &["ws", "ws/inner"]);
     }
 
     #[test]

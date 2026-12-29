@@ -81,19 +81,43 @@ unsafe impl GlobalAlloc for Counting {
 /// Runs one step and prints its cost, one figure on a line.
 async fn step<T>(name: &str, work: impl Future<Output = T>) -> T {
     let (calls, bytes) = (CALLS.load(Relaxed), BYTES.load(Relaxed));
-    PEAK.store(LIVE.load(Relaxed), Relaxed);
+    let before = LIVE.load(Relaxed);
+    PEAK.store(before, Relaxed);
     let start = Instant::now();
     let made = work.await;
     let elapsed = start.elapsed();
     if COUNT.load(Relaxed) {
         println!("{name} allocations {}", CALLS.load(Relaxed) - calls);
         println!("{name} allocated_bytes {}", BYTES.load(Relaxed) - bytes);
-        println!("{name} peak_bytes {}", PEAK.load(Relaxed));
+        println!("{name} peak_bytes {}", PEAK.load(Relaxed) - before);
         println!("{name} resting_bytes {}", LIVE.load(Relaxed));
     } else {
         println!("{name} time_us {}", elapsed.as_micros());
     }
     made
+}
+
+/// Prints how many rows the tables have now, without history. A step that loses items shows here.
+fn print_rows(step: &str, db: &Database) {
+    if !COUNT.load(Relaxed) {
+        return;
+    }
+    let mut rows = 0;
+    for table in db.iter_relations().expect("tables") {
+        let columns = db
+            .raw_query(&format!("::columns {table}"))
+            .expect("columns");
+        let rows_of_keys = columns.rows.iter();
+        let keys = rows_of_keys.filter(|row| row[1].get_bool() == Some(true));
+        let mut keys: Vec<_> = keys.filter_map(|row| row[0].get_str()).collect();
+        let now = if keys.contains(&"at") { "@ 'NOW'" } else { "" };
+        keys.retain(|key| *key != "at");
+        let (first, keys) = (keys[0], keys.join(", "));
+        let count = format!("?[count({first})] := *{table}{{{keys} {now}}}");
+        let count = db.raw_query(&count).expect("count");
+        rows += count.rows[0][0].get_int().expect("a number");
+    }
+    println!("{step} rows {rows}");
 }
 
 /// The app without an indexer, so that nothing is embedded and no work goes on in the background.
@@ -129,6 +153,9 @@ fn app() -> Arc<AppState> {
         budget: TokenBudget::default(),
     })
 }
+
+/// In a module of its own, so that `neighbors` has the same answer in a package of any size.
+const ADDED: &str = "pub mod measured { pub fn measured_here() {} }";
 
 /// Rescans after `file` changed, and returns how many files the app reports as changed.
 async fn rescan(state: &Arc<AppState>, bus: &Arc<EventBus>, file: &Path) -> usize {
@@ -176,16 +203,15 @@ async fn main() {
     let trees = parsed.extract_module_trees();
     let scratch = Database::init_with_schema().expect("empty database");
     let stored = step("store", async { scratch.store_crate(graph, &trees) }).await;
+    stored.expect("package is stored");
+    print_rows("store", &scratch);
     drop((scratch, trees, parsed));
-    let stored = stored.expect("package is stored");
 
     let state = app();
     let bus = Arc::new(EventBus::new(EventBusCaps::default()));
     let target = Some(IndexTargetDir::new(root.clone()));
     step("index", index_workspace(&state, &bus, target, true)).await;
-    if COUNT.load(Relaxed) {
-        println!("index rows {}", stored.rows);
-    }
+    print_rows("index", &state.db);
 
     let lib = root.join("src/lib.rs");
     let source = fs::read_to_string(&lib).expect("src/lib.rs");
@@ -194,12 +220,14 @@ async fn main() {
     fs::write(&lib, format!("{source}\n// measured\n")).expect("edit");
     let changed = step("rescan_comment", rescan(&state, &bus, &lib)).await;
     assert_eq!(changed, 1, "a comment changes its file");
-    fs::write(&lib, format!("{source}\npub fn measured_here() {{}}\n")).expect("edit");
+    print_rows("rescan_comment", &state.db);
+    fs::write(&lib, format!("{source}\n{ADDED}\n")).expect("edit");
     let changed = step("rescan_function", rescan(&state, &bus, &lib)).await;
     assert_eq!(changed, 1, "a function changes its file");
+    print_rows("rescan_function", &state.db);
 
     let db = &state.db;
-    let module = ["crate".to_string()];
+    let module = ["crate", "measured"].map(str::to_string);
     let find = || graph_resolve_exact(db, "function", &lib, &module, "measured_here");
     let found = step("lookup", async { find() }).await.expect("lookup");
     assert_eq!(found.len(), 1, "the new function is found");

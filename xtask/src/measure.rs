@@ -230,20 +230,31 @@ fn least(figures: &Figures, step: &str, metric: &str) -> Option<u64> {
     values.iter().min().copied()
 }
 
-/// Whether a figure moved by more than it varies between equal runs.
-fn moved(metric: &str, old: &[u64], new: &[u64]) -> bool {
+#[derive(Debug, PartialEq)]
+enum Moved {
+    /// Runs of one version reach into those of the other, or it is below 1%.
+    No,
+    /// Outside the runs of the other version, but small enough to be chance.
+    Perhaps,
+    Yes,
+}
+
+fn moved(metric: &str, old: &[u64], new: &[u64]) -> Moved {
     let range = |values: &[u64]| (values.iter().min().copied(), values.iter().max().copied());
     let ((old_min, old_max), (new_min, new_max)) = (range(old), range(new));
-    let allowed = match metric {
-        TIME => 0.10,
-        // Depends on which files happen to be parsed at the same moment.
-        "peak_bytes" => 0.10,
-        _ => 0.01,
-    };
     let (Some(from), Some(to)) = (old_min, new_min) else {
-        return true;
+        return Moved::Yes;
     };
-    (new_min > old_max || new_max < old_min) && from.abs_diff(to) as f64 > allowed * from as f64
+    let share = from.abs_diff(to) as f64 / from.max(1) as f64;
+    // The peak depends on which files happen to be parsed at the same moment.
+    let varies = metric == TIME || metric == "peak_bytes";
+    if new_min <= old_max && new_max >= old_min || metric != "rows" && share < 0.01 {
+        Moved::No
+    } else if varies && share < 0.10 {
+        Moved::Perhaps
+    } else {
+        Moved::Yes
+    }
 }
 
 // ---- Report ------------------------------------------------------------------------------------
@@ -260,21 +271,24 @@ fn print_growth(measured: &[Measured]) {
     let [.., (_, old_small, new_small), (_, old_large, new_large)] = measured else {
         return;
     };
-    println!("\nGrowth with the number of files, by allocations (0: none, 1: in proportion)");
-    println!("{:<18} {:>8} {:>8}", "", "base", "head");
+    println!("\nGrowth with the number of files (0: none, 1: in proportion)");
+    println!("{:<18} {:>17} {:>17}", "", "base", "head");
+    println!(
+        "{:<18} {:>8} {:>8} {:>8} {:>8}",
+        "", "allocs", "bytes", "allocs", "bytes"
+    );
     let steps: BTreeSet<_> = new_large.keys().map(|(step, _)| step).collect();
     for step in steps {
-        let of = |small, large| {
-            let growth = growth(
-                least(small, step, "allocations"),
-                least(large, step, "allocations"),
-            );
+        let of = |small, large, metric| {
+            let growth = growth(least(small, step, metric), least(large, step, metric));
             growth.map_or("-".to_string(), |growth| format!("{growth:.2}"))
         };
         println!(
-            "{step:<18} {:>8} {:>8}",
-            of(old_small, old_large),
-            of(new_small, new_large)
+            "{step:<18} {:>8} {:>8} {:>8} {:>8}",
+            of(old_small, old_large, "allocations"),
+            of(old_small, old_large, "allocated_bytes"),
+            of(new_small, new_large, "allocations"),
+            of(new_small, new_large, "allocated_bytes")
         );
     }
 }
@@ -313,7 +327,10 @@ fn print_changes(measured: &[Measured], all: bool) {
         "resting_bytes",
         "rows",
     ];
-    println!("\nWhat changed, head against base. `.`: no more than equal runs differ");
+    println!(
+        "\nWhat changed, head against base. `.`: runs of the two overlap, or less than 1%. `?`: no overlap, but\n\
+         less than 10%, which can be chance: measure again with more --runs. `peak`: above the start of the step"
+    );
     println!(
         "{:<14} {:<17} {:>21} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
         "", "", "ms", "time", "allocs", "bytes", "peak", "resting", "rows"
@@ -348,11 +365,15 @@ fn change(old: &Figures, new: &Figures, step: &str, metric: &str) -> String {
         (None, None) => "-".to_string(),
         (None, Some(_)) => "new".to_string(),
         (Some(_), None) => "gone".to_string(),
-        (Some(from), Some(to)) if !moved(metric, from, to) => ".".to_string(),
-        _ => {
+        (Some(from), Some(to)) => {
+            let mark = match moved(metric, from, to) {
+                Moved::No => return ".".to_string(),
+                Moved::Perhaps => "?",
+                Moved::Yes => "",
+            };
             let (from, to) = (least(old, step, metric), least(new, step, metric));
             let (from, to) = (from.unwrap_or(0) as f64, to.unwrap_or(0) as f64);
-            format!("{:+.0}%", (to / from.max(1.0) - 1.0) * 100.0)
+            format!("{:+.0}%{mark}", (to / from.max(1.0) - 1.0) * 100.0)
         }
     }
 }
@@ -363,12 +384,16 @@ mod tests {
 
     #[test]
     fn a_figure_moved_only_beyond_its_spread() {
-        assert!(!moved(TIME, &[100, 120], &[110, 130]), "ranges overlap");
-        assert!(!moved(TIME, &[100, 101], &[108, 109]), "less than 10%");
-        assert!(moved(TIME, &[100, 120], &[121, 130]));
-        assert!(moved("allocations", &[1000, 1000], &[1011, 1012]));
-        assert!(!moved("allocations", &[1000, 1000], &[1009, 1009]));
-        assert!(moved("allocations", &[1000], &[900]), "less is a change");
+        assert_eq!(moved(TIME, &[100, 120], &[110, 130]), Moved::No, "overlap");
+        let steady = moved(TIME, &[100, 101], &[108, 109]);
+        assert_eq!(steady, Moved::Perhaps, "shown, since it can be real");
+        assert_eq!(moved(TIME, &[100, 120], &[121, 130]), Moved::Yes);
+        let calls = |old: &[u64], new: &[u64]| moved("allocations", old, new);
+        assert_eq!(calls(&[1000, 1000], &[1011, 1012]), Moved::Yes);
+        assert_eq!(calls(&[1000, 1000], &[1009, 1009]), Moved::No);
+        assert_eq!(calls(&[1000], &[900]), Moved::Yes, "less is a change");
+        let one_lost = moved("rows", &[100_000], &[99_999]);
+        assert_eq!(one_lost, Moved::Yes, "no row is lost by chance");
     }
 
     #[test]

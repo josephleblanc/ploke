@@ -11,6 +11,7 @@ use ploke_core::embeddings::EmbeddingProviderSlug;
 use ploke_llm::ProviderName;
 use ploke_rag::{RetrievalStrategy, TokenBudget};
 use syn_parser::ManifestKind;
+use syn_parser::discovery::DiscoveryError;
 use syn_parser::discovery::workspace::try_parse_manifest;
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -339,7 +340,9 @@ impl IndexCmd {
                         loaded_workspace_root.as_deref(),
                         &loaded_member_roots,
                         standalone_loaded_workspace,
-                    ) {
+                    )
+                    .map_err(|err| IndexResolveError::TargetResolution(err.to_string()))?
+                    {
                         Some(resolved) => {
                             if focused_crate_root.as_ref() != Some(&resolved) {
                                 focus_root = Some(resolved.clone());
@@ -543,7 +546,8 @@ fn workspace_root_from_pwd(pwd: &Path) -> Option<PathBuf> {
 }
 
 fn workspace_member_match(target: &str, workspace_root: &Path) -> Option<PathBuf> {
-    resolve_loaded_crate_target(Path::new(target), Some(workspace_root), &[], false)
+    // Without a readable manifest the user hears that no such workspace is saved, which is true as well.
+    resolve_loaded_crate_target(Path::new(target), Some(workspace_root), &[], false).unwrap_or(None)
 }
 
 fn resolve_loaded_crate_target(
@@ -551,12 +555,10 @@ fn resolve_loaded_crate_target(
     loaded_workspace_root: Option<&Path>,
     loaded_member_roots: &[PathBuf],
     standalone_loaded_workspace: bool,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>, DiscoveryError> {
     if target.is_absolute() {
-        return loaded_member_roots
-            .iter()
-            .find(|root| root.as_path() == target)
-            .cloned();
+        let loaded = loaded_member_roots.iter().find(|root| *root == target);
+        return Ok(loaded.cloned());
     }
 
     if let Some(workspace_root) = loaded_workspace_root {
@@ -565,12 +567,12 @@ fn resolve_loaded_crate_target(
             .iter()
             .find(|root| root.as_path() == candidate.as_path())
         {
-            return Some(root.clone());
+            return Ok(Some(root.clone()));
         }
     }
 
     let Some(target_name) = target.file_name().and_then(|name| name.to_str()) else {
-        return None;
+        return Ok(None);
     };
 
     if let Some(loaded_match) = loaded_member_roots
@@ -578,16 +580,20 @@ fn resolve_loaded_crate_target(
         .find(|root| root.file_name().and_then(|name| name.to_str()) == Some(target_name))
         .cloned()
     {
-        return Some(loaded_match);
+        return Ok(Some(loaded_match));
     }
 
-    let workspace_root = loaded_workspace_root?;
+    let Some(workspace_root) = loaded_workspace_root else {
+        return Ok(None);
+    };
     if standalone_loaded_workspace {
-        return None;
+        return Ok(None);
     }
 
-    let manifest = try_parse_manifest(workspace_root, ManifestKind::WorkspaceRoot).ok()?;
-    let workspace = manifest.workspace?;
+    let manifest = try_parse_manifest(workspace_root, ManifestKind::WorkspaceRoot)?;
+    let Some(workspace) = manifest.workspace else {
+        return Ok(None);
+    };
 
     let candidate = workspace_root.join(target);
     if let Some(member) = workspace
@@ -595,18 +601,16 @@ fn resolve_loaded_crate_target(
         .iter()
         .find(|member| member.as_path() == candidate.as_path())
     {
-        return Some(member.clone());
+        return Ok(Some(member.clone()));
     }
 
     let mut basename_matches = workspace
         .members
         .into_iter()
         .filter(|member| member.file_name().and_then(|name| name.to_str()) == Some(target_name));
-    let first = basename_matches.next()?;
-    if basename_matches.next().is_some() {
-        return None;
-    }
-    Some(first)
+    let first = basename_matches.next();
+    let is_ambiguous = basename_matches.next().is_some();
+    Ok(first.filter(|_| !is_ambiguous))
 }
 
 impl IndexResolveError {
@@ -1117,5 +1121,48 @@ impl StateCommand {
             #[cfg(test)]
             TestTodo { .. } => "TestTodo",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::mock::create_mock_app_state;
+
+    #[tokio::test]
+    async fn index_crate_names_the_manifest_that_cannot_be_read() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let root = folder.path().canonicalize().expect("canonical root");
+        let write = |file: &str, text: &str| {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().expect("folder")).expect("create folder");
+            std::fs::write(path, text).expect("write file");
+        };
+        write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"good\", \"other\", \"broken\"]\n",
+        );
+        for name in ["good", "other"] {
+            let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+            write(&format!("{name}/Cargo.toml"), &manifest);
+        }
+        write("broken/Cargo.toml", "[package\n");
+
+        let state = create_mock_app_state();
+        let good = root.join("good");
+        state
+            .with_system_txn(|system| {
+                system.set_loaded_workspace(root.clone(), vec![good.clone()], Some(good.clone()));
+                system.set_pwd(root.clone());
+            })
+            .await;
+        let command = IndexCmd {
+            mode: IndexMode::Crate,
+            target: Some("other".to_string()),
+        };
+
+        let error = command.resolve(&state).await.expect_err("cannot be read");
+        let manifest = root.join("broken/Cargo.toml").display().to_string();
+        assert!(error.to_string().contains(&manifest), "{error}");
     }
 }

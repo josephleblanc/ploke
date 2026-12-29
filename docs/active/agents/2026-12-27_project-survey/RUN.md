@@ -22,7 +22,7 @@ From the owner:
 |---|---|---|
 | 1 | **Done.** Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
 | 1a | **Done.** Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
-| 1b | What the review of 1 and 1a found (log, 2026-12-29) | Each finding is fixed, or written down with the reason |
+| 1b | **Done.** What the review of 1 and 1a found (log, 2026-12-29) | Each finding is fixed, or written down with the reason |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard; [design](design-pipeline-tests.md)) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
 | 3a | F115: edition and `cfg` once for each package, from the manifest that discovery read | No manifest is read while files are parsed; measured |
@@ -114,3 +114,8 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   Deliberate faults in the parser: discriminants dropped, `self` not marked, field visibility wrong: 49 tests fail and name the field. With counts alone none of the three could be seen.
   Seen in the rows, to add to the fixture in step 5: no parameter is `mut`, no generic parameter has a default, no lifetime has a bound. Lost by the parser: doc comments of enum variants, and `where T: 'a`.
   syn_parser: lib 80 / 1 / 0, mod 525 / 19 / 12 (was 511 / 19 / 12); no test that passed before fails.
+- 2026-12-29: **Task 1b done**, but for the suites, which run next. `xtask measure` shows every change outside the spread (`?` below 10%), the peak above the start of a step, rows from the database that the step wrote, growth by allocations and bytes, and asks for a function in a module of its own.
+  Two equal versions: no count of allocations, bytes or rows differs by 1%; six of 66 times and three peaks are shown. F112 holds after the correction: with an answer of one size `neighbors` still grows by the power 0.90, `lookup` by 0.85.
+  `/index crate X` with an unreadable member. Before: "crate 'X' is not loaded in the current workspace". After: the manifest and its error. `/load` keeps its message, which is true either way.
+  Globs beyond one `*` and the old spelling `[dev_dependencies]` are what Cargo accepts and ploke does not; two ignored tests show it. The first fails with an error. The second misses a member without one, if nothing else names it.
+  All 1,240 downloaded packages, before F113 and now: the same counts of targets, files, functions and types for each; 1,235 parse and link, the same five do not. These packages have no workspaces, so this says nothing on F114 itself; the checkouts do.
