@@ -35,10 +35,10 @@ use crate::{
         graph::{GraphAccess, GraphNode},
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
-            AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamOwnerId,
-            ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId, OrdinaryTypeSourceId,
-            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StaticNodeId, TraitRefId,
-            TraitTypeTargetId, TypeGenericParamNodeId,
+            AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamNodeId,
+            GenericParamOwnerId, ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId,
+            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId,
+            StaticNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
@@ -330,6 +330,9 @@ impl<'a> TypeRelationResolver<'a> {
             && self.resolve_type_generic_param(context, name).is_some()
         {
             return Ok(Cause::NeedsTypes);
+        }
+        if let Some(id) = self.const_param(context, path) {
+            return Ok(Cause::ConstParam(id));
         }
         Ok(self.names.explain(module, path, None, |id| match source {
             UnresolvedTypeSource::Ordinary(_) => self.prove_ordinary_target(id.as_any()).is_some(),
@@ -731,46 +734,48 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
+    /// The generic parameters that `context` may name: its own, and those of the `impl` or `trait` around it.
+    fn generic_params_in_scope(
+        &self,
+        context: ResolutionContext,
+    ) -> impl Iterator<Item = &'a GenericParamNode> {
+        let user = context.resolution_context_owner;
+        let around = self.associated_owner_for_scope_owner(user);
+        let around = around.map(|owner| self.generic_owner_for_associated_owner(owner));
+        let owners = user.generic_owner().into_iter().chain(around);
+        let params = owners.filter_map(|owner| self.index.params_of_owner.get(&owner));
+        params.flat_map(|params| params.iter())
+    }
+
     fn resolve_type_generic_param(
         &self,
         context: ResolutionContext,
         path: &[String],
     ) -> Option<TypeGenericParamNodeId> {
-        if path.len() != 1 {
+        let [name] = path else {
             return None;
-        }
-        let name = path[0].as_str();
-
-        context
-            .resolution_context_owner
-            .generic_owner()
-            .and_then(|owner| self.resolve_type_generic_param_in_owner(owner, name))
-            .or_else(|| {
-                self.associated_owner_for_scope_owner(context.resolution_context_owner)
-                    .map(|associated_owner| {
-                        self.generic_owner_for_associated_owner(associated_owner)
-                    })
-                    .and_then(|owner| self.resolve_type_generic_param_in_owner(owner, name))
-            })
+        };
+        let mut params = self.generic_params_in_scope(context);
+        params.find_map(|param| match &param.kind {
+            GenericParamKind::Type { name: found, .. } if found == name => {
+                TypeGenericParamNodeId::try_refine(param.id, &param.kind).ok()
+            }
+            _ => None,
+        })
     }
 
-    fn resolve_type_generic_param_in_owner(
+    /// `N` in `Array<N>`, which reads like a type until the name is looked up.
+    fn const_param(
         &self,
-        owner: GenericParamOwnerId,
-        name: &str,
-    ) -> Option<TypeGenericParamNodeId> {
-        self.index
-            .params_of_owner
-            .get(&owner)?
-            .iter()
-            .find_map(|param| match &param.kind {
-                GenericParamKind::Type {
-                    name: param_name, ..
-                } if param_name == name => {
-                    TypeGenericParamNodeId::try_refine(param.id, &param.kind).ok()
-                }
-                _ => None,
-            })
+        context: ResolutionContext,
+        path: &[String],
+    ) -> Option<GenericParamNodeId> {
+        let [name] = path else {
+            return None;
+        };
+        let mut params = self.generic_params_in_scope(context);
+        let is_named = |param: &&GenericParamNode| matches!(&param.kind, GenericParamKind::Const { name: found, .. } if found == name);
+        params.find(is_named).map(|param| param.id)
     }
 
     fn associated_owner_for_scope_owner(

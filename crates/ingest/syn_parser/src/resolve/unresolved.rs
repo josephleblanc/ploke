@@ -55,6 +55,8 @@ pub enum Cause {
     OtherCrate(String),
     /// Depends on the type of something: `T::Item`, `<T as Trait>::Out`, or `Self` in a trait.
     NeedsTypes,
+    /// `N` in `Array<N>` is a constant parameter. The link to it is not made yet.
+    ConstParam(GenericParamNodeId),
     /// A macro call in place of a type. What it expands to is not known.
     Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -80,6 +82,7 @@ impl Cause {
             Cause::Builtin => "builtin",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
+            Cause::ConstParam(_) => "const parameter",
             Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",

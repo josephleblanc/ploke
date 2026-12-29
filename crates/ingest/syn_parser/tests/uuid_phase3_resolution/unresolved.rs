@@ -95,12 +95,15 @@ pub struct Uses<T: Shape + Clone + Debug> {
     function: plain::act,
     nothing: Nowhere,
 }
+pub struct Sized<const N: usize>;
+pub fn sized<const N: usize>(_: Sized<N>) {}
 "#;
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
     let expected = [
         ("Clone", "other crate"),
         ("Debug", "other crate"),
         ("Made", "macro?"),
+        ("N", "const parameter"),
         ("Nowhere", "not found"),
         ("Option", "other crate"),
         ("Self", "needs types"),
@@ -109,6 +112,7 @@ pub struct Uses<T: Shape + Clone + Debug> {
         ("Thing", "other crate"),
         ("plain::act", "other kind"),
         ("u8", "builtin"),
+        ("usize", "builtin"),
         ("use made::Made", "macro?"),
         ("use other_crate::Thing", "other crate"),
         ("use plain::Absent", "not found"),
