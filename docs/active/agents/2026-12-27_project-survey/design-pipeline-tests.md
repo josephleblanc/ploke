@@ -28,7 +28,7 @@ From others: rustdoc's JSON tests check that every ID resolves; rust-analyzer pr
 3. **Done**, but for `exports_count` and `items_count` of modules, `return_type_is_some` and `body_is_some`. Real values instead of counts, spans and hashes (178 rows).
 4. **Done**, but for the alias `UseInnerUnion`, which step 5 finds. Entries for impls, macros, associated items, unions; the alias and union tests. New fixture `fixture_proc_macros`.
 5. The package in `source_to_rows.rs` becomes a fixture; then the check for items without an entry, file by file (130 to 160 new rows, estimated). **Done**: `fixture_lamps`, 114 rows, `every_item.rs`.
-6. Every enum variant occurs.
+6. Every enum variant occurs. **Done**: `every_variant.rs`, and `every_role_of_a_type` in `ploke-db`.
 7. The same source through both visitors (`syn` 1 and 2), and the graphs compared.
 8. Merging changes nothing but a listed set. Storing: each node taken apart without `..` and compared with its row.
 

@@ -90,7 +90,7 @@ item_rows! {
     // Linking gives this file its name from `mod placed;`.
     file_placed: at(ItemKind::Module, "src/odd/place.rs", &["crate", "odd"], "place") => ExpectedModuleNode {
         path: vec!["crate", "odd", "place"],
-        ..file("place", "fixture_lamps/src/odd/place.rs", vec![], (1, 0, false))
+        ..file("place", "fixture_lamps/src/odd/place.rs", vec![], (3, 0, false))
     },
     inline_inner: at(ItemKind::Module, SHAPES, IN_SHAPES, "inner") => ExpectedModuleNode {
         docstring: Some("Hidden."),
@@ -198,6 +198,8 @@ item_rows! {
 
 item_rows! {
     TYPE_ALIASES: TypeAliasNode, as_type_alias;
+    alias_macro: at(ItemKind::TypeAlias, "src/odd/place.rs", &["crate", "odd", "place"], "Byte")
+        => alias_row("Byte", Public, "pub type Byte = byte!();"),
     alias_lamps: at(ItemKind::TypeAlias, LIB, ROOT, "Lamps") => ExpectedTypeAliasNode {
         generic_params: vec![lifetime_param("a")],
         docstring: Some("Many lamps."),
@@ -254,6 +256,16 @@ item_rows! {
         attributes: vec![attribute("macro_export", &[])],
         docstring: Some("Makes one."),
         body: Some("() => { } ;"),
+        cfgs: vec![],
+    },
+    macro_byte: at(ItemKind::Macro, "src/odd/place.rs", &["crate", "odd", "place"], "byte") => ExpectedMacroNode {
+        name: "byte",
+        text: whole("macro_rules! byte { () => { u8 }; }"),
+        visibility: Inherited,
+        kind: MacroKind::DeclarativeMacro,
+        attributes: vec![],
+        docstring: None,
+        body: Some("() => { u8 } ;"),
         cfgs: vec![],
     },
     macro_in_inner: at(ItemKind::Macro, SHAPES, IN_INNER, "dim") => ExpectedMacroNode {

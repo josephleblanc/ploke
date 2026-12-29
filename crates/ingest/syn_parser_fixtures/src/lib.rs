@@ -44,6 +44,7 @@ pub use parsed_fixtures::{
 };
 pub mod resolution;
 pub mod rows; // Add resolution module // Add new module for macros
+pub mod variants;
 
 pub fn run_phases_and_collect(fixture_name: &str) -> Vec<ParsedCodeGraph> {
     let crate_path = fixtures_crates_dir().join(fixture_name);

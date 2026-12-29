@@ -145,3 +145,6 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   rustc rejected the old text with six errors (`pub(super)` in the root, `dyn` of a `Sized` trait and others). It compiles now, and each kind of syntax is still there, except `dyn Trait<CONST = 1>`, which stable Rust does not have.
   Before: stored rows were compared as a set, so equal ones counted once. After: one by one; six rows were hidden, all right.
   Found: F119, F120.
+- 2026-12-29: **Task 2, step 6.** Each variant of 9 enums occurs in `fixture_lamps` (procedural macros in `fixture_proc_macros`), or is listed with the reason why not. A new variant does not compile until it is listed; a reason that is out of date fails.
+  Three have a reason: the relations `Sibling` (nothing makes it) and `ReExports` (only `process_export_rels` makes it, which only switched-off tests call), and the type `Inferred` (`_` is only valid inside bodies, whose types are not parsed).
+  Added to the fixture: a type made by a macro, `pub type Byte = byte!();`. It becomes `u8` with task 4.

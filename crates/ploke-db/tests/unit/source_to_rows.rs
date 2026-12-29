@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cozo::DataValue;
-use ploke_db::{Database, to_uuid};
+use ploke_db::{Database, TypeUseRole, to_uuid};
+use syn_parser_fixtures::variants;
+use syn_parser_fixtures::variants::assert_seen;
 use uuid::Uuid;
 
 type Row = BTreeMap<String, DataValue>;
@@ -293,5 +295,36 @@ fn every_row_of_a_package() {
     assert!(
         missing.is_empty() && extra.is_empty(),
         "missing:\n  {missing}\nnot expected:\n  {extra}"
+    );
+}
+
+variants!(role: TypeUseRole {
+    FunctionReturn,
+    FunctionParam,
+    MethodReturn,
+    MethodParam,
+    FieldType,
+    TypeAliasTarget,
+    ImplSelf,
+    ImplTrait,
+    TraitSuper,
+    AssociatedTypeBound,
+    ConstType,
+    StaticType,
+    GenericBound,
+    GenericParamBound,
+    WherePredicateSubject,
+    WherePredicateBound,
+    WhereGenericParamBound,
+});
+
+#[test]
+fn every_role_of_a_type() {
+    let _names: fn(&TypeUseRole) -> &str = role::name;
+    let rows = include_str!("source_to_rows.txt");
+    let names = role::LISTED.iter().map(|(name, _)| *name);
+    assert_seen(
+        role::LISTED,
+        names.filter(|name| rows.contains(&format!("role=\"{name}\""))),
     );
 }

@@ -6,6 +6,8 @@ pub mod mod_tree_construction;
 pub mod module_files;
 
 pub mod canon_resolver;
+#[cfg(feature = "typed_type_graph")]
+pub mod every_variant;
 pub mod extern_blocks;
 
 pub mod backlink_imports;
