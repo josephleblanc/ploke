@@ -844,13 +844,10 @@ impl Database {
         params.insert("id".to_string(), DataValue::Uuid(UuidWrapper(node_id)));
 
         let rows = self.run_script(
-            // TODO(type-graph-const-generics): ask `generic_const` for a row owned
-            // by the alias in place of the name. A crate stored now has it; the
-            // backup fixture was made before and has to be made again first.
             r#"?[id] :=
                 id = $id,
-                *type_alias { id, name @ 'NOW' },
-                starts_with(name, "ConstGeneric")"#,
+                *type_alias { id @ 'NOW' },
+                *generic_const { owner_id: id @ 'NOW' }"#,
             params,
             ScriptMutability::Immutable,
         )?;
