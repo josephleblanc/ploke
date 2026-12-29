@@ -1,14 +1,19 @@
 mod error;
 mod ir;
 mod parse;
+mod piece;
+mod spans;
 mod structural;
+mod token;
 
 pub use error::MbeError;
 pub use ir::{
     DeclarativeMacro, MacroInvocation, MetaTemplate, MetaVarKind, Op, RepeatKind, Rule, Separator,
 };
 pub use parse::{parse_invocation, parse_macro_rules_item, parse_macro_rules_tokens};
+pub use piece::{LexError, Piece};
 pub use structural::{StructuralItem, collect_structural_items, parse_expanded_items};
+pub use token::{Bracket, Origin, PieceId, Spacing, Token, TokenKind};
 
 #[cfg(test)]
 mod tests {
