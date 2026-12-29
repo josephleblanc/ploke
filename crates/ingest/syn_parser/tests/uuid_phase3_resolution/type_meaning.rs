@@ -579,6 +579,16 @@ mod names {
         assert_eq!(both(lib, |p| p.links(&["u8"])), [["parameter u8 of f"]; 2]);
     }
 
+    /// `<T>::Out` is the associated type of `T`, whatever else is named `Out`.
+    #[test]
+    fn qualified_name() {
+        let lib = "pub trait Tr { type Out; }\npub fn f<T: Tr, Out>(_: <T>::Out, _: T) {}\n";
+        let found = both(lib, |p| {
+            (p.links(&["Out"]).len(), p.causes(&["Out"]).join(","))
+        });
+        assert_eq!(found, EDITIONS.map(|_| (0, "needs types".to_string())));
+    }
+
     /// `N` in `A<N>` is a value, and the parser cannot tell it from a type by its form.
     #[test]
     #[ignore = "new: the const argument `N` is stored as a type named `N`"]
