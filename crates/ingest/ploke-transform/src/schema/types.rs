@@ -6,7 +6,7 @@ use crate::define_schema;
 /// "info"
 pub fn create_and_insert_types(db: &Db<MemStorage>) -> Result<(), TransformError> {
     NamedTypeSchema::SCHEMA.create_and_insert(db)?;
-    PathArgumentSchema::SCHEMA.create_and_insert(db)?;
+    TypePartSchema::SCHEMA.create_and_insert(db)?;
     ReferenceTypeSchema::SCHEMA.create_and_insert(db)?;
     SliceTypeSchema::SCHEMA.create_and_insert(db)?;
     ArrayTypeSchema::SCHEMA.create_and_insert(db)?;
@@ -31,11 +31,11 @@ define_schema!(NamedTypeSchema {
     global: "Bool",
 });
 
-// What `type_contains` does not say about the arguments of a `named_type` or `trait_bound_type`. The place is
-// that of `TypePath::visit_arguments`. A type in the arguments has only its row in `type_contains`; for
-// `Item = T` that has `T`, and this the name `Item` with the same place.
-define_schema!(PathArgumentSchema {
-    "path_argument" keyed_by [place],
+// What stands inside a type and has no type of its own, so that `type_contains` cannot say it: lifetimes, const
+// values, names of associated types, `()` and `<>`. The place is that of `TypeNode::visit_parts`. For `Item = T`
+// that table has `T`, and this one the name `Item` with the same place.
+define_schema!(TypePartSchema {
+    "type_part" keyed_by [place],
     type_id: "Uuid",
     place: "[Int]",
     kind: "String",
@@ -118,6 +118,10 @@ define_schema!(TraitBoundTypeSchema {
     type_id: "Uuid",
     path: "[String]",
     global: "Bool",
+    is_paren: "Bool",
+    is_tilde_const: "Bool",
+    is_maybe: "Bool",
+    binder: "[String]",
 });
 
 define_schema!(ParenTypeSchema {
@@ -131,5 +135,6 @@ define_schema!(MacroTypeSchema {
     "macro_type",
     type_id: "Uuid",
     name: "String",
+    brackets: "String",
     tokens: "String",
 });

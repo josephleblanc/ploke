@@ -8,7 +8,6 @@ use crate::parser::nodes::{
     AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId, TypeScopeId,
 };
 use crate::parser::type_nodes::TypeConflict;
-use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
 };
@@ -20,7 +19,7 @@ use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::calculate_cfg_hash_bytes;
-use super::type_processing::{TypeNodes, get_or_create_trait_bound_type, get_or_create_type};
+use super::type_processing::{TypeNodes, get_or_create_type, type_bounds};
 
 use {
     crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
@@ -289,10 +288,7 @@ impl VisitorState {
                     default,
                     ..
                 }) => {
-                    let bounds: Vec<TraitTypeUseId> = bounds
-                        .iter()
-                        .filter_map(|bound| self.process_type_bound(bound))
-                        .collect();
+                    let bounds = type_bounds(self, bounds);
 
                     let default_type = default.as_ref().map(|expr| {
                         // Use get_or_create_type for default types
@@ -413,14 +409,7 @@ impl VisitorState {
             .iter()
             .filter_map(|predicate| match predicate {
                 syn::WherePredicate::Type(predicate) => {
-                    let bounds: Vec<TraitTypeUseId> = predicate
-                        .bounds
-                        .iter()
-                        .filter_map(|bound| self.process_type_bound(bound))
-                        .collect();
-                    if bounds.is_empty() {
-                        return None;
-                    }
+                    let bounds = type_bounds(self, &predicate.bounds);
                     Some(TypeWherePredicate {
                         subject: get_or_create_type(self, &predicate.bounded_ty),
                         bounds,
@@ -432,45 +421,6 @@ impl VisitorState {
                 _ => None,
             })
             .collect()
-    }
-
-    /// Process type bounds for generics
-    // Only handles trait bounds for now
-    fn process_type_bound(&mut self, bound: &syn::TypeParamBound) -> Option<TraitTypeUseId> {
-        match bound {
-            syn::TypeParamBound::Trait(trait_bound) => {
-                Some(get_or_create_trait_bound_type(self, trait_bound))
-            }
-            // TODO: How should lifetime bounds be represented in the type graph?
-            // For now, create a placeholder type ID. Revisit during Phase 3 resolution.
-            // USER note: Not handling lifetimes for now, we don't need that granular of
-            // information for first implementation of RAG, maybe later for static analysis
-            //
-            // syn::TypeParamBound::Lifetime(lt) => {
-            //     // Create a synthetic type for the lifetime bound
-            //     let type_id = self.generate_synthetic_node_id("lifetime_bound", lt); // Placeholder
-            //
-            //     self.code_graph.type_graph.push(TypeNode {
-            //         id: type_id,
-            //         kind: TypeKind::Named {
-            //             // Or a new TypeKind::LifetimeBound?
-            //             path: vec!["lifetime".to_string()],
-            //             is_fully_qualified: false,
-            //         },
-            //         related_types: Vec::new(),
-            //     });
-            //     type_id
-            // }
-
-            // Handle `Verbatim` or future variants if necessary
-            _ => {
-                None
-                // Possible option for handling this, but not a good one. We don't want to clutter
-                // up our parser with unprocessed and unknown type bounds.
-                // let type_id = self.generate_synthetic_type_id("unknown_type_bound"); // Placeholder
-                // type_id
-            }
-        }
     }
 
     fn process_lifetime_bound(&mut self, bound: &syn::Lifetime) -> String {

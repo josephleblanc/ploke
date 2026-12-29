@@ -64,7 +64,7 @@ pub fn self_param() -> ExpectedParamData {
     }
 }
 
-/// `T: A + B`, with the number of traits.
+/// `T: A + 'a`, with the number of bounds.
 pub fn type_param(name: &'static str, bounds_count: usize) -> ExpectedGenericParam {
     ExpectedGenericParam::Type {
         name,
@@ -82,7 +82,7 @@ pub fn const_param(name: &'static str) -> ExpectedGenericParam {
     ExpectedGenericParam::Const { name }
 }
 
-/// `where Subject: A + B`, with the number of traits. The parser leaves out a predicate without a trait.
+/// `where Subject: A + 'a`, with the number of bounds.
 pub fn where_predicate(bounds_count: usize) -> ExpectedTypeWherePredicate {
     ExpectedTypeWherePredicate { bounds_count }
 }

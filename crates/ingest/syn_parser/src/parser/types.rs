@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::nodes::GenericParamNodeId;
-use super::type_slots::{OrdinaryTypeUseId, TraitTypeUseId, ordinary_type_use_base_id};
+use super::type_nodes::Bound;
+use super::type_slots::{OrdinaryTypeUseId, ordinary_type_use_base_id};
 
 // ANCHOR: TypeNode
 // Represents a type reference with full metadata
@@ -30,15 +31,7 @@ pub struct TypeWherePredicate {
     #[expected(checked_by = TypeSlots)]
     pub subject: OrdinaryTypeUseId,
     #[expected(checked_by = TypeSlots)]
-    pub bounds: Vec<TraitTypeUseId>,
-}
-
-/// A trait in the bounds of an associated type: `Clone` in `type Item: 'static + Clone;`.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct AssociatedTypeBound {
-    /// The place among all bounds of the type. Lifetimes count.
-    pub bound_index: usize,
-    pub bound_type_id: TraitTypeUseId,
+    pub bounds: Vec<Bound>,
 }
 
 impl GenericParamNode {
@@ -73,7 +66,7 @@ impl GenericParamNode {
 pub enum GenericParamKind {
     Type {
         name: String,
-        bounds: Vec<TraitTypeUseId>,
+        bounds: Vec<Bound>,
         default: Option<OrdinaryTypeUseId>,
     },
     Lifetime {
@@ -97,7 +90,7 @@ impl GenericParamKind {
     }
 
     /// Returns the type bounds of the generic parameter, if applicable.
-    pub fn bounds(&self) -> Option<&[TraitTypeUseId]> {
+    pub fn bounds(&self) -> Option<&[Bound]> {
         match self {
             GenericParamKind::Type { bounds, .. } => Some(bounds),
             GenericParamKind::Lifetime { .. } => None, // Lifetimes have string bounds, handled separately if needed

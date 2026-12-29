@@ -350,10 +350,7 @@ pub(crate) fn int_list(values: &[usize]) -> cozo::DataValue {
     cozo::DataValue::List(values.iter().copied().map(int).collect())
 }
 
-/// The place is that of `TypeNode::visit_children`.
-///
-/// For the arguments of a path it is that of the rows in `path_argument`, which has the rest of what is
-/// written there: names, lifetimes and values.
+/// The place is that of `TypeNode::visit_parts`, as in `type_part`, which has the parts that are not types.
 pub struct TypeContainsSchema;
 
 impl TypeContainsSchema {

@@ -1,9 +1,10 @@
 use tracing::instrument;
 
-use crate::schema::edges::int_list;
+use crate::schema::edges::{TypeContainsSchema, int_list};
 use crate::schema::types::*;
+use syn_parser::parser::nodes::AnyTypeId;
 use syn_parser::parser::type_nodes::{
-    ConstText, LifetimeName, PathPart, SegmentArguments, TypePath,
+    Bound, Captured, ConstText, LifetimeName, MacroBrackets, SegmentArguments, TypePart, TypePath,
 };
 
 use super::*;
@@ -141,7 +142,7 @@ pub(super) fn transform_types(
                     ),
                     (
                         schema.trait_bounds().to_string(),
-                        cozo_type_list(node.bounds.iter().copied()),
+                        cozo_type_list(node.bounds.iter().filter_map(Bound::trait_id)),
                     ),
                 ]);
                 (schema.relation, params)
@@ -152,19 +153,37 @@ pub(super) fn transform_types(
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.trait_bounds().to_string(),
-                        cozo_type_list(node.bounds.iter().copied()),
+                        cozo_type_list(node.bounds.iter().filter_map(Bound::trait_id)),
                     ),
                 ]);
                 (schema.relation, params)
             }
             TypeNode::TraitBound(node) => {
                 let schema = TraitBoundTypeSchema::SCHEMA;
+                let binder = node.binder.iter();
+                let binder = binder.map(|LifetimeName(name)| DataValue::from(name.as_str()));
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (schema.path().to_string(), cozo_path(&node.path)),
                     (
                         schema.global().to_string(),
                         DataValue::Bool(node.path.global),
+                    ),
+                    (
+                        schema.is_paren().to_string(),
+                        DataValue::Bool(node.is_paren),
+                    ),
+                    (
+                        schema.is_tilde_const().to_string(),
+                        DataValue::Bool(node.is_tilde_const),
+                    ),
+                    (
+                        schema.is_maybe().to_string(),
+                        DataValue::Bool(node.is_maybe),
+                    ),
+                    (
+                        schema.binder().to_string(),
+                        DataValue::List(binder.collect()),
                     ),
                 ]);
                 (schema.relation, params)
@@ -186,6 +205,14 @@ pub(super) fn transform_types(
                         DataValue::Str((&node.name).into()),
                     ),
                     (
+                        schema.brackets().to_string(),
+                        DataValue::from(match node.brackets {
+                            MacroBrackets::Paren => "Paren",
+                            MacroBrackets::Brace => "Brace",
+                            MacroBrackets::Bracket => "Bracket",
+                        }),
+                    ),
+                    (
                         schema.tokens().to_string(),
                         DataValue::Str((&node.tokens).into()),
                     ),
@@ -195,11 +222,7 @@ pub(super) fn transform_types(
         };
 
         db.put_row(table, row)?;
-        match &type_node {
-            TypeNode::Named(node) => put_path_arguments(db, &type_node, &node.path)?,
-            TypeNode::TraitBound(node) => put_path_arguments(db, &type_node, &node.path)?,
-            _ => {}
-        }
+        put_parts(db, &type_node)?;
     }
 
     Ok(())
@@ -218,37 +241,47 @@ fn cozo_path(path: &TypePath) -> DataValue {
     DataValue::List(names.collect())
 }
 
-/// See [`PathArgumentSchema`].
-fn put_path_arguments(
-    db: &impl PutRow,
-    node: &TypeNode,
-    path: &TypePath,
-) -> Result<(), TransformError> {
-    let schema = PathArgumentSchema::SCHEMA;
+/// See [`TypeContainsSchema`] and [`TypePartSchema`].
+fn put_parts(db: &impl PutRow, node: &TypeNode) -> Result<(), TransformError> {
+    let schema = TypePartSchema::SCHEMA;
+    let type_id = node.id().to_cozo_uuid();
     let mut result = Ok(());
-    path.visit_arguments(&mut |place, part| {
-        let (kind, name, text) = match part {
-            PathPart::Child(..) | PathPart::Segment(SegmentArguments::None) => return,
-            // `Vec<T>` shows by the row of `T`, but nothing else shows that `Vec<>` has brackets.
-            PathPart::Segment(SegmentArguments::Angle(arguments)) => match arguments.is_empty() {
-                true => ("Angle", None, None),
-                false => return,
-            },
-            PathPart::Segment(SegmentArguments::Paren { .. }) => ("Paren", None, None),
-            PathPart::Lifetime(LifetimeName(name)) => ("Lifetime", Some(name.as_str()), None),
-            PathPart::Const(ConstText(text)) => ("Const", None, Some(text)),
-            PathPart::AssocType(name) => ("AssocType", Some(name), None),
-            PathPart::AssocConst(name, ConstText(text)) => ("AssocConst", Some(name), Some(text)),
-            PathPart::AssocBound(name) => ("AssocBound", Some(name), None),
-            PathPart::LifetimeBound(LifetimeName(name)) => {
-                ("LifetimeBound", Some(name.as_str()), None)
-            }
-        };
+    node.visit_parts(&mut |place, part| {
         if result.is_err() {
             return;
         }
+        let (kind, name, text) = match part {
+            TypePart::Child(kind, child) => {
+                let child = AnyTypeId::from(child).to_cozo_uuid();
+                let parent = type_id.clone();
+                result = TypeContainsSchema::insert_relation(db, parent, child, kind, place);
+                return;
+            }
+            TypePart::Segment(SegmentArguments::None) => return,
+            // `Vec<T>` shows by the row of `T`, but nothing else shows that `Vec<>` has brackets.
+            TypePart::Segment(SegmentArguments::Angle(arguments)) => match arguments.is_empty() {
+                true => ("Angle", None, None),
+                false => return,
+            },
+            TypePart::Segment(SegmentArguments::Paren { .. }) => ("Paren", None, None),
+            TypePart::Lifetime(LifetimeName(name)) => ("Lifetime", Some(name.as_str()), None),
+            TypePart::Const(ConstText(text)) => ("Const", None, Some(text)),
+            TypePart::AssocType(name) => ("AssocType", Some(name), None),
+            TypePart::AssocConst(name, ConstText(text)) => ("AssocConst", Some(name), Some(text)),
+            TypePart::AssocBound(name) => ("AssocBound", Some(name), None),
+            TypePart::LifetimeBound(LifetimeName(name)) => {
+                ("LifetimeBound", Some(name.as_str()), None)
+            }
+            TypePart::Captures => ("Captures", None, None),
+            TypePart::Captured(Captured::Lifetime(LifetimeName(name))) => {
+                ("CapturedLifetime", Some(name.as_str()), None)
+            }
+            TypePart::Captured(Captured::Param(name)) => {
+                ("CapturedParam", Some(name.as_str()), None)
+            }
+        };
         let row = BTreeMap::from([
-            (schema.type_id().to_string(), node.id().to_cozo_uuid()),
+            (schema.type_id().to_string(), type_id.clone()),
             (schema.place().to_string(), int_list(place)),
             (schema.kind().to_string(), DataValue::from(kind)),
             (

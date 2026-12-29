@@ -53,6 +53,10 @@ and validated before it is copied or staged.
   `corpus_*_type_graph` fixtures, `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`, `ploke_db_primary`,
   `ws_fixture_01_canonical` and `ws_fixture_01_member_single`. Not regenerated, as they need a key: the
   `corpus_*_openrouter_embeddings` fixtures. The registry is unchanged.
+- 2026-12-29, later: the bounds in types and items are stored in full. `path_argument` became `type_part` and also has the
+  lifetimes and `use<..>` of `dyn` and `impl` types, `trait_bound_type` got `is_paren`, `is_tilde_const`, `is_maybe` and
+  `binder`, `macro_type` got `brackets`, and `lifetime_bound` is new. A backup made before does not import. The same ten
+  fixtures as in the entry above were regenerated. The registry is unchanged.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

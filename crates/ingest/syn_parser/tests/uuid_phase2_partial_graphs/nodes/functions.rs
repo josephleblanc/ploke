@@ -300,6 +300,7 @@ pub fn print_for_cozo(node: &FunctionNode) -> String {
                     "  bounds: [{}]",
                     bounds
                         .iter()
+                        .filter_map(|bound| bound.trait_id())
                         .map(|b| format!("'{}'", b))
                         .collect::<Vec<_>>()
                         .join(", ")

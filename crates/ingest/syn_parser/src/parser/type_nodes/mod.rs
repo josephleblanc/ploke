@@ -14,8 +14,8 @@ mod path;
 pub use crate::parser::nodes::{SyntaxNode, TypeSyntax};
 pub use encoding::{Encoder, TypeEncoding};
 pub use path::{
-    Bound, ConstText, GenericArg, LifetimeName, PathPart, PathSegment, QualifiedSelf,
-    SegmentArguments, TypePath,
+    Bound, Captured, ConstText, GenericArg, LifetimeName, PathSegment, QualifiedSelf,
+    SegmentArguments, TypePart, TypePath,
 };
 
 use crate::parser::nodes::AnyTypeId;
@@ -68,16 +68,17 @@ impl TypeNode {
         }
     }
 
-    /// Calls `visit` for each type directly inside this one, with its kind and place, in the order of the source.
+    /// Calls `visit` for each part of this type that has a place, in the order of the source.
     ///
-    /// The place is empty where the kind can occur only once. In a path it is that of
+    /// The place is empty for a type of which there can be only one. In a path it is that of
     /// [`TypePath::visit_arguments`], and elsewhere the index in the list.
-    pub fn visit_children(
-        &self,
-        mut visit: impl FnMut(TypeContainmentKind, &[usize], ChildTypeId),
-    ) {
+    pub fn visit_parts<'a>(&'a self, visit: &mut impl FnMut(&[usize], TypePart<'a>)) {
         use ChildTypeId::{Ordinary, Trait};
         use TypeContainmentKind as Kind;
+        let child = |kind, id: OrdinaryTypeUseId| TypePart::Child(kind, Ordinary(id));
+        let mut bounds = |bounds: &'a [Bound]| {
+            path::visit_bounds(bounds, Kind::TraitBound, 0, &mut Vec::new(), visit);
+        };
         match self {
             Self::Named(node) => {
                 if let Some(QualifiedSelf {
@@ -85,64 +86,53 @@ impl TypeNode {
                     trait_ref,
                 }) = &node.qualified
                 {
-                    visit(Kind::QualifiedSelf, &[], Ordinary(*self_type));
+                    visit(&[], child(Kind::QualifiedSelf, *self_type));
                     if let Some(id) = trait_ref {
-                        visit(Kind::QualifiedTrait, &[], Trait((*id).into()));
+                        let id = Trait((*id).into());
+                        visit(&[], TypePart::Child(Kind::QualifiedTrait, id));
                     }
                 }
-                visit_path(&node.path, visit);
+                node.path.visit_arguments(visit);
             }
-            Self::Reference(node) => visit(Kind::Referenced, &[], Ordinary(node.referenced)),
-            Self::Slice(node) => visit(Kind::Element, &[], Ordinary(node.element)),
-            Self::Array(node) => visit(Kind::Element, &[], Ordinary(node.element)),
+            Self::Reference(node) => visit(&[], child(Kind::Referenced, node.referenced)),
+            Self::Slice(node) => visit(&[], child(Kind::Element, node.element)),
+            Self::Array(node) => visit(&[], child(Kind::Element, node.element)),
             Self::Tuple(node) => {
                 for (index, id) in node.elements.iter().enumerate() {
-                    visit(Kind::Element, &[index], Ordinary(*id));
+                    visit(&[index], child(Kind::Element, *id));
                 }
             }
             Self::Function(node) => {
                 for (index, id) in node.parameters.iter().enumerate() {
-                    visit(Kind::FunctionParam, &[index], Ordinary(*id));
+                    visit(&[index], child(Kind::FunctionParam, *id));
                 }
                 if let Some(id) = node.return_type {
-                    visit(Kind::FunctionReturn, &[], Ordinary(id));
+                    visit(&[], child(Kind::FunctionReturn, id));
                 }
             }
             Self::Never(_) | Self::Inferred(_) | Self::Macro(_) => {}
-            Self::RawPointer(node) => visit(Kind::Pointee, &[], Ordinary(node.pointee)),
-            Self::TraitObject(node) => visit_bounds(&node.bounds, visit),
-            Self::ImplTrait(node) => visit_bounds(&node.bounds, visit),
-            Self::TraitBound(node) => visit_path(&node.path, visit),
-            Self::Paren(node) => visit(Kind::Inner, &[], Ordinary(node.inner)),
+            Self::RawPointer(node) => visit(&[], child(Kind::Pointee, node.pointee)),
+            Self::TraitObject(node) => bounds(&node.bounds),
+            Self::ImplTrait(node) => bounds(&node.bounds),
+            Self::TraitBound(node) => node.path.visit_arguments(visit),
+            Self::Paren(node) => visit(&[], child(Kind::Inner, node.inner)),
         }
+    }
+
+    /// The types directly inside this one.
+    pub fn children(&self) -> Vec<ChildTypeId> {
+        let mut children = Vec::new();
+        self.visit_parts(&mut |_, part| {
+            if let TypePart::Child(_, id) = part {
+                children.push(id);
+            }
+        });
+        children
     }
 
     pub fn child_type_ids(&self) -> Vec<AnyTypeId> {
-        let mut ids = Vec::new();
-        self.visit_children(|_, _, id| ids.push(id.into()));
-        ids
+        self.children().into_iter().map(AnyTypeId::from).collect()
     }
-}
-
-fn visit_bounds(
-    bounds: &[TraitTypeUseId],
-    mut visit: impl FnMut(TypeContainmentKind, &[usize], ChildTypeId),
-) {
-    for (index, id) in bounds.iter().enumerate() {
-        visit(
-            TypeContainmentKind::TraitBound,
-            &[index],
-            ChildTypeId::Trait(*id),
-        );
-    }
-}
-
-fn visit_path(path: &TypePath, mut visit: impl FnMut(TypeContainmentKind, &[usize], ChildTypeId)) {
-    path.visit_arguments(&mut |place, part| {
-        if let PathPart::Child(kind, id) = part {
-            visit(kind, place, id);
-        }
-    });
 }
 
 /// A type inside another one, with the family that its position gives it.
@@ -303,7 +293,7 @@ impl_type_node_from!(RawPointerType, RawPointer);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct TraitObjectType {
     pub dyn_token: bool,
-    pub bounds: Vec<TraitTypeUseId>,
+    pub bounds: Vec<Bound>,
 }
 
 impl_type_node_from!(TraitObjectType, TraitObject);
@@ -311,7 +301,7 @@ impl_type_node_from!(TraitObjectType, TraitObject);
 /// `impl Trait` type syntax.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct ImplTraitType {
-    pub bounds: Vec<TraitTypeUseId>,
+    pub bounds: Vec<Bound>,
 }
 
 impl_type_node_from!(ImplTraitType, ImplTrait);
@@ -319,6 +309,14 @@ impl_type_node_from!(ImplTraitType, ImplTrait);
 /// Trait-bound type syntax, such as `Display` in `T: Display`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct TraitBoundType {
+    /// `(Tr)`
+    pub is_paren: bool,
+    /// `~const Tr`
+    pub is_tilde_const: bool,
+    /// `?Sized`
+    pub is_maybe: bool,
+    /// `'a` in `for<'a> Tr<'a>`. An empty `for<>` is left out.
+    pub binder: Vec<LifetimeName>,
     pub path: TypePath,
 }
 
@@ -336,7 +334,19 @@ impl_type_node_from!(ParenType, Paren);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct MacroType {
     pub name: String,
+    pub brackets: MacroBrackets,
+    /// What is in the brackets.
     pub tokens: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
+pub enum MacroBrackets {
+    /// `m!(..)`
+    Paren,
+    /// `m!{..}`
+    Brace,
+    /// `m![..]`
+    Bracket,
 }
 
 impl_type_node_from!(MacroType, Macro);

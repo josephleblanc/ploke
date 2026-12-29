@@ -955,6 +955,10 @@ mod tests {
 
     fn bound_id() -> TraitBoundTypeId {
         node_id(TraitBoundType {
+            is_paren: false,
+            is_tilde_const: false,
+            is_maybe: false,
+            binder: Vec::new(),
             path: path("Display"),
         })
     }

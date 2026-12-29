@@ -339,15 +339,45 @@ mod one_id {
     }
 
     #[test]
-    #[ignore = "3.1: `Box<dyn A + 'a>` and `Box<dyn A>` have one type ID"]
     fn object_lifetime_id() {
         assert_eq!(OBJECT_LIFETIME.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `Box<dyn A + 'a>` is that of `Box<dyn A>`"]
     fn object_lifetime_shape() {
         assert_eq!(OBJECT_LIFETIME.share_shape(), [false; 2]);
+    }
+
+    /// Types that differ only in a modifier of a bound.
+    #[test]
+    fn bound_modifiers() {
+        let pairs = [
+            ("dyn Fn(&u8)", "dyn for<'c> Fn(&u8)"),
+            ("dyn for<'c> Fn(&u8)", "dyn for<'d> Fn(&u8)"),
+            ("dyn Send + 'a", "dyn 'a + Send"),
+            ("dyn Send + 'a", "dyn Send + 'b"),
+            ("dyn Send", "dyn (Send)"),
+            ("m!(u8)", "m![u8]"),
+        ];
+        for (first, second) in pairs {
+            let pair = Pair {
+                items: "",
+                first,
+                second,
+            };
+            assert_eq!(pair.share_id(), [false; 2], "{first} and {second}");
+            assert_eq!(pair.share_shape(), [false; 2], "{first} and {second}");
+        }
+        // `syn` 1 does not know these.
+        for (first, second) in [
+            ("impl Send + use<'a>", "impl Send + use<'b>"),
+            ("impl Tr<A: ~const Send>", "impl Tr<A: Send>"),
+        ] {
+            let lib = format!("pub fn f<'a, 'b>(_: {first}, _: {second}) {{}}\n");
+            let package = Package::parse("2021", &[("src/lib.rs", &lib)]);
+            let params = package.params("f");
+            assert_ne!(params[0], params[1], "{first} and {second}");
+        }
     }
 
     #[test]
@@ -372,7 +402,6 @@ mod one_id {
 
     /// `?Sized` takes a requirement away, `Sized` states it.
     #[test]
-    #[ignore = "3.1: the bounds `?Sized` and `Sized` have one type ID"]
     fn maybe_sized_id() {
         let lib = "pub fn f<T: ?Sized, U: Sized>(_: &T, _: U) {}\n";
         let found = both(lib, |package| {
@@ -383,7 +412,6 @@ mod one_id {
     }
 
     #[test]
-    #[ignore = "section 4: `?Sized` is stored as the bound `Sized`"]
     fn maybe_sized_shape() {
         let bound = |lib: &str| {
             both(lib, |package| {
@@ -401,7 +429,7 @@ mod one_id {
         let lib = "pub trait Tr { type A<U>: Into<U>; type B<U>: Into<U>; }\n";
         let found = both(lib, |package| {
             let types = &package.graph.traits()[0].assoc_types;
-            let bounds = [0, 1].map(|at| types[at].bounds[0].bound_type_id);
+            let bounds = [0, 1].map(|at| &types[at].bounds[0]);
             bounds[0] == bounds[1]
         });
         assert_eq!(found, [false; 2]);
@@ -636,7 +664,6 @@ mod parts {
     }
 
     #[test]
-    #[ignore = "section 4: `where Vec<Foo>: 'static` is dropped with its subject"]
     fn lifetime_predicate() {
         let lib = "pub struct Foo;\npub fn f() where Vec<Foo>: 'static {}\n";
         let found = both(lib, |package| {

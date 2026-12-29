@@ -1,4 +1,4 @@
-use crate::parser::type_slots::TraitTypeUseId;
+use crate::parser::type_nodes::Bound;
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
@@ -31,7 +31,7 @@ pub struct TraitNode {
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(checked_by = TypeSlots)]
-    pub super_traits: Vec<TraitTypeUseId>,
+    pub super_traits: Vec<Bound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,

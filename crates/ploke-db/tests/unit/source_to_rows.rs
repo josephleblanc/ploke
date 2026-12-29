@@ -47,7 +47,7 @@ static mut TOTAL: *const u8 = std::ptr::null();
 macro_rules! lamp { () => {}; }
 /// Sells them.
 #[inline(always)]
-pub fn sell<F: Fn(u8) -> u8>(price: F, _: &dyn Form<Unit = u8, SIDES = 1>) -> impl Iterator<Item = u8> where F: Send { std::iter::once(price(1)) }
+pub fn sell<F: Fn(u8) -> u8>(price: F, _: &dyn Form<Unit = u8, SIDES = 1>) -> impl Iterator<Item = u8> + use<F> where F: 'static + Send { std::iter::once(price(1)) }
 const _: () = { fn hidden() -> ! { loop {} } };
 use shapes::inner::{self, Unit as Nothing};
 extern crate std as base;
@@ -55,7 +55,7 @@ extern crate std as base;
 pub struct Gone;
 "#;
 const SHAPES: &str = r#"/// Has sides.
-pub trait Shape: Sized {
+pub trait Shape: 'static + Sized {
     const SIDES: usize;
     /// Of the area.
     type Unit: Copy;
@@ -173,7 +173,25 @@ impl Tables {
                 };
                 format!("{qualifier}{}", self.path_text(row, id))
             }
-            "trait_bound_type" => self.path_text(row, id),
+            "trait_bound_type" => {
+                let binder = row["binder"].get_slice().unwrap().iter();
+                let binder: Vec<_> = binder.map(|name| format!("'{}", text(name))).collect();
+                let binder = match binder.is_empty() {
+                    true => String::new(),
+                    false => format!("for<{}> ", binder.join(", ")),
+                };
+                let sign = |column: &str, sign: &'static str| match row[column].get_bool().unwrap()
+                {
+                    true => sign,
+                    false => "",
+                };
+                let signs = [sign("is_tilde_const", "~const "), sign("is_maybe", "?")].concat();
+                let bound = format!("{signs}{binder}{}", self.path_text(row, id));
+                match row["is_paren"].get_bool().unwrap() {
+                    true => format!("({bound})"),
+                    false => bound,
+                }
+            }
             "reference_type" => {
                 let life = row["lifetime"]
                     .get_str()
@@ -210,11 +228,23 @@ impl Tables {
                 } else {
                     ""
                 };
-                format!("{word}{}", list("trait_bounds", " + "))
+                format!("{word}{}", self.arguments(id, &[]).join(" + "))
             }
-            "impl_trait_type" => format!("impl {}", list("trait_bounds", " + ")),
+            "impl_trait_type" => format!("impl {}", self.arguments(id, &[]).join(" + ")),
             "paren_type" => format!("({})", self.show(&row["inner_type"])),
-            "macro_type" => format!("{}!({})", text(&row["name"]), text(&row["tokens"])),
+            "macro_type" => {
+                let [open, close] = match text(&row["brackets"]).as_str() {
+                    "Paren" => ["(", ")"],
+                    "Brace" => ["{", "}"],
+                    "Bracket" => ["[", "]"],
+                    other => panic!("{other} is not a kind of brackets"),
+                };
+                format!(
+                    "{}!{open}{}{close}",
+                    text(&row["name"]),
+                    text(&row["tokens"])
+                )
+            }
             _ => panic!("the text of a `{table}` is not known here"),
         }
     }
@@ -224,7 +254,7 @@ impl Tables {
         let names = row["path"].get_slice().unwrap().iter().map(text);
         let segments = names.enumerate().map(|(index, name)| {
             let place = [DataValue::from(index as i64)];
-            let kinds = self.with("path_argument", "type_id", id);
+            let kinds = self.with("type_part", "type_id", id);
             let mut kinds = kinds.filter(|part| part["place"].get_slice() == Some(&place));
             let arguments = self.arguments(id, &place);
             let kind = kinds
@@ -252,7 +282,7 @@ impl Tables {
         format!("{global}{}", segments.collect::<Vec<_>>().join("::"))
     }
 
-    /// The arguments of a segment or of an associated type, by the rows directly below `place`.
+    /// The arguments of a segment or of an associated type, or the bounds of a type, by the rows directly below `place`.
     fn arguments(&self, id: Uuid, place: &[DataValue]) -> Vec<String> {
         let mut found = BTreeMap::<DataValue, String>::new();
         let below = |part: &&Row| {
@@ -267,17 +297,23 @@ impl Tables {
         for part in children.filter(in_path).filter(below) {
             let ty = self.show(&part["child_type_id"]);
             let shown = match text(&part["kind"]).as_str() {
-                "Argument" | "ParenInput" => ty,
+                "Argument" | "ParenInput" | "TraitBound" => ty,
                 "ParenOutput" => format!("-> {ty}"),
                 "AssocType" => format!("= {ty}"),
                 other => panic!("the text of `{other}` is not known here"),
             };
             found.insert(part["place"].clone(), shown);
         }
-        for part in self.with("path_argument", "type_id", id).filter(below) {
+        for part in self.with("type_part", "type_id", id).filter(below) {
             let at = part["place"].clone();
             let shown = match text(&part["kind"]).as_str() {
-                "Lifetime" => format!("'{}", text(&part["name"])),
+                "Lifetime" | "LifetimeBound" => format!("'{}", text(&part["name"])),
+                "CapturedLifetime" => format!("'{}", text(&part["name"])),
+                "CapturedParam" => text(&part["name"]),
+                "Captures" => {
+                    let captured = self.arguments(id, at.get_slice().unwrap());
+                    format!("use<{}>", captured.join(", "))
+                }
                 "Const" => text(&part["text"]),
                 "AssocConst" => format!("{} = {}", text(&part["name"]), text(&part["text"])),
                 "AssocType" => format!("{} {}", text(&part["name"]), found[&at]),

@@ -24,7 +24,7 @@ file_mod: file_docs="Lamps for sale." file_hash=some file_path="ROOT/src/lib.rs"
 file_mod: file_hash=some file_path="ROOT/src/odd/place.rs" items=[found@place:1] namespace=lamps owner_id=placed@place:1
 file_mod: file_hash=some file_path="ROOT/src/shapes.rs" items=[Shape@shapes:1, inner@shapes:10] namespace=lamps owner_id=shapes@shapes:1
 function: body="{ loop { } }" id=hidden@lib:41 module_id=crate@lib:1 name="hidden" return_type_id=! span="fn hidden() -> ! { loop {} }" tracking_hash=some vis_kind="inherited"
-function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:38 module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<Item = u8> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
+function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:38 module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<Item = u8> + use<F> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
 function: body="{ }" cfgs=["not (test)"] id=found@place:1 module_id=placed@place:1 name="found" span="#[cfg(not(test))" to "(u8)) {}" tracking_hash=some vis_kind="public"
 generic_const: id=Lamp@lib:9.N name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
 generic_lifetime: bounds=["a"] id=Lamp@lib:9.b name="b" owner_id=Lamp@lib:9 param_index=1
@@ -41,6 +41,8 @@ import: id=Nothing@lib:42 import_kind="UseStatement" is_glob=false is_self_impor
 import: id=base@lib:43 import_kind="ExternCrate" is_glob=false is_self_import=false name="base" original_name="std" source_path=["std"] span="extern crate std as base;" visible_name="base"
 import: id=inner@lib:42 import_kind="UseStatement" is_glob=false is_self_import=true name="inner" source_path=["shapes", "inner"] span="self" vis_kind="inherited" visible_name="inner"
 import: id=shapes::*@lib:7 import_kind="UseStatement" is_glob=true is_self_import=false name="shapes::*" source_path=["shapes"] span="*" vis_kind="inherited" visible_name="shapes::*"
+lifetime_bound: name="static" owner_id=Shape@shapes:1 place=[0]
+lifetime_bound: name="static" owner_id=sell@lib:38 place=[0, 0]
 macro: body="() => { } ;" docstring="Makes one." id=lamp@lib:35 kind="Declarative" name="lamp" span="/// Makes one.\n#" to "=> {}; }" tracking_hash=some vis_kind="public"
 method: body="{ (0 , 0) }" id=area@lib:26 name="area" owner_id=impl@lib:23 span="fn area(&self) -" to "(0, 0) }" tracking_hash=some vis_kind="inherited"
 method: body="{ Self :: SIDES * 2 }" cfgs=["not (feature = \"dim\")"] id=double@shapes:7 name="double" owner_id=Shape@shapes:1 span="#[cfg(not(featur" to "ES * 2 }" tracking_hash=some vis_kind="public"
@@ -57,18 +59,20 @@ param: function_id=found@place:1 is_mutable=false is_self=false name="call" para
 param: function_id=found@place:1 is_mutable=false is_self=false name="odd" param_index=2 type_id=(u8)
 param: function_id=sell@lib:38 is_mutable=false is_self=false name="price" param_index=0 type_id=F
 param: function_id=sell@lib:38 is_mutable=false is_self=false param_index=1 type_id=&dyn Form<Unit = u8, SIDES = 1>
-path_argument: kind="AssocConst" name="SIDES" place=[0, 1] text="1" type_id=Form<Unit = u8, SIDES = 1>
-path_argument: kind="AssocType" name="Item" place=[0, 0] type_id=Iterator<Item = u8>
-path_argument: kind="AssocType" name="Unit" place=[0, 0] type_id=Form<Unit = u8, SIDES = 1>
-path_argument: kind="Lifetime" name="_" place=[0, 0] type_id=Lamp<'_, '_>
-path_argument: kind="Lifetime" name="_" place=[0, 1] type_id=Lamp<'_, '_>
-path_argument: kind="Lifetime" name="a" place=[0, 0] type_id=Lamp<'a, 'a>
-path_argument: kind="Lifetime" name="a" place=[0, 0] type_id=Lamp<'a, 'b>
-path_argument: kind="Lifetime" name="a" place=[0, 1] type_id=Lamp<'a, 'a>
-path_argument: kind="Lifetime" name="b" place=[0, 1] type_id=Lamp<'a, 'b>
-path_argument: kind="Lifetime" name="static" place=[2, 0] type_id=super::super::Lamp<'static, 'static>
-path_argument: kind="Lifetime" name="static" place=[2, 1] type_id=super::super::Lamp<'static, 'static>
-path_argument: kind="Paren" place=[0] type_id=Fn(u8) -> u8
+type_part: kind="AssocConst" name="SIDES" place=[0, 1] text="1" type_id=Form<Unit = u8, SIDES = 1>
+type_part: kind="AssocType" name="Item" place=[0, 0] type_id=Iterator<Item = u8>
+type_part: kind="AssocType" name="Unit" place=[0, 0] type_id=Form<Unit = u8, SIDES = 1>
+type_part: kind="CapturedParam" name="F" place=[1, 0] type_id=impl Iterator<Item = u8> + use<F>
+type_part: kind="Captures" place=[1] type_id=impl Iterator<Item = u8> + use<F>
+type_part: kind="Lifetime" name="_" place=[0, 0] type_id=Lamp<'_, '_>
+type_part: kind="Lifetime" name="_" place=[0, 1] type_id=Lamp<'_, '_>
+type_part: kind="Lifetime" name="a" place=[0, 0] type_id=Lamp<'a, 'a>
+type_part: kind="Lifetime" name="a" place=[0, 0] type_id=Lamp<'a, 'b>
+type_part: kind="Lifetime" name="a" place=[0, 1] type_id=Lamp<'a, 'a>
+type_part: kind="Lifetime" name="b" place=[0, 1] type_id=Lamp<'a, 'b>
+type_part: kind="Lifetime" name="static" place=[2, 0] type_id=super::super::Lamp<'static, 'static>
+type_part: kind="Lifetime" name="static" place=[2, 1] type_id=super::super::Lamp<'static, 'static>
+type_part: kind="Paren" place=[0] type_id=Fn(u8) -> u8
 static: id=TOTAL@lib:34 is_mutable=true name="TOTAL" span="static mut TOTAL" to ":null();" tracking_hash=some ty_id=*const u8 value="std :: ptr :: null ()" vis_kind="inherited"
 struct: cfgs=["not (feature = \"dim\")"] docstring="Gives light." id=Lamp@lib:9 name="Lamp" span="/// Gives light." to " 'b>>,\n}" tracking_hash=some vis_kind="public"
 struct: id=Pair@shapes:11 name="Pair" span="pub struct Pair(" to "tatic>);" tracking_hash=some vis_kind="public"
@@ -135,7 +139,7 @@ trait: docstring="Has sides." id=Shape@shapes:1 methods=[area@shapes:6, double@s
 type_alias: docstring="Many lamps." id=Lamps@lib:30 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp<'a, 'a>> vis_kind="public"
 type_contains: child_type_id=&'b mut Lamp<'a, 'b> kind="Argument" parent_type_id=Option<&'b mut Lamp<'a, 'b>> place=[0, 0]
 type_contains: child_type_id=Form<Unit = u8, SIDES = 1> kind="TraitBound" parent_type_id=dyn Form<Unit = u8, SIDES = 1> place=[0]
-type_contains: child_type_id=Iterator<Item = u8> kind="TraitBound" parent_type_id=impl Iterator<Item = u8> place=[0]
+type_contains: child_type_id=Iterator<Item = u8> kind="TraitBound" parent_type_id=impl Iterator<Item = u8> + use<F> place=[0]
 type_contains: child_type_id=Lamp<'a, 'a> kind="Argument" parent_type_id=Vec<Lamp<'a, 'a>> place=[0, 0]
 type_contains: child_type_id=Lamp<'a, 'b> kind="Referenced" parent_type_id=&'b mut Lamp<'a, 'b>
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self
@@ -186,7 +190,7 @@ type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="Functio
 type_use: id=FunctionParam of sell@lib:38 owner_id=sell@lib:38 role="FunctionParam" root_type_id=&dyn Form<Unit = u8, SIDES = 1>
 type_use: id=FunctionParam of sell@lib:38 owner_id=sell@lib:38 role="FunctionParam" root_type_id=F
 type_use: id=FunctionReturn of hidden@lib:41 owner_id=hidden@lib:41 role="FunctionReturn" root_type_id=!
-type_use: id=FunctionReturn of sell@lib:38 owner_id=sell@lib:38 role="FunctionReturn" root_type_id=impl Iterator<Item = u8>
+type_use: id=FunctionReturn of sell@lib:38 owner_id=sell@lib:38 role="FunctionReturn" root_type_id=impl Iterator<Item = u8> + use<F>
 type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 role="GenericBound" root_type_id=Clone
 type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 role="GenericBound" root_type_id=Send
 type_use: id=GenericBound of sell@lib:38 owner_id=sell@lib:38 role="GenericBound" root_type_id=Fn(u8) -> u8
@@ -239,9 +243,9 @@ type_use_param_slot: param_index=1 type_use_id=FunctionParam of found@place:1
 type_use_param_slot: param_index=1 type_use_id=FunctionParam of sell@lib:38
 type_use_param_slot: param_index=1 type_use_id=MethodParam of glow@lib:20
 type_use_param_slot: param_index=2 type_use_id=FunctionParam of found@place:1
-type_use_trait_super_slot: supertrait_index=0 type_use_id=TraitSuper of Shape@shapes:1
-type_use_where_bound_slot: bound_index=0 predicate_index=0 type_use_id=WherePredicateBound of sell@lib:38
-type_use_where_generic_param_bound_slot: bound_index=0 containing_owner_id=sell@lib:38 predicate_index=0 type_use_id=WhereGenericParamBound of sell@lib:38.F
+type_use_trait_super_slot: supertrait_index=1 type_use_id=TraitSuper of Shape@shapes:1
+type_use_where_bound_slot: bound_index=1 predicate_index=0 type_use_id=WherePredicateBound of sell@lib:38
+type_use_where_generic_param_bound_slot: bound_index=1 containing_owner_id=sell@lib:38 predicate_index=0 type_use_id=WhereGenericParamBound of sell@lib:38.F
 type_use_where_subject_slot: predicate_index=0 type_use_id=WherePredicateSubject of sell@lib:38
 union: id=Bits@lib:29 name="Bits" span="pub union Bits {" to "16; 2] }" tracking_hash=some vis_kind="public"
 variant: discriminant="3" id=Mode@lib:28.Off index=0 name="Off" owner_id=Mode@lib:28

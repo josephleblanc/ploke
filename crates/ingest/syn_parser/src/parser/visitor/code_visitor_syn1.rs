@@ -13,9 +13,8 @@ use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
-use super::type_processing_syn1::{
-    convert_bound, get_or_create_trait_bound_type, get_or_create_type,
-};
+use super::type_processing::{get_or_create_trait_type, type_bounds};
+use super::type_processing_syn1::{convert_bound, get_or_create_type};
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -75,17 +74,7 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
     }
 }
 
-fn trait_bound_from_path_syn1(path: syn1::Path) -> syn1::TraitBound {
-    syn1::TraitBound {
-        paren_token: None,
-        modifier: syn1::TraitBoundModifier::None,
-        lifetimes: None,
-        path,
-    }
-}
-
 use crate::parser::relations::*;
-use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
@@ -1980,8 +1969,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process trait type if it's a trait impl
         let trait_type_id = item_impl.trait_.as_ref().map(|(_, path, _)| {
-            let trait_bound = trait_bound_from_path_syn1(path.clone());
-            get_or_create_trait_bound_type(self.state, &trait_bound)
+            let path = path.clone();
+            let ty = syn1::Type::Path(syn1::TypePath { qself: None, path });
+            get_or_create_trait_type(self.state, &convert_type_syn1_to_syn2(&ty))
         });
 
         // Process associated items
@@ -2359,22 +2349,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let where_predicates = self.process_where_predicates_syn1(&item_trait.generics);
 
         // Process super traits
-        let super_traits: Vec<TraitTypeUseId> = item_trait
-            .supertraits
-            .iter()
-            .filter_map(|bound| {
-                // Use filter_map to handle non-trait bounds if necessary
-                match bound {
-                    syn1::TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(self.state, trait_bound))
-                    }
-                    syn1::TypeParamBound::Lifetime(_) => {
-                        // We don't store lifetime bounds as supertrait TypeIds currently
-                        None
-                    }
-                }
-            })
-            .collect();
+        let super_traits: Vec<_> = item_trait.supertraits.iter().map(convert_bound).collect();
+        let super_traits = type_bounds(self.state, &super_traits);
 
         // Pop the trait's ID from the scope stack AFTER processing its generics/supertraits
         // Note: This pop happens *before* visiting children, which might be incorrect

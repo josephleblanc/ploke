@@ -573,7 +573,7 @@ fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
 pub enum ExpectedGenericParam {
     Type {
         name: &'static str,
-        /// Of traits. The parser leaves out lifetimes, as in `T: 'a`.
+        /// Of traits and lifetimes.
         bounds_count: usize,
         default_is_some: bool,
     },

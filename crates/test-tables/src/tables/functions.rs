@@ -887,11 +887,11 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 generic_params: vec![
                     lifetime_param("a", vec![]),
                     lifetime_param("b", vec!["a"]),
-                    // `T: Clone + 'a` has one trait.
-                    type_param("T", 1),
+                    // `Clone + 'a`.
+                    type_param("T", 2),
                     const_param("N"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about lifetimes is not in the node.
+                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
                 where_predicates: vec![where_predicate(2), where_predicate(1)],
                 attributes: vec![
                     attribute("inline", &[]),

@@ -38,6 +38,7 @@ const PLAIN: Package = Package {
         impl !Send for Bits {}
         trait Seen {}
         impl<'a> Seen for dyn std::fmt::Debug + Send + 'a {}
+        impl Seen for dyn for<'x> Fn(&'x u8) + 'static {}
         impl Seen for fn(u8, &str) -> *const [Lamp<u8>; 3] {}
         impl Seen for (<u8 as std::ops::Add>::Output,) {}
         extern "C" { fn outside(); static ERRNO: u8; }
@@ -68,7 +69,8 @@ const PLAIN: Package = Package {
 1 assoc type crate::<Shape for &[(u8, Colour)]>::Unit
 1 impl crate::<!Send for Bits>
 1 trait crate::Seen
-1 impl crate::<Seen for dyn Debug + Send>
+1 impl crate::<Seen for dyn Debug + Send + 'a>
+1 impl crate::<Seen for dyn for<'x> Fn + 'static>
 1 impl crate::<Seen for fn(u8, &str) -> *[Lamp; _]>
 1 impl crate::<Seen for (Output)>
 1 fn crate::outside
