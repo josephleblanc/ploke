@@ -133,38 +133,45 @@ fn differences(
     replaced: BTreeSet<Uuid>,
 ) -> Result<CrateUpdate, TransformError> {
     let mut change = CrateChange::default();
-    let mut ids = BTreeSet::new();
+    let mut ids = Vec::new();
     let mut writes = BTreeMap::new();
 
     let mut tables = parsed.0.into_inner();
     // Its rows come from the IDs in the other tables.
     let id_crate = IdCrateSchema::SCHEMA.relation;
     let (id_table, _) = tables.remove(id_crate).ok_or_else(|| no_table(id_crate))?;
+    let old_ids = id_table.crate_rows(db, &replaced)?;
 
     for (table, new) in tables.into_values() {
         for key in new.keys() {
-            ids.insert(first_id(key)?);
+            ids.push(first_id(key)?);
         }
-        let old = table.crate_rows(db, &replaced)?;
+        // Without an ID of these crates no table has a row of them. To ask each would take longer than to store a
+        // small crate.
+        let old = match old_ids.is_empty() {
+            true => Rows::new(),
+            false => table.crate_rows(db, &replaced)?,
+        };
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
         }
         change.rows += table.push_changes(old, new, &mut writes);
     }
 
+    // All at once, which is faster than one by one.
+    let ids: BTreeSet<_> = ids.into_iter().collect();
     let owner = DataValue::Uuid(UuidWrapper(namespace));
     let new = ids
         .iter()
         .map(|id| (vec![DataValue::Uuid(UuidWrapper(*id))], vec![owner.clone()]))
         .collect();
-    let old = id_table.crate_rows(db, &replaced)?;
-    for key in old.keys() {
+    for key in old_ids.keys() {
         let id = first_id(key)?;
         if !ids.contains(&id) {
             change.removed.insert(id);
         }
     }
-    change.rows += id_table.push_changes(old, new, &mut writes);
+    change.rows += id_table.push_changes(old_ids, new, &mut writes);
 
     Ok(CrateUpdate { change, writes })
 }
@@ -407,6 +414,8 @@ impl Table {
         new: Rows,
         writes: &mut BTreeMap<String, NamedRows>,
     ) -> usize {
+        // The rows are copied. Moving them made storing a large crate slower, as Cozo then reads them from all over
+        // the memory.
         let gone = old.iter().filter(|(key, _)| !new.contains_key(*key));
         let written = new
             .iter()
