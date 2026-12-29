@@ -296,12 +296,6 @@ impl ToCozoUuid for GenericParamNodeId {
     }
 }
 
-impl ToCozoUuid for TypeId {
-    fn to_cozo_uuid(self) -> DataValue {
-        DataValue::Uuid(UuidWrapper(self.uuid()))
-    }
-}
-
 pub mod test_ids {
     use ploke_core::NodeId;
 

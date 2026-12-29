@@ -2,7 +2,6 @@ use tracing::instrument;
 
 use crate::schema::edges::{TypeContainsSchema, int_list};
 use crate::schema::types::*;
-use syn_parser::parser::nodes::AnyTypeId;
 use syn_parser::parser::type_nodes::{
     Abi, Bound, Captured, ConstText, LifetimeName, MacroBrackets, SegmentArguments, TypePart,
     TypePath,
@@ -257,9 +256,7 @@ fn put_parts(db: &impl PutRow, node: &TypeNode) -> Result<(), TransformError> {
         }
         let (kind, name, text) = match part {
             TypePart::Child(kind, child) => {
-                let child = AnyTypeId::from(child).to_cozo_uuid();
-                let parent = type_id.clone();
-                result = TypeContainsSchema::insert_relation(db, parent, child, kind, place);
+                result = TypeContainsSchema::insert_relation(db, node.id(), child, kind, place);
                 return;
             }
             TypePart::Segment(SegmentArguments::None) => return,

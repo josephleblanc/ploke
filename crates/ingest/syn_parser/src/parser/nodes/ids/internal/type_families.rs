@@ -469,7 +469,7 @@ macro_rules! define_node_type_target_family {
 
         impl $Family {
             #[inline]
-            pub fn base_id(&self) -> ploke_core::NodeId {
+            pub(super) fn base_id(&self) -> ploke_core::NodeId {
                 match *self {
                     Self::$Variant(id) => id.base_id(),
                 }
@@ -542,7 +542,7 @@ macro_rules! define_node_type_target_family {
 
         impl $Family {
             #[inline]
-            pub fn base_id(&self) -> ploke_core::NodeId {
+            pub(super) fn base_id(&self) -> ploke_core::NodeId {
                 match *self {
                     Self::$FirstVariant(id) => id.base_id(),
                     $(
@@ -866,14 +866,12 @@ impl From<TraitTypeSourceId> for AnyTypeId {
     }
 }
 
-impl TryFrom<TypeSourceId> for TraitTypeSourceId {
-    type Error = TryFromTraitTypeSourceError;
-
+impl From<TypeSourceId> for TraitTypeSourceId {
     #[inline]
-    fn try_from(value: TypeSourceId) -> Result<Self, Self::Error> {
-        match value {
-            TypeSourceId::Named(id) => Ok(Self::Named(id)),
-            TypeSourceId::TraitBound(id) => Ok(Self::TraitBound(id)),
+    fn from(id: TypeSourceId) -> Self {
+        match id {
+            TypeSourceId::Named(id) => Self::Named(id),
+            TypeSourceId::TraitBound(id) => Self::TraitBound(id),
         }
     }
 }

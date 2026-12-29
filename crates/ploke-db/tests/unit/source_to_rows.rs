@@ -370,14 +370,9 @@ fn ends(file: &str, span: &DataValue) -> String {
     format!("{:?} to {:?}", &item[..16], &item[item.len() - 8..])
 }
 
-/// Two values that are stored wrongly (F108): the kind of lifetimes and constants, and the visibility of
-/// `extern crate`.
+/// A value that is stored wrongly (F108): the visibility of `extern crate`.
 fn wrong(table: &str, row: &Row, column: &str) -> bool {
-    match column {
-        "kind" => ["generic_const", "generic_lifetime"].contains(&table),
-        "vis_kind" => table == "import" && text(&row["import_kind"]) == "ExternCrate",
-        _ => false,
-    }
+    column == "vis_kind" && table == "import" && text(&row["import_kind"]) == "ExternCrate"
 }
 
 /// Tables that repeat the rows of another one in another order. `type_graph_queries::reach` compares each pair.

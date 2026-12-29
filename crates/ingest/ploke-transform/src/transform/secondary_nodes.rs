@@ -161,7 +161,7 @@ fn process_generic_params(
                     schema.param_index().to_string(),
                     DataValue::Num(cozo::Num::Int(i)),
                 ),
-                (schema.kind().to_string(), DataValue::Str("Type".into())),
+                (schema.kind().to_string(), DataValue::Str("Lifetime".into())),
                 (schema.name().to_string(), name),
                 (
                     schema.bounds().to_string(),
@@ -184,7 +184,7 @@ fn process_generic_params(
                     schema.param_index().to_string(),
                     DataValue::Num(cozo::Num::Int(i)),
                 ),
-                (schema.kind().to_string(), DataValue::Str("Type".into())),
+                (schema.kind().to_string(), DataValue::Str("Const".into())),
                 (schema.name().to_string(), name),
                 (schema.type_id().to_string(), type_id.to_cozo_uuid()),
                 (schema.default().to_string(), default),

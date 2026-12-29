@@ -12,10 +12,10 @@ use cozo::{Db, MemStorage};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use syn_parser::parser::nodes::ToCozoUuid;
+use syn_parser::parser::nodes::{AnyTypeId, ToCozoUuid};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
-use syn_parser::parser::type_nodes::TypeContainmentKind;
+use syn_parser::parser::type_nodes::{ChildTypeId, TypeContainmentKind};
 use syn_parser::utils::LogStyle;
 
 define_schema!(SyntacticRelationSchema {
@@ -424,11 +424,13 @@ impl TypeContainsSchema {
 
     pub fn insert_relation(
         db: &impl PutRow,
-        parent_type_id: cozo::DataValue,
-        child_type_id: cozo::DataValue,
+        parent: AnyTypeId,
+        child: ChildTypeId,
         kind: TypeContainmentKind,
         place: &[usize],
     ) -> Result<(), TransformError> {
+        let parent_type_id = parent.to_cozo_uuid();
+        let child_type_id = AnyTypeId::from(child).to_cozo_uuid();
         let link = [
             ("child_type_id", child_type_id.clone()),
             ("parent_type_id", parent_type_id.clone()),
