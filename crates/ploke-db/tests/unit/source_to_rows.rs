@@ -66,7 +66,7 @@ pub trait Shape: 'static + Sized {
 /// Hidden.
 pub(crate) mod inner { pub struct Unit; pub struct Pair(pub u8, super::super::Lamp<'static, 'static>); }
 "#;
-const PLACE: &str = "#[cfg(not(test))]\npub fn found(call: unsafe extern \"C\" fn(u8), any: *mut [u8], odd: (u8)) {}\n";
+const PLACE: &str = "#[cfg(not(test))]\npub fn found(call: for<'a> unsafe extern \"C\" fn(size: &'a u8, ...), any: *mut [u8], odd: (u8)) {}\n";
 
 type Row = BTreeMap<String, DataValue>;
 
@@ -159,6 +159,14 @@ impl Tables {
                 .collect();
             parts.into_values().collect::<Vec<_>>().join(", ")
         };
+        let binder = || {
+            let names = row["binder"].get_slice().unwrap().iter();
+            let names: Vec<_> = names.map(|name| format!("'{}", text(name))).collect();
+            match names.is_empty() {
+                true => String::new(),
+                false => format!("for<{}> ", names.join(", ")),
+            }
+        };
         let mutable = |other: &'static str| match row["is_mutable"].get_bool().unwrap() {
             true => "mut ",
             false => other,
@@ -174,19 +182,13 @@ impl Tables {
                 format!("{qualifier}{}", self.path_text(row, id))
             }
             "trait_bound_type" => {
-                let binder = row["binder"].get_slice().unwrap().iter();
-                let binder: Vec<_> = binder.map(|name| format!("'{}", text(name))).collect();
-                let binder = match binder.is_empty() {
-                    true => String::new(),
-                    false => format!("for<{}> ", binder.join(", ")),
-                };
                 let sign = |column: &str, sign: &'static str| match row[column].get_bool().unwrap()
                 {
                     true => sign,
                     false => "",
                 };
                 let signs = [sign("is_tilde_const", "~const "), sign("is_maybe", "?")].concat();
-                let bound = format!("{signs}{binder}{}", self.path_text(row, id));
+                let bound = format!("{signs}{}{}", binder(), self.path_text(row, id));
                 match row["is_paren"].get_bool().unwrap() {
                     true => format!("({bound})"),
                     false => bound,
@@ -218,8 +220,9 @@ impl Tables {
                     }
                 };
                 let words = [word("is_unsafe"), word("is_extern")].join(" ");
-                let (params, output) = (parts("FunctionParam"), parts("FunctionReturn"));
-                format!("{words} {} fn({params}) {output}", row["abi"])
+                let (params, output) =
+                    (self.arguments(id, &[]).join(", "), parts("FunctionReturn"));
+                format!("{}{words} {} fn({params}) {output}", binder(), row["abi"])
                     .trim()
                     .to_string()
             }
@@ -294,13 +297,13 @@ impl Tables {
         };
         let children = self.with("type_contains", "parent_type_id", id);
         let in_path = |part: &&Row| {
-            let elsewhere = ["QualifiedSelf", "QualifiedTrait"];
+            let elsewhere = ["QualifiedSelf", "QualifiedTrait", "FunctionReturn"];
             !elsewhere.contains(&text(&part["kind"]).as_str())
         };
         for part in children.filter(in_path).filter(below) {
             let ty = self.show(&part["child_type_id"]);
             let shown = match text(&part["kind"]).as_str() {
-                "Argument" | "ParenInput" | "TraitBound" => ty,
+                "Argument" | "ParenInput" | "TraitBound" | "FunctionParam" => ty,
                 "ParenOutput" => format!("-> {ty}"),
                 "AssocType" => format!("= {ty}"),
                 other => panic!("the text of `{other}` is not known here"),
@@ -320,6 +323,8 @@ impl Tables {
                 "Const" => text(&part["text"]),
                 "AssocConst" => format!("{} = {}", text(&part["name"]), text(&part["text"])),
                 "AssocType" => format!("{} {}", text(&part["name"]), found[&at]),
+                "ParamName" => format!("{}: {}", text(&part["name"]), found[&at]),
+                "Variadic" => "...".to_string(),
                 other => panic!("the text of `{other}` is not known here"),
             };
             found.insert(at, shown);

@@ -113,6 +113,10 @@ pub enum TypePart<'a> {
     LifetimeBound(&'a LifetimeName),
     Captures,
     Captured(&'a Captured),
+    /// The type comes next, as a [`Self::Child`] in the same place.
+    ParamName(&'a str),
+    /// `...` after the parameters, with its name.
+    Variadic(Option<&'a str>),
 }
 
 impl TypePath {

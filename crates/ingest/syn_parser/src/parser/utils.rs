@@ -14,6 +14,19 @@ use syn::{
 // same processing logic for both syn versions. This is primarily needed for
 // handling Rust 2015 syntax that syn2 rejects but syn1 accepts.
 
+/// The name in `fn(u8, rest: ...)`, which `syn` 1 returns as a last parameter with the type `...`.
+pub(crate) fn variadic_name(pointer: &syn1::TypeBareFn) -> Option<&syn1::Ident> {
+    let last = pointer
+        .inputs
+        .last()
+        .filter(|_| pointer.variadic.is_none())?;
+    let syn1::Type::Verbatim(tokens) = &last.ty else {
+        return None;
+    };
+    let (name, _) = last.name.as_ref()?;
+    (tokens.to_string() == "...").then_some(name)
+}
+
 /// Converts a syn1::Type to a syn::Type.
 pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
     match ty {
@@ -31,35 +44,42 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
             })
         }
 
-        syn1::Type::BareFn(bare) => syn::Type::BareFn(syn::TypeBareFn {
-            lifetimes: bare
-                .lifetimes
-                .as_ref()
-                .map(convert_bound_lifetimes_syn1_to_syn2),
-            unsafety: bare.unsafety.map(|_| syn::token::Unsafe::default()),
-            abi: bare.abi.as_ref().map(convert_abi_syn1_to_syn2),
-            fn_token: syn::token::Fn::default(),
-            paren_token: syn::token::Paren::default(),
-            inputs: bare
-                .inputs
-                .iter()
-                .map(|b| syn::BareFnArg {
-                    attrs: vec![], // Skip attribute conversion for now
-                    name: b
-                        .name
-                        .as_ref()
-                        .map(|(ident, _colon)| (ident.clone(), syn::token::Colon::default())),
-                    ty: convert_type_syn1_to_syn2(&b.ty),
-                })
-                .collect(),
-            variadic: bare.variadic.as_ref().map(|_| syn::BareVariadic {
-                attrs: vec![], // Skip attribute conversion
-                name: None,    // syn1 Variadic doesn't have name, syn2 BareVariadic does
-                dots: syn::token::DotDotDot::default(),
-                comma: None, // Could try to detect from input but using default
-            }),
-            output: convert_return_type_syn1_to_syn2(&bare.output),
-        }),
+        syn1::Type::BareFn(bare) => {
+            let last_name = variadic_name(bare);
+            let count = bare.inputs.len() - usize::from(last_name.is_some());
+            syn::Type::BareFn(syn::TypeBareFn {
+                lifetimes: bare
+                    .lifetimes
+                    .as_ref()
+                    .map(convert_bound_lifetimes_syn1_to_syn2),
+                unsafety: bare.unsafety.map(|_| syn::token::Unsafe::default()),
+                abi: bare.abi.as_ref().map(convert_abi_syn1_to_syn2),
+                fn_token: syn::token::Fn::default(),
+                paren_token: syn::token::Paren::default(),
+                inputs: bare
+                    .inputs
+                    .iter()
+                    .take(count)
+                    .map(|b| syn::BareFnArg {
+                        attrs: vec![], // Skip attribute conversion for now
+                        name: b
+                            .name
+                            .as_ref()
+                            .map(|(ident, _colon)| (ident.clone(), syn::token::Colon::default())),
+                        ty: convert_type_syn1_to_syn2(&b.ty),
+                    })
+                    .collect(),
+                variadic: (bare.variadic.is_some() || last_name.is_some()).then(|| {
+                    syn::BareVariadic {
+                        attrs: vec![], // Skip attribute conversion
+                        name: last_name.map(|name| (name.clone(), syn::token::Colon::default())),
+                        dots: syn::token::DotDotDot::default(),
+                        comma: None, // Could try to detect from input but using default
+                    }
+                }),
+                output: convert_return_type_syn1_to_syn2(&bare.output),
+            })
+        }
 
         syn1::Type::Group(grp) => syn::Type::Group(syn::TypeGroup {
             group_token: syn::token::Group::default(),

@@ -32,8 +32,9 @@ define_schema!(NamedTypeSchema {
 });
 
 // What stands inside a type and has no type of its own, so that `type_contains` cannot say it: lifetimes, const
-// values, names of associated types, `()` and `<>`. The place is that of `TypeNode::visit_parts`. For `Item = T`
-// that table has `T`, and this one the name `Item` with the same place.
+// values, names of associated types and of parameters of a function pointer, its `...`, `()` and `<>`. The place is
+// that of `TypeNode::visit_parts`. For `Item = T` and `fn(item: T)` that table has `T`, and this one the name with the
+// same place.
 define_schema!(TypePartSchema {
     "type_part" keyed_by [place],
     type_id: "Uuid",
@@ -75,12 +76,15 @@ define_schema!(TupleTypeSchema {
     element_types: "[Uuid]"
 });
 
+// Names of parameters and `...` are in `type_part`. The compiler takes `fn(a: u8)` and `fn(b: u8)` for one type, so a
+// query that asks for equal types must leave out the names and the binder.
 define_schema!(FunctionTypeSchema {
     "function_type",
     type_id: "Uuid",
     is_unsafe: "Bool",
     is_extern: "Bool",
     abi: "String?",
+    binder: "[String]",
 });
 
 define_schema!(NeverTypeSchema {

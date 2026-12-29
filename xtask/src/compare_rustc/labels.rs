@@ -1,8 +1,8 @@
 //! How an impl is named: `<Trait for Type>` or `<Type>`, by the last names only, since rustc may
 //! print a path in another way than the source has it. Impls with equal labels are counted together.
 //!
-//! The same label is made from rustc's expanded source and from the types in ploke's graph. So it
-//! holds nothing that the graph lacks, such as the `for<'a>` of a function pointer. Parentheses are left out.
+//! The same label is made from rustc's expanded source and from the types in ploke's graph. It leaves out
+//! parentheses, the length of an array, and of a function pointer all but its types.
 
 use std::collections::HashMap;
 
@@ -138,7 +138,7 @@ impl<'a> Types<'a> {
             TypeNode::TraitObject(node) => format!("dyn {}", list(&node.bounds)?),
             TypeNode::ImplTrait(node) => format!("impl {}", list(&node.bounds)?),
             TypeNode::Function(node) => {
-                let inputs = node.parameters.iter().map(|id| one((*id).into()));
+                let inputs = node.parameters.iter().map(|param| one(param.ty.into()));
                 let inputs = inputs.collect::<Result<Vec<_>, _>>()?.join(", ");
                 let output = node.return_type.map(|id| one(id.into())).transpose()?;
                 let output = output.map(|ty| format!(" -> {ty}")).unwrap_or_default();

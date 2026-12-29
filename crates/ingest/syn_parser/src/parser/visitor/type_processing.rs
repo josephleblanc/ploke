@@ -5,10 +5,11 @@ use super::state::VisitorState;
 use super::supported_syntax::tilde_const_bound;
 use crate::parser::nodes::TraitTypeSourceId;
 use crate::parser::type_nodes::{
-    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
-    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode,
-    TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
+    Abi, ArrayType, Bound, Captured, ConstText, FnPtrParam, FunctionType, GenericArg,
+    ImplTraitType, InferredType, LifetimeName, MacroBrackets, MacroType, NamedType, NeverType,
+    ParenType, PathSegment, QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments,
+    SliceType, SyntaxNode, TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode,
+    TypePath, TypeSyntax, Variadic,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use ploke_core::IdTrait as _;
@@ -194,16 +195,11 @@ fn trait_bound(state: &mut VisitorState, bound: &TraitBound, is_tilde_const: boo
             segments,
         },
     } = bound;
-    let binder = lifetimes.iter().flat_map(|binder| &binder.lifetimes);
-    let binder = binder.map(|param| match param {
-        syn::GenericParam::Lifetime(param) => lifetime_name(&param.lifetime),
-        _ => unreachable!("`syn` 2.0 reads only lifetimes here"),
-    });
     let node = TraitBoundType {
         is_paren: paren_token.is_some(),
         is_tilde_const,
         is_maybe: matches!(modifier, TraitBoundModifier::Maybe(_)),
-        binder: binder.collect(),
+        binder: binder_names(lifetimes),
         path: type_path(state, leading_colon.is_some(), segments.iter()),
     };
     Bound::Trait(state.type_node(node).into())
@@ -218,6 +214,15 @@ fn return_type(state: &mut VisitorState, output: &ReturnType) -> Option<Ordinary
 
 fn lifetime_name(lifetime: &syn::Lifetime) -> LifetimeName {
     LifetimeName(lifetime.ident.to_string())
+}
+
+fn binder_names(binder: &Option<syn::BoundLifetimes>) -> Vec<LifetimeName> {
+    let params = binder.iter().flat_map(|binder| &binder.lifetimes);
+    let names = params.map(|param| match param {
+        syn::GenericParam::Lifetime(param) => lifetime_name(&param.lifetime),
+        _ => unreachable!("`syn` 2.0 reads only lifetimes here"),
+    });
+    names.collect()
 }
 
 fn const_text(value: &syn::Expr) -> ConstText {
@@ -334,22 +339,27 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
                 .collect();
             state.type_node(TupleType { elements }).into()
         }
-        Type::BareFn(type_bare_fn) => {
-            let parameters = type_bare_fn
-                .inputs
-                .iter()
-                .map(|input| get_or_create_type(state, &input.ty))
-                .collect();
-            let return_type = return_type(state, &type_bare_fn.output);
+        Type::BareFn(pointer) => {
+            let name = |name: &Option<(syn::Ident, _)>| name.as_ref().map(|(n, _)| n.to_string());
+            let parameters = pointer.inputs.iter().map(|input| FnPtrParam {
+                name: name(&input.name),
+                ty: get_or_create_type(state, &input.ty),
+            });
+            let parameters = parameters.collect();
+            let return_type = return_type(state, &pointer.output);
             let id = state.type_node(FunctionType {
+                binder: binder_names(&pointer.lifetimes),
+                is_unsafe: pointer.unsafety.is_some(),
+                abi: match &pointer.abi {
+                    None => Abi::Rust,
+                    Some(syn::Abi { name: None, .. }) => Abi::ExternDefault,
+                    Some(syn::Abi { name: Some(n), .. }) => Abi::Named(n.value()),
+                },
                 parameters,
+                variadic: pointer.variadic.as_ref().map(|variadic| Variadic {
+                    name: name(&variadic.name),
+                }),
                 return_type,
-                is_unsafe: type_bare_fn.unsafety.is_some(),
-                is_extern: type_bare_fn.abi.is_some(),
-                abi: type_bare_fn
-                    .abi
-                    .as_ref()
-                    .and_then(|abi| abi.name.as_ref().map(|name| name.value())),
             });
             id.into()
         }

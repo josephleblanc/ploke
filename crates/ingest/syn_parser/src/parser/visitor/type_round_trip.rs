@@ -21,40 +21,27 @@ use super::type_processing::{get_or_create_type, typed_tests::test_state};
 use super::type_processing_syn1;
 use crate::parser::nodes::AnyTypeId;
 use crate::parser::type_nodes::{
-    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
-    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, TraitBoundType,
-    TraitObjectType, TupleType, TypeNode, TypePath,
+    Abi, ArrayType, Bound, Captured, ConstText, FnPtrParam, FunctionType, GenericArg,
+    ImplTraitType, InferredType, LifetimeName, MacroBrackets, MacroType, NamedType, NeverType,
+    ParenType, PathSegment, QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments,
+    SliceType, TraitBoundType, TraitObjectType, TupleType, TypeNode, TypePath, Variadic,
 };
 use crate::parser::type_slots::OrdinaryTypeUseId;
 
 /// A part of a type that its node does not have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
-    PointerBinder,
-    ParamName,
-    Variadic,
     LastPlus,
     ParamAttribute,
 }
 
 impl Loss {
-    const ALL: [Self; 5] = [
-        Self::PointerBinder,
-        Self::ParamName,
-        Self::Variadic,
-        Self::LastPlus,
-        Self::ParamAttribute,
-    ];
+    const ALL: [Self; 2] = [Self::LastPlus, Self::ParamAttribute];
 
-    /// The part, and the step of `design-type-ids-wren.md` that is to keep it.
     fn label(self) -> &'static str {
         match self {
-            Self::PointerBinder => "step 5: `for<'a>` of a function pointer",
-            Self::ParamName => "step 5: the name of a parameter of a function pointer",
-            Self::Variadic => "step 5: `...` of a function pointer",
-            Self::LastPlus => "no step: `+` at the end of the bounds",
-            Self::ParamAttribute => "no step: an attribute in a function pointer",
+            Self::LastPlus => "`+` at the end of the bounds",
+            Self::ParamAttribute => "an attribute in a function pointer",
         }
     }
 }
@@ -118,21 +105,12 @@ impl VisitMut for Without<'_> {
     }
 
     fn visit_type_bare_fn_mut(&mut self, pointer: &mut syn::TypeBareFn) {
-        if self.has(Loss::Variadic) {
-            pointer.variadic = None;
-        }
-        if self.has(Loss::PointerBinder) {
-            pointer.lifetimes = None;
-        }
         if let Some(variadic) = &mut pointer.variadic {
             variadic.comma = None;
         } else {
             pointer.inputs.pop_punct();
         }
         for input in &mut pointer.inputs {
-            if self.has(Loss::ParamName) {
-                input.name = None;
-            }
             if self.has(Loss::ParamAttribute) {
                 input.attrs.clear();
             }
@@ -239,17 +217,35 @@ impl Printer {
             }
             TypeNode::Function(node) => {
                 let FunctionType {
-                    parameters,
-                    return_type,
+                    binder,
                     is_unsafe,
-                    is_extern,
                     abi,
+                    parameters,
+                    variadic,
+                    return_type,
                 } = &**node;
+                let (binder, output) = (binder_of(binder), self.output(*return_type));
                 let is_unsafe = is_unsafe.then(|| quote!(unsafe));
-                let is_extern = is_extern.then(|| quote!(extern));
-                let abi = abi.as_ref().map(|abi| Literal::string(abi));
-                let (parameters, output) = (self.list(parameters), self.output(*return_type));
-                quote!(#is_unsafe #is_extern #abi fn(#(#parameters),*) #output)
+                let abi = match abi {
+                    Abi::Rust => None,
+                    Abi::ExternDefault => Some(quote!(extern)),
+                    Abi::Named(name) => {
+                        let name = Literal::string(name);
+                        Some(quote!(extern #name))
+                    }
+                };
+                let named = |name: &Option<String>, ty: TokenStream| {
+                    let name = name.as_ref().map(|name| code(name));
+                    let colon = name.is_some().then(|| quote!(:));
+                    quote!(#name #colon #ty)
+                };
+                let parameters = parameters.iter();
+                let parameters =
+                    parameters.map(|FnPtrParam { name, ty }| named(name, self.ty(*ty)));
+                let variadic = variadic.iter();
+                let variadic = variadic.map(|Variadic { name }| named(name, quote!(...)));
+                let parameters = parameters.chain(variadic);
+                quote!(#binder #is_unsafe #abi fn(#(#parameters),*) #output)
             }
             TypeNode::Never(node) => {
                 let NeverType = &**node;
@@ -291,9 +287,7 @@ impl Printer {
                 } = &**node;
                 let is_tilde_const = is_tilde_const.then(|| quote!(~const));
                 let is_maybe = is_maybe.then(|| quote!(?));
-                let names = binder.iter().map(|LifetimeName(name)| life(name));
-                let binder = (!binder.is_empty()).then(|| quote!(for<#(#names),*>));
-                let path = self.path(path);
+                let (binder, path) = (binder_of(binder), self.path(path));
                 let bound = quote!(#is_tilde_const #is_maybe #binder #path);
                 match is_paren {
                     true => quote!((#bound)),
@@ -408,6 +402,11 @@ impl Printer {
     }
 }
 
+fn binder_of(names: &[LifetimeName]) -> Option<TokenStream> {
+    let lifetimes = names.iter().map(|LifetimeName(name)| life(name));
+    (!names.is_empty()).then(|| quote!(for<#(#lifetimes),*>))
+}
+
 fn code(text: &str) -> TokenStream {
     text.parse().expect("tokens")
 }
@@ -519,9 +518,12 @@ fn a_node_says_what_the_source_does() {
         ("Box<dyn Tr + 'a>", &[]),
         ("impl Tr + use<'a, T>", &[]),
         ("impl Tr<A: ~const Other + Copy>", &[]),
-        ("for<'a> fn(&'a u8)", &[PointerBinder]),
-        ("fn(a: u8, _: u8)", &[ParamName]),
-        ("unsafe extern \"C\" fn(u8, ...)", &[Variadic]),
+        ("for<'a, 'b> fn(&'a u8, &'b u8)", &[]),
+        ("fn(a: u8, u8, _: u8, r#type: u8)", &[]),
+        ("unsafe extern \"C\" fn(u8, ...)", &[]),
+        ("unsafe extern \"C\" fn(...)", &[]),
+        ("unsafe extern \"C\" fn(a: u8, rest: ...,)", &[]),
+        ("[u8; { N + 1 }]", &[]),
         ("dyn (Fn() -> u8) + Send", &[]),
         ("dyn Send +", &[LastPlus]),
         ("fn(#[a] u8)", &[ParamAttribute]),
@@ -541,7 +543,9 @@ fn both_versions_of_syn_give_one_node() {
         "<T as ::a::Conv<U>>::Out",
         "Box<dyn Fn(u8) -> u8 + Send>",
         "impl Tr<A = u8, D: Copy + 'a>",
-        "[u8; N + 1]",
+        "[u8; { N + 1 }]",
+        "for<'a> unsafe extern \"C\" fn(a: &'a u8, ...) -> u8",
+        "unsafe extern \"C\" fn(u8, rest: ...)",
     ];
     for source in types {
         let mut state = test_state();

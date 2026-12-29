@@ -55,7 +55,7 @@ module: id=placed@lib:4 module_kind="Declaration" name="placed" path=["crate", "
 module: id=placed@place:1 module_kind="FileBased" name="placed" path=["crate", "placed"] span="#[cfg(not(test))" to "u8)) {}\n" tracking_hash=some vis_kind="inherited"
 module: id=shapes@shapes:1 module_kind="FileBased" name="shapes" path=["crate", "shapes"] span="/// Has sides.\np" to "ic>); }\n" tracking_hash=some vis_kind="inherited"
 param: function_id=found@place:1 is_mutable=false is_self=false name="any" param_index=1 type_id=*mut [u8]
-param: function_id=found@place:1 is_mutable=false is_self=false name="call" param_index=0 type_id=unsafe extern "C" fn(u8)
+param: function_id=found@place:1 is_mutable=false is_self=false name="call" param_index=0 type_id=for<'a> unsafe extern "C" fn(size: &'a u8, ...)
 param: function_id=found@place:1 is_mutable=false is_self=false name="odd" param_index=2 type_id=(u8)
 param: function_id=sell@lib:38 is_mutable=false is_self=false name="price" param_index=0 type_id=F
 param: function_id=sell@lib:38 is_mutable=false is_self=false param_index=1 type_id=&dyn Form<Unit = u8, SIDES = 1>
@@ -72,7 +72,9 @@ type_part: kind="Lifetime" name="a" place=[0, 1] type_id=Lamp<'a, 'a>
 type_part: kind="Lifetime" name="b" place=[0, 1] type_id=Lamp<'a, 'b>
 type_part: kind="Lifetime" name="static" place=[2, 0] type_id=super::super::Lamp<'static, 'static>
 type_part: kind="Lifetime" name="static" place=[2, 1] type_id=super::super::Lamp<'static, 'static>
+type_part: kind="ParamName" name="size" place=[0] type_id=for<'a> unsafe extern "C" fn(size: &'a u8, ...)
 type_part: kind="Paren" place=[0] type_id=Fn(u8) -> u8
+type_part: kind="Variadic" place=[1] type_id=for<'a> unsafe extern "C" fn(size: &'a u8, ...)
 static: id=TOTAL@lib:34 is_mutable=true name="TOTAL" span="static mut TOTAL" to ":null();" tracking_hash=some ty_id=*const u8 value="std :: ptr :: null ()" vis_kind="inherited"
 struct: cfgs=["not (feature = \"dim\")"] docstring="Gives light." id=Lamp@lib:9 name="Lamp" span="/// Gives light." to " 'b>>,\n}" tracking_hash=some vis_kind="public"
 struct: id=Pair@shapes:11 name="Pair" span="pub struct Pair(" to "tatic>);" tracking_hash=some vis_kind="public"
@@ -137,6 +139,7 @@ syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Bright source_ki
 syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Dim source_kind="Variant" target_id=Mode@lib:28.Dim.0 target_kind="Field"
 trait: docstring="Has sides." id=Shape@shapes:1 methods=[area@shapes:6, double@shapes:7] name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
 type_alias: docstring="Many lamps." id=Lamps@lib:30 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp<'a, 'a>> vis_kind="public"
+type_contains: child_type_id=&'a u8 kind="FunctionParam" parent_type_id=for<'a> unsafe extern "C" fn(size: &'a u8, ...) place=[0]
 type_contains: child_type_id=&'b mut Lamp<'a, 'b> kind="Argument" parent_type_id=Option<&'b mut Lamp<'a, 'b>> place=[0, 0]
 type_contains: child_type_id=Form<Unit = u8, SIDES = 1> kind="TraitBound" parent_type_id=dyn Form<Unit = u8, SIDES = 1> place=[0]
 type_contains: child_type_id=Iterator<Item = u8> kind="TraitBound" parent_type_id=impl Iterator<Item = u8> + use<F> place=[0]
@@ -156,9 +159,9 @@ type_contains: child_type_id=u8 kind="AssocType" parent_type_id=Form<Unit = u8, 
 type_contains: child_type_id=u8 kind="AssocType" parent_type_id=Iterator<Item = u8> place=[0, 0]
 type_contains: child_type_id=u8 kind="Element" parent_type_id=(u8, u16) place=[0]
 type_contains: child_type_id=u8 kind="Element" parent_type_id=[u8]
-type_contains: child_type_id=u8 kind="FunctionParam" parent_type_id=unsafe extern "C" fn(u8) place=[0]
 type_contains: child_type_id=u8 kind="Inner" parent_type_id=(u8)
 type_contains: child_type_id=u8 kind="Pointee" parent_type_id=*const u8
+type_contains: child_type_id=u8 kind="Referenced" parent_type_id=&'a u8
 type_relation: relation_kind="Ordinary" source_id=F source_kind="NamedTypeId" target_id=sell@lib:38.F target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=Lamp<'_, '_> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Lamp<'a, 'a> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
@@ -186,7 +189,7 @@ type_use: id=FieldType of Pair@shapes:11.0 owner_id=Pair@shapes:11.0 role="Field
 type_use: id=FieldType of Pair@shapes:11.1 owner_id=Pair@shapes:11.1 role="FieldType" root_type_id=super::super::Lamp<'static, 'static>
 type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=(u8)
 type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=*mut [u8]
-type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=unsafe extern "C" fn(u8)
+type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=for<'a> unsafe extern "C" fn(size: &'a u8, ...)
 type_use: id=FunctionParam of sell@lib:38 owner_id=sell@lib:38 role="FunctionParam" root_type_id=&dyn Form<Unit = u8, SIDES = 1>
 type_use: id=FunctionParam of sell@lib:38 owner_id=sell@lib:38 role="FunctionParam" root_type_id=F
 type_use: id=FunctionReturn of hidden@lib:41 owner_id=hidden@lib:41 role="FunctionReturn" root_type_id=!

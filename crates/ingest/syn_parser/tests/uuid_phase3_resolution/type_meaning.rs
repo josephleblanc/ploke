@@ -327,15 +327,37 @@ mod one_id {
     }
 
     #[test]
-    #[ignore = "3.1: `fn(u8, ...)` and `fn(u8)` have one type ID"]
     fn variadic_id() {
         assert_eq!(VARIADIC.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `fn(u8, ...)` is that of `fn(u8)`"]
     fn variadic_shape() {
         assert_eq!(VARIADIC.share_shape(), [false; 2]);
+    }
+
+    /// The compiler takes each two of these for one type. A node says what its source says, so here they are two.
+    #[test]
+    fn fn_pointer_wording() {
+        let pairs = [
+            ["fn(a: u8)", "fn(b: u8)"],
+            ["fn(a: u8)", "fn(u8)"],
+            ["for<'x> fn(&'x u8)", "fn(&'x u8)"],
+            ["extern fn()", "extern \"C\" fn()"],
+            [
+                "unsafe extern \"C\" fn(a: ...)",
+                "unsafe extern \"C\" fn(...)",
+            ],
+        ];
+        for [first, second] in pairs {
+            let pair = Pair {
+                items: "",
+                first,
+                second,
+            };
+            assert_eq!(pair.share_id(), [false; 2], "{first}");
+            assert_eq!(pair.share_shape(), [false; 2], "{first}");
+        }
     }
 
     #[test]

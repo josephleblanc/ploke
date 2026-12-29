@@ -17,10 +17,11 @@ use crate::parser::nodes::{
     TypeScopeId,
 };
 use crate::parser::type_nodes::{
-    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
-    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode,
-    TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
+    Abi, ArrayType, Bound, Captured, ConstText, FnPtrParam, FunctionType, GenericArg,
+    ImplTraitType, InferredType, LifetimeName, MacroBrackets, MacroType, NamedType, NeverType,
+    ParenType, PathSegment, QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments,
+    SliceType, SyntaxNode, TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode,
+    TypePath, TypeSyntax, Variadic,
 };
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::VisibilityKind;
@@ -59,7 +60,7 @@ fn path(graph: &ParsedCodeGraph, id: OrdinaryTypeUseId) -> String {
 fn signature(graph: &ParsedCodeGraph, id: OrdinaryTypeUseId) -> (Vec<String>, Option<String>) {
     match node(graph, id) {
         TypeNode::Function(node) => (
-            node.parameters.iter().map(|id| path(graph, *id)).collect(),
+            node.parameters.iter().map(|p| path(graph, p.ty)).collect(),
             node.return_type.map(|id| path(graph, id)),
         ),
         other => panic!("not a function pointer: {other:?}"),
@@ -258,11 +259,23 @@ fn the_ids_of_one_node_of_each_kind_stay() {
             elements: vec![small, small],
         }),
         id(FunctionType {
-            parameters: vec![small],
-            return_type: Some(small),
+            binder: vec![life()],
             is_unsafe: true,
-            is_extern: true,
-            abi: Some("C".into()),
+            abi: Abi::Named("C".into()),
+            parameters: vec![
+                FnPtrParam {
+                    name: Some("a".into()),
+                    ty: small,
+                },
+                FnPtrParam {
+                    name: None,
+                    ty: small,
+                },
+            ],
+            variadic: Some(Variadic {
+                name: Some("rest".into()),
+            }),
+            return_type: Some(small),
         }),
         id(NeverType),
         id(InferredType),
@@ -289,7 +302,7 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         ("Slice", "e47bd1d2-bec4-5eda-a8ff-bb779cad660f"),
         ("Array", "343d32e3-fbff-5b51-bdae-73deb580ba1d"),
         ("Tuple", "aa81f583-20a1-5df0-98a1-02c50b1de037"),
-        ("Function", "b0620e04-74e5-52b1-9dc0-5c834ede68cd"),
+        ("Function", "88ca8423-bff5-5499-8e4c-7c458753fe55"),
         ("Never", "b8defa4e-d31d-5673-b81b-9a8389a33f5e"),
         ("Inferred", "5d3ca2b0-3850-5d90-baac-5c4b6d78c530"),
         ("RawPointer", "aa55b61e-3354-59e4-bc1b-62251aad6021"),

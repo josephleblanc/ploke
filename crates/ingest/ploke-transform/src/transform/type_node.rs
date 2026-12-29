@@ -4,7 +4,8 @@ use crate::schema::edges::{TypeContainsSchema, int_list};
 use crate::schema::types::*;
 use syn_parser::parser::nodes::AnyTypeId;
 use syn_parser::parser::type_nodes::{
-    Bound, Captured, ConstText, LifetimeName, MacroBrackets, SegmentArguments, TypePart, TypePath,
+    Abi, Bound, Captured, ConstText, LifetimeName, MacroBrackets, SegmentArguments, TypePart,
+    TypePath,
 };
 
 use super::*;
@@ -89,22 +90,20 @@ pub(super) fn transform_types(
             }
             TypeNode::Function(node) => {
                 let schema = FunctionTypeSchema::SCHEMA;
-                let cozo_abi = node
-                    .abi
-                    .as_ref()
-                    .map(|abi| DataValue::Str(abi.into()))
-                    .unwrap_or(DataValue::Null);
+                let (is_extern, abi) = match &node.abi {
+                    Abi::Rust => (false, DataValue::Null),
+                    Abi::ExternDefault => (true, DataValue::Null),
+                    Abi::Named(name) => (true, DataValue::from(name.as_str())),
+                };
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.is_unsafe().to_string(),
                         DataValue::Bool(node.is_unsafe),
                     ),
-                    (
-                        schema.is_extern().to_string(),
-                        DataValue::Bool(node.is_extern),
-                    ),
-                    (schema.abi().to_string(), cozo_abi),
+                    (schema.is_extern().to_string(), DataValue::Bool(is_extern)),
+                    (schema.abi().to_string(), abi),
+                    (schema.binder().to_string(), cozo_binder(&node.binder)),
                 ]);
                 (schema.relation, params)
             }
@@ -160,8 +159,6 @@ pub(super) fn transform_types(
             }
             TypeNode::TraitBound(node) => {
                 let schema = TraitBoundTypeSchema::SCHEMA;
-                let binder = node.binder.iter();
-                let binder = binder.map(|LifetimeName(name)| DataValue::from(name.as_str()));
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (schema.path().to_string(), cozo_path(&node.path)),
@@ -181,10 +178,7 @@ pub(super) fn transform_types(
                         schema.is_maybe().to_string(),
                         DataValue::Bool(node.is_maybe),
                     ),
-                    (
-                        schema.binder().to_string(),
-                        DataValue::List(binder.collect()),
-                    ),
+                    (schema.binder().to_string(), cozo_binder(&node.binder)),
                 ]);
                 (schema.relation, params)
             }
@@ -235,6 +229,12 @@ where
     DataValue::List(ids.into_iter().map(ToCozoUuid::to_cozo_uuid).collect())
 }
 
+fn cozo_binder(names: &[LifetimeName]) -> DataValue {
+    let names = names.iter();
+    let names = names.map(|LifetimeName(name)| DataValue::from(name.as_str()));
+    DataValue::List(names.collect())
+}
+
 fn cozo_path(path: &TypePath) -> DataValue {
     let names = path.segments.iter();
     let names = names.map(|segment| DataValue::Str((&segment.name).into()));
@@ -279,6 +279,8 @@ fn put_parts(db: &impl PutRow, node: &TypeNode) -> Result<(), TransformError> {
             TypePart::Captured(Captured::Param(name)) => {
                 ("CapturedParam", Some(name.as_str()), None)
             }
+            TypePart::ParamName(name) => ("ParamName", Some(name), None),
+            TypePart::Variadic(name) => ("Variadic", name, None),
         };
         let row = BTreeMap::from([
             (schema.type_id().to_string(), type_id.clone()),

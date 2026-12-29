@@ -11,7 +11,7 @@ use syn::parse::{ParseStream, Parser};
 use syn::punctuated::Punctuated;
 
 use super::cfg_evaluator::parse_condition;
-use crate::parser::utils::convert_attribute_syn1_to_syn2;
+use crate::parser::utils::{convert_attribute_syn1_to_syn2, variadic_name};
 
 /// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
@@ -206,6 +206,18 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
         }
     }
 
+    fn visit_type_bare_fn(&mut self, pointer: &'ast syn1::TypeBareFn) {
+        let mut known = pointer.clone();
+        if variadic_name(pointer).is_some() {
+            known.inputs.pop();
+        }
+        syn1::visit::visit_type_bare_fn(self, &known);
+    }
+
+    fn visit_bound_lifetimes(&mut self, binder: &'ast syn1::BoundLifetimes) {
+        self.require::<syn::BoundLifetimes>(binder.to_token_stream(), "unsupported binder");
+    }
+
     fn visit_type_array(&mut self, array: &'ast syn1::TypeArray) {
         self.require::<syn::Expr>(array.len.to_token_stream(), "unsupported array length");
         syn1::visit::visit_type_array(self, array);
@@ -271,6 +283,36 @@ mod tests {
         ] {
             assert!(!is_accepted(source), "{source}");
         }
+    }
+
+    #[test]
+    fn binders_have_only_lifetimes() {
+        for source in [
+            "fn f(_: for<T> fn(T)) {}",
+            "fn f(_: &dyn for<T> Fn(T)) {}",
+            "fn f() where for<T> T: Tr {}",
+            "fn f(_: for<'a: 'b> fn(&'a u8)) {}",
+            "fn f() where for<'a: 'b> &'a u8: Tr {}",
+        ] {
+            let file = syn::parse_file(source);
+            assert!(
+                file.is_err() || check_file(&file.unwrap()).is_err(),
+                "{source}"
+            );
+            let file = syn1::parse_file(source);
+            assert!(
+                file.is_err() || check_file_syn1(&file.unwrap()).is_err(),
+                "2015: {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_last_parameter_is_variadic() {
+        let source = "fn f(_: unsafe extern \"C\" fn(a: ..., u8)) {}\n";
+        assert!(syn::parse_file(source).is_err());
+        let error = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap_err();
+        assert_eq!(error.to_string(), "unsupported type: `...`");
     }
 
     #[test]

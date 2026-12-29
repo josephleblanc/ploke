@@ -103,8 +103,17 @@ impl TypeNode {
                 }
             }
             Self::Function(node) => {
-                for (index, id) in node.parameters.iter().enumerate() {
-                    visit(&[index], child(Kind::FunctionParam, *id));
+                for (index, FnPtrParam { name, ty }) in node.parameters.iter().enumerate() {
+                    if let Some(name) = name {
+                        visit(&[index], TypePart::ParamName(name));
+                    }
+                    visit(&[index], child(Kind::FunctionParam, *ty));
+                }
+                if let Some(Variadic { name }) = &node.variadic {
+                    visit(
+                        &[node.parameters.len()],
+                        TypePart::Variadic(name.as_deref()),
+                    );
                 }
                 if let Some(id) = node.return_type {
                     visit(&[], child(Kind::FunctionReturn, id));
@@ -256,17 +265,42 @@ pub struct TupleType {
 
 impl_type_node_from!(TupleType, Tuple);
 
-/// Function pointer type syntax, such as `unsafe extern "C" fn(A) -> B`.
+/// Function pointer type syntax, such as `for<'a> unsafe extern "C" fn(a: &'a A, ...) -> B`.
+///
+/// The names and the binder are kept, as `rustc` does in its HIR. For its type checker they do not matter:
+/// `fn(a: u8)`, `fn(b: u8)` and `fn(u8)` are one type there, and three nodes here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct FunctionType {
-    pub parameters: Vec<OrdinaryTypeUseId>,
-    pub return_type: Option<OrdinaryTypeUseId>,
+    pub binder: Vec<LifetimeName>,
     pub is_unsafe: bool,
-    pub is_extern: bool,
-    pub abi: Option<String>,
+    pub abi: Abi,
+    pub parameters: Vec<FnPtrParam>,
+    pub variadic: Option<Variadic>,
+    pub return_type: Option<OrdinaryTypeUseId>,
 }
 
 impl_type_node_from!(FunctionType, Function);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
+pub enum Abi {
+    Rust,
+    /// `extern` alone, which means `extern "C"`.
+    ExternDefault,
+    Named(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
+pub struct FnPtrParam {
+    /// Also `_`.
+    pub name: Option<String>,
+    pub ty: OrdinaryTypeUseId,
+}
+
+/// The `...` of `fn(u8, ...)` or `fn(u8, rest: ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
+pub struct Variadic {
+    pub name: Option<String>,
+}
 
 /// Never type syntax, `!`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]

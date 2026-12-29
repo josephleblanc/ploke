@@ -445,3 +445,32 @@ fn expression_sizes() {
     let lib = "pub fn f<const N: usize>(_: [u8; N], _: [u8; 1 + 2]) {}\n";
     assert_eq!(rows(lib, SIZES), [["0 N", "1 1 + 2"]; 2]);
 }
+
+#[test]
+fn pointer_parts() {
+    let lib = "pub fn f(_: for<'a, 'b> unsafe extern \"C\" fn(a: &'a u8, &'b u8, _: u8, rest: ...), _: extern fn()) {}\n";
+    let table = "?[is_unsafe, is_extern, abi, binder] := \
+        *function_type{is_unsafe, is_extern, abi, binder @ 'NOW'}";
+    let expected = [
+        "false true null []".to_string(),
+        r#"true true C ["a", "b"]"#.to_string(),
+    ];
+    assert_eq!(rows(lib, table), [expected.clone(), expected]);
+    let parts = "?[place, kind, name] := *type_part{place, kind, name @ 'NOW'} :order place";
+    let expected = ["[0] ParamName a", "[2] ParamName _", "[3] Variadic rest"];
+    assert_eq!(rows(lib, parts), [expected; 2]);
+}
+
+/// They are two nodes, but the search goes by what is inside them.
+#[test]
+fn search_ignores_param_names() {
+    let lib = "pub struct S;\npub fn f(_: fn(a: S)) {}\npub fn g(_: fn(b: S)) {}\npub fn h(_: fn(S)) {}\n";
+    for edition in ["2015", "2021"] {
+        let db = stored(edition, lib);
+        let id = db.raw_query("?[id] := *struct{id @ 'NOW'}").expect("S");
+        let id = to_uuid(&id.rows[0][0]).expect("a UUID");
+        let found = db.type_owners_for_target(id).expect("owners");
+        let depths: Vec<_> = found.iter().map(|path| path.depth).collect();
+        assert_eq!(depths, [1; 3], "{edition}");
+    }
+}

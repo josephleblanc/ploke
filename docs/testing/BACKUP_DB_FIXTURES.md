@@ -66,6 +66,9 @@ and validated before it is copied or staged.
     if there is no key, and leaves out the typed ones after it. Make those one at a time:
     `cargo run -p xtask --features typed_type_graph -- recreate-backup-db --fixture <id>`. That writes a file with the date of
     the day, which has to be renamed to the name in the registry.
+- 2026-12-29, after that: arrays and function pointers are stored in full. `array_type.size`, a number or null, became
+  `length`, the text of any length; `function_type` got `binder`; and `type_part` also has the names of the parameters of a
+  function pointer and its `...`. A backup made before does not import. The same ten fixtures have to be made again.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
