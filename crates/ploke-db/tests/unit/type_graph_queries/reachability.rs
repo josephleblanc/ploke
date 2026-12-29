@@ -130,6 +130,24 @@ fn reachable_targets_include_multiple_terminals_from_one_root() -> Result<(), Db
     Ok(())
 }
 
+/// `fn over<L>(&self, light: L)`: the type of `light` is the method's own parameter.
+#[test]
+fn method_reaches_its_own_type_parameter() -> Result<(), DbError> {
+    let db = setup_typed_fixture_db("fixture_lamps")?;
+    let method_id = exactly_one_uuid(&db, "?[id] := *method { id, name: 'over' @ 'NOW' }", 0)?;
+    let light_id = generic_type_param_id_by_owner_name(&db, method_id, "L")?;
+    assert_type_use_reaches_target(
+        &db,
+        method_id,
+        TypeUseRole::MethodParam,
+        TypeUseCoordinate::ParamSlot { param_index: 1 },
+        light_id,
+        TypeRelationKind::Ordinary,
+        TypePathDepth::Exact(0),
+        "expected `light: L` to reach `L`",
+    )
+}
+
 /// Generic declaration bounds should participate in ordinary reachability from
 /// both graphRAG-friendly item owners and precise generic-param owners.
 #[test]

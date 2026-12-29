@@ -24,7 +24,7 @@ From the owner:
 | 1a | **Done.** Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
 | 1b | **Done.** What the review of 1 and 1a found (log, 2026-12-29) | Each finding is fixed, or written down with the reason |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard; [design](design-pipeline-tests.md)) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
-| 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
+| 3 | Typed type IDs (phase 9; [design](design-type-ids.md)): review, then the default feature | **Type IDs may change here** (owner, 2026-12-29: "I'll allow changing those ids to address those problems this time", if the problems are effectively addressed). Type IDs only, this task only; node IDs stay as they are. In scope: the derived `Hash`, `A<3>` and `A<4>`, lost const and lifetime arguments, `?Sized` stored as `Sized`, one kind for the trait of an `impl` (F121). Change them in one go, so that data is indexed again once. A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
 | 3a | F115: edition and `cfg` once for each package, from the manifest that discovery read | No manifest is read while files are parsed; measured |
 | 3b | F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure`, for an item in a module of fixed size |
 | 3c | **Turned down.** F116: status of a single loaded package shows new members | See the log, 2026-12-29 |
@@ -70,7 +70,7 @@ reworked before going on. Three failed attempts at one problem: revert, write do
 
 ## Stop that task, write it up, and take the next
 
-- It touches something parked: how IDs are made or how changes are found, several build targets in one graph, files under `#![cfg]`. So also `A<3>` and `A<4>` sharing a type ID.
+- It touches something parked: how IDs are made or how changes are found, several build targets in one graph, files under `#![cfg]`. `A<3>` and `A<4>` sharing a type ID was parked too, until the owner allowed changes to type IDs for task 3 (see the queue).
 - It contradicts a decision of the owner, or has two good designs with a real tradeoff.
 
 **Not allowed without the owner:** `ploke-eval`; live model calls; new dependencies; loosening any check; deleting documents, tests or data I did not create; merges, pull requests, or messages to anyone.
@@ -153,3 +153,12 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   Two faults found and fixed (F121). The fixtures showed one of them; the other came from 269 real packages (a check that is not kept, 22 s), and `fixture_lamps` has such a method now.
 - 2026-12-29: **Task 2, step 8, first half: linking.** A test compares every node, relation and type before and after linking, for all fixtures. Linking corrects the name and path of modules and leaves out files that no active `mod` names (8 files, listed by hand, the same as rustc leaves out). Nothing else changes.
   One fault: the types of such files stayed (F122, fixed).
+- 2026-12-29: **Task 2, step 8, second half: storing.** A test takes each node apart without `..`, makes the rows that its fields should give, and compares them with the tables both ways. A new field does not compile until it is stored or its place says why not.
+  Before: `fn over<L: Clone>(&self, light: L)` in a trait or impl had a row with its name and text; its parameters, `L`, and attributes such as `#[must_use]` were in no table, and nothing said so. After: they are stored. The same for generic parameters of traits, type aliases and associated types, and for attributes of fields and variants. Lifetimes and const parameters had the kind "Type". Unchanged: tables and columns; functions, structs, enums.
+  Searches gain by it: `light: L` now leads to `L`, since the queries follow a type only to targets that have a row.
+  Checked: five fixtures, and 155 downloaded packages (every eighth, a check that is not kept): no difference. With the new calls taken out, both tests of rows fail. Three tests of `ploke-transform` make their tables by hand and needed two more tables; what they check is the same.
+  Cost, in release builds on six inputs: 2 to 3% more rows, at most 2% more memory at rest, a peak 3 to 5% higher while storing. No time differs beyond chance, but for a rescan after a comment in 400 generated files (604 -> 646 ms, +7%, which can be chance).
+  Still open: the visibility of `extern crate` (F108), the default of a const parameter (F119, with task 3).
+- 2026-12-29: The disk filled up during a release build. Removed: my own release build, and debug builds of ploke's crates from before 08:40 that newer ones had replaced (5 GB). No source was touched.
+- 2026-12-29: All 1,240 downloaded packages, `e562981f0` and `c00f1d92f`: the same targets, files and functions; 17 packages of edition 2015 have more types (171 in all), from the kind of the trait of an impl (F121). The same five do not parse or link.
+- 2026-12-29: **The owner allowed type IDs to change** in task 3. The independent [design](design-type-ids.md) is taken, with changes noted at its top. It found by reading that `fn(A, B)` and `fn(A) -> B` share an ID, so one is stored as the other; I had found the same on my own. To be proved by a failing test first.

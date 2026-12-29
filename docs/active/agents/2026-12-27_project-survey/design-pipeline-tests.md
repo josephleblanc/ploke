@@ -30,7 +30,7 @@ From others: rustdoc's JSON tests check that every ID resolves; rust-analyzer pr
 5. The package in `source_to_rows.rs` becomes a fixture; then the check for items without an entry, file by file (130 to 160 new rows, estimated). **Done**: `fixture_lamps`, 114 rows, `every_item.rs`.
 6. Every enum variant occurs. **Done**: `every_variant.rs`, and `every_role_of_a_type` in `ploke-db`.
 7. The same source through both visitors (`syn` 1 and 2), and the graphs compared. **Done**: `both_visitors.rs`; two faults found (F121).
-8. Merging changes nothing but a listed set. Storing: each node taken apart without `..` and compared with its row.
+8. Merging changes nothing but a listed set. Storing: each node taken apart without `..` and compared with its row. **Done**: `merge_changes.rs` (F122), and `nodes_as_rows.rs` in `ploke-db` (F120).
 
 Each step shows that a deliberate fault is noticed.
 
