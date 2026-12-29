@@ -101,6 +101,12 @@ When the user asks you to "check the logs", "read the logs", "look into the logs
 - When running tests, use a sub-agent to execute the test command and report the output back to the main agent.
 - Use follow-up sub-agent test runs for retries or narrowed repros when needed, so the main thread keeps only the summarized result and next action.
 
+### Where builds run
+Only where the main checkout has a `.vwt.toml` (`git worktree list` shows the main checkout first): Bash commands that start a build tool (`cargo`, `rustc`, `rustfmt` and the like, even for `rustc -vV`), or a program from `target/`, run on a build machine with a warm cache. This is automatic, and source files are synced both ways. Everything else runs locally. Just run `cargo` as usual, and note three things:
+- Run `git` and `gh` in a separate Bash call from builds. A call that has both is refused.
+- `target/` exists only on the build machine, so `ls target` finds nothing. To look inside it, add the look to a build command: `cargo build && ls -la target/debug`.
+- Write logs to a path under `/tmp` that is spelled out in the command, or inside the checkout. Other places outside the checkout are not copied back. Sub-agents share one scratchpad, so give your logs names no other agent would pick.
+
 ### Fail-until-impl (strict tests)
 - Do not use tautological assertions (`is_ok() || is_err()`, match arms that accept both outcomes with no further checks).
 - For behavior tests that require real output, do not add `Err` branches that pass on placeholder or "not yet implemented" messages; assert success with `expect`/`unwrap` on `Ok` and real invariants, or use intentional negative tests with `assert!(result.is_err())` plus concrete error expectations.
