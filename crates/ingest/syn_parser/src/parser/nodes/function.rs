@@ -82,9 +82,10 @@ impl HasAttributes for FunctionNode {
 // }
 
 // Represents a parameter in a function
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct ParamData {
     pub name: Option<String>,
+    #[expected(checked_by = TypeSlots)]
     pub type_id: OrdinaryTypeUseId, // The ID of the parameter's type
     pub is_mutable: bool,
     pub is_self: bool,

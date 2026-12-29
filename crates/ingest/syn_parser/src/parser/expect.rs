@@ -15,7 +15,7 @@ use proc_macro2::TokenStream;
 use quote::ToTokens;
 use uuid::Uuid;
 
-use super::nodes::{Attribute, ImportKind, ModDisc, ModuleKind};
+use super::nodes::{Attribute, ImportKind, MacroKind, ModDisc, ModuleKind};
 use super::types::{GenericParamKind, GenericParamNode, VisibilityKind};
 
 /// A type that the node tables can compare.
@@ -159,7 +159,7 @@ macro_rules! expect_equal {
     )*};
 }
 
-expect_equal!(bool, Attribute, ImportKind, VisibilityKind);
+expect_equal!(bool, Attribute, ImportKind, MacroKind, VisibilityKind);
 
 impl Expect for String {
     type Want = &'static str;

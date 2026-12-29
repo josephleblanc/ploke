@@ -50,10 +50,13 @@ pub use union::UnionNode;
 
 // test structures generated with proc macros:
 // This might be kind of a dirty way to do it, but I just hope it works:
+pub use assoc::{ExpectedAssocConstNode, ExpectedAssocTypeNode};
 pub use consts::ExpectedConstNode;
-pub use enums::ExpectedEnumNode; // Add ExpectedEnumNode
-pub use function::ExpectedFunctionNode;
+pub use enums::{ExpectedEnumNode, ExpectedVariantNode};
+pub use function::{ExpectedFunctionNode, ExpectedParamData};
+pub use impls::ExpectedImplNode;
 pub use import::ExpectedImportNode;
+pub use macros::ExpectedMacroNode;
 pub use module::ExpectedModuleNode;
 pub use statics::ExpectedStaticNode;
 pub use structs::{ExpectedFieldNode, ExpectedStructNode};
