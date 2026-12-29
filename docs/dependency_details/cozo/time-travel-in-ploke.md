@@ -65,6 +65,19 @@ that do not mention it, and some of them then go wrong. Tried on `syntax_edge` o
 
 The result differs with the columns of the index and of the query, so a query that works proves nothing about the next.
 
+## Vector indexes
+
+A vector index holds rows of a table, not items, and knows nothing about time. Read in the source of Cozo 0.7.6, and tried, on
+2026-12-29:
+
+- A search gives the rows of replaced and deleted items too. Join each hit with its current row:
+  `~t:idx{id, vector | ..}, *t{id, vector @ 'NOW'}`. What is dropped then has already taken one of the `k` places.
+- `import_relations` does not touch the index. A row that is retracted by an import stays in it. `:put` adds the row, a `RETRACT` row
+  too.
+- `:rm` takes a row out of the index, and erases history. `while_deleted` in `ploke-db/src/multi_embedding/hnsw_ext.rs` uses
+  both: it deletes the row and imports it again.
+- `::hnsw create` indexes the whole history. `create_embedding_index` leaves out what is not current.
+
 ## Speed
 
 A row is found quickly only by the first columns of its key. For `syntax_edge` that is `source_id`; a lookup by `target_id` reads

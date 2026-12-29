@@ -1,4 +1,5 @@
 mod data;
+mod edits;
 mod more;
 mod plain;
 
@@ -119,6 +120,8 @@ fn main() {
         "memory" => more::memory(&args[1], num(2, 4000), num(3, 384)),
         "stale" => more::stale(),
         "reach" => more::reach(&args[1], num(2, 4000), num(3, 160)),
+        // edits <kind> <items> <items of a file> <files> <keep or remove>
+        "edits" => edits::edits(&args[1], num(2, 2000), num(3, 30), num(4, 1), &args[5]),
         "grid" => more::grid(&args[1], num(2, 4000)),
         "plain" => plain(
             &args[1],

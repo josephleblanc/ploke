@@ -16,7 +16,7 @@ the app, batches of 32. Measured with [`tools/vector_lab`](tools/vector_lab/Carg
 4. Beside the growth, Cozo needs about 15 times the time of a plain HNSW with the same number of distances, since it reads and decodes
    each vector from the store again for every item that is added.
 
-No repair was built. What helps needs a decision of the owner (parameters, no index, Cozo, or another table).
+No repair of the growth was built. What helps needs a decision of the owner (parameters, no index, Cozo, or another table).
 
 ## Growth
 
@@ -75,23 +75,49 @@ syn, tokio, petgraph, hyper and semver have no group over 22. Between 6 and 15% 
 
 ## Found beside it
 
-- **A search finds items by code they no longer have.** An edit retracts the old vector by an import, which does not touch the index, and
-  a new vector is added beside it. The query does not ask whether a hit is current. This is also why a search costs more after
-  each edit (1.46 times after 20): the index only grows.
+- **A search found items by code they no longer have.** Repaired, see the next section.
 - The app leaves out hits with a squared distance over 100. Made-up vectors are about 256 apart, so with them the index gives no hits
   at all. Seen in the lab with the limit of the app, not in the app.
 
-Two ignored tests in `ploke-db` (`hnsw_ext.rs`) show the two faults: `equal_vectors_do_not_hide_other_items`,
-`an_item_is_not_found_by_a_vector_that_was_replaced`.
+The ignored test `equal_vectors_do_not_hide_other_items` in `ploke-db` (`hnsw_ext.rs`) shows the other fault, with equal vectors.
+
+## Repaired: hits by a vector that was replaced (`wren/1-old-hits`)
+
+Through the app, the old code of an edited function found the function with its new text, in the first place and with full score, for
+each of two models. Deleted and moved items were not shown, but their vectors stayed and took places. Now:
+
+1. Each hit is joined with the current vector of its item, and dropped if they differ.
+2. A vector that an edit retracts leaves the index. Cozo does that only for a deleted row, so the row is deleted and imported again
+   (`while_deleted` in `hnsw_ext.rs`), after the edit is stored. History stays.
+3. A new index leaves out the history. Cozo reads all of it: 60 to 79 s for 2,000 items after 200 edits, where the
+   current vectors alone take about 7 s (table above).
+
+2,000 items with clusters, each edit embeds a file of 30 items again and changes one of them. Searches near the edited file, `k` = `ef` =
+160, by `vector_lab edits`. "Lost": items not found by their own vector among the first 10.
+
+| | Edits | Places taken by old vectors | Current hits | Recall@20 / @160, near and elsewhere | Lost | Search, ms | To find 160 current hits | Removal for an edit, ms |
+|---|---|---|---|---|---|---|---|---|
+| only 1: old vectors stay | 20 | 139 | 21 | 0.85 / 0.45 | 10 | 3.8 | `k` 1,280, 26 ms | |
+| | 200 | 159 | 1.4 | 0.26 / 0.10 | 836 | 4.4 | `k` 10,240, 216 ms | |
+| **with 2** | 20 | 0 | 160 | 1.00 / 1.00 | 0 | 4.2 | `k` 160 | 2.6 |
+| | 200 | 0 | 160 | 1.00 / 1.00 | 0 | 5.1 | `k` 160 | 4.7 |
+
+- **Asking for more loses.** The unchanged items of an edited file get an equal vector with each edit. After 64 edits such a group is an
+  island (the second cause above) and hides other items.
+- **Making the index anew loses.** It takes seconds, and brings the history back unless that is taken out first.
+- Removing leaves the index whole: no item was lost with 20 files edited in turn, with a file of 200 items (13 to 19 ms for an edit), or
+  with 300 and 1,000 items. With 1,000 items every one could still be reached from the entry point. Embedding the 30 items again takes 120 to 170 ms, so removal adds about 2 to 3%.
+- Steps 2 and 3 are not one transaction. If the import fails after the deletion, an error is given and the history of these vectors
+  is lost; current vectors are not touched.
 
 ## Options
 
 | | Build, 16,000 items | One search | Recall@20 / @160 | Price and risk |
 |---|---|---|---|---|
-| 0. As now | 172 s; 177 MiB beside 31 MiB of vectors | 12.7 ms | 1.000 / 0.996; ash 0.96 to 0.99 / 0.97 to 0.98 | both faults stay |
+| 0. As now | 172 s; 177 MiB beside 31 MiB of vectors | 12.7 ms | 1.000 / 0.996; ash 0.96 to 0.99 / 0.97 to 0.98 | lost items stay |
 | **1. No index: a query reads all current vectors** | 0 | 98 ms (2,000 items: 11, 4,000: 23, 8,000: 47) | 1 / 1 | slower search in large workspaces; 1,536 dimensions take 3 times as long |
 | 1b. The same, over a copy of the vectors in memory | 0; about 25 MiB | 2.2 ms | 1 / 1 | the copy must follow every write |
-| 2. `ef_construction` 100 | about 55% of now | as now | at 8,000: 1.000 / 0.997 (now 0.998) | one number; same growth, both faults stay |
+| 2. `ef_construction` 100 | about 55% of now | as now | at 8,000: 1.000 / 0.997 (now 0.998) | one number; same growth, lost items stay |
 | 2b. `m` 16, `ef_construction` 64 | 28 to 35% | 0.7 to 0.8 of now | at 8,000: 1.000 / 0.988 | loses a little |
 | 3. Each text embedded once: a table text to vector, and one item to text | ash: 15% fewer vectors | as now | as without equal texts | new tables, databases made again; fewer calls to the model; the growth stays |
 | 4. Repair Cozo: keep the cache, delete dropped links | 99 s | as now | as now, items still lost | an own copy of Cozo to look after; the growth stays |
@@ -102,7 +128,7 @@ Turned down: other batches or building the index last (same growth); one row wit
 other vector then decodes the whole row; read, not measured); writing index rows ourselves (Cozo refuses imports into an index); a
 small random change to equal vectors (hides the cause, and stores what the model did not say).
 
-**Proposal: option 1.** It is exact, repairs both faults, and can filter by crate and kind before it takes the nearest, where the
+**Proposal: option 1.** It is exact, repairs the fault with equal texts, and can filter by crate and kind before it takes the nearest, where the
 index first takes 160 of everything. For five of the six packages a search takes up to 13 ms. For ash it takes 85 ms more, which is
 less than the call that embeds the question; the time to build pays for about 2,000 searches. If dependencies are indexed as full packages (task 5), 1b follows
 behind the same function. Until then option 2 is a change of one number.
