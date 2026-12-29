@@ -525,6 +525,54 @@ fn bound_rows() {
     assert_eq!(rows_in("2021", lib, script), expected);
 }
 
+/// The `::` in front of a bound is kept, as it is for a named type.
+#[test]
+fn global_bound() {
+    let lib = "pub fn f<T: ::a::Tr, U: a::Tr>(_: T, _: U) {}\n";
+    let script = "?[path, global] := *trait_bound_type{path, global @ 'NOW'}";
+    let expected = [r#"["a", "Tr"] false"#, r#"["a", "Tr"] true"#];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+/// Only `extern` in front of `fn` makes `is_extern` true.
+#[test]
+fn plain_fn_pointer() {
+    let lib = "pub fn f(_: fn(), _: extern fn()) {}\n";
+    let script = r#"?[index, is_extern] := *param{param_index: index, type_id @ 'NOW'},
+        *function_type{type_id, is_extern @ 'NOW'}"#;
+    assert_eq!(rows(lib, script), [["0 false", "1 true"]; 2]);
+}
+
+/// Before edition 2021 a trait object can stand without `dyn`, and the row says so.
+#[test]
+fn object_without_dyn() {
+    let lib = "pub fn f(_: Box<Tr + Send>, _: Box<dyn Tr + Send>) {}\n";
+    let script = r#"?[index, dyn_token] := *param{param_index: index, type_id @ 'NOW'},
+        *type_contains{parent_type_id: type_id, child_type_id: object @ 'NOW'},
+        *trait_object_type{type_id: object, dyn_token @ 'NOW'}"#;
+    for edition in ["2015", "2018"] {
+        assert_eq!(rows_in(edition, lib, script), ["0 false", "1 true"]);
+    }
+}
+
+#[test]
+fn macro_types() {
+    let lib = "pub fn f(_: one!(u8), _: two![u16], _: three!{}) {}\n";
+    let script = r#"?[index, name, brackets, tokens] := *param{param_index: index, type_id @ 'NOW'},
+        *macro_type{type_id, name, brackets, tokens @ 'NOW'}"#;
+    let expected = ["0 one Paren u8", "1 two Bracket u16", "2 three Brace "];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+#[test]
+fn inferred_types() {
+    let lib = "pub fn f(_: Vec<_>) {}\n";
+    let script = r#"?[place] := *param{type_id @ 'NOW'},
+        *type_contains{parent_type_id: type_id, child_type_id: child, place @ 'NOW'},
+        *inferred_type{type_id: child @ 'NOW'}"#;
+    assert_eq!(rows(lib, script), [["[0, 0]"]; 2]);
+}
+
 #[test]
 fn extern_crate() {
     let script = "?[path] := *named_type{path @ 'NOW'}";
