@@ -162,11 +162,11 @@ fn words(ty: &Type, lost: &[Loss]) -> Vec<String> {
 }
 
 /// Prints the types of one file.
-struct Printer(HashMap<Uuid, TypeNode>);
+pub(super) struct Printer(pub(super) HashMap<Uuid, TypeNode>);
 
 /// The patterns have no `..`, so a new field does not compile until it is printed.
 impl Printer {
-    fn ty(&self, id: impl Into<AnyTypeId>) -> TokenStream {
+    pub(super) fn ty(&self, id: impl Into<AnyTypeId>) -> TokenStream {
         match &self.0[&id.into().uuid()] {
             TypeNode::Named(node) => {
                 let NamedType { path, qualified } = &**node;
@@ -386,7 +386,7 @@ impl Printer {
         }
     }
 
-    fn bounds(&self, bounds: &[Bound]) -> TokenStream {
+    pub(super) fn bounds(&self, bounds: &[Bound]) -> TokenStream {
         let bounds = bounds.iter().map(|bound| match bound {
             Bound::Trait(id) => self.ty(*id),
             Bound::Lifetime(LifetimeName(name)) => life(name),
@@ -402,7 +402,7 @@ impl Printer {
     }
 }
 
-fn binder_of(names: &[LifetimeName]) -> Option<TokenStream> {
+pub(super) fn binder_of(names: &[LifetimeName]) -> Option<TokenStream> {
     let lifetimes = names.iter().map(|LifetimeName(name)| life(name));
     (!names.is_empty()).then(|| quote!(for<#(#lifetimes),*>))
 }
@@ -411,7 +411,7 @@ fn code(text: &str) -> TokenStream {
     text.parse().expect("tokens")
 }
 
-fn life(name: &str) -> TokenStream {
+pub(super) fn life(name: &str) -> TokenStream {
     code(&format!("'{name}"))
 }
 
