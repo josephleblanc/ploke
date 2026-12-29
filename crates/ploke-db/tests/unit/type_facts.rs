@@ -160,14 +160,47 @@ fn self_parameter() {
     assert_eq!(rows(lib, BOUNDED), [["U"]; 2]);
 }
 
-/// The parameters of a trait have no rows of their own yet, so this asks what was linked to them.
 #[test]
 fn trait_parameter() {
     let lib = "pub trait Tr<T> { fn f(&self) where T: Clone; }\n";
-    let script = r#"?[path] := *type_use{owner_id, role: "WhereGenericParamBound" @ 'NOW'},
-        *type_relation{source_id, target_id: owner_id @ 'NOW'},
-        *named_type{type_id: source_id, path @ 'NOW'}"#;
-    assert_eq!(rows(lib, script), [[r#"["T"]"#]; 2]);
+    assert_eq!(rows(lib, BOUNDED), [["T"]; 2]);
+}
+
+/// The parameters of an item, whatever kind of item it is, are stored with their place in its `<..>`.
+#[test]
+fn parameters_of_items() {
+    let lib = "pub struct S;\n\
+               pub trait Tr<'a, T, const N: usize> {\n\
+               type Out<'b, U, const M: usize>;\nfn f<'c, V, const K: usize>(&self);\n}\n\
+               impl<'a, T, const N: usize> Tr<'a, T, N> for S {\n\
+               type Out<'b, U, const M: usize> = u8;\nfn f<'c, V, const K: usize>(&self) {}\n}\n\
+               pub type Al<'d, W, const L: usize> = &'d [W; L];\n";
+    let script = r#"
+        owner[id, kind] := *trait{id @ 'NOW'}, kind = "trait"
+        owner[id, kind] := *impl{id @ 'NOW'}, kind = "impl"
+        owner[id, kind] := *type_alias{id @ 'NOW'}, kind = "type_alias"
+        owner[id, kind] := *assoc_type{id, owner_id @ 'NOW'}, owner[owner_id, above], kind = concat(above, ".assoc_type")
+        owner[id, kind] := *method{id, owner_id @ 'NOW'}, owner[owner_id, above], kind = concat(above, ".method")
+        param[owner_id, param_index, name] := *generic_lifetime{owner_id, param_index, name @ 'NOW'}
+        param[owner_id, param_index, name] := *generic_type{owner_id, param_index, name @ 'NOW'}
+        param[owner_id, param_index, name] := *generic_const{owner_id, param_index, name @ 'NOW'}
+        ?[kind, param_index, name] := param[id, param_index, name], owner[id, kind]
+        :order kind, param_index"#;
+    let expected = [
+        ("impl", ["a", "T", "N"]),
+        ("impl.assoc_type", ["b", "U", "M"]),
+        ("impl.method", ["c", "V", "K"]),
+        ("trait", ["a", "T", "N"]),
+        ("trait.assoc_type", ["b", "U", "M"]),
+        ("trait.method", ["c", "V", "K"]),
+        ("type_alias", ["d", "W", "L"]),
+    ];
+    let expected = expected.iter().flat_map(|(kind, names)| {
+        let names = names.iter().enumerate();
+        names.map(move |(index, name)| format!("{kind} {index} {name}"))
+    });
+    let expected: Vec<_> = expected.collect();
+    assert_eq!(rows(lib, script), [expected.clone(), expected]);
 }
 
 /// `<T>::Out` is not the parameter `Out`, and `Vec<T>` is not `T`.

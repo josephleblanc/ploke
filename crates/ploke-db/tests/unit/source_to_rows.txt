@@ -29,6 +29,7 @@ function: body="{ }" cfgs=["not (test)"] id=found@place:1 module_id=placed@place
 generic_const: id=Lamp@lib:9.N name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
 generic_lifetime: bounds=["a"] id=Lamp@lib:9.b name="b" owner_id=Lamp@lib:9 param_index=1
 generic_lifetime: id=Lamp@lib:9.a name="a" owner_id=Lamp@lib:9 param_index=0
+generic_lifetime: id=Lamps@lib:30.a name="a" owner_id=Lamps@lib:30 param_index=0
 generic_lifetime: id=impl@lib:18.a name="a" owner_id=impl@lib:18 param_index=0
 generic_lifetime: id=impl@lib:18.b name="b" owner_id=impl@lib:18 param_index=1
 generic_type: bounds=[Clone, Send] default=u8 id=Lamp@lib:9.T kind="Type" name="T" owner_id=Lamp@lib:9 param_index=2

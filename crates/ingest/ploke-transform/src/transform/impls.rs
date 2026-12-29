@@ -21,17 +21,7 @@ pub(super) fn transform_impls(
         let schema = &ImplNodeSchema::SCHEMA;
         let mut imple_params: BTreeMap<String, DataValue> = process_impl(&imple);
 
-        let method_schema = &MethodNodeSchema::SCHEMA;
-
-        // Add enum variants
-        // using vec for now, switch to iterator later.
-        let mut method_ids: Vec<DataValue> = Vec::new();
-        for method in imple.methods.into_iter() {
-            method_ids.push(method.cozo_id());
-            let method_params = process_methods(imple_any_id, method);
-            db.put_row(method_schema.relation, method_params)?;
-        }
-
+        let method_ids = transform_methods(db, imple.id.into(), imple.methods)?;
         transform_assoc_consts(db, imple.id.into(), imple.assoc_consts)?;
         transform_assoc_types(db, imple.id.into(), imple.assoc_types)?;
 
@@ -39,10 +29,7 @@ pub(super) fn transform_impls(
         db.put_row(schema.relation, imple_params)?;
 
         // Add generic parameters
-        for (i, generic_param) in imple.generic_params.into_iter().enumerate() {
-            let (table, row) = process_generic_params(imple_any_id, i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(db, imple_any_id, imple.generic_params)?;
 
         // TODO: Add attributes
         //
@@ -87,20 +74,27 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
     ])
 }
 
-pub(super) fn process_methods(
-    imple_any_id: AnyNodeId,
-    method: MethodNode,
-) -> BTreeMap<String, DataValue> {
+/// Stores the methods of one impl or trait, and returns their IDs.
+pub(super) fn transform_methods(
+    db: &impl PutRow,
+    owner: AssociatedItemOwnerId,
+    methods: Vec<MethodNode>,
+) -> Result<Vec<DataValue>, TransformError> {
     let schema = &MethodNodeSchema::SCHEMA;
-    let mut params = method.cozo_btree();
-    let cozo_body = method
-        .body
-        .as_ref()
-        .map(|s| DataValue::from(s.as_str()))
-        .unwrap_or(DataValue::Null);
-    params.insert(schema.body().to_string(), cozo_body);
-    params.insert(schema.owner_id().to_string(), imple_any_id.to_cozo_uuid());
-    params
+    let mut method_ids = Vec::new();
+    for method in methods {
+        method_ids.push(method.cozo_id());
+        let mut params = method.cozo_btree();
+        let cozo_body = method
+            .body
+            .as_deref()
+            .map_or(DataValue::Null, DataValue::from);
+        params.insert(schema.body().to_string(), cozo_body);
+        params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
+        db.put_row(schema.relation, params)?;
+        transform_generics(db, method.id.as_any(), method.generic_params)?;
+    }
+    Ok(method_ids)
 }
 
 /// Stores the consts of one impl or trait.
@@ -139,6 +133,7 @@ pub(super) fn transform_assoc_types(
         params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
         db.put_row(schema.relation, params)?;
         transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
+        transform_generics(db, node.id.as_any(), node.generic_params)?;
     }
     Ok(())
 }
