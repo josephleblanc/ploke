@@ -81,7 +81,7 @@ pub(crate) async fn create_file(
     roots: Option<Arc<Vec<PathBuf>>>,
     symlink_policy: Option<SymlinkPolicy>,
 ) -> Result<CreateFileResult, IoError> {
-    use crate::read::parse_tokens_from_str;
+    use crate::read::check_syntax;
 
     ensure_rust_extension(&req.file_path)?;
     let parent_canon = normalize_parent_for_create(&req.file_path, roots.clone(), symlink_policy)?;
@@ -159,7 +159,7 @@ pub(crate) async fn create_file(
     }
 
     // Refuse content that does not parse, then hash it
-    parse_tokens_from_str(&req.content, &target_path)?;
+    check_syntax(&req.content, &target_path)?;
     let new_hash = FileHash::from_bytes(req.content.as_bytes());
 
     // Atomic write via temp file then rename

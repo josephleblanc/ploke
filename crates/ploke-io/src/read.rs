@@ -35,15 +35,16 @@ pub(crate) async fn read_file_to_string_abs(path: &Path) -> Result<String, IoErr
     Ok(content)
 }
 
-pub(crate) fn parse_tokens_from_str(
-    content: &str,
-    path: &Path,
-) -> Result<proc_macro2::TokenStream, IoError> {
-    let parsed = syn::parse_file(content).map_err(|e| IoError::ParseError {
+/// Fails if the text is not a Rust file.
+pub(crate) fn check_syntax(content: &str, path: &Path) -> Result<(), IoError> {
+    let checked = syn::parse_file(content).map(drop);
+    let checked = checked.map_err(|e| IoError::ParseError {
         path: path.to_path_buf(),
         message: e.to_string(),
-    })?;
-    Ok(parsed.into_token_stream())
+    });
+    // `proc_macro2` keeps the text of each file until the thread ends, and these threads do not end
+    proc_macro2::extra::invalidate_current_thread_spans();
+    checked
 }
 
 pub(crate) fn extract_snippet_str(
@@ -80,7 +81,7 @@ pub(crate) fn extract_snippet_str(
 
 pub async fn read_and_compute_filehash(abs_path: &Path) -> Result<FileHashData, IoError> {
     let contents = read_file_to_string_abs(abs_path).await?;
-    parse_tokens_from_str(&contents, abs_path)?;
+    check_syntax(&contents, abs_path)?;
     Ok(FileHashData::from(contents))
 }
 

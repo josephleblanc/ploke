@@ -398,7 +398,7 @@ async fn process_one_write(
     roots: Option<Arc<Vec<PathBuf>>>,
     symlink_policy: Option<SymlinkPolicy>,
 ) -> Result<WriteResult, IoError> {
-    use crate::read::{parse_tokens_from_str, read_file_to_string_abs};
+    use crate::read::{check_syntax, read_file_to_string_abs};
 
     // 0) Normalize/validate path against configured roots and policy (writes)
     let file_path = if let Some(roots) = roots.as_ref() {
@@ -470,7 +470,7 @@ async fn process_one_write(
     new_content.push_str(tail);
 
     // 5) Refuse a result that does not parse, then hash it
-    parse_tokens_from_str(&new_content, &file_path)?;
+    check_syntax(&new_content, &file_path)?;
     let new_hash = FileHash::from_bytes(new_content.as_bytes());
 
     // 6) Atomic write (temp file in same directory)

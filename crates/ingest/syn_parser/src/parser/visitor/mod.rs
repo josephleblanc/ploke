@@ -1320,7 +1320,13 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
-            .map(|input| parse_input(crate_context, input))
+            .map(|input| {
+                let file = parse_input(crate_context, input);
+                // `proc_macro2` keeps the text of each file until the thread ends, and these threads do not
+                // end. No span is used after this: nodes and errors hold positions as numbers.
+                proc_macro2::extra::invalidate_current_thread_spans();
+                file
+            })
             .collect();
         let mut named = BTreeSet::new();
         for file in round.iter().flatten() {
