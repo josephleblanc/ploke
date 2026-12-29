@@ -6,12 +6,12 @@
 //! add rows that must change with them. Everything is written in one transaction.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
-use itertools::Itertools;
+use itertools::{EitherOrBoth, Itertools};
 use syn_parser::SkippedTarget;
 use uuid::Uuid;
 
@@ -142,17 +142,21 @@ fn differences(
     // Its rows come from the IDs in the other tables.
     let id_crate = IdCrateSchema::SCHEMA.relation;
     let (id_table, _) = tables.remove(id_crate).ok_or_else(|| no_table(id_crate))?;
-    let old_ids = id_table.crate_rows(db, &replaced)?;
+    let owned = Owned::read(&id_table, db, &replaced)?;
 
     for (table, new) in tables.into_values() {
+        // The rows of one ID follow each other.
         for key in new.keys() {
-            ids.push(first_id(key)?);
+            let id = first_id(key)?;
+            if ids.last() != Some(&id) {
+                ids.push(id);
+            }
         }
         // Without an ID of these crates no table has a row of them. To ask each would take longer than to store a
         // small crate.
-        let old = match old_ids.is_empty() {
+        let old = match owned.crates.is_empty() {
             true => Rows::new(),
-            false => table.crate_rows(db, &replaced)?,
+            false => table.rows_of(db, &owned)?,
         };
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
@@ -167,15 +171,57 @@ fn differences(
         .iter()
         .map(|id| (vec![DataValue::Uuid(UuidWrapper(*id))], vec![owner.clone()]))
         .collect();
-    for key in old_ids.keys() {
-        let id = first_id(key)?;
-        if !ids.contains(&id) {
-            change.removed.insert(id);
-        }
-    }
-    change.rows += id_table.push_changes(old_ids, new, &mut writes);
+    let gone = owned.crates.keys().filter(|id| !ids.contains(id));
+    change.removed.extend(gone);
+    change.rows += id_table.push_changes(owned.into_rows(), new, &mut writes);
 
     Ok(CrateUpdate { change, writes })
+}
+
+/// The IDs of some crates, from `id_crate`: no other table says which crate an ID belongs to. They are held as long as
+/// all tables are compared, so not as rows, which take several times the memory.
+struct Owned {
+    /// The crate of each ID.
+    crates: HashMap<Uuid, Uuid>,
+    /// How many IDs the database has, of all crates.
+    all: usize,
+}
+
+impl Owned {
+    fn read(
+        id_table: &Table,
+        db: &Db<MemStorage>,
+        crates: &BTreeSet<Uuid>,
+    ) -> Result<Self, TransformError> {
+        let owner = id_table.keys.len() + id_table.val_index(IdCrateSchema::SCHEMA.namespace())?;
+        let rows = id_table.read(db)?;
+        let mut owned = Self {
+            crates: HashMap::new(),
+            all: rows.len(),
+        };
+        for row in rows {
+            match &row[owner] {
+                DataValue::Uuid(id) if crates.contains(&id.0) => {
+                    owned.crates.insert(first_id(&row)?, id.0);
+                }
+                _ => {}
+            }
+        }
+        Ok(owned)
+    }
+
+    fn into_rows(self) -> Rows {
+        let value = |id| vec![DataValue::Uuid(UuidWrapper(id))];
+        let rows = self.crates.into_iter();
+        rows.map(|(id, owner)| (value(id), value(owner))).collect()
+    }
+
+    /// Whether to look each ID up in a table is faster than to read all of the table. Most IDs have no row in most
+    /// tables, so it is for a small crate beside large ones only: 0.3 s against 1.3 s for `semver` beside `ash`, but
+    /// 16 s against 1.5 s for `ash` beside `semver`. They cost the same when a crate has one ID in 28.
+    fn is_small(&self) -> bool {
+        self.crates.len() * 28 < self.all
+    }
 }
 
 /// The current rows of one table that belong to a crate.
@@ -193,10 +239,15 @@ pub fn rows_of_crate(
     db: &Db<MemStorage>,
     namespace: Uuid,
 ) -> Result<Vec<CrateRows>, TransformError> {
-    crate_tables()?
+    let tables = crate_tables()?;
+    let id_crate = IdCrateSchema::SCHEMA.relation;
+    let id_table = tables.iter().find(|table| table.name == id_crate);
+    let id_table = id_table.ok_or_else(|| no_table(id_crate))?;
+    let owned = Owned::read(id_table, db, &BTreeSet::from([namespace]))?;
+    tables
         .iter()
         .map(|table| {
-            let rows = table.crate_rows(db, &BTreeSet::from([namespace]))?;
+            let rows = table.rows_of(db, &owned)?;
             Ok(CrateRows {
                 rows: rows
                     .into_iter()
@@ -331,28 +382,38 @@ impl Table {
     }
 
     fn all_rows(&self, db: &Db<MemStorage>) -> Result<Rows, TransformError> {
-        let columns = self.columns();
-        let script = format!("?[{columns}] := *{} {{ {columns} @ 'NOW' }}", self.name);
-        Ok(self.split(query(db, &script, BTreeMap::new())?))
+        Ok(self.split(self.read(db)?))
     }
 
-    /// The rows whose first key column is an ID of one of the crates. Reads the table once: a lookup for each ID
-    /// is much slower, as most IDs have no row in most tables.
-    fn crate_rows(
-        &self,
-        db: &Db<MemStorage>,
-        crates: &BTreeSet<Uuid>,
-    ) -> Result<Rows, TransformError> {
+    fn read(&self, db: &Db<MemStorage>) -> Result<Vec<Vec<DataValue>>, TransformError> {
         let columns = self.columns();
+        let script = format!("?[{columns}] := *{} {{ {columns} @ 'NOW' }}", self.name);
+        query(db, &script, BTreeMap::new())
+    }
+
+    /// The rows whose first key column is an ID of these crates.
+    fn rows_of(&self, db: &Db<MemStorage>, owned: &Owned) -> Result<Rows, TransformError> {
+        if owned.is_small() {
+            return self.look_up(db, owned);
+        }
+        let mut rows = Vec::new();
+        for row in self.read(db)? {
+            if owned.crates.contains_key(&first_id(&row)?) {
+                rows.push(row);
+            }
+        }
+        Ok(self.split(rows))
+    }
+
+    fn look_up(&self, db: &Db<MemStorage>, owned: &Owned) -> Result<Rows, TransformError> {
+        let (id, columns) = (&self.keys[0], self.columns());
         let script = format!(
-            "owned[id] := *{ids} {{ id, namespace @ 'NOW' }}, is_in(namespace, $crates)\n\
-             ?[{columns}] := *{name} {{ {columns} @ 'NOW' }}, owned[{id}]",
-            ids = IdCrateSchema::SCHEMA.relation,
-            id = self.keys[0],
-            name = self.name,
+            "wanted[{id}] <- $ids\n?[{columns}] := wanted[{id}], *{} {{ {columns} @ 'NOW' }}",
+            self.name
         );
-        let crates = crates.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
-        let params = BTreeMap::from([("crates".to_string(), DataValue::List(crates.collect()))]);
+        let ids = owned.crates.keys();
+        let ids = ids.map(|id| DataValue::List(vec![DataValue::Uuid(UuidWrapper(*id))]));
+        let params = BTreeMap::from([("ids".to_string(), DataValue::List(ids.collect()))]);
         Ok(self.split(query(db, &script, params)?))
     }
 
@@ -418,13 +479,15 @@ impl Table {
     ) -> usize {
         // The rows are copied. Moving them made storing a large crate slower, as Cozo then reads them from all over
         // the memory.
-        let gone = old.iter().filter(|(key, _)| !new.contains_key(*key));
-        let written = new
+        // Both are in the order of their keys, so one walk along them finds every difference.
+        let rows = old
             .iter()
-            .filter(|(key, vals)| old.get(*key) != Some(*vals));
-        let rows = gone
-            .map(|row| ("RETRACT", row))
-            .chain(written.map(|row| ("ASSERT", row)))
+            .merge_join_by(&new, |(old, _), (new, _)| old.cmp(new))
+            .filter_map(|pair| match pair {
+                EitherOrBoth::Left(gone) => Some(("RETRACT", gone)),
+                EitherOrBoth::Both((_, old), (_, new)) if old == new => None,
+                EitherOrBoth::Right(new) | EitherOrBoth::Both(_, new) => Some(("ASSERT", new)),
+            })
             .map(|(at, (key, vals))| {
                 let at = std::iter::once(DataValue::from(at));
                 key.iter()
@@ -498,6 +561,74 @@ fn query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A database with the link of `first`, which `mine` owns, and `others` links of another crate.
+    fn linked(others: u128) -> (Db<MemStorage>, BTreeSet<Uuid>, Uuid) {
+        let db = Db::new(MemStorage::default()).expect("a database");
+        db.initialize().expect("a database");
+        create_schema_all(&db).expect("the tables");
+        let schema = IdCrateSchema::SCHEMA;
+        let [mine, other, first] = [1, 2, 3].map(Uuid::from_u128);
+        let value = |id: Uuid| DataValue::Uuid(UuidWrapper(id));
+        let theirs = (0..others).map(|n| (Uuid::from_u128(100 + n), other));
+        for (id, owner) in theirs.chain([(first, mine)]) {
+            let owned = [(schema.id(), value(id)), (schema.namespace(), value(owner))];
+            let owned = owned.map(|(column, value)| (column.to_string(), value));
+            db.put_row(schema.relation, owned.into()).expect("an owner");
+            let link = [
+                ("source_id", value(id)),
+                ("target_id", value(first)),
+                ("relation_kind", "Contains".into()),
+                ("source_kind", "Module".into()),
+                ("target_kind", "Primary".into()),
+            ];
+            let link = link.map(|(column, value)| (column.to_string(), value));
+            db.put_row("syntax_edge", link.into()).expect("a link");
+        }
+        (db, [mine].into(), first)
+    }
+
+    fn named(name: &str) -> &'static Table {
+        let mut tables = crate_tables().expect("the tables").iter();
+        tables.find(|table| table.name == name).expect("the table")
+    }
+
+    /// Until 2026-12-29 the rows of each table were joined with `id_crate` in Cozo. That was most of the time that it
+    /// took to store a package again.
+    #[test]
+    fn the_owners_are_read_once_for_all_tables() {
+        let id_crate = IdCrateSchema::SCHEMA.relation;
+        for (others, small) in [(1, false), (100, true)] {
+            let (db, mine, first) = linked(others);
+            let owned = Owned::read(named(id_crate), &db, &mine).expect("the owners");
+            assert!(owned.crates.keys().eq([&first]));
+            assert_eq!(owned.is_small(), small);
+
+            let script = format!("::remove {id_crate}");
+            db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)
+                .expect("the owners are gone");
+            let links = named("syntax_edge").rows_of(&db, &owned);
+            let links = links.expect("the links are read without the owners");
+            let sources: Vec<_> = links.keys().map(|key| first_id(key).unwrap()).collect();
+            assert_eq!(sources, [first]);
+        }
+    }
+
+    #[test]
+    fn a_lookup_finds_the_rows_that_a_whole_read_finds() {
+        let (db, mine, _) = linked(1);
+        let owned = Owned::read(named("id_crate"), &db, &mine).expect("the owners");
+        assert!(!owned.is_small());
+        for table in crate_tables().expect("the tables") {
+            let read = table.rows_of(&db, &owned).expect("read whole");
+            assert_eq!(
+                table.look_up(&db, &owned).expect("looked up"),
+                read,
+                "{}",
+                table.name
+            );
+        }
+    }
 
     #[test]
     fn a_row_that_does_not_fit_its_table_is_refused_by_name() {
