@@ -1,8 +1,14 @@
+use std::collections::HashMap;
+
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::PROJECT_NAMESPACE_UUID;
 use syn_parser::parser::{
     graph::CodeGraph,
-    nodes::{AnyNodeId, AsAnyNodeId, ToCozoUuid, TypeDefNode},
+    nodes::{
+        AnyNodeId, AsAnyNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, ToCozoUuid,
+        TypeDefNode, TypeGenericParamNodeId,
+    },
+    relations::TypeRelation,
     type_nodes::TypeNode,
     types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
 };
@@ -390,21 +396,39 @@ impl TypeUseRecord {
 pub(super) fn transform_type_graph_edges(
     db: &impl PutRow,
     graph: &CodeGraph,
+    relations: &[TypeRelation],
 ) -> Result<(), TransformError> {
-    transform_type_uses(db, graph)?;
+    transform_type_uses(db, graph, &param_links(relations))?;
     transform_type_contains(db, &graph.type_graph)?;
     Ok(())
 }
 
-fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), TransformError> {
+/// The type parameter that a named type was linked to.
+type ParamLinks = HashMap<OrdinaryTypeSourceId, TypeGenericParamNodeId>;
+
+fn param_links(relations: &[TypeRelation]) -> ParamLinks {
+    let links = relations.iter().filter_map(|relation| match *relation {
+        TypeRelation::Ordinary {
+            source,
+            target: OrdinaryTypeTargetId::GenericParam(param),
+        } => Some((source, param)),
+        _ => None,
+    });
+    links.collect()
+}
+
+fn transform_type_uses(
+    db: &impl PutRow,
+    graph: &CodeGraph,
+    links: &ParamLinks,
+) -> Result<(), TransformError> {
     for function in &graph.functions {
         transform_generic_bound_type_uses(db, function.id.as_any(), &function.generic_params)?;
         transform_where_predicate_type_uses(
             db,
             function.id.as_any(),
-            &function.generic_params,
             &function.where_predicates,
-            &graph.type_graph,
+            links,
         )?;
         for (idx, param) in function.parameters.iter().enumerate() {
             insert_type_use(
@@ -424,9 +448,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 transform_where_predicate_type_uses(
                     db,
                     node.id.as_any(),
-                    &node.generic_params,
                     &node.where_predicates,
-                    &graph.type_graph,
+                    links,
                 )?;
                 for (idx, field) in node.fields.iter().enumerate() {
                     insert_type_use(db, TypeUseRecord::field_type(field.id, field.type_id, idx))?;
@@ -437,9 +460,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 transform_where_predicate_type_uses(
                     db,
                     node.id.as_any(),
-                    &node.generic_params,
                     &node.where_predicates,
-                    &graph.type_graph,
+                    links,
                 )?;
                 for variant in &node.variants {
                     for (idx, field) in variant.fields.iter().enumerate() {
@@ -455,9 +477,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 transform_where_predicate_type_uses(
                     db,
                     node.id.as_any(),
-                    &node.generic_params,
                     &node.where_predicates,
-                    &graph.type_graph,
+                    links,
                 )?;
                 insert_type_use(db, TypeUseRecord::type_alias_target(node.id, node.type_id))?;
             }
@@ -466,9 +487,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 transform_where_predicate_type_uses(
                     db,
                     node.id.as_any(),
-                    &node.generic_params,
                     &node.where_predicates,
-                    &graph.type_graph,
+                    links,
                 )?;
                 for (idx, field) in node.fields.iter().enumerate() {
                     insert_type_use(db, TypeUseRecord::field_type(field.id, field.type_id, idx))?;
@@ -482,9 +502,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
         transform_where_predicate_type_uses(
             db,
             trait_node.id.as_any(),
-            &trait_node.generic_params,
             &trait_node.where_predicates,
-            &graph.type_graph,
+            links,
         )?;
         for (idx, super_trait) in trait_node.super_traits.iter().copied().enumerate() {
             insert_type_use(
@@ -505,10 +524,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
             )?;
         }
         for method in &trait_node.methods {
-            transform_method_type_uses(db, method, &graph.type_graph)?;
+            transform_method_type_uses(db, method, links)?;
         }
         transform_assoc_const_type_uses(db, &trait_node.assoc_consts)?;
-        transform_assoc_type_type_uses(db, &trait_node.assoc_types, &graph.type_graph)?;
+        transform_assoc_type_type_uses(db, &trait_node.assoc_types, links)?;
     }
 
     for impl_node in &graph.impls {
@@ -516,9 +535,8 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
         transform_where_predicate_type_uses(
             db,
             impl_node.id.as_any(),
-            &impl_node.generic_params,
             &impl_node.where_predicates,
-            &graph.type_graph,
+            links,
         )?;
         insert_type_use(
             db,
@@ -528,10 +546,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
             insert_type_use(db, TypeUseRecord::impl_trait(impl_node.id, trait_type))?;
         }
         for method in &impl_node.methods {
-            transform_method_type_uses(db, method, &graph.type_graph)?;
+            transform_method_type_uses(db, method, links)?;
         }
         transform_assoc_const_type_uses(db, &impl_node.assoc_consts)?;
-        transform_assoc_type_type_uses(db, &impl_node.assoc_types, &graph.type_graph)?;
+        transform_assoc_type_type_uses(db, &impl_node.assoc_types, links)?;
     }
 
     for const_node in &graph.consts {
@@ -554,16 +572,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
 fn transform_method_type_uses(
     db: &impl PutRow,
     method: &syn_parser::parser::nodes::MethodNode,
-    type_graph: &[TypeNode],
+    links: &ParamLinks,
 ) -> Result<(), TransformError> {
     transform_generic_bound_type_uses(db, method.id.as_any(), &method.generic_params)?;
-    transform_where_predicate_type_uses(
-        db,
-        method.id.as_any(),
-        &method.generic_params,
-        &method.where_predicates,
-        type_graph,
-    )?;
+    transform_where_predicate_type_uses(db, method.id.as_any(), &method.where_predicates, links)?;
     for (idx, param) in method.parameters.iter().enumerate() {
         insert_type_use(
             db,
@@ -589,18 +601,12 @@ fn transform_assoc_const_type_uses(
 fn transform_assoc_type_type_uses(
     db: &impl PutRow,
     types: &[syn_parser::parser::nodes::AssocTypeNode],
-    type_graph: &[TypeNode],
+    links: &ParamLinks,
 ) -> Result<(), TransformError> {
     for node in types {
         let owner = node.id.as_any();
         transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
-        transform_where_predicate_type_uses(
-            db,
-            owner,
-            &node.generic_params,
-            &node.where_predicates,
-            type_graph,
-        )?;
+        transform_where_predicate_type_uses(db, owner, &node.where_predicates, links)?;
         if let Some(type_id) = node.type_id {
             insert_type_use(db, TypeUseRecord::type_alias_target(node.id, type_id))?;
         }
@@ -641,9 +647,8 @@ fn transform_generic_bound_type_uses(
 fn transform_where_predicate_type_uses(
     db: &impl PutRow,
     owner_id: AnyNodeId,
-    generic_params: &[GenericParamNode],
     where_predicates: &[TypeWherePredicate],
-    type_graph: &[TypeNode],
+    links: &ParamLinks,
 ) -> Result<(), TransformError> {
     for (predicate_idx, predicate) in where_predicates.iter().enumerate() {
         insert_type_use(
@@ -651,19 +656,20 @@ fn transform_where_predicate_type_uses(
             TypeUseRecord::where_predicate_subject(owner_id, predicate.subject, predicate_idx),
         )?;
 
-        let direct_type_param_owner =
-            direct_type_param_subject(predicate.subject, generic_params, type_graph);
+        // The parameter can belong to the impl or trait around a method.
+        let source = OrdinaryTypeSourceId::try_from(predicate.subject).ok();
+        let bounded_param = source.and_then(|source| links.get(&source).copied());
 
         for (bound_idx, bound) in predicate.bounds.iter().copied().enumerate() {
             insert_type_use(
                 db,
                 TypeUseRecord::where_predicate_bound(owner_id, bound, predicate_idx, bound_idx),
             )?;
-            if let Some(generic_param) = direct_type_param_owner {
+            if let Some(generic_param) = bounded_param {
                 insert_type_use(
                     db,
                     TypeUseRecord::where_generic_param_bound(
-                        generic_param.id,
+                        generic_param,
                         owner_id,
                         bound,
                         predicate_idx,
@@ -674,39 +680,6 @@ fn transform_where_predicate_type_uses(
         }
     }
     Ok(())
-}
-
-fn direct_type_param_subject<'a>(
-    subject: syn_parser::parser::type_slots::OrdinaryTypeUseId,
-    generic_params: &'a [GenericParamNode],
-    type_graph: &[TypeNode],
-) -> Option<&'a GenericParamNode> {
-    let syn_parser::parser::type_slots::OrdinaryTypeUseId::Named(subject_id) = subject else {
-        return None;
-    };
-
-    let Some(TypeNode::Named(subject_node)) = type_graph
-        .iter()
-        .find(|type_node| matches!(type_node, TypeNode::Named(node) if node.id == subject_id))
-    else {
-        return None;
-    };
-
-    if subject_node.is_fully_qualified
-        || !subject_node.arguments.is_empty()
-        || subject_node.qualified_self.is_some()
-        || subject_node.qualified_trait.is_some()
-        || subject_node.path.len() != 1
-    {
-        return None;
-    }
-
-    generic_params.iter().find(|param| {
-        matches!(
-            &param.kind,
-            GenericParamKind::Type { name, .. } if name == &subject_node.path[0]
-        )
-    })
 }
 
 fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), TransformError> {

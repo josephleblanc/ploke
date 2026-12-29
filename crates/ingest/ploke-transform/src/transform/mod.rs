@@ -200,7 +200,7 @@ fn write_graph(
     );
 
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
-    transform_type_graph_edges(db, &code_graph)?;
+    transform_type_graph_edges(db, &code_graph, &type_relations)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());

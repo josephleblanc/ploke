@@ -105,10 +105,35 @@ fn own_parameter() {
 }
 
 #[test]
-#[ignore = "3.7: a bound in a method on the parameter of its impl has no row for the parameter"]
 fn impl_parameter() {
     let lib = "pub struct S<T>(T);\nimpl<T> S<T> { pub fn f(&self) where T: Clone {} }\n";
     assert_eq!(rows(lib, BOUNDED), [["T"]; 2]);
+}
+
+/// `Self` is the parameter `U` in the impl. In the trait it has no node.
+#[test]
+fn self_parameter() {
+    let lib = "pub trait Tr { fn f(&self) where Self: Sized; }\n\
+               impl<U> Tr for U { fn f(&self) where Self: Sized {} }\n";
+    assert_eq!(rows(lib, BOUNDED), [["U"]; 2]);
+}
+
+/// The parameters of a trait have no rows of their own yet, so this asks what was linked to them.
+#[test]
+fn trait_parameter() {
+    let lib = "pub trait Tr<T> { fn f(&self) where T: Clone; }\n";
+    let script = r#"?[path] := *type_use{owner_id, role: "WhereGenericParamBound" @ 'NOW'},
+        *type_relation{source_id, target_id: owner_id @ 'NOW'},
+        *named_type{type_id: source_id, path @ 'NOW'}"#;
+    assert_eq!(rows(lib, script), [[r#"["T"]"#]; 2]);
+}
+
+/// `<T>::Out` is not the parameter `Out`, and `Vec<T>` is not `T`.
+#[test]
+fn other_subject() {
+    let lib = "pub trait Tr { type Out; }\n\
+               pub fn f<T: Tr, Out>(_: T, _: Out) where <T>::Out: Clone, Vec<T>: Clone {}\n";
+    assert_eq!(rows(lib, BOUNDED), [[""; 0]; 2]);
 }
 
 /// `Clone` is the second bound in every place, so its index is 1.
