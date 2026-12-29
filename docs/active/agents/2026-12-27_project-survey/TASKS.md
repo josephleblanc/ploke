@@ -131,3 +131,13 @@ Pattern (owner): the existing macros that regenerate the node ID and compare exa
 - [ ] 8.4 Expected values for cases the fixtures already contain: functions with a doc comment (`file_dir_detection`, mock `serde`), structs and methods under a `cfg` (`fixture_conflation`)
 - [ ] 8.5 Proposed, not decided: share the tables behind a test-only feature, and compare the stored rows of the same fixtures with them
 - [ ] 8.6 Proposed, not decided: compare links with rustc in `cargo xtask compare-rustc`, and add a small fixture for each fault found
+
+Problems in the macros themselves, read from the code on 2026-12-29 (under discussion, nothing changed):
+
+- `derive(ExpectedData)` ignores a field it has no rule for (`_ => {}`). Ignored that way: `where_predicates` on seven kinds; `assoc_consts`, `assoc_types` and `associated_type_bounds` on traits; `fields` on unions is skipped by name
+- A failed check says "see logs", not which field differs
+- Nothing notices an item without an expected entry, except the total of methods. In `fixture_nodes`: 6 of 15 structs, 9 consts, 3 of 6 statics and no unions have exact values
+- The ID check calls the parser's own `generate_synthetic` and takes the parent's ID from the graph, so it checks the inputs and not the recipe
+- Methods find their impl by byte offsets, so an edit higher up in the fixture breaks them
+- `ParanoidArgs` exists twice (`syn_parser/tests/common`, `test-utils`), and the macros use `$crate::common`, so other crates cannot call them
+- rustdoc accepts 23 of the 26 fixture packages tried. Not: `fixture_type_resolution_v2` (unstable feature), `fixture_path_resolution` alone (needs its workspace), `subdir` (no package)
