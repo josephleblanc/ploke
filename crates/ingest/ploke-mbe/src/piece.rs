@@ -88,8 +88,8 @@ struct Lexer<'t> {
 
 /// Turns the lines and columns of `proc_macro2` into bytes, by walking once through the text.
 ///
-/// `Span::byte_range` answers in any order, and for that keeps two entries in a tree for each token. On the files of
-/// 1,034 packages, lexing took 50 s with it and 14 s with this.
+/// `Span::byte_range` answers in any order, and for that keeps two entries in a tree for each token. Over the files
+/// of 1,034 packages, lexing took 50 s with it, and 14 s and 23 s in two runs with this.
 #[derive(Clone, Copy)]
 struct Place<'t> {
     text: &'t str,

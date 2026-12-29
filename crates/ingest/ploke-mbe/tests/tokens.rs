@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ploke_mbe::{DeclarativeMacro, LexError, Piece, Token, TokenKind};
+use ploke_mbe::{DeclarativeMacro, InCall, LexError, Piece, Token, TokenKind};
 
 /// Each token with its text in the file.
 fn written<'t>(piece: &Piece, file: &'t str) -> Vec<(String, &'t str)> {
@@ -217,6 +217,7 @@ fn tokens_can_go_to_another_thread() {
     is_send::<Piece>();
     is_send::<Token>();
     is_send::<DeclarativeMacro>();
+    is_send::<InCall>();
     let file = "fn größe() {}";
     let lexing = std::thread::spawn(move || Piece::lex(file, 0));
     let piece = lexing.join().expect("no panic").expect("tokens");
