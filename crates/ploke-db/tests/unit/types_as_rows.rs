@@ -1,0 +1,428 @@
+//! The rows of types, of what types contain, and of where types are used, compared with the parsed graph.
+//!
+//! As in [`nodes_as_rows`](super::nodes_as_rows): everything is taken apart without `..`, and compared both ways.
+
+use std::collections::BTreeMap;
+
+use cozo::DataValue;
+use syn_parser::parser::graph::CodeGraph;
+use syn_parser::parser::nodes::*;
+use syn_parser::parser::type_nodes::*;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode, TypeWherePredicate};
+
+use super::nodes_as_rows::{Expected, Values, int, maybe, node, put, string, strings};
+use super::source_to_rows::Tables;
+
+const TYPES: [&str; 14] = [
+    "named_type",
+    "reference_type",
+    "slice_type",
+    "array_type",
+    "tuple_type",
+    "function_type",
+    "never_type",
+    "inferred_type",
+    "raw_pointer_type",
+    "trait_object_type",
+    "impl_trait_type",
+    "trait_bound_type",
+    "paren_type",
+    "macro_type",
+];
+/// Tables that say more about the place of a type use. Each use has a row in one of them at most.
+const SLOTS: [&str; 9] = [
+    "type_use_param_slot",
+    "type_use_field_slot",
+    "type_use_trait_super_slot",
+    "type_use_generic_bound_slot",
+    "type_use_generic_param_bound_slot",
+    "type_use_where_subject_slot",
+    "type_use_where_bound_slot",
+    "type_use_where_generic_param_bound_slot",
+    "type_use_associated_type_bound_slot",
+];
+
+fn list<T: ToCozoUuid + Copy>(ids: &[T]) -> DataValue {
+    DataValue::List(ids.iter().map(|id| id.to_cozo_uuid()).collect())
+}
+
+fn flag(value: bool) -> DataValue {
+    DataValue::from(value)
+}
+
+#[derive(Default)]
+struct Types(Expected);
+
+impl Types {
+    /// `at` is `None` where a type has one child of this kind, which is stored as -1.
+    fn child(
+        &mut self,
+        parent: impl ToCozoUuid,
+        kind: &str,
+        at: Option<usize>,
+        child: impl ToCozoUuid,
+    ) {
+        let values = vec![
+            ("parent_type_id", parent.to_cozo_uuid()),
+            ("child_type_id", child.to_cozo_uuid()),
+            ("kind", string(kind)),
+            ("position", at.map_or(DataValue::from(-1), int)),
+        ];
+        self.0.row("type_contains", values);
+    }
+
+    fn children<T: ToCozoUuid + Copy>(
+        &mut self,
+        parent: impl ToCozoUuid + Copy,
+        kind: &str,
+        all: &[T],
+    ) {
+        for (at, child) in all.iter().enumerate() {
+            self.child(parent, kind, Some(at), *child);
+        }
+    }
+
+    fn type_row(&mut self, table: &str, id: impl ToCozoUuid, mut values: Values) {
+        values.push(("type_id", id.to_cozo_uuid()));
+        self.0.row(table, values);
+    }
+
+    fn a_type(&mut self, of: &TypeNode) {
+        match of {
+            TypeNode::Named(NamedTypeNode {
+                id,
+                path,
+                is_fully_qualified,
+                qualified_self,
+                qualified_trait,
+                arguments,
+            }) => {
+                let values = vec![
+                    ("path", strings(path)),
+                    ("is_fully_qualified", flag(*is_fully_qualified)),
+                ];
+                self.type_row("named_type", *id, values);
+                if let Some(of) = qualified_self {
+                    self.child(*id, "QualifiedSelf", None, *of);
+                }
+                if let Some(of) = qualified_trait {
+                    self.child(*id, "QualifiedTrait", None, *of);
+                }
+                self.children(*id, "Argument", arguments);
+            }
+            TypeNode::Reference(ReferenceTypeNode {
+                id,
+                lifetime,
+                is_mutable,
+                referenced,
+            }) => {
+                let values = vec![
+                    ("lifetime", maybe(lifetime)),
+                    ("is_mutable", flag(*is_mutable)),
+                    ("references_type", referenced.to_cozo_uuid()),
+                ];
+                self.type_row("reference_type", *id, values);
+                self.child(*id, "Referenced", None, *referenced);
+            }
+            TypeNode::Slice(SliceTypeNode { id, element }) => {
+                self.type_row(
+                    "slice_type",
+                    *id,
+                    vec![("element_type", element.to_cozo_uuid())],
+                );
+                self.child(*id, "Element", None, *element);
+            }
+            TypeNode::Array(ArrayTypeNode { id, element, size }) => {
+                // Only a number is stored (F108).
+                let size = size.as_ref().and_then(|size| size.parse::<i64>().ok());
+                let values = vec![
+                    ("element_type", element.to_cozo_uuid()),
+                    ("size", size.map_or(DataValue::Null, DataValue::from)),
+                ];
+                self.type_row("array_type", *id, values);
+                self.child(*id, "Element", None, *element);
+            }
+            TypeNode::Tuple(TupleTypeNode { id, elements }) => {
+                self.type_row("tuple_type", *id, vec![("element_types", list(elements))]);
+                self.children(*id, "Element", elements);
+            }
+            TypeNode::Function(FunctionTypeNode {
+                id,
+                parameters,
+                return_type,
+                is_unsafe,
+                is_extern,
+                abi,
+            }) => {
+                let values = vec![
+                    ("is_unsafe", flag(*is_unsafe)),
+                    ("is_extern", flag(*is_extern)),
+                    ("abi", maybe(abi)),
+                ];
+                self.type_row("function_type", *id, values);
+                self.children(*id, "FunctionParam", parameters);
+                if let Some(of) = return_type {
+                    self.child(*id, "FunctionReturn", None, *of);
+                }
+            }
+            TypeNode::Never(NeverTypeNode { id }) => self.type_row("never_type", *id, vec![]),
+            TypeNode::Inferred(InferredTypeNode { id }) => {
+                self.type_row("inferred_type", *id, vec![]);
+            }
+            TypeNode::RawPointer(RawPointerTypeNode {
+                id,
+                is_mutable,
+                pointee,
+            }) => {
+                let values = vec![
+                    ("is_mutable", flag(*is_mutable)),
+                    ("points_to", pointee.to_cozo_uuid()),
+                ];
+                self.type_row("raw_pointer_type", *id, values);
+                self.child(*id, "Pointee", None, *pointee);
+            }
+            TypeNode::TraitObject(TraitObjectTypeNode {
+                id,
+                dyn_token,
+                bounds,
+            }) => {
+                let values = vec![
+                    ("dyn_token", flag(*dyn_token)),
+                    ("trait_bounds", list(bounds)),
+                ];
+                self.type_row("trait_object_type", *id, values);
+                self.children(*id, "TraitBound", bounds);
+            }
+            TypeNode::ImplTrait(ImplTraitTypeNode { id, bounds }) => {
+                self.type_row("impl_trait_type", *id, vec![("trait_bounds", list(bounds))]);
+                self.children(*id, "TraitBound", bounds);
+            }
+            TypeNode::TraitBound(TraitBoundTypeNode {
+                id,
+                path,
+                is_fully_qualified,
+                arguments,
+            }) => {
+                let values = vec![
+                    ("path", strings(path)),
+                    ("is_fully_qualified", flag(*is_fully_qualified)),
+                    ("related_types", list(arguments)),
+                ];
+                self.type_row("trait_bound_type", *id, values);
+                self.children(*id, "Argument", arguments);
+            }
+            TypeNode::Paren(ParenTypeNode { id, inner }) => {
+                self.type_row(
+                    "paren_type",
+                    *id,
+                    vec![("inner_type", inner.to_cozo_uuid())],
+                );
+                self.child(*id, "Inner", None, *inner);
+            }
+            TypeNode::Macro(MacroTypeNode { id, name, tokens }) => {
+                let values = vec![("name", string(name)), ("tokens", string(tokens))];
+                self.type_row("macro_type", *id, values);
+            }
+        }
+    }
+
+    /// `place`: the columns of the slot table.
+    fn used(
+        &mut self,
+        role: &str,
+        owner: impl Into<AnyNodeId>,
+        root: impl ToCozoUuid,
+        mut place: Values,
+    ) {
+        place.push(("role", string(role)));
+        place.push(("owner_id", node(owner)));
+        place.push(("root_type_id", root.to_cozo_uuid()));
+        self.0.row("type_use", place);
+    }
+
+    fn bounds(
+        &mut self,
+        owner: impl Into<AnyNodeId>,
+        generics: &[GenericParamNode],
+        predicates: &[TypeWherePredicate],
+        types: &[TypeNode],
+    ) {
+        let owner = owner.into();
+        for (index, generic) in generics.iter().enumerate() {
+            let GenericParamKind::Type { bounds, .. } = &generic.kind else {
+                continue;
+            };
+            for (at, bound) in bounds.iter().enumerate() {
+                let place = vec![
+                    ("generic_param_index", int(index)),
+                    ("bound_index", int(at)),
+                ];
+                self.used("GenericBound", owner, *bound, place.clone());
+                let place = [place, vec![("containing_owner_id", node(owner))]].concat();
+                self.used("GenericParamBound", generic.id, *bound, place);
+            }
+        }
+        for (index, TypeWherePredicate { subject, bounds }) in predicates.iter().enumerate() {
+            let place = vec![("predicate_index", int(index))];
+            self.used("WherePredicateSubject", owner, *subject, place.clone());
+            // `T: Bound` is also a bound of the parameter `T`, if `T` is one of this item.
+            let written = types
+                .iter()
+                .find(|node| node.id() == AnyTypeId::from(*subject));
+            let parameter = generics.iter().find(|generic| {
+                let (GenericParamKind::Type { name, .. }, Some(TypeNode::Named(written))) =
+                    (&generic.kind, written)
+                else {
+                    return false;
+                };
+                let plain = written.arguments.is_empty() && written.qualified_self.is_none();
+                plain && written.path == [name.clone()]
+            });
+            for (at, bound) in bounds.iter().enumerate() {
+                let place = [place.clone(), vec![("bound_index", int(at))]].concat();
+                self.used("WherePredicateBound", owner, *bound, place.clone());
+                if let Some(parameter) = parameter {
+                    let place = [place, vec![("containing_owner_id", node(owner))]].concat();
+                    self.used("WhereGenericParamBound", parameter.id, *bound, place);
+                }
+            }
+        }
+    }
+
+    fn fields(&mut self, fields: &[FieldNode]) {
+        for (index, field) in fields.iter().enumerate() {
+            let place = vec![("field_index", int(index))];
+            self.used("FieldType", field.id, field.type_id, place);
+        }
+    }
+
+    fn methods(&mut self, methods: &[MethodNode], types: &[TypeNode]) {
+        for method in methods {
+            self.bounds(
+                method.id,
+                &method.generic_params,
+                &method.where_predicates,
+                types,
+            );
+            for (index, parameter) in method.parameters.iter().enumerate() {
+                let place = vec![("param_index", int(index))];
+                self.used("MethodParam", method.id, parameter.type_id, place);
+            }
+            if let Some(of) = method.return_type {
+                self.used("MethodReturn", method.id, of, vec![]);
+            }
+        }
+    }
+
+    fn associated(&mut self, consts: &[AssocConstNode], all: &[AssocTypeNode], types: &[TypeNode]) {
+        for item in consts {
+            self.used("ConstType", item.id, item.type_id, vec![]);
+        }
+        for item in all {
+            self.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+            if let Some(of) = item.type_id {
+                self.used("TypeAliasTarget", item.id, of, vec![]);
+            }
+        }
+    }
+}
+
+/// The nodes that use types are taken apart in `nodes_as_rows`, which says which fields are left to this test.
+pub fn expected(graph: &CodeGraph) -> Vec<String> {
+    let types = &graph.type_graph;
+    let mut all = Types::default();
+    types.iter().for_each(|of| all.a_type(of));
+    for item in &graph.functions {
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        for (index, parameter) in item.parameters.iter().enumerate() {
+            let place = vec![("param_index", int(index))];
+            all.used("FunctionParam", item.id, parameter.type_id, place);
+        }
+        if let Some(of) = item.return_type {
+            all.used("FunctionReturn", item.id, of, vec![]);
+        }
+    }
+    for item in &graph.defined_types {
+        match item {
+            TypeDefNode::Struct(item) => {
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.fields(&item.fields);
+            }
+            TypeDefNode::Union(item) => {
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.fields(&item.fields);
+            }
+            TypeDefNode::Enum(item) => {
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                item.variants
+                    .iter()
+                    .for_each(|variant| all.fields(&variant.fields));
+            }
+            TypeDefNode::TypeAlias(item) => {
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.used("TypeAliasTarget", item.id, item.type_id, vec![]);
+            }
+        }
+    }
+    for item in &graph.traits {
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        for (index, of) in item.super_traits.iter().enumerate() {
+            all.used(
+                "TraitSuper",
+                item.id,
+                *of,
+                vec![("supertrait_index", int(index))],
+            );
+        }
+        for bound in &item.associated_type_bounds {
+            let place = vec![
+                ("associated_type_index", int(bound.associated_type_index)),
+                ("associated_type_name", string(&bound.associated_type_name)),
+                ("bound_index", int(bound.bound_index)),
+            ];
+            all.used("AssociatedTypeBound", item.id, bound.bound_type_id, place);
+        }
+        all.methods(&item.methods, types);
+        all.associated(&item.assoc_consts, &item.assoc_types, types);
+    }
+    for item in &graph.impls {
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        all.used("ImplSelf", item.id, item.self_type, vec![]);
+        if let Some(of) = item.trait_type {
+            all.used("ImplTrait", item.id, of, vec![]);
+        }
+        all.methods(&item.methods, types);
+        all.associated(&item.assoc_consts, &item.assoc_types, types);
+    }
+    for item in &graph.consts {
+        all.used("ConstType", item.id, item.type_id, vec![]);
+    }
+    for item in &graph.statics {
+        all.used("StaticType", item.id, item.type_id, vec![]);
+    }
+    all.0.into_rows()
+}
+
+/// A type use is shown together with its row in one of [`SLOTS`]. Its own ID is only what joins the two.
+pub fn stored(tables: &Tables) -> Vec<String> {
+    let mut rows = Vec::new();
+    for table in TYPES.into_iter().chain(["type_contains"]) {
+        for row in tables.of(table) {
+            put(&mut rows, table, row.clone());
+        }
+    }
+    let mut slots = BTreeMap::new();
+    for slot in SLOTS.into_iter().flat_map(|table| tables.of(table)) {
+        let mut slot = slot.clone();
+        let id = slot.remove("type_use_id").expect("the use");
+        assert!(slots.insert(id, slot).is_none(), "two slots for one use");
+    }
+    for row in tables.of("type_use") {
+        let mut row = row.clone();
+        let id = row.remove("id").expect("an ID");
+        row.extend(slots.remove(&id).unwrap_or_default());
+        put(&mut rows, "type_use", row);
+    }
+    assert!(slots.is_empty(), "slots without a use: {slots:?}");
+    rows
+}

@@ -17,8 +17,9 @@ use syn_parser::resolve::module_tree::ModuleTree;
 use uuid::Uuid;
 
 use super::source_to_rows::Tables;
+use super::types_as_rows;
 
-/// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `source_to_rows` checks the tables of types.
+/// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
 const TABLES: [&str; 21] = [
     "function",
     "method",
@@ -48,23 +49,23 @@ fn uuid(id: Uuid) -> DataValue {
     DataValue::Uuid(UuidWrapper(id))
 }
 
-fn node(id: impl Into<AnyNodeId>) -> DataValue {
+pub fn node(id: impl Into<AnyNodeId>) -> DataValue {
     uuid(id.into().uuid())
 }
 
-fn string(text: &str) -> DataValue {
+pub fn string(text: &str) -> DataValue {
     DataValue::from(text)
 }
 
-fn maybe(text: &Option<String>) -> DataValue {
+pub fn maybe(text: &Option<String>) -> DataValue {
     text.as_deref().map_or(DataValue::Null, string)
 }
 
-fn strings(all: &[String]) -> DataValue {
+pub fn strings(all: &[String]) -> DataValue {
     DataValue::List(all.iter().map(|text| string(text)).collect())
 }
 
-fn int(number: usize) -> DataValue {
+pub fn int(number: usize) -> DataValue {
     DataValue::from(number as i64)
 }
 
@@ -72,7 +73,7 @@ fn span((start, end): (usize, usize)) -> DataValue {
     DataValue::List(vec![int(start), int(end)])
 }
 
-type Values = Vec<(&'static str, DataValue)>;
+pub type Values = Vec<(&'static str, DataValue)>;
 
 fn visibility(kind: &VisibilityKind) -> Values {
     let (kind, path) = match kind {
@@ -85,7 +86,11 @@ fn visibility(kind: &VisibilityKind) -> Values {
 }
 
 /// Some tables have `null` for an empty list and some have `[]`.
-fn put(rows: &mut Vec<String>, table: &str, row: impl IntoIterator<Item = (String, DataValue)>) {
+pub fn put(
+    rows: &mut Vec<String>,
+    table: &str,
+    row: impl IntoIterator<Item = (String, DataValue)>,
+) {
     let row = row
         .into_iter()
         .filter(|(_, value)| ![DataValue::Null, DataValue::List(vec![])].contains(value));
@@ -97,7 +102,7 @@ fn put(rows: &mut Vec<String>, table: &str, row: impl IntoIterator<Item = (Strin
 }
 
 #[derive(Default)]
-struct Expected(Vec<String>);
+pub struct Expected(Vec<String>);
 
 /// What most items have.
 macro_rules! common {
@@ -116,7 +121,11 @@ macro_rules! common {
 }
 
 impl Expected {
-    fn row(&mut self, table: &str, values: Values) {
+    pub fn into_rows(self) -> Vec<String> {
+        self.0
+    }
+
+    pub fn row(&mut self, table: &str, values: Values) {
         let values = values
             .into_iter()
             .map(|(column, value)| (column.to_string(), value));
@@ -728,10 +737,13 @@ fn assert_stored(root: &Path) {
     let mut output = syn_parser::try_run_phases_and_merge(root).expect("parsed");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
-    let expected = expected(&graph.graph, &trees, graph.crate_namespace);
+    let mut expected = expected(&graph.graph, &trees, graph.crate_namespace);
+    expected.extend(types_as_rows::expected(&graph.graph));
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
-    let stored = stored(&Tables::read(&db));
+    let tables = Tables::read(&db);
+    let mut stored = stored(&tables);
+    stored.extend(types_as_rows::stored(&tables));
     let (lost, extra) = (without(&expected, &stored), without(&stored, &expected));
     assert!(
         lost.is_empty() && extra.is_empty(),
