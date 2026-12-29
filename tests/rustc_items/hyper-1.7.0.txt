@@ -1,4 +1,5 @@
 # Library of hyper-1.7.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
 1 assoc type crate::body::incoming::<Body for Incoming>::Data
 1 assoc type crate::body::incoming::<Body for Incoming>::Error
 1 assoc type crate::service::http::<HttpService for T>::Error
@@ -37,15 +38,10 @@
 1 impl crate::body::incoming::<Body for Incoming>
 1 impl crate::body::incoming::<Debug for Incoming>
 1 impl crate::body::incoming::<Incoming>
-1 impl crate::common::io::rewind::<Debug for Rewind> (derived)
 1 impl crate::common::io::rewind::<Read for Rewind>
 1 impl crate::common::io::rewind::<Rewind>
 1 impl crate::common::io::rewind::<Write for Rewind>
 1 impl crate::error::<Debug for Error>
-1 impl crate::error::<Debug for Kind> (derived)
-1 impl crate::error::<Debug for Parse> (derived)
-1 impl crate::error::<Debug for TimedOut> (derived)
-1 impl crate::error::<Debug for User> (derived)
 1 impl crate::error::<Display for Error>
 1 impl crate::error::<Display for TimedOut>
 1 impl crate::error::<Error>
@@ -54,7 +50,6 @@
 1 impl crate::error::<StdError for Error>
 1 impl crate::error::<StdError for TimedOut>
 1 impl crate::rt::io::<Debug for ReadBuf>
-1 impl crate::rt::io::<Debug for ReadBufCursor> (derived)
 1 impl crate::rt::io::<Read for &T>
 1 impl crate::rt::io::<Read for Box>
 1 impl crate::rt::io::<Read for Pin>
@@ -74,10 +69,7 @@
 1 impl crate::service::util::<Copy for ServiceFn>
 1 impl crate::service::util::<Debug for ServiceFn>
 1 impl crate::service::util::<Service for ServiceFn>
-1 impl crate::upgrade::<Clone for OnUpgrade> (derived)
 1 impl crate::upgrade::<Debug for OnUpgrade>
-1 impl crate::upgrade::<Debug for Parts> (derived)
-1 impl crate::upgrade::<Debug for UpgradeExpected> (derived)
 1 impl crate::upgrade::<Debug for Upgraded>
 1 impl crate::upgrade::<Display for UpgradeExpected>
 1 impl crate::upgrade::<Future for OnUpgrade>
@@ -113,7 +105,6 @@
 1 method crate::body::incoming::<Debug for Incoming>::fmt
 1 method crate::body::incoming::<Incoming>::empty
 1 method crate::body::incoming::<Incoming>::new
-1 method crate::common::io::rewind::<Debug for Rewind>::fmt (derived)
 1 method crate::common::io::rewind::<Read for Rewind>::poll_read
 1 method crate::common::io::rewind::<Rewind>::into_inner
 1 method crate::common::io::rewind::<Rewind>::new_buffered
@@ -123,10 +114,6 @@
 1 method crate::common::io::rewind::<Write for Rewind>::poll_write
 1 method crate::common::io::rewind::<Write for Rewind>::poll_write_vectored
 1 method crate::error::<Debug for Error>::fmt
-1 method crate::error::<Debug for Kind>::fmt (derived)
-1 method crate::error::<Debug for Parse>::fmt (derived)
-1 method crate::error::<Debug for TimedOut>::fmt (derived)
-1 method crate::error::<Debug for User>::fmt (derived)
 1 method crate::error::<Display for Error>::fmt
 1 method crate::error::<Display for TimedOut>::fmt
 1 method crate::error::<Error>::description
@@ -150,9 +137,6 @@
 1 method crate::error::<StdError for Error>::source
 1 method crate::rt::Executor::execute
 1 method crate::rt::io::<Debug for ReadBuf>::fmt
-1 method crate::rt::io::<Debug for ReadBufCursor>::fmt (derived)
-1 method crate::rt::io::<Read for &T>::poll_read
-1 method crate::rt::io::<Read for Box>::poll_read
 1 method crate::rt::io::<Read for Pin>::poll_read
 1 method crate::rt::io::<ReadBuf>::capacity
 1 method crate::rt::io::<ReadBuf>::filled
@@ -164,16 +148,6 @@
 1 method crate::rt::io::<ReadBufCursor>::as_mut
 1 method crate::rt::io::<ReadBufCursor>::put_slice
 1 method crate::rt::io::<ReadBufCursor>::remaining
-1 method crate::rt::io::<Write for &T>::is_write_vectored
-1 method crate::rt::io::<Write for &T>::poll_flush
-1 method crate::rt::io::<Write for &T>::poll_shutdown
-1 method crate::rt::io::<Write for &T>::poll_write
-1 method crate::rt::io::<Write for &T>::poll_write_vectored
-1 method crate::rt::io::<Write for Box>::is_write_vectored
-1 method crate::rt::io::<Write for Box>::poll_flush
-1 method crate::rt::io::<Write for Box>::poll_shutdown
-1 method crate::rt::io::<Write for Box>::poll_write
-1 method crate::rt::io::<Write for Box>::poll_write_vectored
 1 method crate::rt::io::<Write for Pin>::is_write_vectored
 1 method crate::rt::io::<Write for Pin>::poll_flush
 1 method crate::rt::io::<Write for Pin>::poll_shutdown
@@ -201,10 +175,7 @@
 1 method crate::service::util::<Clone for ServiceFn>::clone
 1 method crate::service::util::<Debug for ServiceFn>::fmt
 1 method crate::service::util::<Service for ServiceFn>::call
-1 method crate::upgrade::<Clone for OnUpgrade>::clone (derived)
 1 method crate::upgrade::<Debug for OnUpgrade>::fmt
-1 method crate::upgrade::<Debug for Parts>::fmt (derived)
-1 method crate::upgrade::<Debug for UpgradeExpected>::fmt (derived)
 1 method crate::upgrade::<Debug for Upgraded>::fmt
 1 method crate::upgrade::<Display for UpgradeExpected>::fmt
 1 method crate::upgrade::<Future for OnUpgrade>::poll
@@ -270,3 +241,37 @@
 1 trait crate::upgrade::sealed::CanUpgrade
 1 type crate::error::Cause
 1 type crate::error::Result
+= macro_rules crate::deref_async_read
+1 method crate::rt::io::<Read for &T>::poll_read
+1 method crate::rt::io::<Read for Box>::poll_read
+= macro_rules crate::deref_async_write
+1 method crate::rt::io::<Write for &T>::is_write_vectored
+1 method crate::rt::io::<Write for &T>::poll_flush
+1 method crate::rt::io::<Write for &T>::poll_shutdown
+1 method crate::rt::io::<Write for &T>::poll_write
+1 method crate::rt::io::<Write for &T>::poll_write_vectored
+1 method crate::rt::io::<Write for Box>::is_write_vectored
+1 method crate::rt::io::<Write for Box>::poll_flush
+1 method crate::rt::io::<Write for Box>::poll_shutdown
+1 method crate::rt::io::<Write for Box>::poll_write
+1 method crate::rt::io::<Write for Box>::poll_write_vectored
+= derive Clone
+1 impl crate::upgrade::<Clone for OnUpgrade>
+1 method crate::upgrade::<Clone for OnUpgrade>::clone
+= derive Debug
+1 impl crate::common::io::rewind::<Debug for Rewind>
+1 impl crate::error::<Debug for Kind>
+1 impl crate::error::<Debug for Parse>
+1 impl crate::error::<Debug for TimedOut>
+1 impl crate::error::<Debug for User>
+1 impl crate::rt::io::<Debug for ReadBufCursor>
+1 impl crate::upgrade::<Debug for Parts>
+1 impl crate::upgrade::<Debug for UpgradeExpected>
+1 method crate::common::io::rewind::<Debug for Rewind>::fmt
+1 method crate::error::<Debug for Kind>::fmt
+1 method crate::error::<Debug for Parse>::fmt
+1 method crate::error::<Debug for TimedOut>::fmt
+1 method crate::error::<Debug for User>::fmt
+1 method crate::rt::io::<Debug for ReadBufCursor>::fmt
+1 method crate::upgrade::<Debug for Parts>::fmt
+1 method crate::upgrade::<Debug for UpgradeExpected>::fmt

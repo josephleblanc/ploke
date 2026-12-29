@@ -1,15 +1,5 @@
 # Library of itertools-0.14.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc type crate::adaptors::<HasCombination for (A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A)>::Combination
-1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A, A)>::Combination
+= written
 1 assoc type crate::adaptors::<HasCombination for (Item)>::Combination
 1 assoc type crate::adaptors::<Iterator for Batching>::Item
 1 assoc type crate::adaptors::<Iterator for FilterMapOk>::Item
@@ -20,18 +10,7 @@
 1 assoc type crate::adaptors::<Iterator for Product>::Item
 1 assoc type crate::adaptors::<Iterator for PutBack>::Item
 1 assoc type crate::adaptors::<Iterator for TakeWhileRef>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple10Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple11Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple12Combination>::Item
 1 assoc type crate::adaptors::<Iterator for Tuple1Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple2Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple3Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple4Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple5Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple6Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple7Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple8Combination>::Item
-1 assoc type crate::adaptors::<Iterator for Tuple9Combination>::Item
 1 assoc type crate::adaptors::<Iterator for TupleCombinations>::Item
 1 assoc type crate::adaptors::<Iterator for Update>::Item
 1 assoc type crate::adaptors::<Iterator for WhileSome>::Item
@@ -50,7 +29,6 @@
 1 assoc type crate::combinations::<PoolIndex for [usize; _]>::Item
 1 assoc type crate::combinations::PoolIndex::Item
 1 assoc type crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>::Item
-10 assoc type crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>::Out
 1 assoc type crate::duplicates_impl::private::<Iterator for DuplicatesBy>::Item
 1 assoc type crate::duplicates_impl::private::<KeyMethod for ByFn>::Container
 1 assoc type crate::duplicates_impl::private::<KeyMethod for ById>::Container
@@ -106,30 +84,6 @@
 1 assoc type crate::tuple_impl::<Iterator for TupleBuffer>::Item
 1 assoc type crate::tuple_impl::<Iterator for TupleWindows>::Item
 1 assoc type crate::tuple_impl::<Iterator for Tuples>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::Item
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::Buffer
-1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::Item
 1 assoc type crate::tuple_impl::TupleCollect::Buffer
 1 assoc type crate::tuple_impl::TupleCollect::Item
 1 assoc type crate::unique_impl::<Iterator for Unique>::Item
@@ -137,7 +91,6 @@
 1 assoc type crate::with_position::<Iterator for WithPosition>::Item
 1 assoc type crate::zip_eq_impl::<Iterator for ZipEq>::Item
 1 assoc type crate::zip_longest::<Iterator for ZipLongest>::Item
-12 assoc type crate::ziptuple::<Iterator for Zip>::Item
 1 enum crate::FoldWhile
 1 enum crate::diff::Diff
 1 enum crate::either_or_both::EitherOrBoth
@@ -255,78 +208,20 @@
 1 fn crate::zip_eq_impl::zip_eq
 1 fn crate::zip_longest::zip_longest
 1 fn crate::ziptuple::multizip
-1 impl crate::<Clone for FoldWhile> (derived)
-1 impl crate::<Copy for FoldWhile> (derived)
-1 impl crate::<Debug for FoldWhile> (derived)
-1 impl crate::<Eq for FoldWhile> (derived)
 1 impl crate::<FoldWhile>
 1 impl crate::<Itertools for T>
-1 impl crate::<PartialEq for FoldWhile> (derived)
-1 impl crate::<StructuralPartialEq for FoldWhile> (derived)
-1 impl crate::adaptors::<Clone for Batching> (derived)
-1 impl crate::adaptors::<Clone for FilterMapOk> (derived)
-1 impl crate::adaptors::<Clone for FilterOk> (derived)
-1 impl crate::adaptors::<Clone for Interleave> (derived)
-1 impl crate::adaptors::<Clone for InterleaveShortest> (derived)
-1 impl crate::adaptors::<Clone for Positions> (derived)
-1 impl crate::adaptors::<Clone for Product> (derived)
-1 impl crate::adaptors::<Clone for PutBack> (derived)
-1 impl crate::adaptors::<Clone for Tuple10Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple11Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple12Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple1Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple2Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple3Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple4Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple5Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple6Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple7Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple8Combination> (derived)
-1 impl crate::adaptors::<Clone for Tuple9Combination> (derived)
-1 impl crate::adaptors::<Clone for TupleCombinations> (derived)
-1 impl crate::adaptors::<Clone for Update> (derived)
-1 impl crate::adaptors::<Clone for WhileSome> (derived)
 1 impl crate::adaptors::<Debug for Batching>
 1 impl crate::adaptors::<Debug for FilterMapOk>
 1 impl crate::adaptors::<Debug for FilterOk>
-1 impl crate::adaptors::<Debug for Interleave> (derived)
-1 impl crate::adaptors::<Debug for InterleaveShortest> (derived)
 1 impl crate::adaptors::<Debug for Positions>
-1 impl crate::adaptors::<Debug for Product> (derived)
-1 impl crate::adaptors::<Debug for PutBack> (derived)
 1 impl crate::adaptors::<Debug for TakeWhileRef>
-1 impl crate::adaptors::<Debug for Tuple10Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple11Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple12Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple1Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple2Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple3Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple4Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple5Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple6Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple7Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple8Combination> (derived)
-1 impl crate::adaptors::<Debug for Tuple9Combination> (derived)
-1 impl crate::adaptors::<Debug for TupleCombinations> (derived)
 1 impl crate::adaptors::<Debug for Update>
-1 impl crate::adaptors::<Debug for WhileSome> (derived)
 1 impl crate::adaptors::<DoubleEndedIterator for FilterMapOk>
 1 impl crate::adaptors::<DoubleEndedIterator for FilterOk>
 1 impl crate::adaptors::<DoubleEndedIterator for Positions>
 1 impl crate::adaptors::<DoubleEndedIterator for Update>
 1 impl crate::adaptors::<ExactSizeIterator for Update>
-2 impl crate::adaptors::<From for Tuple10Combination>
-2 impl crate::adaptors::<From for Tuple11Combination>
-2 impl crate::adaptors::<From for Tuple12Combination>
 1 impl crate::adaptors::<From for Tuple1Combination>
-2 impl crate::adaptors::<From for Tuple2Combination>
-2 impl crate::adaptors::<From for Tuple3Combination>
-2 impl crate::adaptors::<From for Tuple4Combination>
-2 impl crate::adaptors::<From for Tuple5Combination>
-2 impl crate::adaptors::<From for Tuple6Combination>
-2 impl crate::adaptors::<From for Tuple7Combination>
-2 impl crate::adaptors::<From for Tuple8Combination>
-2 impl crate::adaptors::<From for Tuple9Combination>
 1 impl crate::adaptors::<FusedIterator for FilterMapOk>
 1 impl crate::adaptors::<FusedIterator for FilterOk>
 1 impl crate::adaptors::<FusedIterator for Interleave>
@@ -335,17 +230,6 @@
 1 impl crate::adaptors::<FusedIterator for Product>
 1 impl crate::adaptors::<FusedIterator for TupleCombinations>
 1 impl crate::adaptors::<FusedIterator for Update>
-1 impl crate::adaptors::<HasCombination for (A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A)>
-1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A, A)>
 1 impl crate::adaptors::<HasCombination for (Item)>
 1 impl crate::adaptors::<Iterator for Batching>
 1 impl crate::adaptors::<Iterator for FilterMapOk>
@@ -356,43 +240,24 @@
 1 impl crate::adaptors::<Iterator for Product>
 1 impl crate::adaptors::<Iterator for PutBack>
 1 impl crate::adaptors::<Iterator for TakeWhileRef>
-1 impl crate::adaptors::<Iterator for Tuple10Combination>
-1 impl crate::adaptors::<Iterator for Tuple11Combination>
-1 impl crate::adaptors::<Iterator for Tuple12Combination>
 1 impl crate::adaptors::<Iterator for Tuple1Combination>
-1 impl crate::adaptors::<Iterator for Tuple2Combination>
-1 impl crate::adaptors::<Iterator for Tuple3Combination>
-1 impl crate::adaptors::<Iterator for Tuple4Combination>
-1 impl crate::adaptors::<Iterator for Tuple5Combination>
-1 impl crate::adaptors::<Iterator for Tuple6Combination>
-1 impl crate::adaptors::<Iterator for Tuple7Combination>
-1 impl crate::adaptors::<Iterator for Tuple8Combination>
-1 impl crate::adaptors::<Iterator for Tuple9Combination>
 1 impl crate::adaptors::<Iterator for TupleCombinations>
 1 impl crate::adaptors::<Iterator for Update>
 1 impl crate::adaptors::<Iterator for WhileSome>
 1 impl crate::adaptors::<PutBack>
 1 impl crate::adaptors::coalesce::<Clone for CoalesceBy>
-1 impl crate::adaptors::coalesce::<Clone for DedupEq> (derived)
-1 impl crate::adaptors::coalesce::<Clone for DedupPred2CoalescePred> (derived)
-1 impl crate::adaptors::coalesce::<Clone for DedupPredWithCount2CoalescePred> (derived)
 1 impl crate::adaptors::coalesce::<CoalescePredicate for DedupPred2CoalescePred>
 1 impl crate::adaptors::coalesce::<CoalescePredicate for DedupPredWithCount2CoalescePred>
 1 impl crate::adaptors::coalesce::<CoalescePredicate for F>
 1 impl crate::adaptors::coalesce::<CountItem for NoCount>
 1 impl crate::adaptors::coalesce::<CountItem for WithCount>
 1 impl crate::adaptors::coalesce::<Debug for CoalesceBy>
-1 impl crate::adaptors::coalesce::<Debug for DedupEq> (derived)
 1 impl crate::adaptors::coalesce::<Debug for DedupPred2CoalescePred>
-1 impl crate::adaptors::coalesce::<Debug for DedupPredWithCount2CoalescePred> (derived)
 1 impl crate::adaptors::coalesce::<DedupPredicate for DedupEq>
 1 impl crate::adaptors::coalesce::<DedupPredicate for F>
 1 impl crate::adaptors::coalesce::<FusedIterator for CoalesceBy>
 1 impl crate::adaptors::coalesce::<Iterator for CoalesceBy>
-1 impl crate::adaptors::map::<Clone for MapSpecialCase> (derived)
 1 impl crate::adaptors::map::<Clone for MapSpecialCaseFnInto>
-1 impl crate::adaptors::map::<Clone for MapSpecialCaseFnOk> (derived)
-1 impl crate::adaptors::map::<Debug for MapSpecialCase> (derived)
 1 impl crate::adaptors::map::<Debug for MapSpecialCaseFnInto>
 1 impl crate::adaptors::map::<Debug for MapSpecialCaseFnOk>
 1 impl crate::adaptors::map::<DoubleEndedIterator for MapSpecialCase>
@@ -400,12 +265,8 @@
 1 impl crate::adaptors::map::<Iterator for MapSpecialCase>
 1 impl crate::adaptors::map::<MapSpecialCaseFn for MapSpecialCaseFnInto>
 1 impl crate::adaptors::map::<MapSpecialCaseFn for MapSpecialCaseFnOk>
-1 impl crate::adaptors::multi_product::<Clone for MultiProduct> (derived)
-1 impl crate::adaptors::multi_product::<Clone for MultiProductInner> (derived)
-1 impl crate::adaptors::multi_product::<Clone for MultiProductIter> (derived)
 1 impl crate::adaptors::multi_product::<Debug for MultiProduct>
 1 impl crate::adaptors::multi_product::<Debug for MultiProductInner>
-1 impl crate::adaptors::multi_product::<Debug for MultiProductIter> (derived)
 1 impl crate::adaptors::multi_product::<FusedIterator for MultiProduct>
 1 impl crate::adaptors::multi_product::<Iterator for MultiProduct>
 1 impl crate::adaptors::multi_product::<MultiProductIter>
@@ -417,25 +278,14 @@
 1 impl crate::combinations::<Iterator for CombinationsGeneric>
 1 impl crate::combinations::<PoolIndex for Vec>
 1 impl crate::combinations::<PoolIndex for [usize; _]>
-1 impl crate::combinations_with_replacement::<Clone for CombinationsWithReplacement> (derived)
 1 impl crate::combinations_with_replacement::<CombinationsWithReplacement>
 1 impl crate::combinations_with_replacement::<Debug for CombinationsWithReplacement>
 1 impl crate::combinations_with_replacement::<FusedIterator for CombinationsWithReplacement>
 1 impl crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>
-1 impl crate::cons_tuples_impl::<Clone for ConsTuplesFn> (derived)
-1 impl crate::cons_tuples_impl::<Debug for ConsTuplesFn> (derived)
-10 impl crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>
 1 impl crate::diff::<Clone for Diff>
 1 impl crate::diff::<Debug for Diff>
-1 impl crate::duplicates_impl::private::<Clone for ByFn> (derived)
-1 impl crate::duplicates_impl::private::<Clone for ById> (derived)
-1 impl crate::duplicates_impl::private::<Clone for DuplicatesBy> (derived)
-1 impl crate::duplicates_impl::private::<Clone for Meta> (derived)
 1 impl crate::duplicates_impl::private::<Debug for ByFn>
-1 impl crate::duplicates_impl::private::<Debug for ById> (derived)
 1 impl crate::duplicates_impl::private::<Debug for DuplicatesBy>
-1 impl crate::duplicates_impl::private::<Debug for JustValue> (derived)
-1 impl crate::duplicates_impl::private::<Debug for KeyValue> (derived)
 1 impl crate::duplicates_impl::private::<DoubleEndedIterator for DuplicatesBy>
 1 impl crate::duplicates_impl::private::<DuplicatesBy>
 1 impl crate::duplicates_impl::private::<Iterator for DuplicatesBy>
@@ -444,16 +294,9 @@
 1 impl crate::duplicates_impl::private::<KeyXorValue for JustValue>
 1 impl crate::duplicates_impl::private::<KeyXorValue for KeyValue>
 1 impl crate::duplicates_impl::private::<Meta>
-1 impl crate::either_or_both::<Clone for EitherOrBoth> (derived)
-1 impl crate::either_or_both::<Debug for EitherOrBoth> (derived)
 2 impl crate::either_or_both::<EitherOrBoth>
-1 impl crate::either_or_both::<Eq for EitherOrBoth> (derived)
 1 impl crate::either_or_both::<From for EitherOrBoth>
 1 impl crate::either_or_both::<From for Option>
-1 impl crate::either_or_both::<Hash for EitherOrBoth> (derived)
-1 impl crate::either_or_both::<PartialEq for EitherOrBoth> (derived)
-1 impl crate::either_or_both::<StructuralPartialEq for EitherOrBoth> (derived)
-1 impl crate::exactly_one_err::<Clone for ExactlyOneError> (derived)
 1 impl crate::exactly_one_err::<Debug for ExactlyOneError>
 1 impl crate::exactly_one_err::<Display for ExactlyOneError>
 1 impl crate::exactly_one_err::<Error for ExactlyOneError>
@@ -465,27 +308,14 @@
 1 impl crate::flatten_ok::<DoubleEndedIterator for FlattenOk>
 1 impl crate::flatten_ok::<FusedIterator for FlattenOk>
 1 impl crate::flatten_ok::<Iterator for FlattenOk>
-1 impl crate::format::<Binary for Format>
 1 impl crate::format::<Clone for Format>
 1 impl crate::format::<Clone for FormatWith>
-1 impl crate::format::<Debug for Format>
 1 impl crate::format::<Debug for FormatWith>
-1 impl crate::format::<Display for Format>
 1 impl crate::format::<Display for FormatWith>
 1 impl crate::format::<Format>
-1 impl crate::format::<LowerExp for Format>
-1 impl crate::format::<LowerHex for Format>
-1 impl crate::format::<Octal for Format>
-1 impl crate::format::<Pointer for Format>
-1 impl crate::format::<UpperExp for Format>
-1 impl crate::format::<UpperHex for Format>
 1 impl crate::groupbylazy::<ChunkBy>
 1 impl crate::groupbylazy::<ChunkIndex>
-1 impl crate::groupbylazy::<Clone for ChunkIndex> (derived)
-1 impl crate::groupbylazy::<Clone for Chunks> (derived)
-1 impl crate::groupbylazy::<Clone for GroupInner> (derived)
 1 impl crate::groupbylazy::<Clone for IntoChunks>
-1 impl crate::groupbylazy::<Debug for ChunkIndex> (derived)
 1 impl crate::groupbylazy::<Drop for Chunk>
 1 impl crate::groupbylazy::<Drop for Group>
 2 impl crate::groupbylazy::<GroupInner>
@@ -498,16 +328,9 @@
 1 impl crate::groupbylazy::<Iterator for Groups>
 1 impl crate::groupbylazy::<KeyFunction for ChunkIndex>
 1 impl crate::groupbylazy::<KeyFunction for F>
-1 impl crate::grouping_map::<Clone for GroupingMap> (derived)
-1 impl crate::grouping_map::<Clone for GroupingMapFn> (derived)
-1 impl crate::grouping_map::<Debug for GroupingMap> (derived)
 1 impl crate::grouping_map::<Debug for GroupingMapFn>
 1 impl crate::grouping_map::<GroupingMap>
 1 impl crate::grouping_map::<MapSpecialCaseFn for GroupingMapFn>
-1 impl crate::intersperse::<Clone for IntersperseElementSimple> (derived)
-1 impl crate::intersperse::<Clone for IntersperseWith> (derived)
-1 impl crate::intersperse::<Debug for IntersperseElementSimple> (derived)
-1 impl crate::intersperse::<Debug for IntersperseWith> (derived)
 1 impl crate::intersperse::<FusedIterator for IntersperseWith>
 1 impl crate::intersperse::<IntersperseElement for F>
 1 impl crate::intersperse::<IntersperseElement for IntersperseElementSimple>
@@ -526,40 +349,23 @@
 1 impl crate::iter_index::private_iter_index::<Sealed for RangeToInclusive>
 1 impl crate::kmerge_impl::<Clone for HeadTail>
 1 impl crate::kmerge_impl::<Clone for KMergeBy>
-1 impl crate::kmerge_impl::<Clone for KMergeByLt> (derived)
-1 impl crate::kmerge_impl::<Debug for HeadTail> (derived)
 1 impl crate::kmerge_impl::<Debug for KMergeBy>
-1 impl crate::kmerge_impl::<Debug for KMergeByLt> (derived)
 1 impl crate::kmerge_impl::<FusedIterator for KMergeBy>
 1 impl crate::kmerge_impl::<HeadTail>
 1 impl crate::kmerge_impl::<Iterator for KMergeBy>
 1 impl crate::kmerge_impl::<KMergePredicate for F>
 1 impl crate::kmerge_impl::<KMergePredicate for KMergeByLt>
-1 impl crate::lazy_buffer::<Clone for LazyBuffer> (derived)
-1 impl crate::lazy_buffer::<Debug for LazyBuffer> (derived)
 1 impl crate::lazy_buffer::<Index for LazyBuffer>
 2 impl crate::lazy_buffer::<LazyBuffer>
 1 impl crate::merge_join::<Clone for MergeBy>
-1 impl crate::merge_join::<Clone for MergeFuncLR> (derived)
-1 impl crate::merge_join::<Clone for MergeLte> (derived)
 1 impl crate::merge_join::<Debug for MergeBy>
-1 impl crate::merge_join::<Debug for MergeFuncLR> (derived)
-1 impl crate::merge_join::<Debug for MergeLte> (derived)
 1 impl crate::merge_join::<FuncLR for F>
 1 impl crate::merge_join::<FusedIterator for MergeBy>
 1 impl crate::merge_join::<Iterator for MergeBy>
 1 impl crate::merge_join::<OrderingOrBool for F>
 2 impl crate::merge_join::<OrderingOrBool for MergeFuncLR>
 1 impl crate::merge_join::<OrderingOrBool for MergeLte>
-1 impl crate::minmax::<Clone for MinMaxResult> (derived)
-1 impl crate::minmax::<Copy for MinMaxResult> (derived)
-1 impl crate::minmax::<Debug for MinMaxResult> (derived)
-1 impl crate::minmax::<Eq for MinMaxResult> (derived)
 1 impl crate::minmax::<MinMaxResult>
-1 impl crate::minmax::<PartialEq for MinMaxResult> (derived)
-1 impl crate::minmax::<StructuralPartialEq for MinMaxResult> (derived)
-1 impl crate::multipeek_impl::<Clone for MultiPeek> (derived)
-1 impl crate::multipeek_impl::<Debug for MultiPeek> (derived)
 1 impl crate::multipeek_impl::<ExactSizeIterator for MultiPeek>
 1 impl crate::multipeek_impl::<Iterator for MultiPeek>
 2 impl crate::multipeek_impl::<MultiPeek>
@@ -567,14 +373,11 @@
 1 impl crate::next_array::<ArrayBuilder>
 1 impl crate::next_array::<AsMut for ArrayBuilder>
 1 impl crate::next_array::<Drop for ArrayBuilder>
-1 impl crate::pad_tail::<Clone for PadUsing> (derived)
 1 impl crate::pad_tail::<Debug for PadUsing>
 1 impl crate::pad_tail::<DoubleEndedIterator for PadUsing>
 1 impl crate::pad_tail::<ExactSizeIterator for PadUsing>
 1 impl crate::pad_tail::<FusedIterator for PadUsing>
 1 impl crate::pad_tail::<Iterator for PadUsing>
-1 impl crate::peek_nth::<Clone for PeekNth> (derived)
-1 impl crate::peek_nth::<Debug for PeekNth> (derived)
 1 impl crate::peek_nth::<ExactSizeIterator for PeekNth>
 1 impl crate::peek_nth::<Iterator for PeekNth>
 1 impl crate::peek_nth::<PeekNth>
@@ -582,20 +385,12 @@
 1 impl crate::peeking_take_while::<Debug for PeekingTakeWhile>
 1 impl crate::peeking_take_while::<Iterator for PeekingTakeWhile>
 1 impl crate::peeking_take_while::<PeekingNext for &I>
-1 impl crate::peeking_take_while::<PeekingNext for Bytes>
-1 impl crate::peeking_take_while::<PeekingNext for CharIndices>
-1 impl crate::peeking_take_while::<PeekingNext for Chars>
-1 impl crate::peeking_take_while::<PeekingNext for Empty>
-5 impl crate::peeking_take_while::<PeekingNext for Iter>
 1 impl crate::peeking_take_while::<PeekingNext for Peekable>
 1 impl crate::peeking_take_while::<PeekingNext for PeekingTakeWhile>
 1 impl crate::peeking_take_while::<PeekingNext for PutBack>
 1 impl crate::peeking_take_while::<PeekingNext for PutBackN>
 1 impl crate::peeking_take_while::<PeekingNext for RepeatN>
-1 impl crate::peeking_take_while::<PeekingNext for Rev>
-1 impl crate::permutations::<Clone for PermutationState> (derived)
 1 impl crate::permutations::<Clone for Permutations>
-1 impl crate::permutations::<Debug for PermutationState> (derived)
 1 impl crate::permutations::<Debug for Permutations>
 1 impl crate::permutations::<FusedIterator for Permutations>
 1 impl crate::permutations::<Iterator for Permutations>
@@ -605,49 +400,30 @@
 1 impl crate::powerset::<FusedIterator for Powerset>
 1 impl crate::powerset::<Iterator for Powerset>
 1 impl crate::powerset::<Powerset>
-1 impl crate::process_results_impl::<Debug for ProcessResults> (derived)
 1 impl crate::process_results_impl::<DoubleEndedIterator for ProcessResults>
 1 impl crate::process_results_impl::<Iterator for ProcessResults>
 1 impl crate::process_results_impl::<ProcessResults>
-1 impl crate::put_back_n_impl::<Clone for PutBackN> (derived)
-1 impl crate::put_back_n_impl::<Debug for PutBackN> (derived)
 1 impl crate::put_back_n_impl::<Iterator for PutBackN>
 1 impl crate::put_back_n_impl::<PutBackN>
 1 impl crate::rciter_impl::<Clone for RcIter>
-1 impl crate::rciter_impl::<Debug for RcIter> (derived)
 1 impl crate::rciter_impl::<DoubleEndedIterator for RcIter>
 1 impl crate::rciter_impl::<FusedIterator for RcIter>
 1 impl crate::rciter_impl::<IntoIterator for &RcIter>
 1 impl crate::rciter_impl::<Iterator for RcIter>
-1 impl crate::repeatn::<Clone for RepeatN> (derived)
-1 impl crate::repeatn::<Debug for RepeatN> (derived)
 1 impl crate::repeatn::<DoubleEndedIterator for RepeatN>
 1 impl crate::repeatn::<ExactSizeIterator for RepeatN>
 1 impl crate::repeatn::<FusedIterator for RepeatN>
 1 impl crate::repeatn::<Iterator for RepeatN>
-1 impl crate::sources::<Clone for Iterate> (derived)
-1 impl crate::sources::<Clone for Unfold> (derived)
 1 impl crate::sources::<Debug for Iterate>
 1 impl crate::sources::<Debug for Unfold>
 1 impl crate::sources::<Iterator for Iterate>
 1 impl crate::sources::<Iterator for Unfold>
-1 impl crate::take_while_inclusive::<Clone for TakeWhileInclusive> (derived)
 1 impl crate::take_while_inclusive::<Debug for TakeWhileInclusive>
 1 impl crate::take_while_inclusive::<FusedIterator for TakeWhileInclusive>
 1 impl crate::take_while_inclusive::<Iterator for TakeWhileInclusive>
 1 impl crate::take_while_inclusive::<TakeWhileInclusive>
-1 impl crate::tee::<Debug for Tee> (derived)
-1 impl crate::tee::<Debug for TeeBuffer> (derived)
 1 impl crate::tee::<ExactSizeIterator for Tee>
 1 impl crate::tee::<Iterator for Tee>
-1 impl crate::tuple_impl::<Clone for CircularTupleWindows> (derived)
-1 impl crate::tuple_impl::<Clone for TupleBuffer> (derived)
-1 impl crate::tuple_impl::<Clone for TupleWindows> (derived)
-1 impl crate::tuple_impl::<Clone for Tuples> (derived)
-1 impl crate::tuple_impl::<Debug for CircularTupleWindows> (derived)
-1 impl crate::tuple_impl::<Debug for TupleBuffer> (derived)
-1 impl crate::tuple_impl::<Debug for TupleWindows> (derived)
-1 impl crate::tuple_impl::<Debug for Tuples> (derived)
 1 impl crate::tuple_impl::<ExactSizeIterator for CircularTupleWindows>
 1 impl crate::tuple_impl::<ExactSizeIterator for TupleBuffer>
 1 impl crate::tuple_impl::<ExactSizeIterator for TupleWindows>
@@ -660,21 +436,7 @@
 1 impl crate::tuple_impl::<Iterator for TupleWindows>
 1 impl crate::tuple_impl::<Iterator for Tuples>
 1 impl crate::tuple_impl::<TupleBuffer>
-1 impl crate::tuple_impl::<TupleCollect for (A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>
-1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>
 1 impl crate::tuple_impl::<Tuples>
-1 impl crate::unique_impl::<Clone for Unique> (derived)
-1 impl crate::unique_impl::<Clone for UniqueBy> (derived)
 1 impl crate::unique_impl::<Debug for Unique>
 1 impl crate::unique_impl::<Debug for UniqueBy>
 1 impl crate::unique_impl::<DoubleEndedIterator for Unique>
@@ -683,35 +445,17 @@
 1 impl crate::unique_impl::<FusedIterator for UniqueBy>
 1 impl crate::unique_impl::<Iterator for Unique>
 1 impl crate::unique_impl::<Iterator for UniqueBy>
-13 impl crate::unziptuple::<MultiUnzip for IT>
-1 impl crate::with_position::<Clone for Position> (derived)
 1 impl crate::with_position::<Clone for WithPosition>
-1 impl crate::with_position::<Copy for Position> (derived)
-1 impl crate::with_position::<Debug for Position> (derived)
 1 impl crate::with_position::<Debug for WithPosition>
-1 impl crate::with_position::<Eq for Position> (derived)
 1 impl crate::with_position::<ExactSizeIterator for WithPosition>
 1 impl crate::with_position::<FusedIterator for WithPosition>
 1 impl crate::with_position::<Iterator for WithPosition>
-1 impl crate::with_position::<PartialEq for Position> (derived)
-1 impl crate::with_position::<StructuralPartialEq for Position> (derived)
-1 impl crate::with_position::<TrivialClone for Position> (derived)
-1 impl crate::zip_eq_impl::<Clone for ZipEq> (derived)
-1 impl crate::zip_eq_impl::<Debug for ZipEq> (derived)
 1 impl crate::zip_eq_impl::<ExactSizeIterator for ZipEq>
 1 impl crate::zip_eq_impl::<Iterator for ZipEq>
-1 impl crate::zip_longest::<Clone for ZipLongest> (derived)
-1 impl crate::zip_longest::<Debug for ZipLongest> (derived)
 1 impl crate::zip_longest::<DoubleEndedIterator for ZipLongest>
 1 impl crate::zip_longest::<ExactSizeIterator for ZipLongest>
 1 impl crate::zip_longest::<FusedIterator for ZipLongest>
 1 impl crate::zip_longest::<Iterator for ZipLongest>
-1 impl crate::ziptuple::<Clone for Zip> (derived)
-1 impl crate::ziptuple::<Debug for Zip> (derived)
-12 impl crate::ziptuple::<DoubleEndedIterator for Zip>
-12 impl crate::ziptuple::<ExactSizeIterator for Zip>
-12 impl crate::ziptuple::<From for Zip>
-12 impl crate::ziptuple::<Iterator for Zip>
 1 macro crate::adaptors::impl_tuple_combination
 1 macro crate::chain
 1 macro crate::cons_tuples_impl::impl_cons_iter
@@ -727,12 +471,8 @@
 1 macro crate::tuple_impl::rev_for_each_ident
 1 macro crate::unziptuple::impl_unzip_iter
 1 macro crate::ziptuple::impl_zip_iter
-1 method crate::<Clone for FoldWhile>::clone (derived)
-1 method crate::<Debug for FoldWhile>::fmt (derived)
-1 method crate::<Eq for FoldWhile>::assert_fields_are_eq (derived)
 1 method crate::<FoldWhile>::into_inner
 1 method crate::<FoldWhile>::is_done
-1 method crate::<PartialEq for FoldWhile>::eq (derived)
 1 method crate::Itertools::all_equal
 1 method crate::Itertools::all_equal_value
 1 method crate::Itertools::all_unique
@@ -863,53 +603,6 @@
 1 method crate::Itertools::with_position
 1 method crate::Itertools::zip_eq
 1 method crate::Itertools::zip_longest
-1 method crate::adaptors::<Clone for Batching>::clone (derived)
-1 method crate::adaptors::<Clone for FilterMapOk>::clone (derived)
-1 method crate::adaptors::<Clone for FilterOk>::clone (derived)
-1 method crate::adaptors::<Clone for Interleave>::clone (derived)
-1 method crate::adaptors::<Clone for InterleaveShortest>::clone (derived)
-1 method crate::adaptors::<Clone for Positions>::clone (derived)
-1 method crate::adaptors::<Clone for Product>::clone (derived)
-1 method crate::adaptors::<Clone for PutBack>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple10Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple11Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple12Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple1Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple2Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple3Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple4Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple5Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple6Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple7Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple8Combination>::clone (derived)
-1 method crate::adaptors::<Clone for Tuple9Combination>::clone (derived)
-1 method crate::adaptors::<Clone for TupleCombinations>::clone (derived)
-1 method crate::adaptors::<Clone for Update>::clone (derived)
-1 method crate::adaptors::<Clone for WhileSome>::clone (derived)
-1 method crate::adaptors::<Debug for Batching>::fmt
-1 method crate::adaptors::<Debug for FilterMapOk>::fmt
-1 method crate::adaptors::<Debug for FilterOk>::fmt
-1 method crate::adaptors::<Debug for Interleave>::fmt (derived)
-1 method crate::adaptors::<Debug for InterleaveShortest>::fmt (derived)
-1 method crate::adaptors::<Debug for Positions>::fmt
-1 method crate::adaptors::<Debug for Product>::fmt (derived)
-1 method crate::adaptors::<Debug for PutBack>::fmt (derived)
-1 method crate::adaptors::<Debug for TakeWhileRef>::fmt
-1 method crate::adaptors::<Debug for Tuple10Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple11Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple12Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple1Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple2Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple3Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple4Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple5Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple6Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple7Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple8Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for Tuple9Combination>::fmt (derived)
-1 method crate::adaptors::<Debug for TupleCombinations>::fmt (derived)
-1 method crate::adaptors::<Debug for Update>::fmt
-1 method crate::adaptors::<Debug for WhileSome>::fmt (derived)
 1 method crate::adaptors::<DoubleEndedIterator for FilterMapOk>::next_back
 1 method crate::adaptors::<DoubleEndedIterator for FilterMapOk>::rfold
 1 method crate::adaptors::<DoubleEndedIterator for FilterOk>::next_back
@@ -917,18 +610,7 @@
 1 method crate::adaptors::<DoubleEndedIterator for Positions>::next_back
 1 method crate::adaptors::<DoubleEndedIterator for Positions>::rfold
 1 method crate::adaptors::<DoubleEndedIterator for Update>::next_back
-2 method crate::adaptors::<From for Tuple10Combination>::from
-2 method crate::adaptors::<From for Tuple11Combination>::from
-2 method crate::adaptors::<From for Tuple12Combination>::from
 1 method crate::adaptors::<From for Tuple1Combination>::from
-2 method crate::adaptors::<From for Tuple2Combination>::from
-2 method crate::adaptors::<From for Tuple3Combination>::from
-2 method crate::adaptors::<From for Tuple4Combination>::from
-2 method crate::adaptors::<From for Tuple5Combination>::from
-2 method crate::adaptors::<From for Tuple6Combination>::from
-2 method crate::adaptors::<From for Tuple7Combination>::from
-2 method crate::adaptors::<From for Tuple8Combination>::from
-2 method crate::adaptors::<From for Tuple9Combination>::from
 1 method crate::adaptors::<Iterator for Batching>::next
 1 method crate::adaptors::<Iterator for FilterMapOk>::collect
 1 method crate::adaptors::<Iterator for FilterMapOk>::fold
@@ -959,54 +641,10 @@
 1 method crate::adaptors::<Iterator for PutBack>::size_hint
 1 method crate::adaptors::<Iterator for TakeWhileRef>::next
 1 method crate::adaptors::<Iterator for TakeWhileRef>::size_hint
-1 method crate::adaptors::<Iterator for Tuple10Combination>::count
-1 method crate::adaptors::<Iterator for Tuple10Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple10Combination>::next
-1 method crate::adaptors::<Iterator for Tuple10Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple11Combination>::count
-1 method crate::adaptors::<Iterator for Tuple11Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple11Combination>::next
-1 method crate::adaptors::<Iterator for Tuple11Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple12Combination>::count
-1 method crate::adaptors::<Iterator for Tuple12Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple12Combination>::next
-1 method crate::adaptors::<Iterator for Tuple12Combination>::size_hint
 1 method crate::adaptors::<Iterator for Tuple1Combination>::count
 1 method crate::adaptors::<Iterator for Tuple1Combination>::fold
 1 method crate::adaptors::<Iterator for Tuple1Combination>::next
 1 method crate::adaptors::<Iterator for Tuple1Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple2Combination>::count
-1 method crate::adaptors::<Iterator for Tuple2Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple2Combination>::next
-1 method crate::adaptors::<Iterator for Tuple2Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple3Combination>::count
-1 method crate::adaptors::<Iterator for Tuple3Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple3Combination>::next
-1 method crate::adaptors::<Iterator for Tuple3Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple4Combination>::count
-1 method crate::adaptors::<Iterator for Tuple4Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple4Combination>::next
-1 method crate::adaptors::<Iterator for Tuple4Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple5Combination>::count
-1 method crate::adaptors::<Iterator for Tuple5Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple5Combination>::next
-1 method crate::adaptors::<Iterator for Tuple5Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple6Combination>::count
-1 method crate::adaptors::<Iterator for Tuple6Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple6Combination>::next
-1 method crate::adaptors::<Iterator for Tuple6Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple7Combination>::count
-1 method crate::adaptors::<Iterator for Tuple7Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple7Combination>::next
-1 method crate::adaptors::<Iterator for Tuple7Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple8Combination>::count
-1 method crate::adaptors::<Iterator for Tuple8Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple8Combination>::next
-1 method crate::adaptors::<Iterator for Tuple8Combination>::size_hint
-1 method crate::adaptors::<Iterator for Tuple9Combination>::count
-1 method crate::adaptors::<Iterator for Tuple9Combination>::fold
-1 method crate::adaptors::<Iterator for Tuple9Combination>::next
-1 method crate::adaptors::<Iterator for Tuple9Combination>::size_hint
 1 method crate::adaptors::<Iterator for TupleCombinations>::count
 1 method crate::adaptors::<Iterator for TupleCombinations>::fold
 1 method crate::adaptors::<Iterator for TupleCombinations>::next
@@ -1021,19 +659,11 @@
 1 method crate::adaptors::<PutBack>::into_parts
 1 method crate::adaptors::<PutBack>::put_back
 1 method crate::adaptors::<PutBack>::with_value
-1 method crate::adaptors::coalesce::<Clone for CoalesceBy>::clone
-1 method crate::adaptors::coalesce::<Clone for DedupEq>::clone (derived)
-1 method crate::adaptors::coalesce::<Clone for DedupPred2CoalescePred>::clone (derived)
-1 method crate::adaptors::coalesce::<Clone for DedupPredWithCount2CoalescePred>::clone (derived)
 1 method crate::adaptors::coalesce::<CoalescePredicate for DedupPred2CoalescePred>::coalesce_pair
 1 method crate::adaptors::coalesce::<CoalescePredicate for DedupPredWithCount2CoalescePred>::coalesce_pair
 1 method crate::adaptors::coalesce::<CoalescePredicate for F>::coalesce_pair
 1 method crate::adaptors::coalesce::<CountItem for NoCount>::new
 1 method crate::adaptors::coalesce::<CountItem for WithCount>::new
-1 method crate::adaptors::coalesce::<Debug for CoalesceBy>::fmt
-1 method crate::adaptors::coalesce::<Debug for DedupEq>::fmt (derived)
-1 method crate::adaptors::coalesce::<Debug for DedupPred2CoalescePred>::fmt
-1 method crate::adaptors::coalesce::<Debug for DedupPredWithCount2CoalescePred>::fmt (derived)
 1 method crate::adaptors::coalesce::<DedupPredicate for DedupEq>::dedup_pair
 1 method crate::adaptors::coalesce::<DedupPredicate for F>::dedup_pair
 1 method crate::adaptors::coalesce::<Iterator for CoalesceBy>::fold
@@ -1042,12 +672,7 @@
 1 method crate::adaptors::coalesce::CoalescePredicate::coalesce_pair
 1 method crate::adaptors::coalesce::CountItem::new
 1 method crate::adaptors::coalesce::DedupPredicate::dedup_pair
-1 method crate::adaptors::map::<Clone for MapSpecialCase>::clone (derived)
 1 method crate::adaptors::map::<Clone for MapSpecialCaseFnInto>::clone
-1 method crate::adaptors::map::<Clone for MapSpecialCaseFnOk>::clone (derived)
-1 method crate::adaptors::map::<Debug for MapSpecialCase>::fmt (derived)
-1 method crate::adaptors::map::<Debug for MapSpecialCaseFnInto>::fmt
-1 method crate::adaptors::map::<Debug for MapSpecialCaseFnOk>::fmt
 1 method crate::adaptors::map::<DoubleEndedIterator for MapSpecialCase>::next_back
 1 method crate::adaptors::map::<Iterator for MapSpecialCase>::collect
 1 method crate::adaptors::map::<Iterator for MapSpecialCase>::fold
@@ -1056,18 +681,11 @@
 1 method crate::adaptors::map::<MapSpecialCaseFn for MapSpecialCaseFnInto>::call
 1 method crate::adaptors::map::<MapSpecialCaseFn for MapSpecialCaseFnOk>::call
 1 method crate::adaptors::map::MapSpecialCaseFn::call
-1 method crate::adaptors::multi_product::<Clone for MultiProduct>::clone (derived)
-1 method crate::adaptors::multi_product::<Clone for MultiProductInner>::clone (derived)
-1 method crate::adaptors::multi_product::<Clone for MultiProductIter>::clone (derived)
-1 method crate::adaptors::multi_product::<Debug for MultiProduct>::fmt
-1 method crate::adaptors::multi_product::<Debug for MultiProductInner>::fmt
-1 method crate::adaptors::multi_product::<Debug for MultiProductIter>::fmt (derived)
 1 method crate::adaptors::multi_product::<Iterator for MultiProduct>::count
 1 method crate::adaptors::multi_product::<Iterator for MultiProduct>::last
 1 method crate::adaptors::multi_product::<Iterator for MultiProduct>::next
 1 method crate::adaptors::multi_product::<Iterator for MultiProduct>::size_hint
 1 method crate::adaptors::multi_product::<MultiProductIter>::new
-1 method crate::combinations::<Clone for CombinationsGeneric>::clone
 1 method crate::combinations::<Combinations>::reset
 1 method crate::combinations::<CombinationsGeneric>::increment_indices
 1 method crate::combinations::<CombinationsGeneric>::init
@@ -1077,7 +695,6 @@
 1 method crate::combinations::<CombinationsGeneric>::new
 1 method crate::combinations::<CombinationsGeneric>::src
 1 method crate::combinations::<CombinationsGeneric>::try_nth
-1 method crate::combinations::<Debug for CombinationsGeneric>::fmt
 1 method crate::combinations::<Iterator for CombinationsGeneric>::count
 1 method crate::combinations::<Iterator for CombinationsGeneric>::next
 1 method crate::combinations::<Iterator for CombinationsGeneric>::nth
@@ -1086,27 +703,13 @@
 1 method crate::combinations::<PoolIndex for [usize; _]>::extract_item
 1 method crate::combinations::PoolIndex::extract_item
 1 method crate::combinations::PoolIndex::len
-1 method crate::combinations_with_replacement::<Clone for CombinationsWithReplacement>::clone (derived)
 1 method crate::combinations_with_replacement::<CombinationsWithReplacement>::increment_indices
-1 method crate::combinations_with_replacement::<Debug for CombinationsWithReplacement>::fmt
 1 method crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>::count
 1 method crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>::next
 1 method crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>::nth
 1 method crate::combinations_with_replacement::<Iterator for CombinationsWithReplacement>::size_hint
-1 method crate::cons_tuples_impl::<Clone for ConsTuplesFn>::clone (derived)
-1 method crate::cons_tuples_impl::<Debug for ConsTuplesFn>::fmt (derived)
-10 method crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>::call
 1 method crate::diff::<Clone for Diff>::clone
 1 method crate::diff::<Debug for Diff>::fmt
-1 method crate::duplicates_impl::private::<Clone for ByFn>::clone (derived)
-1 method crate::duplicates_impl::private::<Clone for ById>::clone (derived)
-1 method crate::duplicates_impl::private::<Clone for DuplicatesBy>::clone (derived)
-1 method crate::duplicates_impl::private::<Clone for Meta>::clone (derived)
-1 method crate::duplicates_impl::private::<Debug for ByFn>::fmt
-1 method crate::duplicates_impl::private::<Debug for ById>::fmt (derived)
-1 method crate::duplicates_impl::private::<Debug for DuplicatesBy>::fmt
-1 method crate::duplicates_impl::private::<Debug for JustValue>::fmt (derived)
-1 method crate::duplicates_impl::private::<Debug for KeyValue>::fmt (derived)
 1 method crate::duplicates_impl::private::<DoubleEndedIterator for DuplicatesBy>::next_back
 1 method crate::duplicates_impl::private::<DuplicatesBy>::new
 1 method crate::duplicates_impl::private::<Iterator for DuplicatesBy>::next
@@ -1124,8 +727,6 @@
 1 method crate::duplicates_impl::private::KeyXorValue::key
 1 method crate::duplicates_impl::private::KeyXorValue::key_ref
 1 method crate::duplicates_impl::private::KeyXorValue::value
-1 method crate::either_or_both::<Clone for EitherOrBoth>::clone (derived)
-1 method crate::either_or_both::<Debug for EitherOrBoth>::fmt (derived)
 1 method crate::either_or_both::<EitherOrBoth>::as_deref
 1 method crate::either_or_both::<EitherOrBoth>::as_deref_mut
 1 method crate::either_or_both::<EitherOrBoth>::as_mut
@@ -1160,12 +761,8 @@
 1 method crate::either_or_both::<EitherOrBoth>::right_and_then
 1 method crate::either_or_both::<EitherOrBoth>::right_or_insert
 1 method crate::either_or_both::<EitherOrBoth>::right_or_insert_with
-1 method crate::either_or_both::<Eq for EitherOrBoth>::assert_fields_are_eq (derived)
 1 method crate::either_or_both::<From for EitherOrBoth>::from
 1 method crate::either_or_both::<From for Option>::from
-1 method crate::either_or_both::<Hash for EitherOrBoth>::hash (derived)
-1 method crate::either_or_both::<PartialEq for EitherOrBoth>::eq (derived)
-1 method crate::exactly_one_err::<Clone for ExactlyOneError>::clone (derived)
 1 method crate::exactly_one_err::<Debug for ExactlyOneError>::fmt
 1 method crate::exactly_one_err::<Display for ExactlyOneError>::fmt
 1 method crate::exactly_one_err::<ExactlyOneError>::additional_len
@@ -1173,35 +770,19 @@
 1 method crate::exactly_one_err::<Iterator for ExactlyOneError>::fold
 1 method crate::exactly_one_err::<Iterator for ExactlyOneError>::next
 1 method crate::exactly_one_err::<Iterator for ExactlyOneError>::size_hint
-1 method crate::flatten_ok::<Clone for FlattenOk>::clone
-1 method crate::flatten_ok::<Debug for FlattenOk>::fmt
 1 method crate::flatten_ok::<DoubleEndedIterator for FlattenOk>::next_back
 1 method crate::flatten_ok::<DoubleEndedIterator for FlattenOk>::rfold
 1 method crate::flatten_ok::<Iterator for FlattenOk>::fold
 1 method crate::flatten_ok::<Iterator for FlattenOk>::next
 1 method crate::flatten_ok::<Iterator for FlattenOk>::size_hint
-1 method crate::format::<Binary for Format>::fmt
 1 method crate::format::<Clone for Format>::clone
 1 method crate::format::<Clone for FormatWith>::clone
-1 method crate::format::<Debug for Format>::fmt
 1 method crate::format::<Debug for FormatWith>::fmt
-1 method crate::format::<Display for Format>::fmt
 1 method crate::format::<Display for FormatWith>::fmt
 1 method crate::format::<Format>::format
-1 method crate::format::<LowerExp for Format>::fmt
-1 method crate::format::<LowerHex for Format>::fmt
-1 method crate::format::<Octal for Format>::fmt
-1 method crate::format::<Pointer for Format>::fmt
-1 method crate::format::<UpperExp for Format>::fmt
-1 method crate::format::<UpperHex for Format>::fmt
 1 method crate::groupbylazy::<ChunkBy>::drop_group
 1 method crate::groupbylazy::<ChunkBy>::step
 1 method crate::groupbylazy::<ChunkIndex>::new
-1 method crate::groupbylazy::<Clone for ChunkIndex>::clone (derived)
-1 method crate::groupbylazy::<Clone for Chunks>::clone (derived)
-1 method crate::groupbylazy::<Clone for GroupInner>::clone (derived)
-1 method crate::groupbylazy::<Clone for IntoChunks>::clone
-1 method crate::groupbylazy::<Debug for ChunkIndex>::fmt (derived)
 1 method crate::groupbylazy::<Drop for Chunk>::drop
 1 method crate::groupbylazy::<Drop for Group>::drop
 1 method crate::groupbylazy::<GroupInner>::drop_group
@@ -1223,10 +804,6 @@
 1 method crate::groupbylazy::<KeyFunction for ChunkIndex>::call_mut
 1 method crate::groupbylazy::<KeyFunction for F>::call_mut
 1 method crate::groupbylazy::KeyFunction::call_mut
-1 method crate::grouping_map::<Clone for GroupingMap>::clone (derived)
-1 method crate::grouping_map::<Clone for GroupingMapFn>::clone (derived)
-1 method crate::grouping_map::<Debug for GroupingMap>::fmt (derived)
-1 method crate::grouping_map::<Debug for GroupingMapFn>::fmt
 1 method crate::grouping_map::<GroupingMap>::aggregate
 1 method crate::grouping_map::<GroupingMap>::collect
 1 method crate::grouping_map::<GroupingMap>::fold
@@ -1245,10 +822,6 @@
 1 method crate::grouping_map::<GroupingMap>::reduce
 1 method crate::grouping_map::<GroupingMap>::sum
 1 method crate::grouping_map::<MapSpecialCaseFn for GroupingMapFn>::call
-1 method crate::intersperse::<Clone for IntersperseElementSimple>::clone (derived)
-1 method crate::intersperse::<Clone for IntersperseWith>::clone (derived)
-1 method crate::intersperse::<Debug for IntersperseElementSimple>::fmt (derived)
-1 method crate::intersperse::<Debug for IntersperseWith>::fmt (derived)
 1 method crate::intersperse::<IntersperseElement for F>::generate
 1 method crate::intersperse::<IntersperseElement for IntersperseElementSimple>::generate
 1 method crate::intersperse::<Iterator for IntersperseWith>::fold
@@ -1262,12 +835,6 @@
 1 method crate::iter_index::<IteratorIndex for RangeTo>::index
 1 method crate::iter_index::<IteratorIndex for RangeToInclusive>::index
 1 method crate::iter_index::IteratorIndex::index
-1 method crate::kmerge_impl::<Clone for HeadTail>::clone
-1 method crate::kmerge_impl::<Clone for KMergeBy>::clone
-1 method crate::kmerge_impl::<Clone for KMergeByLt>::clone (derived)
-1 method crate::kmerge_impl::<Debug for HeadTail>::fmt (derived)
-1 method crate::kmerge_impl::<Debug for KMergeBy>::fmt
-1 method crate::kmerge_impl::<Debug for KMergeByLt>::fmt (derived)
 1 method crate::kmerge_impl::<HeadTail>::new
 1 method crate::kmerge_impl::<HeadTail>::next
 1 method crate::kmerge_impl::<HeadTail>::size_hint
@@ -1276,8 +843,6 @@
 1 method crate::kmerge_impl::<KMergePredicate for F>::kmerge_pred
 1 method crate::kmerge_impl::<KMergePredicate for KMergeByLt>::kmerge_pred
 1 method crate::kmerge_impl::KMergePredicate::kmerge_pred
-1 method crate::lazy_buffer::<Clone for LazyBuffer>::clone (derived)
-1 method crate::lazy_buffer::<Debug for LazyBuffer>::fmt (derived)
 1 method crate::lazy_buffer::<Index for LazyBuffer>::index
 1 method crate::lazy_buffer::<LazyBuffer>::count
 1 method crate::lazy_buffer::<LazyBuffer>::get_array
@@ -1287,12 +852,6 @@
 1 method crate::lazy_buffer::<LazyBuffer>::new
 1 method crate::lazy_buffer::<LazyBuffer>::prefill
 1 method crate::lazy_buffer::<LazyBuffer>::size_hint
-1 method crate::merge_join::<Clone for MergeBy>::clone
-1 method crate::merge_join::<Clone for MergeFuncLR>::clone (derived)
-1 method crate::merge_join::<Clone for MergeLte>::clone (derived)
-1 method crate::merge_join::<Debug for MergeBy>::fmt
-1 method crate::merge_join::<Debug for MergeFuncLR>::fmt (derived)
-1 method crate::merge_join::<Debug for MergeLte>::fmt (derived)
 1 method crate::merge_join::<Iterator for MergeBy>::fold
 1 method crate::merge_join::<Iterator for MergeBy>::next
 1 method crate::merge_join::<Iterator for MergeBy>::nth
@@ -1313,13 +872,7 @@
 1 method crate::merge_join::OrderingOrBool::merge
 1 method crate::merge_join::OrderingOrBool::right
 1 method crate::merge_join::OrderingOrBool::size_hint
-1 method crate::minmax::<Clone for MinMaxResult>::clone (derived)
-1 method crate::minmax::<Debug for MinMaxResult>::fmt (derived)
-1 method crate::minmax::<Eq for MinMaxResult>::assert_fields_are_eq (derived)
 1 method crate::minmax::<MinMaxResult>::into_option
-1 method crate::minmax::<PartialEq for MinMaxResult>::eq (derived)
-1 method crate::multipeek_impl::<Clone for MultiPeek>::clone (derived)
-1 method crate::multipeek_impl::<Debug for MultiPeek>::fmt (derived)
 1 method crate::multipeek_impl::<Iterator for MultiPeek>::fold
 1 method crate::multipeek_impl::<Iterator for MultiPeek>::next
 1 method crate::multipeek_impl::<Iterator for MultiPeek>::size_hint
@@ -1331,15 +884,11 @@
 1 method crate::next_array::<ArrayBuilder>::take
 1 method crate::next_array::<AsMut for ArrayBuilder>::as_mut
 1 method crate::next_array::<Drop for ArrayBuilder>::drop
-1 method crate::pad_tail::<Clone for PadUsing>::clone (derived)
-1 method crate::pad_tail::<Debug for PadUsing>::fmt
 1 method crate::pad_tail::<DoubleEndedIterator for PadUsing>::next_back
 1 method crate::pad_tail::<DoubleEndedIterator for PadUsing>::rfold
 1 method crate::pad_tail::<Iterator for PadUsing>::fold
 1 method crate::pad_tail::<Iterator for PadUsing>::next
 1 method crate::pad_tail::<Iterator for PadUsing>::size_hint
-1 method crate::peek_nth::<Clone for PeekNth>::clone (derived)
-1 method crate::peek_nth::<Debug for PeekNth>::fmt (derived)
 1 method crate::peek_nth::<Iterator for PeekNth>::fold
 1 method crate::peek_nth::<Iterator for PeekNth>::next
 1 method crate::peek_nth::<Iterator for PeekNth>::size_hint
@@ -1350,89 +899,53 @@
 1 method crate::peek_nth::<PeekNth>::peek_nth
 1 method crate::peek_nth::<PeekNth>::peek_nth_mut
 1 method crate::peek_nth::<PeekingNext for PeekNth>::peeking_next
-1 method crate::peeking_take_while::<Debug for PeekingTakeWhile>::fmt
 1 method crate::peeking_take_while::<Iterator for PeekingTakeWhile>::next
 1 method crate::peeking_take_while::<Iterator for PeekingTakeWhile>::size_hint
 1 method crate::peeking_take_while::<PeekingNext for &I>::peeking_next
-1 method crate::peeking_take_while::<PeekingNext for Bytes>::peeking_next
-1 method crate::peeking_take_while::<PeekingNext for CharIndices>::peeking_next
-1 method crate::peeking_take_while::<PeekingNext for Chars>::peeking_next
-1 method crate::peeking_take_while::<PeekingNext for Empty>::peeking_next
-5 method crate::peeking_take_while::<PeekingNext for Iter>::peeking_next
 1 method crate::peeking_take_while::<PeekingNext for Peekable>::peeking_next
 1 method crate::peeking_take_while::<PeekingNext for PeekingTakeWhile>::peeking_next
 1 method crate::peeking_take_while::<PeekingNext for PutBack>::peeking_next
 1 method crate::peeking_take_while::<PeekingNext for PutBackN>::peeking_next
 1 method crate::peeking_take_while::<PeekingNext for RepeatN>::peeking_next
-1 method crate::peeking_take_while::<PeekingNext for Rev>::peeking_next
 1 method crate::peeking_take_while::PeekingNext::peeking_next
-1 method crate::permutations::<Clone for PermutationState>::clone (derived)
-1 method crate::permutations::<Clone for Permutations>::clone
-1 method crate::permutations::<Debug for PermutationState>::fmt (derived)
-1 method crate::permutations::<Debug for Permutations>::fmt
 1 method crate::permutations::<Iterator for Permutations>::count
 1 method crate::permutations::<Iterator for Permutations>::next
 1 method crate::permutations::<Iterator for Permutations>::size_hint
 1 method crate::permutations::<PermutationState>::size_hint_for
-1 method crate::powerset::<Clone for Powerset>::clone
-1 method crate::powerset::<Debug for Powerset>::fmt
 1 method crate::powerset::<Iterator for Powerset>::count
 1 method crate::powerset::<Iterator for Powerset>::fold
 1 method crate::powerset::<Iterator for Powerset>::next
 1 method crate::powerset::<Iterator for Powerset>::nth
 1 method crate::powerset::<Iterator for Powerset>::size_hint
 1 method crate::powerset::<Powerset>::increment_k
-1 method crate::process_results_impl::<Debug for ProcessResults>::fmt (derived)
 1 method crate::process_results_impl::<DoubleEndedIterator for ProcessResults>::next_back
 1 method crate::process_results_impl::<DoubleEndedIterator for ProcessResults>::rfold
 1 method crate::process_results_impl::<Iterator for ProcessResults>::fold
 1 method crate::process_results_impl::<Iterator for ProcessResults>::next
 1 method crate::process_results_impl::<Iterator for ProcessResults>::size_hint
 1 method crate::process_results_impl::<ProcessResults>::next_body
-1 method crate::put_back_n_impl::<Clone for PutBackN>::clone (derived)
-1 method crate::put_back_n_impl::<Debug for PutBackN>::fmt (derived)
 1 method crate::put_back_n_impl::<Iterator for PutBackN>::fold
 1 method crate::put_back_n_impl::<Iterator for PutBackN>::next
 1 method crate::put_back_n_impl::<Iterator for PutBackN>::size_hint
 1 method crate::put_back_n_impl::<PutBackN>::put_back
-1 method crate::rciter_impl::<Clone for RcIter>::clone
-1 method crate::rciter_impl::<Debug for RcIter>::fmt (derived)
 1 method crate::rciter_impl::<DoubleEndedIterator for RcIter>::next_back
 1 method crate::rciter_impl::<IntoIterator for &RcIter>::into_iter
 1 method crate::rciter_impl::<Iterator for RcIter>::next
 1 method crate::rciter_impl::<Iterator for RcIter>::size_hint
-1 method crate::repeatn::<Clone for RepeatN>::clone (derived)
-1 method crate::repeatn::<Debug for RepeatN>::fmt (derived)
 1 method crate::repeatn::<DoubleEndedIterator for RepeatN>::next_back
 1 method crate::repeatn::<DoubleEndedIterator for RepeatN>::rfold
 1 method crate::repeatn::<Iterator for RepeatN>::fold
 1 method crate::repeatn::<Iterator for RepeatN>::next
 1 method crate::repeatn::<Iterator for RepeatN>::size_hint
-1 method crate::sources::<Clone for Iterate>::clone (derived)
-1 method crate::sources::<Clone for Unfold>::clone (derived)
-1 method crate::sources::<Debug for Iterate>::fmt
-1 method crate::sources::<Debug for Unfold>::fmt
 1 method crate::sources::<Iterator for Iterate>::next
 1 method crate::sources::<Iterator for Iterate>::size_hint
 1 method crate::sources::<Iterator for Unfold>::next
-1 method crate::take_while_inclusive::<Clone for TakeWhileInclusive>::clone (derived)
-1 method crate::take_while_inclusive::<Debug for TakeWhileInclusive>::fmt
 1 method crate::take_while_inclusive::<Iterator for TakeWhileInclusive>::fold
 1 method crate::take_while_inclusive::<Iterator for TakeWhileInclusive>::next
 1 method crate::take_while_inclusive::<Iterator for TakeWhileInclusive>::size_hint
 1 method crate::take_while_inclusive::<TakeWhileInclusive>::new
-1 method crate::tee::<Debug for Tee>::fmt (derived)
-1 method crate::tee::<Debug for TeeBuffer>::fmt (derived)
 1 method crate::tee::<Iterator for Tee>::next
 1 method crate::tee::<Iterator for Tee>::size_hint
-1 method crate::tuple_impl::<Clone for CircularTupleWindows>::clone (derived)
-1 method crate::tuple_impl::<Clone for TupleBuffer>::clone (derived)
-1 method crate::tuple_impl::<Clone for TupleWindows>::clone (derived)
-1 method crate::tuple_impl::<Clone for Tuples>::clone (derived)
-1 method crate::tuple_impl::<Debug for CircularTupleWindows>::fmt (derived)
-1 method crate::tuple_impl::<Debug for TupleBuffer>::fmt (derived)
-1 method crate::tuple_impl::<Debug for TupleWindows>::fmt (derived)
-1 method crate::tuple_impl::<Debug for Tuples>::fmt (derived)
 1 method crate::tuple_impl::<Iterator for CircularTupleWindows>::next
 1 method crate::tuple_impl::<Iterator for CircularTupleWindows>::size_hint
 1 method crate::tuple_impl::<Iterator for TupleBuffer>::next
@@ -1442,64 +955,12 @@
 1 method crate::tuple_impl::<Iterator for Tuples>::next
 1 method crate::tuple_impl::<Iterator for Tuples>::size_hint
 1 method crate::tuple_impl::<TupleBuffer>::new
-1 method crate::tuple_impl::<TupleCollect for (A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::num_items
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::left_shift_push
-1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::num_items
 1 method crate::tuple_impl::<Tuples>::into_buffer
 1 method crate::tuple_impl::TupleCollect::buffer_len
 1 method crate::tuple_impl::TupleCollect::collect_from_iter
 1 method crate::tuple_impl::TupleCollect::collect_from_iter_no_buf
 1 method crate::tuple_impl::TupleCollect::left_shift_push
 1 method crate::tuple_impl::TupleCollect::num_items
-1 method crate::unique_impl::<Clone for Unique>::clone (derived)
-1 method crate::unique_impl::<Clone for UniqueBy>::clone (derived)
-1 method crate::unique_impl::<Debug for Unique>::fmt
-1 method crate::unique_impl::<Debug for UniqueBy>::fmt
 1 method crate::unique_impl::<DoubleEndedIterator for Unique>::next_back
 1 method crate::unique_impl::<DoubleEndedIterator for UniqueBy>::next_back
 1 method crate::unique_impl::<Iterator for Unique>::count
@@ -1508,33 +969,17 @@
 1 method crate::unique_impl::<Iterator for UniqueBy>::count
 1 method crate::unique_impl::<Iterator for UniqueBy>::next
 1 method crate::unique_impl::<Iterator for UniqueBy>::size_hint
-13 method crate::unziptuple::<MultiUnzip for IT>::multiunzip
 1 method crate::unziptuple::MultiUnzip::multiunzip
-1 method crate::with_position::<Clone for Position>::clone (derived)
-1 method crate::with_position::<Clone for WithPosition>::clone
-1 method crate::with_position::<Debug for Position>::fmt (derived)
-1 method crate::with_position::<Debug for WithPosition>::fmt
 1 method crate::with_position::<Iterator for WithPosition>::fold
 1 method crate::with_position::<Iterator for WithPosition>::next
 1 method crate::with_position::<Iterator for WithPosition>::size_hint
-1 method crate::with_position::<PartialEq for Position>::eq (derived)
-1 method crate::zip_eq_impl::<Clone for ZipEq>::clone (derived)
-1 method crate::zip_eq_impl::<Debug for ZipEq>::fmt (derived)
 1 method crate::zip_eq_impl::<Iterator for ZipEq>::next
 1 method crate::zip_eq_impl::<Iterator for ZipEq>::size_hint
-1 method crate::zip_longest::<Clone for ZipLongest>::clone (derived)
-1 method crate::zip_longest::<Debug for ZipLongest>::fmt (derived)
 1 method crate::zip_longest::<DoubleEndedIterator for ZipLongest>::next_back
 1 method crate::zip_longest::<DoubleEndedIterator for ZipLongest>::rfold
 1 method crate::zip_longest::<Iterator for ZipLongest>::fold
 1 method crate::zip_longest::<Iterator for ZipLongest>::next
 1 method crate::zip_longest::<Iterator for ZipLongest>::size_hint
-1 method crate::ziptuple::<Clone for Zip>::clone (derived)
-1 method crate::ziptuple::<Debug for Zip>::fmt (derived)
-12 method crate::ziptuple::<DoubleEndedIterator for Zip>::next_back
-12 method crate::ziptuple::<From for Zip>::from
-12 method crate::ziptuple::<Iterator for Zip>::next
-12 method crate::ziptuple::<Iterator for Zip>::size_hint
 1 mod crate::adaptors
 1 mod crate::adaptors::coalesce
 1 mod crate::adaptors::map
@@ -1597,18 +1042,7 @@
 1 struct crate::adaptors::Product
 1 struct crate::adaptors::PutBack
 1 struct crate::adaptors::TakeWhileRef
-1 struct crate::adaptors::Tuple10Combination
-1 struct crate::adaptors::Tuple11Combination
-1 struct crate::adaptors::Tuple12Combination
 1 struct crate::adaptors::Tuple1Combination
-1 struct crate::adaptors::Tuple2Combination
-1 struct crate::adaptors::Tuple3Combination
-1 struct crate::adaptors::Tuple4Combination
-1 struct crate::adaptors::Tuple5Combination
-1 struct crate::adaptors::Tuple6Combination
-1 struct crate::adaptors::Tuple7Combination
-1 struct crate::adaptors::Tuple8Combination
-1 struct crate::adaptors::Tuple9Combination
 1 struct crate::adaptors::TupleCombinations
 1 struct crate::adaptors::Update
 1 struct crate::adaptors::WhileSome
@@ -1725,3 +1159,587 @@
 1 type crate::merge_join::Merge
 1 type crate::merge_join::MergeJoinBy
 1 type crate::size_hint::SizeHint
+= macro_rules crate::clone_fields
+1 method crate::adaptors::coalesce::<Clone for CoalesceBy>::clone
+1 method crate::combinations::<Clone for CombinationsGeneric>::clone
+1 method crate::flatten_ok::<Clone for FlattenOk>::clone
+1 method crate::groupbylazy::<Clone for IntoChunks>::clone
+1 method crate::kmerge_impl::<Clone for HeadTail>::clone
+1 method crate::kmerge_impl::<Clone for KMergeBy>::clone
+1 method crate::merge_join::<Clone for MergeBy>::clone
+1 method crate::permutations::<Clone for Permutations>::clone
+1 method crate::powerset::<Clone for Powerset>::clone
+1 method crate::rciter_impl::<Clone for RcIter>::clone
+1 method crate::with_position::<Clone for WithPosition>::clone
+= macro_rules crate::debug_fmt_fields
+1 method crate::adaptors::<Debug for Batching>::fmt
+1 method crate::adaptors::<Debug for FilterMapOk>::fmt
+1 method crate::adaptors::<Debug for FilterOk>::fmt
+1 method crate::adaptors::<Debug for Positions>::fmt
+1 method crate::adaptors::<Debug for TakeWhileRef>::fmt
+1 method crate::adaptors::<Debug for Update>::fmt
+1 method crate::adaptors::coalesce::<Debug for CoalesceBy>::fmt
+1 method crate::adaptors::coalesce::<Debug for DedupPred2CoalescePred>::fmt
+1 method crate::adaptors::map::<Debug for MapSpecialCaseFnInto>::fmt
+1 method crate::adaptors::map::<Debug for MapSpecialCaseFnOk>::fmt
+1 method crate::adaptors::multi_product::<Debug for MultiProduct>::fmt
+1 method crate::adaptors::multi_product::<Debug for MultiProductInner>::fmt
+1 method crate::combinations::<Debug for CombinationsGeneric>::fmt
+1 method crate::combinations_with_replacement::<Debug for CombinationsWithReplacement>::fmt
+1 method crate::duplicates_impl::private::<Debug for ByFn>::fmt
+1 method crate::duplicates_impl::private::<Debug for DuplicatesBy>::fmt
+1 method crate::flatten_ok::<Debug for FlattenOk>::fmt
+1 method crate::grouping_map::<Debug for GroupingMapFn>::fmt
+1 method crate::kmerge_impl::<Debug for KMergeBy>::fmt
+1 method crate::merge_join::<Debug for MergeBy>::fmt
+1 method crate::pad_tail::<Debug for PadUsing>::fmt
+1 method crate::peeking_take_while::<Debug for PeekingTakeWhile>::fmt
+1 method crate::permutations::<Debug for Permutations>::fmt
+1 method crate::powerset::<Debug for Powerset>::fmt
+1 method crate::sources::<Debug for Iterate>::fmt
+1 method crate::sources::<Debug for Unfold>::fmt
+1 method crate::take_while_inclusive::<Debug for TakeWhileInclusive>::fmt
+1 method crate::unique_impl::<Debug for Unique>::fmt
+1 method crate::unique_impl::<Debug for UniqueBy>::fmt
+1 method crate::with_position::<Debug for WithPosition>::fmt
+= macro_rules crate::impl_cons_iter
+10 assoc type crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>::Out
+10 impl crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>
+10 method crate::cons_tuples_impl::<MapSpecialCaseFn for ConsTuplesFn>::call
+= macro_rules crate::impl_format
+1 impl crate::format::<Binary for Format>
+1 impl crate::format::<Debug for Format>
+1 impl crate::format::<Display for Format>
+1 impl crate::format::<LowerExp for Format>
+1 impl crate::format::<LowerHex for Format>
+1 impl crate::format::<Octal for Format>
+1 impl crate::format::<Pointer for Format>
+1 impl crate::format::<UpperExp for Format>
+1 impl crate::format::<UpperHex for Format>
+1 method crate::format::<Binary for Format>::fmt
+1 method crate::format::<Debug for Format>::fmt
+1 method crate::format::<Display for Format>::fmt
+1 method crate::format::<LowerExp for Format>::fmt
+1 method crate::format::<LowerHex for Format>::fmt
+1 method crate::format::<Octal for Format>::fmt
+1 method crate::format::<Pointer for Format>::fmt
+1 method crate::format::<UpperExp for Format>::fmt
+1 method crate::format::<UpperHex for Format>::fmt
+= macro_rules crate::impl_tuple_collect
+1 assoc type crate::tuple_impl::<TupleCollect for (A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::Item
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::Buffer
+1 assoc type crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::Item
+1 impl crate::tuple_impl::<TupleCollect for (A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>
+1 impl crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>
+1 method crate::tuple_impl::<TupleCollect for (A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A)>::num_items
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::collect_from_iter_no_buf
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::left_shift_push
+1 method crate::tuple_impl::<TupleCollect for (A, A, A, A, A, A, A, A, A, A, A, A)>::num_items
+= macro_rules crate::impl_tuple_combination
+1 assoc type crate::adaptors::<HasCombination for (A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A, A)>::Combination
+1 assoc type crate::adaptors::<Iterator for Tuple10Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple11Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple12Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple2Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple3Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple4Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple5Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple6Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple7Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple8Combination>::Item
+1 assoc type crate::adaptors::<Iterator for Tuple9Combination>::Item
+2 impl crate::adaptors::<From for Tuple10Combination>
+2 impl crate::adaptors::<From for Tuple11Combination>
+2 impl crate::adaptors::<From for Tuple12Combination>
+2 impl crate::adaptors::<From for Tuple2Combination>
+2 impl crate::adaptors::<From for Tuple3Combination>
+2 impl crate::adaptors::<From for Tuple4Combination>
+2 impl crate::adaptors::<From for Tuple5Combination>
+2 impl crate::adaptors::<From for Tuple6Combination>
+2 impl crate::adaptors::<From for Tuple7Combination>
+2 impl crate::adaptors::<From for Tuple8Combination>
+2 impl crate::adaptors::<From for Tuple9Combination>
+1 impl crate::adaptors::<HasCombination for (A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<HasCombination for (A, A, A, A, A, A, A, A, A, A, A, A)>
+1 impl crate::adaptors::<Iterator for Tuple10Combination>
+1 impl crate::adaptors::<Iterator for Tuple11Combination>
+1 impl crate::adaptors::<Iterator for Tuple12Combination>
+1 impl crate::adaptors::<Iterator for Tuple2Combination>
+1 impl crate::adaptors::<Iterator for Tuple3Combination>
+1 impl crate::adaptors::<Iterator for Tuple4Combination>
+1 impl crate::adaptors::<Iterator for Tuple5Combination>
+1 impl crate::adaptors::<Iterator for Tuple6Combination>
+1 impl crate::adaptors::<Iterator for Tuple7Combination>
+1 impl crate::adaptors::<Iterator for Tuple8Combination>
+1 impl crate::adaptors::<Iterator for Tuple9Combination>
+2 method crate::adaptors::<From for Tuple10Combination>::from
+2 method crate::adaptors::<From for Tuple11Combination>::from
+2 method crate::adaptors::<From for Tuple12Combination>::from
+2 method crate::adaptors::<From for Tuple2Combination>::from
+2 method crate::adaptors::<From for Tuple3Combination>::from
+2 method crate::adaptors::<From for Tuple4Combination>::from
+2 method crate::adaptors::<From for Tuple5Combination>::from
+2 method crate::adaptors::<From for Tuple6Combination>::from
+2 method crate::adaptors::<From for Tuple7Combination>::from
+2 method crate::adaptors::<From for Tuple8Combination>::from
+2 method crate::adaptors::<From for Tuple9Combination>::from
+1 method crate::adaptors::<Iterator for Tuple10Combination>::count
+1 method crate::adaptors::<Iterator for Tuple10Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple10Combination>::next
+1 method crate::adaptors::<Iterator for Tuple10Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple11Combination>::count
+1 method crate::adaptors::<Iterator for Tuple11Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple11Combination>::next
+1 method crate::adaptors::<Iterator for Tuple11Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple12Combination>::count
+1 method crate::adaptors::<Iterator for Tuple12Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple12Combination>::next
+1 method crate::adaptors::<Iterator for Tuple12Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple2Combination>::count
+1 method crate::adaptors::<Iterator for Tuple2Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple2Combination>::next
+1 method crate::adaptors::<Iterator for Tuple2Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple3Combination>::count
+1 method crate::adaptors::<Iterator for Tuple3Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple3Combination>::next
+1 method crate::adaptors::<Iterator for Tuple3Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple4Combination>::count
+1 method crate::adaptors::<Iterator for Tuple4Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple4Combination>::next
+1 method crate::adaptors::<Iterator for Tuple4Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple5Combination>::count
+1 method crate::adaptors::<Iterator for Tuple5Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple5Combination>::next
+1 method crate::adaptors::<Iterator for Tuple5Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple6Combination>::count
+1 method crate::adaptors::<Iterator for Tuple6Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple6Combination>::next
+1 method crate::adaptors::<Iterator for Tuple6Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple7Combination>::count
+1 method crate::adaptors::<Iterator for Tuple7Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple7Combination>::next
+1 method crate::adaptors::<Iterator for Tuple7Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple8Combination>::count
+1 method crate::adaptors::<Iterator for Tuple8Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple8Combination>::next
+1 method crate::adaptors::<Iterator for Tuple8Combination>::size_hint
+1 method crate::adaptors::<Iterator for Tuple9Combination>::count
+1 method crate::adaptors::<Iterator for Tuple9Combination>::fold
+1 method crate::adaptors::<Iterator for Tuple9Combination>::next
+1 method crate::adaptors::<Iterator for Tuple9Combination>::size_hint
+1 struct crate::adaptors::Tuple10Combination
+1 struct crate::adaptors::Tuple11Combination
+1 struct crate::adaptors::Tuple12Combination
+1 struct crate::adaptors::Tuple2Combination
+1 struct crate::adaptors::Tuple3Combination
+1 struct crate::adaptors::Tuple4Combination
+1 struct crate::adaptors::Tuple5Combination
+1 struct crate::adaptors::Tuple6Combination
+1 struct crate::adaptors::Tuple7Combination
+1 struct crate::adaptors::Tuple8Combination
+1 struct crate::adaptors::Tuple9Combination
+= macro_rules crate::impl_unzip_iter
+13 impl crate::unziptuple::<MultiUnzip for IT>
+13 method crate::unziptuple::<MultiUnzip for IT>::multiunzip
+= macro_rules crate::impl_zip_iter
+12 assoc type crate::ziptuple::<Iterator for Zip>::Item
+12 impl crate::ziptuple::<DoubleEndedIterator for Zip>
+12 impl crate::ziptuple::<ExactSizeIterator for Zip>
+12 impl crate::ziptuple::<From for Zip>
+12 impl crate::ziptuple::<Iterator for Zip>
+12 method crate::ziptuple::<DoubleEndedIterator for Zip>::next_back
+12 method crate::ziptuple::<From for Zip>::from
+12 method crate::ziptuple::<Iterator for Zip>::next
+12 method crate::ziptuple::<Iterator for Zip>::size_hint
+= macro_rules crate::peeking_next_by_clone
+1 impl crate::peeking_take_while::<PeekingNext for Bytes>
+1 impl crate::peeking_take_while::<PeekingNext for CharIndices>
+1 impl crate::peeking_take_while::<PeekingNext for Chars>
+1 impl crate::peeking_take_while::<PeekingNext for Empty>
+5 impl crate::peeking_take_while::<PeekingNext for Iter>
+1 impl crate::peeking_take_while::<PeekingNext for Rev>
+1 method crate::peeking_take_while::<PeekingNext for Bytes>::peeking_next
+1 method crate::peeking_take_while::<PeekingNext for CharIndices>::peeking_next
+1 method crate::peeking_take_while::<PeekingNext for Chars>::peeking_next
+1 method crate::peeking_take_while::<PeekingNext for Empty>::peeking_next
+5 method crate::peeking_take_while::<PeekingNext for Iter>::peeking_next
+1 method crate::peeking_take_while::<PeekingNext for Rev>::peeking_next
+= derive Clone
+1 impl crate::<Clone for FoldWhile>
+1 impl crate::adaptors::<Clone for Batching>
+1 impl crate::adaptors::<Clone for FilterMapOk>
+1 impl crate::adaptors::<Clone for FilterOk>
+1 impl crate::adaptors::<Clone for Interleave>
+1 impl crate::adaptors::<Clone for InterleaveShortest>
+1 impl crate::adaptors::<Clone for Positions>
+1 impl crate::adaptors::<Clone for Product>
+1 impl crate::adaptors::<Clone for PutBack>
+1 impl crate::adaptors::<Clone for Tuple10Combination>
+1 impl crate::adaptors::<Clone for Tuple11Combination>
+1 impl crate::adaptors::<Clone for Tuple12Combination>
+1 impl crate::adaptors::<Clone for Tuple1Combination>
+1 impl crate::adaptors::<Clone for Tuple2Combination>
+1 impl crate::adaptors::<Clone for Tuple3Combination>
+1 impl crate::adaptors::<Clone for Tuple4Combination>
+1 impl crate::adaptors::<Clone for Tuple5Combination>
+1 impl crate::adaptors::<Clone for Tuple6Combination>
+1 impl crate::adaptors::<Clone for Tuple7Combination>
+1 impl crate::adaptors::<Clone for Tuple8Combination>
+1 impl crate::adaptors::<Clone for Tuple9Combination>
+1 impl crate::adaptors::<Clone for TupleCombinations>
+1 impl crate::adaptors::<Clone for Update>
+1 impl crate::adaptors::<Clone for WhileSome>
+1 impl crate::adaptors::coalesce::<Clone for DedupEq>
+1 impl crate::adaptors::coalesce::<Clone for DedupPred2CoalescePred>
+1 impl crate::adaptors::coalesce::<Clone for DedupPredWithCount2CoalescePred>
+1 impl crate::adaptors::map::<Clone for MapSpecialCase>
+1 impl crate::adaptors::map::<Clone for MapSpecialCaseFnOk>
+1 impl crate::adaptors::multi_product::<Clone for MultiProduct>
+1 impl crate::adaptors::multi_product::<Clone for MultiProductInner>
+1 impl crate::adaptors::multi_product::<Clone for MultiProductIter>
+1 impl crate::combinations_with_replacement::<Clone for CombinationsWithReplacement>
+1 impl crate::cons_tuples_impl::<Clone for ConsTuplesFn>
+1 impl crate::duplicates_impl::private::<Clone for ByFn>
+1 impl crate::duplicates_impl::private::<Clone for ById>
+1 impl crate::duplicates_impl::private::<Clone for DuplicatesBy>
+1 impl crate::duplicates_impl::private::<Clone for Meta>
+1 impl crate::either_or_both::<Clone for EitherOrBoth>
+1 impl crate::exactly_one_err::<Clone for ExactlyOneError>
+1 impl crate::groupbylazy::<Clone for ChunkIndex>
+1 impl crate::groupbylazy::<Clone for Chunks>
+1 impl crate::groupbylazy::<Clone for GroupInner>
+1 impl crate::grouping_map::<Clone for GroupingMap>
+1 impl crate::grouping_map::<Clone for GroupingMapFn>
+1 impl crate::intersperse::<Clone for IntersperseElementSimple>
+1 impl crate::intersperse::<Clone for IntersperseWith>
+1 impl crate::kmerge_impl::<Clone for KMergeByLt>
+1 impl crate::lazy_buffer::<Clone for LazyBuffer>
+1 impl crate::merge_join::<Clone for MergeFuncLR>
+1 impl crate::merge_join::<Clone for MergeLte>
+1 impl crate::minmax::<Clone for MinMaxResult>
+1 impl crate::multipeek_impl::<Clone for MultiPeek>
+1 impl crate::pad_tail::<Clone for PadUsing>
+1 impl crate::peek_nth::<Clone for PeekNth>
+1 impl crate::permutations::<Clone for PermutationState>
+1 impl crate::put_back_n_impl::<Clone for PutBackN>
+1 impl crate::repeatn::<Clone for RepeatN>
+1 impl crate::sources::<Clone for Iterate>
+1 impl crate::sources::<Clone for Unfold>
+1 impl crate::take_while_inclusive::<Clone for TakeWhileInclusive>
+1 impl crate::tuple_impl::<Clone for CircularTupleWindows>
+1 impl crate::tuple_impl::<Clone for TupleBuffer>
+1 impl crate::tuple_impl::<Clone for TupleWindows>
+1 impl crate::tuple_impl::<Clone for Tuples>
+1 impl crate::unique_impl::<Clone for Unique>
+1 impl crate::unique_impl::<Clone for UniqueBy>
+1 impl crate::with_position::<Clone for Position>
+1 impl crate::zip_eq_impl::<Clone for ZipEq>
+1 impl crate::zip_longest::<Clone for ZipLongest>
+1 impl crate::ziptuple::<Clone for Zip>
+1 method crate::<Clone for FoldWhile>::clone
+1 method crate::adaptors::<Clone for Batching>::clone
+1 method crate::adaptors::<Clone for FilterMapOk>::clone
+1 method crate::adaptors::<Clone for FilterOk>::clone
+1 method crate::adaptors::<Clone for Interleave>::clone
+1 method crate::adaptors::<Clone for InterleaveShortest>::clone
+1 method crate::adaptors::<Clone for Positions>::clone
+1 method crate::adaptors::<Clone for Product>::clone
+1 method crate::adaptors::<Clone for PutBack>::clone
+1 method crate::adaptors::<Clone for Tuple10Combination>::clone
+1 method crate::adaptors::<Clone for Tuple11Combination>::clone
+1 method crate::adaptors::<Clone for Tuple12Combination>::clone
+1 method crate::adaptors::<Clone for Tuple1Combination>::clone
+1 method crate::adaptors::<Clone for Tuple2Combination>::clone
+1 method crate::adaptors::<Clone for Tuple3Combination>::clone
+1 method crate::adaptors::<Clone for Tuple4Combination>::clone
+1 method crate::adaptors::<Clone for Tuple5Combination>::clone
+1 method crate::adaptors::<Clone for Tuple6Combination>::clone
+1 method crate::adaptors::<Clone for Tuple7Combination>::clone
+1 method crate::adaptors::<Clone for Tuple8Combination>::clone
+1 method crate::adaptors::<Clone for Tuple9Combination>::clone
+1 method crate::adaptors::<Clone for TupleCombinations>::clone
+1 method crate::adaptors::<Clone for Update>::clone
+1 method crate::adaptors::<Clone for WhileSome>::clone
+1 method crate::adaptors::coalesce::<Clone for DedupEq>::clone
+1 method crate::adaptors::coalesce::<Clone for DedupPred2CoalescePred>::clone
+1 method crate::adaptors::coalesce::<Clone for DedupPredWithCount2CoalescePred>::clone
+1 method crate::adaptors::map::<Clone for MapSpecialCase>::clone
+1 method crate::adaptors::map::<Clone for MapSpecialCaseFnOk>::clone
+1 method crate::adaptors::multi_product::<Clone for MultiProduct>::clone
+1 method crate::adaptors::multi_product::<Clone for MultiProductInner>::clone
+1 method crate::adaptors::multi_product::<Clone for MultiProductIter>::clone
+1 method crate::combinations_with_replacement::<Clone for CombinationsWithReplacement>::clone
+1 method crate::cons_tuples_impl::<Clone for ConsTuplesFn>::clone
+1 method crate::duplicates_impl::private::<Clone for ByFn>::clone
+1 method crate::duplicates_impl::private::<Clone for ById>::clone
+1 method crate::duplicates_impl::private::<Clone for DuplicatesBy>::clone
+1 method crate::duplicates_impl::private::<Clone for Meta>::clone
+1 method crate::either_or_both::<Clone for EitherOrBoth>::clone
+1 method crate::exactly_one_err::<Clone for ExactlyOneError>::clone
+1 method crate::groupbylazy::<Clone for ChunkIndex>::clone
+1 method crate::groupbylazy::<Clone for Chunks>::clone
+1 method crate::groupbylazy::<Clone for GroupInner>::clone
+1 method crate::grouping_map::<Clone for GroupingMap>::clone
+1 method crate::grouping_map::<Clone for GroupingMapFn>::clone
+1 method crate::intersperse::<Clone for IntersperseElementSimple>::clone
+1 method crate::intersperse::<Clone for IntersperseWith>::clone
+1 method crate::kmerge_impl::<Clone for KMergeByLt>::clone
+1 method crate::lazy_buffer::<Clone for LazyBuffer>::clone
+1 method crate::merge_join::<Clone for MergeFuncLR>::clone
+1 method crate::merge_join::<Clone for MergeLte>::clone
+1 method crate::minmax::<Clone for MinMaxResult>::clone
+1 method crate::multipeek_impl::<Clone for MultiPeek>::clone
+1 method crate::pad_tail::<Clone for PadUsing>::clone
+1 method crate::peek_nth::<Clone for PeekNth>::clone
+1 method crate::permutations::<Clone for PermutationState>::clone
+1 method crate::put_back_n_impl::<Clone for PutBackN>::clone
+1 method crate::repeatn::<Clone for RepeatN>::clone
+1 method crate::sources::<Clone for Iterate>::clone
+1 method crate::sources::<Clone for Unfold>::clone
+1 method crate::take_while_inclusive::<Clone for TakeWhileInclusive>::clone
+1 method crate::tuple_impl::<Clone for CircularTupleWindows>::clone
+1 method crate::tuple_impl::<Clone for TupleBuffer>::clone
+1 method crate::tuple_impl::<Clone for TupleWindows>::clone
+1 method crate::tuple_impl::<Clone for Tuples>::clone
+1 method crate::unique_impl::<Clone for Unique>::clone
+1 method crate::unique_impl::<Clone for UniqueBy>::clone
+1 method crate::with_position::<Clone for Position>::clone
+1 method crate::zip_eq_impl::<Clone for ZipEq>::clone
+1 method crate::zip_longest::<Clone for ZipLongest>::clone
+1 method crate::ziptuple::<Clone for Zip>::clone
+= derive Copy
+1 impl crate::<Copy for FoldWhile>
+1 impl crate::minmax::<Copy for MinMaxResult>
+1 impl crate::with_position::<Copy for Position>
+= derive Debug
+1 impl crate::<Debug for FoldWhile>
+1 impl crate::adaptors::<Debug for Interleave>
+1 impl crate::adaptors::<Debug for InterleaveShortest>
+1 impl crate::adaptors::<Debug for Product>
+1 impl crate::adaptors::<Debug for PutBack>
+1 impl crate::adaptors::<Debug for Tuple10Combination>
+1 impl crate::adaptors::<Debug for Tuple11Combination>
+1 impl crate::adaptors::<Debug for Tuple12Combination>
+1 impl crate::adaptors::<Debug for Tuple1Combination>
+1 impl crate::adaptors::<Debug for Tuple2Combination>
+1 impl crate::adaptors::<Debug for Tuple3Combination>
+1 impl crate::adaptors::<Debug for Tuple4Combination>
+1 impl crate::adaptors::<Debug for Tuple5Combination>
+1 impl crate::adaptors::<Debug for Tuple6Combination>
+1 impl crate::adaptors::<Debug for Tuple7Combination>
+1 impl crate::adaptors::<Debug for Tuple8Combination>
+1 impl crate::adaptors::<Debug for Tuple9Combination>
+1 impl crate::adaptors::<Debug for TupleCombinations>
+1 impl crate::adaptors::<Debug for WhileSome>
+1 impl crate::adaptors::coalesce::<Debug for DedupEq>
+1 impl crate::adaptors::coalesce::<Debug for DedupPredWithCount2CoalescePred>
+1 impl crate::adaptors::map::<Debug for MapSpecialCase>
+1 impl crate::adaptors::multi_product::<Debug for MultiProductIter>
+1 impl crate::cons_tuples_impl::<Debug for ConsTuplesFn>
+1 impl crate::duplicates_impl::private::<Debug for ById>
+1 impl crate::duplicates_impl::private::<Debug for JustValue>
+1 impl crate::duplicates_impl::private::<Debug for KeyValue>
+1 impl crate::either_or_both::<Debug for EitherOrBoth>
+1 impl crate::groupbylazy::<Debug for ChunkIndex>
+1 impl crate::grouping_map::<Debug for GroupingMap>
+1 impl crate::intersperse::<Debug for IntersperseElementSimple>
+1 impl crate::intersperse::<Debug for IntersperseWith>
+1 impl crate::kmerge_impl::<Debug for HeadTail>
+1 impl crate::kmerge_impl::<Debug for KMergeByLt>
+1 impl crate::lazy_buffer::<Debug for LazyBuffer>
+1 impl crate::merge_join::<Debug for MergeFuncLR>
+1 impl crate::merge_join::<Debug for MergeLte>
+1 impl crate::minmax::<Debug for MinMaxResult>
+1 impl crate::multipeek_impl::<Debug for MultiPeek>
+1 impl crate::peek_nth::<Debug for PeekNth>
+1 impl crate::permutations::<Debug for PermutationState>
+1 impl crate::process_results_impl::<Debug for ProcessResults>
+1 impl crate::put_back_n_impl::<Debug for PutBackN>
+1 impl crate::rciter_impl::<Debug for RcIter>
+1 impl crate::repeatn::<Debug for RepeatN>
+1 impl crate::tee::<Debug for Tee>
+1 impl crate::tee::<Debug for TeeBuffer>
+1 impl crate::tuple_impl::<Debug for CircularTupleWindows>
+1 impl crate::tuple_impl::<Debug for TupleBuffer>
+1 impl crate::tuple_impl::<Debug for TupleWindows>
+1 impl crate::tuple_impl::<Debug for Tuples>
+1 impl crate::with_position::<Debug for Position>
+1 impl crate::zip_eq_impl::<Debug for ZipEq>
+1 impl crate::zip_longest::<Debug for ZipLongest>
+1 impl crate::ziptuple::<Debug for Zip>
+1 method crate::<Debug for FoldWhile>::fmt
+1 method crate::adaptors::<Debug for Interleave>::fmt
+1 method crate::adaptors::<Debug for InterleaveShortest>::fmt
+1 method crate::adaptors::<Debug for Product>::fmt
+1 method crate::adaptors::<Debug for PutBack>::fmt
+1 method crate::adaptors::<Debug for Tuple10Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple11Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple12Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple1Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple2Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple3Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple4Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple5Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple6Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple7Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple8Combination>::fmt
+1 method crate::adaptors::<Debug for Tuple9Combination>::fmt
+1 method crate::adaptors::<Debug for TupleCombinations>::fmt
+1 method crate::adaptors::<Debug for WhileSome>::fmt
+1 method crate::adaptors::coalesce::<Debug for DedupEq>::fmt
+1 method crate::adaptors::coalesce::<Debug for DedupPredWithCount2CoalescePred>::fmt
+1 method crate::adaptors::map::<Debug for MapSpecialCase>::fmt
+1 method crate::adaptors::multi_product::<Debug for MultiProductIter>::fmt
+1 method crate::cons_tuples_impl::<Debug for ConsTuplesFn>::fmt
+1 method crate::duplicates_impl::private::<Debug for ById>::fmt
+1 method crate::duplicates_impl::private::<Debug for JustValue>::fmt
+1 method crate::duplicates_impl::private::<Debug for KeyValue>::fmt
+1 method crate::either_or_both::<Debug for EitherOrBoth>::fmt
+1 method crate::groupbylazy::<Debug for ChunkIndex>::fmt
+1 method crate::grouping_map::<Debug for GroupingMap>::fmt
+1 method crate::intersperse::<Debug for IntersperseElementSimple>::fmt
+1 method crate::intersperse::<Debug for IntersperseWith>::fmt
+1 method crate::kmerge_impl::<Debug for HeadTail>::fmt
+1 method crate::kmerge_impl::<Debug for KMergeByLt>::fmt
+1 method crate::lazy_buffer::<Debug for LazyBuffer>::fmt
+1 method crate::merge_join::<Debug for MergeFuncLR>::fmt
+1 method crate::merge_join::<Debug for MergeLte>::fmt
+1 method crate::minmax::<Debug for MinMaxResult>::fmt
+1 method crate::multipeek_impl::<Debug for MultiPeek>::fmt
+1 method crate::peek_nth::<Debug for PeekNth>::fmt
+1 method crate::permutations::<Debug for PermutationState>::fmt
+1 method crate::process_results_impl::<Debug for ProcessResults>::fmt
+1 method crate::put_back_n_impl::<Debug for PutBackN>::fmt
+1 method crate::rciter_impl::<Debug for RcIter>::fmt
+1 method crate::repeatn::<Debug for RepeatN>::fmt
+1 method crate::tee::<Debug for Tee>::fmt
+1 method crate::tee::<Debug for TeeBuffer>::fmt
+1 method crate::tuple_impl::<Debug for CircularTupleWindows>::fmt
+1 method crate::tuple_impl::<Debug for TupleBuffer>::fmt
+1 method crate::tuple_impl::<Debug for TupleWindows>::fmt
+1 method crate::tuple_impl::<Debug for Tuples>::fmt
+1 method crate::with_position::<Debug for Position>::fmt
+1 method crate::zip_eq_impl::<Debug for ZipEq>::fmt
+1 method crate::zip_longest::<Debug for ZipLongest>::fmt
+1 method crate::ziptuple::<Debug for Zip>::fmt
+= derive Eq
+1 impl crate::<Eq for FoldWhile>
+1 impl crate::either_or_both::<Eq for EitherOrBoth>
+1 impl crate::minmax::<Eq for MinMaxResult>
+1 impl crate::with_position::<Eq for Position>
+1 method crate::<Eq for FoldWhile>::assert_fields_are_eq
+1 method crate::either_or_both::<Eq for EitherOrBoth>::assert_fields_are_eq
+1 method crate::minmax::<Eq for MinMaxResult>::assert_fields_are_eq
+= derive Hash
+1 impl crate::either_or_both::<Hash for EitherOrBoth>
+1 method crate::either_or_both::<Hash for EitherOrBoth>::hash
+= derive PartialEq
+1 impl crate::<PartialEq for FoldWhile>
+1 impl crate::either_or_both::<PartialEq for EitherOrBoth>
+1 impl crate::minmax::<PartialEq for MinMaxResult>
+1 impl crate::with_position::<PartialEq for Position>
+1 method crate::<PartialEq for FoldWhile>::eq
+1 method crate::either_or_both::<PartialEq for EitherOrBoth>::eq
+1 method crate::minmax::<PartialEq for MinMaxResult>::eq
+1 method crate::with_position::<PartialEq for Position>::eq
+= internal derive(Clone)
+1 impl crate::with_position::<TrivialClone for Position>
+= internal derive(PartialEq)
+1 impl crate::<StructuralPartialEq for FoldWhile>
+1 impl crate::either_or_both::<StructuralPartialEq for EitherOrBoth>
+1 impl crate::minmax::<StructuralPartialEq for MinMaxResult>
+1 impl crate::with_position::<StructuralPartialEq for Position>

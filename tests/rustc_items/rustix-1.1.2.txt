@@ -1,4 +1,196 @@
 # Library of rustix-1.1.2, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
+1 assoc const crate::ioctl::Ioctl::IS_MUTATING
+1 assoc const crate::ioctl::patterns::<Ioctl for Getter>::IS_MUTATING
+1 assoc const crate::ioctl::patterns::<Ioctl for IntegerSetter>::IS_MUTATING
+1 assoc const crate::ioctl::patterns::<Ioctl for NoArg>::IS_MUTATING
+1 assoc const crate::ioctl::patterns::<Ioctl for Setter>::IS_MUTATING
+1 assoc const crate::ioctl::patterns::<Ioctl for Updater>::IS_MUTATING
+2 assoc type crate::buffer::<Sealed for &Vec>::Output
+1 assoc type crate::buffer::<Sealed for &[MaybeUninit; _]>::Output
+1 assoc type crate::buffer::<Sealed for &[MaybeUninit]>::Output
+1 assoc type crate::buffer::<Sealed for &[T; _]>::Output
+1 assoc type crate::buffer::<Sealed for &[T]>::Output
+1 assoc type crate::buffer::<Sealed for SpareCapacity>::Output
+1 assoc type crate::buffer::private::Sealed::Output
+1 assoc type crate::ioctl::Ioctl::Output
+1 assoc type crate::ioctl::patterns::<Ioctl for Getter>::Output
+1 assoc type crate::ioctl::patterns::<Ioctl for IntegerSetter>::Output
+1 assoc type crate::ioctl::patterns::<Ioctl for NoArg>::Output
+1 assoc type crate::ioctl::patterns::<Ioctl for Setter>::Output
+1 assoc type crate::ioctl::patterns::<Ioctl for Updater>::Output
+1 enum crate::ioctl::Direction
+1 fn crate::buffer::spare_capacity
+1 fn crate::io::close::close
+1 fn crate::io::dup::dup
+1 fn crate::io::dup::dup2
+1 fn crate::io::dup::dup3
+1 fn crate::io::errno::retry_on_intr
+1 fn crate::io::fcntl::fcntl_dupfd_cloexec
+1 fn crate::io::fcntl::fcntl_getfd
+1 fn crate::io::fcntl::fcntl_setfd
+1 fn crate::io::ioctl::ioctl_fionbio
+1 fn crate::io::ioctl::ioctl_fionread
+1 fn crate::io::read_write::pread
+1 fn crate::io::read_write::preadv
+1 fn crate::io::read_write::pwrite
+1 fn crate::io::read_write::pwritev
+1 fn crate::io::read_write::read
+1 fn crate::io::read_write::readv
+1 fn crate::io::read_write::write
+1 fn crate::io::read_write::writev
+1 fn crate::ioctl::_ioctl
+1 fn crate::ioctl::_ioctl_readonly
+1 fn crate::ioctl::ioctl
+1 fn crate::utils::as_mut_ptr
+1 fn crate::utils::as_ptr
+1 fn crate::utils::check_raw_pointer
+1 fn crate::utils::option_as_mut_ptr
+1 fn crate::utils::option_as_ptr
+2 impl crate::buffer::<Buffer for &Vec>
+1 impl crate::buffer::<Buffer for &[MaybeUninit; _]>
+1 impl crate::buffer::<Buffer for &[MaybeUninit]>
+1 impl crate::buffer::<Buffer for &[T; _]>
+1 impl crate::buffer::<Buffer for &[T]>
+1 impl crate::buffer::<Buffer for SpareCapacity>
+2 impl crate::buffer::<Sealed for &Vec>
+1 impl crate::buffer::<Sealed for &[MaybeUninit; _]>
+1 impl crate::buffer::<Sealed for &[MaybeUninit]>
+1 impl crate::buffer::<Sealed for &[T; _]>
+1 impl crate::buffer::<Sealed for &[T]>
+1 impl crate::buffer::<Sealed for SpareCapacity>
+1 impl crate::io::errno::<Debug for Errno>
+1 impl crate::io::errno::<Display for Errno>
+1 impl crate::io::errno::<Errno>
+1 impl crate::io::errno::<Error for Errno>
+1 impl crate::io::errno::<From for Error>
+1 impl crate::ioctl::patterns::<Debug for Getter>
+1 impl crate::ioctl::patterns::<Debug for NoArg>
+1 impl crate::ioctl::patterns::<Debug for Setter>
+1 impl crate::ioctl::patterns::<Getter>
+1 impl crate::ioctl::patterns::<IntegerSetter>
+1 impl crate::ioctl::patterns::<Ioctl for Getter>
+1 impl crate::ioctl::patterns::<Ioctl for IntegerSetter>
+1 impl crate::ioctl::patterns::<Ioctl for NoArg>
+1 impl crate::ioctl::patterns::<Ioctl for Setter>
+1 impl crate::ioctl::patterns::<Ioctl for Updater>
+1 impl crate::ioctl::patterns::<NoArg>
+1 impl crate::ioctl::patterns::<Setter>
+1 impl crate::ioctl::patterns::<Updater>
+1 macro crate::bitcast::bitcast
+1 macro crate::bitcast::bitflags_bits
+1 macro crate::cstr::cstr
+1 macro crate::utils::default_union
+2 method crate::buffer::<Sealed for &Vec>::assume_init
+2 method crate::buffer::<Sealed for &Vec>::parts_mut
+1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::assume_init
+1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::parts_mut
+1 method crate::buffer::<Sealed for &[MaybeUninit]>::assume_init
+1 method crate::buffer::<Sealed for &[MaybeUninit]>::parts_mut
+1 method crate::buffer::<Sealed for &[T; _]>::assume_init
+1 method crate::buffer::<Sealed for &[T; _]>::parts_mut
+1 method crate::buffer::<Sealed for &[T]>::assume_init
+1 method crate::buffer::<Sealed for &[T]>::parts_mut
+1 method crate::buffer::<Sealed for SpareCapacity>::assume_init
+1 method crate::buffer::<Sealed for SpareCapacity>::parts_mut
+1 method crate::buffer::private::Sealed::assume_init
+1 method crate::buffer::private::Sealed::parts_mut
+1 method crate::io::errno::<Debug for Errno>::fmt
+1 method crate::io::errno::<Display for Errno>::fmt
+1 method crate::io::errno::<Errno>::kind
+1 method crate::io::errno::<From for Error>::from
+1 method crate::ioctl::Ioctl::as_ptr
+1 method crate::ioctl::Ioctl::opcode
+1 method crate::ioctl::Ioctl::output_from_ptr
+1 method crate::ioctl::patterns::<Debug for Getter>::fmt
+1 method crate::ioctl::patterns::<Debug for NoArg>::fmt
+1 method crate::ioctl::patterns::<Debug for Setter>::fmt
+1 method crate::ioctl::patterns::<Getter>::new
+1 method crate::ioctl::patterns::<IntegerSetter>::new_pointer
+1 method crate::ioctl::patterns::<IntegerSetter>::new_usize
+1 method crate::ioctl::patterns::<Ioctl for Getter>::as_ptr
+1 method crate::ioctl::patterns::<Ioctl for Getter>::opcode
+1 method crate::ioctl::patterns::<Ioctl for Getter>::output_from_ptr
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::as_ptr
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::opcode
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::output_from_ptr
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::as_ptr
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::opcode
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::output_from_ptr
+1 method crate::ioctl::patterns::<Ioctl for Setter>::as_ptr
+1 method crate::ioctl::patterns::<Ioctl for Setter>::opcode
+1 method crate::ioctl::patterns::<Ioctl for Setter>::output_from_ptr
+1 method crate::ioctl::patterns::<Ioctl for Updater>::as_ptr
+1 method crate::ioctl::patterns::<Ioctl for Updater>::opcode
+1 method crate::ioctl::patterns::<Ioctl for Updater>::output_from_ptr
+1 method crate::ioctl::patterns::<NoArg>::new
+1 method crate::ioctl::patterns::<Setter>::new
+1 method crate::ioctl::patterns::<Updater>::new
+1 mod crate::bitcast
+1 mod crate::buffer
+1 mod crate::buffer::private
+1 mod crate::cstr
+1 mod crate::fd
+1 mod crate::ffi
+1 mod crate::io
+1 mod crate::io::close
+1 mod crate::io::dup
+1 mod crate::io::errno
+1 mod crate::io::fcntl
+1 mod crate::io::ioctl
+1 mod crate::io::read_write
+1 mod crate::ioctl
+1 mod crate::ioctl::patterns
+1 mod crate::maybe_polyfill
+1 mod crate::maybe_polyfill::io
+1 mod crate::maybe_polyfill::os
+1 mod crate::maybe_polyfill::os::fd
+1 mod crate::utils
+1 struct crate::buffer::SpareCapacity
+1 struct crate::ioctl::patterns::Getter
+1 struct crate::ioctl::patterns::IntegerSetter
+1 struct crate::ioctl::patterns::NoArg
+1 struct crate::ioctl::patterns::Setter
+1 struct crate::ioctl::patterns::Updater
+1 trait crate::buffer::Buffer
+1 trait crate::buffer::private::Sealed
+1 trait crate::ioctl::Ioctl
+1 type crate::io::errno::Result
+1 type crate::ioctl::IoctlOutput
+1 type crate::ioctl::Opcode
+= written | all(linux_kernel, not(target_os = "android"))
+1 fn crate::io::read_write::preadv2
+1 fn crate::io::read_write::pwritev2
+= written | any(apple, linux_kernel)
+1 fn crate::io::ioctl::ioctl_fioclex
+1 fn crate::io::ioctl::ioctl_fionclex
+= written | any(linux_kernel, bsd)
+1 fn crate::ioctl::opcode::from_components
+1 fn crate::ioctl::opcode::none
+1 fn crate::ioctl::opcode::read
+1 fn crate::ioctl::opcode::read_write
+1 fn crate::ioctl::opcode::write
+1 mod crate::ioctl::opcode
+= written | linux_kernel
+1 const crate::ioctl::linux::DIR_MASK
+1 const crate::ioctl::linux::DIR_SHIFT
+1 const crate::ioctl::linux::GROUP_BITS
+1 const crate::ioctl::linux::GROUP_MASK
+1 const crate::ioctl::linux::GROUP_SHIFT
+1 const crate::ioctl::linux::NUM_BITS
+1 const crate::ioctl::linux::NUM_MASK
+1 const crate::ioctl::linux::NUM_SHIFT
+1 const crate::ioctl::linux::SIZE_MASK
+1 const crate::ioctl::linux::SIZE_SHIFT
+1 const crate::ioctl::linux::consts::DIR_BITS
+1 const crate::ioctl::linux::consts::NONE
+1 const crate::ioctl::linux::consts::READ
+1 const crate::ioctl::linux::consts::SIZE_BITS
+1 const crate::ioctl::linux::consts::WRITE
+1 fn crate::ioctl::linux::compose_opcode
+1 mod crate::ioctl::linux
+1 mod crate::ioctl::linux::consts
+= written | linux_raw
 1 assoc const crate::backend::io::errno::<Errno>::ACCESS
 1 assoc const crate::backend::io::errno::<Errno>::ADDRINUSE
 1 assoc const crate::backend::io::errno::<Errno>::ADDRNOTAVAIL
@@ -133,38 +325,6 @@
 1 assoc const crate::backend::io::errno::<Errno>::WOULDBLOCK
 1 assoc const crate::backend::io::errno::<Errno>::XDEV
 1 assoc const crate::backend::io::errno::<Errno>::XFULL
-1 assoc const crate::backend::io::types::<DupFlags>::CLOEXEC
-1 assoc const crate::backend::io::types::<FdFlags>::CLOEXEC
-1 assoc const crate::backend::io::types::<Flags for DupFlags>::FLAGS
-1 assoc const crate::backend::io::types::<Flags for FdFlags>::FLAGS
-1 assoc const crate::backend::io::types::<Flags for ReadWriteFlags>::FLAGS
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::APPEND
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::DSYNC
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::HIPRI
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::NOWAIT
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::SYNC
-1 assoc const crate::ioctl::Ioctl::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Getter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for IntegerSetter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for NoArg>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Setter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Updater>::IS_MUTATING
-1 assoc type crate::backend::io::types::<Flags for DupFlags>::Bits
-1 assoc type crate::backend::io::types::<Flags for FdFlags>::Bits
-1 assoc type crate::backend::io::types::<Flags for ReadWriteFlags>::Bits
-2 assoc type crate::buffer::<Sealed for &Vec>::Output
-1 assoc type crate::buffer::<Sealed for &[MaybeUninit; _]>::Output
-1 assoc type crate::buffer::<Sealed for &[MaybeUninit]>::Output
-1 assoc type crate::buffer::<Sealed for &[T; _]>::Output
-1 assoc type crate::buffer::<Sealed for &[T]>::Output
-1 assoc type crate::buffer::<Sealed for SpareCapacity>::Output
-1 assoc type crate::buffer::private::Sealed::Output
-1 assoc type crate::ioctl::Ioctl::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Getter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for IntegerSetter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for NoArg>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Setter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Updater>::Output
 1 const crate::backend::MAX_IOV
 1 const crate::backend::c::CLOCK_MONOTONIC
 1 const crate::backend::c::CLOCK_MONOTONIC_COARSE
@@ -205,23 +365,6 @@
 1 const crate::backend::c::SIGWINCH
 1 const crate::backend::c::SIGXCPU
 1 const crate::backend::c::SIGXFSZ
-3 const crate::backend::io::types::_
-1 const crate::ioctl::linux::DIR_MASK
-1 const crate::ioctl::linux::DIR_SHIFT
-1 const crate::ioctl::linux::GROUP_BITS
-1 const crate::ioctl::linux::GROUP_MASK
-1 const crate::ioctl::linux::GROUP_SHIFT
-1 const crate::ioctl::linux::NUM_BITS
-1 const crate::ioctl::linux::NUM_MASK
-1 const crate::ioctl::linux::NUM_SHIFT
-1 const crate::ioctl::linux::SIZE_MASK
-1 const crate::ioctl::linux::SIZE_SHIFT
-1 const crate::ioctl::linux::consts::DIR_BITS
-1 const crate::ioctl::linux::consts::NONE
-1 const crate::ioctl::linux::consts::READ
-1 const crate::ioctl::linux::consts::SIZE_BITS
-1 const crate::ioctl::linux::consts::WRITE
-1 enum crate::ioctl::Direction
 1 fn crate::backend::arch::asm::syscall0_readonly
 1 fn crate::backend::arch::asm::syscall1
 1 fn crate::backend::arch::asm::syscall1_noreturn
@@ -294,82 +437,8 @@
 1 fn crate::backend::io::syscalls::writev
 1 fn crate::backend::reg::nr
 1 fn crate::backend::reg::raw_arg
-1 fn crate::buffer::spare_capacity
-1 fn crate::io::close::close
-1 fn crate::io::dup::dup
-1 fn crate::io::dup::dup2
-1 fn crate::io::dup::dup3
-1 fn crate::io::errno::retry_on_intr
-1 fn crate::io::fcntl::fcntl_dupfd_cloexec
-1 fn crate::io::fcntl::fcntl_getfd
-1 fn crate::io::fcntl::fcntl_setfd
-1 fn crate::io::ioctl::ioctl_fioclex
-1 fn crate::io::ioctl::ioctl_fionbio
-1 fn crate::io::ioctl::ioctl_fionclex
-1 fn crate::io::ioctl::ioctl_fionread
-1 fn crate::io::read_write::pread
-1 fn crate::io::read_write::preadv
-1 fn crate::io::read_write::preadv2
-1 fn crate::io::read_write::pwrite
-1 fn crate::io::read_write::pwritev
-1 fn crate::io::read_write::pwritev2
-1 fn crate::io::read_write::read
-1 fn crate::io::read_write::readv
-1 fn crate::io::read_write::write
-1 fn crate::io::read_write::writev
-1 fn crate::ioctl::_ioctl
-1 fn crate::ioctl::_ioctl_readonly
-1 fn crate::ioctl::ioctl
-1 fn crate::ioctl::linux::compose_opcode
-1 fn crate::ioctl::opcode::from_components
-1 fn crate::ioctl::opcode::none
-1 fn crate::ioctl::opcode::read
-1 fn crate::ioctl::opcode::read_write
-1 fn crate::ioctl::opcode::write
-1 fn crate::utils::as_mut_ptr
-1 fn crate::utils::as_ptr
-1 fn crate::utils::check_raw_pointer
-1 fn crate::utils::option_as_mut_ptr
-1 fn crate::utils::option_as_ptr
 10 impl crate::backend::conv::<From for ArgReg>
-1 impl crate::backend::io::errno::<Clone for Errno> (derived)
-1 impl crate::backend::io::errno::<Copy for Errno> (derived)
-1 impl crate::backend::io::errno::<Eq for Errno> (derived)
 2 impl crate::backend::io::errno::<Errno>
-1 impl crate::backend::io::errno::<Hash for Errno> (derived)
-1 impl crate::backend::io::errno::<PartialEq for Errno> (derived)
-1 impl crate::backend::io::errno::<StructuralPartialEq for Errno> (derived)
-1 impl crate::backend::io::errno::<TrivialClone for Errno> (derived)
-1 impl crate::backend::io::types::<Clone for DupFlags> (derived)
-1 impl crate::backend::io::types::<Clone for FdFlags> (derived)
-1 impl crate::backend::io::types::<Clone for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Copy for DupFlags> (derived)
-1 impl crate::backend::io::types::<Copy for FdFlags> (derived)
-1 impl crate::backend::io::types::<Copy for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Debug for DupFlags> (derived)
-1 impl crate::backend::io::types::<Debug for FdFlags> (derived)
-1 impl crate::backend::io::types::<Debug for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<DupFlags>
-1 impl crate::backend::io::types::<Eq for DupFlags> (derived)
-1 impl crate::backend::io::types::<Eq for FdFlags> (derived)
-1 impl crate::backend::io::types::<Eq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<FdFlags>
-1 impl crate::backend::io::types::<Flags for DupFlags>
-1 impl crate::backend::io::types::<Flags for FdFlags>
-1 impl crate::backend::io::types::<Flags for ReadWriteFlags>
-1 impl crate::backend::io::types::<Hash for DupFlags> (derived)
-1 impl crate::backend::io::types::<Hash for FdFlags> (derived)
-1 impl crate::backend::io::types::<Hash for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for DupFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for FdFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<ReadWriteFlags>
-1 impl crate::backend::io::types::<StructuralPartialEq for DupFlags> (derived)
-1 impl crate::backend::io::types::<StructuralPartialEq for FdFlags> (derived)
-1 impl crate::backend::io::types::<StructuralPartialEq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<TrivialClone for DupFlags> (derived)
-1 impl crate::backend::io::types::<TrivialClone for FdFlags> (derived)
-1 impl crate::backend::io::types::<TrivialClone for ReadWriteFlags> (derived)
 1 impl crate::backend::reg::<ArgNumber for A0>
 1 impl crate::backend::reg::<ArgNumber for A1>
 1 impl crate::backend::reg::<ArgNumber for A2>
@@ -391,83 +460,14 @@
 1 impl crate::backend::reg::private::<Sealed for R0>
 1 impl crate::backend::reg::private::<Sealed for RetReg>
 1 impl crate::backend::reg::private::<Sealed for SyscallNumber>
-2 impl crate::buffer::<Buffer for &Vec>
-1 impl crate::buffer::<Buffer for &[MaybeUninit; _]>
-1 impl crate::buffer::<Buffer for &[MaybeUninit]>
-1 impl crate::buffer::<Buffer for &[T; _]>
-1 impl crate::buffer::<Buffer for &[T]>
-1 impl crate::buffer::<Buffer for SpareCapacity>
-2 impl crate::buffer::<Sealed for &Vec>
-1 impl crate::buffer::<Sealed for &[MaybeUninit; _]>
-1 impl crate::buffer::<Sealed for &[MaybeUninit]>
-1 impl crate::buffer::<Sealed for &[T; _]>
-1 impl crate::buffer::<Sealed for &[T]>
-1 impl crate::buffer::<Sealed for SpareCapacity>
-1 impl crate::io::errno::<Debug for Errno>
-1 impl crate::io::errno::<Display for Errno>
-1 impl crate::io::errno::<Errno>
-1 impl crate::io::errno::<Error for Errno>
-1 impl crate::io::errno::<From for Error>
-1 impl crate::ioctl::<Clone for Direction> (derived)
-1 impl crate::ioctl::<Copy for Direction> (derived)
-1 impl crate::ioctl::<Debug for Direction> (derived)
-1 impl crate::ioctl::<Eq for Direction> (derived)
-1 impl crate::ioctl::<Hash for Direction> (derived)
-1 impl crate::ioctl::<Ord for Direction> (derived)
-1 impl crate::ioctl::<PartialEq for Direction> (derived)
-1 impl crate::ioctl::<PartialOrd for Direction> (derived)
-1 impl crate::ioctl::<StructuralPartialEq for Direction> (derived)
-1 impl crate::ioctl::<TrivialClone for Direction> (derived)
-1 impl crate::ioctl::patterns::<Debug for Getter>
-1 impl crate::ioctl::patterns::<Debug for NoArg>
-1 impl crate::ioctl::patterns::<Debug for Setter>
-1 impl crate::ioctl::patterns::<Getter>
-1 impl crate::ioctl::patterns::<IntegerSetter>
-1 impl crate::ioctl::patterns::<Ioctl for Getter>
-1 impl crate::ioctl::patterns::<Ioctl for IntegerSetter>
-1 impl crate::ioctl::patterns::<Ioctl for NoArg>
-1 impl crate::ioctl::patterns::<Ioctl for Setter>
-1 impl crate::ioctl::patterns::<Ioctl for Updater>
-1 impl crate::ioctl::patterns::<NoArg>
-1 impl crate::ioctl::patterns::<Setter>
-1 impl crate::ioctl::patterns::<Updater>
 1 macro crate::backend::arch::syscall
 1 macro crate::backend::arch::syscall_always_asm
 1 macro crate::backend::arch::syscall_readonly
-1 macro crate::bitcast::bitcast
-1 macro crate::bitcast::bitflags_bits
-1 macro crate::cstr::cstr
-1 macro crate::utils::default_union
 10 method crate::backend::conv::<From for ArgReg>::from
-1 method crate::backend::io::errno::<Clone for Errno>::clone (derived)
-1 method crate::backend::io::errno::<Eq for Errno>::assert_fields_are_eq (derived)
 1 method crate::backend::io::errno::<Errno>::from_errno
 1 method crate::backend::io::errno::<Errno>::from_io_error
 1 method crate::backend::io::errno::<Errno>::from_raw_os_error
 1 method crate::backend::io::errno::<Errno>::raw_os_error
-1 method crate::backend::io::errno::<Hash for Errno>::hash (derived)
-1 method crate::backend::io::errno::<PartialEq for Errno>::eq (derived)
-1 method crate::backend::io::types::<Clone for DupFlags>::clone (derived)
-1 method crate::backend::io::types::<Clone for FdFlags>::clone (derived)
-1 method crate::backend::io::types::<Clone for ReadWriteFlags>::clone (derived)
-1 method crate::backend::io::types::<Debug for DupFlags>::fmt (derived)
-1 method crate::backend::io::types::<Debug for FdFlags>::fmt (derived)
-1 method crate::backend::io::types::<Debug for ReadWriteFlags>::fmt (derived)
-1 method crate::backend::io::types::<Eq for DupFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Eq for FdFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Eq for ReadWriteFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Flags for DupFlags>::bits
-1 method crate::backend::io::types::<Flags for DupFlags>::from_bits_retain
-1 method crate::backend::io::types::<Flags for FdFlags>::bits
-1 method crate::backend::io::types::<Flags for FdFlags>::from_bits_retain
-1 method crate::backend::io::types::<Flags for ReadWriteFlags>::bits
-1 method crate::backend::io::types::<Flags for ReadWriteFlags>::from_bits_retain
-1 method crate::backend::io::types::<Hash for DupFlags>::hash (derived)
-1 method crate::backend::io::types::<Hash for FdFlags>::hash (derived)
-1 method crate::backend::io::types::<Hash for ReadWriteFlags>::hash (derived)
-1 method crate::backend::io::types::<PartialEq for DupFlags>::eq (derived)
-1 method crate::backend::io::types::<PartialEq for FdFlags>::eq (derived)
-1 method crate::backend::io::types::<PartialEq for ReadWriteFlags>::eq (derived)
 1 method crate::backend::reg::<FromAsm for RetReg>::from_asm
 1 method crate::backend::reg::<RetReg>::decode_c_int
 1 method crate::backend::reg::<RetReg>::decode_c_uint
@@ -484,57 +484,6 @@
 1 method crate::backend::reg::<ToAsm for SyscallNumber>::to_asm
 1 method crate::backend::reg::FromAsm::from_asm
 1 method crate::backend::reg::ToAsm::to_asm
-2 method crate::buffer::<Sealed for &Vec>::assume_init
-2 method crate::buffer::<Sealed for &Vec>::parts_mut
-1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::assume_init
-1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::parts_mut
-1 method crate::buffer::<Sealed for &[MaybeUninit]>::assume_init
-1 method crate::buffer::<Sealed for &[MaybeUninit]>::parts_mut
-1 method crate::buffer::<Sealed for &[T; _]>::assume_init
-1 method crate::buffer::<Sealed for &[T; _]>::parts_mut
-1 method crate::buffer::<Sealed for &[T]>::assume_init
-1 method crate::buffer::<Sealed for &[T]>::parts_mut
-1 method crate::buffer::<Sealed for SpareCapacity>::assume_init
-1 method crate::buffer::<Sealed for SpareCapacity>::parts_mut
-1 method crate::buffer::private::Sealed::assume_init
-1 method crate::buffer::private::Sealed::parts_mut
-1 method crate::io::errno::<Debug for Errno>::fmt
-1 method crate::io::errno::<Display for Errno>::fmt
-1 method crate::io::errno::<Errno>::kind
-1 method crate::io::errno::<From for Error>::from
-1 method crate::ioctl::<Clone for Direction>::clone (derived)
-1 method crate::ioctl::<Debug for Direction>::fmt (derived)
-1 method crate::ioctl::<Hash for Direction>::hash (derived)
-1 method crate::ioctl::<Ord for Direction>::cmp (derived)
-1 method crate::ioctl::<PartialEq for Direction>::eq (derived)
-1 method crate::ioctl::<PartialOrd for Direction>::partial_cmp (derived)
-1 method crate::ioctl::Ioctl::as_ptr
-1 method crate::ioctl::Ioctl::opcode
-1 method crate::ioctl::Ioctl::output_from_ptr
-1 method crate::ioctl::patterns::<Debug for Getter>::fmt
-1 method crate::ioctl::patterns::<Debug for NoArg>::fmt
-1 method crate::ioctl::patterns::<Debug for Setter>::fmt
-1 method crate::ioctl::patterns::<Getter>::new
-1 method crate::ioctl::patterns::<IntegerSetter>::new_pointer
-1 method crate::ioctl::patterns::<IntegerSetter>::new_usize
-1 method crate::ioctl::patterns::<Ioctl for Getter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Getter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Getter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::opcode
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for Setter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Setter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Setter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for Updater>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Updater>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Updater>::output_from_ptr
-1 method crate::ioctl::patterns::<NoArg>::new
-1 method crate::ioctl::patterns::<Setter>::new
-1 method crate::ioctl::patterns::<Updater>::new
 1 mod crate::backend
 1 mod crate::backend::arch
 1 mod crate::backend::arch::asm
@@ -546,33 +495,7 @@
 1 mod crate::backend::io::types
 1 mod crate::backend::reg
 1 mod crate::backend::reg::private
-1 mod crate::bitcast
-1 mod crate::buffer
-1 mod crate::buffer::private
-1 mod crate::cstr
-1 mod crate::fd
-1 mod crate::ffi
-1 mod crate::io
-1 mod crate::io::close
-1 mod crate::io::dup
-1 mod crate::io::errno
-1 mod crate::io::fcntl
-1 mod crate::io::ioctl
-1 mod crate::io::read_write
-1 mod crate::ioctl
-1 mod crate::ioctl::linux
-1 mod crate::ioctl::linux::consts
-1 mod crate::ioctl::opcode
-1 mod crate::ioctl::patterns
-1 mod crate::maybe_polyfill
-1 mod crate::maybe_polyfill::io
-1 mod crate::maybe_polyfill::os
-1 mod crate::maybe_polyfill::os::fd
-1 mod crate::utils
 1 struct crate::backend::io::errno::Errno
-1 struct crate::backend::io::types::DupFlags
-1 struct crate::backend::io::types::FdFlags
-1 struct crate::backend::io::types::ReadWriteFlags
 1 struct crate::backend::reg::A0
 1 struct crate::backend::reg::A1
 1 struct crate::backend::reg::A2
@@ -584,22 +507,124 @@
 1 struct crate::backend::reg::R0
 1 struct crate::backend::reg::RetReg
 1 struct crate::backend::reg::SyscallNumber
-1 struct crate::buffer::SpareCapacity
-1 struct crate::ioctl::patterns::Getter
-1 struct crate::ioctl::patterns::IntegerSetter
-1 struct crate::ioctl::patterns::NoArg
-1 struct crate::ioctl::patterns::Setter
-1 struct crate::ioctl::patterns::Updater
 1 trait crate::backend::reg::ArgNumber
 1 trait crate::backend::reg::FromAsm
 1 trait crate::backend::reg::RetNumber
 1 trait crate::backend::reg::ToAsm
 1 trait crate::backend::reg::private::Sealed
-1 trait crate::buffer::Buffer
-1 trait crate::buffer::private::Sealed
-1 trait crate::ioctl::Ioctl
 1 type crate::backend::c::size_t
-1 type crate::io::errno::Result
-1 type crate::ioctl::IoctlOutput
-1 type crate::ioctl::Opcode
 1 type crate::ioctl::_Opcode
+= macro_rules bitflags::bitflags | linux_raw
+1 assoc const crate::backend::io::types::<DupFlags>::CLOEXEC
+1 assoc const crate::backend::io::types::<FdFlags>::CLOEXEC
+1 assoc const crate::backend::io::types::<Flags for DupFlags>::FLAGS
+1 assoc const crate::backend::io::types::<Flags for FdFlags>::FLAGS
+1 assoc const crate::backend::io::types::<Flags for ReadWriteFlags>::FLAGS
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::APPEND
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::DSYNC
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::HIPRI
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::NOWAIT
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::SYNC
+1 assoc type crate::backend::io::types::<Flags for DupFlags>::Bits
+1 assoc type crate::backend::io::types::<Flags for FdFlags>::Bits
+1 assoc type crate::backend::io::types::<Flags for ReadWriteFlags>::Bits
+3 const crate::backend::io::types::_
+1 impl crate::backend::io::types::<DupFlags>
+1 impl crate::backend::io::types::<FdFlags>
+1 impl crate::backend::io::types::<Flags for DupFlags>
+1 impl crate::backend::io::types::<Flags for FdFlags>
+1 impl crate::backend::io::types::<Flags for ReadWriteFlags>
+1 impl crate::backend::io::types::<ReadWriteFlags>
+1 method crate::backend::io::types::<Flags for DupFlags>::bits
+1 method crate::backend::io::types::<Flags for DupFlags>::from_bits_retain
+1 method crate::backend::io::types::<Flags for FdFlags>::bits
+1 method crate::backend::io::types::<Flags for FdFlags>::from_bits_retain
+1 method crate::backend::io::types::<Flags for ReadWriteFlags>::bits
+1 method crate::backend::io::types::<Flags for ReadWriteFlags>::from_bits_retain
+1 struct crate::backend::io::types::DupFlags
+1 struct crate::backend::io::types::FdFlags
+1 struct crate::backend::io::types::ReadWriteFlags
+= derive Clone
+1 impl crate::ioctl::<Clone for Direction>
+1 method crate::ioctl::<Clone for Direction>::clone
+= derive Clone | linux_raw
+1 impl crate::backend::io::errno::<Clone for Errno>
+1 impl crate::backend::io::types::<Clone for DupFlags>
+1 impl crate::backend::io::types::<Clone for FdFlags>
+1 impl crate::backend::io::types::<Clone for ReadWriteFlags>
+1 method crate::backend::io::errno::<Clone for Errno>::clone
+1 method crate::backend::io::types::<Clone for DupFlags>::clone
+1 method crate::backend::io::types::<Clone for FdFlags>::clone
+1 method crate::backend::io::types::<Clone for ReadWriteFlags>::clone
+= derive Copy
+1 impl crate::ioctl::<Copy for Direction>
+= derive Copy | linux_raw
+1 impl crate::backend::io::errno::<Copy for Errno>
+1 impl crate::backend::io::types::<Copy for DupFlags>
+1 impl crate::backend::io::types::<Copy for FdFlags>
+1 impl crate::backend::io::types::<Copy for ReadWriteFlags>
+= derive Debug
+1 impl crate::ioctl::<Debug for Direction>
+1 method crate::ioctl::<Debug for Direction>::fmt
+= derive Debug | linux_raw
+1 impl crate::backend::io::types::<Debug for DupFlags>
+1 impl crate::backend::io::types::<Debug for FdFlags>
+1 impl crate::backend::io::types::<Debug for ReadWriteFlags>
+1 method crate::backend::io::types::<Debug for DupFlags>::fmt
+1 method crate::backend::io::types::<Debug for FdFlags>::fmt
+1 method crate::backend::io::types::<Debug for ReadWriteFlags>::fmt
+= derive Eq
+1 impl crate::ioctl::<Eq for Direction>
+= derive Eq | linux_raw
+1 impl crate::backend::io::errno::<Eq for Errno>
+1 impl crate::backend::io::types::<Eq for DupFlags>
+1 impl crate::backend::io::types::<Eq for FdFlags>
+1 impl crate::backend::io::types::<Eq for ReadWriteFlags>
+1 method crate::backend::io::errno::<Eq for Errno>::assert_fields_are_eq
+1 method crate::backend::io::types::<Eq for DupFlags>::assert_fields_are_eq
+1 method crate::backend::io::types::<Eq for FdFlags>::assert_fields_are_eq
+1 method crate::backend::io::types::<Eq for ReadWriteFlags>::assert_fields_are_eq
+= derive Hash
+1 impl crate::ioctl::<Hash for Direction>
+1 method crate::ioctl::<Hash for Direction>::hash
+= derive Hash | linux_raw
+1 impl crate::backend::io::errno::<Hash for Errno>
+1 impl crate::backend::io::types::<Hash for DupFlags>
+1 impl crate::backend::io::types::<Hash for FdFlags>
+1 impl crate::backend::io::types::<Hash for ReadWriteFlags>
+1 method crate::backend::io::errno::<Hash for Errno>::hash
+1 method crate::backend::io::types::<Hash for DupFlags>::hash
+1 method crate::backend::io::types::<Hash for FdFlags>::hash
+1 method crate::backend::io::types::<Hash for ReadWriteFlags>::hash
+= derive Ord
+1 impl crate::ioctl::<Ord for Direction>
+1 method crate::ioctl::<Ord for Direction>::cmp
+= derive PartialEq
+1 impl crate::ioctl::<PartialEq for Direction>
+1 method crate::ioctl::<PartialEq for Direction>::eq
+= derive PartialEq | linux_raw
+1 impl crate::backend::io::errno::<PartialEq for Errno>
+1 impl crate::backend::io::types::<PartialEq for DupFlags>
+1 impl crate::backend::io::types::<PartialEq for FdFlags>
+1 impl crate::backend::io::types::<PartialEq for ReadWriteFlags>
+1 method crate::backend::io::errno::<PartialEq for Errno>::eq
+1 method crate::backend::io::types::<PartialEq for DupFlags>::eq
+1 method crate::backend::io::types::<PartialEq for FdFlags>::eq
+1 method crate::backend::io::types::<PartialEq for ReadWriteFlags>::eq
+= derive PartialOrd
+1 impl crate::ioctl::<PartialOrd for Direction>
+1 method crate::ioctl::<PartialOrd for Direction>::partial_cmp
+= internal derive(Clone)
+1 impl crate::ioctl::<TrivialClone for Direction>
+= internal derive(Clone) | linux_raw
+1 impl crate::backend::io::errno::<TrivialClone for Errno>
+1 impl crate::backend::io::types::<TrivialClone for DupFlags>
+1 impl crate::backend::io::types::<TrivialClone for FdFlags>
+1 impl crate::backend::io::types::<TrivialClone for ReadWriteFlags>
+= internal derive(PartialEq)
+1 impl crate::ioctl::<StructuralPartialEq for Direction>
+= internal derive(PartialEq) | linux_raw
+1 impl crate::backend::io::errno::<StructuralPartialEq for Errno>
+1 impl crate::backend::io::types::<StructuralPartialEq for DupFlags>
+1 impl crate::backend::io::types::<StructuralPartialEq for FdFlags>
+1 impl crate::backend::io::types::<StructuralPartialEq for ReadWriteFlags>

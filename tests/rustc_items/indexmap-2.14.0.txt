@@ -1,4 +1,5 @@
 # Library of indexmap-2.14.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
 1 assoc const crate::inner::<Core>::MAX_ENTRIES_CAPACITY
 2 assoc type crate::map::<Index for IndexMap>::Output
 1 assoc type crate::map::iter::<Index for Keys>::Output
@@ -27,8 +28,7 @@
 1 assoc type crate::map::mutable::MutableEntryKey::Key
 1 assoc type crate::map::mutable::MutableKeys::Key
 1 assoc type crate::map::mutable::MutableKeys::Value
-7 assoc type crate::map::slice::<Index for IndexMap>::Output
-8 assoc type crate::map::slice::<Index for Slice>::Output
+1 assoc type crate::map::slice::<Index for Slice>::Output
 2 assoc type crate::map::slice::<IntoIterator for &Slice>::IntoIter
 2 assoc type crate::map::slice::<IntoIterator for &Slice>::Item
 1 assoc type crate::map::slice::<IntoIterator for Box>::IntoIter
@@ -54,8 +54,7 @@
 1 assoc type crate::set::iter::<Iterator for UnitValue>::Item
 1 assoc type crate::set::mutable::<MutableValues for IndexSet>::Value
 1 assoc type crate::set::mutable::MutableValues::Value
-7 assoc type crate::set::slice::<Index for IndexSet>::Output
-8 assoc type crate::set::slice::<Index for Slice>::Output
+1 assoc type crate::set::slice::<Index for Slice>::Output
 1 assoc type crate::set::slice::<IntoIterator for &Slice>::IntoIter
 1 assoc type crate::set::slice::<IntoIterator for &Slice>::Item
 1 assoc type crate::set::slice::<IntoIterator for Box>::IntoIter
@@ -75,34 +74,11 @@
 1 fn crate::util::try_simplify_range
 1 impl crate::<Bucket>
 1 impl crate::<Clone for Bucket>
-1 impl crate::<Clone for GetDisjointMutError> (derived)
-1 impl crate::<Clone for HashValue> (derived)
-1 impl crate::<Clone for TryReserveError> (derived)
-1 impl crate::<Clone for TryReserveErrorKind> (derived)
-1 impl crate::<Copy for Bucket> (derived)
-1 impl crate::<Copy for HashValue> (derived)
-1 impl crate::<Debug for Bucket> (derived)
-1 impl crate::<Debug for GetDisjointMutError> (derived)
-1 impl crate::<Debug for HashValue> (derived)
-1 impl crate::<Debug for TryReserveError> (derived)
-1 impl crate::<Debug for TryReserveErrorKind> (derived)
 1 impl crate::<Display for GetDisjointMutError>
 1 impl crate::<Display for TryReserveError>
-1 impl crate::<Eq for GetDisjointMutError> (derived)
-1 impl crate::<Eq for TryReserveError> (derived)
-1 impl crate::<Eq for TryReserveErrorKind> (derived)
 1 impl crate::<Error for GetDisjointMutError>
 1 impl crate::<Error for TryReserveError>
 1 impl crate::<HashValue>
-1 impl crate::<PartialEq for GetDisjointMutError> (derived)
-1 impl crate::<PartialEq for HashValue> (derived)
-1 impl crate::<PartialEq for TryReserveError> (derived)
-1 impl crate::<PartialEq for TryReserveErrorKind> (derived)
-1 impl crate::<StructuralPartialEq for GetDisjointMutError> (derived)
-1 impl crate::<StructuralPartialEq for HashValue> (derived)
-1 impl crate::<StructuralPartialEq for TryReserveError> (derived)
-1 impl crate::<StructuralPartialEq for TryReserveErrorKind> (derived)
-1 impl crate::<TrivialClone for HashValue> (derived)
 1 impl crate::<TryReserveError>
 1 impl crate::inner::<Clone for Core>
 1 impl crate::inner::<Core>
@@ -131,7 +107,6 @@
 1 impl crate::map::entry::<Entry>
 1 impl crate::map::entry::<From for IndexedEntry>
 1 impl crate::map::entry::<IndexedEntry>
-1 impl crate::map::iter::<Clone for IntoIter> (derived)
 1 impl crate::map::iter::<Clone for IntoKeys>
 1 impl crate::map::iter::<Clone for IntoValues>
 1 impl crate::map::iter::<Clone for Iter>
@@ -249,10 +224,8 @@
 1 impl crate::map::slice::<Eq for Slice>
 1 impl crate::map::slice::<From for Box>
 1 impl crate::map::slice::<Hash for Slice>
-7 impl crate::map::slice::<Index for IndexMap>
-8 impl crate::map::slice::<Index for Slice>
-7 impl crate::map::slice::<IndexMut for IndexMap>
-8 impl crate::map::slice::<IndexMut for Slice>
+1 impl crate::map::slice::<Index for Slice>
+1 impl crate::map::slice::<IndexMut for Slice>
 2 impl crate::map::slice::<IntoIterator for &Slice>
 1 impl crate::map::slice::<IntoIterator for Box>
 1 impl crate::map::slice::<Ord for Slice>
@@ -277,7 +250,6 @@
 1 impl crate::set::<Sub for &IndexSet>
 1 impl crate::set::iter::<Clone for Difference>
 1 impl crate::set::iter::<Clone for Intersection>
-1 impl crate::set::iter::<Clone for IntoIter> (derived)
 1 impl crate::set::iter::<Clone for Iter>
 1 impl crate::set::iter::<Clone for SymmetricDifference>
 1 impl crate::set::iter::<Clone for Union>
@@ -344,8 +316,7 @@
 1 impl crate::set::slice::<Eq for Slice>
 1 impl crate::set::slice::<From for Box>
 1 impl crate::set::slice::<Hash for Slice>
-7 impl crate::set::slice::<Index for IndexSet>
-8 impl crate::set::slice::<Index for Slice>
+1 impl crate::set::slice::<Index for Slice>
 1 impl crate::set::slice::<IntoIterator for &Slice>
 1 impl crate::set::slice::<IntoIterator for Box>
 1 impl crate::set::slice::<Ord for Slice>
@@ -373,24 +344,9 @@
 1 method crate::<Bucket>::value_ref
 1 method crate::<Clone for Bucket>::clone
 1 method crate::<Clone for Bucket>::clone_from
-1 method crate::<Clone for GetDisjointMutError>::clone (derived)
-1 method crate::<Clone for HashValue>::clone (derived)
-1 method crate::<Clone for TryReserveError>::clone (derived)
-1 method crate::<Clone for TryReserveErrorKind>::clone (derived)
-1 method crate::<Debug for Bucket>::fmt (derived)
-1 method crate::<Debug for GetDisjointMutError>::fmt (derived)
-1 method crate::<Debug for HashValue>::fmt (derived)
-1 method crate::<Debug for TryReserveError>::fmt (derived)
-1 method crate::<Debug for TryReserveErrorKind>::fmt (derived)
 1 method crate::<Display for GetDisjointMutError>::fmt
 1 method crate::<Display for TryReserveError>::fmt
-1 method crate::<Eq for TryReserveError>::assert_fields_are_eq (derived)
-1 method crate::<Eq for TryReserveErrorKind>::assert_fields_are_eq (derived)
 1 method crate::<HashValue>::get
-1 method crate::<PartialEq for GetDisjointMutError>::eq (derived)
-1 method crate::<PartialEq for HashValue>::eq (derived)
-1 method crate::<PartialEq for TryReserveError>::eq (derived)
-1 method crate::<PartialEq for TryReserveErrorKind>::eq (derived)
 1 method crate::<TryReserveError>::from_alloc
 1 method crate::<TryReserveError>::from_hashbrown
 1 method crate::inner::<Clone for Core>::clone
@@ -617,7 +573,6 @@
 1 method crate::map::entry::<IndexedEntry>::swap_indices
 1 method crate::map::entry::<IndexedEntry>::swap_remove
 1 method crate::map::entry::<IndexedEntry>::swap_remove_entry
-1 method crate::map::iter::<Clone for IntoIter>::clone (derived)
 1 method crate::map::iter::<Clone for IntoKeys>::clone
 1 method crate::map::iter::<Clone for IntoValues>::clone
 1 method crate::map::iter::<Clone for Iter>::clone
@@ -644,27 +599,7 @@
 1 method crate::map::iter::<Default for Keys>::default
 1 method crate::map::iter::<Default for Values>::default
 1 method crate::map::iter::<Default for ValuesMut>::default
-1 method crate::map::iter::<DoubleEndedIterator for Drain>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for Drain>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoIter>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoIter>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoKeys>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoKeys>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoValues>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for IntoValues>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for Iter>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for Iter>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for IterMut2>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for IterMut2>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for IterMut>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for IterMut>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for Keys>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for Keys>::nth_back
 1 method crate::map::iter::<DoubleEndedIterator for Splice>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for Values>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for Values>::nth_back
-1 method crate::map::iter::<DoubleEndedIterator for ValuesMut>::next_back
-1 method crate::map::iter::<DoubleEndedIterator for ValuesMut>::nth_back
 1 method crate::map::iter::<Drain>::as_slice
 1 method crate::map::iter::<Drain>::new
 1 method crate::map::iter::<Drop for Splice>::drop
@@ -696,70 +631,10 @@
 1 method crate::map::iter::<IterMut>::as_slice
 1 method crate::map::iter::<IterMut>::into_slice
 1 method crate::map::iter::<IterMut>::new
-1 method crate::map::iter::<Iterator for Drain>::collect
-1 method crate::map::iter::<Iterator for Drain>::count
-1 method crate::map::iter::<Iterator for Drain>::last
-1 method crate::map::iter::<Iterator for Drain>::next
-1 method crate::map::iter::<Iterator for Drain>::nth
-1 method crate::map::iter::<Iterator for Drain>::size_hint
 1 method crate::map::iter::<Iterator for ExtractIf>::next
 1 method crate::map::iter::<Iterator for ExtractIf>::size_hint
-1 method crate::map::iter::<Iterator for IntoIter>::collect
-1 method crate::map::iter::<Iterator for IntoIter>::count
-1 method crate::map::iter::<Iterator for IntoIter>::last
-1 method crate::map::iter::<Iterator for IntoIter>::next
-1 method crate::map::iter::<Iterator for IntoIter>::nth
-1 method crate::map::iter::<Iterator for IntoIter>::size_hint
-1 method crate::map::iter::<Iterator for IntoKeys>::collect
-1 method crate::map::iter::<Iterator for IntoKeys>::count
-1 method crate::map::iter::<Iterator for IntoKeys>::last
-1 method crate::map::iter::<Iterator for IntoKeys>::next
-1 method crate::map::iter::<Iterator for IntoKeys>::nth
-1 method crate::map::iter::<Iterator for IntoKeys>::size_hint
-1 method crate::map::iter::<Iterator for IntoValues>::collect
-1 method crate::map::iter::<Iterator for IntoValues>::count
-1 method crate::map::iter::<Iterator for IntoValues>::last
-1 method crate::map::iter::<Iterator for IntoValues>::next
-1 method crate::map::iter::<Iterator for IntoValues>::nth
-1 method crate::map::iter::<Iterator for IntoValues>::size_hint
-1 method crate::map::iter::<Iterator for Iter>::collect
-1 method crate::map::iter::<Iterator for Iter>::count
-1 method crate::map::iter::<Iterator for Iter>::last
-1 method crate::map::iter::<Iterator for Iter>::next
-1 method crate::map::iter::<Iterator for Iter>::nth
-1 method crate::map::iter::<Iterator for Iter>::size_hint
-1 method crate::map::iter::<Iterator for IterMut2>::collect
-1 method crate::map::iter::<Iterator for IterMut2>::count
-1 method crate::map::iter::<Iterator for IterMut2>::last
-1 method crate::map::iter::<Iterator for IterMut2>::next
-1 method crate::map::iter::<Iterator for IterMut2>::nth
-1 method crate::map::iter::<Iterator for IterMut2>::size_hint
-1 method crate::map::iter::<Iterator for IterMut>::collect
-1 method crate::map::iter::<Iterator for IterMut>::count
-1 method crate::map::iter::<Iterator for IterMut>::last
-1 method crate::map::iter::<Iterator for IterMut>::next
-1 method crate::map::iter::<Iterator for IterMut>::nth
-1 method crate::map::iter::<Iterator for IterMut>::size_hint
-1 method crate::map::iter::<Iterator for Keys>::collect
-1 method crate::map::iter::<Iterator for Keys>::count
-1 method crate::map::iter::<Iterator for Keys>::last
-1 method crate::map::iter::<Iterator for Keys>::next
-1 method crate::map::iter::<Iterator for Keys>::nth
-1 method crate::map::iter::<Iterator for Keys>::size_hint
 1 method crate::map::iter::<Iterator for Splice>::next
 1 method crate::map::iter::<Iterator for Splice>::size_hint
-1 method crate::map::iter::<Iterator for Values>::collect
-1 method crate::map::iter::<Iterator for Values>::count
-1 method crate::map::iter::<Iterator for Values>::last
-1 method crate::map::iter::<Iterator for Values>::next
-1 method crate::map::iter::<Iterator for Values>::nth
-1 method crate::map::iter::<Iterator for Values>::size_hint
-1 method crate::map::iter::<Iterator for ValuesMut>::collect
-1 method crate::map::iter::<Iterator for ValuesMut>::count
-1 method crate::map::iter::<Iterator for ValuesMut>::last
-1 method crate::map::iter::<Iterator for ValuesMut>::next
-1 method crate::map::iter::<Iterator for ValuesMut>::nth
-1 method crate::map::iter::<Iterator for ValuesMut>::size_hint
 1 method crate::map::iter::<Keys>::new
 1 method crate::map::iter::<Splice>::new
 1 method crate::map::iter::<Values>::new
@@ -829,10 +704,8 @@
 1 method crate::map::slice::<Default for Box>::default
 1 method crate::map::slice::<From for Box>::from
 1 method crate::map::slice::<Hash for Slice>::hash
-7 method crate::map::slice::<Index for IndexMap>::index
-8 method crate::map::slice::<Index for Slice>::index
-7 method crate::map::slice::<IndexMut for IndexMap>::index_mut
-8 method crate::map::slice::<IndexMut for Slice>::index_mut
+1 method crate::map::slice::<Index for Slice>::index
+1 method crate::map::slice::<IndexMut for Slice>::index_mut
 2 method crate::map::slice::<IntoIterator for &Slice>::into_iter
 1 method crate::map::slice::<IntoIterator for Box>::into_iter
 1 method crate::map::slice::<Ord for Slice>::cmp
@@ -980,7 +853,6 @@
 1 method crate::set::<Sub for &IndexSet>::sub
 1 method crate::set::iter::<Clone for Difference>::clone
 1 method crate::set::iter::<Clone for Intersection>::clone
-1 method crate::set::iter::<Clone for IntoIter>::clone (derived)
 1 method crate::set::iter::<Clone for Iter>::clone
 1 method crate::set::iter::<Clone for SymmetricDifference>::clone
 1 method crate::set::iter::<Clone for Union>::clone
@@ -998,13 +870,7 @@
 1 method crate::set::iter::<Default for Iter>::default
 1 method crate::set::iter::<Difference>::new
 1 method crate::set::iter::<DoubleEndedIterator for Difference>::next_back
-1 method crate::set::iter::<DoubleEndedIterator for Drain>::next_back
-1 method crate::set::iter::<DoubleEndedIterator for Drain>::nth_back
 1 method crate::set::iter::<DoubleEndedIterator for Intersection>::next_back
-1 method crate::set::iter::<DoubleEndedIterator for IntoIter>::next_back
-1 method crate::set::iter::<DoubleEndedIterator for IntoIter>::nth_back
-1 method crate::set::iter::<DoubleEndedIterator for Iter>::next_back
-1 method crate::set::iter::<DoubleEndedIterator for Iter>::nth_back
 1 method crate::set::iter::<DoubleEndedIterator for Splice>::next_back
 1 method crate::set::iter::<DoubleEndedIterator for SymmetricDifference>::next_back
 1 method crate::set::iter::<DoubleEndedIterator for SymmetricDifference>::rfold
@@ -1026,28 +892,10 @@
 1 method crate::set::iter::<Iter>::new
 1 method crate::set::iter::<Iterator for Difference>::next
 1 method crate::set::iter::<Iterator for Difference>::size_hint
-1 method crate::set::iter::<Iterator for Drain>::collect
-1 method crate::set::iter::<Iterator for Drain>::count
-1 method crate::set::iter::<Iterator for Drain>::last
-1 method crate::set::iter::<Iterator for Drain>::next
-1 method crate::set::iter::<Iterator for Drain>::nth
-1 method crate::set::iter::<Iterator for Drain>::size_hint
 1 method crate::set::iter::<Iterator for ExtractIf>::next
 1 method crate::set::iter::<Iterator for ExtractIf>::size_hint
 1 method crate::set::iter::<Iterator for Intersection>::next
 1 method crate::set::iter::<Iterator for Intersection>::size_hint
-1 method crate::set::iter::<Iterator for IntoIter>::collect
-1 method crate::set::iter::<Iterator for IntoIter>::count
-1 method crate::set::iter::<Iterator for IntoIter>::last
-1 method crate::set::iter::<Iterator for IntoIter>::next
-1 method crate::set::iter::<Iterator for IntoIter>::nth
-1 method crate::set::iter::<Iterator for IntoIter>::size_hint
-1 method crate::set::iter::<Iterator for Iter>::collect
-1 method crate::set::iter::<Iterator for Iter>::count
-1 method crate::set::iter::<Iterator for Iter>::last
-1 method crate::set::iter::<Iterator for Iter>::next
-1 method crate::set::iter::<Iterator for Iter>::nth
-1 method crate::set::iter::<Iterator for Iter>::size_hint
 1 method crate::set::iter::<Iterator for Splice>::next
 1 method crate::set::iter::<Iterator for Splice>::size_hint
 1 method crate::set::iter::<Iterator for SymmetricDifference>::fold
@@ -1072,8 +920,7 @@
 1 method crate::set::slice::<Default for Box>::default
 1 method crate::set::slice::<From for Box>::from
 1 method crate::set::slice::<Hash for Slice>::hash
-7 method crate::set::slice::<Index for IndexSet>::index
-8 method crate::set::slice::<Index for Slice>::index
+1 method crate::set::slice::<Index for Slice>::index
 1 method crate::set::slice::<IntoIterator for &Slice>::into_iter
 1 method crate::set::slice::<IntoIterator for Box>::into_iter
 1 method crate::set::slice::<Ord for Slice>::cmp
@@ -1168,3 +1015,175 @@
 1 type crate::inner::Entries
 1 type crate::inner::Indices
 1 type crate::set::Bucket
+= macro_rules crate::double_ended_iterator_methods
+1 method crate::map::iter::<DoubleEndedIterator for Drain>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for Drain>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoIter>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoIter>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoKeys>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoKeys>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoValues>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for IntoValues>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for Iter>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for Iter>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for IterMut2>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for IterMut2>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for IterMut>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for IterMut>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for Keys>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for Keys>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for Values>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for Values>::nth_back
+1 method crate::map::iter::<DoubleEndedIterator for ValuesMut>::next_back
+1 method crate::map::iter::<DoubleEndedIterator for ValuesMut>::nth_back
+1 method crate::set::iter::<DoubleEndedIterator for Drain>::next_back
+1 method crate::set::iter::<DoubleEndedIterator for Drain>::nth_back
+1 method crate::set::iter::<DoubleEndedIterator for IntoIter>::next_back
+1 method crate::set::iter::<DoubleEndedIterator for IntoIter>::nth_back
+1 method crate::set::iter::<DoubleEndedIterator for Iter>::next_back
+1 method crate::set::iter::<DoubleEndedIterator for Iter>::nth_back
+= macro_rules crate::impl_index
+7 assoc type crate::map::slice::<Index for IndexMap>::Output
+7 assoc type crate::map::slice::<Index for Slice>::Output
+7 assoc type crate::set::slice::<Index for IndexSet>::Output
+7 assoc type crate::set::slice::<Index for Slice>::Output
+7 impl crate::map::slice::<Index for IndexMap>
+7 impl crate::map::slice::<Index for Slice>
+7 impl crate::map::slice::<IndexMut for IndexMap>
+7 impl crate::map::slice::<IndexMut for Slice>
+7 impl crate::set::slice::<Index for IndexSet>
+7 impl crate::set::slice::<Index for Slice>
+7 method crate::map::slice::<Index for IndexMap>::index
+7 method crate::map::slice::<Index for Slice>::index
+7 method crate::map::slice::<IndexMut for IndexMap>::index_mut
+7 method crate::map::slice::<IndexMut for Slice>::index_mut
+7 method crate::set::slice::<Index for IndexSet>::index
+7 method crate::set::slice::<Index for Slice>::index
+= macro_rules crate::iterator_methods
+1 method crate::map::iter::<Iterator for Drain>::collect
+1 method crate::map::iter::<Iterator for Drain>::count
+1 method crate::map::iter::<Iterator for Drain>::last
+1 method crate::map::iter::<Iterator for Drain>::next
+1 method crate::map::iter::<Iterator for Drain>::nth
+1 method crate::map::iter::<Iterator for Drain>::size_hint
+1 method crate::map::iter::<Iterator for IntoIter>::collect
+1 method crate::map::iter::<Iterator for IntoIter>::count
+1 method crate::map::iter::<Iterator for IntoIter>::last
+1 method crate::map::iter::<Iterator for IntoIter>::next
+1 method crate::map::iter::<Iterator for IntoIter>::nth
+1 method crate::map::iter::<Iterator for IntoIter>::size_hint
+1 method crate::map::iter::<Iterator for IntoKeys>::collect
+1 method crate::map::iter::<Iterator for IntoKeys>::count
+1 method crate::map::iter::<Iterator for IntoKeys>::last
+1 method crate::map::iter::<Iterator for IntoKeys>::next
+1 method crate::map::iter::<Iterator for IntoKeys>::nth
+1 method crate::map::iter::<Iterator for IntoKeys>::size_hint
+1 method crate::map::iter::<Iterator for IntoValues>::collect
+1 method crate::map::iter::<Iterator for IntoValues>::count
+1 method crate::map::iter::<Iterator for IntoValues>::last
+1 method crate::map::iter::<Iterator for IntoValues>::next
+1 method crate::map::iter::<Iterator for IntoValues>::nth
+1 method crate::map::iter::<Iterator for IntoValues>::size_hint
+1 method crate::map::iter::<Iterator for Iter>::collect
+1 method crate::map::iter::<Iterator for Iter>::count
+1 method crate::map::iter::<Iterator for Iter>::last
+1 method crate::map::iter::<Iterator for Iter>::next
+1 method crate::map::iter::<Iterator for Iter>::nth
+1 method crate::map::iter::<Iterator for Iter>::size_hint
+1 method crate::map::iter::<Iterator for IterMut2>::collect
+1 method crate::map::iter::<Iterator for IterMut2>::count
+1 method crate::map::iter::<Iterator for IterMut2>::last
+1 method crate::map::iter::<Iterator for IterMut2>::next
+1 method crate::map::iter::<Iterator for IterMut2>::nth
+1 method crate::map::iter::<Iterator for IterMut2>::size_hint
+1 method crate::map::iter::<Iterator for IterMut>::collect
+1 method crate::map::iter::<Iterator for IterMut>::count
+1 method crate::map::iter::<Iterator for IterMut>::last
+1 method crate::map::iter::<Iterator for IterMut>::next
+1 method crate::map::iter::<Iterator for IterMut>::nth
+1 method crate::map::iter::<Iterator for IterMut>::size_hint
+1 method crate::map::iter::<Iterator for Keys>::collect
+1 method crate::map::iter::<Iterator for Keys>::count
+1 method crate::map::iter::<Iterator for Keys>::last
+1 method crate::map::iter::<Iterator for Keys>::next
+1 method crate::map::iter::<Iterator for Keys>::nth
+1 method crate::map::iter::<Iterator for Keys>::size_hint
+1 method crate::map::iter::<Iterator for Values>::collect
+1 method crate::map::iter::<Iterator for Values>::count
+1 method crate::map::iter::<Iterator for Values>::last
+1 method crate::map::iter::<Iterator for Values>::next
+1 method crate::map::iter::<Iterator for Values>::nth
+1 method crate::map::iter::<Iterator for Values>::size_hint
+1 method crate::map::iter::<Iterator for ValuesMut>::collect
+1 method crate::map::iter::<Iterator for ValuesMut>::count
+1 method crate::map::iter::<Iterator for ValuesMut>::last
+1 method crate::map::iter::<Iterator for ValuesMut>::next
+1 method crate::map::iter::<Iterator for ValuesMut>::nth
+1 method crate::map::iter::<Iterator for ValuesMut>::size_hint
+1 method crate::set::iter::<Iterator for Drain>::collect
+1 method crate::set::iter::<Iterator for Drain>::count
+1 method crate::set::iter::<Iterator for Drain>::last
+1 method crate::set::iter::<Iterator for Drain>::next
+1 method crate::set::iter::<Iterator for Drain>::nth
+1 method crate::set::iter::<Iterator for Drain>::size_hint
+1 method crate::set::iter::<Iterator for IntoIter>::collect
+1 method crate::set::iter::<Iterator for IntoIter>::count
+1 method crate::set::iter::<Iterator for IntoIter>::last
+1 method crate::set::iter::<Iterator for IntoIter>::next
+1 method crate::set::iter::<Iterator for IntoIter>::nth
+1 method crate::set::iter::<Iterator for IntoIter>::size_hint
+1 method crate::set::iter::<Iterator for Iter>::collect
+1 method crate::set::iter::<Iterator for Iter>::count
+1 method crate::set::iter::<Iterator for Iter>::last
+1 method crate::set::iter::<Iterator for Iter>::next
+1 method crate::set::iter::<Iterator for Iter>::nth
+1 method crate::set::iter::<Iterator for Iter>::size_hint
+= derive Clone
+1 impl crate::<Clone for GetDisjointMutError>
+1 impl crate::<Clone for HashValue>
+1 impl crate::<Clone for TryReserveError>
+1 impl crate::<Clone for TryReserveErrorKind>
+1 impl crate::map::iter::<Clone for IntoIter>
+1 impl crate::set::iter::<Clone for IntoIter>
+1 method crate::<Clone for GetDisjointMutError>::clone
+1 method crate::<Clone for HashValue>::clone
+1 method crate::<Clone for TryReserveError>::clone
+1 method crate::<Clone for TryReserveErrorKind>::clone
+1 method crate::map::iter::<Clone for IntoIter>::clone
+1 method crate::set::iter::<Clone for IntoIter>::clone
+= derive Copy
+1 impl crate::<Copy for Bucket>
+1 impl crate::<Copy for HashValue>
+= derive Debug
+1 impl crate::<Debug for Bucket>
+1 impl crate::<Debug for GetDisjointMutError>
+1 impl crate::<Debug for HashValue>
+1 impl crate::<Debug for TryReserveError>
+1 impl crate::<Debug for TryReserveErrorKind>
+1 method crate::<Debug for Bucket>::fmt
+1 method crate::<Debug for GetDisjointMutError>::fmt
+1 method crate::<Debug for HashValue>::fmt
+1 method crate::<Debug for TryReserveError>::fmt
+1 method crate::<Debug for TryReserveErrorKind>::fmt
+= derive Eq
+1 impl crate::<Eq for GetDisjointMutError>
+1 impl crate::<Eq for TryReserveError>
+1 impl crate::<Eq for TryReserveErrorKind>
+1 method crate::<Eq for TryReserveError>::assert_fields_are_eq
+1 method crate::<Eq for TryReserveErrorKind>::assert_fields_are_eq
+= derive PartialEq
+1 impl crate::<PartialEq for GetDisjointMutError>
+1 impl crate::<PartialEq for HashValue>
+1 impl crate::<PartialEq for TryReserveError>
+1 impl crate::<PartialEq for TryReserveErrorKind>
+1 method crate::<PartialEq for GetDisjointMutError>::eq
+1 method crate::<PartialEq for HashValue>::eq
+1 method crate::<PartialEq for TryReserveError>::eq
+1 method crate::<PartialEq for TryReserveErrorKind>::eq
+= internal derive(Clone)
+1 impl crate::<TrivialClone for HashValue>
+= internal derive(PartialEq)
+1 impl crate::<StructuralPartialEq for GetDisjointMutError>
+1 impl crate::<StructuralPartialEq for HashValue>
+1 impl crate::<StructuralPartialEq for TryReserveError>
+1 impl crate::<StructuralPartialEq for TryReserveErrorKind>
