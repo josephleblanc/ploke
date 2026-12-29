@@ -12,7 +12,7 @@ use crate::multi_embedding::db_ext::{
     ABOVE_FILES_RULES, ABOVE_WANTED_RULES, EmbeddingExt, FILE_CONTENTS_RULES,
     METHOD_NODE_ANCESTOR_RULE, PendingItem, READ_LINKS_ONCE,
 };
-use crate::multi_embedding::hnsw_ext::HnswExt;
+use crate::multi_embedding::hnsw_ext::{HnswExt, while_deleted};
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
 use crate::result::{get_byte_offsets, get_pos};
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
@@ -493,6 +493,37 @@ impl Database {
         ids: &BTreeSet<Uuid>,
     ) -> Result<BTreeMap<String, NamedRows>, DbError> {
         Ok(Self::rows_to_write(&self.search_rows_of(ids)?, "RETRACT"))
+    }
+
+    /// The current vectors of these items in every table that has a vector index, to be given to
+    /// [`Self::leave_index`] once they are retracted.
+    pub(crate) fn indexed_vectors(
+        &self,
+        ids: &BTreeSet<Uuid>,
+    ) -> Result<BTreeMap<String, NamedRows>, DbError> {
+        let relations = self.raw_query("::relations")?.rows;
+        let is_indexed = |table: &String| {
+            let index = format!("{table}{HNSW_SUFFIX}");
+            relations.iter().any(|row| row[0].get_str() == Some(&index))
+        };
+        let tables = self.list_embedding_vector_relations()?.into_iter();
+        let tables = tables.filter(is_indexed);
+        let rows_of = |table: String| {
+            let fields = EmbeddingVector::script_fields();
+            let script = format!(
+                "target[node_id] <- $ids\n?[{fields}] := target[node_id], *{table} {{ {fields} @ 'NOW' }}"
+            );
+            let found = self.run_script(&script, Self::ids_param(ids), ScriptMutability::Immutable);
+            Ok((table, found.map_err(DbError::from)?))
+        };
+        tables.map(rows_of).collect()
+    }
+
+    /// Takes vectors that are retracted out of the index, where they would take the places of current ones. The
+    /// tables keep them.
+    pub(crate) fn leave_index(&self, rows: BTreeMap<String, NamedRows>) -> Result<(), DbError> {
+        let mut tables = rows.into_iter();
+        tables.try_for_each(|(table, rows)| while_deleted(self, &table, rows, || Ok(())))
     }
 
     /// Writes rows of several tables in one transaction.
@@ -2594,6 +2625,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         let removed_crate_name = inventory.crate_context.name.clone();
 
         let change = remove_crate(self, namespace).map_err(transform_failed)?;
+        let retracted = self.indexed_vectors(&change.removed)?;
         self.import_relations(self.retracted_search_rows(&change.removed)?)
             .map_err(DbError::from)?;
         self.retract_active_embedding_set_meta_for_crate_name(&removed_crate_name)?;
@@ -2601,6 +2633,8 @@ desc[id] := parent_of[id, parent], desc[parent]
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
 
         let hnsw_invalidated = self.invalidate_active_hnsw_index()?;
+        // The indices of other models are still there
+        self.leave_index(retracted)?;
 
         Ok(NamespaceRemovalResult {
             removed_namespace: inventory.crate_context.namespace,
