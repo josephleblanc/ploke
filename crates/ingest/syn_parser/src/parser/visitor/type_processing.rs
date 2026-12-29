@@ -1,60 +1,77 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use super::state::VisitorState;
-use crate::parser::nodes::GenerateTypeId as _;
-use crate::parser::nodes::{
-    AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
-    NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
-    StructuralTypeId as _, TraitBoundTypeId, TraitObjectTypeId, TraitTypeSourceId, TupleTypeId,
-};
+use crate::parser::nodes::TraitTypeSourceId;
 use crate::parser::type_nodes::{
-    ArrayTypeNode, FunctionTypeNode, ImplTraitTypeNode, InferredTypeNode, MacroTypeNode,
-    NamedTypeNode, NeverTypeNode, ParenTypeNode, RawPointerTypeNode, ReferenceTypeNode,
-    SliceTypeNode, TraitBoundTypeNode, TraitObjectTypeNode, TupleTypeNode,
-    TypeNode as TypedTypeNode,
+    ArrayType, FunctionType, ImplTraitType, InferredType, MacroType, NamedType, NeverType,
+    ParenType, RawPointerType, ReferenceType, SliceType, SyntaxNode, TraitBoundType,
+    TraitObjectType, TupleType, TypeConflict, TypeNode, TypeSyntax,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
-use ploke_core::TypeId;
-use ploke_core::TypeKind;
+use ploke_core::IdTrait as _;
 use quote::ToTokens;
 use syn::{
     AngleBracketedGenericArguments, GenericArgument, Path, PathArguments, ReturnType, TraitBound,
     Type, TypeImplTrait, TypeParamBound, TypePath, TypeReference,
 };
+use uuid::Uuid;
 
-/// Gets or creates a TypeId for a given syn::Type.
-/// Ensures that each unique type string within the parsing context maps to one TypeId.
-/// If a new TypeId is created, it also processes the type's structure
-/// and adds a corresponding TypeNode to the graph.
-///
-/// # Arguments
-/// * `state` - Mutable visitor state containing the type cache and code graph.
-/// * `ty` - The syn::Type to get an ID for.
-///
-/// # Returns
-/// The `TypeId` (Synthetic variant in Phase 2) for the given type.
-pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
-    process_typed_type(state, ty)
+/// The type nodes of one file, each once and in the order in which they were first met.
+#[derive(Default)]
+pub(crate) struct TypeNodes {
+    nodes: Vec<TypeNode>,
+    /// The place of each ID in `nodes`. By UUID and not by typed ID, since the database keeps only that.
+    places: HashMap<Uuid, usize>,
+    /// The first one found. The visitors cannot return errors, so [`Self::finish`] does.
+    conflict: Option<Box<TypeConflict>>,
 }
 
-fn insert_typed_type_node(state: &mut VisitorState, type_node: TypedTypeNode) -> AnyTypeId {
-    let type_id = type_node.id();
-    if state
-        .code_graph
-        .type_graph
-        .iter()
-        .any(|tn| tn.id() == type_id)
-    {
-        return type_id;
+impl TypeNodes {
+    pub(super) fn insert(&mut self, node: TypeNode) {
+        match self.places.entry(node.id().uuid()) {
+            Entry::Vacant(place) => {
+                place.insert(self.nodes.len());
+                self.nodes.push(node);
+            }
+            Entry::Occupied(place) => {
+                let first = &self.nodes[*place.get()];
+                if *first != node {
+                    self.conflict.get_or_insert_with(|| {
+                        let first = first.clone();
+                        Box::new(TypeConflict {
+                            first,
+                            second: node,
+                        })
+                    });
+                }
+            }
+        }
     }
 
-    state.code_graph.type_graph.push(type_node);
-    type_id
+    pub(super) fn finish(self) -> Result<Vec<TypeNode>, Box<TypeConflict>> {
+        self.conflict.map_or(Ok(self.nodes), Err)
+    }
 }
 
-fn related_base_ids<T>(related_types: &[T]) -> Vec<TypeId>
-where
-    T: Copy + crate::parser::nodes::StructuralTypeId,
-{
-    related_types.iter().copied().map(T::base_id).collect()
+impl VisitorState {
+    /// The ID of the node that says `syntax` in the present scope. Adds the node if the file has none yet.
+    fn type_node<S: TypeSyntax>(&mut self, syntax: S) -> S::Id
+    where
+        TypeNode: From<SyntaxNode<S>>,
+    {
+        let scope = self.type_scopes.last();
+        let scope = scope.expect("the root module is a scope before any type is visited");
+        let node = SyntaxNode::new(*scope, syntax);
+        let id = node.id();
+        self.type_nodes.insert(node.into());
+        id
+    }
+}
+
+/// The ID of the type `ty` in the present scope. Adds its node and those of the types inside it.
+pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
+    process_typed_type(state, ty)
 }
 
 fn collect_path_segments_and_type_arguments(
@@ -114,43 +131,6 @@ fn collect_path_segments_and_type_arguments_until(
         .collect()
 }
 
-fn get_or_create_named_type_node(
-    state: &mut VisitorState,
-    path: Vec<String>,
-    is_fully_qualified: bool,
-    arguments: Vec<OrdinaryTypeUseId>,
-    qualified_self: Option<OrdinaryTypeUseId>,
-    qualified_trait: Option<TraitTypeUseId>,
-) -> NamedTypeId {
-    let kind = TypeKind::Named {
-        path: path.clone(),
-        is_fully_qualified,
-    };
-    let related: Vec<_> = arguments
-        .iter()
-        .copied()
-        .map(|id| id.base_id())
-        .chain(qualified_self.map(|id| id.base_id()))
-        .chain(qualified_trait.map(|id| id.base_id()))
-        .collect();
-    let id = NamedTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-        .expect("named TypeKind must refine to NamedTypeId");
-
-    let _ = insert_typed_type_node(
-        state,
-        NamedTypeNode {
-            id,
-            path,
-            is_fully_qualified,
-            qualified_self,
-            qualified_trait,
-            arguments,
-        }
-        .into(),
-    );
-    id
-}
-
 fn trait_source_from_ordinary(type_id: OrdinaryTypeUseId) -> TraitTypeUseId {
     match type_id {
         OrdinaryTypeUseId::Named(id) => TraitTypeSourceId::from(id),
@@ -168,22 +148,29 @@ pub(crate) fn get_or_create_trait_bound_type(
 ) -> TraitTypeUseId {
     let mut arguments = Vec::new();
     let path = collect_path_segments_and_type_arguments(state, &bound.path, &mut arguments);
-    let kind = TypeKind::TraitBound {
-        path: path.clone(),
-        is_fully_qualified: bound.path.leading_colon.is_some(),
-    };
-    let related = related_base_ids(&arguments);
-    let id = TraitBoundTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-        .expect("trait-bound TypeKind must refine to TraitBoundTypeId");
-
-    let node = TraitBoundTypeNode {
-        id,
+    let id = state.type_node(TraitBoundType {
         path,
         is_fully_qualified: bound.path.leading_colon.is_some(),
         arguments,
-    };
-    let _ = insert_typed_type_node(state, node.into());
-    TraitTypeSourceId::from(id)
+    });
+    id.into()
+}
+
+/// The bounds of a `dyn` or `impl` type that are traits.
+fn trait_bounds<'a>(
+    state: &mut VisitorState,
+    bounds: impl IntoIterator<Item = &'a TypeParamBound>,
+) -> Vec<TraitTypeUseId> {
+    bounds
+        .into_iter()
+        .filter_map(|bound| match bound {
+            TypeParamBound::Trait(trait_bound) => {
+                Some(get_or_create_trait_bound_type(state, trait_bound))
+            }
+            TypeParamBound::Lifetime(_) => None,
+            _ => None,
+        })
+        .collect()
 }
 
 fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
@@ -215,24 +202,22 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
                     return None;
                 }
 
-                let trait_id = get_or_create_named_type_node(
-                    state,
-                    trait_path,
-                    path.leading_colon.is_some(),
-                    trait_arguments,
-                    None,
-                    None,
-                );
+                let trait_id = state.type_node(NamedType {
+                    path: trait_path,
+                    is_fully_qualified: path.leading_colon.is_some(),
+                    qualified_self: None,
+                    qualified_trait: None,
+                    arguments: trait_arguments,
+                });
                 Some(TraitTypeSourceId::from(trait_id))
             });
-            let id = get_or_create_named_type_node(
-                state,
-                segments,
-                qself.is_some(),
-                arguments,
+            let id = state.type_node(NamedType {
+                path: segments,
+                is_fully_qualified: qself.is_some(),
                 qualified_self,
                 qualified_trait,
-            );
+                arguments,
+            });
             id.into()
         }
         Type::Reference(TypeReference {
@@ -242,60 +227,32 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
             ..
         }) => {
             let referenced = get_or_create_type(state, elem);
-            let kind = TypeKind::Reference {
+            let id = state.type_node(ReferenceType {
                 lifetime: lifetime.as_ref().map(|lt| lt.ident.to_string()),
                 is_mutable: mutability.is_some(),
-            };
-            let related = [referenced.base_id()];
-            let id = ReferenceTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("reference TypeKind must refine to ReferenceTypeId");
-
-            let _ = insert_typed_type_node(
-                state,
-                ReferenceTypeNode {
-                    id,
-                    lifetime: lifetime.as_ref().map(|lt| lt.ident.to_string()),
-                    is_mutable: mutability.is_some(),
-                    referenced,
-                }
-                .into(),
-            );
+                referenced,
+            });
             id.into()
         }
         Type::Slice(type_slice) => {
             let element = get_or_create_type(state, &type_slice.elem);
-            let kind = TypeKind::Slice {};
-            let related = [element.base_id()];
-            let id = SliceTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("slice TypeKind must refine to SliceTypeId");
-            let _ = insert_typed_type_node(state, SliceTypeNode { id, element }.into());
-            id.into()
+            state.type_node(SliceType { element }).into()
         }
         Type::Array(type_array) => {
             let element = get_or_create_type(state, &type_array.elem);
             let size = Some(type_array.len.to_token_stream().to_string());
-            let kind = TypeKind::Array { size: size.clone() };
-            let related = [element.base_id()];
-            let id = ArrayTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("array TypeKind must refine to ArrayTypeId");
-            let _ = insert_typed_type_node(state, ArrayTypeNode { id, element, size }.into());
-            id.into()
+            state.type_node(ArrayType { element, size }).into()
         }
         Type::Tuple(type_tuple) => {
-            let elements: Vec<_> = type_tuple
+            let elements = type_tuple
                 .elems
                 .iter()
                 .map(|elem| get_or_create_type(state, elem))
                 .collect();
-            let kind = TypeKind::Tuple {};
-            let related = related_base_ids(&elements);
-            let id = TupleTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("tuple TypeKind must refine to TupleTypeId");
-            let _ = insert_typed_type_node(state, TupleTypeNode { id, elements }.into());
-            id.into()
+            state.type_node(TupleType { elements }).into()
         }
         Type::BareFn(type_bare_fn) => {
-            let parameters: Vec<_> = type_bare_fn
+            let parameters = type_bare_fn
                 .inputs
                 .iter()
                 .map(|input| get_or_create_type(state, &input.ty))
@@ -304,139 +261,49 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
                 ReturnType::Type(_, return_ty) => Some(get_or_create_type(state, return_ty)),
                 ReturnType::Default => None,
             };
-            let kind = TypeKind::Function {
+            let id = state.type_node(FunctionType {
+                parameters,
+                return_type,
                 is_unsafe: type_bare_fn.unsafety.is_some(),
                 is_extern: type_bare_fn.abi.is_some(),
                 abi: type_bare_fn
                     .abi
                     .as_ref()
                     .and_then(|abi| abi.name.as_ref().map(|name| name.value())),
-            };
-            let related: Vec<_> = parameters
-                .iter()
-                .copied()
-                .chain(return_type)
-                .map(|id| id.base_id())
-                .collect();
-            let id = FunctionTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("function TypeKind must refine to FunctionTypeId");
-            let _ = insert_typed_type_node(
-                state,
-                FunctionTypeNode {
-                    id,
-                    parameters,
-                    return_type,
-                    is_unsafe: type_bare_fn.unsafety.is_some(),
-                    is_extern: type_bare_fn.abi.is_some(),
-                    abi: type_bare_fn
-                        .abi
-                        .as_ref()
-                        .and_then(|abi| abi.name.as_ref().map(|name| name.value())),
-                }
-                .into(),
-            );
+            });
             id.into()
         }
-        Type::Never(_) => {
-            let kind = TypeKind::Never;
-            let id = NeverTypeId::try_refine(state.generate_type_id(&kind, &[]), &kind)
-                .expect("never TypeKind must refine to NeverTypeId");
-            let _ = insert_typed_type_node(state, NeverTypeNode { id }.into());
-            id.into()
-        }
-        Type::Infer(_) => {
-            let kind = TypeKind::Inferred;
-            let id = InferredTypeId::try_refine(state.generate_type_id(&kind, &[]), &kind)
-                .expect("inferred TypeKind must refine to InferredTypeId");
-            let _ = insert_typed_type_node(state, InferredTypeNode { id }.into());
-            id.into()
-        }
+        Type::Never(_) => state.type_node(NeverType).into(),
+        Type::Infer(_) => state.type_node(InferredType).into(),
         Type::Ptr(type_ptr) => {
             let pointee = get_or_create_type(state, &type_ptr.elem);
-            let kind = TypeKind::RawPointer {
+            let id = state.type_node(RawPointerType {
                 is_mutable: type_ptr.mutability.is_some(),
-            };
-            let related = [pointee.base_id()];
-            let id = RawPointerTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("raw pointer TypeKind must refine to RawPointerTypeId");
-            let _ = insert_typed_type_node(
-                state,
-                RawPointerTypeNode {
-                    id,
-                    is_mutable: type_ptr.mutability.is_some(),
-                    pointee,
-                }
-                .into(),
-            );
+                pointee,
+            });
             id.into()
         }
         Type::TraitObject(type_trait_object) => {
-            let bounds: Vec<_> = type_trait_object
-                .bounds
-                .iter()
-                .filter_map(|bound| match bound {
-                    TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(state, trait_bound))
-                    }
-                    TypeParamBound::Lifetime(_) => None,
-                    _ => None,
-                })
-                .collect();
-            let kind = TypeKind::TraitObject {
+            let bounds = trait_bounds(state, &type_trait_object.bounds);
+            let id = state.type_node(TraitObjectType {
                 dyn_token: type_trait_object.dyn_token.is_some(),
-            };
-            let related = related_base_ids(&bounds);
-            let id = TraitObjectTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("trait object TypeKind must refine to TraitObjectTypeId");
-            let _ = insert_typed_type_node(
-                state,
-                TraitObjectTypeNode {
-                    id,
-                    dyn_token: type_trait_object.dyn_token.is_some(),
-                    bounds,
-                }
-                .into(),
-            );
+                bounds,
+            });
             id.into()
         }
         Type::ImplTrait(type_impl_trait) => {
-            let bounds: Vec<_> = type_impl_trait
-                .bounds
-                .iter()
-                .filter_map(|bound| match bound {
-                    TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(state, trait_bound))
-                    }
-                    TypeParamBound::Lifetime(_) => None,
-                    _ => None,
-                })
-                .collect();
-            let kind = TypeKind::ImplTrait {};
-            let related = related_base_ids(&bounds);
-            let id = ImplTraitTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("impl Trait TypeKind must refine to ImplTraitTypeId");
-            let _ = insert_typed_type_node(state, ImplTraitTypeNode { id, bounds }.into());
-            id.into()
+            let bounds = trait_bounds(state, &type_impl_trait.bounds);
+            state.type_node(ImplTraitType { bounds }).into()
         }
         Type::Paren(type_paren) => {
             let inner = get_or_create_type(state, &type_paren.elem);
-            let kind = TypeKind::Paren {};
-            let related = [inner.base_id()];
-            let id = ParenTypeId::try_refine(state.generate_type_id(&kind, &related), &kind)
-                .expect("paren TypeKind must refine to ParenTypeId");
-            let _ = insert_typed_type_node(state, ParenTypeNode { id, inner }.into());
-            id.into()
+            state.type_node(ParenType { inner }).into()
         }
         Type::Macro(type_macro) => {
-            let name = type_macro.mac.path.to_token_stream().to_string();
-            let tokens = type_macro.mac.tokens.to_string();
-            let kind = TypeKind::Macro {
-                name: name.clone(),
-                tokens: tokens.clone(),
-            };
-            let id = MacroTypeId::try_refine(state.generate_type_id(&kind, &[]), &kind)
-                .expect("macro TypeKind must refine to MacroTypeId");
-            let _ = insert_typed_type_node(state, MacroTypeNode { id, name, tokens }.into());
+            let id = state.type_node(MacroType {
+                name: type_macro.mac.path.to_token_stream().to_string(),
+                tokens: type_macro.mac.tokens.to_string(),
+            });
             id.into()
         }
         Type::Group(type_group) => process_typed_type(state, &type_group.elem),
@@ -445,17 +312,17 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
 }
 
 #[cfg(test)]
-mod typed_tests {
+pub(super) mod typed_tests {
     use super::*;
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
-    use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
+    use crate::parser::nodes::{AnyTypeId, GeneratesAnyNodeId as _, ModuleNodeId};
     use crate::parser::visitor::ActiveCfg;
     use ploke_core::{CrateId, ItemKind, PackagePath};
     use std::path::PathBuf;
-    use uuid::Uuid;
 
-    fn test_state() -> VisitorState {
-        let namespace = Uuid::new_v4();
+    /// At the start of the root module of a crate. Gives the same IDs each time.
+    pub(in crate::parser::visitor) fn test_state() -> VisitorState {
+        let namespace = Uuid::nil();
         let root = PathBuf::from("/tmp/typed-type-graph-test");
         let context = CrateContext {
             id: CrateId::from_root_path(&root),
@@ -477,7 +344,7 @@ mod typed_tests {
         let mut state = VisitorState::new(namespace, lib, active_cfg);
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
-        state.current_primary_defn_scope.push(module_id.into());
+        state.enter_primary(module_id);
         state
     }
 
@@ -488,18 +355,18 @@ mod typed_tests {
 
         let root_id = get_or_create_type(&mut state, &ty);
         let root = state
-            .code_graph
-            .type_graph
+            .type_nodes
+            .nodes
             .iter()
             .find(|node| node.id() == root_id.into())
             .expect("root type node");
 
-        let TypedTypeNode::Named(named) = root else {
+        let TypeNode::Named(named) = root else {
             panic!("expected named root type");
         };
         assert_eq!(named.path, vec!["Vec"]);
         assert_eq!(named.arguments.len(), 1);
-        assert_eq!(state.code_graph.type_graph.len(), 4);
+        assert_eq!(state.type_nodes.nodes.len(), 4);
     }
 
     #[test]
@@ -509,13 +376,13 @@ mod typed_tests {
 
         let root_id = get_or_create_type(&mut state, &ty);
         let root = state
-            .code_graph
-            .type_graph
+            .type_nodes
+            .nodes
             .iter()
             .find(|node| node.id() == root_id.into())
             .expect("root type node");
 
-        let TypedTypeNode::Reference(reference) = root else {
+        let TypeNode::Reference(reference) = root else {
             panic!("expected reference root type");
         };
         assert_eq!(reference.lifetime.as_deref(), Some("a"));
@@ -544,13 +411,13 @@ mod typed_tests {
         //   bound.
         let root_id = get_or_create_type(&mut state, &ty);
         let root = state
-            .code_graph
-            .type_graph
+            .type_nodes
+            .nodes
             .iter()
             .find(|node| node.id() == root_id.into())
             .expect("root type node");
 
-        let TypedTypeNode::TraitObject(trait_object) = root else {
+        let TypeNode::TraitObject(trait_object) = root else {
             panic!("expected trait object root type");
         };
         assert_eq!(trait_object.bounds.len(), 2);
@@ -569,27 +436,24 @@ mod typed_tests {
         // nested associated type value. This checks the distinction between
         // the trait-position bound itself and the ordinary type syntax inside
         // its generic/associated arguments.
-        let iterator_bound =
-            trait_object
-                .bounds
-                .iter()
-                .copied()
-                .find_map(|bound| match bound {
-                    TraitTypeSourceId::TraitBound(id) => state
-                        .code_graph
-                        .type_graph
-                        .iter()
-                        .find_map(|node| match node {
-                            TypedTypeNode::TraitBound(node)
-                                if node.id == id && node.path == ["Iterator"] =>
-                            {
-                                Some(node)
-                            }
-                            _ => None,
-                        }),
-                    _ => None,
-                })
-                .expect("Iterator trait bound node");
+        let iterator_bound = trait_object
+            .bounds
+            .iter()
+            .copied()
+            .find_map(|bound| match bound {
+                TraitTypeSourceId::TraitBound(id) => {
+                    state.type_nodes.nodes.iter().find_map(|node| match node {
+                        TypeNode::TraitBound(node)
+                            if node.id() == id && node.path == ["Iterator"] =>
+                        {
+                            Some(node)
+                        }
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })
+            .expect("Iterator trait bound node");
 
         assert_eq!(iterator_bound.arguments.len(), 1);
 

@@ -1661,7 +1661,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 }
                 resolver.ordinary_type_use(
                     self.context,
-                    OrdinaryTypeSourceId::from(node.id),
+                    OrdinaryTypeSourceId::from(node.id()),
                     &node.path,
                     node.is_fully_qualified,
                 )
@@ -1691,7 +1691,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
             }
             TypeNode::Never(_) | TypeNode::Inferred(_) => Ok(None),
             TypeNode::Macro(node) => Ok(Some(TypeUse::Unresolved(UnresolvedType {
-                source: UnresolvedTypeSource::Macro(node.id),
+                source: UnresolvedTypeSource::Macro(node.id()),
                 path: vec![format!("{}!", node.name)],
                 cause: Cause::Macro,
             }))),
@@ -1733,7 +1733,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 }
                 resolver.trait_type_use(
                     self.context,
-                    TraitTypeSourceId::from(node.id),
+                    TraitTypeSourceId::from(node.id()),
                     &node.path,
                     node.is_fully_qualified,
                 )
@@ -1742,7 +1742,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 self.push_ordinary_children_rev(&node.arguments);
                 resolver.trait_type_use(
                     self.context,
-                    TraitTypeSourceId::from(node.id),
+                    TraitTypeSourceId::from(node.id()),
                     &node.path,
                     node.is_fully_qualified,
                 )

@@ -13,8 +13,6 @@ use super::type_slots::{OrdinaryTypeUseId, TraitTypeUseId, ordinary_type_use_bas
 pub use super::type_nodes::TypeNode;
 //ANCHOR_END: TypeNode
 
-// TypeKind moved to ploke_core
-
 /// Represents a generic parameter
 /// These are appropriate node elements because they are "defined" when used in part of another,
 /// e.g. function, definition. Then, we can say that they are "referenced" when used in, e.g. a

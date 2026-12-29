@@ -687,7 +687,7 @@ fn direct_type_param_subject<'a>(
 
     let Some(TypeNode::Named(subject_node)) = type_graph
         .iter()
-        .find(|type_node| matches!(type_node, TypeNode::Named(node) if node.id == subject_id))
+        .find(|type_node| matches!(type_node, TypeNode::Named(node) if node.id() == subject_id))
     else {
         return None;
     };
@@ -876,7 +876,7 @@ fn transform_type_contains(
                 if let Some(qualified_self) = node.qualified_self {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         qualified_self,
                         TypeContainmentKind::QualifiedSelf,
                         None,
@@ -885,7 +885,7 @@ fn transform_type_contains(
                 if let Some(qualified_trait) = node.qualified_trait {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         qualified_trait,
                         TypeContainmentKind::QualifiedTrait,
                         None,
@@ -894,7 +894,7 @@ fn transform_type_contains(
                 for (idx, child) in node.arguments.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::Argument,
                         Some(idx),
@@ -904,7 +904,7 @@ fn transform_type_contains(
             TypeNode::Reference(node) => {
                 insert_type_contains(
                     db,
-                    node.id,
+                    node.id(),
                     node.referenced,
                     TypeContainmentKind::Referenced,
                     None,
@@ -913,7 +913,7 @@ fn transform_type_contains(
             TypeNode::Slice(node) => {
                 insert_type_contains(
                     db,
-                    node.id,
+                    node.id(),
                     node.element,
                     TypeContainmentKind::Element,
                     None,
@@ -922,7 +922,7 @@ fn transform_type_contains(
             TypeNode::Array(node) => {
                 insert_type_contains(
                     db,
-                    node.id,
+                    node.id(),
                     node.element,
                     TypeContainmentKind::Element,
                     None,
@@ -932,7 +932,7 @@ fn transform_type_contains(
                 for (idx, child) in node.elements.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::Element,
                         Some(idx),
@@ -943,7 +943,7 @@ fn transform_type_contains(
                 for (idx, child) in node.parameters.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::FunctionParam,
                         Some(idx),
@@ -952,7 +952,7 @@ fn transform_type_contains(
                 if let Some(return_type) = node.return_type {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         return_type,
                         TypeContainmentKind::FunctionReturn,
                         None,
@@ -963,7 +963,7 @@ fn transform_type_contains(
             TypeNode::RawPointer(node) => {
                 insert_type_contains(
                     db,
-                    node.id,
+                    node.id(),
                     node.pointee,
                     TypeContainmentKind::Pointee,
                     None,
@@ -973,7 +973,7 @@ fn transform_type_contains(
                 for (idx, child) in node.bounds.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::TraitBound,
                         Some(idx),
@@ -984,7 +984,7 @@ fn transform_type_contains(
                 for (idx, child) in node.bounds.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::TraitBound,
                         Some(idx),
@@ -995,7 +995,7 @@ fn transform_type_contains(
                 for (idx, child) in node.arguments.iter().copied().enumerate() {
                     insert_type_contains(
                         db,
-                        node.id,
+                        node.id(),
                         child,
                         TypeContainmentKind::Argument,
                         Some(idx),
@@ -1003,7 +1003,7 @@ fn transform_type_contains(
                 }
             }
             TypeNode::Paren(node) => {
-                insert_type_contains(db, node.id, node.inner, TypeContainmentKind::Inner, None)?;
+                insert_type_contains(db, node.id(), node.inner, TypeContainmentKind::Inner, None)?;
             }
         }
     }

@@ -23,8 +23,8 @@ pub use internal::{
 };
 pub use internal::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
-    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
+    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, SyntaxNode,
+    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId, TypeSyntax,
 };
 pub use internal::{
     AssocConstNodeId, AssocTypeNodeId, ConstGenericParamNodeId, ConstNodeId, EnumNodeId,
@@ -51,20 +51,20 @@ pub use internal::{ToCozoUuid, ToUuidString};
 // Re-export category enums
 pub use internal::{
     AnyGenericParamId, AnyNodeId, AssociatedItemNodeId, AssociatedItemOwnerId, GenericParamOwnerId,
-    InitializerId, PrimaryNodeId, SecondaryNodeId, SelfScopeOwnerId, TypeUseOwnerId,
+    InitializerId, PrimaryNodeId, SecondaryNodeId, SelfScopeOwnerId, TypeScopeId, TypeUseOwnerId,
 };
 // --- macro rules ---
 // --- error types ---
 pub use internal::{
     AnyNodeIdConversionError, GenericParamIdRefinementError, TryFromAnyGenericParamError,
     TryFromAssociatedItemError, TryFromAssociatedItemOwnerError, TryFromGenericParamOwnerError,
-    TryFromPrimaryError, TryFromSecondaryError, TryFromSelfScopeOwnerError,
+    TryFromPrimaryError, TryFromSecondaryError, TryFromSelfScopeOwnerError, TryFromTypeScopeError,
     TryFromTypeUseOwnerError,
 };
 
 // --- semi-private ---
 // Would like to make these more private someday
-pub(in crate::parser) use internal::{GenerateTypeId, GeneratesAnyNodeId};
+pub(in crate::parser) use internal::GeneratesAnyNodeId;
 
 // Tests
 pub use internal::test_ids;
