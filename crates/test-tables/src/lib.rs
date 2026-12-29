@@ -9,6 +9,7 @@
 //! Use this crate from `tests/` in `syn_parser`. Its unit tests in `src/` would see two copies of `syn_parser`.
 //!
 //! To fill a table, work in one file of `tables/`: write the row, and delete the line of the item from `MISSING`.
+//! Where the parser is wrong, the row has the right value, and [`table::Row::known_fault`] the wrong one.
 
 pub mod args;
 pub mod assoc_args;

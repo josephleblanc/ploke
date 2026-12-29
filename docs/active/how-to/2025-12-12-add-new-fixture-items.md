@@ -14,6 +14,10 @@
       - A row has a key, the `ParanoidArgs` (fixture, `relative_file_path`, `expected_path`, `ItemKind`, cfgs), from which
         the ID is made again, and the `Expected…Node` with every value of the node. Write the values from the source,
         not from the output of the parser.
+      - `tables/parts.rs` has short forms for fields, variants, parameters and generic parameters. Their IDs are made again
+        from the row around them.
+      - If the parser is wrong, keep the right value in the row and add `.known_fault(path, found, reason)` to it. The row
+        fails once the parser is repaired.
       - Fields marked `#[expected(todo = ..)]` in the node type are not compared by value yet.
   3. Delete the line of the item from `MISSING` in the same file, and make its length smaller
       - In `fixture_nodes`, `fixture_types` and `file_dir_detection` (modules only), `nodes/ledger.rs` fails for an item

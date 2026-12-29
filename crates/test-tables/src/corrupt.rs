@@ -6,13 +6,21 @@
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use syn_parser::parser::expect::{Expect, mismatches};
+use syn_parser::parser::expect::Mismatch;
 
-use crate::fixtures::FixtureFile;
+/// Fields that hold IDs of types. A table does not see a change in them; the marks on the node structs say what does.
+const TYPES: [&str; 7] = [
+    "type_id",
+    "return_type",
+    "self_type",
+    "trait_type",
+    "bounds",
+    "default",
+    "subject",
+];
 
-/// Fields that hold IDs of types, and of parts that have no row of their own. A table does not see a change in them;
-/// the marks on the node structs say what does.
-const IDS: [&str; 5] = ["id", "type_id", "bounds", "default", "subject"];
+/// Lists of items that have rows of their own. This row only has their names.
+const ITEMS: [&str; 3] = ["methods", "assoc_consts", "assoc_types"];
 
 /// One change, in the place `pointer` of the JSON of a node.
 struct Change {
@@ -24,16 +32,15 @@ struct Change {
     is_null: bool,
 }
 
-/// Changes every value of `node`, and requires a report of just that value. Returns the number of changes.
+/// Changes every value of `node`, and requires that `check` reports just that value. Returns the number of changes.
 /// `examples` are other nodes of the same kind, which lend a value where this one has none.
 pub fn assert_each_is_reported<N>(
     node: &N,
-    want: &N::Want,
-    file: &FixtureFile,
+    check: impl Fn(&N) -> Vec<Mismatch>,
     examples: &[&N],
 ) -> usize
 where
-    N: Expect + PartialEq + Serialize + DeserializeOwned,
+    N: PartialEq + Serialize + DeserializeOwned,
 {
     let write = |node: &N| serde_json::to_value(node).expect("a node can be written");
     let original = write(node);
@@ -58,8 +65,8 @@ where
             );
             continue;
         };
-        let found = mismatches(want, &changed, &file.source);
-        let found: Vec<_> = found.into_iter().map(|found| found.path).collect();
+        let found = check(&changed).into_iter().map(|found| found.path);
+        let found: Vec<_> = found.collect();
         let path: Vec<_> = path.into_iter().collect();
         assert_eq!(found, path, "after a change at {pointer}");
         count += 1;
@@ -123,16 +130,22 @@ impl Changes {
             _ => {}
         }
         if is_id(value) {
+            // The ID of the node itself is not in its row: the node is looked up with it.
+            let path = (field == "id" && path != "id").then(|| path.to_string());
             assert!(
-                IDS.contains(&field),
+                field == "id" || TYPES.contains(&field),
                 "`{field}` holds an ID. Who checks it?"
             );
-            return self.add(pointer, vec![(None, other_id(value))]);
+            return self.add(pointer, vec![(path, other_id(value))]);
         }
         match value {
             Value::Null => {
-                let examples = self.examples_of(field).into_iter();
-                let tries = examples.chain([json!("other")]).map(here);
+                let mut examples = self.examples_of(field);
+                if TYPES.contains(&field) {
+                    // Some kinds never have one, such as a default of a generic parameter of a method.
+                    examples.extend(TYPES.iter().flat_map(|field| self.examples_of(field)));
+                }
+                let tries = examples.into_iter().chain([json!("other")]).map(here);
                 self.add(pointer, tries.collect());
             }
             Value::Bool(is_set) => self.add(pointer, vec![here(json!(!is_set))]),
@@ -179,8 +192,8 @@ impl Changes {
         for (index, value) in list.iter().enumerate() {
             let pointer = format!("{pointer}/{index}");
             let path = format!("{path}[{index}]");
-            if field == "attributes" {
-                // Compared as one value.
+            // An attribute is compared as one value, and of an item that has a row only the name.
+            if field == "attributes" || ITEMS.contains(&field) {
                 let mut other = value.clone();
                 other["name"] = json!("other");
                 self.add(&pointer, vec![(Some(path), other)]);

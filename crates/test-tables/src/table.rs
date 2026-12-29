@@ -3,10 +3,10 @@
 
 use std::fmt::{self, Debug};
 
-use ploke_core::ItemKind;
+use ploke_core::{ItemKind, NodeId};
 use serde::{Serialize, de::DeserializeOwned};
 use syn_parser::error::SynParserError;
-use syn_parser::parser::expect::{Expect, Mismatch, mismatches};
+use syn_parser::parser::expect::{Expect, Mismatch, Scope, all_mismatches, mismatches};
 use syn_parser::parser::graph::{CodeGraph, GraphAccess, GraphNode};
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::{ParsedCodeGraph, relations::SyntacticRelation};
@@ -71,6 +71,17 @@ pub trait RowArgs: Debug + Send + Sync {
     fn node_id(&self, kind: ItemKind) -> Result<AnyNodeId, SynParserError>;
     /// The module, impl or trait that the node belongs to.
     fn owner(&self, graph: &ParsedCodeGraph) -> Result<AnyNodeId, Mismatch>;
+    /// What the IDs of the parts of `node` are made from.
+    fn scope(&self, node: &dyn GraphNode) -> Scope;
+}
+
+fn scope(module: &[&str], node: &dyn GraphNode, cfgs: &[&str]) -> Scope {
+    Scope {
+        module: module.iter().map(ToString::to_string).collect(),
+        // The parser only makes synthetic IDs.
+        owner: NodeId::Synthetic(node.any_id().uuid()),
+        cfgs: cfgs.iter().map(ToString::to_string).collect(),
+    }
 }
 
 impl RowArgs for ParanoidArgs<'static> {
@@ -98,6 +109,14 @@ impl RowArgs for ParanoidArgs<'static> {
                 found: error.to_string(),
             })
     }
+
+    fn scope(&self, node: &dyn GraphNode) -> Scope {
+        scope(
+            self.expected_path,
+            node,
+            self.expected_cfg.unwrap_or_default(),
+        )
+    }
 }
 
 impl RowArgs for AssocParanoidArgs<'static> {
@@ -121,6 +140,13 @@ impl RowArgs for AssocParanoidArgs<'static> {
             found: error.to_string(),
         })
     }
+
+    fn scope(&self, node: &dyn GraphNode) -> Scope {
+        // Its own conditions come last.
+        let cfgs = self.expected_cfg.unwrap_or_default();
+        let around = cfgs.len().saturating_sub(node.cfgs().len());
+        scope(self.expected_path, node, &cfgs[..around])
+    }
 }
 
 /// One expected node.
@@ -129,13 +155,62 @@ pub struct Row<N: TableNode> {
     pub key: &'static str,
     pub args: N::Args,
     pub want: N::Want,
+    faults: Vec<KnownFault>,
+}
+
+/// A value that the parser gets wrong, while the row has the right one.
+struct KnownFault {
+    path: &'static str,
+    /// The wrong value, as a report shows it.
+    found: &'static str,
+    reason: &'static str,
 }
 
 pub fn row<N: TableNode>(key: &'static str, args: N::Args, want: N::Want) -> Row<N> {
-    Row { key, args, want }
+    Row {
+        key,
+        args,
+        want,
+        faults: Vec::new(),
+    }
 }
 
 impl<N: TableNode> Row<N> {
+    /// Accepts the wrong value `found` at `path`, and nothing else there. So the row fails when the parser is repaired,
+    /// and then this line has to go.
+    pub fn known_fault(
+        mut self,
+        path: &'static str,
+        found: &'static str,
+        reason: &'static str,
+    ) -> Self {
+        self.faults.push(KnownFault {
+            path,
+            found,
+            reason,
+        });
+        self
+    }
+
+    /// Every difference of `node` from the row that is not a known fault, and every known fault that is not there.
+    fn differences(&self, node: &N, file: &FixtureFile, scope: Scope) -> Vec<Mismatch> {
+        let mut found = all_mismatches(&self.want, node, &file.source, scope);
+        for fault in &self.faults {
+            let is_fault = |one: &Mismatch| one.path == fault.path && one.found == fault.found;
+            match found.iter().position(is_fault) {
+                Some(index) => drop(found.remove(index)),
+                // Another difference there, or around it.
+                None if found.iter().any(|one| fault.path.starts_with(&one.path)) => {}
+                None => found.push(Mismatch {
+                    path: fault.path.to_string(),
+                    expected: format!("the known fault {} ({})", fault.found, fault.reason),
+                    found: "something else. If it is right now, remove `known_fault`".to_string(),
+                }),
+            }
+        }
+        found
+    }
+
     fn title(&self) -> String {
         format!("{:?} {}", N::KIND, self.key)
     }
@@ -162,7 +237,7 @@ impl<N: TableNode> Row<N> {
             }
         };
         let node = N::cast(node).ok_or_else(|| format!("{title}: found a node of another kind"))?;
-        let mut found = mismatches(&self.want, node, &file.source);
+        let mut found = self.differences(node, &file, self.args.scope(node));
         found.extend(wrong_owner(&self.args, file.graph, node));
         match found.as_slice() {
             [] => Ok((node, file)),
@@ -309,7 +384,9 @@ impl<N: TableNode> Table<N> {
         assert!(!rows.is_empty(), "the table is empty");
         let examples: Vec<_> = rows.iter().map(|(_, node, _)| *node).collect();
         for (row, node, file) in &rows {
-            let count = assert_each_is_reported(*node, &row.want, file, &examples);
+            let scope = row.args.scope(*node);
+            let check = |changed: &N| row.differences(changed, file, scope.clone());
+            let count = assert_each_is_reported(*node, check, &examples);
             println!("{}: {count} changes", row.key);
         }
     }

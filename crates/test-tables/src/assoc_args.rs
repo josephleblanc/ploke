@@ -3,8 +3,7 @@
 //! The synthetic IDs use the owning [`ImplNodeId`] or [`TraitNodeId`] as
 //! `parent_scope_id`, as the visitor does (see `GeneratesAnyNodeId`).
 //!
-//! Phase 1 assumes merged cfgs are empty (no `#[cfg]` on enclosing module/impl/trait/method), so
-//! `expected_cfg` should be `None` or `Some(&[])`.
+//! `expected_cfg` has the conditions around and on the `impl` or `trait`, and then those of the item itself.
 
 use itertools::Itertools;
 use ploke_core::{ItemKind, NodeId, PackagePath};
@@ -38,7 +37,7 @@ pub struct AssocParanoidArgs<'a> {
     pub owner: AssocOwner<'a>,
     /// Name of the item (`ident` in `NodeId::generate_synthetic`).
     pub ident: &'a str,
-    /// Optional cfg strings for hashing; Phase 1: `None` or empty (merged cfgs empty).
+    /// The conditions on the module, the `impl` or `trait`, and last on the item itself.
     pub expected_cfg: Option<&'a [&'a str]>,
 }
 

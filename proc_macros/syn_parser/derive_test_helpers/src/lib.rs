@@ -10,6 +10,9 @@
 //! |---|---|---|
 //! | none | the value | the normal case |
 //! | `#[expected(checked_by = TypeSlots)]` | the outline | another test checks the value: a variant of `CheckedBy` |
+//! | `#[expected(checked_by = OwnRow)]` | the names | for the items in an impl or a trait, which have rows of their own |
+//! | `#[expected(rule = BodyOf)]` | what that `Rule` says | the type of the field does not say how to compare it |
+//! | `#[expected(part = Field)]` | nothing | the `id` of a field or variant, which is made again from the row around it |
 //! | `#[expected(todo = outline)]` | the outline | not compared by value **yet** |
 //! | `#[expected(todo = ignored)]` | nothing | not compared at all **yet** |
 //!
@@ -23,10 +26,12 @@ extern crate proc_macro;
 use proc_macro::TokenStream;
 use proc_macro_error::{abort, proc_macro_error};
 use quote::{format_ident, quote};
-use syn::{parse_macro_input, spanned::Spanned, Data, DeriveInput, Field, Fields, Ident, Type};
+use syn::{Data, DeriveInput, Field, Fields, Ident, Type, parse_macro_input, spanned::Spanned};
 
 enum Mark {
     CheckedBy(Ident),
+    Rule(Ident),
+    Part(Ident),
     Outline,
     Ignored,
 }
@@ -41,12 +46,16 @@ fn mark(field: &Field) -> Option<Mark> {
             let value: Ident = meta.value()?.parse()?;
             marks.push(if meta.path.is_ident("checked_by") {
                 Mark::CheckedBy(value)
+            } else if meta.path.is_ident("rule") {
+                Mark::Rule(value)
+            } else if meta.path.is_ident("part") {
+                Mark::Part(value)
             } else if meta.path.is_ident("todo") && value == "outline" {
                 Mark::Outline
             } else if meta.path.is_ident("todo") && value == "ignored" {
                 Mark::Ignored
             } else {
-                let known = "`checked_by = ..`, `todo = outline` or `todo = ignored`";
+                let known = "`checked_by = ..`, `rule = ..`, `part = ..`, `todo = outline` or `todo = ignored`";
                 return Err(meta.error(format!("expected {known}")));
             });
             Ok(())
@@ -88,6 +97,8 @@ pub fn derive_expected_data(input: TokenStream) -> TokenStream {
         _ => abort!(input.span(), "ExpectedData only supports structs"),
     };
 
+    // The span and the hash of this node belong together, not to those of a node around it.
+    let mut context = quote! { cx.for_node() };
     let mut row_fields = Vec::new();
     let mut checks = Vec::new();
     for field in fields {
@@ -104,9 +115,41 @@ pub fn derive_expected_data(input: TokenStream) -> TokenStream {
             continue;
         };
         let has_outline = !matches!(mark, Mark::Ignored);
+        if let Mark::Part(kind) = &mark {
+            context = quote! {
+                cx.for_part(
+                    ploke_core::ItemKind::#kind, want.name.into(), &want.cfgs, got.#name.into(), at, out,
+                )
+            };
+            continue;
+        }
+        if let Mark::Rule(rule) = &mark {
+            let rule =
+                quote! { <crate::parser::expect::#rule as crate::parser::expect::Rule<#ty>> };
+            row_fields.push(quote! { pub #name: #rule::Want });
+            checks.push(quote! {
+                #rule::diff(
+                    &want.#name, &got.#name, cx, &crate::parser::expect::field(at, stringify!(#name)), out,
+                );
+            });
+            continue;
+        }
         if let Mark::CheckedBy(by) = mark {
             // Does not compile if there is no such variant.
             checks.push(quote! { let _ = crate::parser::expect::CheckedBy::#by; });
+            if by == "OwnRow" {
+                row_fields.push(quote! { pub #name: Vec<&'static str> });
+                checks.push(quote! {
+                    <Vec<String> as crate::parser::expect::Expect>::diff(
+                        &want.#name,
+                        &crate::parser::expect::names(&got.#name),
+                        cx,
+                        &crate::parser::expect::field(at, stringify!(#name)),
+                        out,
+                    );
+                });
+                continue;
+            }
             if by == "TypeSlots" && outline(ty).is_none() {
                 checks.push(quote! {
                     crate::parser::expect::synthetic(
@@ -156,8 +199,7 @@ pub fn derive_expected_data(input: TokenStream) -> TokenStream {
                 at: &str,
                 out: &mut Vec<crate::parser::expect::Mismatch>,
             ) {
-                // The span and the hash of this node belong together, not to those of a node around it.
-                let cx = &mut cx.for_node();
+                let cx = &mut #context;
                 #(#checks)*
             }
         }

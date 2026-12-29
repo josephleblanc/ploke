@@ -2,7 +2,7 @@
 
 mod tests {
     use ploke_core::ItemKind;
-    use ploke_test_tables::table::{Row, wrong_owner};
+    use ploke_test_tables::table::{row, wrong_owner};
     use ploke_test_tables::{FixtureFile, ParanoidArgs, init_log};
     use syn_parser::parser::ParsedCodeGraph;
     use syn_parser::parser::expect::{HashOf, Src};
@@ -48,12 +48,7 @@ mod tests {
         want: ExpectedStructNode,
     ) -> Result<(&'static StructNode, FixtureFile), String> {
         init_log();
-        Row {
-            key: "row",
-            args,
-            want,
-        }
-        .check()
+        row::<StructNode>("row", args, want).check()
     }
 
     fn message(args: ParanoidArgs<'static>, want: ExpectedStructNode) -> String {
@@ -81,6 +76,23 @@ tests/fixture_crates/fixture_nodes/src/structs.rs:9  Struct row
 values that differ: 3
 "#;
         assert_eq!(message(ARGS, row), expected);
+    }
+
+    /// The right values are in the row, so they become wrong here by a change of the row.
+    #[test]
+    fn a_known_fault_is_accepted_until_it_is_repaired() {
+        let with_fault = |found| {
+            let mut want = want();
+            want.docstring = Some("A pair.");
+            row::<StructNode>("row", ARGS, want).known_fault("docstring", found, "no reason")
+        };
+        assert!(with_fault("None").check().is_ok());
+        let other = with_fault("Some(\"Pair.\")").check().err();
+        assert!(other.expect("another value").contains("docstring"));
+        let repaired =
+            row::<StructNode>("row", ARGS, want()).known_fault("docstring", "None", "no reason");
+        let message = repaired.check().err().expect("the fault is gone");
+        assert!(message.contains("remove `known_fault`"), "{message}");
     }
 
     #[test]

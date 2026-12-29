@@ -42,7 +42,7 @@ impl StructNode {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct FieldNode {
-    #[expected(todo = ignored)]
+    #[expected(part = Field)]
     pub id: FieldNodeId, // Use typed ID
     pub name: Option<String>,
     #[expected(checked_by = TypeSlots)]
