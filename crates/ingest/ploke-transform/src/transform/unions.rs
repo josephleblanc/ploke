@@ -27,10 +27,7 @@ pub(super) fn transform_unions(
         }
 
         // Add generic parameters
-        for (i, generic_param) in onion.generic_params.into_iter().enumerate() {
-            let (table, row) = process_generic_params(union_any_id, i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(db, union_any_id, onion.generic_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;

@@ -28,6 +28,8 @@ pub(super) fn transform_type_aliases(
 
             db.put_row(attr_schema.relation, attr_params)?;
         }
+
+        transform_generics(db, type_alias.id.as_any(), type_alias.generic_params)?;
     }
 
     Ok(())
@@ -43,7 +45,10 @@ mod tests {
         nodes::{TypeAliasNode, TypeDefNode},
     };
 
-    use crate::schema::{primary_nodes::TypeAliasNodeSchema, secondary_nodes::AttributeNodeSchema};
+    use crate::schema::{
+        create_and_insert_generic_schema, primary_nodes::TypeAliasNodeSchema,
+        secondary_nodes::AttributeNodeSchema,
+    };
 
     use super::transform_type_aliases;
     #[test]
@@ -62,6 +67,7 @@ mod tests {
 
         // create and insert attribute schema
         AttributeNodeSchema::create_and_insert_schema(&db)?;
+        create_and_insert_generic_schema(&db)?;
         TypeAliasNodeSchema::create_and_insert_schema(&db)?;
 
         // transform and insert impls into cozo

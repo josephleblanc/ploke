@@ -1117,10 +1117,9 @@ impl Database {
         params.insert("id".to_string(), DataValue::Uuid(UuidWrapper(node_id)));
 
         let rows = self.run_script(
-            // TODO(type-graph-const-generics): replace the name fallback once
-            // type aliases expose const generic params as first-class DB
-            // relations. The backup fixture currently preserves the alias
-            // expansion but not the alias-owned `generic_const` row.
+            // TODO(type-graph-const-generics): ask `generic_const` for a row owned
+            // by the alias in place of the name. A crate stored now has it; the
+            // backup fixture was made before and has to be made again first.
             r#"?[id] :=
                 id = $id,
                 *type_alias { id, name @ 'NOW' },

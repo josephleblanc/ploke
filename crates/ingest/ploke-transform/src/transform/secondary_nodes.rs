@@ -1,4 +1,4 @@
-use syn_parser::parser::types::GenericParamKind;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 
 use super::*;
 use crate::schema::secondary_nodes::{
@@ -86,10 +86,23 @@ pub(super) fn process_params(
     param_params
 }
 
-pub(super) fn process_generic_params(
+/// Stores the parameters in the `<..>` of any item that can have them. As in rustc, one way for every kind of owner.
+pub(super) fn transform_generics(
+    db: &impl PutRow,
+    owner: AnyNodeId,
+    params: Vec<GenericParamNode>,
+) -> Result<(), TransformError> {
+    for (i, param) in params.into_iter().enumerate() {
+        let (table, row) = process_generic_params(owner, i as i64, param);
+        db.put_row(table, row)?;
+    }
+    Ok(())
+}
+
+fn process_generic_params(
     any_id: AnyNodeId,
     i: i64,
-    generic_param: syn_parser::parser::types::GenericParamNode,
+    generic_param: GenericParamNode,
 ) -> (&'static str, BTreeMap<String, DataValue>) {
     let cozo_id: DataValue = generic_param.id.into();
     let name: DataValue = generic_param

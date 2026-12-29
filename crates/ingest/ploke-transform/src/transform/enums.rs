@@ -40,10 +40,7 @@ pub(super) fn transform_enums(
         db.put_row(schema.relation, enm_params)?;
 
         // Add generic parameters
-        for (i, generic_param) in enm.generic_params.into_iter().enumerate() {
-            let (table, row) = process_generic_params(enm_any_id, i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(db, enm_any_id, enm.generic_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;

@@ -3,8 +3,7 @@ use tracing::instrument;
 
 use crate::{
     macro_traits::CommonFields,
-    schema::assoc_nodes::MethodNodeSchema,
-    transform::impls::{process_methods, transform_assoc_consts, transform_assoc_types},
+    transform::impls::{transform_assoc_consts, transform_assoc_types, transform_methods},
 };
 
 use super::*;
@@ -30,15 +29,10 @@ pub(super) fn transform_traits(
             db.put_row(attr_schema.relation, attr_params)?;
         }
 
-        let method_schema = &MethodNodeSchema::SCHEMA;
-        let mut method_ids: Vec<DataValue> = Vec::new();
-        for method in trayt.methods.into_iter() {
-            method_ids.push(method.cozo_id());
-            let method_params = process_methods(trayt_any_id, method);
-            db.put_row(method_schema.relation, method_params)?;
-        }
+        let method_ids = transform_methods(db, trayt.id.into(), trayt.methods)?;
         transform_assoc_consts(db, trayt.id.into(), trayt.assoc_consts)?;
         transform_assoc_types(db, trayt.id.into(), trayt.assoc_types)?;
+        transform_generics(db, trayt_any_id, trayt.generic_params)?;
         let cozo_methods = if method_ids.is_empty() {
             DataValue::Null
         } else {
@@ -61,6 +55,7 @@ mod tests {
 
     use crate::schema::{
         assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
+        create_and_insert_generic_schema,
         primary_nodes::TraitNodeSchema,
         secondary_nodes::AttributeNodeSchema,
     };
@@ -82,6 +77,7 @@ mod tests {
 
         // create and insert attribute schema
         AttributeNodeSchema::create_and_insert_schema(&db)?;
+        create_and_insert_generic_schema(&db)?;
         // create and insert method schema
         MethodNodeSchema::create_and_insert_schema(&db)?;
         AssocConstNodeSchema::create_and_insert_schema(&db)?;

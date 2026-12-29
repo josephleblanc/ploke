@@ -30,10 +30,7 @@ pub(super) fn transform_functions(
         }
 
         // Add generic parameters
-        for (i, generic_param) in function.generic_params.into_iter().enumerate() {
-            let (table, row) = process_generic_params(function_any_id, i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(db, function_any_id, function.generic_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
@@ -166,8 +163,7 @@ mod test {
     use crate::error::TransformError;
     use crate::schema::primary_nodes::FunctionNodeSchema;
     use crate::schema::secondary_nodes::ParamNodeSchema;
-    use crate::transform::PutRow;
-    use crate::transform::functions::{process_func, process_generic_params};
+    use crate::transform::functions::{process_func, transform_generics};
     // use ploke_test_utils::init_test_tracing;
 
     #[test]
@@ -358,11 +354,7 @@ mod test {
 
         // This function doesn't have any generics, so this is kind of a non-op,
         // but good to check it works on targets without generics as well I suppose.
-        for (i, generic_param) in func_node.generic_params.into_iter().enumerate() {
-            let (table, row) =
-                process_generic_params(func_node.id.as_any(), i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(&db, func_node.id.as_any(), func_node.generic_params)?;
 
         Ok(())
     }

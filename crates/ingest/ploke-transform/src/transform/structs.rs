@@ -26,10 +26,7 @@ pub(super) fn transform_structs(
         }
 
         // Add generic parameters
-        for (i, generic_param) in strukt.generic_params.into_iter().enumerate() {
-            let (table, row) = process_generic_params(struct_any_id, i as i64, generic_param);
-            db.put_row(table, row)?;
-        }
+        transform_generics(db, struct_any_id, strukt.generic_params)?;
 
         // Add attributes
         let attr_schema = AttributeNodeSchema::SCHEMA;
