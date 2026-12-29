@@ -150,4 +150,4 @@ Direction from the owner (2026-12-29), for when this work starts:
 - Low priority, a convenience and not correctness: methods that find their impl by byte offsets. Only if there is a good fix
 - Move the tables and macros into a shared test utility crate. `ploke-test-utils` itself pulls in `ploke-db` and `ploke-transform`, so the parser's tests would have to build those: use a small crate beside it, or split it
 - Types as source text: proposed, "otherwise seems reasonable"
-- How rustc fits is still being discussed. rustdoc replaces private type aliases by their contents (`p: Point` shows as `(i32, i32)`), leaves out code that `cfg` switches off, and gives line and column instead of bytes
+- How rustc fits is still being discussed. rustdoc replaces type aliases that cannot be reached from outside the crate by their contents (in `fixture_types`, `p: Point` stays `Point` on line 13 and becomes `(i32, i32)` on line 104, inside a private module), leaves out code that `cfg` switches off, and gives line and column instead of bytes
