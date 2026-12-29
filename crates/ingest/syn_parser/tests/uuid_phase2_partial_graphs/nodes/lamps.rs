@@ -36,6 +36,8 @@ const fn at(
 
 /// `impl Lamp`
 const LAMP: AssocOwner = AssocOwner::Impl { span: (390, 552) };
+/// `impl Bits`
+const BITS: AssocOwner = AssocOwner::Impl { span: (1383, 1429) };
 /// `impl Form for Lamp`
 const FORM: AssocOwner = AssocOwner::Impl { span: (553, 682) };
 
@@ -73,7 +75,7 @@ item_rows! {
             "crate",
             "fixture_lamps/src/lib.rs",
             vec!["Form", "shapes::*", "inner", "Nothing", "base"],
-            (19, 0, true),
+            (20, 0, true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
@@ -331,6 +333,16 @@ item_rows! {
         where_bounds: vec![],
         cfgs: vec![],
     },
+    impl_bits: at(ItemKind::Impl, LIB, ROOT, "impl Bits") => ExpectedImplNode {
+        text: whole("impl Bits { pub fn taken(self: Box<Self>) {} }"),
+        has_trait: false,
+        methods: vec!["taken"],
+        assoc_consts: vec![],
+        assoc_types: vec![],
+        generic_params: vec![],
+        where_bounds: vec![],
+        cfgs: vec![],
+    },
     impl_form_for_lamp: at(ItemKind::Impl, LIB, ROOT, "impl Form for Lamp < '_ , '_ >") => ExpectedImplNode {
         text: text("impl Form for Lamp<'_, '_> {", "\n}"),
         has_trait: true,
@@ -428,6 +440,12 @@ item_rows! {
             "glow",
             "/// Lights up.\n    pub(crate) fn glow(&mut self, mut level: u8) -> bool { level += 1; level > 0 }",
         )
+    },
+    // With a type written out, `self` is still `self`.
+    method_taken: in_impl(BITS, "taken") => ExpectedMethodNode {
+        visibility: Public,
+        return_type_is_some: false,
+        ..method("taken", "pub fn taken(self: Box<Self>) {}")
     },
     method_area: in_impl(FORM, "area") => method("area", "fn area(&self) -> Self::Unit { (0, 0) }"),
     method_area_of_shape: in_shape("area") => ExpectedMethodNode {

@@ -13,7 +13,9 @@ use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
-use super::type_processing_syn1::{get_or_create_trait_bound_type, get_or_create_type};
+use super::type_processing_syn1::{
+    get_or_create_trait_bound_type, get_or_create_trait_type, get_or_create_type,
+};
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -70,15 +72,6 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
             }
         }
         Visibility::Inherited => VisibilityKind::Inherited,
-    }
-}
-
-fn trait_bound_from_path_syn1(path: syn1::Path) -> syn1::TraitBound {
-    syn1::TraitBound {
-        paren_token: None,
-        modifier: syn1::TraitBoundModifier::None,
-        lifetimes: None,
-        path,
     }
 }
 
@@ -172,10 +165,11 @@ impl<'a> CodeVisitor<'a> {
                 };
 
                 Some(crate::parser::nodes::ParamData {
+                    // `self: Box<Self>` is no receiver in `syn` 1.
+                    is_self: name.as_deref() == Some("self"),
                     name,
                     type_id,
                     is_mutable,
-                    is_self: false,
                 })
             }
             FnArg::Receiver(receiver) => {
@@ -1988,8 +1982,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Process trait type if it's a trait impl
         let trait_type_id = item_impl.trait_.as_ref().map(|(_, path, _)| {
-            let trait_bound = trait_bound_from_path_syn1(path.clone());
-            get_or_create_trait_bound_type(self.state, &trait_bound)
+            let path = path.clone();
+            let ty = syn1::Type::Path(syn1::TypePath { qself: None, path });
+            get_or_create_trait_type(self.state, &ty)
         });
 
         // Process associated items

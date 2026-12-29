@@ -44,3 +44,4 @@ use shapes::inner::{self, Unit as Nothing};
 extern crate std as base;
 #[cfg(feature = "dim")]
 pub struct Gone;
+impl Bits { pub fn taken(self: Box<Self>) {} }

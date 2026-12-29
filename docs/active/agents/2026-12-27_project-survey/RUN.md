@@ -148,3 +148,6 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 - 2026-12-29: **Task 2, step 6.** Each variant of 9 enums occurs in `fixture_lamps` (procedural macros in `fixture_proc_macros`), or is listed with the reason why not. A new variant does not compile until it is listed; a reason that is out of date fails.
   Three have a reason: the relations `Sibling` (nothing makes it) and `ReExports` (only `process_export_rels` makes it, which only switched-off tests call), and the type `Inferred` (`_` is only valid inside bodies, whose types are not parsed).
   Added to the fixture: a type made by a macro, `pub type Byte = byte!();`. It becomes `u8` with task 4.
+- 2026-12-29: **Task 2, step 7.** Edition 2015 has a visitor of its own, which no table of rows covered. Now a test reads every fixture with both and compares each node, relation and type, so the tables hold for both.
+  Before: `fn poll(self: Pin<&mut Self>)` in a package of edition 2015 had a parameter named `self` that was not marked as `self`. After: marked. Unchanged: later editions; no ID is made in another way.
+  Two faults found and fixed (F121). The fixtures showed one of them; the other came from 269 real packages (a check that is not kept, 22 s), and `fixture_lamps` has such a method now.

@@ -28,3 +28,12 @@ pub(crate) fn get_or_create_trait_bound_type(
         .expect("syn1 trait bound should parse as syn2 trait bound");
     super::type_processing::get_or_create_trait_bound_type(state, &syn2_bound)
 }
+
+/// The trait of an `impl`.
+pub(crate) fn get_or_create_trait_type(
+    state: &mut VisitorState,
+    ty: &syn1::Type,
+) -> TraitTypeUseId {
+    let syn2_ty = convert_type_syn1_to_syn2(ty);
+    super::type_processing::get_or_create_trait_type(state, &syn2_ty)
+}
