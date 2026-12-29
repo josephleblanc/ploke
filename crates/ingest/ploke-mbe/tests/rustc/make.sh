@@ -1,0 +1,43 @@
+#!/bin/sh
+# Saves what rustc makes of the files here: `sh make.sh` in this folder. The first two lines of each result say with
+# what it was made. `RUSTC_BOOTSTRAP=1` lets the stable rustc show its expansions.
+export RUSTC_BOOTSTRAP=1
+
+save() {
+    command="rustc --edition $2 --emit metadata -o /tmp/ploke-mbe-expansions $3 $1.rs"
+    rustc --version > "$1.txt"
+    echo "RUSTC_BOOTSTRAP=1 $command" >> "$1.txt"
+    # Without the lines that show the source.
+    $command 2>&1 | sed '/^ *[0-9]* *|/d' >> "$1.txt"
+}
+
+save accepted 2024 -Ztrace-macros
+save accepted_2018 2018 -Ztrace-macros
+save unstable 2024 -Ztrace-macros
+save rejected 2024 --error-format=short
+save rejected_unstable 2024 --error-format=short
+save depth 2024 --error-format=short
+
+# Only which rule matched: `line: kind=rule`, or `kind=error`.
+save starts 2024 -Ztrace-macros
+awk '
+    NR <= 2 { print }
+    / --> / { split($2, place, ":"); line = place[2] }
+    /expanding `as_/ {
+        kind = $4; sub("`as_", "", kind); sub("!", "", kind)
+        found[line, kind] = "error"
+        if (!(line in lines)) { lines[line]; order[++count] = line }
+        kinds[line] = kinds[line] " " kind
+    }
+    /note: to ``/ { if (kind) found[line, kind] = "first"; kind = "" }
+    /note: to `const _/ { if (kind) found[line, kind] = "second"; kind = "" }
+    END {
+        for (at = 1; at <= count; at++) {
+            line = order[at]
+            text = line ":"
+            number = split(kinds[line], names, " ")
+            for (k = 1; k <= number; k++) text = text " " names[k] "=" found[line, names[k]]
+            print text
+        }
+    }
+' starts.txt > starts.table && mv starts.table starts.txt
