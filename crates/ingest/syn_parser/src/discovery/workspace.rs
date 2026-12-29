@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cargo_toml::Manifest;
+use cargo_toml::{Dependency, Manifest, Workspace};
 use itertools::Itertools;
 use ploke_core::workspace_glob::expand_simple_workspace_member;
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,7 @@ use crate::discovery::ManifestCtx;
 use crate::discovery::ManifestKind;
 use crate::discovery::WithDiscoveryManifestCargoToml;
 use crate::discovery::WithDiscoveryManifestRead;
+use crate::resolve::module_tree::PathNormalize;
 
 /// Partial view of a manifest that may or may not declare workspace metadata. `workspace = None`
 /// signals that the inspected manifest isn't a workspace boundary.
@@ -26,6 +28,7 @@ pub struct WorkspaceMetadataSection {
     pub path: PathBuf,
     pub exclude: Option<Vec<PathBuf>>,
     pub resolver: Option<String>,
+    /// All packages that Cargo counts as members, sorted: more than the manifest lists under `members`.
     pub members: Vec<PathBuf>,
     pub package: Option<WorkspacePackageMetadata>,
 }
@@ -92,13 +95,13 @@ impl WorkspacePackageMetadata {
 /// assert_eq!(version, "7.8.9");
 /// ```
 pub fn resolve_workspace_version(crate_root: &Path) -> Result<String, DiscoveryError> {
-    let (workspace_manifest_path, workspace_metadata) = locate_workspace_manifest(crate_root)?;
+    // Asked for each member, so it does not look for the members.
+    let (workspace_manifest_path, manifest) = nearest_workspace_manifest(crate_root)?;
 
-    workspace_metadata
+    manifest
         .workspace
-        .as_ref()
-        .and_then(|section| section.package.as_ref())
-        .and_then(|package| package.version.clone())
+        .and_then(|workspace| workspace.package)
+        .and_then(|package| package.version)
         .ok_or_else(|| DiscoveryError::WorkspacePackageVersionMissing {
             crate_path: crate_root.to_path_buf(),
             manifest_path: workspace_manifest_path.clone(),
@@ -141,6 +144,13 @@ pub fn resolve_workspace_version(crate_root: &Path) -> Result<String, DiscoveryE
 pub fn locate_workspace_manifest(
     crate_root: &Path,
 ) -> Result<(PathBuf, WorkspaceManifestMetadata), DiscoveryError> {
+    let (path, manifest) = nearest_workspace_manifest(crate_root)?;
+    let root = path.parent().unwrap_or(crate_root);
+    let metadata = WorkspaceManifestMetadata::new(root, &manifest)?;
+    Ok((path, metadata))
+}
+
+fn nearest_workspace_manifest(crate_root: &Path) -> Result<(PathBuf, Manifest), DiscoveryError> {
     let mut current_dir = Some(crate_root);
     let target_crate_path = crate_root.to_path_buf();
 
@@ -151,24 +161,11 @@ pub fn locate_workspace_manifest(
             continue;
         }
 
-        let metadata =
-            try_parse_manifest(dir, ManifestKind::AncestorWorkspace).map_err(|mut e| {
-                if let DiscoveryError::ManifestRead {
-                    ref mut crate_path, ..
-                } = e
-                {
-                    *crate_path = Some(target_crate_path.clone());
-                } else if let DiscoveryError::ManifestParse {
-                    ref mut crate_path, ..
-                } = e
-                {
-                    *crate_path = Some(target_crate_path.clone());
-                }
-                e
-            })?;
+        let manifest = read_manifest(dir, ManifestKind::AncestorWorkspace)
+            .map_err(|e| for_crate(e, &target_crate_path))?;
 
-        if metadata.workspace.is_some() {
-            return Ok((candidate_manifest, metadata));
+        if manifest.workspace.is_some() {
+            return Ok((candidate_manifest, manifest));
         }
 
         current_dir = dir.parent();
@@ -193,6 +190,11 @@ pub fn try_parse_manifest(
     target_dir: &Path,
     kind: ManifestKind,
 ) -> Result<WorkspaceManifestMetadata, DiscoveryError> {
+    let manifest = read_manifest(target_dir, kind)?;
+    WorkspaceManifestMetadata::new(target_dir, &manifest)
+}
+
+fn read_manifest(target_dir: &Path, kind: ManifestKind) -> Result<Manifest, DiscoveryError> {
     let candidate_manifest = target_dir.join("Cargo.toml");
     let ctx = ManifestCtx {
         kind,
@@ -206,44 +208,113 @@ pub fn try_parse_manifest(
     let content = fs::read_to_string(&candidate_manifest)
         .with_discovery_err(ctx.clone())
         .for_read()?;
-    let manifest: Manifest = Manifest::from_str(&content)
+    Manifest::from_str(&content)
         .with_discovery_err(ctx.with_content(&content))
-        .for_cargo_toml()?;
+        .for_cargo_toml()
+}
 
-    let workspace_root =
-        candidate_manifest
-            .parent()
-            .ok_or_else(|| DiscoveryError::ParentNotFound {
-                workspace_path: candidate_manifest.clone(),
-            })?;
-
-    let workspace = manifest.workspace.map(|ws| {
-        let mut members: Vec<PathBuf> = ws
-            .members
-            .iter()
-            .flat_map(|m| expand_simple_workspace_member(workspace_root, Path::new(m)))
-            .collect();
-        members.sort();
-        members.dedup();
-
-        let exclude = if ws.exclude.is_empty() {
-            None
-        } else {
-            Some(ws.exclude.iter().map(|e| workspace_root.join(e)).collect())
+impl WorkspaceManifestMetadata {
+    fn new(root: &Path, manifest: &Manifest) -> Result<Self, DiscoveryError> {
+        let Some(workspace) = &manifest.workspace else {
+            return Ok(Self { workspace: None });
         };
+        let section = WorkspaceMetadataSection {
+            path: root.to_path_buf(),
+            exclude: (!workspace.exclude.is_empty())
+                .then(|| workspace.exclude.iter().map(|e| root.join(e)).collect()),
+            resolver: workspace.resolver.map(|r| r.to_string()),
+            members: member_roots(root, manifest.package.is_some(), workspace)?,
+            package: workspace
+                .package
+                .as_ref()
+                .map(|p| WorkspacePackageMetadata {
+                    version: p.version.clone(),
+                }),
+        };
+        Ok(Self {
+            workspace: Some(section),
+        })
+    }
+}
 
-        WorkspaceMetadataSection {
-            path: workspace_root.to_path_buf(),
-            exclude,
-            resolver: ws.resolver.map(|r| r.to_string()),
-            members,
-            package: ws.package.as_ref().map(|p| WorkspacePackageMetadata {
-                version: p.version.clone(),
-            }),
+/// The folders of the packages that Cargo counts as members: the package in the workspace's own manifest,
+/// those that `members` lists, and each package that one of these has as a path dependency, if it is inside
+/// the workspace folder or names this workspace. `exclude` leaves out what is below a folder, unless
+/// `members` lists that too.
+fn member_roots(
+    root: &Path,
+    has_package: bool,
+    workspace: &Workspace,
+) -> Result<Vec<PathBuf>, DiscoveryError> {
+    let root = &root.normalize();
+    let lists = |folders: &[String], package: &Path| {
+        let mut folders = folders.iter().map(|folder| root.join(folder).normalize());
+        folders.any(|folder| package.starts_with(folder))
+    };
+    let listed = workspace
+        .members
+        .iter()
+        .flat_map(|member| expand_simple_workspace_member(root, Path::new(member)))
+        .chain(has_package.then(|| root.to_path_buf()));
+    let mut open: Vec<_> = listed.map(|path| (path.normalize(), None)).collect();
+    let mut found = BTreeSet::new();
+    while let Some((package, user)) = open.pop() {
+        let is_excluded =
+            lists(&workspace.exclude, &package) && !lists(&workspace.members, &package);
+        if is_excluded || found.contains(&package) {
+            continue;
         }
-    });
+        let manifest =
+            read_manifest(&package, ManifestKind::Crate).map_err(|e| for_crate(e, &package))?;
+        let names_root = || {
+            let named = manifest.package.as_ref()?.workspace.as_ref()?;
+            Some(package.join(named).normalize() == *root)
+        };
+        if user.is_some() && !package.starts_with(root) && names_root() != Some(true) {
+            continue;
+        }
+        let used = path_dependencies(&package, &manifest, root, workspace);
+        open.extend(used.into_iter().map(|path| (path, Some(package.clone()))));
+        found.insert(package);
+    }
+    Ok(found.into_iter().collect())
+}
 
-    Ok(WorkspaceManifestMetadata { workspace })
+/// The folders of the packages that `manifest` names by path, in any of its dependency tables.
+fn path_dependencies(
+    package: &Path,
+    manifest: &Manifest,
+    root: &Path,
+    workspace: &Workspace,
+) -> Vec<PathBuf> {
+    let targets = manifest.target.values();
+    targets
+        .flat_map(|t| [&t.dependencies, &t.dev_dependencies, &t.build_dependencies])
+        .chain([
+            &manifest.dependencies,
+            &manifest.dev_dependencies,
+            &manifest.build_dependencies,
+        ])
+        .flatten()
+        .filter_map(|(name, dependency)| match dependency {
+            Dependency::Inherited(_) => {
+                let shared = workspace.dependencies.get(name)?.detail()?;
+                Some(root.join(shared.path.as_ref()?))
+            }
+            _ => Some(package.join(dependency.detail()?.path.as_ref()?)),
+        })
+        .map(|path| path.normalize())
+        .collect()
+}
+
+/// Says for which package a manifest was read.
+fn for_crate(mut error: DiscoveryError, package: &Path) -> DiscoveryError {
+    if let DiscoveryError::ManifestRead { crate_path, .. }
+    | DiscoveryError::ManifestParse { crate_path, .. } = &mut error
+    {
+        *crate_path = Some(package.to_path_buf());
+    }
+    error
 }
 
 #[derive(Clone, Debug, Default)]
@@ -444,7 +515,7 @@ edition = "2021"
         // --- nested/common crate setup ---
         let nested_dir = workspace_root.join("nested");
 
-        let common_root = nested_dir.join("test-common");
+        let common_root = nested_dir.join("common");
         fs::create_dir_all(common_root.join("src")).unwrap();
         fs::write(
             common_root.join("Cargo.toml"),
@@ -564,5 +635,176 @@ members = [
         assert_eq!(workspace.package_version(), Some("0.2.0"));
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod members {
+    use super::*;
+    use tempfile::{TempDir, tempdir};
+
+    /// Packages of `(folder, rest of the manifest)`.
+    fn write(packages: &[(&str, &str)]) -> TempDir {
+        let root = tempdir().unwrap();
+        for (folder, rest) in packages {
+            let name = folder.replace(['/', '.'], "_");
+            let package = root.path().join("ws").join(folder);
+            fs::create_dir_all(package.join("src")).unwrap();
+            fs::write(package.join("src/lib.rs"), "").unwrap();
+            let head = format!("[package]\nname = \"p{name}\"\nversion = \"0.1.0\"\n");
+            fs::write(package.join("Cargo.toml"), head + *rest).unwrap();
+        }
+        root
+    }
+
+    fn found(root: &TempDir) -> Vec<String> {
+        let path = root.path().join("ws");
+        let manifest = try_parse_manifest(&path, ManifestKind::WorkspaceRoot).unwrap();
+        folders(root, manifest.workspace.unwrap().members)
+    }
+
+    fn folders(root: &TempDir, paths: Vec<PathBuf>) -> Vec<String> {
+        let inside = |path: PathBuf| path.strip_prefix(root.path()).unwrap().to_path_buf();
+        let paths = paths.into_iter().map(inside);
+        paths.map(|path| path.display().to_string()).collect()
+    }
+
+    /// What Cargo says about the same folder.
+    fn cargo_members(root: &TempDir) -> Vec<String> {
+        let output = std::process::Command::new(env!("CARGO"))
+            .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
+            .current_dir(root.path().join("ws"))
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{text}");
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let packages = json["packages"].as_array().unwrap().iter();
+        let manifests = packages.map(|package| package["manifest_path"].as_str().unwrap());
+        let mut paths: Vec<_> = manifests
+            .map(|path| Path::new(path).parent().unwrap().to_path_buf())
+            .collect();
+        paths.sort();
+        folders(root, paths)
+    }
+
+    fn check(packages: &[(&str, &str)], expected: &[&str]) {
+        let root = write(packages);
+        assert_eq!(found(&root), expected);
+        assert_eq!(cargo_members(&root), expected, "Cargo's own answer");
+    }
+
+    #[test]
+    fn package_of_the_workspace_manifest_is_a_member() {
+        check(&[("", "[workspace]\n")], &["ws"]);
+        check(
+            &[
+                ("", "[workspace]\nmembers = [\"a\"]\n"),
+                ("a", ""),
+                ("b", ""),
+            ],
+            &["ws", "ws/a"],
+        );
+        check(
+            &[("", "[workspace]\nmembers = [\".\", \"./a\"]\n"), ("a", "")],
+            &["ws", "ws/a"],
+        );
+    }
+
+    #[test]
+    fn path_dependencies_inside_the_workspace_are_members() {
+        check(
+            &[
+                (
+                    "",
+                    "[dependencies]\nplib_normal = { path = \"lib/normal\" }\n\
+                     plib_shared = { workspace = true }\n\
+                     [dev-dependencies]\nplib_dev = { path = \"lib/dev\" }\n\
+                     [build-dependencies]\nplib_build = { path = \"lib/build\" }\n\
+                     [target.'cfg(windows)'.dependencies]\nplib_windows = { path = \"lib/windows\" }\n\
+                     [workspace]\n\
+                     [workspace.dependencies]\nplib_shared = { path = \"lib/shared\" }\n\
+                     plib_unused = { path = \"lib/unused\" }\n",
+                ),
+                (
+                    "lib/normal",
+                    "[dependencies]\nplib_chained = { path = \"../chained\", optional = true }\n",
+                ),
+                ("lib/shared", ""),
+                ("lib/dev", ""),
+                ("lib/build", ""),
+                ("lib/windows", ""),
+                ("lib/chained", ""),
+                ("lib/unused", ""),
+            ],
+            &[
+                "ws",
+                "ws/lib/build",
+                "ws/lib/chained",
+                "ws/lib/dev",
+                "ws/lib/normal",
+                "ws/lib/shared",
+                "ws/lib/windows",
+            ],
+        );
+    }
+
+    #[test]
+    fn exclude_leaves_out_what_members_does_not_name() {
+        check(
+            &[
+                (
+                    "",
+                    "[dependencies]\nplib_left = { path = \"lib/left\" }\n\
+                     [workspace]\nmembers = [\"crates/*\", \"lib/named\"]\n\
+                     exclude = [\"crates/old\", \"lib\"]\n",
+                ),
+                ("crates/new", ""),
+                ("crates/old", ""),
+                ("lib/left", ""),
+                ("lib/named", ""),
+            ],
+            &["ws", "ws/crates/new", "ws/lib/named"],
+        );
+    }
+
+    #[test]
+    fn packages_outside_are_members_if_listed_or_if_they_name_the_workspace() {
+        check(
+            &[
+                (
+                    "",
+                    "[dependencies]\np___other = { path = \"../other\" }\n\
+                     p___named = { path = \"../named\" }\n\
+                     [workspace]\nmembers = [\"../listed\"]\n",
+                ),
+                ("../other", ""),
+                ("../named", "workspace = \"../ws\"\n"),
+                ("../listed", "workspace = \"../ws\"\n"),
+            ],
+            &["listed", "named", "ws"],
+        );
+    }
+
+    #[test]
+    fn member_without_a_readable_manifest_is_an_error() {
+        let missing = write(&[(
+            "",
+            "[dependencies]\ngone = { path = \"gone\" }\n[workspace]\n",
+        )]);
+        let broken = write(&[
+            ("", "[workspace]\nmembers = [\"bad\"]\n"),
+            ("bad", "not toml"),
+        ]);
+        for (root, folder) in [(missing, "gone"), (broken, "bad")] {
+            let path = root.path().join("ws");
+            let error = try_parse_manifest(&path, ManifestKind::WorkspaceRoot).unwrap_err();
+            let (DiscoveryError::ManifestRead { manifest_path, .. }
+            | DiscoveryError::ManifestParse { manifest_path, .. }) = error
+            else {
+                panic!("{error}");
+            };
+            assert_eq!(manifest_path, path.join(folder).join("Cargo.toml"));
+        }
     }
 }

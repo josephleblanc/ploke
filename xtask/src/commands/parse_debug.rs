@@ -3947,20 +3947,10 @@ fn classify_corpus_checkout(checkout_path: &Path) -> CorpusCheckoutClassificatio
     match try_parse_manifest(checkout_path, ManifestKind::WorkspaceRoot) {
         Ok(metadata) => {
             if let Some(workspace) = metadata.workspace {
-                let mut member_count = workspace.members.len();
-                // Implicit workspaces often omit `members` in Cargo.toml; Cargo still resolves
-                // workspace members (see `cargo metadata`). Match that when the manifest lists none.
-                if member_count == 0 {
-                    if let Some(fallback) = classify_corpus_checkout_via_metadata(checkout_path) {
-                        if fallback.repository_kind == "workspace" {
-                            member_count = fallback.workspace_member_count.unwrap_or(0);
-                        }
-                    }
-                }
                 CorpusCheckoutClassification {
                     repository_kind: "workspace".into(),
                     recommended_parser: "parse_workspace_with_config".into(),
-                    workspace_member_count: Some(member_count),
+                    workspace_member_count: Some(workspace.members.len()),
                     classification_error: None,
                     classification_diagnostic: None,
                     should_run_single_crate_pipeline: false,

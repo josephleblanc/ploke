@@ -14,6 +14,7 @@ use ploke_rag::TokenBudget;
 use ploke_test_utils::workspace_root;
 use ploke_tui as tui;
 use tui::app_state::handlers::indexing::index_workspace;
+use tui::app_state::scan_paths_for_change_for_test;
 use tui::app_state::{AppState, ChatState, ConfigState, RuntimeConfig, SystemState};
 use tui::chat_history::ChatHistory;
 use tui::event_bus::{EventBus, EventBusCaps};
@@ -254,4 +255,51 @@ async fn index_workspace_anchors_repo_relative_target_to_loaded_state_when_cwd_d
         state.system.loaded_workspace_root_for_test().await,
         Some(fixture_root)
     );
+}
+
+/// The manifest of the package has a `[workspace]` section that does not list the package.
+#[tokio::test]
+async fn package_in_the_manifest_of_its_workspace_is_indexed_and_rescanned() {
+    let state = test_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let folder = tempfile::tempdir().expect("tempdir");
+    let root = folder.path().canonicalize().expect("canonical root");
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().expect("folder")).expect("create folder");
+        std::fs::write(path, text).expect("write file");
+    };
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    write(
+        "Cargo.toml",
+        &(package("outer") + "[dependencies]\ninner = { path = \"inner\" }\n[workspace]\n"),
+    );
+    write("src/lib.rs", "pub fn outer_first() {}\n");
+    write("inner/Cargo.toml", &package("inner"));
+    write("inner/src/lib.rs", "pub fn inner_first() {}\n");
+    let functions = || {
+        let rows = state.db.raw_query("?[name] := *function { name @ 'NOW' }");
+        let rows = rows.expect("function names").rows.into_iter();
+        rows.map(|row| row[0].get_str().expect("a name").to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let target = Some(IndexTargetDir::new(root.clone()));
+    index_workspace(&state, &event_bus, target, true).await;
+
+    assert_eq!(
+        state.system.loaded_workspace_member_roots_for_test().await,
+        vec![root.clone(), root.join("inner")]
+    );
+    assert_eq!(functions(), ["inner_first", "outer_first"]);
+
+    write("src/lib.rs", "pub fn outer_second() {}\n");
+    write("inner/src/lib.rs", "pub fn inner_second() {}\n");
+    let changed = vec![root.join("src/lib.rs"), root.join("inner/src/lib.rs")];
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    scan_paths_for_change_for_test(&state, &event_bus, changed, tx)
+        .await
+        .expect("rescan both packages");
+
+    assert_eq!(functions(), ["inner_second", "outer_second"]);
 }

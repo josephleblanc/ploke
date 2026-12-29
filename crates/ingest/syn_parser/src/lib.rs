@@ -73,6 +73,7 @@ pub use resolve::module_tree::ModuleTree;
 
 use crate::compilation_unit::{CompilationUnitDimensionRequest, enumerate_compilation_unit_keys};
 use crate::discovery::workspace::WorkspaceMetadataSection;
+use crate::resolve::module_tree::PathNormalize;
 use tracing::{info_span, instrument};
 
 /// Configuration for [`parse_workspace_with_config`].
@@ -196,9 +197,9 @@ fn normalize_selected_crates(workspace_root: &Path, selected_crates: &[&Path]) -
         .iter()
         .map(|crate_path| {
             if crate_path.is_absolute() {
-                crate_path.to_path_buf()
+                crate_path.normalize()
             } else {
-                workspace_root.join(crate_path)
+                workspace_root.join(crate_path).normalize()
             }
         })
         .collect()
