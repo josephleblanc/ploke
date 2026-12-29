@@ -1,5 +1,7 @@
 pub mod channel;
 pub mod diagnostics;
+#[cfg_attr(not(feature = "expand_macros"), allow(dead_code))]
+pub(crate) mod expand;
 pub mod graph; // Make these public
 pub mod nodes;
 pub mod relations;

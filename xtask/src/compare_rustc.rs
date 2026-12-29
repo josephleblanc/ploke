@@ -17,9 +17,11 @@ use quote::ToTokens;
 use syn_parser::discovery::TargetKind;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId, TypeDefNode,
+    AnyNodeId, AnyTypeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId,
+    OrdinaryTypeUseId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use crate::error::XtaskError;
@@ -368,6 +370,40 @@ fn type_label(ty: &syn::Type) -> String {
 
 // ---- ploke -------------------------------------------------------------------------------------
 
+/// As [`type_label`], from the types that ploke has. An item that a macro made has no text in a file.
+fn stored_label(id: AnyTypeId, types: &HashMap<AnyTypeId, &TypeNode>) -> String {
+    let label = |id: OrdinaryTypeUseId| stored_label(id.into(), types);
+    let last = |path: &[String]| path.last().cloned().unwrap_or_default();
+    match types[&id] {
+        TypeNode::Named(node) => last(&node.path),
+        TypeNode::TraitRef(node) => last(&node.path),
+        TypeNode::Reference(node) => format!("&{}", label(node.referenced)),
+        TypeNode::RawPointer(node) => format!("*{}", label(node.pointee)),
+        TypeNode::Slice(node) => format!("[{}]", label(node.element)),
+        TypeNode::Array(node) => format!("[{}; _]", label(node.element)),
+        TypeNode::Paren(node) => label(node.inner),
+        TypeNode::Tuple(node) => {
+            format!("({})", node.elements.iter().copied().map(label).join(", "))
+        }
+        TypeNode::TraitObject(node) => {
+            let bounds = node
+                .bounds
+                .iter()
+                .map(|bound| stored_label(bound.trait_ref.into(), types));
+            let bounds = bounds
+                .chain(node.lifetimes.iter().map(|name| format!("'{name}")))
+                .join(" + ");
+            format!("dyn {bounds}")
+        }
+        TypeNode::Never(_) => "!".to_string(),
+        TypeNode::Macro(node) => format!("{}!", node.name),
+        // None of the saved lists has an impl for one of these. It would be listed as extra.
+        TypeNode::Function(_) => "fn".to_string(),
+        TypeNode::ImplTrait(_) => "impl".to_string(),
+        TypeNode::Inferred(_) => "_".to_string(),
+    }
+}
+
 /// The items ploke has, without those that exist only in a test build.
 fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     let package = dir.display();
@@ -417,24 +453,22 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         .collect();
     let module_of = |id: AnyNodeId| parents.get(&id).and_then(|id| modules.get(id)).copied();
 
-    // Whether a module exists outside tests, and the file it is in.
-    let place_of = |id: ModuleNodeId| {
-        let (mut active, mut file) = (true, None);
+    // Whether a module exists outside tests.
+    let is_active = |id: ModuleNodeId| {
+        let mut active = true;
         let mut next = modules.get(&id).copied();
         while let Some(module) = next {
             active &= !only_in_tests(&module.cfgs);
-            file = file.or(module.file_path());
             next = match declarations.get(&module.id) {
                 Some(declaration) => modules.get(declaration).copied(),
                 None => module_of(module.id.as_any()),
             };
         }
-        (active, file)
+        active
     };
     let place = |id: AnyNodeId, cfgs: &[String]| {
         let module = module_of(id)?;
-        let (active, file) = place_of(module.id);
-        (active && !only_in_tests(cfgs)).then(|| (module.path.join("::"), file))
+        (is_active(module.id) && !only_in_tests(cfgs)).then(|| module.path.join("::"))
     };
     let kind_of = |item: &dyn GraphNode| match item.kind() {
         ItemKind::Method => "method",
@@ -448,20 +482,17 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     // `#[test]` functions exist only in a test build.
     let is_test = |node: &&FunctionNode| node.attributes.iter().any(|a| a.name == "test");
     for node in graph.functions().iter().filter(|node| !is_test(node)) {
-        place(node.id.as_any(), &node.cfgs)
-            .map(|(path, _)| add(format!("fn {path}::{}", node.name)));
+        place(node.id.as_any(), &node.cfgs).map(|path| add(format!("fn {path}::{}", node.name)));
     }
     for node in graph.consts() {
-        place(node.id.as_any(), &node.cfgs)
-            .map(|(path, _)| add(format!("const {path}::{}", node.name)));
+        place(node.id.as_any(), &node.cfgs).map(|path| add(format!("const {path}::{}", node.name)));
     }
     for node in graph.statics() {
         place(node.id.as_any(), &node.cfgs)
-            .map(|(path, _)| add(format!("static {path}::{}", node.name)));
+            .map(|path| add(format!("static {path}::{}", node.name)));
     }
     for node in graph.macros() {
-        place(node.id.as_any(), &node.cfgs)
-            .map(|(path, _)| add(format!("macro {path}::{}", node.name)));
+        place(node.id.as_any(), &node.cfgs).map(|path| add(format!("macro {path}::{}", node.name)));
     }
     for node in graph.defined_types() {
         let (kind, cfgs) = match node {
@@ -470,15 +501,15 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             TypeDefNode::TypeAlias(node) => ("type", &node.cfgs),
             TypeDefNode::Union(node) => ("union", &node.cfgs),
         };
-        place(node.any_id(), cfgs).map(|(path, _)| add(format!("{kind} {path}::{}", node.name())));
+        place(node.any_id(), cfgs).map(|path| add(format!("{kind} {path}::{}", node.name())));
     }
     for node in graph.modules().iter().filter(|module| !module.is_decl()) {
-        if node.path.len() > 1 && modules.contains_key(&node.id) && place_of(node.id).0 {
+        if node.path.len() > 1 && modules.contains_key(&node.id) && is_active(node.id) {
             add(format!("mod {}", node.path.join("::")));
         }
     }
     for node in graph.traits() {
-        let Some((path, _)) = place(node.id.as_any(), &node.cfgs) else {
+        let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
         add(format!("trait {path}::{}", node.name));
@@ -489,23 +520,21 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             }
         }
     }
-    let mut sources: HashMap<&PathBuf, String> = HashMap::new();
+    let types = graph.type_graph().iter();
+    let types: HashMap<AnyTypeId, &TypeNode> = types.map(|node| (node.id(), node)).collect();
     for node in graph.impls() {
-        let Some((path, file)) = place(node.id.as_any(), &node.cfgs) else {
+        let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
-        let file = file.ok_or_else(|| failed(&path, "an impl in no file"))?;
-        if !sources.contains_key(file) {
-            let text = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
-            sources.insert(file, text);
-        }
-        let text = node
-            .span
-            .written()
-            .and_then(|range| sources[file].get(range));
-        let text = text.ok_or_else(|| failed(file.display(), "an impl outside the file"))?;
-        let parsed: syn::ItemImpl = syn::parse_str(text).map_err(|e| failed(file.display(), e))?;
-        let label = impl_label(&parsed);
+        let trait_name = node.trait_type.map(|id| {
+            let sign = if node.is_negative { "!" } else { "" };
+            format!("{sign}{} for ", stored_label(id.into(), &types))
+        });
+        let trait_name = trait_name.unwrap_or_default();
+        let label = format!(
+            "<{trait_name}{}>",
+            stored_label(node.self_type.into(), &types)
+        );
         add(format!("impl {path}::{label}"));
         for item in node.associated_items() {
             if !only_in_tests(item.cfgs()) {

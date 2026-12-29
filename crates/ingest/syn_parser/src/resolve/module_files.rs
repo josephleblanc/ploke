@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use super::{ModuleTreeError, module_tree::PathNormalize};
 use crate::parser::{
     ParsedCodeGraph,
-    graph::GraphAccess,
+    graph::{CodeGraph, GraphAccess},
     nodes::{AsAnyNodeId, ModuleNode, ModuleNodeId, NodePath, extract_path_attr_from_node},
     relations::SyntacticRelation,
 };
@@ -26,14 +26,14 @@ pub(crate) struct ModuleFiles {
 
 /// Where the files of the modules declared in a module are.
 #[derive(Clone)]
-struct Place {
+pub(crate) struct Place {
     dir: PathBuf,
     /// `a` for the file `a.rs`: `mod b;` in it is `a/b.rs`, but a `#[path]` starts at `dir`.
     folder: Option<String>,
 }
 
 impl Place {
-    fn of_file(file: &Path, folder: Option<String>) -> Result<Self, ModuleTreeError> {
+    pub(crate) fn of_file(file: &Path, folder: Option<String>) -> Result<Self, ModuleTreeError> {
         let dir = file
             .parent()
             .ok_or_else(|| ModuleTreeError::FilePathMissingParent(file.to_path_buf()))?;
@@ -51,7 +51,7 @@ impl Place {
     }
 
     /// Where the files of the modules declared in `mod name { .. }` are.
-    fn of_inline(&self, module: &ModuleNode) -> Self {
+    pub(crate) fn of_inline(&self, module: &ModuleNode) -> Self {
         let dir = match extract_path_attr_from_node(module) {
             Some(attr) => self.dir.join(attr),
             None => self.inside().join(file_stem(module)),
@@ -61,7 +61,10 @@ impl Place {
 
     /// The files that `mod name;` can stand for, each with the place of the modules declared in it: the
     /// one of its `#[path]`, or else `name.rs` and `name/mod.rs`.
-    fn files_of(&self, module: &ModuleNode) -> Result<Vec<(PathBuf, Self)>, ModuleTreeError> {
+    pub(crate) fn files_of(
+        &self,
+        module: &ModuleNode,
+    ) -> Result<Vec<(PathBuf, Self)>, ModuleTreeError> {
         if let Some(attr) = extract_path_attr_from_node(module) {
             let file = self.dir.join(attr).normalize();
             let place = Self::of_file(&file, None)?;
@@ -80,7 +83,7 @@ fn file_stem(module: &ModuleNode) -> &str {
     module.name.trim_start_matches("r#")
 }
 
-fn children_of(graph: &ParsedCodeGraph) -> HashMap<ModuleNodeId, Vec<&ModuleNode>> {
+fn children_of(graph: &impl GraphAccess) -> HashMap<ModuleNodeId, Vec<&ModuleNode>> {
     let modules = graph.modules().iter();
     let by_id: HashMap<_, _> = modules.map(|module| (module.id, module)).collect();
     let mut children: HashMap<_, Vec<_>> = HashMap::new();
@@ -99,7 +102,7 @@ fn children_of(graph: &ParsedCodeGraph) -> HashMap<ModuleNodeId, Vec<&ModuleNode
 ///
 /// How the file itself is declared decides whether its modules are beside it or in a folder with its name.
 /// That is not known here, so both count.
-pub(crate) fn declared_files(file: &ParsedCodeGraph) -> Result<Vec<PathBuf>, ModuleTreeError> {
+pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTreeError> {
     let children = children_of(file);
     let Some(root) = file.modules().iter().find(|module| module.is_file_based()) else {
         return Ok(Vec::new());

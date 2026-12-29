@@ -8,7 +8,7 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn1::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn1::ImplItemConst)
 
-use super::assoc_items::AssocItem;
+use super::assoc_items::{AssocItem, AssocItems};
 use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
@@ -26,9 +26,9 @@ use crate::parser::nodes::{
 use crate::parser::nodes::{AnyNodeId, AssociatedItemNodeId, PrimaryNodeId, SecondaryNodeId};
 // Nodes
 use crate::parser::nodes::{
-    ConstNode, EnumNode, FieldNode, FunctionNode, ImplNode, ImportNode, MacroNode, MethodNode,
-    ModuleNode, StaticNode, StructNode, TraitNode, TypeAliasNode, TypeDefNode, UnionNode,
-    VariantNode,
+    ConstNode, EnumNode, FieldNode, FunctionNode, ImplNode, ImportNode, MacroCallOwner, MacroNode,
+    MethodNode, ModuleNode, StaticNode, StructNode, TraitNode, TypeAliasNode, TypeDefNode,
+    UnionNode, VariantNode,
 };
 // Kinds of nodes
 use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacroKind};
@@ -64,6 +64,7 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
     }
 }
 
+use crate::parser::expand::{CallKind, Entry, Source};
 use crate::parser::relations::*;
 use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -75,6 +76,7 @@ use crate::utils::logging::LogErrorConversion as _;
 use colored::*;
 use itertools::Itertools;
 use quote::ToTokens;
+use std::ops::Range;
 use syn1::spanned::Spanned;
 use syn1::{
     ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, ReturnType, Type,
@@ -191,7 +193,7 @@ impl<'a> CodeVisitor<'a> {
 
     /// The part that associated consts and associated types share. `item` is the whole of one.
     fn assoc_item(
-        &self,
+        &mut self,
         name: &syn1::Ident,
         attrs: &[syn1::Attribute],
         visibility: VisibilityKind,
@@ -203,7 +205,7 @@ impl<'a> CodeVisitor<'a> {
             visibility,
             attributes: extract_attributes(attrs),
             docstring: extract_docstring(attrs),
-            cfgs: extract_cfg_strings(attrs),
+            cfgs: self.state.with_call_cfgs(extract_cfg_strings(attrs)),
             tracking_hash: self.state.generate_tracking_hash(&item.to_token_stream()),
         }
     }
@@ -561,10 +563,375 @@ impl<'a> CodeVisitor<'a> {
         let syn1::Expr::Block(value) = value else {
             return;
         };
-        for statement in &value.block.stmts {
-            if let syn1::Stmt::Item(item) = statement {
-                self.visit_item(item);
+        self.state.entries.push(Entry::Enter(None));
+        self.visit_statements(&value.block.stmts);
+        self.state.entries.push(Entry::Leave {
+            keeps_macros: false,
+        });
+    }
+
+    fn visit_statements(&mut self, statements: &[syn1::Stmt]) {
+        for statement in statements {
+            match statement {
+                syn1::Stmt::Item(item) => self.visit_item(item),
+                syn1::Stmt::Expr(syn1::Expr::Macro(call))
+                | syn1::Stmt::Semi(syn1::Expr::Macro(call), _) => {
+                    let range = call.span().byte_range();
+                    self.record_macro_call(&call.attrs, &call.mac, range, None);
+                }
+                _ => {}
             }
+        }
+    }
+
+    /// Visits what a macro call made. Around a list that is not one of items stands the item that
+    /// `made_file` put there.
+    pub(super) fn visit_made(&mut self, made: &syn1::File, owner: MacroCallOwner) {
+        match (owner, &made.items[..]) {
+            (MacroCallOwner::Impl(id), [syn1::Item::Impl(around)]) => {
+                let items = self.impl_items(&around.items);
+                self.state.add_impl_items(id, items);
+            }
+            (MacroCallOwner::Trait(id), [syn1::Item::Trait(around)]) => {
+                let mut traits = self.state.code_graph.traits.iter().rev();
+                let node = traits
+                    .find(|node| node.id == id)
+                    .expect("the visitor made it");
+                let (visibility, types) = (node.visibility.clone(), node.assoc_types.len());
+                let items = self.trait_items(&around.items, &visibility, types);
+                self.state.add_trait_items(id, items);
+            }
+            (MacroCallOwner::Initializer(_), [syn1::Item::Const(around)]) => {
+                if let syn1::Expr::Block(value) = &*around.expr {
+                    self.visit_statements(&value.block.stmts);
+                }
+            }
+            _ => self.visit_file(made),
+        }
+    }
+
+    fn impl_items(&mut self, items: &[syn1::ImplItem]) -> AssocItems {
+        let mut methods = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
+        for item in self.active(
+            items.iter(),
+            super::attribute_processing_syn1::impl_item_attributes,
+        ) {
+            // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
+            //     // NOTE: There are NO other match arms or if-let chains here
+            //     //       to handle syn1::ImplItem::Const or syn1::ImplItem::Type
+            // Note: In syn1, ImplItem::Method is the equivalent of syn2's ImplItem::Fn
+            if let syn1::ImplItem::Method(method) = item {
+                let method_name = method.sig.ident.to_string();
+                // NOTE: We may not actually want to change this to the above enumerated loop,
+                // since we shouldn't ever have a situation in which the same impl block has the
+                // same name repeat for each method.
+                // let method_name = method.sig.ident.to_string();
+                // let mut method_name: String = method
+                //     .sig
+                //     .ident
+                //     .to_string()
+                //     .chars()
+                //     .chain("unnamed_method".chars())
+                //     .chain(impl_name.as_str().chars())
+                //     .collect();
+                // method_name.push(i.into());
+
+                // --- CFG Handling for Method (Raw Strings) ---
+                let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
+                let method_item_cfgs = self.state.with_call_cfgs(
+                    super::attribute_processing_syn1::extract_cfg_strings(&method.attrs),
+                );
+                let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
+                    .iter()
+                    .cloned()
+                    .chain(method_item_cfgs.iter().cloned())
+                    .collect();
+                let method_cfg_bytes = calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
+                // --- End CFG Handling ---
+
+                // Generate base ID for the method
+                // Methods are contained within the impl, not directly in the module.
+                // ANCHOR: method_from_impl_node
+                let method_any_id = self.state.generate_synthetic_node_id(
+                    &method_name,
+                    ItemKind::Method, // Use Method kind
+                    method_cfg_bytes.as_deref(),
+                );
+
+                self.debug_new_id(&method_name, method_any_id); // Now uses trace!
+
+                // Convert method ID and push scope
+                let method_typed_id: MethodNodeId = method_any_id.try_into().unwrap();
+                self.push_assoc_scope(
+                    &method_name,
+                    AssociatedItemNodeId::from(method_typed_id), // Use AssociatedItemNodeId for scope
+                    &self.state.current_scope_cfgs.clone(),
+                );
+
+                // Process method parameters
+                let mut parameters = Vec::new();
+                for arg in self.active(
+                    method.sig.inputs.iter(),
+                    super::attribute_processing::fn_arg_attributes_syn1,
+                ) {
+                    if let Some(param) = self.process_fn_arg_syn1(arg) {
+                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
+                        parameters.push(param);
+                    }
+                }
+
+                // Extract return type if it exists
+                let return_type = match &method.sig.output {
+                    ReturnType::Default => None,
+                    ReturnType::Type(_, ty) => {
+                        let type_id = get_or_create_type(self.state, &*ty);
+                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
+                        Some(type_id)
+                    }
+                };
+                // RelationKind::Method removed. Replaced by AssociatedItem below.
+
+                // Process generic parameters for methods
+                let generic_params = self.process_generics_syn1(&method.sig.generics);
+                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
+
+                // Pop the method's ID from the scope stack AFTER processing its types/generics
+                // Use helper function for logging
+                self.pop_assoc_scope(&method_name);
+
+                // Extract doc comments and other attributes for methods
+                let docstring = extract_docstring(&method.attrs);
+                let attributes = extract_attributes(&method.attrs);
+
+                // Extract method body as a string
+                let body = Some(method.block.to_token_stream().to_string());
+
+                // Create info struct and then the node
+                let method_node_id = method_any_id.try_into().unwrap();
+                let method_node = MethodNode {
+                    id: method_node_id,
+                    name: method_name.clone(),
+                    span: self.state.item_span(method.span().byte_range()),
+                    visibility: convert_visibility_syn1(&method.vis),
+                    parameters,
+                    return_type,
+                    generic_params,
+                    where_predicates,
+                    attributes,
+                    docstring,
+                    body,
+                    tracking_hash: Some(
+                        self.state.generate_tracking_hash(&method.to_token_stream()),
+                    ),
+                    cfgs: method_item_cfgs,
+                };
+                methods.push(method_node);
+                // ANCHOR_END: method_from_impl_node
+            }
+            if let syn1::ImplItem::Macro(call) = item {
+                self.record_macro_call(&call.attrs, &call.mac, call.span().byte_range(), None);
+            }
+            if let syn1::ImplItem::Const(item) = item {
+                let visibility = convert_visibility_syn1(&item.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                let value = Some(item.expr.to_token_stream().to_string());
+                assoc_consts.push(self.state.assoc_const(common, &ty, value));
+            }
+            if let syn1::ImplItem::Type(item) = item {
+                let visibility = convert_visibility_syn1(&item.vis);
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let generics = convert_generics_syn1_to_syn2(&item.generics);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                assoc_types.push(
+                    self.state
+                        .assoc_type(common, &generics, Some(&ty), Vec::new()),
+                );
+            }
+        }
+        AssocItems {
+            methods,
+            consts: assoc_consts,
+            types: assoc_types,
+            type_bounds: Vec::new(),
+        }
+    }
+
+    /// `types_before`: how many associated types the trait has already.
+    fn trait_items(
+        &mut self,
+        items: &[syn1::TraitItem],
+        visibility: &VisibilityKind,
+        types_before: usize,
+    ) -> AssocItems {
+        let mut methods = Vec::new();
+        let mut assoc_consts = Vec::new();
+        let mut assoc_types = Vec::new();
+        for item in self.active(
+            items.iter(),
+            super::attribute_processing_syn1::trait_item_attributes,
+        ) {
+            if let syn1::TraitItem::Method(method) = item {
+                let method_name = method.sig.ident.to_string();
+
+                // --- CFG Handling for Trait Method (Raw Strings) ---
+                let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
+                let method_item_cfgs = self.state.with_call_cfgs(
+                    super::attribute_processing_syn1::extract_cfg_strings(&method.attrs),
+                );
+                let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
+                    .iter()
+                    .cloned()
+                    .chain(method_item_cfgs.iter().cloned())
+                    .collect();
+                let method_cfg_bytes = calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
+                // --- End CFG Handling ---
+
+                // Generate base ID for the method definition within the trait
+                // ANCHOR: method_from_trait_node
+                let method_any_id = self.state.generate_synthetic_node_id(
+                    &method_name,
+                    ItemKind::Method, // Use Method kind
+                    method_cfg_bytes.as_deref(),
+                );
+
+                self.debug_new_id(&method_name, method_any_id); // Now uses trace!
+
+                let method_node_id: MethodNodeId = method_any_id.try_into().unwrap();
+                // Push the method's base ID onto the scope stack BEFORE processing its types/generics
+                // Methods don't introduce a new CFG scope, pass current (trait's) scope cfgs
+                self.push_assoc_scope(
+                    // TODO: Update the `CodeVisitor` to have another field for associated node id
+                    // for scope management. See comment on `&variant_name,` for more info on how
+                    // to update.
+                    &method_name,
+                    AssociatedItemNodeId::from(method_node_id),
+                    &self.state.current_scope_cfgs.clone(),
+                );
+
+                // Process method parameters
+                let mut parameters = Vec::new();
+                for arg in self.active(
+                    method.sig.inputs.iter(),
+                    super::attribute_processing::fn_arg_attributes_syn1,
+                ) {
+                    if let Some(param) = self.process_fn_arg_syn1(arg) {
+                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
+                        parameters.push(param);
+                    }
+                }
+
+                // Extract return type if it exists
+                let return_type = match &method.sig.output {
+                    ReturnType::Default => None,
+                    ReturnType::Type(_, ty) => {
+                        let type_id = get_or_create_type(self.state, &*ty);
+                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
+                        Some(type_id)
+                    }
+                };
+
+                // Process generic parameters for methods
+                let generic_params = self.process_generics_syn1(&method.sig.generics);
+                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
+
+                // Pop the method's ID from the scope stack AFTER processing its types/generics
+                // Use helper function for logging
+                self.pop_assoc_scope(&method_name);
+
+                // Extract doc comments and other attributes for methods
+                let docstring = extract_docstring(&method.attrs);
+                let attributes = extract_attributes(&method.attrs);
+
+                // Extract method body if available (trait methods may have default implementations)
+                let body = method
+                    .default
+                    .as_ref()
+                    .map(|block| block.to_token_stream().to_string());
+
+                let method_node_id = method_any_id.try_into().unwrap();
+                // Construct MethodNode directly
+                let method_node = MethodNode {
+                    id: method_node_id, // Use typed ID (assuming method_typed_id is defined earlier)
+                    name: method_name,
+                    span: self.state.item_span(method.span().byte_range()),
+                    visibility: visibility.clone(), // Trait items inherit trait visibility
+                    parameters,
+                    return_type,
+                    generic_params,
+                    where_predicates,
+                    attributes,
+                    docstring,
+                    body,
+                    tracking_hash: Some(
+                        self.state
+                            .generate_tracking_hash(&method.clone().to_token_stream()),
+                    ),
+                    cfgs: method_item_cfgs,
+                };
+                methods.push(method_node);
+                // ANCHOR_END: method_from_trait_node
+            }
+            if let syn1::TraitItem::Macro(call) = item {
+                self.record_macro_call(&call.attrs, &call.mac, call.span().byte_range(), None);
+            }
+            if let syn1::TraitItem::Const(item) = item {
+                let visibility = visibility.clone();
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let ty = convert_type_syn1_to_syn2(&item.ty);
+                let value = item.default.as_ref().map(|(_, value)| value);
+                let value = value.map(|value| value.to_token_stream().to_string());
+                assoc_consts.push(self.state.assoc_const(common, &ty, value));
+            }
+            if let syn1::TraitItem::Type(item) = item {
+                let visibility = visibility.clone();
+                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                let generics = convert_generics_syn1_to_syn2(&item.generics);
+                let ty = item.default.as_ref();
+                let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
+                assoc_types.push(self.state.assoc_type(
+                    common,
+                    &generics,
+                    ty.as_ref(),
+                    lifetimes_in(&item.bounds),
+                ));
+            }
+        }
+        let mut next_associated_type_index = types_before;
+        let associated_type_bounds: Vec<AssociatedTypeBound> = self
+            .active(
+                items.iter(),
+                super::attribute_processing_syn1::trait_item_attributes,
+            )
+            .filter_map(|item| {
+                let syn1::TraitItem::Type(assoc_type) = item else {
+                    return None;
+                };
+                let associated_type_index = next_associated_type_index;
+                next_associated_type_index += 1;
+                let bounds = split_bounds(self.state, &assoc_type.bounds)
+                    .traits
+                    .into_iter();
+                let bounds =
+                    bounds
+                        .enumerate()
+                        .map(move |(bound_index, bound)| AssociatedTypeBound {
+                            associated_type_index,
+                            associated_type_name: assoc_type.ident.to_string(),
+                            bound_index,
+                            bound,
+                        });
+                Some(bounds)
+            })
+            .flatten()
+            .collect();
+        AssocItems {
+            methods,
+            consts: assoc_consts,
+            types: assoc_types,
+            type_bounds: associated_type_bounds,
         }
     }
 
@@ -573,7 +940,7 @@ impl<'a> CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = item.cfgs();
+        let item_cfgs = self.state.with_call_cfgs(item.cfgs());
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -664,7 +1031,7 @@ impl<'a> CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = item.cfgs();
+        let item_cfgs = self.state.with_call_cfgs(item.cfgs());
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -736,14 +1103,26 @@ impl<'a> CodeVisitor<'a> {
         parts.collect::<Vec<_>>().into_iter()
     }
 
-    fn record_macro_call(&mut self, attrs: &[syn1::Attribute], call: &syn1::Macro, span: ItemSpan) {
+    /// `block`: the conditions on the `extern` block around it.
+    fn record_macro_call(
+        &mut self,
+        attrs: &[syn1::Attribute],
+        call: &syn1::Macro,
+        range: Range<usize>,
+        block: Option<&[String]>,
+    ) {
         if !super::attribute_processing_syn1::should_include_item(attrs, &self.state.active_cfg) {
             return;
         }
         let path = call.path.segments.iter();
         let path = path.map(|segment| segment.ident.to_string()).collect();
         let cfgs = super::attribute_processing_syn1::extract_cfg_strings(attrs);
-        self.state.record_macro_call(path, cfgs, span);
+        let kind = CallKind::Rules {
+            argument: inside(&call.delimiter),
+            in_extern_block: block.is_some(),
+        };
+        let cfgs = [block.unwrap_or_default(), &cfgs].concat();
+        self.state.record_macro_call(path, cfgs, range, kind);
     }
 
     /// Generates a new `NodeId::Synthetic` for the item being visited using the
@@ -959,7 +1338,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         if is_proc_macro {
             let macro_name = func.sig.ident.to_string();
             let scope_cfgs = self.state.current_scope_cfgs.clone();
-            let item_cfgs = extract_cfg_strings(&func.attrs);
+            let item_cfgs = self.state.with_call_cfgs(extract_cfg_strings(&func.attrs));
             let provisional_effective_cfgs: Vec<String> = scope_cfgs
                 .iter()
                 .cloned()
@@ -1014,12 +1393,13 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             self.state.code_graph.relations.push(relation);
             // Don't visit the body of the proc macro function itself with visit_item_fn
         } else {
+            let span = self.state.item_span(func.span().byte_range());
             self.add_function(FunctionItem {
                 attrs: &func.attrs,
                 vis: &func.vis,
                 sig: &func.sig,
                 body: Some(func.block.to_token_stream().to_string()),
-                span: self.state.item_span(func.span().byte_range()),
+                span,
                 tokens: func.to_token_stream(),
                 block_cfgs: &[],
             });
@@ -1035,16 +1415,14 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        for attribute in &block.attrs {
-            let path = attribute.path.segments.iter();
-            let path: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
-            if !super::attribute_processing::is_built_in(&path) {
-                let span = self.state.item_span(block.span().byte_range());
-                return self.state.record_macro_call(path, block_cfgs, span);
-            }
+        if let Some(path) = attribute_macro(&block.attrs) {
+            let range = block.span().byte_range();
+            return self
+                .state
+                .record_macro_call(path, block_cfgs, range, CallKind::Attribute);
         }
         for item in &block.items {
-            let span = self.state.item_span(item.span().byte_range());
+            let range = item.span().byte_range();
             let tokens = item.to_token_stream();
             let Some(item) = super::supported_syntax::known_foreign_item_syn1(item) else {
                 // `supported_syntax` has refused the file.
@@ -1052,6 +1430,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             match &item {
                 ForeignItem::Fn(item) if self.is_active(&item.attrs) => {
+                    let span = self.state.item_span(range);
                     self.add_function(FunctionItem {
                         attrs: &item.attrs,
                         vis: &item.vis,
@@ -1063,6 +1442,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Static(item) if self.is_active(&item.attrs) => {
+                    let span = self.state.item_span(range);
                     self.add_static(StaticItem {
                         attrs: &item.attrs,
                         vis: &item.vis,
@@ -1076,9 +1456,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Type(item) if self.is_active(&item.attrs) => {
+                    let span = self.state.item_span(range);
                     let mut scopes = self.state.current_primary_defn_scope.iter().rev();
                     let owner = scopes.find_map(|id| ModuleNodeId::try_from(*id).ok());
-                    let own_cfgs = extract_cfg_strings(&item.attrs);
+                    let own_cfgs = self.state.with_call_cfgs(extract_cfg_strings(&item.attrs));
                     let scope_cfgs = &self.state.current_scope_cfgs;
                     self.state.code_graph.foreign_types.push(ForeignType {
                         name: item.ident.to_string(),
@@ -1087,7 +1468,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         cfgs: [scope_cfgs, &block_cfgs, &own_cfgs[..]].concat(),
                     });
                 }
-                ForeignItem::Macro(item) => self.record_macro_call(&item.attrs, &item.mac, span),
+                ForeignItem::Macro(item) => {
+                    self.record_macro_call(&item.attrs, &item.mac, range, Some(&block_cfgs))
+                }
                 _ => {}
             }
         }
@@ -1099,7 +1482,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = extract_cfg_strings(&item_struct.attrs);
+        let item_cfgs = self
+            .state
+            .with_call_cfgs(extract_cfg_strings(&item_struct.attrs));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1252,7 +1637,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
 
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = extract_cfg_strings(&item_struct.attrs);
+        let item_cfgs = self
+            .state
+            .with_call_cfgs(extract_cfg_strings(&item_struct.attrs));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1405,7 +1792,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_type.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_type.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1501,7 +1892,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_union.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_union.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1651,7 +2046,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_enum.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_enum.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1928,7 +2327,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_impl.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_impl.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -1973,150 +2376,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .as_ref()
             .map(|(_, path, _)| get_or_create_trait_ref(self.state, path));
 
-        // Process associated items
-        let mut methods = Vec::new();
-        let mut assoc_consts = Vec::new();
-        let mut assoc_types = Vec::new();
-        for item in self.active(
-            item_impl.items.iter(),
-            super::attribute_processing_syn1::impl_item_attributes,
-        ) {
-            // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
-            //     // NOTE: There are NO other match arms or if-let chains here
-            //     //       to handle syn1::ImplItem::Const or syn1::ImplItem::Type
-            // Note: In syn1, ImplItem::Method is the equivalent of syn2's ImplItem::Fn
-            if let syn1::ImplItem::Method(method) = item {
-                let method_name = method.sig.ident.to_string();
-                // NOTE: We may not actually want to change this to the above enumerated loop,
-                // since we shouldn't ever have a situation in which the same impl block has the
-                // same name repeat for each method.
-                // let method_name = method.sig.ident.to_string();
-                // let mut method_name: String = method
-                //     .sig
-                //     .ident
-                //     .to_string()
-                //     .chars()
-                //     .chain("unnamed_method".chars())
-                //     .chain(impl_name.as_str().chars())
-                //     .collect();
-                // method_name.push(i.into());
-
-                // --- CFG Handling for Method (Raw Strings) ---
-                let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
-                let method_item_cfgs =
-                    super::attribute_processing_syn1::extract_cfg_strings(&method.attrs);
-                let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
-                    .iter()
-                    .cloned()
-                    .chain(method_item_cfgs.iter().cloned())
-                    .collect();
-                let method_cfg_bytes = calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
-                // --- End CFG Handling ---
-
-                // Generate base ID for the method
-                // Methods are contained within the impl, not directly in the module.
-                // ANCHOR: method_from_impl_node
-                let method_any_id = self.state.generate_synthetic_node_id(
-                    &method_name,
-                    ItemKind::Method, // Use Method kind
-                    method_cfg_bytes.as_deref(),
-                );
-
-                self.debug_new_id(&method_name, method_any_id); // Now uses trace!
-
-                // Convert method ID and push scope
-                let method_typed_id: MethodNodeId = method_any_id.try_into().unwrap();
-                self.push_assoc_scope(
-                    &method_name,
-                    AssociatedItemNodeId::from(method_typed_id), // Use AssociatedItemNodeId for scope
-                    &self.state.current_scope_cfgs.clone(),
-                );
-
-                // Process method parameters
-                let mut parameters = Vec::new();
-                for arg in self.active(
-                    method.sig.inputs.iter(),
-                    super::attribute_processing::fn_arg_attributes_syn1,
-                ) {
-                    if let Some(param) = self.process_fn_arg_syn1(arg) {
-                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
-                        parameters.push(param);
-                    }
-                }
-
-                // Extract return type if it exists
-                let return_type = match &method.sig.output {
-                    ReturnType::Default => None,
-                    ReturnType::Type(_, ty) => {
-                        let type_id = get_or_create_type(self.state, &*ty);
-                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
-                        Some(type_id)
-                    }
-                };
-                // RelationKind::Method removed. Replaced by AssociatedItem below.
-
-                // Process generic parameters for methods
-                let generic_params = self.process_generics_syn1(&method.sig.generics);
-                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
-
-                // Pop the method's ID from the scope stack AFTER processing its types/generics
-                // Use helper function for logging
-                self.pop_assoc_scope(&method_name);
-
-                // Extract doc comments and other attributes for methods
-                let docstring = extract_docstring(&method.attrs);
-                let attributes = extract_attributes(&method.attrs);
-
-                // Extract method body as a string
-                let body = Some(method.block.to_token_stream().to_string());
-
-                // Create info struct and then the node
-                let method_node_id = method_any_id.try_into().unwrap();
-                let method_node = MethodNode {
-                    id: method_node_id,
-                    name: method_name.clone(),
-                    span: self.state.item_span(method.span().byte_range()),
-                    visibility: convert_visibility_syn1(&method.vis),
-                    parameters,
-                    return_type,
-                    generic_params,
-                    where_predicates,
-                    attributes,
-                    docstring,
-                    body,
-                    tracking_hash: Some(
-                        self.state.generate_tracking_hash(&method.to_token_stream()),
-                    ),
-                    cfgs: method_item_cfgs,
-                };
-                methods.push(method_node);
-                // ANCHOR_END: method_from_impl_node
-            }
-            if let syn1::ImplItem::Macro(call) = item {
-                self.record_macro_call(
-                    &call.attrs,
-                    &call.mac,
-                    self.state.item_span(call.span().byte_range()),
-                );
-            }
-            if let syn1::ImplItem::Const(item) = item {
-                let visibility = convert_visibility_syn1(&item.vis);
-                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
-                let ty = convert_type_syn1_to_syn2(&item.ty);
-                let value = Some(item.expr.to_token_stream().to_string());
-                assoc_consts.push(self.state.assoc_const(common, &ty, value));
-            }
-            if let syn1::ImplItem::Type(item) = item {
-                let visibility = convert_visibility_syn1(&item.vis);
-                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
-                let generics = convert_generics_syn1_to_syn2(&item.generics);
-                let ty = convert_type_syn1_to_syn2(&item.ty);
-                assoc_types.push(
-                    self.state
-                        .assoc_type(common, &generics, Some(&ty), Vec::new()),
-                );
-            }
-        }
+        let items = self.impl_items(&item_impl.items);
 
         // Process generic parameters for impl block
         let generic_params = self.process_generics_syn1(&item_impl.generics);
@@ -2129,9 +2389,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             self_type: self_type_id,
             trait_type: trait_type_id,
             is_negative: matches!(item_impl.trait_, Some((Some(_), _, _))),
-            methods, // Pass the collected MethodNode Vec
-            assoc_consts,
-            assoc_types,
+            methods: Vec::new(),
+            assoc_consts: Vec::new(),
+            assoc_types: Vec::new(),
             generic_params,
             where_predicates,
             attributes: extract_attributes(&item_impl.attrs),
@@ -2145,32 +2405,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             current_module_path: {:?}
             current_mod: {:?}\nimpl_node: {:#?}\n{:-^40}", "", impl_node_id, self.state.current_file_path, self.state.current_module, self.state.current_module_path, impl_node, "");
 
-        // Now add the ImplAssociatedItem relations using methods from the created impl_node
-        // ANCHOR: impl_method_relations
-        for method_node in &impl_node.methods {
-            let relation = SyntacticRelation::ImplAssociatedItem {
-                source: typed_impl_id,
-                target: AssociatedItemNodeId::from(method_node.method_id()),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-        for assoc_const in &impl_node.assoc_consts {
-            let relation = SyntacticRelation::ImplAssociatedItem {
-                source: typed_impl_id,
-                target: AssociatedItemNodeId::from(assoc_const.id),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-        for assoc_type in &impl_node.assoc_types {
-            let relation = SyntacticRelation::ImplAssociatedItem {
-                source: typed_impl_id,
-                target: AssociatedItemNodeId::from(assoc_type.id),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-
         // Add the impl node to the graph
         self.state.code_graph.impls.push(impl_node);
+        self.state.add_impl_items(typed_impl_id, items);
 
         // Add the Contains relation for the impl itself
         let contains_relation = SyntacticRelation::Contains {
@@ -2178,7 +2415,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             target: PrimaryNodeId::from(typed_impl_id), // Use category enum
         };
         self.state.code_graph.relations.push(contains_relation);
-        // ANCHOR_END: impl_method_relations
 
         // Pop the impl's scope using the helper *after* visiting children
         self.pop_primary_scope(&impl_name);
@@ -2199,7 +2435,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_trait.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_trait.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -2225,176 +2465,12 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             &provisional_effective_cfgs,
         );
 
-        // Process associated items
-        let mut methods = Vec::new();
-        let mut assoc_consts = Vec::new();
-        let mut assoc_types = Vec::new();
-        for item in self.active(
-            item_trait.items.iter(),
-            super::attribute_processing_syn1::trait_item_attributes,
-        ) {
-            if let syn1::TraitItem::Method(method) = item {
-                let method_name = method.sig.ident.to_string();
-
-                // --- CFG Handling for Trait Method (Raw Strings) ---
-                let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
-                let method_item_cfgs =
-                    super::attribute_processing_syn1::extract_cfg_strings(&method.attrs);
-                let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
-                    .iter()
-                    .cloned()
-                    .chain(method_item_cfgs.iter().cloned())
-                    .collect();
-                let method_cfg_bytes = calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
-                // --- End CFG Handling ---
-
-                // Generate base ID for the method definition within the trait
-                // ANCHOR: method_from_trait_node
-                let method_any_id = self.state.generate_synthetic_node_id(
-                    &method_name,
-                    ItemKind::Method, // Use Method kind
-                    method_cfg_bytes.as_deref(),
-                );
-
-                self.debug_new_id(&method_name, method_any_id); // Now uses trace!
-
-                let method_node_id: MethodNodeId = method_any_id.try_into().unwrap();
-                // Push the method's base ID onto the scope stack BEFORE processing its types/generics
-                // Methods don't introduce a new CFG scope, pass current (trait's) scope cfgs
-                self.push_assoc_scope(
-                    // TODO: Update the `CodeVisitor` to have another field for associated node id
-                    // for scope management. See comment on `&variant_name,` for more info on how
-                    // to update.
-                    &method_name,
-                    AssociatedItemNodeId::from(method_node_id),
-                    &self.state.current_scope_cfgs.clone(),
-                );
-
-                // Process method parameters
-                let mut parameters = Vec::new();
-                for arg in self.active(
-                    method.sig.inputs.iter(),
-                    super::attribute_processing::fn_arg_attributes_syn1,
-                ) {
-                    if let Some(param) = self.process_fn_arg_syn1(arg) {
-                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
-                        parameters.push(param);
-                    }
-                }
-
-                // Extract return type if it exists
-                let return_type = match &method.sig.output {
-                    ReturnType::Default => None,
-                    ReturnType::Type(_, ty) => {
-                        let type_id = get_or_create_type(self.state, &*ty);
-                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
-                        Some(type_id)
-                    }
-                };
-
-                // Process generic parameters for methods
-                let generic_params = self.process_generics_syn1(&method.sig.generics);
-                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
-
-                // Pop the method's ID from the scope stack AFTER processing its types/generics
-                // Use helper function for logging
-                self.pop_assoc_scope(&method_name);
-
-                // Extract doc comments and other attributes for methods
-                let docstring = extract_docstring(&method.attrs);
-                let attributes = extract_attributes(&method.attrs);
-
-                // Extract method body if available (trait methods may have default implementations)
-                let body = method
-                    .default
-                    .as_ref()
-                    .map(|block| block.to_token_stream().to_string());
-
-                let method_node_id = method_any_id.try_into().unwrap();
-                // Construct MethodNode directly
-                let method_node = MethodNode {
-                    id: method_node_id, // Use typed ID (assuming method_typed_id is defined earlier)
-                    name: method_name,
-                    span: self.state.item_span(method.span().byte_range()),
-                    visibility: convert_visibility_syn1(&item_trait.vis), // Trait items inherit trait visibility
-                    parameters,
-                    return_type,
-                    generic_params,
-                    where_predicates,
-                    attributes,
-                    docstring,
-                    body,
-                    tracking_hash: Some(
-                        self.state
-                            .generate_tracking_hash(&method.clone().to_token_stream()),
-                    ),
-                    cfgs: method_item_cfgs,
-                };
-                methods.push(method_node);
-                // ANCHOR_END: method_from_trait_node
-            }
-            if let syn1::TraitItem::Macro(call) = item {
-                self.record_macro_call(
-                    &call.attrs,
-                    &call.mac,
-                    self.state.item_span(call.span().byte_range()),
-                );
-            }
-            if let syn1::TraitItem::Const(item) = item {
-                let visibility = convert_visibility_syn1(&item_trait.vis);
-                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
-                let ty = convert_type_syn1_to_syn2(&item.ty);
-                let value = item.default.as_ref().map(|(_, value)| value);
-                let value = value.map(|value| value.to_token_stream().to_string());
-                assoc_consts.push(self.state.assoc_const(common, &ty, value));
-            }
-            if let syn1::TraitItem::Type(item) = item {
-                let visibility = convert_visibility_syn1(&item_trait.vis);
-                let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
-                let generics = convert_generics_syn1_to_syn2(&item.generics);
-                let ty = item.default.as_ref();
-                let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
-                assoc_types.push(self.state.assoc_type(
-                    common,
-                    &generics,
-                    ty.as_ref(),
-                    lifetimes_in(&item.bounds),
-                ));
-            }
-        }
+        let visibility = convert_visibility_syn1(&item_trait.vis);
+        let items = self.trait_items(&item_trait.items, &visibility, 0);
 
         // Process generic parameters
         let generic_params = self.process_generics_syn1(&item_trait.generics);
         let where_predicates = self.process_where_predicates_syn1(&item_trait.generics);
-
-        let mut next_associated_type_index = 0;
-        let associated_type_bounds: Vec<AssociatedTypeBound> = self
-            .active(
-                item_trait.items.iter(),
-                super::attribute_processing_syn1::trait_item_attributes,
-            )
-            .filter_map(|item| {
-                let syn1::TraitItem::Type(assoc_type) = item else {
-                    return None;
-                };
-                let associated_type_index = next_associated_type_index;
-                next_associated_type_index += 1;
-                let bounds = split_bounds(self.state, &assoc_type.bounds)
-                    .traits
-                    .into_iter();
-                let bounds =
-                    bounds
-                        .enumerate()
-                        .map(move |(bound_index, bound)| AssociatedTypeBound {
-                            associated_type_index,
-                            associated_type_name: assoc_type.ident.to_string(),
-                            bound_index,
-                            bound,
-                        });
-                Some(bounds)
-            })
-            .flatten()
-            .collect();
 
         // Process super traits
         let supers = split_bounds(self.state, &item_trait.supertraits);
@@ -2414,14 +2490,14 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             name: trait_name.clone(),
             span: self.state.item_span(item_trait.span().byte_range()),
             visibility: convert_visibility_syn1(&item_trait.vis),
-            methods, // Use collected methods
-            assoc_consts,
-            assoc_types,
+            methods: Vec::new(),
+            assoc_consts: Vec::new(),
+            assoc_types: Vec::new(),
             generic_params,
             where_predicates,
             super_traits: supers.traits,
             super_lifetimes: supers.lifetimes,
-            associated_type_bounds,
+            associated_type_bounds: Vec::new(),
             attributes,
             docstring,
             tracking_hash: Some(
@@ -2431,32 +2507,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             cfgs: item_cfgs.clone(),
         };
 
-        // Now add the TraitAssociatedItem relations using methods from the created trait_node
-        // ANCHOR: trait_method_relations
-        for method_node in &trait_node.methods {
-            let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id, // Use typed trait ID
-                target: AssociatedItemNodeId::from(method_node.method_id()),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-        for assoc_const in &trait_node.assoc_consts {
-            let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id,
-                target: AssociatedItemNodeId::from(assoc_const.id),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-        for assoc_type in &trait_node.assoc_types {
-            let relation = SyntacticRelation::TraitAssociatedItem {
-                source: trait_typed_id,
-                target: AssociatedItemNodeId::from(assoc_type.id),
-            };
-            self.state.code_graph.relations.push(relation);
-        }
-
         // Add the trait node to the graph
         self.state.code_graph.traits.push(trait_node);
+        self.state.add_trait_items(trait_typed_id, items);
 
         // Add the Contains relation for the trait itself
         let contains_relation = SyntacticRelation::Contains {
@@ -2464,7 +2517,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             target: PrimaryNodeId::from(trait_typed_id), // Use typed trait ID
         };
         self.state.code_graph.relations.push(contains_relation);
-        // ANCHOR_END: trait_method_relations
 
         // Pop the trait's scope using the helper *after* visiting children
         self.pop_primary_scope(&trait_name);
@@ -2484,7 +2536,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&module.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &module.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -2501,6 +2557,18 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         } // Skip if parent module not found
         let (module_any_id, parent_mod_id) = registration_result.unwrap();
+
+        // `macro_rules!` cannot put names together, so `#[rename_item::rename(..)] mod foo { .. }` stands in
+        // some macros, and two calls make the same module. The attribute macro would give it its real name.
+        if matches!(self.state.source, Source::Made(_))
+            && let Some(path) = attribute_macro(&module.attrs)
+            && self.state.has_module(module_any_id)
+        {
+            let range = module.span().byte_range();
+            return self
+                .state
+                .record_macro_call(path, item_cfgs, range, CallKind::Attribute);
+        }
 
         self.debug_mod_stack(); // Now uses trace!
 
@@ -2578,8 +2646,22 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             &provisional_effective_cfgs,
         );
 
+        let keeps_macros = module
+            .attrs
+            .iter()
+            .any(|attr| attr.path.is_ident("macro_use"));
+        self.state.entries.push(match &module.content {
+            Some(_) => Entry::Enter(Some(module_typed_id)),
+            None => Entry::File {
+                module: module_typed_id,
+                keeps_macros,
+            },
+        });
         // Continue visiting children.
         visit::visit_item_mod(self, module);
+        if module.content.is_some() {
+            self.state.entries.push(Entry::Leave { keeps_macros });
+        }
 
         // Pop the module's scope using the helper *after* visiting children
         self.pop_primary_scope(&module_name);
@@ -2643,7 +2725,11 @@ use statement ident: {:?}
         }
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&use_item.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &use_item.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -2741,7 +2827,11 @@ use statement ident: {:?}
         }
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&extern_crate.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &extern_crate.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -2866,7 +2956,11 @@ use statement ident: {:?}
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_const.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_const.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -2954,6 +3048,7 @@ use statement ident: {:?}
             }
         }
         let static_name = item_static.ident.to_string();
+        let span = self.state.item_span(item_static.span().byte_range());
         let added = self.add_static(StaticItem {
             attrs: &item_static.attrs,
             vis: &item_static.vis,
@@ -2961,7 +3056,7 @@ use statement ident: {:?}
             ty: &item_static.ty,
             is_mutable: item_static.mutability.is_some(),
             value: Some(item_static.expr.to_token_stream().to_string()),
-            span: self.state.item_span(item_static.span().byte_range()),
+            span,
             tokens: item_static.to_token_stream(),
             block_cfgs: &[],
         });
@@ -2982,7 +3077,8 @@ use statement ident: {:?}
             self.record_macro_call(
                 &item_macro.attrs,
                 &item_macro.mac,
-                self.state.item_span(item_macro.span().byte_range()),
+                item_macro.span().byte_range(),
+                None,
             );
             return;
         }
@@ -3024,7 +3120,11 @@ use statement ident: {:?}
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs = super::attribute_processing_syn1::extract_cfg_strings(&item_macro.attrs);
+        let item_cfgs =
+            self.state
+                .with_call_cfgs(super::attribute_processing_syn1::extract_cfg_strings(
+                    &item_macro.attrs,
+                ));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -3078,6 +3178,13 @@ use statement ident: {:?}
             target: PrimaryNodeId::from(typed_macro_id), // Use typed macro ID
         };
         self.state.code_graph.relations.push(contains_relation);
+
+        let rules = inside(&item_macro.mac.delimiter);
+        self.state.define_macro(
+            &item_macro.ident.as_ref().unwrap().to_string(),
+            rules,
+            &provisional_effective_cfgs,
+        );
 
         // Do NOT recurse into the macro body with visit::visit_item_macro
     }
@@ -3169,4 +3276,25 @@ fn type_to_string(ty: &Type) -> String {
     // Normalize whitespace and remove extra spaces from token stream
     let s = ty.to_token_stream().to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// The first attribute that is a macro.
+fn attribute_macro(attributes: &[syn1::Attribute]) -> Option<Vec<String>> {
+    let mut paths = attributes.iter().map(|attribute| {
+        let path = attribute.path.segments.iter();
+        path.map(|segment| segment.ident.to_string())
+            .collect::<Vec<_>>()
+    });
+    paths.find(|path| !super::attribute_processing::is_built_in(path))
+}
+
+/// The bytes between the brackets of a macro call or definition.
+fn inside(brackets: &syn1::MacroDelimiter) -> Range<usize> {
+    let whole = match brackets {
+        syn1::MacroDelimiter::Paren(brackets) => brackets.span,
+        syn1::MacroDelimiter::Brace(brackets) => brackets.span,
+        syn1::MacroDelimiter::Bracket(brackets) => brackets.span,
+    };
+    let whole = whole.byte_range();
+    whole.start + 1..whole.end - 1
 }

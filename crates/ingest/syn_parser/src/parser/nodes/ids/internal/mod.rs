@@ -495,6 +495,32 @@ impl GeneratesAnyNodeId for VisitorState {
 }
 
 impl VisitorState {
+    /// The ID of a macro call. One that another call made belongs to that call.
+    pub(in crate::parser) fn macro_call_id(
+        &mut self,
+        path: &str,
+        outer: Option<MacroCallNodeId>,
+        cfgs: &[String],
+    ) -> MacroCallNodeId {
+        let scope = self.current_primary_defn_scope.last();
+        let parent = outer.map_or_else(|| scope.map(|id| id.base_id()), |id| Some(id.base_id()));
+        let cfgs = crate::parser::visitor::calculate_cfg_hash_bytes(cfgs);
+        let id_of = |name: &str| {
+            let (kind, module) = (ItemKind::MacroCall, &self.current_module_path);
+            let file = &self.current_file_path;
+            let namespace = self.crate_namespace;
+            NodeId::generate_synthetic(namespace, file, module, name, kind, parent, cfgs.as_deref())
+        };
+        let first = MacroCallNodeId(id_of(path));
+        let count = self.repeats.get(&first.into()).copied().unwrap_or(0);
+        let id = match count {
+            0 => first,
+            number => MacroCallNodeId(id_of(&format!("{path}#{number}"))),
+        };
+        self.repeats.insert(first.into(), count + 1);
+        id
+    }
+
     /// The ID of a type, which is added to the graph if it is not there yet.
     pub(in crate::parser) fn intern<S: TypeShape>(&mut self, shape: S) -> S::Id
     where

@@ -5,8 +5,8 @@ use crate::error::SynParserError;
 use crate::parser::{
     // Updated node types
     nodes::{
-        ConstNode, ForeignType, FunctionNode, ImplNode, ImportNode, MacroCall, MacroNode,
-        ModuleNode, StaticNode, TraitNode, TypeDefNode,
+        ConstNode, ForeignType, FunctionNode, ImplNode, ImportNode, ItemSpan, MacroCall, MacroNode,
+        ModuleKind, ModuleNode, StaticNode, TraitNode, TypeDefNode,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -43,6 +43,78 @@ pub struct CodeGraph {
     pub macro_calls: Vec<MacroCall>,
     /// Types in `extern` blocks, which are not in the graph either.
     pub foreign_types: Vec<ForeignType>,
+}
+
+impl CodeGraph {
+    /// Changes where items are. An import is in two lists, and the span of a module may be there twice.
+    pub(crate) fn for_each_span(&mut self, mut change: impl FnMut(&mut ItemSpan)) {
+        self.functions
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        for node in &mut self.defined_types {
+            change(match node {
+                TypeDefNode::Struct(node) => &mut node.span,
+                TypeDefNode::Enum(node) => &mut node.span,
+                TypeDefNode::TypeAlias(node) => &mut node.span,
+                TypeDefNode::Union(node) => &mut node.span,
+            });
+        }
+        for node in &mut self.impls {
+            change(&mut node.span);
+            node.methods
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+            node.assoc_consts
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+            node.assoc_types
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+        }
+        for node in &mut self.traits {
+            change(&mut node.span);
+            node.methods
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+            node.assoc_consts
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+            node.assoc_types
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+        }
+        for node in &mut self.modules {
+            change(&mut node.span);
+            match &mut node.module_def {
+                ModuleKind::Inline { span, .. } => change(span),
+                ModuleKind::Declaration {
+                    declaration_span, ..
+                } => change(declaration_span),
+                ModuleKind::FileBased { .. } => {}
+            }
+            node.imports
+                .iter_mut()
+                .for_each(|node| change(&mut node.span));
+        }
+        self.consts
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        self.statics
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        self.macros
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        self.use_statements
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        self.macro_calls
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+        self.foreign_types
+            .iter_mut()
+            .for_each(|node| change(&mut node.span));
+    }
 }
 
 impl GraphAccess for CodeGraph {

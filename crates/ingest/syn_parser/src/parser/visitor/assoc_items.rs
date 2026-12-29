@@ -6,10 +6,11 @@ use super::calculate_cfg_hash_bytes;
 use super::state::VisitorState;
 use super::type_processing::get_or_create_type;
 use crate::parser::nodes::{
-    AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, Attribute,
-    GeneratesAnyNodeId, ItemSpan,
+    AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, AssociatedItemNodeId,
+    Attribute, GeneratesAnyNodeId, ImplNodeId, ItemSpan, MethodNode, TraitNodeId,
 };
-use crate::parser::types::VisibilityKind;
+use crate::parser::relations::SyntacticRelation;
+use crate::parser::types::{AssociatedTypeBound, VisibilityKind};
 
 /// What an associated const and an associated type have in common.
 pub(super) struct AssocItem {
@@ -22,7 +23,55 @@ pub(super) struct AssocItem {
     pub tracking_hash: TrackingHash,
 }
 
+/// Items of an impl or a trait.
+pub(super) struct AssocItems {
+    pub(super) methods: Vec<MethodNode>,
+    pub(super) consts: Vec<AssocConstNode>,
+    pub(super) types: Vec<AssocTypeNode>,
+    pub(super) type_bounds: Vec<AssociatedTypeBound>,
+}
+
+impl AssocItems {
+    fn ids(&self) -> impl Iterator<Item = AssociatedItemNodeId> {
+        let methods = self.methods.iter().map(|node| node.id.into());
+        let consts = self.consts.iter().map(|node| node.id.into());
+        let types = self.types.iter().map(|node| node.id.into());
+        methods.chain(consts).chain(types)
+    }
+}
+
 impl VisitorState {
+    /// Adds items to an impl that is in the graph.
+    pub(super) fn add_impl_items(&mut self, id: ImplNodeId, items: AssocItems) {
+        let relations = items
+            .ids()
+            .map(|target| SyntacticRelation::ImplAssociatedItem { source: id, target });
+        self.code_graph.relations.extend(relations);
+        let mut impls = self.code_graph.impls.iter_mut().rev();
+        let node = impls
+            .find(|node| node.id == id)
+            .expect("the visitor made it");
+        node.methods.extend(items.methods);
+        node.assoc_consts.extend(items.consts);
+        node.assoc_types.extend(items.types);
+    }
+
+    /// Adds items to a trait that is in the graph.
+    pub(super) fn add_trait_items(&mut self, id: TraitNodeId, items: AssocItems) {
+        let relations = items
+            .ids()
+            .map(|target| SyntacticRelation::TraitAssociatedItem { source: id, target });
+        self.code_graph.relations.extend(relations);
+        let mut traits = self.code_graph.traits.iter_mut().rev();
+        let node = traits
+            .find(|node| node.id == id)
+            .expect("the visitor made it");
+        node.methods.extend(items.methods);
+        node.assoc_consts.extend(items.consts);
+        node.assoc_types.extend(items.types);
+        node.associated_type_bounds.extend(items.type_bounds);
+    }
+
     fn assoc_id(&mut self, item: &AssocItem, kind: ItemKind) -> crate::parser::nodes::AnyNodeId {
         let cfgs = self.current_scope_cfgs.iter().chain(&item.cfgs).cloned();
         let cfg_bytes = calculate_cfg_hash_bytes(&cfgs.collect::<Vec<_>>());

@@ -69,7 +69,7 @@ fn through_glob(graph: &ParsedCodeGraph, tree: &ModuleTree, path: &str) -> Vec<S
 #[test]
 fn every_gap_has_a_cause() {
     let lib = r#"
-mod made { macro_rules! make { () => { pub struct Made; } } make!(); }
+mod made { other_crate::make!(); }
 mod plain { pub struct Real; pub enum Pick { One } pub fn act() {} }
 pub mod tree { pub mod branch { pub struct Leaf; } }
 pub mod other_crate_b { pub struct Same; }

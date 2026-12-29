@@ -1,0 +1,474 @@
+//! Items that `macro_rules!` calls make are in the graph, as if they were written where the call stands.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use syn_parser::error::SynParserError;
+use syn_parser::parser::graph::{CodeGraph, GraphAccess, ParsedCodeGraph};
+use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, ItemSpan};
+use syn_parser::try_run_phases_and_merge;
+
+fn parse(edition: &str, files: &[(&str, &str)]) -> Result<ParsedCodeGraph, SynParserError> {
+    let dir = tempfile::tempdir().expect("a folder");
+    let manifest =
+        format!("[package]\nname = \"calls\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+
+    for (name, text) in files {
+        let path = dir.path().join("src").join(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(path, text).expect("a file");
+    }
+    let mut output = try_run_phases_and_merge(dir.path())?;
+    Ok(output.extract_merged_graph().expect("a graph"))
+}
+
+/// The functions with the file and the module that each is in: `lib.rs crate::a::act`.
+fn functions(graph: &ParsedCodeGraph) -> BTreeSet<String> {
+    let around = |id| {
+        let mut relations = graph.relations().iter();
+        relations
+            .find(|relation| relation.target() == id)
+            .map(|relation| relation.source())
+    };
+    let module = |id| {
+        graph
+            .modules()
+            .iter()
+            .find(|module| module.id.as_any() == id)
+    };
+    let mut found = BTreeSet::new();
+    for function in graph.functions() {
+        let home = around(function.id.as_any())
+            .and_then(module)
+            .expect("a module");
+        let mut file = home;
+        while file.file_path().is_none() {
+            file = around(file.id.as_any()).and_then(module).expect("a module");
+        }
+        let file = file.file_path().and_then(|path| path.file_name());
+        let file = Path::new(file.expect("a file")).display().to_string();
+        found.insert(format!(
+            "{file} {}::{}",
+            home.path.join("::"),
+            function.name
+        ));
+    }
+    found
+}
+
+fn names(expected: &[&str]) -> BTreeSet<String> {
+    expected.iter().map(|name| name.to_string()).collect()
+}
+
+/// Name, and the text in the file or `made`.
+fn texts(graph: &CodeGraph, file: &str) -> BTreeSet<String> {
+    let text = |span: ItemSpan| match span.written() {
+        Some(range) => file[range].to_string(),
+        None => "made".to_string(),
+    };
+    let mut texts = BTreeSet::new();
+    for node in &graph.functions {
+        texts.insert(format!("{}: {}", node.name, text(node.span)));
+    }
+    for node in &graph.impls {
+        texts.insert(format!("impl: {}", text(node.span)));
+        for method in &node.methods {
+            texts.insert(format!("{}: {}", method.name, text(method.span)));
+        }
+    }
+    texts
+}
+
+/// Each call by its path, with the reason if it is not expanded.
+fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)> {
+    let mut outcomes: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| {
+            let gap = match &call.outcome {
+                CallOutcome::Expanded | CallOutcome::ExpandedForFirstTarget => None,
+                CallOutcome::Gap(gap) => Some(gap.clone()),
+            };
+            (call.path.join("::"), gap)
+        })
+        .collect();
+    outcomes.sort_by(|one, other| one.0.cmp(&other.0));
+    outcomes
+}
+
+/// Leaves out where an item stands and the hashes of the text around the call and the folder of the test. Lists are sorted.
+fn without_places(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Object(fields) => {
+            let place = [
+                "span",
+                "tracking_hash",
+                "declaration_span",
+                "file_hash",
+                "file_path",
+            ];
+            // The value of a const is the text in the file, with the call.
+            let is_block =
+                |value: &Value| value.as_str().is_some_and(|text| text.starts_with("{ "));
+            let fields = fields.into_iter().filter(|(name, value)| {
+                !place.contains(&name.as_str()) && !(name == "value" && is_block(value))
+            });
+            Value::Object(
+                fields
+                    .map(|(name, value)| (name, without_places(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => {
+            let mut items: Vec<_> = items.into_iter().map(without_places).collect();
+            items.sort_by_key(|item| item.to_string());
+            Value::Array(items)
+        }
+        other => other,
+    }
+}
+
+#[test]
+fn a_wrapper_in_the_parent_makes_items_and_modules() {
+    let files = [
+        (
+            "lib.rs",
+            "#[macro_use]\nmod macros;\nif_rt! { mod task; fn in_lib() {} }\nmod late { on! { fn deep() {} } }\n",
+        ),
+        (
+            "macros.rs",
+            "macro_rules! if_rt { ($($i:item)*) => { $( #[cfg(not(foo))] $i )* } }\nmacro_rules! on { ($($t:tt)*) => { if_rt! { $($t)* } } }\n",
+        ),
+        ("task/mod.rs", "on! { mod join; }\npub fn in_task() {}\n"),
+        ("task/join.rs", "if_rt! { fn in_join() {} }\n"),
+    ];
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &files).expect("parses");
+        let expected = [
+            "join.rs crate::task::join::in_join",
+            "lib.rs crate::in_lib",
+            "lib.rs crate::late::deep",
+            "mod.rs crate::task::in_task",
+        ];
+        assert_eq!(functions(&graph), names(&expected), "{edition}");
+        let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
+        assert_eq!(gaps.count(), 0, "{edition}");
+    }
+}
+
+#[test]
+fn a_call_sees_the_definitions_above_it() {
+    let lib = r#"
+early! {}
+macro_rules! make { ($n:ident) => { fn $n() {} } }
+make! { first }
+mod inner {
+    make! { from_outside }
+    macro_rules! make { ($n:ident) => { mod $n { pub fn hidden() {} } } }
+    make! { second }
+    macro_rules! local { () => {} }
+}
+make! { third }
+local! {}
+#[macro_use]
+mod kept { macro_rules! kept { () => { fn fourth() {} } } }
+kept! {}
+mod child;
+macro_rules! make { ($n:ident) => {} }
+make! { nothing }
+"#;
+    let files = [("lib.rs", lib), ("child.rs", "make! { fifth }\n")];
+    let graph = parse("2021", &files).expect("parses");
+    let expected = [
+        "child.rs crate::child::fifth",
+        "lib.rs crate::first",
+        "lib.rs crate::fourth",
+        "lib.rs crate::inner::from_outside",
+        "lib.rs crate::inner::second::hidden",
+        "lib.rs crate::third",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+    let gaps = outcomes(&graph).into_iter();
+    let gaps: Vec<_> = gaps.filter_map(|(name, gap)| Some((name, gap?))).collect();
+    let not_found = |name: &str| (name.to_string(), CallGap::NotFound);
+    assert_eq!(gaps, [not_found("early"), not_found("local")]);
+}
+
+#[test]
+fn a_macro_can_define_a_macro_and_call_itself() {
+    let lib = r#"
+macro_rules! define { ($name:ident) => { macro_rules! $name { ($n:ident) => { fn $n() {} } } } }
+define! { made }
+made! { one }
+macro_rules! each { () => {}; ($n:ident $($rest:tt)*) => { made! { $n } each! { $($rest)* } } }
+each! { two three }
+"#;
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let expected = [
+        "lib.rs crate::one",
+        "lib.rs crate::three",
+        "lib.rs crate::two",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
+/// An edit replaces the text of an item, so the text has to be this item and no other.
+#[test]
+fn only_an_item_that_the_call_has_word_for_word_has_a_place_in_the_file() {
+    let lib = r#"
+macro_rules! pass { ($($i:item)*) => { $(#[inline] $i)* } }
+pass! { /// Doc.
+    fn passed() { /* a comment */ } }
+macro_rules! methods { ($($t:tt)*) => { impl Lamp { $($t)* fn added(&self) {} } } }
+methods! { fn on(&self) {} }
+macro_rules! twice { ($($i:item)*) => { mod a { $($i)* } mod b { $($i)* } } }
+twice! { fn doubled() {} }
+macro_rules! make { ($n:ident) => { fn $n() {} } }
+make! { made }
+macro_rules! drop_mark { ($(#[$a:meta])* fn $n:ident(#[mark] $x:ident: u8) {}) => { fn $n($x: u8) {} } }
+drop_mark! { fn dropped(#[mark] x: u8) {} }
+struct Lamp;
+"#;
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let expected = [
+        "added: made",
+        "doubled: made",
+        "dropped: made",
+        "impl: made",
+        "made: made",
+        "on: fn on(&self) {}",
+        "passed: /// Doc.\n    fn passed() { /* a comment */ }",
+    ];
+    assert_eq!(texts(&graph.graph, lib), names(&expected));
+}
+
+/// An item that a call makes is in the same place, with the same ID, as if it stood there.
+#[test]
+fn calls_make_items_wherever_items_can_stand() {
+    let rules = "macro_rules! m { ($($t:tt)*) => { $($t)* } }\nmacro_rules! nested { ($($t:tt)*) => { m! { $($t)* } } }\npub struct Lamp;\n";
+    let around = [
+        (
+            "impl Lamp { fn a(&self) {} ",
+            "fn b(&self) {} #[cfg(unix)] pub fn c(_: Self) {}",
+            " }",
+        ),
+        (
+            "impl Shape for Lamp { type Unit = u8; ",
+            "const SIDES: u8 = 1; type Other = Self::Unit;",
+            " }",
+        ),
+        (
+            "pub trait Shape { type First: Clone; ",
+            "const SIDES: u8; type Second: Copy + Send; type Third: Sync; fn d() {}",
+            " }",
+        ),
+        (
+            "#[cfg(unix)] extern \"C\" { fn e(); ",
+            "pub fn f(_: *const u8); static G: u8; type H;",
+            " }",
+        ),
+        (
+            "const _: () = { ",
+            "struct Hidden; impl Hidden { fn i() {} } fn j() {}",
+            " };",
+        ),
+        ("static K: u8 = { ", "fn l() {}", " 1 };"),
+    ];
+    for edition in ["2015", "2021"] {
+        for (before, items, after) in around {
+            let written = format!("{rules}{before}{items}{after}\n");
+            let written = parse(edition, &[("lib.rs", &written)]).expect("parses");
+            for name in ["m", "nested"] {
+                let made = format!("{rules}{before}{name}! {{ {items} }}{after}\n");
+                let made = parse(edition, &[("lib.rs", &made)]).expect("parses");
+                let nodes = |graph: &ParsedCodeGraph| {
+                    let mut graph = graph.graph.clone();
+                    graph.macro_calls.clear();
+                    let nodes = serde_json::to_value(&graph).expect("json");
+                    serde_json::to_string_pretty(&without_places(nodes)).expect("json")
+                };
+                let (written, made) = (nodes(&written), nodes(&made));
+                assert_eq!(written, made, "{edition}: {before} {name}!");
+            }
+        }
+    }
+}
+
+/// So nothing that knows an item loses it when a call appears near it, or when it moves into a wrapper.
+#[test]
+fn a_made_item_has_the_id_of_a_written_one() {
+    let rules = "macro_rules! m { ($($t:tt)*) => { $($t)* } }\nstruct S;\n";
+    let written = "impl S { fn a() {} }\nimpl S { fn b() {} }\n#[cfg(unix)] fn act() {}\n";
+    let wrapped =
+        "m! { impl S { fn b() {} } }\nimpl S { fn a() {} }\n#[cfg(unix)] m! { fn act() {} }\n";
+    let written = parse("2021", &[("lib.rs", &format!("{rules}{written}"))]).expect("parses");
+    let wrapped = parse("2021", &[("lib.rs", &format!("{rules}{wrapped}"))]).expect("parses");
+    // The call comes first in the file, but the impl that is written counts first.
+    let impls = |graph: &ParsedCodeGraph| {
+        let impls = graph.impls().iter();
+        let impls = impls.map(|node| (node.id, node.methods[0].name.clone()));
+        impls.collect::<Vec<_>>()
+    };
+    assert_eq!(impls(&written), impls(&wrapped));
+    let act =
+        |graph: &ParsedCodeGraph| (graph.functions()[0].id, graph.functions()[0].cfgs.clone());
+    assert_eq!(act(&written), act(&wrapped));
+    assert_eq!(act(&wrapped).1, ["unix"]);
+}
+
+/// In a test build, the second definition is there too, but no test build is meant by `make! {}`.
+#[test]
+fn a_definition_for_tests_does_not_hide_the_real_one() {
+    let lib = r#"
+macro_rules! make { () => { fn real() {} } }
+#[cfg(test)] macro_rules! make { () => { fn fake() {} } }
+make! {}
+#[cfg(test)] mod tests { make! {} }
+#[cfg(test)] mod checks;
+"#;
+    let files = [("lib.rs", lib), ("checks.rs", "make! {}\n")];
+    let graph = parse("2021", &files).expect("parses");
+    let expected = [
+        "checks.rs crate::checks::fake",
+        "lib.rs crate::real",
+        "lib.rs crate::tests::fake",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
+#[test]
+fn the_root_of_a_target_can_allow_deeper_calls() {
+    let count = "macro_rules! count { () => { pub fn end() {} }; (x $($rest:tt)*) => { count! { $($rest)* } } }\n";
+    let calls = format!("{count}count! {{ {} }}\n", "x ".repeat(200));
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", &calls)]).expect("parses");
+        assert_eq!(functions(&graph), names(&[]), "{edition}");
+        let calls = format!("#![recursion_limit = \"256\"]\n{calls}");
+        let graph = parse(edition, &[("lib.rs", &calls)]).expect("parses");
+        assert_eq!(
+            functions(&graph),
+            names(&["lib.rs crate::end"]),
+            "{edition}"
+        );
+    }
+}
+
+/// `atspi-common` does this: the attribute gives each module a name of its own, which ploke does not know.
+#[test]
+fn a_module_that_an_attribute_macro_renames_can_be_made_twice() {
+    let lib = "macro_rules! tests { ($n:ident) => { #[rename::with($n)] mod foo { fn $n() {} } } }\ntests! { a }\ntests! { b }\n";
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", lib)]).expect("parses");
+        assert_eq!(
+            functions(&graph),
+            names(&["lib.rs crate::foo::a"]),
+            "{edition}"
+        );
+        let gaps: Vec<_> = outcomes(&graph)
+            .into_iter()
+            .filter(|(_, gap)| gap.is_some())
+            .collect();
+        assert_eq!(
+            gaps,
+            [("rename::with".to_string(), Some(CallGap::Attribute))],
+            "{edition}"
+        );
+    }
+}
+
+/// The graph has one set of nodes for a file, so one of two meanings is left out. That has to be said.
+#[test]
+fn a_file_of_two_targets_says_where_they_differ() {
+    let make = |name: &str| format!("macro_rules! make {{ () => {{ fn {name}() {{}} }} }}\n");
+    let same = "#[macro_use] mod macros; mod shared;\n";
+    let shared = "make! {}\nboth! {}\nmacro_rules! own { () => { fn own() {} } }\nown! {}\n";
+    let files = [
+        ("lib.rs", format!("{same}{}", "")),
+        (
+            "main.rs",
+            format!(
+                "#[macro_use] mod macros;\n{}mod shared;\nfn main() {{}}\n",
+                make("other")
+            ),
+        ),
+        (
+            "macros.rs",
+            format!(
+                "{}macro_rules! both {{ () => {{ fn both() {{}} }} }}\n",
+                make("first")
+            ),
+        ),
+        ("shared.rs", shared.to_string()),
+    ];
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_str()))
+        .collect();
+    let graph = parse("2021", &files).expect("parses");
+    let expected = [
+        "main.rs crate::main",
+        "shared.rs crate::shared::both",
+        "shared.rs crate::shared::first",
+        "shared.rs crate::shared::own",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+    let differs = |name: &str| {
+        let mut calls = graph.macro_calls().iter();
+        let call = calls.find(|call| call.path == [name]).expect("the call");
+        call.outcome == CallOutcome::ExpandedForFirstTarget
+    };
+    assert_eq!(["make", "both", "own"].map(differs), [true, false, false]);
+}
+
+#[test]
+fn a_call_that_is_not_expanded_says_why() {
+    let lib = r#"
+macro_rules! one { (a) => {} }
+one! { b }
+macro_rules! broken { ($x) => {} }
+broken! { 1 }
+macro_rules! no_items { () => { 1 + 1 } }
+no_items! {}
+macro_rules! endless { ($($t:tt)*) => { endless! { $($t)* } } }
+endless! {}
+macro_rules! doubling { ($($t:tt)*) => { doubling! { $($t)* $($t)* } } }
+doubling! { a }
+struct S;
+impl S { no_items! {} }
+trait T { no_items! {} }
+const _: () = { #[wasm_bindgen] extern "C" {} };
+#[macro_use] mod absent;
+one! { a }
+"#;
+    let other = "one! { a }\n";
+    let graph = parse("2021", &[("lib.rs", lib), ("other.rs", other)]).expect("parses");
+    let mut gaps: Vec<_> = outcomes(&graph)
+        .into_iter()
+        .filter_map(|(name, gap)| {
+            let kind = match gap? {
+                CallGap::Definition(_) => "definition",
+                CallGap::Call(_) => "call",
+                CallGap::Items(_) => "items",
+                CallGap::Attribute => "attribute",
+                CallGap::TooDeep(128) => "too deep",
+                CallGap::TooLarge(_) => "too large",
+                other => panic!("{name}: {other}"),
+            };
+            Some(format!("{name}: {kind}"))
+        })
+        .collect();
+    gaps.sort();
+    let expected = [
+        "broken: definition",
+        "doubling: too large",
+        "endless: too deep",
+        "no_items: items",
+        "no_items: items",
+        "no_items: items",
+        "one: call",
+        "wasm_bindgen: attribute",
+    ];
+    assert_eq!(gaps, expected);
+}

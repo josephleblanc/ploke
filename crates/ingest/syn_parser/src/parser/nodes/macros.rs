@@ -27,14 +27,52 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand. What it expands to is not in the graph.
+/// A macro call where an item could stand.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
+    pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub owner: MacroCallOwner,
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
+    /// The call that made this one.
+    pub outer: Option<MacroCallNodeId>,
+    pub outcome: CallOutcome,
+}
+
+/// What became of a macro call.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub enum CallOutcome {
+    /// The items that it makes are in the graph.
+    Expanded,
+    Gap(CallGap),
+    /// The items are those of the first target that has the file. For another target the name means another
+    /// macro, or none, and the graph has one set of nodes for a file.
+    ExpandedForFirstTarget,
+}
+
+/// Why the items that a macro call makes are not in the graph.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CallGap {
+    #[error("macro calls are not expanded in this build of ploke")]
+    TurnedOff,
+    #[error("no target of the package leads to the file")]
+    NotReached,
+    #[error("the output of attribute macros is not known")]
+    Attribute,
+    #[error("no `macro_rules!` with this name is in scope")]
+    NotFound,
+    #[error("the definition of the macro cannot be read: {0}")]
+    Definition(String),
+    #[error("the call does not fit the macro: {0}")]
+    Call(String),
+    #[error("what the macro makes is not a list of items: {0}")]
+    Items(String),
+    #[error("more than {0} calls inside of each other")]
+    TooDeep(usize),
+    #[error("one call in the file makes more than {0} tokens")]
+    TooLarge(usize),
 }
 
 /// Where the items that a macro call defines belong.

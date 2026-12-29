@@ -291,7 +291,12 @@ mod typed_tests {
         let root = PathBuf::from("/tmp/typed-type-graph-test");
         let cfg = ActiveCfg::of_package(&Features::default(), &Dependencies::default(), false);
         let lib = PackagePath::new(&root, &root.join("src/lib.rs")).expect("a path in the package");
-        let mut state = VisitorState::new(namespace, lib, Arc::new(cfg.expect("known target")));
+        let mut state = VisitorState::new(
+            namespace,
+            lib,
+            Arc::new(cfg.expect("known target")),
+            "".into(),
+        );
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
         state.current_primary_defn_scope.push(module_id.into());

@@ -46,6 +46,15 @@ impl ItemSpan {
         })
     }
 
+    /// For a range in the text that this call made.
+    pub(crate) fn made_by(call: MacroCallNodeId, range: Range<usize>) -> Self {
+        Self::Made {
+            call,
+            start: range.start as u32,
+            end: range.end as u32,
+        }
+    }
+
     /// The bytes in the file, unless a macro made the item.
     pub fn written(self) -> Option<Range<usize>> {
         match self {

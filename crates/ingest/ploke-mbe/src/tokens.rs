@@ -6,7 +6,7 @@
 use std::fmt::Write;
 use std::ops::Range;
 
-use proc_macro2::{Delimiter, Group, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, LexError, Spacing, TokenStream, TokenTree};
 
 use crate::fragment::Fragment;
 
@@ -141,6 +141,80 @@ impl Tokens {
             tokens.copy_source(&mut trees, &mut place);
         }
         tokens
+    }
+
+    /// The tokens of a piece of a file, such as what stands in the brackets of a call.
+    pub fn lex(file: &str, piece: Range<usize>) -> Result<Self, LexError> {
+        let source = &file[piece.clone()];
+        let mut tokens = Self::written(source.parse()?, source);
+        for token in &mut tokens.table {
+            token.origin.0 += piece.start as u32;
+        }
+        Ok(tokens)
+    }
+
+    /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.
+    /// `call` is what stands in the brackets of the outermost call.
+    ///
+    /// Words that the macro wrote itself count if the call has the same ones there, as `struct` in
+    /// `struct $name { $($fields)* }`. Attributes that the macro put in front do not count.
+    pub fn restated(&self, bytes: Range<usize>, call: &Self) -> Option<Range<usize>> {
+        // The brackets around a fragment are not in the text of a call.
+        let is_word = |index: &usize| {
+            !matches!(
+                self.table[*index].kind,
+                TokenKind::Open(Bracket::Fragment { .. })
+                    | TokenKind::Close(Bracket::Fragment { .. })
+            )
+        };
+        let words: Vec<usize> = self.indices(bytes).filter(is_word).collect();
+        let mut words = &words[..];
+        loop {
+            if let Some(place) = self.same_words(words, call) {
+                return Some(place);
+            }
+            words = self.without_made_attribute(words)?;
+        }
+    }
+
+    fn same_words(&self, words: &[usize], call: &Self) -> Option<Range<usize>> {
+        let origin = |index: &usize| self.table[*index].origin.written();
+        let (before, place) = words
+            .iter()
+            .enumerate()
+            .find_map(|(before, word)| Some((before, origin(word)?)))?;
+        let at = |token: &Token| token.origin.written().expect("from the file");
+        let first = call.table.partition_point(|token| at(token) < place);
+        // The tokens of `/// text` share one place.
+        let shared = call.table[first..].iter();
+        let shared = shared.take_while(|token| at(token) == place).count();
+        (first..first + shared).find_map(|found| {
+            let start = found.checked_sub(before)?;
+            let same = call.table.get(start..start + words.len())?;
+            let is_same = words.iter().zip(start..).all(|(word, index)| {
+                self.text_of(*word) == call.text_of(index)
+                    && origin(word).is_none_or(|place| place == at(&call.table[index]))
+            });
+            let last = same.last()?;
+            let length = call
+                .bytes(start + words.len() - 1..start + words.len())
+                .len();
+            is_same.then(|| at(&same[0])..at(last) + length)
+        })
+    }
+
+    /// The words after an attribute in front that no part of the call wrote.
+    fn without_made_attribute<'a>(&self, words: &'a [usize]) -> Option<&'a [usize]> {
+        let [mark, open, ..] = words else {
+            return None;
+        };
+        let is_made = self.table[*mark].origin == Origin::MADE && self.text_of(*mark) == "#";
+        let TokenKind::Open(Bracket::Square) = self.table[*open].kind else {
+            return None;
+        };
+        let end = self.table[*open].end as usize;
+        let after = words.iter().position(|word| *word == end)? + 1;
+        is_made.then(|| &words[after..])
     }
 
     fn copy_source(&mut self, trees: &mut Trees, place: &mut Place) {
@@ -290,6 +364,10 @@ impl Tokens {
 
     /// The tokens in these bytes of the text, such as those between the brackets of a call.
     pub fn part(&self, bytes: Range<usize>) -> Self {
+        self.slice(self.indices(bytes))
+    }
+
+    fn indices(&self, bytes: Range<usize>) -> Range<usize> {
         let is_fragment_end = |index: &usize| {
             matches!(
                 self.kind(*index),
@@ -307,7 +385,7 @@ impl Tokens {
             let ends = (first..).take_while(is_fragment_end).count();
             first + ends
         };
-        self.slice(first_at(bytes.start)..first_at(bytes.end))
+        first_at(bytes.start)..first_at(bytes.end)
     }
 
     /// The table index right after the token tree that starts here. Characters that belong together,
@@ -366,7 +444,7 @@ impl Tokens {
     }
 
     /// For `syn`. A fragment of an earlier call is an invisible group there.
-    pub(crate) fn stream(&self) -> Result<TokenStream, proc_macro2::LexError> {
+    pub(crate) fn stream(&self) -> Result<TokenStream, LexError> {
         let stream: TokenStream = self.text.parse()?;
         let is_fragment =
             |token: &Token| matches!(token.kind, TokenKind::Open(Bracket::Fragment { .. }));

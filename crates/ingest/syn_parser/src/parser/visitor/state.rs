@@ -1,11 +1,13 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
+use crate::parser::expand::{Call, CallKind, Definition, Entry, Restated, Site, Source};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, ItemSpan, MacroCall, MacroCallOwner, PrimaryNodeId,
+    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
+    PrimaryNodeId,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -24,6 +26,7 @@ use {
     crate::parser::nodes::ParamData,
     ploke_core::TrackingHash,
     std::collections::{HashMap, HashSet},
+    std::ops::Range,
     std::sync::Arc,
     uuid::Uuid,
 };
@@ -56,6 +59,12 @@ pub struct VisitorState {
     #[cfg(feature = "cfg_eval")]
     pub active_cfg: Arc<ActiveCfg>,
 
+    /// The text that is visited.
+    pub(crate) source: Source,
+    /// Definitions of macros, calls and `mod` lines, in the order of the text.
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) restated: Restated,
+
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
 
@@ -86,6 +95,7 @@ impl VisitorState {
         crate_namespace: Uuid,
         current_file_path: PackagePath,
         active_cfg: Arc<ActiveCfg>,
+        text: Arc<str>,
     ) -> Self {
         Self {
             code_graph: CodeGraph {
@@ -118,14 +128,30 @@ impl VisitorState {
             current_assoc_defn_scope: Vec::new(),
             #[cfg(feature = "cfg_eval")]
             active_cfg,
+            source: Source::File(text),
+            entries: Vec::new(),
+            restated: Restated::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
         }
     }
 
     /// Where the text of an item is, from its place in the text that is being visited.
-    pub(crate) fn item_span(&self, range: std::ops::Range<usize>) -> ItemSpan {
-        ItemSpan::in_file(range)
+    pub(crate) fn item_span(&mut self, range: Range<usize>) -> ItemSpan {
+        match &self.source {
+            Source::File(_) => ItemSpan::in_file(range),
+            Source::Made(made) => self.restated.span_of(made, range),
+        }
+    }
+
+    /// The conditions of an item with those of the macro call that made it, as if they stood on the item.
+    pub(crate) fn with_call_cfgs(&self, own: Vec<String>) -> Vec<String> {
+        match &self.source {
+            Source::Made(made) if made.depth == self.current_primary_defn_scope.len() => {
+                [&made.cfgs[..], &own].concat()
+            }
+            _ => own,
+        }
     }
 
     /// Records a macro call in the place of an item. In a function body it is a statement, which is not
@@ -134,20 +160,70 @@ impl VisitorState {
         &mut self,
         path: Vec<String>,
         own_cfgs: Vec<String>,
-        span: ItemSpan,
+        range: Range<usize>,
+        kind: CallKind,
     ) {
         let scope = self.current_primary_defn_scope.last().copied();
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
             return;
         };
+        let span = self.item_span(range);
+        let own_cfgs = self.with_call_cfgs(own_cfgs);
         let mut cfgs = self.current_scope_cfgs.clone();
-        cfgs.extend(own_cfgs);
+        cfgs.extend(own_cfgs.iter().cloned());
+        let outer = match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(made.call),
+        };
+        let id = self.macro_call_id(&path.join("::"), outer, &cfgs);
+        let gap = match kind {
+            CallKind::Rules { .. } => CallGap::TurnedOff,
+            CallKind::Attribute => CallGap::Attribute,
+        };
+        if let CallKind::Rules {
+            argument,
+            in_extern_block,
+        } = kind
+        {
+            self.entries.push(Entry::Call(Call {
+                index: self.code_graph.macro_calls.len(),
+                source: self.source.clone(),
+                argument,
+                in_extern_block,
+                site: Site {
+                    owner,
+                    module_path: self.current_module_path.clone(),
+                    scopes: self.current_primary_defn_scope.clone(),
+                    scope_cfgs: self.current_scope_cfgs.clone(),
+                    own_cfgs,
+                },
+                only_in_tests: !self.active_cfg.includes_without_tests(&cfgs),
+            }));
+        }
         self.code_graph.macro_calls.push(MacroCall {
+            id,
             path,
             owner,
             span,
             cfgs,
+            outer,
+            outcome: CallOutcome::Gap(gap),
         });
+    }
+
+    pub(crate) fn has_module(&self, id: AnyNodeId) -> bool {
+        let mut modules = self.code_graph.modules.iter();
+        modules.any(|module| AnyNodeId::from(module.id) == id)
+    }
+
+    /// Records a `macro_rules!` whose rules stand in these bytes of the text.
+    pub(crate) fn define_macro(&mut self, name: &str, rules: Range<usize>, cfgs: &[String]) {
+        self.entries.push(Entry::Define(Definition::new(
+            name,
+            self.source.clone(),
+            rules,
+            !self.active_cfg.includes_without_tests(cfgs),
+        )));
     }
 
     pub(crate) fn generate_tracking_hash(
