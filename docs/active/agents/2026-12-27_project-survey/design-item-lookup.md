@@ -12,7 +12,24 @@ Cozo looks a row up by key only if the known columns are the first ones of the k
 `graph_resolve_exact` reads all of `file_mod` (by path, not a key), then everything in the file before it filters by module. `neighbors` reads all of `syntax_edge` twice, every impl, all of `type_relation`, and every module.
 The same fault: `type_label`, `keep_modules_at`, `graph_resolve_edges`.
 
-## Chosen: better queries, then tables for the other direction
+## Changed after counting, 2026-12-29: the parent in the item's own row
+
+Links are the largest table already (26% of the rows of `tokio`), and a mirror of them would add as many again, some 150 bytes each. So I counted what the other direction is needed for. In the 1,232 downloaded packages that parse (`windows` left out),
+each of the 738,492 items has exactly one parent. Only a file can have more: 158 of 14,454 have several `mod` lines that lead to them.
+
+So each item gets `module_id`, as `function` has it, and associated items keep `owner_id`. The row of a file's module gets `declared_by`, a list. That is about 24 bytes for an item in place of 150, and what rustc does (`DefKey.parent`). The reasons against it below fall away:
+no query looks for the parent of an import, `mod` lines have their list, and storing an item with two parents is an error that names it.
+
+Imports have no `module_id`: nothing asks for it.
+
+Kept from the design below: `module_at`, `type_impl`, the steps, the guards. Not built: `syntax_edge_in`. Changed: `module_at` starts with the `namespace`, so every table still begins with an ID of its crate, and replacing a crate needed no change.
+`type_impl.target_id` is such an ID only while impls are linked to types of their own crate. **Task 5 has to change that**: with an impl for a type of another crate, storing one crate would take away rows of the other.
+
+Better queries alone were not enough: a step up, from a type to its impls, and from a path to its module have no key to look up.
+
+Still grows a little: a lookup reads the row of each crate, which lists its files. That is 2 allocations for each file, 28% more for 400 files than for 20. To look at again in task 5, when there are hundreds of crates.
+
+## The first design: better queries, then tables for the other direction
 
     syntax_edge_in { target_id, source_id, relation_kind, at }
     module_at      { path, file_path, module_id, at => file_id }

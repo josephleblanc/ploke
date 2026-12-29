@@ -47,22 +47,37 @@ parent_of[item_id, impl_id] := *syntax_edge{source_id: impl_id, target_id: item_
 parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: item_id, relation_kind: "TraitAssociatedItem" @ 'NOW'}
 "#;
 
-/// `above[id, outer]`: the items around each `wanted[id]`, up to the module of its file. The query must
-/// define `wanted` and end with [`READ_LINKS_ONCE`].
-pub const ABOVE_WANTED_RULES: &str = r#"
-outer_of[id, outer] :=
-    *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
-    relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-above[id, outer] := wanted[id], outer_of[id, outer]
-above[id, outer] := above[id, inner], outer_of[inner, outer]
-"#;
+/// Rules `$rule[id, outer]`: the module, impl or trait right around each `$from[id]`, read from the row of the
+/// item. A link can only be looked up from its source, so going up through `syntax_edge` reads all links.
+macro_rules! outer_rules {
+    ($rule:literal, $from:literal) => {
+        outer_rules!(@each $rule, $from,
+            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module";
+            "owner_id": "method" "assoc_const" "assoc_type";)
+    };
+    (@each $rule:literal, $from:literal, $($column:literal: $($table:literal)+;)+) => {
+        concat!($($(
+            $rule, "[id, outer] := ", $from, "[id], *", $table, "{id, ", $column,
+            ": outer @ 'NOW'}, outer != null\n",
+        )+)+)
+    };
+}
+pub(crate) use outer_rules;
 
-/// A link cannot be found by its target without reading all links. By default Cozo rewrites a rule for
-/// each place that uses it, and so reads them again for each step up. With this it computes every rule
-/// once, so other rules in the query must not list more rows than it needs.
-///
-/// An index by target is no way out: see `docs/dependency_details/cozo/time-travel-in-ploke.md`.
-pub const READ_LINKS_ONCE: &str = ":disable_magic_rewrite true";
+/// `above[id, outer]`: the items around each `wanted[id]`, up to the module of its file, and
+/// `outer_of[id, outer]`: the one right around each of all these. The query must define `wanted` and end
+/// with [`COMPUTE_ONCE`].
+pub const ABOVE_WANTED_RULES: &str = concat!(
+    "climbed[id] := wanted[id]\n",
+    "climbed[outer] := outer_of[id, outer]\n",
+    outer_rules!("outer_of", "climbed"),
+    "above[id, outer] := wanted[id], outer_of[id, outer]\n",
+    "above[id, outer] := above[id, inner], outer_of[inner, outer]\n",
+);
+
+/// By default Cozo rewrites a rule for each place that uses it, and computes it again there. With this it
+/// computes every rule once and in full, so each rule must start from the items that are asked for.
+pub const COMPUTE_ONCE: &str = ":disable_magic_rewrite true";
 
 /// `in_file[id, file]`: the items in each `wanted_file[file]`, and the file's own module. Items of other
 /// files below it are not included. The query must define `wanted_file`.
@@ -501,7 +516,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 ?[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     batch[id, name, file_path, file_hash, hash, span, namespace, ordering]
 :sort ordering
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#,
             has_embedding_rule = has_embedding_rule
         );
@@ -578,7 +593,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         batch[id, name, file_path, file_hash, hash, span, namespace, string_id]
         :sort string_id
         :limit $limit
-        {READ_LINKS_ONCE}
+        {COMPUTE_ONCE}
      "#,
             node_relation_name = node_relation_name,
             embed_rel = embed_rel,

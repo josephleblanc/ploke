@@ -1237,12 +1237,12 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         let zero_hash = format!("{}=", "A".repeat(43));
         let stale_file_script = format!(
             r#"
-?[owner_id, at, file_path, file_hash, file_docs, items, namespace] :=
-    *file_mod{{owner_id, file_path, file_docs, items, namespace @ 'NOW'}},
+?[owner_id, at, file_path, file_hash, file_docs, items, namespace, declared_by] :=
+    *file_mod{{owner_id, file_path, file_docs, items, namespace, declared_by @ 'NOW'}},
     owner_id = to_uuid("{file_mod_id}"),
     at = 'ASSERT',
     file_hash = decode_base64("{zero_hash}")
-:put file_mod {{ owner_id, at => file_path, file_hash, file_docs, items, namespace }}
+:put file_mod {{ owner_id, at => file_path, file_hash, file_docs, items, namespace, declared_by }}
 "#
         );
         db.raw_query_mut(&stale_file_script).map_err(Error::from)?;

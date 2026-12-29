@@ -38,6 +38,8 @@ and validated before it is copied or staged.
   `ws_fixture_01_canonical` and `ws_fixture_01_member_single`.
 - 2026-12-29: `id_crate` became `crate_ids`, and types got new IDs and tables. The same four, and the five `corpus_*_type_graph`,
   were regenerated.
+- 2026-12-29, later: items got `module_id`, `file_mod` got `declared_by`, and the tables `module_at` and `type_impl` are new. The same nine
+  were regenerated.
 - Not present on the machine that did this review, so not regenerated: `ploke_db_primary`, every `corpus_*` fixture and the
   legacy snapshot. The `corpus_*_openrouter_embeddings` fixtures need an OpenRouter key. Tests that load a missing fixture
   fail when they open it.

@@ -12,7 +12,7 @@ use crate::{
     Database, DbError, EmbedDataVerbose, NodeType, QueryResult, TypedEmbedData,
     database::HNSW_SUFFIX,
     multi_embedding::{
-        db_ext::{ABOVE_WANTED_RULES, EmbeddingExt, READ_LINKS_ONCE},
+        db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt},
         schema::{EmbeddingSetExt, EmbeddingVector},
     },
     result::get_pos,
@@ -459,7 +459,7 @@ wanted[id] := hit[id, name, hash, span, distance, kind]
     above[id, mod_id],
     *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}{scope_filter_clause}
 :order distance
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#
         );
         debug!(target: "cozo-script", hnsw_script = %script);

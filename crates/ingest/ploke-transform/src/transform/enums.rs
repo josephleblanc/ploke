@@ -12,6 +12,7 @@ use super::{secondary_nodes::process_fields, *};
 pub(super) fn transform_enums(
     db: &impl PutRow,
     enums: Vec<EnumNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for enm in enums.into_iter() {
         let enm_any_id = enm.any_id();
@@ -39,6 +40,10 @@ pub(super) fn transform_enums(
         }
 
         enm_params.insert(schema.variants().to_string(), DataValue::List(variant_ids));
+        enm_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(enm.id.to_pid())?,
+        );
         db.put_row(schema.relation, enm_params)?;
 
         // Add generic parameters
@@ -125,6 +130,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
         // let tree = merged.build_module_tree().unwrap_or_else(|e| {
         //     tracing::error!(target: "transform_function",
         //         "Error building tree: {}",
@@ -169,7 +175,7 @@ mod tests {
                 //     "Processing Node:".log_step(),
                 //     enm.name.log_name(),
                 // );
-                // let enm_params = enm.cozo_btree();
+                // let mut enm_params = enm.cozo_btree();
                 //
                 // let script = enum_schema.script_put(&enm_params);
                 // db.run_script(&script, enm_params, ScriptMutability::Mutable)
@@ -188,7 +194,7 @@ mod tests {
                 enum_nodes.push(enm);
             }
         }
-        transform_enums(&db, enum_nodes)?;
+        transform_enums(&db, enum_nodes, &parents)?;
         // transform_structs(&db, );
         Ok(())
     }

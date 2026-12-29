@@ -732,48 +732,49 @@ impl Bm25Indexer {
 pub(crate) fn collect_rebuild_sources(
     db: &Database,
 ) -> Result<Vec<(Uuid, String, TrackingHash, Uuid)>, DbError> {
-    use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, READ_LINKS_ONCE};
+    use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 
-    let mut out: Vec<(Uuid, String, TrackingHash, Uuid)> = Vec::new();
-    for node in NodeType::primary_and_assoc_nodes().iter() {
-        let rel = node.relation_str();
-
-        let script = format!(
-            r#"
-wanted[id] := *{rel}{{ id @ 'NOW' }}
+    let item_rules = NodeType::primary_and_assoc_nodes().map(|kind| {
+        let table = kind.relation_str();
+        format!("item[id, name, tracking_hash] := *{table}{{ id, name, tracking_hash @ 'NOW' }}\n")
+    });
+    let script = format!(
+        r#"
+{}
+wanted[id] := item[id, name, tracking_hash]
 {ABOVE_WANTED_RULES}
 
 ?[id, name, tracking_hash, namespace] :=
-    *{rel}{{ id, name, tracking_hash @ 'NOW' }},
+    item[id, name, tracking_hash],
     above[id, mod_id],
     *file_mod{{ owner_id: mod_id, namespace @ 'NOW' }}
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#,
-            rel = rel,
-        );
-        let res = db.raw_query(&script)?;
-        for row in res.rows.iter() {
-            if row.len() < 4 {
-                continue;
-            }
-            let id = match &row[0] {
-                DataValue::Uuid(UuidWrapper(u)) => *u,
-                _ => continue,
-            };
-            let name = match &row[1] {
-                DataValue::Str(s) if !s.is_empty() => s.clone(),
-                _ => continue,
-            };
-            let th = match &row[2] {
-                DataValue::Uuid(UuidWrapper(u)) => TrackingHash(*u),
-                _ => continue,
-            };
-            let namespace = match &row[3] {
-                DataValue::Uuid(UuidWrapper(u)) => *u,
-                _ => continue,
-            };
-            out.push((id, name.to_string(), th, namespace));
+        item_rules.concat()
+    );
+    let mut out: Vec<(Uuid, String, TrackingHash, Uuid)> = Vec::new();
+    let res = db.raw_query(&script)?;
+    for row in res.rows.iter() {
+        if row.len() < 4 {
+            continue;
         }
+        let id = match &row[0] {
+            DataValue::Uuid(UuidWrapper(u)) => *u,
+            _ => continue,
+        };
+        let name = match &row[1] {
+            DataValue::Str(s) if !s.is_empty() => s.clone(),
+            _ => continue,
+        };
+        let th = match &row[2] {
+            DataValue::Uuid(UuidWrapper(u)) => TrackingHash(*u),
+            _ => continue,
+        };
+        let namespace = match &row[3] {
+            DataValue::Uuid(UuidWrapper(u)) => *u,
+            _ => continue,
+        };
+        out.push((id, name.to_string(), th, namespace));
     }
     Ok(out)
 }

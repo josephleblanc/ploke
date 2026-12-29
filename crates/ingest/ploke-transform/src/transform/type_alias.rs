@@ -9,6 +9,7 @@ use super::*;
 pub(super) fn transform_type_aliases(
     db: &impl PutRow,
     type_aliases: Vec<TypeAliasNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for type_alias in type_aliases.into_iter() {
         // let schema = &FUNCTION_NODE_SCHEMA;
@@ -19,6 +20,10 @@ pub(super) fn transform_type_aliases(
 
         type_alias_params.insert(schema.ty_id().to_string(), cozo_ty_id);
 
+        type_alias_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(type_alias.id.to_pid())?,
+        );
         db.put_row(schema.relation, type_alias_params)?;
 
         put_generic_params(db, type_alias.id.as_any(), type_alias.generic_params)?;
@@ -61,6 +66,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -80,7 +86,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        transform_type_aliases(&db, type_alias_nodes)?;
+        transform_type_aliases(&db, type_alias_nodes, &parents)?;
 
         Ok(())
     }

@@ -35,6 +35,13 @@ define_schema!(TypeRelationSchema {
     target_kind: "String"
 });
 
+// The impls of a type of the crate, the other direction of `impl.self_type` and `type_relation`.
+define_schema!(TypeImplSchema {
+    "type_impl" keyed_by [impl_id],
+    target_id: "Uuid",
+    impl_id: "Uuid",
+});
+
 /// What is written in front of a trait or type: `?`, and the names in `for<..>`. Only a bound has a polarity.
 fn insert_modifiers(
     params: &mut BTreeMap<String, cozo::DataValue>,

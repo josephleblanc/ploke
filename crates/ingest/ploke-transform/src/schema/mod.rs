@@ -54,12 +54,12 @@ use compilation_unit::{
 use cozo::{Db, MemStorage, ScriptMutability};
 use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
-use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema};
+use edges::{TypeContainsSchema, TypeImplSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
-use subnode_variants::FileModuleNodeSchema;
+use subnode_variants::{FileModuleNodeSchema, ModuleAtSchema};
 use syn_parser::utils::LogStyle;
 use types::create_and_insert_types;
 
@@ -111,6 +111,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     UnionNodeSchema::create_and_insert_schema(db)?;
     // -- special handling --
     FileModuleNodeSchema::create_and_insert_schema(db)?;
+    ModuleAtSchema::create_and_insert_schema(db)?;
 
     // -- associated nodes --
     MethodNodeSchema::create_and_insert_schema(db)?;
@@ -124,6 +125,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     SyntacticRelationSchema::create_and_insert_schema(db)?;
     TypeRelationSchema::create_and_insert_schema(db)?;
     TypeUseSchema::create_and_insert_schema(db)?;
+    TypeImplSchema::create_and_insert_schema(db)?;
     TypeContainsSchema::create_and_insert_schema(db)?;
 
     // -- crate_context --

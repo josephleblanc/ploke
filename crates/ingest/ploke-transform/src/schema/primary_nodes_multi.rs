@@ -39,6 +39,7 @@ define_schema!(ConstNodeSchema {
     docstring: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]",
+    module_id: "Uuid",
 }); // need attributes
 
 // TODO: Link to:
@@ -57,6 +58,7 @@ define_schema!(EnumNodeSchema {
     tracking_hash: "Uuid",
     cfgs: "[String]?",
     variants: "[Uuid]",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -74,6 +76,7 @@ define_schema!(ImplNodeSchema {
     methods: "[Uuid]?",
     docstring: "String?",
     cfgs: "[String]",
+    module_id: "Uuid",
 }); // needs methods, trait_type, generic_params linked by uuids
 
 // TODO: Link to:
@@ -119,6 +122,7 @@ define_schema!(MacroNodeSchema {
     cfgs: "[String]",
     kind: "String",
     proc_kind: "String?",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -142,6 +146,7 @@ define_schema!(ModuleNodeSchema {
     tracking_hash: "Uuid",
     module_kind: "String",
     cfgs: "[String]",
+    module_id: "Uuid?",
 });
 
 // TODO: Link to:
@@ -160,6 +165,7 @@ define_schema!(StaticNodeSchema {
     docstring: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -176,6 +182,7 @@ define_schema!(StructNodeSchema {
     docstring: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]?",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -194,6 +201,7 @@ define_schema!(TraitNodeSchema {
     tracking_hash: "Uuid",
     cfgs: "[String]?",
     methods: "[Uuid]?",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -210,6 +218,7 @@ define_schema!(TypeAliasNodeSchema {
     tracking_hash: "Uuid",
     cfgs: "[String]?",
     ty_id: "Uuid",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:
@@ -226,4 +235,5 @@ define_schema!(UnionNodeSchema {
     docstring: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]?",
+    module_id: "Uuid",
 });

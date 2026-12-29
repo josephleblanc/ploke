@@ -9,13 +9,18 @@ use super::{secondary_nodes::process_fields, *};
 pub(super) fn transform_structs(
     db: &impl PutRow,
     structs: Vec<StructNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for strukt in structs.into_iter() {
         let struct_any_id = strukt.any_id();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &StructNodeSchema::SCHEMA;
-        let strukt_params = strukt.cozo_btree();
+        let mut strukt_params = strukt.cozo_btree();
 
+        strukt_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(strukt.id.to_pid())?,
+        );
         db.put_row(schema.relation, strukt_params)?;
 
         let field_schema = &FieldNodeSchema::SCHEMA;
@@ -75,6 +80,7 @@ mod test {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -96,7 +102,7 @@ mod test {
                 struct_nodes.push(strukt);
             }
         }
-        transform_structs(&db, struct_nodes)?;
+        transform_structs(&db, struct_nodes, &parents)?;
         Ok(())
     }
 }

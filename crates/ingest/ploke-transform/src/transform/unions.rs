@@ -9,14 +9,19 @@ use super::{secondary_nodes::process_fields, *};
 pub(super) fn transform_unions(
     db: &impl PutRow,
     unions: Vec<UnionNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     // union->onion (rust keywords)
     for onion in unions.into_iter() {
         let union_any_id = onion.any_id();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &UnionNodeSchema::SCHEMA;
-        let onion_params = onion.cozo_btree();
+        let mut onion_params = onion.cozo_btree();
 
+        onion_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(onion.id.to_pid())?,
+        );
         db.put_row(schema.relation, onion_params)?;
 
         let field_schema = &FieldNodeSchema::SCHEMA;
@@ -72,6 +77,7 @@ mod test {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -91,7 +97,7 @@ mod test {
                 union_nodes.push(onion);
             }
         }
-        transform_unions(&db, union_nodes)?;
+        transform_unions(&db, union_nodes, &parents)?;
         Ok(())
     }
 }

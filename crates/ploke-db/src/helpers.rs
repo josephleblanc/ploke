@@ -2,7 +2,7 @@ use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
-    multi_embedding::db_ext::{ABOVE_WANTED_RULES, FILE_CONTENTS_RULES, READ_LINKS_ONCE},
+    multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE},
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
@@ -24,30 +24,17 @@ fn item_rules(
     // JSON literals escape the values
     let name = serde_json::json!(item_name);
     let path = serde_json::json!(module_path);
-    let module_file = match file_path {
-        Some(file) => {
-            let file = serde_json::json!(file.to_string_lossy());
-            format!(
-                r#"
-wanted_file[file] := *file_mod{{ owner_id: file, file_path @ 'NOW' }}, file_path == {file}
-{FILE_CONTENTS_RULES}
-module_file[id, file] := in_file[id, file], *module{{ id, path @ 'NOW' }}, path == {path}
-"#
-            )
-        }
-        None => format!(
-            r#"
-wanted[id] := *module{{ id, path @ 'NOW' }}, path == {path}
-{ABOVE_WANTED_RULES}
-module_file[id, file] := wanted[id], *file_mod{{ owner_id: id @ 'NOW' }}, file = id
-module_file[id, file] := above[id, file], *file_mod{{ owner_id: file @ 'NOW' }}
-"#
-        ),
-    };
+    let in_file = file_path.map_or(String::new(), |file| {
+        let file = serde_json::json!(file.to_string_lossy());
+        format!(", file_path == {file}")
+    });
     format!(
         r#"
-{module_file}
-inside[id, file] := module_file[id, file]
+# The modules with this path in any crate, and what is around each, up to the module of its file
+within[id, outer] := *crate_context{{ namespace @ 'NOW' }},
+  *module_at{{ namespace, path: {path}, module_id: id @ 'NOW' }}, outer = id
+within[id, outer] := within[id, inner], *module{{ id: inner, module_id: outer @ 'NOW' }}, outer != null
+inside[id, file] := within[id, file], *file_mod{{ owner_id: file, file_path @ 'NOW' }}{in_file}
 inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
@@ -70,7 +57,7 @@ fn find_items(
 {}
 ?[id, name, file_path, file_hash, hash, span, namespace] := item[id, name, hash, span, file],
   *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#,
         item_rules(relation, file_path, module_path, item_name)
     );
@@ -145,9 +132,16 @@ pub fn keep_modules_at(
     mut items: Vec<EmbeddingData>,
     path: &[String],
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let script = "?[id] := *module{id, path @ 'NOW'}, path == $path";
+    let script =
+        "wanted[id] <- $ids\n?[id] := wanted[id], *module{id, path @ 'NOW'}, path == $path";
     let path = path.iter().map(|name| DataValue::from(name.as_str()));
-    let params = BTreeMap::from([("path".to_string(), DataValue::List(path.collect()))]);
+    let ids = items
+        .iter()
+        .map(|item| DataValue::List(vec![DataValue::Uuid(UuidWrapper(item.id))]));
+    let params = BTreeMap::from([
+        ("path".to_string(), DataValue::List(path.collect())),
+        ("ids".to_string(), DataValue::List(ids.collect())),
+    ]);
     let rows = db
         .run_script(script, params, ScriptMutability::Immutable)
         .map_err(|e| DbError::Cozo(e.to_string()))?
@@ -162,10 +156,10 @@ pub fn keep_modules_at(
 fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
     let script = r#"
 ?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: false, references_type: value @ 'NOW'}, kind = '&'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: true, references_type: value @ 'NOW'}, kind = '&mut '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: false, points_to: value @ 'NOW'}, kind = '*const '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: true, points_to: value @ 'NOW'}, kind = '*mut '
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
 ?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
 ?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
 ?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
@@ -237,6 +231,13 @@ pub fn graph_resolve_edges(
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
     let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
+    let assoc =
+        NodeType::primary_and_assoc_nodes().map(|kind| (kind.relation_str(), kind.is_assoc()));
+    let outer = if assoc.contains(&(relation, true)) {
+        "owner_id"
+    } else {
+        "module_id"
+    };
     let name_rules = NodeType::primary_and_assoc_nodes()
         .map(|kind| {
             let table = kind.relation_str();
@@ -250,7 +251,15 @@ pub fn graph_resolve_edges(
 
 link[id, name, other, relation_kind] := item[id, name, hash, span, file],
   *syntax_edge{{ source_id: id, target_id: other, relation_kind @ 'NOW' }}
-link[id, name, other, relation_kind] := item[id, name, hash, span, file],
+
+# What can link to the item: what it is in, the `mod` lines of its file, and its siblings, as a const or static
+# does whose value it is in
+from[id, other] := item[id, name, hash, span, file], *{relation}{{ id, {outer}: other @ 'NOW' }}, other != null
+from[id, other] := item[id, name, hash, span, file],
+  *file_mod{{ owner_id: id, declared_by @ 'NOW' }}, other in declared_by
+from[id, other] := item[id, name, hash, span, file], *{relation}{{ id, {outer}: outer @ 'NOW' }}, outer != null,
+  *syntax_edge{{ source_id: outer, target_id: other @ 'NOW' }}
+link[id, name, other, relation_kind] := item[id, name, hash, span, file], from[id, other],
   *syntax_edge{{ source_id: other, target_id: id, relation_kind @ 'NOW' }}
 
 wanted[other] := link[id, name, other, relation_kind]
@@ -271,7 +280,7 @@ node_with_context[id, name, canon_path, file_path] := wanted[id],
 ?[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
   link[source_id, source_name, target_id, relation_kind],
   node_with_context[target_id, target_name, canon_path, file_path]
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#
     );
 

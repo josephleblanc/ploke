@@ -23,6 +23,12 @@ pub enum TransformError {
     #[error("both a crate and something else would write to the table `{0}`")]
     TableWrittenTwice(String),
 
+    #[error("`{0}` is contained in two modules")]
+    ItemInTwoModules(String),
+
+    #[error("no module contains `{0}`")]
+    ItemOutsideModules(String),
+
     #[error("Data transformation failed: {0}")]
     Transformation(String),
 

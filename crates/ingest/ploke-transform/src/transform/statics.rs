@@ -9,6 +9,7 @@ use super::*;
 pub(super) fn transform_statics(
     db: &impl PutRow,
     statics: Vec<StaticNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for stat in statics.into_iter() {
         // let schema = &FUNCTION_NODE_SCHEMA;
@@ -25,6 +26,10 @@ pub(super) fn transform_statics(
         stat_params.insert(schema.ty_id().to_string(), cozo_ty_id);
         stat_params.insert(schema.is_mutable().to_string(), cozo_is_mut);
 
+        stat_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(stat.id.to_pid())?,
+        );
         db.put_row(schema.relation, stat_params)?;
 
         // Add attributes
@@ -60,6 +65,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -69,7 +75,7 @@ mod tests {
         StaticNodeSchema::create_and_insert_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_statics(&db, merged.graph.statics)?;
+        transform_statics(&db, merged.graph.statics, &parents)?;
 
         Ok(())
     }

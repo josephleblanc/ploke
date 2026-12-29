@@ -3,15 +3,17 @@
 //! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
 //! says why it is not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use cozo::{DataValue, UuidWrapper};
+use itertools::Itertools;
 use ploke_common::fixtures_crates_dir;
 use ploke_core::file_hash::FileHash;
 use ploke_db::Database;
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
+use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
 use syn_parser::resolve::module_tree::ModuleTree;
 use uuid::Uuid;
@@ -20,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 21] = [
+const TABLES: [&str; 23] = [
     "function",
     "method",
     "assoc_const",
@@ -37,6 +39,8 @@ const TABLES: [&str; 21] = [
     "import",
     "module",
     "file_mod",
+    "module_at",
+    "type_impl",
     "field",
     "variant",
     "param",
@@ -102,7 +106,11 @@ pub fn put(
 }
 
 #[derive(Default)]
-pub struct Expected(Vec<String>);
+pub struct Expected {
+    rows: Vec<String>,
+    /// The module around each item, by its list of items.
+    module_of: HashMap<PrimaryNodeId, ModuleNodeId>,
+}
 
 /// What most items have.
 macro_rules! common {
@@ -122,14 +130,19 @@ macro_rules! common {
 
 impl Expected {
     pub fn into_rows(self) -> Vec<String> {
-        self.0
+        self.rows
+    }
+
+    fn around(&self, id: impl Into<PrimaryNodeId>) -> (&'static str, DataValue) {
+        let module = self.module_of.get(&id.into());
+        ("module_id", node(*module.expect("a module has the item")))
     }
 
     pub fn row(&mut self, table: &str, values: Values) {
         let values = values
             .into_iter()
             .map(|(column, value)| (column.to_string(), value));
-        put(&mut self.0, table, values);
+        put(&mut self.rows, table, values);
     }
 
     fn attributes(&mut self, owner: impl Into<AnyNodeId>, attributes: &[Attribute]) {
@@ -335,10 +348,9 @@ impl Expected {
                 tracking_hash,
                 cfgs,
             }) => {
-                self.row(
-                    "struct",
-                    common!(id, name, place, kind, docstring, tracking_hash, cfgs),
-                );
+                let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+                values.push(self.around(*id));
+                self.row("struct", values);
                 self.fields(*id, fields);
                 self.generics(*id, generic_params);
                 self.attributes(*id, attributes);
@@ -356,10 +368,9 @@ impl Expected {
                 tracking_hash,
                 cfgs,
             }) => {
-                self.row(
-                    "union",
-                    common!(id, name, place, kind, docstring, tracking_hash, cfgs),
-                );
+                let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+                values.push(self.around(*id));
+                self.row("union", values);
                 self.fields(*id, fields);
                 self.generics(*id, generic_params);
                 self.attributes(*id, attributes);
@@ -379,6 +390,7 @@ impl Expected {
             }) => {
                 let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
                 values.push(("ty_id", type_id.to_cozo_uuid()));
+                values.push(self.around(*id));
                 self.row("type_alias", values);
                 self.generics(*id, generic_params);
                 self.attributes(*id, attributes);
@@ -399,6 +411,7 @@ impl Expected {
                 let mut values = common!(owner, name, place, kind, docstring, tracking_hash, cfgs);
                 let ids = variants.iter().map(|variant| node(variant.id)).collect();
                 values.push(("variants", DataValue::List(ids)));
+                values.push(self.around(*owner));
                 self.row("enum", values);
                 self.generics(*owner, generic_params);
                 self.attributes(*owner, attributes);
@@ -429,7 +442,7 @@ impl Expected {
         }
     }
 
-    fn module(&mut self, module: &ModuleNode, namespace: Uuid) {
+    fn module(&mut self, module: &ModuleNode, trees: &[ModuleTree], namespace: Uuid) {
         let ModuleNode {
             id,
             name,
@@ -455,6 +468,16 @@ impl Expected {
                 file_docs,
             } => {
                 let items = items.iter().map(|id| node(*id)).collect();
+                let links = trees.iter().flat_map(|tree| tree.tree_relations());
+                let lines = links.filter_map(|link| match *link.rel() {
+                    SyntacticRelation::ResolvesToDefinition { source, target }
+                    | SyntacticRelation::CustomPath { source, target } => {
+                        (target == *id).then_some(source)
+                    }
+                    _ => None,
+                });
+                let lines: BTreeSet<_> = lines.collect();
+                let lines = lines.into_iter().map(node).collect();
                 let file_hash = FileHash::from_bytes(&std::fs::read(file_path).expect("the file"));
                 let values = vec![
                     ("owner_id", node(*id)),
@@ -463,6 +486,7 @@ impl Expected {
                     ("file_docs", maybe(file_docs)),
                     ("items", DataValue::List(items)),
                     ("namespace", uuid(namespace)),
+                    ("declared_by", DataValue::List(lines)),
                 ];
                 self.row("file_mod", values);
                 assert!(
@@ -480,6 +504,15 @@ impl Expected {
             } => "Declaration",
         };
         values.push(("module_kind", string(module_kind)));
+        if module_kind != "FileBased" {
+            values.push(self.around(*id));
+        }
+        let at = vec![
+            ("namespace", uuid(namespace)),
+            ("path", strings(path)),
+            ("module_id", node(*id)),
+        ];
+        self.row("module_at", at);
         self.row("module", values);
         self.attributes(*id, attributes);
     }
@@ -502,6 +535,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         foreign_types: _, // not stored
     } = graph;
     let mut all = Expected::default();
+    for module in modules {
+        for item in module.items().into_iter().flatten() {
+            let earlier = all.module_of.insert(*item, module.id);
+            assert!(earlier.is_none(), "{item} is in two modules");
+        }
+    }
     for item in functions {
         let FunctionNode {
             id,
@@ -519,20 +558,11 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             cfgs,
         } = item;
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
-        let contains = |module: &&ModuleNode| {
-            module
-                .items()
-                .is_some_and(|items| items.contains(&(*id).into()))
-        };
-        let module = modules
-            .iter()
-            .find(contains)
-            .expect("a module has the function");
         let return_type = return_type.map_or(DataValue::Null, |id| id.to_cozo_uuid());
         values.extend([
             ("body", maybe(body)),
             ("return_type_id", return_type),
-            ("module_id", node(module.id)),
+            all.around(*id),
         ]);
         all.row("function", values);
         all.parameters(*id, parameters);
@@ -571,6 +601,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("span", span(*place)),
             ("methods", methods),
             ("cfgs", strings(cfgs)),
+            all.around(*id),
         ];
         all.row("impl", values);
         all.attributes(*id, attributes);
@@ -598,6 +629,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         } = item;
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
         values.push(("methods", all.methods(*id, methods)));
+        values.push(all.around(*id));
         all.row("trait", values);
         all.associated(*id, assoc_consts, assoc_types);
         all.generics(*id, generic_params);
@@ -605,7 +637,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
     }
     modules
         .iter()
-        .for_each(|module| all.module(module, namespace));
+        .for_each(|module| all.module(module, trees, namespace));
     for item in consts {
         let ConstNode {
             id,
@@ -621,6 +653,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         } = item;
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
         values.extend([("ty_id", type_id.to_cozo_uuid()), ("value", maybe(value))]);
+        values.push(all.around(*id));
         all.row("const", values);
         all.attributes(*id, attributes);
     }
@@ -641,6 +674,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
         values.extend([("ty_id", type_id.to_cozo_uuid()), ("value", maybe(value))]);
         values.push(("is_mutable", DataValue::from(*is_mutable)));
+        values.push(all.around(*id));
         all.row("static", values);
         all.attributes(*id, attributes);
     }
@@ -667,6 +701,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("proc_kind", procedural),
             ("body", maybe(body)),
         ]);
+        values.push(all.around(*id));
         all.row("macro", values);
         all.attributes(*id, attributes);
     }
@@ -720,7 +755,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         ];
         all.row("syntax_edge", values);
     }
-    all.0
+    all.rows
 }
 
 fn stored(tables: &Tables) -> Vec<String> {
@@ -735,6 +770,27 @@ fn stored(tables: &Tables) -> Vec<String> {
         // These two repeat the kind of the relation. `source_to_rows` has each of them.
         assert!(row.remove("source_kind").is_some() && row.remove("target_kind").is_some());
         put(&mut rows, "syntax_edge", row);
+    }
+    rows
+}
+
+/// `type_impl` is the way back from a type to its impls: `impl.self_type`, then `type_relation`, read the other way.
+fn type_impls(tables: &Tables) -> Vec<String> {
+    let mut rows = Vec::new();
+    for item in tables.of("impl") {
+        let links = tables.of("type_relation").iter();
+        for link in links.filter(|link| link["source_id"] == item["self_type"]) {
+            let is_param = tables.of("generic_type").iter();
+            if is_param
+                .map(|param| &param["id"])
+                .contains(&link["target_id"])
+            {
+                continue;
+            }
+            let row = [("target_id", &link["target_id"]), ("impl_id", &item["id"])];
+            let row = row.map(|(column, value)| (column.to_string(), value.clone()));
+            put(&mut rows, "type_impl", row);
+        }
     }
     rows
 }
@@ -766,6 +822,7 @@ fn assert_stored(root: &Path) {
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
     let tables = Tables::read(&db);
+    expected.extend(type_impls(&tables));
     let mut stored = stored(&tables);
     stored.extend(types_as_rows::stored(&tables));
     let (lost, extra) = (without(&expected, &stored), without(&stored, &expected));

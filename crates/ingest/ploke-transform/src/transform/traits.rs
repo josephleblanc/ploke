@@ -12,6 +12,7 @@ use super::*;
 pub(super) fn transform_traits(
     db: &impl PutRow,
     traits: Vec<TraitNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     // ANCHOR: transform_traits_methods
     // trait->trayt (rust keywords)
@@ -43,6 +44,10 @@ pub(super) fn transform_traits(
             DataValue::List(method_ids)
         };
         trayt_params.insert(schema.methods().to_string(), cozo_methods);
+        trayt_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(trayt.id.to_pid())?,
+        );
         db.put_row(schema.relation, trayt_params)?;
     }
 
@@ -75,6 +80,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -91,7 +97,7 @@ mod tests {
         TraitNodeSchema::create_and_insert_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_traits(&db, merged.graph.traits)?;
+        transform_traits(&db, merged.graph.traits, &parents)?;
 
         Ok(())
     }

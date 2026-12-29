@@ -9,6 +9,7 @@ use super::*;
 pub(super) fn transform_macros(
     db: &impl PutRow,
     macros: Vec<MacroNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for macro_node in macros.into_iter() {
         // let schema = &FUNCTION_NODE_SCHEMA;
@@ -34,6 +35,10 @@ pub(super) fn transform_macros(
         macro_node_params.insert(schema.proc_kind().to_string(), cozo_proc_kind);
         macro_node_params.insert(schema.body().to_string(), cozo_body);
 
+        macro_node_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(macro_node.id.to_pid())?,
+        );
         db.put_row(schema.relation, macro_node_params)?;
 
         // Add attributes
@@ -72,6 +77,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -94,7 +100,7 @@ mod tests {
         create_macro_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_macros(&db, merged.graph.macros)?;
+        transform_macros(&db, merged.graph.macros, &parents)?;
 
         Ok(())
     }

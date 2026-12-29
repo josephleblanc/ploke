@@ -62,12 +62,22 @@ The result differs with the columns of the index and of the query, so a query th
 ## Speed
 
 A row is found quickly only by the first columns of its key. For `syntax_edge` that is `source_id`; a lookup by `target_id` reads
-the whole table.
+the whole table. What is stored for the other direction:
+
+| From | To | Read |
+|---|---|---|
+| an item | the module, impl or trait around it | `module_id` or `owner_id` in its own row (`outer_rules!`, `ABOVE_WANTED_RULES`). Imports have neither |
+| the module of a file | the `mod` lines that lead to it | `file_mod.declared_by` |
+| the path of a module | the module | `module_at`, with the `namespace` of the crate first |
+| a type of the crate | its impls | `type_impl` |
+
+- A value inside the braces counts as a known column. `*syntax_edge{source_id: x, target_id, relation_kind: "Contains" @ 'NOW'}` knows
+  the first and the third column, and for that gap reads the whole table. Write `relation_kind @ 'NOW'}, relation_kind == "Contains"`.
 
 - Start from the items that are wanted, not from all items: `ABOVE_WANTED_RULES` and `FILE_CONTENTS_RULES` in
   `ploke-db/src/multi_embedding/db_ext.rs`.
 - By default Cozo makes a copy of a rule for each place that uses it, and each copy reads the table again.
-  `:disable_magic_rewrite true` (`READ_LINKS_ONCE`) computes each rule once. Then no rule may list more rows than are needed, since
+  `:disable_magic_rewrite true` (`COMPUTE_ONCE`) computes each rule once. Then no rule may list more rows than are needed, since
   Cozo no longer narrows them.
 - Bind an ID in the table itself: `found[id], *function{id, name @ 'NOW'}` looks each ID up.
   `found[n], *function{id, name @ 'NOW'}, id == n` reads the whole table for each one: 328 ms against 9 ms for 200 IDs.

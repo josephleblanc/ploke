@@ -14,6 +14,7 @@ use super::*;
 pub(super) fn transform_impls(
     db: &impl PutRow,
     impls: Vec<ImplNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     // ANCHOR: transform_impls_methods
     for imple in impls.into_iter() {
@@ -35,6 +36,10 @@ pub(super) fn transform_impls(
         transform_assoc_types(db, imple.id.into(), imple.assoc_types)?;
 
         imple_params.insert(schema.methods().to_string(), DataValue::List(method_ids));
+        imple_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(imple.id.to_pid())?,
+        );
         db.put_row(schema.relation, imple_params)?;
 
         // Add generic parameters
@@ -180,6 +185,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -197,7 +203,7 @@ mod tests {
         ImplNodeSchema::create_and_insert_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_impls(&db, merged.graph.impls)?;
+        transform_impls(&db, merged.graph.impls, &parents)?;
 
         Ok(())
     }

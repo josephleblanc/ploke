@@ -10,7 +10,6 @@ use syn_parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
-use syn_parser::resolve::RelationIndexer;
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::utils::LogStyle;
@@ -25,6 +24,7 @@ use crate::error::TransformError;
 // -- transforms
 use consts::transform_consts;
 use edges::transform_relations;
+use edges::transform_type_impls;
 use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
@@ -65,6 +65,7 @@ mod impls;
 mod imports;
 mod macros;
 mod module;
+mod parents;
 mod statics;
 mod structs;
 mod traits;
@@ -77,6 +78,7 @@ mod type_node;
 
 // -- primary node transforms
 use functions::transform_functions;
+use parents::Parents;
 
 // -- secondary node transformations
 use secondary_nodes::{
@@ -97,33 +99,36 @@ pub fn transform_code_graph(
     tree: &ModuleTree,
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
+    let links = tree.tree_relations().iter().map(|relation| relation.rel());
+    let parents = Parents::new(code_graph.relations.iter().chain(links))?;
+
     // Transform types
     transform_types(db, code_graph.type_graph)?;
 
     // Transform functions
-    transform_functions(db, code_graph.functions, std::slice::from_ref(tree))?;
+    transform_functions(db, code_graph.functions, &parents)?;
 
     // Transform defined types (structs, enums, etc.)
     //  TODO: Refactor CodeGraph to split these nodes into their own collections.
-    transform_defined_types(db, code_graph.defined_types)?;
+    transform_defined_types(db, code_graph.defined_types, &parents)?;
 
     // Transform traits
-    transform_traits(db, code_graph.traits)?;
+    transform_traits(db, code_graph.traits, &parents)?;
 
     // Transform impls
-    transform_impls(db, code_graph.impls)?;
+    transform_impls(db, code_graph.impls, &parents)?;
 
     // Transform modules
-    transform_modules(db, code_graph.modules, namespace)?;
+    transform_modules(db, code_graph.modules, namespace, &parents)?;
 
     // Transform consts
-    transform_consts(db, code_graph.consts)?;
+    transform_consts(db, code_graph.consts, &parents)?;
 
     // Transoform statics
-    transform_statics(db, code_graph.statics)?;
+    transform_statics(db, code_graph.statics, &parents)?;
 
     // Transform macros
-    transform_macros(db, code_graph.macros)?;
+    transform_macros(db, code_graph.macros, &parents)?;
 
     // Transform imports/reexports
     transform_imports(db, code_graph.use_statements)?;
@@ -191,6 +196,7 @@ fn write_graph(
     for relation in &code_graph.relations {
         links.remove(relation);
     }
+    let parents = Parents::new(code_graph.relations.iter().chain(&links))?;
     let crate_context = parsed_graph
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
@@ -207,23 +213,24 @@ fn write_graph(
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());
-    transform_functions(db, code_graph.functions, trees)?;
+    transform_functions(db, code_graph.functions, &parents)?;
 
     tracing::trace!("{}: Starting", "defined_types".log_step());
-    transform_defined_types(db, code_graph.defined_types)?;
+    transform_defined_types(db, code_graph.defined_types, &parents)?;
 
     tracing::trace!("{}: Starting", "traits".log_step());
-    transform_traits(db, code_graph.traits)?;
+    transform_traits(db, code_graph.traits, &parents)?;
     tracing::trace!("{}: Starting", "impls".log_step());
-    transform_impls(db, code_graph.impls)?;
+    transform_type_impls(db, &code_graph.impls, &type_relations)?;
+    transform_impls(db, code_graph.impls, &parents)?;
     tracing::trace!("{}: Starting", "modules".log_step());
-    transform_modules(db, code_graph.modules, crate_context.namespace)?;
+    transform_modules(db, code_graph.modules, crate_context.namespace, &parents)?;
     tracing::trace!("{}: Starting", "consts".log_step());
-    transform_consts(db, code_graph.consts)?;
+    transform_consts(db, code_graph.consts, &parents)?;
     tracing::trace!("{}: Starting", "statics".log_step());
-    transform_statics(db, code_graph.statics)?;
+    transform_statics(db, code_graph.statics, &parents)?;
     tracing::trace!("{}: Starting", "macros".log_step());
-    transform_macros(db, code_graph.macros)?;
+    transform_macros(db, code_graph.macros, &parents)?;
     tracing::trace!("{}: Starting", "imports".log_step());
     transform_imports(db, code_graph.use_statements)?;
     tracing::trace!("{}: Starting", "relations".log_step());
@@ -242,6 +249,7 @@ fn write_graph(
 fn transform_defined_types(
     db: &impl PutRow,
     defined_types: Vec<TypeDefNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     let mut structs = Vec::new();
     let mut enums = Vec::new();
@@ -256,10 +264,10 @@ fn transform_defined_types(
             TypeDefNode::Union(un) => unions.push(un),
         }
     }
-    transform_structs(db, structs)?;
-    transform_enums(db, enums)?;
-    transform_type_aliases(db, type_aliases)?;
-    transform_unions(db, unions)?;
+    transform_structs(db, structs, parents)?;
+    transform_enums(db, enums, parents)?;
+    transform_type_aliases(db, type_aliases, parents)?;
+    transform_unions(db, unions, parents)?;
     Ok(())
 }
 

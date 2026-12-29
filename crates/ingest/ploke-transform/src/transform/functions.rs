@@ -11,14 +11,15 @@ use super::*;
 pub(super) fn transform_functions(
     db: &impl PutRow,
     functions: Vec<FunctionNode>,
-    trees: &[ModuleTree],
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     tracing::trace!("{}", "transform_functions".log_step());
     for mut function in functions.into_iter() {
         let function_any_id = function.id.as_any();
         // let schema = &FUNCTION_NODE_SCHEMA;
         let schema = &FunctionNodeSchema::SCHEMA;
-        let func_params = process_func(trees, &mut function, schema);
+        let module_id = parents.module_of(function.id.to_pid())?;
+        let func_params = process_func(module_id, &mut function, schema);
 
         db.put_row(schema.relation, func_params)?;
 
@@ -48,7 +49,7 @@ pub(super) fn transform_functions(
 }
 
 fn process_func(
-    trees: &[ModuleTree],
+    module_id: DataValue,
     function: &mut FunctionNode,
     schema: &FunctionNodeSchema,
 ) -> BTreeMap<String, DataValue> {
@@ -86,20 +87,6 @@ fn process_func(
     let span_end = DataValue::Num(Num::Int(function.span.1 as i64));
     let span = DataValue::List(Vec::from([span_start, span_end]));
 
-    // find containing module through relation in the module trees
-    let function_id = function.id.as_any();
-    let module_id = trees
-        .iter()
-        .flat_map(|tree| tree.get_iter_relations_to(&function_id))
-        .find_map(|r| r.rel().source_contains(function.id.to_pid()))
-        .unwrap_or_else(|| {
-            tracing::error!(target: "debug_dup", "duplicate_function: {:#?}", function);
-            panic!(
-                "Invariant Violated: function {} must have Contains relation with module",
-                function.name
-            )
-        });
-
     let cfgs: Vec<DataValue> = function
         .cfgs
         .iter()
@@ -127,9 +114,7 @@ fn process_func(
             schema.vis_path().to_string(),
             vis_path.unwrap_or(DataValue::Null),
         ),
-        // May remove this. Might be useful for debugging, less sure about in queries vs. the
-        // `Contains` edge. Needs testing in `ploke-db`
-        (schema.module_id().to_string(), module_id.into()),
+        (schema.module_id().to_string(), module_id),
     ]);
     func_params
 }
@@ -159,7 +144,7 @@ mod test {
     use itertools::Itertools;
     use ploke_test_utils::test_run_phases_and_collect;
     use syn_parser::parser::ParsedCodeGraph;
-    use syn_parser::parser::nodes::{AsAnyNodeId, ToCozoUuid};
+    use syn_parser::parser::nodes::{AsAnyNodeId, PrimaryNodeIdTrait, ToCozoUuid};
     use syn_parser::utils::{LogStyle, LogStyleDebug};
     // use tracing::Level;
 
@@ -168,6 +153,7 @@ mod test {
     use crate::schema::secondary_nodes::ParamNodeSchema;
     use crate::transform::PutRow;
     use crate::transform::functions::{process_func, process_generic_params};
+    use crate::transform::parents::Parents;
     // use ploke_test_utils::init_test_tracing;
 
     #[test]
@@ -181,15 +167,8 @@ mod test {
 
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_types");
-        let mut merged =
-            ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
-        let tree = merged.build_tree_and_prune().unwrap_or_else(|e| {
-            tracing::error!(target: "transform_function",
-                "Error building tree: {}",
-                e
-            );
-            panic!()
-        });
+        let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -215,7 +194,8 @@ mod test {
             .find(|f| f.name == "process_tuple")
             .cloned()
             .expect("Cannot find target function node");
-        let func_params = process_func(std::slice::from_ref(&tree), &mut func_node, func_schema);
+        let module_id = parents.module_of(func_node.id.to_pid())?;
+        let func_params = process_func(module_id, &mut func_node, func_schema);
         tracing::debug!(target: "transform_function",
             "{}: {:#?}",
             "Build func_params".log_step(),

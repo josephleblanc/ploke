@@ -9,7 +9,7 @@ use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, READ_LINKS_ONCE,
+    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2769,7 +2769,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
 ?[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
     batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering]
 :sort ordering
-{READ_LINKS_ONCE}
+{COMPUTE_ONCE}
 "#,
             has_node_rule = has_node_rule
         );

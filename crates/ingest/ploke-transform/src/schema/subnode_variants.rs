@@ -13,4 +13,13 @@ define_schema!(FileModuleNodeSchema {
     file_docs: "String?",
     items: "[Uuid]",
     namespace: "Uuid",
+    declared_by: "[Uuid]",
+});
+
+// Finds a module by its path. The crate comes first, as every row of a crate is found by the ID it starts with.
+define_schema!(ModuleAtSchema {
+    "module_at" keyed_by [namespace, path, module_id],
+    namespace: "Uuid",
+    path: "[String]",
+    module_id: "Uuid",
 });

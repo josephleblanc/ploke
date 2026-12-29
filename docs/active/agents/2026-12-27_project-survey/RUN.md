@@ -28,7 +28,7 @@ From the owner:
 | 3d | **Done**, after a rework. F117: the crate in focus is the one that was chosen, not the first by the hash of its path | The test of removing and restoring a member passes in every folder; the `cargo` tool uses the chosen crate |
 | 3a | **Done.** F115: edition and `cfg` once for each package, from the manifest that discovery read | No manifest is read while files are parsed; measured |
 | 3f | **Done.** F129: storing a crate does not cost as much as the whole database [found while measuring 3d; my fault of 2026-12-28] | A small edit in ploke's workspace of 30 crates is stored in time that follows the crate; the first storing grows with the lines. `xtask measure` has a workspace, so that this shows |
-| 3b | F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure`, for an item in a module of fixed size |
+| 3b | Built and measured, suites running. F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure`, for an item in a module of fixed size |
 | 3c | **Turned down.** F116: status of a single loaded package shows new members | See the log, 2026-12-29 |
 | 3e | **Done.** F123: doc comments and attributes that the parser drops (fields, variants, impls, imports), `where T: 'a`, the visibility of `extern crate`, the default of a const parameter. With the last commit of task 3, so that the schema changes once | The ignored test of doc comments passes; `nodes_as_rows` covers the new fields |
 | 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
@@ -218,3 +218,13 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   4. 3f: the test for a missing list checks which error it is.
   Not taken: lifting the block after a failed `/index` of a workspace as soon as all loaded crates are up to date. If a new member was the cause, no scan knows of it, and the gap would go unseen. Indexing again lifts it, as before.
 - 2026-12-29: **Suites for 3f**: no other test fails that passed before. `ploke-eval` had to wait for disk space; see the next entry.
+- 2026-12-29: **The rest of the suites for 3f** at `4a6e3c84b`: `ploke-eval`, `ploke-embed`, `ploke-rag`, `ploke-test-utils`, `xtask` and `cargo check --workspace` without a regression. Three tests of `ploke-eval` fail now and then, and pass alone:
+  `takeover_replaces_stale_owner_at_same_socket` (F17), `broad_tui_prep_failure_is_setup_blocker` (shares a variable of the process), `journal_idle_detects_publication_barrier` (probably a file lock that a child process inherits).
+- 2026-12-29: **Task 3b** (F112, [design](design-item-lookup.md)). Before: finding an item, or what is around it, read whole tables. After: each item says what it is in, a file says which `mod` lines lead to it, and two small tables find a module by its path and the impls of a type. Unchanged: the answers.
+  The first design had a mirror of all links. I dropped it after counting: every item in 1,232 packages has exactly one parent, as in rustc, so 24 bytes in its own row do what a row of 150 bytes would. Two parents, or none, are an error now that names the item.
+  Checked: 12,000 answers about every item of nine packages are the same as before, and so are the 8.5 million old rows of all packages; the new columns agree with the links in each of them.
+  A fault of mine on the way: the links from a `const` or `static` to the items inside its value were lost, because I had guessed how a kind is spelled. None of the eight real packages showed it, a small one with odd cases did. It is a test now (`links_of_items`), which was seen to fail on that fault.
+  Cost, `4a6e3c84b` against `b24290344`, release builds: `neighbors` 27 -> 5.5 ms in `syn`, 47 -> 4.3 ms in 30 crates; growth with the number of files 0.90 -> 0.00, for `lookup` 0.85 -> 0.18. The keyword index allocates 14 to 26% fewer bytes. 2 to 4% more rows and 1 to 4% more memory at rest; storing 1 to 4% more allocations, no difference in time.
+  First the keyword index of small packages got slower (35 -> 45 ms for `semver`): one query for each of 13 kinds, each with longer rules. It is one query now.
+  Existing databases have to be indexed again. The nine test databases were made again.
+  Found: F131 (the links of a trait leave out its own items), F132 (a method that nothing calls).

@@ -10,6 +10,7 @@ use super::*;
 pub(super) fn transform_consts(
     db: &impl PutRow,
     consts: Vec<ConstNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for consta in consts.into_iter() {
         let schema = &ConstNodeSchema::SCHEMA;
@@ -23,6 +24,10 @@ pub(super) fn transform_consts(
         consta_params.insert(schema.value().to_string(), value_cozo);
         consta_params.insert(schema.ty_id().to_string(), cozo_ty_id);
 
+        consta_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(consta.id.to_pid())?,
+        );
         db.put_row(schema.relation, consta_params)?;
 
         // Add attributes
@@ -61,6 +66,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -76,7 +82,7 @@ mod tests {
         attribute_schema.create_and_insert(&db)?;
 
         // transform and insert impls into cozo
-        transform_consts(&db, merged.graph.consts)?;
+        transform_consts(&db, merged.graph.consts, &parents)?;
 
         Ok(())
     }

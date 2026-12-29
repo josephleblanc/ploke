@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use cozo::UuidWrapper;
 use uuid::Uuid;
 
-use crate::{macro_traits::CommonFields, schema::subnode_variants::FileModuleNodeSchema};
+use crate::{
+    macro_traits::CommonFields,
+    schema::subnode_variants::{FileModuleNodeSchema, ModuleAtSchema},
+};
 
 use super::*;
 
@@ -32,6 +35,7 @@ pub(super) fn transform_modules(
     db: &impl PutRow,
     modules: Vec<ModuleNode>,
     namespace: Uuid,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for module in modules.into_iter() {
         // let schema = &FUNCTION_NODE_SCHEMA;
@@ -45,7 +49,26 @@ pub(super) fn transform_modules(
                 .map(DataValue::from)
                 .collect::<Vec<DataValue>>(),
         );
-        let cozo_module_kind = process_module_def(db, module.module_def, module.id, namespace)?;
+        let module_id = match &module.module_def {
+            ModuleKind::FileBased { .. } => DataValue::Null,
+            ModuleKind::Inline { .. } | ModuleKind::Declaration { .. } => {
+                parents.module_of(module.id.to_pid())?
+            }
+        };
+        module_params.insert(schema.module_id().to_string(), module_id);
+        let cozo_module_kind =
+            process_module_def(db, module.module_def, module.id, namespace, parents)?;
+
+        let at = &ModuleAtSchema::SCHEMA;
+        let row = BTreeMap::from([
+            (
+                at.namespace().to_string(),
+                DataValue::Uuid(UuidWrapper(namespace)),
+            ),
+            (at.path().to_string(), cozo_path.clone()),
+            (at.module_id().to_string(), module.id.into()),
+        ]);
+        db.put_row(at.relation, row)?;
 
         module_params.insert(schema.path().to_string(), cozo_path);
         module_params.insert(schema.module_kind().to_string(), cozo_module_kind.into());
@@ -69,6 +92,7 @@ fn process_module_def(
     module_def: ModuleKind,
     module_id: ModuleNodeId,
     namespace: Uuid,
+    parents: &Parents,
 ) -> Result<String, TransformError> {
     let schema = &FileModuleNodeSchema::SCHEMA;
 
@@ -120,6 +144,10 @@ fn process_module_def(
                 ),
                 (schema.items().to_string(), cozo_items),
                 (schema.namespace().to_string(), cozo_namespace),
+                (
+                    schema.declared_by().to_string(),
+                    parents.lines_of(module_id),
+                ),
             ]);
             db.put_row(schema.relation, params)?;
             Ok("FileBased".to_string())
@@ -138,8 +166,9 @@ mod tests {
 
     use crate::{
         schema::{
-            primary_nodes::ModuleNodeSchema, secondary_nodes::AttributeNodeSchema,
-            subnode_variants::FileModuleNodeSchema,
+            primary_nodes::ModuleNodeSchema,
+            secondary_nodes::AttributeNodeSchema,
+            subnode_variants::{FileModuleNodeSchema, ModuleAtSchema},
         },
         transform::module::transform_modules,
     };
@@ -154,6 +183,7 @@ mod tests {
         // Setup printable nodes
         let successful_graphs = test_run_phases_and_collect("fixture_nodes");
         let merged = ParsedCodeGraph::merge_new(successful_graphs).expect("Failed to merge graph");
+        let parents = super::Parents::new(&merged.graph.relations)?;
 
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
@@ -164,9 +194,10 @@ mod tests {
         ModuleNodeSchema::create_and_insert_schema(&db)?;
 
         FileModuleNodeSchema::create_and_insert_schema(&db)?;
+        ModuleAtSchema::create_and_insert_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_modules(&db, merged.graph.modules, merged.crate_namespace)?;
+        transform_modules(&db, merged.graph.modules, merged.crate_namespace, &parents)?;
 
         Ok(())
     }
