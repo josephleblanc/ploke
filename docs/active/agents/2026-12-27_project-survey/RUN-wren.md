@@ -38,10 +38,10 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 
 | Task | State |
 |---|---|
-| 0 Test data on the base machine, baseline of the suites | main databases made; clean cache built, 8.7 GB; type graph databases being made |
+| 0 Test data on the base machine, baseline of the suites | done: [baseline](test-baseline-wren.md), 1,426 passed, 27 failed, all with a known cause |
 | 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
 | 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
-| 3 Typed type IDs | [review](review-type-ids.md) done; failing tests being written; [design](design-type-ids-wren.md) chosen, 7 steps. Step 1 alone, then 2, 3, 4 in order, then 5 and 6 side by side, then 7; the default flag last |
+| 3 Typed type IDs | [review](review-type-ids.md) proved by tests (`type_meaning.rs`, `type_facts.rs`); [design](design-type-ids-wren.md) chosen, 7 steps. Step 1 being built, and beside it 3.3, 3.5, 3.7, 3.11 and names like `f16`; then 2, 3, 4 in order, then 5 and 6 side by side, then 7; the default flag last |
 
 ## Log
 
@@ -66,3 +66,7 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 - Decision, task 3: the independent design for type IDs. Same core as mine (content of the node, labelled, plus scope; one constructor; no derived `Hash`). Better than mine: only the scope besides the content, since it already holds namespace and file;
   a typed scope, which also fixes a collision that the review missed (`U` of two associated types in one trait); a derived encoder without a way to skip a field; the conflict error at the file's border;
   and a test that prints each node back to tokens and compares with the source. It lost to neither an ID per written place (an inserted parameter moves all later IDs, and lost parts stay hidden) nor a hash of the text (hashes one thing, stores another).
+- 2026-12-29: Baseline merged. `ploke-db` went from 72 failures to 2 with the databases present. Two notes: a plain `cargo test -p ploke-tui` runs tests that would call a live model if a key were there (`live_api_tests` is a default feature), and F19 hides about 130 `xtask` tests.
+- Proof of the type ID defects merged: 57 tests, 47 of them ignored with the finding they show, each seen to fail. Nearly all claims hold in both visitors. Corrected: `A<u8>::C` is no valid Rust in stable, and `Self` in a trait has no node to link to.
+  New: `dyn Tr<X = u8, Y = u16>` and `dyn Tr<Y = u8, X = u16>` share an ID; `T: ::parts::Tr` is unlinked in edition 2021 too; the const argument in `A<N>` is stored as a type.
+- Added, small: F19, the two help tests of `xtask`. Real (tests hidden without a word), an oversight, nothing depends on it.
