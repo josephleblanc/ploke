@@ -42,7 +42,7 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 | 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
 | 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. P0a merged (structs in full, corruption test, hash rule). P0b under way: shared crate, items without an entry, variants that never occur. Then the tables in parallel |
 | 3 Typed type IDs | [review](review-type-ids.md) proved by tests (`type_meaning.rs`, `type_facts.rs`); [design](design-type-ids-wren.md) chosen, 7 steps. Step 1 merged, with the fixes for 3.3, 3.5, 3.7, 3.11 and names like `f16`. Steps 2 and 3 under way, and beside them the missing rows of generic parameters; then 4, then 5 and 6 side by side, then 7; the default flag last |
-| 4 Macro expansion | [plan](design-macros-wren.md) made, corrects the design of 2026-12-28. M1 to M3 (`ploke-mbe` only) and S2 (`compare-rustc`) under way beside task 3; the rest waits for task 3 |
+| 4 Macro expansion | [plan](design-macros-wren.md) made, corrects the design of 2026-12-28. S2 merged: `compare-rustc` names a cause for each of 5,960 missing items. M1 to M3 (`ploke-mbe` only) under way beside task 3; the rest waits for task 3 |
 
 ## Log
 
@@ -84,3 +84,6 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 - Link fixes merged: 1,171 more types linked on the same packages, none lost, two corrected (`Self` in `impl<D> Dims for D` pointed to `enum D`).
 - Added: rows for generic parameters of traits, methods, aliases and associated types (real: links point at missing rows; under way). To look at later: type nodes of pruned items stay in the merged graph, about 850,000 of 2.1 million over all packages; dead code for edition 2015 (`normalize_rewritten_graph`).
 - Existing databases, also those of a user, have to be made again after this merge, since all type IDs changed.
+- 2026-12-29 09:55: S2 merged after reading it. Of 13,595 items that rustc sees in the 12 crates, ploke lacks 5,960: 4,157 from the crates' own macros, 1,253 from built-in derives, 455 behind a `cfg` of a build script (450 in `rustix`), 77 internal to the compiler, 14 from another package's macro, 3 from the standard library's, 1 in a file that a build script writes.
+  So the crates' own macros and the built-in derives are 91% of the gap, and other packages' macros matter little for these 12 crates (they do for others: 19,339 calls over all packages). Before impls from macros are stored, `ImplNode` must hold the `!` (type IDs step 6).
+- Added: type nodes that no item uses, and file texts that stay in memory. Both real (850,000 of 2.1 million type nodes; `invalidate_current_thread_spans` is never called), and both grow with the crate. Under way.
