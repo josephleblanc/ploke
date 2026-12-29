@@ -702,3 +702,5 @@ the root package would still lose one without a message.
 
 **F121. Edition 2015 gave another graph for the same source, in two places.** (1) The trait of `impl Trait for X` was a `TraitBound` type, and a `Named` type in later editions. The queries take both, so no search was wrong. (2) `self: Box<Self>` or `self: Pin<&mut Self>` was a parameter that is not `self`. Found 2026-12-29 by reading every fixture with both visitors, and 269 downloaded packages of edition 2018 (251,498 nodes): 246 parameters. *Fixed; now no difference.* The type IDs of (1) change for packages of edition 2015 when they are indexed again.
 rustc has one `TraitRef` for both places, so `TraitBound` would be the better kind for (1), in all editions. That changes the type ID of each implemented trait: *for the owner.*
+
+**F122. The types of a file that linking leaves out stayed in the graph, and in the database.** Known since 2025-07-28 as a limitation of `prune`. *Fixed 2026-12-29 in `merge_targets`: the ID of a type is made from its file, so the types of such a file are its own.*

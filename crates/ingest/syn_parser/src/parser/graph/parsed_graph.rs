@@ -4,6 +4,7 @@ use crate::{
     discovery::{DependencyMap as _, TargetKind},
     error::PartialSuccess,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
+    parser::nodes::AnyTypeId,
     resolve::{
         PruningResult, TreeRelation,
         module_files::ModuleFiles,
@@ -172,6 +173,22 @@ fn root_selection_key(path: &Path) -> (u8, PathBuf) {
     (rank, path.to_path_buf())
 }
 
+/// The types in files that no tree has. The ID of a type is made from its file, so no other file has them.
+fn types_of_files_outside(
+    reached: &HashSet<ModuleNodeId>,
+    files: &[ParsedCodeGraph],
+) -> HashSet<AnyTypeId> {
+    let outside = files.iter().filter(|file| {
+        let mut roots = file
+            .modules()
+            .iter()
+            .filter(|module| module.is_file_based());
+        roots.any(|module| !reached.contains(&module.id))
+    });
+    let types = outside.flat_map(|file| &file.graph.type_graph);
+    types.map(|node| node.id()).collect()
+}
+
 impl ParsedCodeGraph {
     pub fn new(file_path: PathBuf, crate_namespace: Uuid, graph: CodeGraph) -> Self {
         Self {
@@ -321,6 +338,9 @@ impl ParsedCodeGraph {
                 Err(error) => merged.skipped_targets.push(SkippedTarget { root, error }),
             }
         }
+        let reached = trees.iter().flat_map(|tree| tree.modules().keys());
+        let reached: HashSet<_> = reached.copied().collect();
+        let unnamed_types = types_of_files_outside(&reached, &graphs);
         drop(graphs);
         if trees.is_empty() {
             return Err(merged.skipped_targets.remove(0).error);
@@ -332,8 +352,9 @@ impl ParsedCodeGraph {
             tracing::warn!("{} is not in the graph: {error}", file.display());
         }
 
-        let reached = trees.iter().flat_map(|tree| tree.modules().keys());
-        merged.prune(merged.files_outside(&reached.copied().collect()))?;
+        merged.prune(merged.files_outside(&reached))?;
+        let types = &mut merged.graph.type_graph;
+        types.retain(|node| !unnamed_types.contains(&node.id()));
         merged.take_module_paths(&trees);
         unique::check_unique(&merged)?;
 
@@ -694,8 +715,7 @@ impl ParsedCodeGraph {
     /// optimized later.
     /// **Limitations:**
     /// - Type nodes that are only referenced by the pruned items
-    ///   are *not* removed, so the graph may still contain “orphaned” types after
-    ///   pruning.
+    ///   are *not* removed here. `merge_targets` removes them.
     /// - Currently does not explictly verify that secondary node types Variant, Field, Param, and
     ///   GenericParam are removed, though implicitly these are removed since they are fields of
     ///   other primary nodes such as Struct.

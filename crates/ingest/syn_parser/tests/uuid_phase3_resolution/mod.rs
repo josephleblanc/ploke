@@ -9,6 +9,8 @@ pub mod canon_resolver;
 #[cfg(feature = "typed_type_graph")]
 pub mod every_variant;
 pub mod extern_blocks;
+#[cfg(feature = "typed_type_graph")]
+pub mod merge_changes;
 
 pub mod backlink_imports;
 pub mod backlink_imports_spp;

@@ -2,7 +2,7 @@
 //! give the same graph there, so that the tables of rows, whose fixtures have later editions, hold for both.
 
 use std::fmt::Debug;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ploke_common::fixtures_crates_dir;
 use syn_parser::discovery::run_discovery_phase;
@@ -22,7 +22,7 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-fn parsed(root: &Path) -> Vec<ParsedCodeGraph> {
+pub fn parsed(root: &Path) -> Vec<ParsedCodeGraph> {
     let found = run_discovery_phase(None, &[root.to_path_buf()]);
     let found = found.unwrap_or_else(|error| panic!("{error}"));
     let files = analyze_files_parallel(&found, 0).into_iter();
@@ -31,8 +31,25 @@ fn parsed(root: &Path) -> Vec<ParsedCodeGraph> {
     files
 }
 
+/// The name and the folder of each fixture that is a package.
+pub fn fixture_packages() -> Vec<(String, PathBuf)> {
+    let folders = std::fs::read_dir(fixtures_crates_dir()).expect("fixtures");
+    let folders = folders.map(|entry| entry.expect("entry").path());
+    let packages = folders.filter(|folder| folder.join("Cargo.toml").exists());
+    let mut packages: Vec<_> = packages
+        .map(|folder| {
+            (
+                folder.file_name().unwrap().to_string_lossy().to_string(),
+                folder,
+            )
+        })
+        .collect();
+    packages.sort();
+    packages
+}
+
 /// Every node, relation and type as text, with the name of its list.
-fn printed(graph: &CodeGraph) -> Vec<String> {
+pub fn printed(graph: &CodeGraph) -> Vec<String> {
     fn list<T: Debug>(all: &mut Vec<String>, name: &str, nodes: &[T]) {
         all.extend(nodes.iter().map(|node| format!("{name} {node:#?}")));
     }
@@ -104,14 +121,8 @@ fn first_difference(new: &str, old: &str) -> String {
 fn edition_2015_gives_the_same_graph() {
     let mut differences = Vec::new();
     let mut compared = 0;
-    let folders = std::fs::read_dir(fixtures_crates_dir()).expect("fixtures");
-    let mut folders: Vec<_> = folders.map(|entry| entry.expect("entry").path()).collect();
-    folders.sort();
-    for folder in folders {
-        let Ok(manifest) = std::fs::read_to_string(folder.join("Cargo.toml")) else {
-            continue;
-        };
-        let name = folder.file_name().unwrap().to_string_lossy().to_string();
+    for (name, folder) in fixture_packages() {
+        let manifest = std::fs::read_to_string(folder.join("Cargo.toml")).expect("manifest");
         // The same folder for both, because IDs are made from its path.
         let place = tempfile::tempdir().expect("folder");
         // One fixture takes versions from the manifest of the workspace.

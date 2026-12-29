@@ -151,3 +151,5 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 - 2026-12-29: **Task 2, step 7.** Edition 2015 has a visitor of its own, which no table of rows covered. Now a test reads every fixture with both and compares each node, relation and type, so the tables hold for both.
   Before: `fn poll(self: Pin<&mut Self>)` in a package of edition 2015 had a parameter named `self` that was not marked as `self`. After: marked. Unchanged: later editions; no ID is made in another way.
   Two faults found and fixed (F121). The fixtures showed one of them; the other came from 269 real packages (a check that is not kept, 22 s), and `fixture_lamps` has such a method now.
+- 2026-12-29: **Task 2, step 8, first half: linking.** A test compares every node, relation and type before and after linking, for all fixtures. Linking corrects the name and path of modules and leaves out files that no active `mod` names (8 files, listed by hand, the same as rustc leaves out). Nothing else changes.
+  One fault: the types of such files stayed (F122, fixed).
