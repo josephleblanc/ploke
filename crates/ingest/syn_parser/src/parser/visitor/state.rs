@@ -4,7 +4,7 @@ use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
-use crate::parser::nodes::{AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
+use crate::parser::nodes::{AnyTypeId, AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
 use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
@@ -20,7 +20,7 @@ use super::calculate_cfg_hash_bytes;
 use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
 
 use {
-    crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
+    crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::{HashMap, HashSet},
     uuid::Uuid,
 };
 
@@ -54,6 +54,9 @@ pub struct VisitorState {
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
+
+    /// The types in `code_graph`.
+    pub(crate) type_ids: HashSet<AnyTypeId>,
 }
 
 impl VisitorState {
@@ -112,6 +115,7 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             repeats: HashMap::new(),
+            type_ids: HashSet::new(),
         }
     }
 

@@ -37,16 +37,9 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
 
 fn insert_typed_type_node(state: &mut VisitorState, type_node: TypedTypeNode) -> AnyTypeId {
     let type_id = type_node.id();
-    if state
-        .code_graph
-        .type_graph
-        .iter()
-        .any(|tn| tn.id() == type_id)
-    {
-        return type_id;
+    if state.type_ids.insert(type_id) {
+        state.code_graph.type_graph.push(type_node);
     }
-
-    state.code_graph.type_graph.push(type_node);
     type_id
 }
 
