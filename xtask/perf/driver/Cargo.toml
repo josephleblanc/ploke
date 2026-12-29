@@ -1,0 +1,27 @@
+# `cargo xtask perf` copies this package out of the checkout, beside the measured commit in `src`,
+# and adds the commit's `[patch]` and `[profile]` tables. It cannot be built here.
+[package]
+name = "perf-driver"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ploke-tui = { path = "../src/crates/ploke-tui" }
+ploke-core = { path = "../src/crates/ploke-core" }
+ploke-db = { path = "../src/crates/ploke-db" }
+ploke-embed = { path = "../src/crates/ingest/ploke-embed" }
+ploke-io = { path = "../src/crates/ploke-io" }
+ploke-rag = { path = "../src/crates/ploke-rag" }
+cozo = "0.7.6"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[patch.crates-io]
+cozo = { path = "../cozo" }
