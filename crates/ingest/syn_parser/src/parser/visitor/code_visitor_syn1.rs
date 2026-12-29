@@ -474,6 +474,10 @@ impl<'a> CodeVisitor<'a> {
     }
 
     fn debug_mod_stack(&mut self) {
+        // The text below lists every module so far, and this runs for each `mod` line.
+        if !tracing::enabled!(target: VISITOR_TARGET_TRACE, tracing::Level::TRACE) {
+            return;
+        }
         if let Some(current_mod) = self.state.code_graph.modules.last() {
             let modules: Vec<(String, String)> = self // Changed to String tuples for display
                 .state
