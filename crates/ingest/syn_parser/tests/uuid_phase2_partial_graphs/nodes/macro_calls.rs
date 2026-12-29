@@ -15,24 +15,16 @@ use syn_parser::parser::nodes::{ExpectedForeignType, ExpectedMacroCall, ForeignT
 const ABSENT: &str = "not (feature = \"absent\")";
 const MISSING: &str = "not (feature = \"missing\")";
 
-/// A value that the parser gets wrong, as a report shows it: its path in the list, and what is there.
-type Fault = (&'static str, &'static str);
-
-fn check<N>(want: Vec<N::Want>, got: &[N], file: &SourceFile, faults: &[Fault])
+fn check<N>(want: Vec<N::Want>, got: &[N], file: &SourceFile)
 where
     N: Expect + Clone + Debug + PartialEq + Serialize + DeserializeOwned,
 {
     let found = mismatches(&want, &got.to_vec(), file);
-    let places: Vec<_> = found.iter().map(|one| (&*one.path, &*one.found)).collect();
     let report: Vec<_> = found.iter().map(ToString::to_string).collect();
-    assert_eq!(places, faults, "\n{}\n", report.join("\n"));
+    assert!(found.is_empty(), "\n{}\n", report.join("\n"));
 
     let examples: Vec<_> = got.iter().collect();
     for (index, (want, got)) in want.iter().zip(got).enumerate() {
-        if !mismatches(want, got, file).is_empty() {
-            // A change can repair a part of the fault.
-            continue;
-        }
         let check = |changed: &N| mismatches(want, changed, file);
         let count = assert_each_is_reported(got, check, &examples);
         println!("{index}: {count} changes");
@@ -91,12 +83,7 @@ fn every_value_of_a_macro_call_is_compared() {
         call(&["nothing"], "const IN_CONST", "nothing!(in a const);"),
         call(&["nothing"], "static IN_STATIC", "nothing!(in a static);"),
     ];
-    // The parser leaves out the condition of the `extern` block, which it keeps for functions, statics and types there.
-    let faults = [
-        ("[5].cfgs[0]", "\"not (feature = \\\"missing\\\")\""),
-        ("[5].cfgs[1]", "nothing"),
-    ];
-    check(want, file.graph.macro_calls(), &file.source, &faults);
+    check(want, file.graph.macro_calls(), &file.source);
 }
 
 /// Only nightly Rust has them, so they are in no fixture.
@@ -147,6 +134,6 @@ mod js {
                 cfgs: vec![ABSENT, MISSING, "not (feature = \"gone\")"],
             },
         ];
-        check::<ForeignType>(want, graph.foreign_types(), &file, &[]);
+        check::<ForeignType>(want, graph.foreign_types(), &file);
     }
 }

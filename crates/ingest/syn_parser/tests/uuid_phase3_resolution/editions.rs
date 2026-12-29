@@ -18,33 +18,6 @@ use syn_parser::parser::analyze_files_parallel;
 use syn_parser::parser::relations::SyntacticRelation::ImportedBy;
 use syn_parser::{ModuleTree, ParsedCodeGraph};
 
-/// A value that the visitor for 2015 has wrong.
-struct Fault {
-    file: &'static str,
-    /// How the item starts in the message.
-    item: &'static str,
-    path: &'static str,
-    reason: &'static str,
-}
-
-const TYPED_SELF: &str = "`self` with a type is not taken for a receiver";
-const FAULTS: &[Fault] = &[
-    // `fn boxed(self: Box<Self>)`
-    Fault {
-        file: "fixture_rare_items/src/parts.rs",
-        item: "impls: impl<'a, T, const N: usize> Holder<'a, T, N>",
-        path: "methods[3].parameters[0].is_self",
-        reason: TYPED_SELF,
-    },
-    // `fn in_full(self: &mut Self)`
-    Fault {
-        file: "fixture_rare_items/src/parts.rs",
-        item: "impls: impl<'a, T, const N: usize> Holder<'a, T, N>",
-        path: "methods[5].parameters[0].is_self",
-        reason: TYPED_SELF,
-    },
-];
-
 /// Words that `syn` 1 does not know. Both editions get the file with blanks in their place, so that the rest is compared.
 ///
 /// `safe` is an error. For `unsafe`, see [`an_unsafe_extern_block_is_lost_in_edition_2015`].
@@ -190,25 +163,8 @@ fn both_visitors_give_the_same_graph() {
         for (own, old) in own.files.iter().zip(&old.files) {
             assert_eq!(own.file_path, old.file_path);
             assert_eq!(own.undecided_cfgs, old.undecided_cfgs);
-            let file = own
-                .file_path
-                .ancestors()
-                .find(|path| path.ends_with(&fixture));
-            let file = file.and_then(Path::parent).expect("the folder of the copy");
-            let file = own
-                .file_path
-                .strip_prefix(file)
-                .expect("a file of the copy");
             let found = Contents::of([&old.graph]);
-            let mut found = Contents::of([&own.graph]).differences(&found, &names);
-            for fault in FAULTS.iter().filter(|fault| file.ends_with(fault.file)) {
-                let count = found.len();
-                found.retain(|one| {
-                    !one.item.starts_with(fault.item) || one.value.path != fault.path
-                });
-                let message = "is no longer there, so remove it from `FAULTS`";
-                assert_eq!(count - found.len(), 1, "`{}` {message}", fault.reason);
-            }
+            let found = Contents::of([&own.graph]).differences(&found, &names);
             messages += &graphs::message(&found);
         }
     }

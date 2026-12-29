@@ -642,13 +642,25 @@ impl<'a> CodeVisitor<'a> {
         call: &syn::Macro,
         span: (usize, usize),
     ) {
+        self.record_call_in_block(&[], attrs, call, span);
+    }
+
+    /// `block_cfgs` are the conditions on the `extern` block around the call.
+    fn record_call_in_block(
+        &mut self,
+        block_cfgs: &[String],
+        attrs: &[syn::Attribute],
+        call: &syn::Macro,
+        span: (usize, usize),
+    ) {
         if !super::attribute_processing::should_include_item(attrs, &self.state.active_cfg) {
             return;
         }
         let path = call.path.segments.iter();
         let path = path.map(|segment| segment.ident.to_string()).collect();
         let cfgs = super::attribute_processing::extract_cfg_strings(attrs);
-        self.state.record_macro_call(path, cfgs, span);
+        self.state
+            .record_macro_call(path, [block_cfgs, &cfgs].concat(), span);
     }
 
     /// Generates a new `NodeId::Synthetic` for the item being visited using the
@@ -1000,7 +1012,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         cfgs: [scope_cfgs, &block_cfgs, &own_cfgs[..]].concat(),
                     });
                 }
-                ForeignItem::Macro(item) => self.record_macro_call(&item.attrs, &item.mac, span),
+                ForeignItem::Macro(item) => {
+                    self.record_call_in_block(&block_cfgs, &item.attrs, &item.mac, span);
+                }
                 _ => {}
             }
         }

@@ -161,12 +161,15 @@ impl<'a> CodeVisitor<'a> {
                     }) => (Some(ident.to_string()), mutability.is_some()),
                     _ => (None, false), // Handle other patterns like tuple/struct destructuring if needed
                 };
+                // `self: Box<Self>` is a receiver in `syn` 2, and a parameter with that name in `syn` 1. No other
+                // can have it.
+                let is_self = name.as_deref() == Some("self");
 
                 Some(crate::parser::nodes::ParamData {
                     name,
                     type_id,
                     is_mutable,
-                    is_self: false,
+                    is_self,
                 })
             }
             FnArg::Receiver(receiver) => {
@@ -745,13 +748,25 @@ impl<'a> CodeVisitor<'a> {
         call: &syn1::Macro,
         span: (usize, usize),
     ) {
+        self.record_call_in_block(&[], attrs, call, span);
+    }
+
+    /// `block_cfgs` are the conditions on the `extern` block around the call.
+    fn record_call_in_block(
+        &mut self,
+        block_cfgs: &[String],
+        attrs: &[syn1::Attribute],
+        call: &syn1::Macro,
+        span: (usize, usize),
+    ) {
         if !super::attribute_processing_syn1::should_include_item(attrs, &self.state.active_cfg) {
             return;
         }
         let path = call.path.segments.iter();
         let path = path.map(|segment| segment.ident.to_string()).collect();
         let cfgs = super::attribute_processing_syn1::extract_cfg_strings(attrs);
-        self.state.record_macro_call(path, cfgs, span);
+        self.state
+            .record_macro_call(path, [block_cfgs, &cfgs].concat(), span);
     }
 
     /// Generates a new `NodeId::Synthetic` for the item being visited using the
@@ -1103,7 +1118,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         cfgs: [scope_cfgs, &block_cfgs, &own_cfgs[..]].concat(),
                     });
                 }
-                ForeignItem::Macro(item) => self.record_macro_call(&item.attrs, &item.mac, span),
+                ForeignItem::Macro(item) => {
+                    self.record_call_in_block(&block_cfgs, &item.attrs, &item.mac, span);
+                }
                 _ => {}
             }
         }
