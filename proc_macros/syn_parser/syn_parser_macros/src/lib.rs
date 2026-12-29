@@ -3,6 +3,20 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{parse_macro_input, Data, DeriveInput, Fields, Type};
 
+mod type_encoding;
+
+/// Derives `TypeEncoding`, which writes a payload of the type graph for its ID.
+///
+/// Every field is written with its name, and every variant with its own. There is no attribute to leave
+/// one out: a field whose type has no `TypeEncoding` does not compile. For use inside `syn_parser`.
+#[proc_macro_derive(TypeEncoding)]
+pub fn type_encoding_derive(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    type_encoding::expand(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 /// Derives a `pub(crate) struct *NodeInfo` based on the fields of the struct this is applied to.
 ///
 /// The generated `*NodeInfo` struct will have:
