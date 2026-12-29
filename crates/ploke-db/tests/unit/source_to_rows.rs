@@ -151,35 +151,11 @@ impl Tables {
                 .collect::<Vec<_>>()
                 .join(separator)
         };
-        let path = |arguments: String| {
-            let global = if row["is_fully_qualified"] == DataValue::from(true) {
-                "::"
-            } else {
-                ""
-            };
-            let path = row["path"]
-                .get_slice()
-                .unwrap()
-                .iter()
-                .map(text)
-                .collect::<Vec<_>>();
-            let arguments = if arguments.is_empty() {
-                arguments
-            } else {
-                format!("<{arguments}>")
-            };
-            format!("{global}{}{arguments}", path.join("::"))
-        };
         let parts = |kind: &str| {
             let parts = self.with("type_contains", "parent_type_id", id);
             let parts = parts.filter(|part| text(&part["kind"]) == kind);
             let parts: BTreeMap<_, _> = parts
-                .map(|part| {
-                    (
-                        part["position"].get_int(),
-                        self.show(&part["child_type_id"]),
-                    )
-                })
+                .map(|part| (part["place"].clone(), self.show(&part["child_type_id"])))
                 .collect();
             parts.into_values().collect::<Vec<_>>().join(", ")
         };
@@ -188,8 +164,16 @@ impl Tables {
             false => other,
         };
         match table {
-            "named_type" => path(parts("Argument")),
-            "trait_bound_type" => path(list("related_types", ", ")),
+            "named_type" => {
+                let qualifier = [parts("QualifiedSelf"), parts("QualifiedTrait")];
+                let qualifier = match &qualifier.each_ref().map(String::as_str) {
+                    ["", _] => String::new(),
+                    [own, ""] => format!("<{own}>::"),
+                    [own, of] => format!("<{own} as {of}>::"),
+                };
+                format!("{qualifier}{}", self.path_text(row, id))
+            }
+            "trait_bound_type" => self.path_text(row, id),
             "reference_type" => {
                 let life = row["lifetime"]
                     .get_str()
@@ -233,6 +217,75 @@ impl Tables {
             "macro_type" => format!("{}!({})", text(&row["name"]), text(&row["tokens"])),
             _ => panic!("the text of a `{table}` is not known here"),
         }
+    }
+
+    /// The path of a type with its arguments.
+    fn path_text(&self, row: &Row, id: Uuid) -> String {
+        let names = row["path"].get_slice().unwrap().iter().map(text);
+        let segments = names.enumerate().map(|(index, name)| {
+            let place = [DataValue::from(index as i64)];
+            let kinds = self.with("path_argument", "type_id", id);
+            let mut kinds = kinds.filter(|part| part["place"].get_slice() == Some(&place));
+            let arguments = self.arguments(id, &place);
+            let kind = kinds
+                .next()
+                .map_or("Angle".to_string(), |part| text(&part["kind"]));
+            match (kind.as_str(), arguments.is_empty()) {
+                ("Paren", _) => {
+                    let (output, inputs) = match arguments.split_last() {
+                        Some((last, inputs)) if last.starts_with("->") => {
+                            (format!(" {last}"), inputs)
+                        }
+                        _ => (String::new(), &arguments[..]),
+                    };
+                    format!("{name}({}){output}", inputs.join(", "))
+                }
+                ("Angle", true) => name,
+                ("Angle", false) => format!("{name}<{}>", arguments.join(", ")),
+                (other, _) => panic!("{other} is not a kind of brackets"),
+            }
+        });
+        let global = match row["global"].get_bool().unwrap() {
+            true => "::",
+            false => "",
+        };
+        format!("{global}{}", segments.collect::<Vec<_>>().join("::"))
+    }
+
+    /// The arguments of a segment or of an associated type, by the rows directly below `place`.
+    fn arguments(&self, id: Uuid, place: &[DataValue]) -> Vec<String> {
+        let mut found = BTreeMap::<DataValue, String>::new();
+        let below = |part: &&Row| {
+            let at = part["place"].get_slice().unwrap();
+            at.split_last().is_some_and(|(_, above)| above == place)
+        };
+        let children = self.with("type_contains", "parent_type_id", id);
+        let in_path = |part: &&Row| {
+            let elsewhere = ["QualifiedSelf", "QualifiedTrait"];
+            !elsewhere.contains(&text(&part["kind"]).as_str())
+        };
+        for part in children.filter(in_path).filter(below) {
+            let ty = self.show(&part["child_type_id"]);
+            let shown = match text(&part["kind"]).as_str() {
+                "Argument" | "ParenInput" => ty,
+                "ParenOutput" => format!("-> {ty}"),
+                "AssocType" => format!("= {ty}"),
+                other => panic!("the text of `{other}` is not known here"),
+            };
+            found.insert(part["place"].clone(), shown);
+        }
+        for part in self.with("path_argument", "type_id", id).filter(below) {
+            let at = part["place"].clone();
+            let shown = match text(&part["kind"]).as_str() {
+                "Lifetime" => format!("'{}", text(&part["name"])),
+                "Const" => text(&part["text"]),
+                "AssocConst" => format!("{} = {}", text(&part["name"]), text(&part["text"])),
+                "AssocType" => format!("{} {}", text(&part["name"]), found[&at]),
+                other => panic!("the text of `{other}` is not known here"),
+            };
+            found.insert(at, shown);
+        }
+        found.into_values().collect()
     }
 
     fn show(&self, value: &DataValue) -> String {

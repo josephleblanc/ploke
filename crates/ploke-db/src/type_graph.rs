@@ -13,11 +13,18 @@ use crate::{
 pub(crate) mod fixed_rules;
 
 pub use ploke_transform::schema::edges::TypeUseRole;
+pub use syn_parser::parser::type_nodes::TypeContainmentKind;
 
 fn role_of(value: &DataValue) -> Result<TypeUseRole, DbError> {
     let name = to_string(value)?;
     TypeUseRole::from_name(&name)
         .ok_or_else(|| DbError::Cozo(format!("unknown type-use role {name:?}")))
+}
+
+fn containment_of(value: &DataValue) -> Result<TypeContainmentKind, DbError> {
+    let name = to_string(value)?;
+    TypeContainmentKind::from_name(&name)
+        .ok_or_else(|| DbError::Cozo(format!("unknown type-containment kind {name:?}")))
 }
 
 /// Source coordinate for a direct root type use.
@@ -70,48 +77,15 @@ pub struct TypeUseRoot {
     pub coordinate: TypeUseCoordinate,
 }
 
-/// Structural containment edge between two type-graph vertices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TypeContainmentKind {
-    Argument,
-    Element,
-    Referenced,
-    Pointee,
-    TraitBound,
-    QualifiedSelf,
-    QualifiedTrait,
-    Inner,
-    FunctionParam,
-    FunctionReturn,
-}
-
-impl TypeContainmentKind {
-    fn from_str(value: &str) -> Result<Self, DbError> {
-        match value {
-            "Argument" => Ok(Self::Argument),
-            "Element" => Ok(Self::Element),
-            "Referenced" => Ok(Self::Referenced),
-            "Pointee" => Ok(Self::Pointee),
-            "TraitBound" => Ok(Self::TraitBound),
-            "QualifiedSelf" => Ok(Self::QualifiedSelf),
-            "QualifiedTrait" => Ok(Self::QualifiedTrait),
-            "Inner" => Ok(Self::Inner),
-            "FunctionParam" => Ok(Self::FunctionParam),
-            "FunctionReturn" => Ok(Self::FunctionReturn),
-            other => Err(DbError::Cozo(format!(
-                "unknown type-containment kind {other:?}"
-            ))),
-        }
-    }
-}
-
 /// A normalized containment edge for traversing complex structural types.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TypeContainmentEdge {
     pub parent_type_id: Uuid,
     pub child_type_id: Uuid,
     pub kind: TypeContainmentKind,
-    pub position: Option<u32>,
+    /// The index in the list that the child is part of, and nothing if there is only one child of the kind.
+    /// In the arguments of a path: the index of the segment, then that of the argument.
+    pub place: Vec<u32>,
 }
 
 /// Semantic resolution family for a terminal structural type source.
@@ -415,10 +389,10 @@ impl Database {
         );
 
         let rows = self.run_script(
-            r#"?[parent_type_id, child_type_id, kind, position] :=
+            r#"?[parent_type_id, child_type_id, kind, place] :=
                 parent_type_id = $parent_type_id,
-                *type_contains { parent_type_id, child_type_id, kind, position @ 'NOW' }
-            :sort position"#,
+                *type_contains { parent_type_id, child_type_id, kind, place @ 'NOW' }
+            :sort place"#,
             params,
             ScriptMutability::Immutable,
         )?;
@@ -429,8 +403,8 @@ impl Database {
                 Ok(TypeContainmentEdge {
                     parent_type_id: to_uuid(&row[0])?,
                     child_type_id: to_uuid(&row[1])?,
-                    kind: TypeContainmentKind::from_str(&to_string(&row[2])?)?,
-                    position: optional_index(&row[3])?,
+                    kind: containment_of(&row[2])?,
+                    place: index_list(&row[3])?,
                 })
             })
             .collect()
@@ -480,7 +454,7 @@ impl Database {
                     parent_type_id,
                     child_type_id,
                     kind,
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             ?[
@@ -558,7 +532,7 @@ impl Database {
                     parent_type_id,
                     child_type_id,
                     kind,
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             target_paths[
@@ -659,7 +633,7 @@ impl Database {
                     parent_type_id,
                     child_type_id,
                     kind,
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             target_paths[
@@ -894,7 +868,7 @@ impl Database {
                     parent_type_id: root_type_id,
                     child_type_id,
                     kind: "Referenced",
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             transparent_child[owner_id, child_type_id] :=
@@ -903,7 +877,7 @@ impl Database {
                     parent_type_id: root_type_id,
                     child_type_id,
                     kind: "Pointee",
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             transparent_child[owner_id, child_type_id] :=
@@ -912,7 +886,7 @@ impl Database {
                     parent_type_id: root_type_id,
                     child_type_id,
                     kind: "Inner",
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             ?[owner_id] :=
@@ -1184,7 +1158,7 @@ impl Database {
                     parent_type_id,
                     child_type_id,
                     kind,
-                    position @ 'NOW'
+                    place @ 'NOW'
                 }
 
             target_paths[
@@ -1234,14 +1208,12 @@ struct ImplTypeMatch {
     depth: u32,
 }
 
-fn optional_index(value: &DataValue) -> Result<Option<u32>, DbError> {
-    let index = raw_index(value)?;
-    if index < 0 {
-        Ok(None)
-    } else {
-        Ok(Some(u32::try_from(index).map_err(|err| {
-            DbError::Cozo(format!("invalid non-negative index {index}: {err}"))
-        })?))
+fn index_list(value: &DataValue) -> Result<Vec<u32>, DbError> {
+    match value {
+        DataValue::List(values) => values.iter().map(required_index).collect(),
+        other => Err(DbError::Cozo(format!(
+            "expected a list of indices, found {other:?}"
+        ))),
     }
 }
 

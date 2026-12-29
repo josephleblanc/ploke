@@ -3,6 +3,7 @@
 //! Linking gives either a relation or an entry here. The cause is worked out only after linking has
 //! failed, so it adds nothing to the names that do resolve.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -529,12 +530,12 @@ impl<'a> ModuleNames<'a> {
     pub(super) fn explain(
         &self,
         module: ModuleNodeId,
-        path: &[String],
+        path: &[impl Borrow<str>],
         skip: Option<ImportNodeId>,
         fits: impl Fn(PrimaryNodeId) -> bool,
     ) -> Cause {
         let mut place = self.at(module).definition();
-        let mut names = path.iter().map(String::as_str).peekable();
+        let mut names = path.iter().map(Borrow::borrow).peekable();
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
             match names.peek() {

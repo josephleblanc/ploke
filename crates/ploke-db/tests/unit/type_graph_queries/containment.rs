@@ -4,7 +4,7 @@ use super::common::{setup_typed_fixture_db, type_alias_row_by_name};
 
 /// Elementary structural contract: generic arguments of a named type should be
 /// queryable through one normalized containment surface, preserving argument
-/// order.
+/// order. The first index of a place is that of the segment `HashMap`.
 ///
 /// Grounding: `uuid_phase2_partial_graphs/nodes/type_alias.rs` already asserts
 /// that `fixture_nodes::type_alias::Mapping` has target type
@@ -16,15 +16,15 @@ fn named_generic_arguments_preserve_order() -> Result<(), DbError> {
     let (_alias_id, root_type_id) = type_alias_row_by_name(&db, "Mapping")?;
 
     let edges = db.direct_type_contains(root_type_id)?;
-    let argument_positions: Vec<_> = edges
+    let argument_places: Vec<_> = edges
         .iter()
         .filter(|edge| edge.kind == TypeContainmentKind::Argument)
-        .map(|edge| edge.position)
+        .map(|edge| edge.place.clone())
         .collect();
 
     assert_eq!(
-        argument_positions,
-        vec![Some(0), Some(1)],
+        argument_places,
+        [[2, 0], [2, 1]],
         "expected ordered HashMap<K, V> argument containment edges; edges: {edges:#?}"
     );
     Ok(())
@@ -41,15 +41,15 @@ fn tuple_elements_preserve_order() -> Result<(), DbError> {
     let (_alias_id, root_type_id) = type_alias_row_by_name(&db, "Point")?;
 
     let edges = db.direct_type_contains(root_type_id)?;
-    let element_positions: Vec<_> = edges
+    let element_places: Vec<_> = edges
         .iter()
         .filter(|edge| edge.kind == TypeContainmentKind::Element)
-        .map(|edge| edge.position)
+        .map(|edge| edge.place.clone())
         .collect();
 
     assert_eq!(
-        element_positions,
-        vec![Some(0), Some(1)],
+        element_places,
+        [[0], [1]],
         "expected ordered tuple element containment edges; edges: {edges:#?}"
     );
     Ok(())
@@ -76,7 +76,7 @@ fn reference_type_has_single_referenced_child() -> Result<(), DbError> {
         1,
         "expected one referenced child for &str alias; edges: {edges:#?}"
     );
-    assert_eq!(referenced_edges[0].position, None);
+    assert_eq!(referenced_edges[0].place, [0; 0]);
     Ok(())
 }
 
@@ -92,10 +92,10 @@ fn function_pointer_type_contains_params_and_return() -> Result<(), DbError> {
     let (_alias_id, root_type_id) = type_alias_row_by_name(&db, "MathOperation")?;
 
     let edges = db.direct_type_contains(root_type_id)?;
-    let param_positions: Vec<_> = edges
+    let param_places: Vec<_> = edges
         .iter()
         .filter(|edge| edge.kind == TypeContainmentKind::FunctionParam)
-        .map(|edge| edge.position)
+        .map(|edge| edge.place.clone())
         .collect();
     let return_count = edges
         .iter()
@@ -103,8 +103,8 @@ fn function_pointer_type_contains_params_and_return() -> Result<(), DbError> {
         .count();
 
     assert_eq!(
-        param_positions,
-        vec![Some(0), Some(1)],
+        param_places,
+        [[0], [1]],
         "expected ordered fn pointer parameter containment edges; edges: {edges:#?}"
     );
     assert_eq!(
@@ -134,7 +134,7 @@ fn trait_object_contains_trait_bound_child() -> Result<(), DbError> {
         1,
         "expected one trait bound child for dyn trait alias; edges: {edges:#?}"
     );
-    assert_eq!(bound_edges[0].position, Some(0));
+    assert_eq!(bound_edges[0].place, [0]);
     Ok(())
 }
 

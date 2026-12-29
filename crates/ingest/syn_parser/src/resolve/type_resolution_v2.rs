@@ -24,6 +24,8 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
+use std::borrow::Borrow;
+
 use itertools::{Either, Itertools};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,7 @@ use crate::{
             TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
+        type_nodes::ChildTypeId,
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
     },
 };
@@ -83,7 +86,7 @@ pub enum TypeUse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TypeUseSite {
     context: ResolutionContext,
-    source: TypeWorkItem,
+    source: ChildTypeId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,12 +143,6 @@ impl From<StaticNodeId> for TypeResolutionScopeOwnerId {
     fn from(owner: StaticNodeId) -> Self {
         Self::Static(owner)
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TypeWorkItem {
-    Ordinary(OrdinaryTypeUseId),
-    Trait(TraitTypeSourceId),
 }
 
 /// V2 resolver that treats `ModuleTree` as the indexed topology and constructs
@@ -214,13 +211,16 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         context: ResolutionContext,
         source: OrdinaryTypeSourceId,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
+        is_projection: bool,
     ) -> Result<Option<TypeRelation>, SynParserError> {
-        let target = if is_self(path) {
+        let target = if is_projection {
+            // `<T>::Item` has the path `Item`, but does not name an item `Item`.
+            None
+        } else if is_self(path) {
             self.resolve_self_target(context)?
         } else {
-            self.resolve_ordinary_target(context, path, is_fully_qualified)?
+            self.resolve_ordinary_target(context, path)?
         };
         Ok(target.map(|target| TypeRelation::Ordinary { source, target }))
     }
@@ -229,16 +229,12 @@ impl<'a> TypeRelationResolver<'a> {
     fn resolve_ordinary_target(
         &self,
         context: ResolutionContext,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
     ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        // `<T>::Item` has the path `Item`.
-        if !is_fully_qualified
-            && let Some(type_param_id) = self.resolve_type_generic_param(context, path)
-        {
+        if let Some(type_param_id) = self.resolve_type_generic_param(context, path) {
             return Ok(Some(type_param_id.into()));
         }
-        self.resolve_path_target(context, path, is_fully_qualified, |candidate| {
+        self.resolve_path_target(context, path, |candidate| {
             self.prove_ordinary_target(candidate)
         })
     }
@@ -247,14 +243,14 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         context: ResolutionContext,
         source: OrdinaryTypeSourceId,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
+        is_projection: bool,
     ) -> Result<Option<TypeUse>, SynParserError> {
-        match self.resolve_ordinary_source(context, source, path, is_fully_qualified)? {
+        match self.resolve_ordinary_source(context, source, path, is_projection)? {
             Some(relation) => Ok(Some(TypeUse::Linked(relation))),
             None => {
                 let source = UnresolvedTypeSource::Ordinary(source);
-                self.unresolved_type(context, source, path, is_fully_qualified)
+                self.unresolved_type(context, source, path, is_projection)
             }
         }
     }
@@ -263,14 +259,13 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         context: ResolutionContext,
         source: TraitTypeSourceId,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
     ) -> Result<Option<TypeUse>, SynParserError> {
-        match self.resolve_trait_source(context, source, path, is_fully_qualified)? {
+        match self.resolve_trait_source(context, source, path)? {
             Some(relation) => Ok(Some(TypeUse::Linked(relation))),
             None => {
                 let source = UnresolvedTypeSource::Trait(source);
-                self.unresolved_type(context, source, path, is_fully_qualified)
+                self.unresolved_type(context, source, path, false)
             }
         }
     }
@@ -283,8 +278,8 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         context: ResolutionContext,
         source: UnresolvedTypeSource,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
+        is_projection: bool,
     ) -> Result<Option<TypeUse>, SynParserError> {
         let owner = context.resolution_context_owner.as_any();
         let module = context
@@ -293,10 +288,10 @@ impl<'a> TypeRelationResolver<'a> {
         let Some(module) = module else {
             return Ok(None);
         };
-        let cause = self.explain(context, module, source, path, is_fully_qualified)?;
+        let cause = self.explain(context, module, source, path, is_projection)?;
         Ok(Some(TypeUse::Unresolved(UnresolvedType {
             source,
-            path: path.to_vec(),
+            path: path.iter().map(|name| name.to_string()).collect(),
             cause,
         })))
     }
@@ -306,23 +301,13 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         module: ModuleNodeId,
         source: UnresolvedTypeSource,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
+        is_projection: bool,
     ) -> Result<Cause, SynParserError> {
-        if is_fully_qualified {
-            // For a trait this means `::path`, and for other types `<T as Trait>::path`.
-            return Ok(match source {
-                UnresolvedTypeSource::Trait(_) => {
-                    let mut path = path.to_vec();
-                    path.insert(0, String::new());
-                    self.names.explain(module, &path, None, |id| {
-                        self.prove_trait_target(id.as_any()).is_some()
-                    })
-                }
-                _ => Cause::NeedsTypes,
-            });
+        if is_projection {
+            return Ok(Cause::NeedsTypes);
         }
-        if path.first().is_some_and(|name| name == "Self") {
+        if path.first() == Some(&"Self") {
             let scope = self.self_scope(context.resolution_context_owner);
             let named = match scope {
                 Some(SelfScopeOwnerId::Trait(id)) if is_self(path) => {
@@ -335,8 +320,9 @@ impl<'a> TypeRelationResolver<'a> {
                 _ => return Ok(Cause::NeedsTypes),
             };
             return match named {
-                TypeNode::Named(node) if node.path.first().is_none_or(|name| name != "Self") => {
-                    self.explain(context, module, source, &node.path, node.is_fully_qualified)
+                TypeNode::Named(node) if node.path.names().first() != Some(&"Self") => {
+                    let path = node.path.names();
+                    self.explain(context, module, source, &path, node.qualified.is_some())
                 }
                 _ => Ok(Cause::NeedsTypes),
             };
@@ -375,9 +361,10 @@ impl<'a> TypeRelationResolver<'a> {
             ..context
         };
         match self.type_node(self.impl_node(id)?.self_type)? {
-            TypeNode::Named(node) if !is_self(&node.path) => {
-                self.resolve_ordinary_target(header, &node.path, node.is_fully_qualified)
-            }
+            TypeNode::Named(node) if node.qualified.is_none() => match &node.path.names()[..] {
+                ["Self"] => Ok(None),
+                path => self.resolve_ordinary_target(header, path),
+            },
             _ => Ok(None),
         }
     }
@@ -386,10 +373,9 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         context: ResolutionContext,
         source: TraitTypeSourceId,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
     ) -> Result<Option<TypeRelation>, SynParserError> {
-        self.resolve_path_target(context, path, is_fully_qualified, |candidate| {
+        self.resolve_path_target(context, path, |candidate| {
             self.prove_trait_target(candidate)
         })
         .map(|target| target.map(|target| TypeRelation::Trait { source, target }))
@@ -398,8 +384,7 @@ impl<'a> TypeRelationResolver<'a> {
     fn resolve_path_target<T>(
         &self,
         context: ResolutionContext,
-        path: &[String],
-        is_fully_qualified: bool,
+        path: &[&str],
         mut prove_target: impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
         if path.is_empty() {
@@ -418,9 +403,6 @@ impl<'a> TypeRelationResolver<'a> {
         let Some(module) = containing_module else {
             return Ok(None);
         };
-        if is_fully_qualified {
-            return Ok(None);
-        }
 
         let user = self.user(context, module);
         let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
@@ -450,14 +432,14 @@ impl<'a> TypeRelationResolver<'a> {
     ///
     /// As in rustc, whatever else has the name comes first, except a module: after `use std::u8;`, the type
     /// `u8` is still the primitive one.
-    fn is_primitive(&self, path: &[String], user: Place<'_>) -> Result<bool, SynParserError> {
+    fn is_primitive(&self, path: &[&str], user: Place<'_>) -> Result<bool, SynParserError> {
         let [name] = path else {
             return Ok(false);
         };
         if self.index.is_plain_primitive(name) {
             return Ok(true);
         }
-        if !BUILTIN_TYPES.contains(&name.as_str()) {
+        if !BUILTIN_TYPES.contains(name) {
             return Ok(false);
         }
         let found = user.lookup(name, Namespace::Type, user, None)?;
@@ -474,15 +456,15 @@ impl<'a> TypeRelationResolver<'a> {
     /// another package.
     fn start_of_path<'n>(
         &'n self,
-        path: &[String],
+        path: &[impl Borrow<str>],
         user: Place<'n>,
         skip: Option<ImportNodeId>,
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let is_global = path.first().is_some_and(String::is_empty);
+        let is_global = path.first().is_some_and(|name| name.borrow().is_empty());
         let first = usize::from(is_global);
         // The name of the package's library or a name for this crate. A name declared in the module comes
         // before that of a crate, except after `::`.
-        if let Some(name) = path.get(first)
+        if let Some(name) = path.get(first).map(Borrow::borrow)
             && let Some(root) = self.names.crate_root(name)
             && (is_global || self.resolve_module(user, name, user, skip)?.is_none())
         {
@@ -664,11 +646,11 @@ impl<'a> TypeRelationResolver<'a> {
     /// Follows `crate`, `self` and `super` at the start of `path`, and `::` in edition 2015.
     fn skip_keywords(
         &self,
-        path: &[String],
+        path: &[impl Borrow<str>],
         module: &mut ModuleNodeId,
     ) -> Result<usize, SynParserError> {
         let mut idx = 0usize;
-        while let Some(segment) = path.get(idx).map(String::as_str) {
+        while let Some(segment) = path.get(idx).map(Borrow::borrow) {
             match segment {
                 "" | "crate" => *module = self.tree.root(),
                 "self" => {}
@@ -784,12 +766,11 @@ impl<'a> TypeRelationResolver<'a> {
     fn resolve_type_generic_param(
         &self,
         context: ResolutionContext,
-        path: &[String],
+        path: &[&str],
     ) -> Option<TypeGenericParamNodeId> {
-        if path.len() != 1 {
+        let [name] = *path else {
             return None;
-        }
-        let name = path[0].as_str();
+        };
 
         context
             .resolution_context_owner
@@ -1613,7 +1594,7 @@ fn ordinary_type_use_site(
             resolution_context_owner,
             containing_module,
         },
-        source: TypeWorkItem::Ordinary(source),
+        source: ChildTypeId::Ordinary(source),
     }
 }
 
@@ -1627,19 +1608,19 @@ fn trait_type_use_site(
             resolution_context_owner,
             containing_module,
         },
-        source: TypeWorkItem::Trait(source),
+        source: ChildTypeId::Trait(source),
     }
 }
 
 /// Whether `path` is `Self` alone, and not `Self::Item`.
-fn is_self(path: &[String]) -> bool {
-    matches!(path, [name] if name == "Self")
+fn is_self(path: &[&str]) -> bool {
+    path == ["Self"]
 }
 
 struct TypeTreeRelationIter<'a, 'resolver> {
     resolver: &'resolver TypeRelationResolver<'a>,
     context: ResolutionContext,
-    stack: [Option<TypeWorkItem>; MAX_TYPE_TREE_STACK],
+    stack: [Option<ChildTypeId>; MAX_TYPE_TREE_STACK],
     len: usize,
     steps: usize,
     terminal_error: Option<SynParserError>,
@@ -1659,7 +1640,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         iter
     }
 
-    fn push(&mut self, work_item: TypeWorkItem) {
+    fn push(&mut self, work_item: ChildTypeId) {
         if self.len >= MAX_TYPE_TREE_STACK {
             self.terminal_error = Some(SynParserError::InternalState(format!(
                 "type resolution exceeded type-tree stack limit of {MAX_TYPE_TREE_STACK}"
@@ -1670,7 +1651,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         self.len += 1;
     }
 
-    fn pop(&mut self) -> Option<TypeWorkItem> {
+    fn pop(&mut self) -> Option<ChildTypeId> {
         if self.len == 0 {
             return None;
         }
@@ -1678,16 +1659,11 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         self.stack[self.len].take()
     }
 
-    fn push_ordinary_children_rev(&mut self, ids: &[OrdinaryTypeUseId]) {
-        for id in ids.iter().rev().copied() {
-            self.push(TypeWorkItem::Ordinary(id));
-        }
-    }
-
-    fn push_trait_children_rev(&mut self, ids: &[TraitTypeSourceId]) {
-        for id in ids.iter().rev().copied() {
-            self.push(TypeWorkItem::Trait(id));
-        }
+    /// Puts the types inside `node` on the stack, so that the first one is taken first.
+    fn push_children(&mut self, node: &TypeNode) {
+        let first = self.len;
+        node.visit_children(|_, _, id| self.push(id));
+        self.stack[first..self.len].reverse();
     }
 
     fn visit_ordinary(
@@ -1695,70 +1671,34 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         resolver: &TypeRelationResolver<'a>,
         source: OrdinaryTypeUseId,
     ) -> Result<Option<TypeUse>, SynParserError> {
-        match resolver.type_node(source)? {
-            TypeNode::Named(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
-                if let Some(qualified_trait) = node.qualified_trait {
-                    self.push(TypeWorkItem::Trait(qualified_trait));
-                }
-                if let Some(qualified_self) = node.qualified_self {
-                    self.push(TypeWorkItem::Ordinary(qualified_self));
-                }
-                resolver.ordinary_type_use(
-                    self.context,
-                    OrdinaryTypeSourceId::from(node.id()),
-                    &node.path,
-                    node.is_fully_qualified,
-                )
-            }
-            TypeNode::Reference(node) => {
-                self.push(TypeWorkItem::Ordinary(node.referenced));
-                Ok(None)
-            }
-            TypeNode::Slice(node) => {
-                self.push(TypeWorkItem::Ordinary(node.element));
-                Ok(None)
-            }
-            TypeNode::Array(node) => {
-                self.push(TypeWorkItem::Ordinary(node.element));
-                Ok(None)
-            }
-            TypeNode::Tuple(node) => {
-                self.push_ordinary_children_rev(&node.elements);
-                Ok(None)
-            }
-            TypeNode::Function(node) => {
-                if let Some(return_type) = node.return_type {
-                    self.push(TypeWorkItem::Ordinary(return_type));
-                }
-                self.push_ordinary_children_rev(&node.parameters);
-                Ok(None)
-            }
-            TypeNode::Never(_) | TypeNode::Inferred(_) => Ok(None),
+        let node = resolver.type_node(source)?;
+        self.push_children(node);
+        match node {
+            TypeNode::Named(node) => resolver.ordinary_type_use(
+                self.context,
+                OrdinaryTypeSourceId::from(node.id()),
+                &node.path.names(),
+                node.qualified.is_some(),
+            ),
             TypeNode::Macro(node) => Ok(Some(TypeUse::Unresolved(UnresolvedType {
                 source: UnresolvedTypeSource::Macro(node.id()),
                 path: vec![format!("{}!", node.name)],
                 cause: Cause::Macro,
             }))),
-            TypeNode::RawPointer(node) => {
-                self.push(TypeWorkItem::Ordinary(node.pointee));
-                Ok(None)
-            }
-            TypeNode::TraitObject(node) => {
-                self.push_trait_children_rev(&node.bounds);
-                Ok(None)
-            }
-            TypeNode::ImplTrait(node) => {
-                self.push_trait_children_rev(&node.bounds);
-                Ok(None)
-            }
+            TypeNode::Reference(_)
+            | TypeNode::Slice(_)
+            | TypeNode::Array(_)
+            | TypeNode::Tuple(_)
+            | TypeNode::Function(_)
+            | TypeNode::Never(_)
+            | TypeNode::Inferred(_)
+            | TypeNode::RawPointer(_)
+            | TypeNode::TraitObject(_)
+            | TypeNode::ImplTrait(_)
+            | TypeNode::Paren(_) => Ok(None),
             TypeNode::TraitBound(_) => Err(SynParserError::InternalState(format!(
                 "ordinary type-use work item resolved to trait-bound node {source}"
             ))),
-            TypeNode::Paren(node) => {
-                self.push(TypeWorkItem::Ordinary(node.inner));
-                Ok(None)
-            }
         }
     }
 
@@ -1767,35 +1707,18 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         resolver: &TypeRelationResolver<'a>,
         source: TraitTypeSourceId,
     ) -> Result<Option<TypeUse>, SynParserError> {
-        match resolver.type_node(source)? {
-            TypeNode::Named(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
-                if let Some(qualified_trait) = node.qualified_trait {
-                    self.push(TypeWorkItem::Trait(qualified_trait));
-                }
-                if let Some(qualified_self) = node.qualified_self {
-                    self.push(TypeWorkItem::Ordinary(qualified_self));
-                }
-                resolver.trait_type_use(
-                    self.context,
-                    TraitTypeSourceId::from(node.id()),
-                    &node.path,
-                    node.is_fully_qualified,
-                )
+        let node = resolver.type_node(source)?;
+        self.push_children(node);
+        let path = match node {
+            TypeNode::Named(node) if node.qualified.is_none() => &node.path,
+            TypeNode::TraitBound(node) => &node.path,
+            _ => {
+                return Err(SynParserError::InternalState(format!(
+                    "trait type-use work item resolved to non-trait-source node {source}"
+                )));
             }
-            TypeNode::TraitBound(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
-                resolver.trait_type_use(
-                    self.context,
-                    TraitTypeSourceId::from(node.id()),
-                    &node.path,
-                    node.is_fully_qualified,
-                )
-            }
-            _ => Err(SynParserError::InternalState(format!(
-                "trait type-use work item resolved to non-trait-source node {source}"
-            ))),
-        }
+        };
+        resolver.trait_type_use(self.context, source, &path.names())
     }
 }
 
@@ -1817,8 +1740,8 @@ impl Iterator for TypeTreeRelationIter<'_, '_> {
             }
 
             let result = match work_item {
-                TypeWorkItem::Ordinary(source) => self.visit_ordinary(resolver, source),
-                TypeWorkItem::Trait(source) => self.visit_trait(resolver, source),
+                ChildTypeId::Ordinary(source) => self.visit_ordinary(resolver, source),
+                ChildTypeId::Trait(source) => self.visit_trait(resolver, source),
             };
             if let Some(err) = self.terminal_error.take() {
                 return Some(Err(err));

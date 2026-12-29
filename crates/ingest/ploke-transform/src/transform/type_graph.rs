@@ -5,7 +5,7 @@ use ploke_core::PROJECT_NAMESPACE_UUID;
 use syn_parser::parser::{
     graph::CodeGraph,
     nodes::{
-        AnyNodeId, AsAnyNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, ToCozoUuid,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, ToCozoUuid,
         TypeDefNode, TypeGenericParamNodeId,
     },
     relations::TypeRelation,
@@ -26,37 +26,6 @@ use crate::{
 // and `type_relation` rows before DB/RAG/TUI tests consume them. Keep new
 // containment kinds or root roles reflected there instead of adding ad hoc
 // downstream-only expectations.
-
-#[derive(Debug, Clone, Copy)]
-enum TypeContainmentKind {
-    Argument,
-    Element,
-    Referenced,
-    Pointee,
-    TraitBound,
-    QualifiedSelf,
-    QualifiedTrait,
-    Inner,
-    FunctionParam,
-    FunctionReturn,
-}
-
-impl TypeContainmentKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Argument => "Argument",
-            Self::Element => "Element",
-            Self::Referenced => "Referenced",
-            Self::Pointee => "Pointee",
-            Self::TraitBound => "TraitBound",
-            Self::QualifiedSelf => "QualifiedSelf",
-            Self::QualifiedTrait => "QualifiedTrait",
-            Self::Inner => "Inner",
-            Self::FunctionParam => "FunctionParam",
-            Self::FunctionReturn => "FunctionReturn",
-        }
-    }
-}
 
 #[derive(Debug, Clone)]
 struct TypeUseRecord {
@@ -819,158 +788,17 @@ fn transform_type_contains(
     db: &impl PutRow,
     type_nodes: &[TypeNode],
 ) -> Result<(), TransformError> {
-    for type_node in type_nodes {
-        match type_node {
-            TypeNode::Named(node) => {
-                if let Some(qualified_self) = node.qualified_self {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        qualified_self,
-                        TypeContainmentKind::QualifiedSelf,
-                        None,
-                    )?;
-                }
-                if let Some(qualified_trait) = node.qualified_trait {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        qualified_trait,
-                        TypeContainmentKind::QualifiedTrait,
-                        None,
-                    )?;
-                }
-                for (idx, child) in node.arguments.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::Argument,
-                        Some(idx),
-                    )?;
-                }
+    for node in type_nodes {
+        let parent = node.id();
+        let mut result = Ok(());
+        node.visit_children(|kind, place, child| {
+            if result.is_ok() {
+                let child = AnyTypeId::from(child).to_cozo_uuid();
+                let parent = parent.to_cozo_uuid();
+                result = TypeContainsSchema::insert_relation(db, parent, child, kind, place);
             }
-            TypeNode::Reference(node) => {
-                insert_type_contains(
-                    db,
-                    node.id(),
-                    node.referenced,
-                    TypeContainmentKind::Referenced,
-                    None,
-                )?;
-            }
-            TypeNode::Slice(node) => {
-                insert_type_contains(
-                    db,
-                    node.id(),
-                    node.element,
-                    TypeContainmentKind::Element,
-                    None,
-                )?;
-            }
-            TypeNode::Array(node) => {
-                insert_type_contains(
-                    db,
-                    node.id(),
-                    node.element,
-                    TypeContainmentKind::Element,
-                    None,
-                )?;
-            }
-            TypeNode::Tuple(node) => {
-                for (idx, child) in node.elements.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::Element,
-                        Some(idx),
-                    )?;
-                }
-            }
-            TypeNode::Function(node) => {
-                for (idx, child) in node.parameters.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::FunctionParam,
-                        Some(idx),
-                    )?;
-                }
-                if let Some(return_type) = node.return_type {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        return_type,
-                        TypeContainmentKind::FunctionReturn,
-                        None,
-                    )?;
-                }
-            }
-            TypeNode::Never(_) | TypeNode::Inferred(_) | TypeNode::Macro(_) => {}
-            TypeNode::RawPointer(node) => {
-                insert_type_contains(
-                    db,
-                    node.id(),
-                    node.pointee,
-                    TypeContainmentKind::Pointee,
-                    None,
-                )?;
-            }
-            TypeNode::TraitObject(node) => {
-                for (idx, child) in node.bounds.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::TraitBound,
-                        Some(idx),
-                    )?;
-                }
-            }
-            TypeNode::ImplTrait(node) => {
-                for (idx, child) in node.bounds.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::TraitBound,
-                        Some(idx),
-                    )?;
-                }
-            }
-            TypeNode::TraitBound(node) => {
-                for (idx, child) in node.arguments.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::Argument,
-                        Some(idx),
-                    )?;
-                }
-            }
-            TypeNode::Paren(node) => {
-                insert_type_contains(db, node.id(), node.inner, TypeContainmentKind::Inner, None)?;
-            }
-        }
+        });
+        result?;
     }
     Ok(())
-}
-
-fn insert_type_contains(
-    db: &impl PutRow,
-    parent_type_id: impl ToCozoUuid,
-    child_type_id: impl ToCozoUuid,
-    kind: TypeContainmentKind,
-    position: Option<usize>,
-) -> Result<(), TransformError> {
-    TypeContainsSchema::insert_relation(
-        db,
-        parent_type_id.to_cozo_uuid(),
-        child_type_id.to_cozo_uuid(),
-        kind.as_str(),
-        position,
-    )
 }

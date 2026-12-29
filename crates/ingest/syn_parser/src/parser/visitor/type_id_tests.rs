@@ -17,9 +17,10 @@ use crate::parser::nodes::{
     TypeScopeId,
 };
 use crate::parser::type_nodes::{
-    ArrayType, FunctionType, ImplTraitType, InferredType, MacroType, NamedType, NeverType,
-    ParenType, RawPointerType, ReferenceType, SliceType, SyntaxNode, TraitBoundType,
-    TraitObjectType, TupleType, TypeConflict, TypeNode, TypeSyntax,
+    ArrayType, Bound, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
+    LifetimeName, MacroType, NamedType, NeverType, ParenType, PathSegment, QualifiedSelf,
+    RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode, TraitBoundType,
+    TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
 };
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::VisibilityKind;
@@ -49,7 +50,7 @@ fn node(graph: &ParsedCodeGraph, id: impl Into<AnyTypeId>) -> &TypeNode {
 /// The path of a type such as `u8`.
 fn path(graph: &ParsedCodeGraph, id: OrdinaryTypeUseId) -> String {
     match node(graph, id) {
-        TypeNode::Named(node) => node.path.join("::"),
+        TypeNode::Named(node) => node.path.names().join("::"),
         other => panic!("not a path: {other:?}"),
     }
 }
@@ -154,14 +155,50 @@ fn in_scope<S: TypeSyntax>(scope: u128, syntax: S) -> SyntaxNode<S> {
     SyntaxNode::new(TypeScopeId::from(scope), syntax)
 }
 
-fn named(path: &str) -> NamedType {
-    NamedType {
-        path: vec![path.into()],
-        is_fully_qualified: false,
-        qualified_self: None,
-        qualified_trait: None,
-        arguments: Vec::new(),
+fn path_with(name: &str, arguments: SegmentArguments) -> TypePath {
+    let name = name.into();
+    TypePath {
+        global: false,
+        segments: vec![PathSegment { name, arguments }],
     }
+}
+
+fn named(name: &str) -> NamedType {
+    NamedType {
+        path: path_with(name, SegmentArguments::None),
+        qualified: None,
+    }
+}
+
+/// One argument of each kind, with one bound of each kind.
+fn every_argument(ty: OrdinaryTypeUseId) -> Vec<GenericArg> {
+    let life = || LifetimeName("a".into());
+    let bound = in_scope(
+        1,
+        TraitBoundType {
+            path: path_with("Tr", SegmentArguments::None),
+        },
+    );
+    vec![
+        GenericArg::Lifetime(life()),
+        GenericArg::Type(ty),
+        GenericArg::Const(ConstText("3".into())),
+        GenericArg::AssocType {
+            name: "A".into(),
+            arguments: vec![GenericArg::Type(ty)],
+            ty,
+        },
+        GenericArg::AssocConst {
+            name: "B".into(),
+            arguments: Vec::new(),
+            value: ConstText("4".into()),
+        },
+        GenericArg::AssocBound {
+            name: "C".into(),
+            arguments: vec![GenericArg::Lifetime(life())],
+            bounds: vec![Bound::Trait(bound.id().into()), Bound::Lifetime(life())],
+        },
+    ]
 }
 
 /// These change if the format does, and then every database has to be made again. Say so in the commit.
@@ -174,18 +211,25 @@ fn the_ids_of_one_node_of_each_kind_stay() {
     }
     let small: OrdinaryTypeUseId = in_scope(1, named("u8")).id().into();
     let bound = TraitBoundType {
-        path: vec!["Tr".into()],
-        is_fully_qualified: false,
-        arguments: vec![small],
+        path: path_with("Tr", SegmentArguments::Angle(every_argument(small))),
     };
     let bounds = vec![in_scope(1, bound.clone()).id().into()];
     let ids = [
         id(NamedType {
-            path: vec!["Tr".into(), "Out".into()],
-            is_fully_qualified: true,
-            qualified_self: Some(small),
-            qualified_trait: Some(in_scope(1, named("Tr")).id().into()),
-            arguments: vec![small],
+            path: TypePath {
+                global: true,
+                segments: vec![PathSegment {
+                    name: "Fn".into(),
+                    arguments: SegmentArguments::Paren {
+                        inputs: vec![small],
+                        output: Some(small),
+                    },
+                }],
+            },
+            qualified: Some(QualifiedSelf {
+                self_type: small,
+                trait_ref: Some(in_scope(1, named("Tr")).id()),
+            }),
         }),
         id(ReferenceType {
             lifetime: Some("a".into()),
@@ -226,19 +270,19 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         }),
     ];
     let expected = [
-        ("Named", "3677cc52-8b1e-5af3-841e-552bf907630f"),
-        ("Reference", "1f757681-b9ee-59f5-8415-b1e97a2df3e5"),
-        ("Slice", "5739a3e6-b74c-5922-8b5d-837644959673"),
-        ("Array", "16ee4770-7ace-5ba3-8311-6b065ec961ed"),
-        ("Tuple", "98a701b7-34ad-5cc2-96cd-a8cfea7ba97c"),
-        ("Function", "0ff37966-1af1-5d20-a5b7-48ff864cfa62"),
+        ("Named", "c1c59ece-2729-50d3-a81c-207b5c41c042"),
+        ("Reference", "4df930d9-9f22-5f3f-8807-e26eadd588e4"),
+        ("Slice", "e47bd1d2-bec4-5eda-a8ff-bb779cad660f"),
+        ("Array", "6d836ae2-f940-5f1a-b5a1-6585c988547e"),
+        ("Tuple", "aa81f583-20a1-5df0-98a1-02c50b1de037"),
+        ("Function", "b0620e04-74e5-52b1-9dc0-5c834ede68cd"),
         ("Never", "b8defa4e-d31d-5673-b81b-9a8389a33f5e"),
         ("Inferred", "5d3ca2b0-3850-5d90-baac-5c4b6d78c530"),
-        ("RawPointer", "733fc8e5-51da-54d1-8869-9d6f91c801ee"),
-        ("TraitObject", "af795b64-a8fe-5d98-b3c7-d5c3c6f91066"),
-        ("ImplTrait", "fa4277c9-8570-5f9e-b6d8-2f83c45740bb"),
-        ("TraitBound", "20a05a00-6428-52b4-a971-39f2a420ec7c"),
-        ("Paren", "a691198f-40c3-509c-a8b8-cccc023bc0b7"),
+        ("RawPointer", "aa55b61e-3354-59e4-bc1b-62251aad6021"),
+        ("TraitObject", "8b145eea-73c9-5f04-af2c-b30acf7bfda0"),
+        ("ImplTrait", "3365998f-2774-5109-9206-35c82976e694"),
+        ("TraitBound", "867ac88f-8afc-54ad-b32f-4992687f98ed"),
+        ("Paren", "3b423322-0732-5924-b479-0d9d473aab2b"),
         ("Macro", "b0b3ecbd-82f0-5136-bb08-0a1c5457ed8c"),
     ];
     assert_eq!(ids, expected.map(|(kind, id)| (kind, id.to_string())));

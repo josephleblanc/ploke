@@ -12,6 +12,7 @@ use syn_parser::parser::nodes::{
     AnyNodeId, AnyTypeId, AsAnyNodeId, FunctionNode, OrdinaryTypeUseId,
 };
 use syn_parser::parser::relations::TypeRelation;
+use syn_parser::parser::type_nodes::{PathSegment, SegmentArguments};
 use syn_parser::parser::types::{GenericParamNode, TypeNode};
 use syn_parser::resolve::type_resolution_v2::{TypeRelationReport, resolve_types_of_trees};
 use syn_parser::{GraphAccess, ParsedCodeGraph};
@@ -135,10 +136,10 @@ fn both<T: std::fmt::Debug>(lib: &str, check: impl Fn(&Package) -> T) -> [T; 2] 
     EDITIONS.map(|edition| check(&Package::parse(edition, &[("src/lib.rs", lib)])))
 }
 
-fn written_path(node: &TypeNode) -> Option<&[String]> {
+fn written_path(node: &TypeNode) -> Option<Vec<&str>> {
     match node {
-        TypeNode::Named(node) => Some(&node.path),
-        TypeNode::TraitBound(node) => Some(&node.path),
+        TypeNode::Named(node) => Some(node.path.names()),
+        TypeNode::TraitBound(node) => Some(node.path.names()),
         _ => None,
     }
 }
@@ -286,49 +287,41 @@ mod one_id {
     }
 
     #[test]
-    #[ignore = "3.1: `Fn(u8) -> u16` and `Fn(u8, u16)` have one type ID"]
     fn fn_trait_id() {
         assert_eq!(FN_TRAIT.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `Fn(u8) -> u16` is that of `Fn(u8, u16)`"]
     fn fn_trait_shape() {
         assert_eq!(FN_TRAIT.share_shape(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: `Tr<u8, Item = B>` and `Tr<u8, B>` have one type ID"]
     fn binding_id() {
         assert_eq!(BINDING.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `Tr<u8, Item = B>` is that of `Tr<u8, B>`"]
     fn binding_shape() {
         assert_eq!(BINDING.share_shape(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: `Tr<X = u8, Y = u16>` and `Tr<Y = u8, X = u16>` have one type ID"]
     fn binding_name_id() {
         assert_eq!(BINDING_NAME.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `Tr<X = u8, Y = u16>` is that of `Tr<Y = u8, X = u16>`"]
     fn binding_name_shape() {
         assert_eq!(BINDING_NAME.share_shape(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: `A<u8>::C` and `A::C<u8>` have one type ID"]
     fn argument_place_id() {
         assert_eq!(ARGUMENT_PLACE.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `A<u8>::C` is that of `A::C<u8>`"]
     fn argument_place_shape() {
         assert_eq!(ARGUMENT_PLACE.share_shape(), [false; 2]);
     }
@@ -358,25 +351,21 @@ mod one_id {
     }
 
     #[test]
-    #[ignore = "3.1: `Foo<'a>` and `Foo<'b>` have one type ID"]
     fn lifetime_id() {
         assert_eq!(LIFETIME.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `Foo<'a>` is that of `Foo<'b>`"]
     fn lifetime_shape() {
         assert_eq!(LIFETIME.share_shape(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: `A<3>` and `A<4>` have one type ID"]
     fn const_id() {
         assert_eq!(CONST.share_id(), [false; 2]);
     }
 
     #[test]
-    #[ignore = "3.1: the node of `A<3>` is that of `A<4>`"]
     fn const_shape() {
         assert_eq!(CONST.share_shape(), [false; 2]);
     }
@@ -511,30 +500,27 @@ mod names {
     }
 
     #[test]
-    #[ignore = "3.6: the bound `::a::Tr` has no link in edition 2015"]
     fn global_bound() {
-        assert_eq!(global_links(&["a", "Tr"]), ["Trait Tr"]);
+        assert_eq!(global_links(&["", "a", "Tr"]), ["Trait Tr"]);
     }
 
     #[test]
-    #[ignore = "3.6: `::a::Tr` in `<T as ::a::Tr>::Out` has no link in edition 2015"]
     fn global_qualifier() {
         let lib = "pub mod a { pub trait Tr { type Out; } }\npub struct W<T>(T);\n\
                    impl<T> W<T> where T: a::Tr { pub fn f(_: <T as ::a::Tr>::Out) {} }\n";
         let package = Package::parse("2015", &[("src/lib.rs", lib)]);
-        assert_eq!(package.links(&["a", "Tr"]), ["Trait Tr", "Trait Tr"]);
+        assert_eq!(package.links(&["", "a", "Tr"]), ["Trait Tr"]);
     }
 
     /// In edition 2021 `::parts` is the library of the package, seen from its program.
     #[test]
-    #[ignore = "3.6: the bound `::parts::Tr` has no link in a program of edition 2021"]
     fn library_bound() {
         let program = "fn f<T: ::parts::Tr>(_: ::parts::S, _: T) {}\nfn main() {}\n";
         let library = "pub trait Tr {}\npub struct S;\n";
         let files = [("src/lib.rs", library), ("src/main.rs", program)];
         let package = Package::parse("2021", &files);
         assert_eq!(package.links(&["", "parts", "S"]), ["Struct S"]);
-        assert_eq!(package.links(&["parts", "Tr"]), ["Trait Tr"]);
+        assert_eq!(package.links(&["", "parts", "Tr"]), ["Trait Tr"]);
     }
 
     /// A name declared in the crate comes before that of a primitive type.
@@ -599,7 +585,6 @@ mod parts {
 
     /// `U` is an argument of `Conv`, and `Out` has none.
     #[test]
-    #[ignore = "3.8: `U` of `<T as Conv<U>>::Out` is also an argument of the projection"]
     fn projection_arguments() {
         let lib = "pub trait Conv<U> { type Out; }\n\
                    pub fn f<T: Conv<U>, U>(_: <T as Conv<U>>::Out) {}\n";
@@ -607,13 +592,24 @@ mod parts {
             let TypeNode::Named(node) = package.node(package.params("f")[0].into()) else {
                 panic!("not a path");
             };
-            let source = node.qualified_trait.expect("the trait of the projection");
-            let TypeNode::Named(conv) = package.node(source.into()) else {
-                panic!("not a path");
-            };
-            (node.arguments.len(), conv.arguments.len())
+            let qualified = node.qualified.as_ref().expect("a projection");
+            let conv = qualified.trait_ref.expect("the trait of the projection");
+            let conv = package.node(conv.into());
+            assert_eq!(written_path(conv), Some(vec!["Conv"]));
+            let own = matches!(
+                node.path.segments[..],
+                [PathSegment {
+                    arguments: SegmentArguments::None,
+                    ..
+                }]
+            );
+            (
+                own,
+                node.path.names().join("::"),
+                conv.child_type_ids().len(),
+            )
         });
-        assert_eq!(found, [(0, 1); 2]);
+        assert_eq!(found, EDITIONS.map(|_| (true, "Out".to_string(), 1)));
     }
 
     /// A crate is a module and not a type.
