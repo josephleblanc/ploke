@@ -1,6 +1,6 @@
 # Design: expanding macros as a pass after parsing
 
-Proposal for task 10 in [RUN.md](RUN.md), 2026-12-28. Nothing here is built. It needs the owner's answers at the end.
+Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built. It needs the owner's answers at the end.
 
 ## What it is for
 
@@ -64,6 +64,29 @@ An edit takes a `Span` from `Source` only. For the other case the tool answers w
 3. `Origin` on the nodes and in the database, before any expanded item exists. Check: no change in the graph; edits only accept `Source`.
 4. Expansion of items. Check: `compare-rustc` shows less missing and nothing more extra; the 936 packages lose nothing.
 5. Expansion of `mod` lines. Check: files against rustc's own list, as in the experiment.
+
+## Correction, 2026-12-29: much of it is written in the file
+
+The section on `Origin` treats every item from a macro as having no place in a file. That is wrong for calls that wrap ordinary code. Counted by reading the source, without expanding:
+
+| Crate | Calls of its own macros, where an item can stand | Their content is plain items | Items written there | Of them `mod name;` |
+|---|---:|---:|---:|---:|
+| tokio 1.52.3 | 359 | 291 | 689 | 180 |
+| syn 2.0.100 | 229 | 163 | 163 | 0 |
+| reqwest 0.13.3 | 8 | 6 | 17 | 13 |
+| serde_core 1.0.228 | 121 | 0 | 0 | 0 |
+
+"Plain items" means that the content parses as items; whether the macro passes them on unchanged was not checked. So three cases, not two:
+
+- **Written in the call** (`cfg_rt! { pub fn spawn() {} }`): the item has bytes in the file. It can be shown, embedded and edited like any other.
+- **Made by the macro** (`int_to_int!(i8: visit_i8)` in `serde_core`): no bytes of its own. It points to the call and the macro.
+- **Mixed**: a written struct with an impl made next to it, or a made function with a written body. Each item is judged by itself; an item is editable only if all of its tokens come from one unbroken piece of the call.
+
+To check before building: that positions survive matching and transcribing. `proc_macro2` keeps its source map per thread, and files are parsed on several.
+
+`pin_project!` (dependency `pin-project-lite`) wraps structs in tokio (40 calls), hyper (15) and reqwest (9). Those structs are not in the graph today, and need question 2.
+
+Not solved by macros at all: `rustix` misses about 400 items because of `cfg`s that its build script sets.
 
 ## Questions for the owner
 

@@ -1,6 +1,6 @@
 # Design: a call graph
 
-Proposal for task 10 in [RUN.md](RUN.md), 2026-12-28. Nothing here is built. It starts from scratch, as the owner asked; the earlier work (PR 74, `9f09e8d32`, `6114c8bd1`) gives one decision that still holds and a good list
+Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built. It starts from scratch, as the owner asked; the earlier work (PR 74, `9f09e8d32`, `6114c8bd1`) gives one decision that still holds and a good list
 of call shapes for tests.
 
 ## Two questions that need different answers

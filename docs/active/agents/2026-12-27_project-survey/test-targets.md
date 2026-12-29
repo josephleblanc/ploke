@@ -1,6 +1,6 @@
 # Indexing `tests/`, `examples/` and `benches/`
 
-Design for task 9 in [RUN.md](RUN.md) (F68), 2026-12-28, and built the same day. The counts were measured.
+Design for task 9 in [RUN-2026-12-28.md](RUN-2026-12-28.md) (F68), 2026-12-28, and built the same day. The counts were measured.
 
 ## Why they are left out
 

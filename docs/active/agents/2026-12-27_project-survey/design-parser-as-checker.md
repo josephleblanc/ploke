@@ -1,6 +1,6 @@
 # Design: how a changed parser earns the right to be the checker
 
-Proposal for task 10 in [RUN.md](RUN.md), 2026-12-28. Nothing here is built, and nothing in `ploke-eval` was changed for it.
+Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built, and nothing in `ploke-eval` was changed for it.
 
 ## The problem
 
