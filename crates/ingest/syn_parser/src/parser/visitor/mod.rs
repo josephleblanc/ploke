@@ -1605,8 +1605,16 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
                 break BTreeSet::new();
             }
             let named = named_by(&open);
-            if !named.is_empty() || !expansion.give_up_waiting() {
+            if !named.is_empty() {
                 break named;
+            }
+            match expansion.give_up_waiting(&mut open) {
+                Ok(true) => {}
+                Ok(false) => break named,
+                Err(error) => {
+                    parsed.push(Err(error.into()));
+                    break BTreeSet::new();
+                }
             }
         };
         known.extend(named.iter().cloned());

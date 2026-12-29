@@ -12,7 +12,7 @@ use syn::parse::{ParseBuffer, ParseStream, Parser};
 use crate::error::ExpandError;
 use crate::fragment::{Fragment, Piece, skip_tree};
 use crate::rules::{Repeat, Rule, Rules, Step};
-use crate::tokens::{Bracket, Mark, TokenKind, Tokens};
+use crate::tokens::{Bracket, Mark, PackageIndex, TokenKind, Tokens};
 
 /// What a name stands for: one piece of the call, or a list for each repetition around it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +59,7 @@ enum Miss {
 pub(crate) fn first_match<'r>(
     rules: &'r Rules,
     argument: &Tokens,
+    package: PackageIndex,
 ) -> Result<(&'r Rule, Vec<Bound>), ExpandError> {
     let fragments = rules.rules.iter().flat_map(|rule| &rule.names);
     let needs_syn = fragments.map(|name| name.kind).any(|kind| {
@@ -74,13 +75,13 @@ pub(crate) fn first_match<'r>(
             message: error.to_string(),
         })?;
         let read = |input: ParseStream| {
-            found = Some(try_rules(rules, argument, Some(input)));
+            found = Some(try_rules(rules, argument, package, Some(input)));
             input.parse::<proc_macro2::TokenStream>().map(drop)
         };
         // An error here is only about what was left in the brackets of rules that did not fit
         let _ = read.parse2(stream);
     } else {
-        found = Some(try_rules(rules, argument, None));
+        found = Some(try_rules(rules, argument, package, None));
     }
     found.expect("the rules were tried")
 }
@@ -88,6 +89,7 @@ pub(crate) fn first_match<'r>(
 fn try_rules<'r>(
     rules: &'r Rules,
     argument: &Tokens,
+    package: PackageIndex,
     input: Option<ParseStream>,
 ) -> Result<(&'r Rule, Vec<Bound>), ExpandError> {
     let mut furthest = 0;
@@ -96,6 +98,7 @@ fn try_rules<'r>(
             rules,
             rule,
             argument,
+            package,
             at: 0,
             input: input.map(|input| vec![input.fork()]),
         };
@@ -122,6 +125,8 @@ struct Run<'a, 'b> {
     rules: &'a Rules,
     rule: &'a Rule,
     argument: &'a Tokens,
+    /// What `$crate` of the definition means.
+    package: PackageIndex,
     /// The next token of the call.
     at: usize,
     /// The same place for `syn`, for each open bracket.
@@ -205,7 +210,7 @@ impl Run<'_, '_> {
                 }
             }
             Step::Crate => {
-                let package = self.rules.package;
+                let package = self.package;
                 if self.argument.kind(self.at) == Some(TokenKind::Crate(package)) {
                     way.step += 1;
                     after_token.push(way);

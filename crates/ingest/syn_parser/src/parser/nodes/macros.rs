@@ -84,6 +84,10 @@ pub enum CallGap {
     Attribute,
     #[error("no `macro_rules!` with this name is in scope")]
     NotFound,
+    #[error("the macro is from the package `{0}`, which is not read")]
+    OtherPackage(String),
+    #[error("the macro is made by a call that waits for this one")]
+    Late,
     #[error("the definition of the macro cannot be read: {0}")]
     Definition(String),
     #[error("the call does not fit the macro: {0}")]

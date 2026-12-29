@@ -64,7 +64,7 @@ pub enum TokenKind {
     Close(Bracket),
 }
 
-/// A number that the caller gives to each package whose macros it expands.
+/// A number that the caller gives to each crate whose macros it expands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PackageIndex(pub u16);
 
@@ -374,6 +374,19 @@ impl Tokens {
 
     pub fn get(&self, index: usize) -> Option<&Token> {
         self.table.get(index)
+    }
+
+    /// The crate that `$crate` means, if it starts at this byte.
+    pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
+        let first = self
+            .table
+            .partition_point(|token| (token.at as usize) < byte);
+        let here = self.table[first..].iter();
+        let mut here = here.take_while(|token| token.at as usize == byte);
+        here.find_map(|token| match token.kind {
+            TokenKind::Crate(package) => Some(package),
+            _ => None,
+        })
     }
 
     pub(crate) fn kind(&self, index: usize) -> Option<TokenKind> {

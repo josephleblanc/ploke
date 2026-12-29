@@ -34,7 +34,7 @@ use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacr
 // Imported Kinds from ploke-core
 use ploke_core::ItemKind;
 
-use crate::parser::expand::{CallKind, Entry, Source, Step};
+use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, Step};
 use crate::parser::relations::*;
 use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -1063,10 +1063,14 @@ impl<'a> CodeVisitor<'a> {
         if !super::attribute_processing::should_include_item(attrs, &self.state.active_cfg) {
             return;
         }
+        // `::name::m!` has an empty name in front, as a `use` has.
+        let start = call.path.leading_colon.map(|_| String::new()).into_iter();
         let path = call.path.segments.iter();
-        let path = path.map(|segment| segment.ident.to_string()).collect();
+        let path = start.chain(path.map(|segment| segment.ident.to_string()));
+        let path = path.collect();
         let cfgs = super::attribute_processing::extract_cfg_strings(attrs);
         let kind = CallKind::Rules {
+            path_start: call.path.span().byte_range().start,
             argument: inside(&call.delimiter),
             in_extern_block: block.is_some(),
         };
@@ -2617,7 +2621,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .iter()
             .any(|attr| attr.path().is_ident("macro_use"));
         self.state.entries.push(Entry::Step(match &module.content {
-            Some(_) => Step::Enter(Some(module_typed_id)),
+            Some(_) => Step::Enter(Entered::Module(module_typed_id)),
             None => Step::File {
                 module: module_typed_id,
                 keeps_macros,
@@ -2721,6 +2725,7 @@ use statement ident: {:?}
             self.process_use_tree(&use_item.tree, base_path, cfg_bytes.as_deref(), &vis_kind);
 
         tracing::trace!(target: VISITOR_TARGET_TRACE, "{:?}", imports_result);
+        let first = self.state.code_graph.use_statements.len();
         // Get a mutable reference to the graph only once
         let graph = &mut self.state.code_graph;
         let current_module_path = &self.state.current_module_path;
@@ -2776,6 +2781,12 @@ use statement ident: {:?}
         }
         // Continue visiting
         visit::visit_item_use(self, use_item);
+        let path_start = match &use_item.tree {
+            syn::UseTree::Path(path) => path.ident.span().byte_range().start,
+            _ => 0,
+        };
+        self.state
+            .record_use(first, path_start, &provisional_effective_cfgs);
     }
 
     /// Visit extern crate item, e.g. `extern crate serde;`
@@ -2868,7 +2879,10 @@ use statement ident: {:?}
         {
             module.imports.push(import_node.clone());
         }
+        let first = self.state.code_graph.use_statements.len();
         self.state.code_graph.use_statements.push(import_node);
+        // A macro cannot put `$crate` here.
+        self.state.record_use(first, 0, &provisional_effective_cfgs);
 
         // Add Contains relation (Import is a PrimaryNode)
         let contains_relation = SyntacticRelation::Contains {
@@ -3059,6 +3073,10 @@ use statement ident: {:?}
                 return; // Skip this item due to cfg
             }
         }
+        let calls_own = extract_attributes(&item_macro.attrs)
+            .iter()
+            .filter(|attribute| attribute.name == "macro_export")
+            .any(|attribute| attribute.args == ["local_inner_macros"]);
         let is_exported = item_macro
             .attrs
             .iter()
@@ -3153,7 +3171,11 @@ use statement ident: {:?}
             &item_macro.ident.as_ref().unwrap().to_string(),
             rules,
             &provisional_effective_cfgs,
-            attribute_macro(&item_macro.attrs).is_none(),
+            Marks {
+                is_sure: attribute_macro(&item_macro.attrs).is_none(),
+                is_exported,
+                calls_own,
+            },
         );
 
         // Do NOT recurse into the macro body with visit::visit_item_macro

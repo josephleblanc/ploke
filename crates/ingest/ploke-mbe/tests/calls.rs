@@ -15,7 +15,7 @@ fn expand_in(edition: Edition, source: &str) -> Result<String, ExpandError> {
         };
         let tokens = Tokens::written(item.mac.tokens, source);
         if let Some(name) = item.ident {
-            let definition = Rules::new(tokens, edition, PackageIndex(0)).expect("a definition");
+            let definition = Rules::new(tokens, edition).expect("a definition");
             rules.push((name.to_string(), definition));
             continue;
         }
@@ -27,7 +27,7 @@ fn expand_in(edition: Edition, source: &str) -> Result<String, ExpandError> {
                 .rev()
                 .find(|(known, _)| *known == name)
                 .expect("a macro");
-            let result = called.expand(&argument)?;
+            let result = called.expand(&argument, PackageIndex(0))?;
             let text = result.text().to_string();
             let inner = syn::parse_file(&text)
                 .ok()
@@ -284,11 +284,7 @@ fn visibility_can_be_empty() {
 fn unstable_syntax_is_named() {
     let rules = |source: &str| {
         let stream = source.parse().expect("tokens");
-        Rules::new(
-            Tokens::written(stream, source),
-            Edition::E2021,
-            PackageIndex(0),
-        )
+        Rules::new(Tokens::written(stream, source), Edition::E2021)
     };
     let unsupported = |text: &str| Err(DefinitionError::Unsupported(text.to_string()));
     assert_eq!(
@@ -314,12 +310,11 @@ fn each_token_says_where_it_was_written() {
     let argument = Tokens::written(call.mac.tokens, source);
     let definition = "($($i:item)*) => { $(#[cfg(unix)] $i)* }";
     let stream = definition.parse().expect("tokens");
-    let rules = Rules::new(
-        Tokens::written(stream, definition),
-        Edition::E2021,
-        PackageIndex(0),
-    );
-    let made = rules.expect("rules").expand(&argument).expect("a result");
+    let rules = Rules::new(Tokens::written(stream, definition), Edition::E2021);
+    let made = rules
+        .expect("rules")
+        .expand(&argument, PackageIndex(0))
+        .expect("a result");
     let written: Vec<_> = (0..made.len())
         .filter_map(|index| {
             let at = made.get(index)?.origin.written()?;

@@ -4,19 +4,21 @@ use crate::error::ExpandError;
 use crate::fragment::Fragment;
 use crate::matching::Bound;
 use crate::rules::{Part, Repeat, Rule, Rules};
-use crate::tokens::{Mark, Origin, Tokens, Writer};
+use crate::tokens::{Mark, Origin, PackageIndex, Tokens, Writer};
 
 pub(crate) fn transcribe(
     rules: &Rules,
     rule: &Rule,
     argument: &Tokens,
     bound: &[Bound],
+    package: PackageIndex,
 ) -> Result<Tokens, ExpandError> {
     let mut maker = Maker {
         rules,
         rule,
         argument,
         bound,
+        package,
         rounds: Vec::new(),
         made: Writer::default(),
     };
@@ -29,6 +31,7 @@ struct Maker<'a> {
     rule: &'a Rule,
     argument: &'a Tokens,
     bound: &'a [Bound],
+    package: PackageIndex,
     /// The number of the present round, for each repetition around this place.
     rounds: Vec<usize>,
     made: Writer,
@@ -56,7 +59,7 @@ impl<'a> Maker<'a> {
                     self.made
                         .copy(definition, tokens.clone(), Some(Origin::MADE));
                 }
-                Part::Crate => self.made.package(self.rules.package),
+                Part::Crate => self.made.package(self.package),
                 Part::Name(name) => {
                     let Bound::One(piece) = self.lookup(*name) else {
                         let name = self.rule.names[*name].text.clone();

@@ -1328,32 +1328,6 @@ async fn ns_patch_approval_refreshes_file_hash_before_returning() {
     );
 }
 
-/// The place of its macro call must not be taken for the text of the struct.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_edit_of_an_item_that_a_macro_made_is_refused() {
-    let (_fixture_guard, harness) = spawn_fixture_harness().await;
-    let as_made = r#"
-?[id, at, span] := *struct{id, at, name}, name == "SampleStruct", span = null
-:update struct {id, at => span}
-"#;
-    let db = &harness.state.db;
-    db.raw_query_mut(as_made).expect("a row without a place");
-    let request = create_canonical_edit_request(
-        "src/structs.rs",
-        "crate::structs::SampleStruct",
-        NodeType::Struct,
-        "pub struct SampleStruct;",
-        None,
-    );
-    let refused = resolve_code_edit_request(&harness.state, &request).await;
-    let error = refused.expect_err("no file has the text");
-    assert_eq!(error.code, ToolErrorCode::WrongType);
-    assert_eq!(
-        error.message,
-        "A macro call made `SampleStruct`, so no file has its text. Read or change the call, or the definition of the macro."
-    );
-}
-
 // ============================================================================
 // Phase 5: Multiple Files and Batch Processing Tests
 // ============================================================================

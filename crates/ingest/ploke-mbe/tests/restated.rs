@@ -12,9 +12,11 @@ fn places(rules: &str, call: &str) -> Vec<Option<String>> {
         let end = file[start..].find("}\n").expect("the end") + start;
         Tokens::lex(&file, start..end).expect("tokens")
     };
-    let definition = Rules::new(inside("macro_rules! m {"), Edition::E2021, PackageIndex(0));
+    let definition = Rules::new(inside("macro_rules! m {"), Edition::E2021);
     let argument = inside("\nm! {");
-    let made = definition.expect("a definition").expand(&argument);
+    let made = definition
+        .expect("a definition")
+        .expand(&argument, PackageIndex(0));
     let made = made.expect("a result");
     let items = syn::parse_file(made.text()).expect("items").items;
     let place = |item: &dyn Spanned| {

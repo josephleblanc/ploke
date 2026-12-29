@@ -1,6 +1,8 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
-use crate::parser::expand::{Call, CallKind, Definition, Entry, RestatedItems, Site, Source, Step};
+use crate::parser::expand::{
+    Call, CallKind, Definition, Entered, Entry, Marks, RestatedItems, Site, Source, Step, Use,
+};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
@@ -64,6 +66,8 @@ pub struct VisitorState {
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
+    /// How many blocks the file has so far.
+    blocks: usize,
 
     /// The targets of the first links in `code_graph`, and how many links that is. See
     /// [`Self::is_named_again`].
@@ -135,6 +139,7 @@ impl VisitorState {
             source: Source::File(text),
             entries: Vec::new(),
             restated: RestatedItems::default(),
+            blocks: 0,
             linked: Default::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
@@ -186,6 +191,7 @@ impl VisitorState {
             CallKind::Attribute => CallGap::Attribute,
         };
         if let CallKind::Rules {
+            path_start,
             argument,
             in_extern_block,
         } = kind
@@ -195,6 +201,7 @@ impl VisitorState {
                 source: self.source.clone(),
                 range,
                 argument,
+                home: self.crate_at(path_start),
                 in_extern_block,
                 site: Site {
                     owner,
@@ -237,7 +244,9 @@ impl VisitorState {
     }
 
     pub(crate) fn enter_block(&mut self) {
-        self.entries.push(Entry::Step(Step::Enter(None)));
+        self.blocks += 1;
+        let block = Entered::Block(self.blocks);
+        self.entries.push(Entry::Step(Step::Enter(block)));
     }
 
     pub(crate) fn leave_block(&mut self) {
@@ -252,7 +261,7 @@ impl VisitorState {
         name: &str,
         rules: Range<usize>,
         cfgs: &[String],
-        is_sure: bool,
+        marks: Marks,
     ) {
         self.entries.push(Entry::Step(Step::Define(Definition::new(
             id,
@@ -260,8 +269,26 @@ impl VisitorState {
             self.source.clone(),
             rules,
             self.active_cfg.builds(cfgs),
-            is_sure,
+            marks,
         ))));
+    }
+
+    /// Records the last nodes of `use_statements`, from the number `first` on. `path_start`: where their path
+    /// starts in the text.
+    pub(crate) fn record_use(&mut self, first: usize, path_start: usize, cfgs: &[String]) {
+        self.entries.push(Entry::Step(Step::Use(Use {
+            imports: first..self.code_graph.use_statements.len(),
+            home: self.crate_at(path_start),
+            builds: self.active_cfg.builds(cfgs),
+        })));
+    }
+
+    /// The crate that `$crate` means, if it stands at this byte of the text.
+    fn crate_at(&self, byte: usize) -> Option<usize> {
+        match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => made.crate_at(byte),
+        }
     }
 
     pub(crate) fn generate_tracking_hash(

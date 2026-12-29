@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::{EmbeddingData, ItemText, MadeItem};
 use ploke_db::helpers::{find_item_texts, graph_resolve_exact};
-use ploke_db::multi_embedding::{db_ext::EmbeddingExt, hnsw_ext::HnswExt};
+use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::{Database, DbError, NodeType};
 use syn_parser::try_run_phases_and_merge;
 use uuid::Uuid;

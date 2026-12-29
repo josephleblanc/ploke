@@ -25,7 +25,7 @@ use ploke_tui::event_bus::{EventBus, EventBusCaps};
 use ploke_tui::rag::tools::{apply_code_edit_tool, resolve_code_edit_request};
 use ploke_tui::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
 use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
-use ploke_tui::tools::{Ctx, Tool, ToolError, ToolErrorWire};
+use ploke_tui::tools::{Ctx, Tool, ToolError, ToolErrorCode, ToolErrorWire};
 use ploke_tui::{AppEvent, EventPriority};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
@@ -363,6 +363,7 @@ async fn an_edit_of_a_made_item_names_the_call() {
         .edit_target("crate::Floor::glow")
         .await
         .expect_err("no file has this method");
+    assert_eq!(error.code, ToolErrorCode::WrongType);
     let reason = format!(
         "The macro call `lamps!` in {} made `glow`, so no file has its text.",
         indexed.source_file.display()

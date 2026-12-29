@@ -12,6 +12,9 @@ pub mod extern_blocks;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod macro_calls;
+#[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "expand_macros")]
+mod macro_paths;
 pub mod merge_changes;
 
 pub mod backlink_imports;

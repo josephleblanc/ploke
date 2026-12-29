@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use ploke_mbe::{DefinitionError, Edition, PackageIndex, Rules};
+use ploke_mbe::{DefinitionError, Edition, Rules};
 
 use super::Source;
 use crate::parser::nodes::MacroNodeId;
@@ -27,7 +27,7 @@ impl Builds {
 
     /// The graph shows the normal build. So the test build only counts for what no normal one has. A file under
     /// `#![cfg(feature = "..")]` can be in no build and still be in the graph: a call there sees everything.
-    fn shown(self) -> Self {
+    pub(super) fn shown(self) -> Self {
         Self {
             normal: self.normal,
             test: self.test && !self.normal,
@@ -38,9 +38,20 @@ impl Builds {
         self.normal || self.test
     }
 
-    fn has_all_of(self, other: Self) -> bool {
+    pub(super) fn has_all_of(self, other: Self) -> bool {
         self.and(other) == other
     }
+}
+
+/// What the attributes of a `macro_rules!` say.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Marks {
+    /// `false` if it may be absent, since it stands under an attribute macro.
+    pub(crate) is_sure: bool,
+    /// `#[macro_export]`
+    pub(crate) is_exported: bool,
+    /// `#[macro_export(local_inner_macros)]`: a call `name!` in it means `$crate::name!`.
+    pub(crate) calls_own: bool,
 }
 
 /// A `macro_rules!`. Its rules are read when the first call needs them.
@@ -54,19 +65,18 @@ struct Inner {
     source: Source,
     rules: Range<usize>,
     builds: Builds,
-    is_sure: bool,
+    marks: Marks,
     read: OnceLock<Result<Rules, String>>,
 }
 
 impl Definition {
-    /// `is_sure`: `false` if it may be absent, since it stands under an attribute macro.
     pub(crate) fn new(
         id: MacroNodeId,
         name: &str,
         source: Source,
         rules: Range<usize>,
         builds: Builds,
-        is_sure: bool,
+        marks: Marks,
     ) -> Self {
         Self(Arc::new(Inner {
             id,
@@ -74,7 +84,7 @@ impl Definition {
             source,
             rules,
             builds,
-            is_sure,
+            marks,
             read: OnceLock::new(),
         }))
     }
@@ -83,13 +93,36 @@ impl Definition {
         self.0.id
     }
 
+    pub(super) fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    pub(super) fn builds(&self) -> Builds {
+        self.0.builds
+    }
+
+    pub(super) fn is_sure(&self) -> bool {
+        self.0.marks.is_sure
+    }
+
+    pub(super) fn is_exported(&self) -> bool {
+        self.0.marks.is_exported
+    }
+
+    pub(super) fn calls_own(&self) -> bool {
+        self.0.marks.calls_own
+    }
+
+    pub(super) fn is_made(&self) -> bool {
+        matches!(self.0.source, Source::Made(_))
+    }
+
     /// The rules, or why they cannot be read.
     pub(super) fn rules(&self, edition: Edition) -> Result<&Rules, &String> {
         let read = || {
             let tokens = self.0.source.tokens(self.0.rules.clone());
             let tokens = tokens.map_err(|error| error.to_string())?;
-            // Only macros of the package itself are looked up so far.
-            let rules = Rules::new(tokens, edition, PackageIndex(0));
+            let rules = Rules::new(tokens, edition);
             rules.map_err(|error: DefinitionError| error.to_string())
         };
         self.0.read.get_or_init(read).as_ref()
@@ -120,7 +153,7 @@ impl Scope {
     /// `around`: the builds that have the file. `is_sure`: of the calls that make the definition.
     pub(super) fn with(&self, definition: Definition, around: Builds, is_sure: bool) -> Self {
         let builds = definition.0.builds.and(around);
-        let is_sure = is_sure && definition.0.is_sure;
+        let is_sure = is_sure && definition.is_sure();
         self.with_link(Some(definition), builds, is_sure)
     }
 
@@ -194,6 +227,11 @@ mod tests {
     use super::*;
     use crate::parser::nodes::test_ids::TestIds as _;
 
+    const MARKS: Marks = Marks {
+        is_sure: true,
+        is_exported: false,
+        calls_own: false,
+    };
     const ALL: Builds = Builds {
         normal: true,
         test: true,
@@ -205,7 +243,7 @@ mod tests {
 
     fn definition(name: &str, builds: Builds) -> Definition {
         let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
-        Definition::new(id, name, Source::File("".into()), 0..0, builds, true)
+        Definition::new(id, name, Source::File("".into()), 0..0, builds, MARKS)
     }
 
     fn is_same(found: Option<Found>, expected: &Definition) -> bool {

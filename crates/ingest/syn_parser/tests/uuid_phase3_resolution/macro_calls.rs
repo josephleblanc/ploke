@@ -8,7 +8,10 @@ use syn_parser::parser::graph::{CodeGraph, GraphAccess, ParsedCodeGraph};
 use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, ItemSpan};
 use syn_parser::try_run_phases_and_merge;
 
-fn parse(edition: &str, files: &[(&str, &str)]) -> Result<ParsedCodeGraph, SynParserError> {
+pub(super) fn parse(
+    edition: &str,
+    files: &[(&str, &str)],
+) -> Result<ParsedCodeGraph, SynParserError> {
     parse_at("", edition, files)
 }
 
@@ -33,7 +36,7 @@ fn parse_at(
 }
 
 /// The functions with the file and the module that each is in: `lib.rs crate::a::act`.
-fn functions(graph: &ParsedCodeGraph) -> BTreeSet<String> {
+pub(super) fn functions(graph: &ParsedCodeGraph) -> BTreeSet<String> {
     let around = |id| {
         let mut relations = graph.relations().iter();
         relations
@@ -66,7 +69,7 @@ fn functions(graph: &ParsedCodeGraph) -> BTreeSet<String> {
     found
 }
 
-fn names(expected: &[&str]) -> BTreeSet<String> {
+pub(super) fn names(expected: &[&str]) -> BTreeSet<String> {
     expected.iter().map(|name| name.to_string()).collect()
 }
 
@@ -90,7 +93,7 @@ fn texts(graph: &CodeGraph, file: &str) -> BTreeSet<String> {
 }
 
 /// Each call by its path, with the reason if it is not expanded.
-fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)> {
+pub(super) fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)> {
     let mut outcomes: Vec<_> = graph
         .macro_calls()
         .iter()
@@ -540,7 +543,10 @@ one! { a }
 }
 
 /// The names of the functions, and the calls that have an outcome of this kind.
-fn made_with(files: &[(&str, &str)], outcome: CallOutcome) -> (BTreeSet<String>, Vec<String>) {
+pub(super) fn made_with(
+    files: &[(&str, &str)],
+    outcome: CallOutcome,
+) -> (BTreeSet<String>, Vec<String>) {
     let graph = parse("2021", files).expect("parses");
     let calls = graph.macro_calls().iter();
     let calls = calls.filter(|call| call.outcome == outcome);
@@ -549,7 +555,7 @@ fn made_with(files: &[(&str, &str)], outcome: CallOutcome) -> (BTreeSet<String>,
     (functions(&graph), calls)
 }
 
-fn makes(name: &str, function: &str) -> String {
+pub(super) fn makes(name: &str, function: &str) -> String {
     format!("macro_rules! {name} {{ () => {{ fn {function}() {{}} }} }}\n")
 }
 

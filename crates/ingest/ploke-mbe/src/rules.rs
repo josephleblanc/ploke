@@ -13,7 +13,6 @@ use crate::transcribe::transcribe;
 pub struct Rules {
     pub(crate) tokens: Tokens,
     pub(crate) edition: Edition,
-    pub(crate) package: PackageIndex,
     pub(crate) rules: Vec<Rule>,
 }
 
@@ -86,11 +85,7 @@ pub(crate) enum Part {
 
 impl Rules {
     /// `tokens` is what stands in the brackets of `macro_rules! name { .. }`.
-    pub fn new(
-        tokens: Tokens,
-        edition: Edition,
-        package: PackageIndex,
-    ) -> Result<Self, DefinitionError> {
+    pub fn new(tokens: Tokens, edition: Edition) -> Result<Self, DefinitionError> {
         let mut rules = Vec::new();
         let mut at = 0;
         while at < tokens.len() {
@@ -123,7 +118,6 @@ impl Rules {
         Ok(Self {
             tokens,
             edition,
-            package,
             rules,
         })
     }
@@ -136,10 +130,11 @@ impl Rules {
         self.rules.is_empty()
     }
 
-    /// What a call makes. `argument` is what stands in the brackets of the call.
-    pub fn expand(&self, argument: &Tokens) -> Result<Tokens, ExpandError> {
-        let (rule, matches) = first_match(self, argument)?;
-        transcribe(self, rule, argument, &matches)
+    /// What a call makes. `argument` is what stands in the brackets of the call, `package` the crate that
+    /// `$crate` means. One definition can be in several crates: a file of the library and a program is.
+    pub fn expand(&self, argument: &Tokens, package: PackageIndex) -> Result<Tokens, ExpandError> {
+        let (rule, matches) = first_match(self, argument, package)?;
+        transcribe(self, rule, argument, &matches, package)
     }
 }
 
