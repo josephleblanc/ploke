@@ -1,6 +1,6 @@
 # Unattended work order
 
-**Not started. Waits for the owner's "go" and their answers on macros** (task 4). Replaces [last night's](RUN-2026-12-28.md). Read this whole file at the start of every work session, after every context
+**Active: the owner said go on 2026-12-29.** Branch `nomon/pipeline-tests`, from `nomon/ingestion-fixes`. Replaces [last night's](RUN-2026-12-28.md). Read this whole file at the start of every work session, after every context
 summary, and before choosing a task. Record state here and in [TASKS.md](TASKS.md), not only in the conversation.
 
 ## Direction
@@ -23,11 +23,12 @@ From the owner:
 | 1 | Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
-| 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. Details wait for the owner |
-| 5 | Trait resolution: which impls apply to a type | Proposed. Design first |
-| 6 | Call graph from scratch ([design](design-call-graph.md)) | Proposed. Needs 4 and 5 |
+| 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
+| 5 | Dependencies as full packages: each locked version parsed once, read-only, links across packages | Size, time and memory are measured before it is on by default. An ADR replaces ADR-003 |
+| 6 | Trait resolution: which impls apply to a type, with the type inference that calls need | Design first, then checked against rustc |
+| 7 | Call graph from scratch ([design](design-call-graph.md)) | Needs 4 to 6 |
 
-Tasks found on the way are added below, worst first. They come after task 3, unless they lose data or block a planned task.
+Tasks found on the way are added below, worst first. They come after task 3 and before task 4, unless they lose data or block a planned task. Finish each step properly before the next, even if fewer get done. Task 4 needs the macros of dependencies: read those first, in a way that task 5 can build on.
 
 ## Before adding a task
 
@@ -41,7 +42,8 @@ The list is meant to grow. Write the answers in a few lines, also for tasks turn
 
 ## Before building anything beyond a small fix
 
-1. Write down two or more real alternatives, and why they lose.
+1. Write down two or more real alternatives, and why they lose. Look at how rustc and rust-analyzer solve it, and why. Say what fits ploke and what does not: rust-analyzer (salsa) is built for
+   fast updates, ploke also needs scans over the whole graph. Their logic is often worth taking where the design is not.
 2. Answer: Does it do work only to throw it away? Does its cost grow with the edit or with the whole crate? Does it go around something that should be changed? What does it make harder later?
 3. A new sub-agent gets the problem, the code and this file, **not** my solution, and proposes its own. Take the better one.
 
@@ -52,7 +54,8 @@ If there is no good solution yet, leave the gap, with an ignored test that shows
 1. A failing test first, then the fix. Touch only what it needs.
 2. Suites through a sub-agent, compared with the baseline. No new failures. Never weaken a test, a check or an error.
 3. For parsing, linking or storing: all downloaded packages. Fewer packages or items needs an explanation before the commit.
-4. Speed, counts and test time, before and after, in release builds. Something clearly slower is undone, or is the first thing in the report.
+4. Speed, counts and test time, before and after, in release builds. Peak and resting memory too. Where a stage can be compared fairly, rustc and rust-analyzer are the goal to meet and later beat; memory should be far below
+   rust-analyzer. Compare the same stage on the same crate, and say what the other tool does besides. Something clearly slower is undone, or is the first thing in the report.
 5. For the report: a small example of before, after, and what stayed the same.
 6. One commit for each clear part, pushed. Update the task list, the findings and the log.
 
@@ -74,4 +77,4 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 
 ## Log
 
-- 2026-12-29: Written from the talk with the owner. Nothing started.
+- 2026-12-29: Written from the talk with the owner, who said go. Branch created. Next: task 1.
