@@ -3,13 +3,13 @@ use ploke_db::{Database, DbError, TypeRelationKind, TypeUseCoordinate, TypeUseRo
 use uuid::Uuid;
 
 use super::common::{
-    function_id_by_name, function_param_type_by_name, setup_typed_fixture_db, struct_id_by_name,
+    function_id_by_name, function_param_type_by_name, own_typed_fixture_db, struct_id_by_name,
     trait_id_by_name_in_module,
 };
 
 #[test]
 fn owner_reachability_excludes_ordinary_relation_to_trait_target() -> Result<(), DbError> {
-    let db = setup_typed_fixture_db("fixture_type_resolution_v2")?;
+    let db = own_typed_fixture_db("fixture_type_resolution_v2")?;
     let owner_id = function_id_by_name(&db, "concrete")?;
     let source_id = function_param_type_by_name(&db, "concrete", 0)?;
     let invalid_target_id = trait_id_by_name_in_module(&db, &["crate"], "LocalTrait")?;
@@ -51,7 +51,7 @@ fn owner_reachability_excludes_ordinary_relation_to_trait_target() -> Result<(),
 
 #[test]
 fn owner_reachability_excludes_trait_relation_to_ordinary_target() -> Result<(), DbError> {
-    let db = setup_typed_fixture_db("fixture_type_resolution_v2")?;
+    let db = own_typed_fixture_db("fixture_type_resolution_v2")?;
     let owner_id = function_id_by_name(&db, "concrete")?;
     let source_id = function_param_type_by_name(&db, "concrete", 0)?;
     let invalid_target_id = struct_id_by_name(&db, "T")?;
@@ -93,7 +93,7 @@ fn owner_reachability_excludes_trait_relation_to_ordinary_target() -> Result<(),
 
 #[test]
 fn owner_reachability_excludes_ordinary_relation_from_trait_bound_source() -> Result<(), DbError> {
-    let db = setup_typed_fixture_db("fixture_type_resolution_v2")?;
+    let db = own_typed_fixture_db("fixture_type_resolution_v2")?;
     let owner_id = trait_id_by_name_in_module(&db, &["crate"], "LocalAssocBound")?;
     let source_id = associated_type_bound_root(&db, owner_id)?;
     let invalid_target_id = struct_id_by_name(&db, "T")?;
