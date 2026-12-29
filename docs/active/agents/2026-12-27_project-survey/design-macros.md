@@ -279,6 +279,13 @@ A definition is compiled when it is first called. A faulty macro that nobody cal
 - **Rounds:** depth of the module tree plus `#[macro_use]` waits. Only open files take part. A single file with most calls is the limit, as the slowest file is today.
 - **With the edit?** No, with the crate, as parsing is now. But the inputs of an open file are now explicit (text, macros in scope, path answers), which is what a later cache by file needs.
 
+> **As built (2026-12-29), steps 5 and 6** in `syn_parser/src/parser/expand/`. Different from the text above:
+> - `Entry` has no index into a list; the entries are a stack, so what a call makes comes next without a second rule.
+> - The gap `SharedFile` is an outcome of its own, `ExpandedForFirstTarget`: the items are there, and only another target would have others. It does not occur in the 1,237 packages.
+> - The recursion limit is the largest one of all targets of the package, since a file of two targets is expanded once.
+> - What a call in an impl, a trait, an `extern` block or the block of a const makes is put into an empty item of that kind before it is checked, because all checks take a file. The visitor has one function for the items of an impl and one for those of a trait, for written and made ones.
+> - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known.
+
 ## 10. Order of work
 
 Each step: the test fails first, then all 1,240 packages parse as before or the difference is explained.

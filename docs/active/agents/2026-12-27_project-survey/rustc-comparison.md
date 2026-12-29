@@ -38,6 +38,28 @@ thiserror 1, tokio 117.
 After `cfg` counted on associated items (task 11, the same day), "extra" is 0 everywhere but in anyhow, where it is 1: the other branch for `Backtrace`. anyhow misses 6, two more than before: both methods named `backtrace` are under a `cfg` that its build script sets, and
 ploke had them only because it ignored `cfg` there.
 
+## With macros expanded, 2026-12-29
+
+With the feature `expand_macros` (off until made items can be stored), after steps 5 and 6 of [design-macros.md](design-macros.md). "Derived" is as above. The labels of impls now come from the types in the graph and not from the text of the file.
+
+| Crate | rustc | ploke before | ploke now | missing before | missing now | extra now |
+|---|---|---|---|---|---|---|
+| anyhow-1.0.100 | 258 | 249 | 250 | 6 | 5 | 1 |
+| hyper-1.7.0 | 282 | 252 | 264 | 12 | 0 | 0 |
+| indexmap-2.14.0 | 1311 | 1053 | 1269 | 216 | 0 | 0 |
+| itertools-0.14.0 | 1916 | 1169 | 1639 | 470 | 106 | 106 |
+| petgraph-0.8.3 | 3362 | 2146 | 2722 | 576 | 0 | 0 |
+| rayon-core-1.13.0 | 487 | 419 | 422 | 4 | 1 | 0 |
+| reqwest-0.13.3 | 930 | 80 | 869 | 719 | 14 | 84 |
+| rustix-1.1.2 | 630 | 164 | 164 | 400 | 400 | 0 |
+| semver-1.0.27 | 228 | 151 | 151 | 0 | 0 | 0 |
+| syn-2.0.100 | 3605 | 1546 | 3605 | 2059 | 0 | 0 |
+| thiserror-2.0.18 | 42 | 41 | 41 | 1 | 1 | 0 |
+| tokio-1.52.3 | 544 | 366 | 481 | 117 | 2 | 0 |
+
+What is left: `rustix` needs the `cfg`s of its build script. `itertools` has `(A, ignore_ident!(B, A))` as the type of impls, so the same 106 items are missing under one name and extra under another (calls in types, step 12).
+`reqwest` misses what `pin_project!` makes (a dependency, step 9); its extra items are in `h3_client`, whose file starts with `#![cfg(feature = "http3")]` (files under such a condition are parked). `tokio` lacks two items of `thread_local!` (step 10).
+
 ## Why
 
 - **Macros (F34)** cause almost all of "missing". `reqwest` has nearly its whole library inside one macro call, `if_hyper!`. `syn` writes its node types with `ast_struct!`, and its `Debug` and `Clone`

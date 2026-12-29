@@ -36,6 +36,8 @@ pub struct CrateChange {
     pub rows: usize,
     /// IDs the crate no longer has.
     pub removed: BTreeSet<Uuid>,
+    /// Items whose text changed, by their `tracking_hash`. A macro can change them in files that did not change.
+    pub items: BTreeSet<Uuid>,
     /// Files that were added, changed or removed, by the ID of their module.
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
@@ -152,6 +154,7 @@ fn differences(
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
         }
+        change.items.extend(table.changed_items(&old, &new)?);
         change.rows += table.push_changes(old, new, &mut writes);
     }
     let stored_ids = stored.ids_in.values().flatten();
@@ -487,6 +490,22 @@ impl Table {
         value.get_str().map(str::to_string).ok_or_else(|| {
             TransformError::Database(format!("`{}.{column}` is not text: {value:?}", self.name))
         })
+    }
+
+    /// The items that `old` has too, with another `tracking_hash`.
+    fn changed_items(&self, old: &Rows, new: &Rows) -> Result<BTreeSet<Uuid>, TransformError> {
+        let Some(hash) = self
+            .vals
+            .iter()
+            .position(|column| column == "tracking_hash")
+        else {
+            return Ok(BTreeSet::new());
+        };
+        let changed = new.iter().filter(|(key, vals)| {
+            let before = old.get(*key);
+            before.is_some_and(|before| before[hash] != vals[hash])
+        });
+        changed.map(|(key, _)| first_id(key)).collect()
     }
 
     /// Adds the rows that turn `old` into `new` to `writes`, and returns how many there are.

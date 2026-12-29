@@ -78,11 +78,12 @@ impl Database {
     }
 
     /// Writes a crate and, in the same transaction, removes the embeddings and keyword search rows that
-    /// become outdated: those of removed items and of every item in a changed file.
+    /// become outdated: those of removed items, of items with another text, and of every item in a changed file.
     fn write_update(&self, mut update: CrateUpdate) -> Result<CrateChange, TransformError> {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
+        outdated.extend(&update.change.items);
         update.also_write(self.retracted_search_rows(&outdated)?)?;
         update.write(self)
     }
@@ -117,7 +118,9 @@ mod tests {
     use std::path::Path;
 
     use itertools::Itertools;
+    use ploke_core::TrackingHash;
     use ploke_transform::transform::{CrateRows, rows_of_crate};
+    use syn_parser::parser::graph::GraphAccess;
     use tempfile::TempDir;
 
     use super::*;
@@ -196,6 +199,35 @@ mod tests {
         std::fs::remove_file(package.path().join("src/other/doomed.rs")).expect("removed");
         store(&db, package.path()).expect("stored again");
         assert_eq!(embedded(&db), [ids["kept"]].into());
+    }
+
+    /// A macro in one file can change what it makes in another, whose text stays the same.
+    #[test]
+    fn an_item_that_changed_in_an_unchanged_file_loses_its_embedding() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let ids = ids_by_name(&db);
+        let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
+        let vectors = ids.values().map(|id| (*id, vec![0.5; dims])).collect();
+        db.update_embeddings_batch(vectors).expect("embedded");
+
+        let mut output = syn_parser::try_run_phases_and_merge(package.path()).expect("parsed");
+        let trees = output.extract_module_trees();
+        let mut graph = output.extract_merged_graph().expect("a graph");
+        let mut functions = graph.functions_mut().iter_mut();
+        let lit = functions
+            .find(|node| node.name == "lit")
+            .expect("the function");
+        lit.tracking_hash = Some(TrackingHash(Uuid::from_u128(1)));
+        let change = db.store_crate(graph, &trees).expect("stored again");
+
+        assert!(change.files.is_empty(), "{:?}", change.files);
+        assert_eq!(
+            embedded(&db),
+            [ids["doomed"], ids["glow"], ids["kept"]].into()
+        );
     }
 
     /// The edges between two items, by kind, source and target.
