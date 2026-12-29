@@ -3,7 +3,8 @@
 //! What rustc sees was saved once for each pinned crate, after macro expansion and `cfg`, with the
 //! package's default features. So comparing compiles nothing. `--record` makes the saved lists.
 //!
-//! Imports are not compared. Neither are items inside function bodies, which ploke does not store.
+//! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
+//! block of a const or static are.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -240,17 +241,27 @@ fn without_test_packages(manifest: &str) -> Result<String, toml::de::Error> {
     Ok(manifest.to_string())
 }
 
-fn add_items(items: &[syn::Item], module: &str, out: &mut Items) -> Result<(), XtaskError> {
+fn add_items<'a>(
+    items: impl IntoIterator<Item = &'a syn::Item>,
+    module: &str,
+    out: &mut Items,
+) -> Result<(), XtaskError> {
     let mut add = |kind: &str, name: &dyn std::fmt::Display| {
         *out.entry(format!("{kind} {module}::{name}")).or_default() += 1;
     };
-    let mut modules = Vec::new();
+    let (mut modules, mut blocks) = (Vec::new(), Vec::new());
     for item in items {
         match item {
-            syn::Item::Const(item) => add("const", &item.ident),
+            syn::Item::Const(item) => {
+                add("const", &item.ident);
+                blocks.push(&*item.expr);
+            }
             syn::Item::Enum(item) => add("enum", &item.ident),
             syn::Item::Fn(item) => add("fn", &item.sig.ident),
-            syn::Item::Static(item) => add("static", &item.ident),
+            syn::Item::Static(item) => {
+                add("static", &item.ident);
+                blocks.push(&*item.expr);
+            }
             syn::Item::Struct(item) => add("struct", &item.ident),
             syn::Item::Type(item) => add("type", &item.ident),
             syn::Item::Union(item) => add("union", &item.ident),
@@ -320,6 +331,20 @@ fn add_items(items: &[syn::Item], module: &str, out: &mut Items) -> Result<(), X
     }
     for (path, items) in modules {
         add_items(items, &path, out)?;
+    }
+    // `const _: () = { impl .. }`, as derives and macros write it. ploke counts these to the module too.
+    for block in blocks {
+        if let syn::Expr::Block(block) = block {
+            let items = block
+                .block
+                .stmts
+                .iter()
+                .filter_map(|statement| match statement {
+                    syn::Stmt::Item(item) => Some(item),
+                    _ => None,
+                });
+            add_items(items.collect::<Vec<_>>(), module, out)?;
+        }
     }
     Ok(())
 }
@@ -556,7 +581,7 @@ mod tests {
         pub union Bits { a: u8 }
         enum Colour { Red }
         type Short = Lamp<u8>;
-        const _: () = ();
+        const _: () = { struct Hidden; const DEEP: u8 = { impl Hidden { fn glow(&self) {} } 1 }; };
         static COUNT: u8 = 0;
         macro_rules! local { () => {}; }
         trait Shape { const SIDES: u8; type Unit = u8; fn area(&self); }
