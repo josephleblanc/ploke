@@ -725,7 +725,7 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F132. `Database::get_crate_name_id` ignores the name it is given** and returns the first crate, also one that was removed (it reads without `@ 'NOW'`). *Read only; nothing calls it, so it can go.*
 
-**F133. Every parse thread keeps a copy of all files it has read.** `proc_macro2` stores the text and the line starts of each parsed file in a map of the thread, for its spans. The threads of `PARSE_THREADS` (`parser/visitor/mod.rs`) live as long as the program, and nothing calls `invalidate_current_thread_spans()`. So memory grows with each rescan. *Found by the design for task 4, checked by reading; to be measured.*
+**F133. Every parse thread keeps a copy of all files it has read.** `proc_macro2` stores the text and the line starts of each parsed file in a map of the thread, for its spans. The threads of `PARSE_THREADS` (`parser/visitor/mod.rs`) live as long as the program, and nothing calls `invalidate_current_thread_spans()`. So memory grows with each rescan. `ploke-io` did the same where it checks an edited file. **Fixed (task 4a):** both let go of the text after each file. Memory at rest of `tokio` after a rescan: -82%, together with 3b. *Found by the design for task 4.*
 
 **F134. Outdated embeddings are found by changed files.** `write_update` (`ploke-db/src/store_crate.rs`) removes the embeddings of removed items and of all items in changed files. Right today. Once macros are expanded, a change of a macro in one file changes items in others, and those would keep their old embeddings without a word. *To be done before the first item made by a macro is stored (step 7 of [design-macros.md](design-macros.md)).*
 
