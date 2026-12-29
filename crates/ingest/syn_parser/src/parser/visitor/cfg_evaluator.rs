@@ -251,6 +251,19 @@ mod tests {
         ActiveCfg::clone(&context.cfg)
     }
 
+    #[test]
+    fn an_unknown_target_is_named_with_where_it_comes_from() {
+        let Err(unknown) = target_info("no-such-target") else {
+            panic!("found a target of that name");
+        };
+        let error = ploke_error::Error::from(crate::discovery::DiscoveryError::from(unknown));
+        let shown = error.to_string();
+        assert!(
+            shown.contains("unknown target triple `no-such-target`") && shown.contains("`TARGET`"),
+            "{shown}"
+        );
+    }
+
     /// Every expected answer is what `rustc --print cfg` gives for x86-64 Linux.
     #[test]
     fn platform_conditions_match_rustc() {
