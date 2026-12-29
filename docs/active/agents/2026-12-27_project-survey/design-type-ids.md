@@ -6,6 +6,10 @@ written by a trait. Better here than in mine: the table of arguments, exact owne
 Changes to it:
 - `impl !Trait for X` is marked on the impl (`ImplNode`, a column of `impl`), as rustc does, not on the type use. `?` and `for<'a>` stay with the bound.
 - Every fault "proved by reading" gets a failing test before it is fixed.
+- There is no error for "the same ID with other content". An ID is written so that two contents cannot give the same bytes (lengths, tags that the compiler keeps apart, every field by a macro), so only UUIDv5 itself could collide.
+- The text of a const expression is that of `to_token_stream().to_string()`, not a writer of our own. If `proc-macro2` ever prints differently, `ids_stay_the_same` fails.
+- `Polarity` has no `Negative`: `syn` cannot parse `T: !Trait`.
+- Lifetime bounds of items are stored after all, with task 3e: `where` predicates are an enum of types and lifetimes, as in rustc, and the table `lifetime_bound` has a row for each.
 - The version of the starting database in `ploke-eval` is not touched: that crate is off limits. **For the owner:** its cache has to be made again after this task (raise `STARTING_DB_CACHE_VERSION`), or it holds the old IDs.
 - Test databases with embeddings from OpenRouter cannot be made again without a key. They are not on this machine.
 

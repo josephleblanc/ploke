@@ -235,10 +235,10 @@ simply missed all return `Ok(None)` (`resolve/type_resolution_v2.rs`). The calle
 tell a gap from a correct answer.
 *Fixed 2026-12-28:* `TypeRelationReport::unresolved` has every path without a link and its cause.
 
-**F32. Some type information is dropped or reversed.**
+**F32. Some type information is dropped or reversed.** *Fixed 2026-12-29 with task 3, see F126.*
 In `parser/visitor/type_processing.rs`:
 - `T: ?Sized` is stored as the bound `Sized`, the opposite of its meaning.
-- Const arguments are ignored, so `A<3>` and `A<4>` in one scope share a type ID. *Allowed since 2026-12-29: part of task 3.
+- Const arguments are ignored, so `A<3>` and `A<4>` in one scope share a type ID.
 - `impl !Trait for X` is stored without the `!`.
 
 **F33. The 2015 converter hides failures.** **Fixed.** `parser/utils.rs:146` turns an unknown type
@@ -651,12 +651,12 @@ The same fault in the library tests: `insert_rust_item_stages_file_scope_edit` r
 
 **F107. The database cache of `ploke-eval` did not notice the new tables and IDs.** An old cached database was opened, and then lookups and searches failed with an error. *Fixed 2026-12-29:* `STARTING_DB_CACHE_VERSION` is 5, before 4, so each task is indexed once more. Raise it with every change to the stored tables, the IDs or what gets indexed.
 
-**F108. Values that are stored wrongly or not at all.** Found 2026-12-29 by printing every table for a small package (`source_to_rows.rs` in `ploke-db`) and reading the rows against the source. *Proved. Not fixed.*
+**F108. Values that are stored wrongly or not at all.** Found 2026-12-29 by printing every table for a small package (`source_to_rows.rs` in `ploke-db`) and reading the rows against the source. *Proved. Fixed 2026-12-29, all four; the last three with task 3.*
 - `generic_lifetime.kind` and `generic_const.kind` were always `"Type"` (`transform/secondary_nodes.rs`). No query in the workspace reads them. *Fixed 2026-12-29.*
 - `import.vis_kind` of `extern crate` is always `"public"` (`transform/imports.rs`). The parser treats the same import as private, and `ImportKind::ExternCrate` has no place for a `pub`.
 - `array_type.size` is a number only for a literal. For `[T; N]` it is empty, although the parser has the text.
 - Of `Trait<Name = u8, SIDES = 1>` only `u8` is kept: neither the name nor the constant (`visitor/type_processing.rs`). Lifetime arguments and the default of a const parameter are left out too.
-The second is left out of the expected rows of the test, so it does not call it right.
+Now: `extern crate` keeps its visibility, `array_type.length` is the text, and `type_argument` has one row for each generic argument.
 
 **F109. `use a::b::{self}` also links to a function named `b`.** `self` in braces imports only the module. In `rayon-core`, `use crate::broadcast::{self, …}` links to the module and to the function `broadcast`. Found 2026-12-29 by comparing links with rustdoc's output for 9 crates. *Proved. Not fixed.*
 
@@ -696,17 +696,33 @@ the root package would still lose one without a message.
 
 **F118. A TUI test edits a tracked fixture in place** (`fixture_update_embed/src/main.rs`) and puts it back at the end. If it is stopped in between, the change stays. *Seen while it ran. Not fixed.*
 
-**F119. The default of a const parameter is lost.** For `struct Lamp<const N: usize = 2>` the parser keeps the name and the type of `N`, not `2`. For a type parameter it keeps the default. Found 2026-12-29 while writing rows for `fixture_lamps`. *Not fixed.*
+**F119. The default of a const parameter is lost.** For `struct Lamp<const N: usize = 2>` the parser keeps the name and the type of `N`, not `2`. For a type parameter it keeps the default. Found 2026-12-29 while writing rows for `fixture_lamps`. *Fixed 2026-12-29:* `generic_const.default`. The test that reads each fixture as edition 2015 showed that the converter for that edition lost it once more; fixed too.
 
 **F120. Parsed, but not stored.** `param` has rows for functions only: the parameters of a method are in no table (their types are, in `type_use`). `transform_impls` and `transform_traits` also store no attributes and no generic parameters of methods, and `transform_traits` no generic parameters of the trait. No error says so. Found 2026-12-29 by reading, after the expected rows of `fixture_lamps` had none for `glow(&mut self, mut level: u8)`. The full list, from a test that takes each node apart without `..`: also the generic parameters of type aliases and associated types, and the attributes of fields and variants. *Fixed 2026-12-29.* The test holds for the fixtures and for 155 downloaded packages (every eighth).
 
 **F121. Edition 2015 gave another graph for the same source, in two places.** (1) The trait of `impl Trait for X` was a `TraitBound` type, and a `Named` type in later editions. The queries take both, so no search was wrong. (2) `self: Box<Self>` or `self: Pin<&mut Self>` was a parameter that is not `self`. Found 2026-12-29 by reading every fixture with both visitors, and 269 downloaded packages of edition 2018 (251,498 nodes): 246 parameters. *Fixed; now no difference.* The type IDs of (1) change for packages of edition 2015 when they are indexed again.
-rustc has one `TraitRef` for both places, so `TraitBound` would be the better kind for (1), in all editions. That changes the type ID of each implemented trait: *allowed by the owner 2026-12-29, part of task 3.*
+rustc has one `TraitRef` for both places, so `TraitBound` would be the better kind for (1), in all editions. That changes the type ID of each implemented trait: *allowed by the owner 2026-12-29, part of task 3; done:* `trait_ref_type` is the one kind for a trait, wherever it is written.
 
 **F122. The types of a file that linking leaves out stayed in the graph, and in the database.** Known since 2025-07-28 as a limitation of `prune`. *Fixed 2026-12-29 in `merge_targets`: the ID of a type is made from its file, so the types of such a file are its own.*
 
-**F123. Doc comments and attributes that the parser drops.** `FieldNode` and `VariantNode` have no place for a doc comment, and `ImplNode` and `ImportNode` none for docs or attributes. So `/// Its name.` above a field is in no table and cannot be searched. No error says so. Found 2026-12-29 by the review of task 2; for variants I had seen it before and only put it in the log. *Shown by an ignored test, `every_doc_comment_is_stored`. Task 3e.*
+**F123. Doc comments and attributes that the parser drops.** `FieldNode` and `VariantNode` have no place for a doc comment, and `ImplNode` and `ImportNode` none for docs or attributes. So `/// Its name.` above a field is in no table and cannot be searched. No error says so. Found 2026-12-29 by the review of task 2; for variants I had seen it before and only put it in the log. *Shown by an ignored test, `every_doc_comment_is_stored`.* *Fixed 2026-12-29:* columns `docstring` on `field`, `variant`, `impl` and `import`, rows in `attribute` for impls and imports. The test runs now.
 
 **F124. `/status` with two or more loaded packages calls a package "added" that was left out on purpose.** The members that were not chosen are not stored, so it cannot tell. The same reason for which F116 was turned down. *Read only, by the review of task 2. For the owner, with F116.*
 
 **F125. A plain `cargo check --workspace` did not compile** from `89e613eaa` to the commit of this entry. My fault: the helpers of the tests became a library, which without `typed_type_graph` contains a module that needs the removed `type_resolution` (F110). The suites always turn the feature on, so they could not show it. *Fixed: the feature is a default of that library.*
+
+**F126. Types: what the review for task 3 found.** Letters as in [design-type-ids.md](design-type-ids.md), section 1. *Each has a test that failed before the fix, or a pair in `different_types_have_different_ids`.*
+
+| | Before | Now |
+|---|---|---|
+| A | `fn(u8, u16)` and `fn(u8) -> u16` had one ID, so the second in a function was stored as the first. So had `A<3>` and `A<4>`, `A<'a>` and `A<'b>`, `dyn B` and `dyn ?B`, `fn(u8)` and `fn(u8, ...)` | Each has its own |
+| B | `Item: X` and `Item = impl X` had one ID; the name `Item` was stored nowhere | Own IDs, and the name is in `type_argument` |
+| C | `?`, `for<'a>`, `+ 'a`, `use<..>` and `...` dropped without a word; so was a bound that `syn` does not know (`~const`) | Stored; an unknown bound is an error that names it |
+| D | `T: ::shapes::Lit` never linked in edition 2015, or through `extern crate self as` | Links, as `impl ::shapes::Lit for X` did |
+| E | In `<S as Tr<A>>::X`, `A` was an argument of `X` too | Of the trait only |
+| F | Each new type searched all types of the file, and each `where` predicate all of the crate | A map |
+| G | `N` in `A<N>` was "not found" | Its cause is "const parameter". Not linked: `syn` reads it as a type |
+| H | `where T: 'a` was left out, which moved the numbers of the predicates after it | Kept; `lifetime_bound` has the lifetimes of items |
+| - | `impl !Send for X` counted as an impl of `Send` | `impl.is_negative`; the search for impls of a trait leaves it out |
+
+Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; the arguments of a binding (`Item<'a> = T`) are text.

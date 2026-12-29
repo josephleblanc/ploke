@@ -22,7 +22,7 @@ pub struct ImplNode {
     #[expected(has_trait: bool = Option::is_some)]
     pub trait_type: Option<TraitTypeUseId>,
     /// `impl !Send for X`, which says that `X` never has the trait.
-    #[expected(skip = "checked in `an_impl_can_be_negative`")]
+    #[expected(skip = "checked in `a_negative_impl_is_not_an_impl_of_the_trait`")]
     pub is_negative: bool,
     #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
