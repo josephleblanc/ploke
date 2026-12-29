@@ -39,21 +39,6 @@ pub struct Fault {
     pub reason: &'static str,
 }
 
-const EXPORTED_MACRO: &[Fault] = &[
-    Fault {
-        import: "crate::macros use crate::documented_macro",
-        missing: &["crate::macros macro documented_macro"],
-        extra: &[],
-        reason: "a macro with `#[macro_export]` is not known by its path in the root of the crate",
-    },
-    Fault {
-        import: "crate::imports use crate::macros::documented_macro",
-        missing: &[],
-        extra: &["crate::macros macro documented_macro"],
-        reason: "a macro is taken for an item of its module, which only its re-export is",
-    },
-];
-
 const UNCHANGED: Package = Package {
     name: "",
     moved: &[],
@@ -181,7 +166,6 @@ const PACKAGES: &[Package] = &[
         name: "fixture_nodes",
         unused: &["src/new_test_module.rs"],
         imports: Imports::Listed(&[NODES, NODES_WITH_FEATURE]),
-        faults: EXPORTED_MACRO,
         ..UNCHANGED
     },
     // The same files without the feature.
@@ -189,7 +173,6 @@ const PACKAGES: &[Package] = &[
         name: "fixture_nodes_copy",
         unused: &["src/new_test_module.rs"],
         imports: Imports::Listed(&[NODES]),
-        faults: EXPORTED_MACRO,
         ..UNCHANGED
     },
     Package {

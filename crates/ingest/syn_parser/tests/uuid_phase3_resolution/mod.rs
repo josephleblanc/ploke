@@ -12,6 +12,8 @@ pub mod module_files;
 pub mod canon_resolver;
 pub mod extern_blocks;
 
+pub mod macro_scope;
+
 pub mod backlink_imports;
 pub mod backlink_imports_spp;
 pub mod backlink_imports_spp_cfg;

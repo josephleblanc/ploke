@@ -597,16 +597,24 @@ impl<'a> TypeRelationResolver<'a> {
                 .into_iter()
                 .collect());
         };
+        // In edition 2015 a single name is a path from the root.
+        let by_text = match path.len() == 1 && !self.tree.paths_from_root() {
+            true => self.names.macro_before(import, name),
+            false => None,
+        };
         let mut found = Vec::new();
         for namespace in Namespace::ALL {
-            found.extend(place.lookup(name, namespace, user, skip)?);
+            // As in rustc, a macro from further up in the text hides those of the module.
+            if namespace != Namespace::Macro || by_text.is_none() {
+                found.extend(place.lookup(name, namespace, user, skip)?);
+            }
         }
         // An import that may still get links hides the names of glob imports, but it may turn out to have none
         // in this namespace, so it is not a target yet.
         if !self.tree.are_imports_settled() {
             found.retain(|binding| !binding.items.is_empty());
         }
-        let mut targets = Vec::new();
+        let mut targets: Vec<_> = by_text.into_iter().collect();
         for binding in found {
             // An import in a file that both targets use leads to other items in the library than here.
             let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);

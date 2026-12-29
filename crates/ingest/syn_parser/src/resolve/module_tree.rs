@@ -1018,6 +1018,17 @@ impl ModuleTree {
             .find_map(|tr| tr.rel().resolves_to_defn(decl_id))
     }
 
+    /// The `mod name;` that leads to the file with this module.
+    pub(super) fn declaration_of(&self, module: ModuleNodeId) -> Option<ModuleNodeId> {
+        let id = module.as_any();
+        let mut relations = self.get_iter_relations_to(&id);
+        relations.find_map(|relation| match relation.rel() {
+            SyntacticRelation::ResolvesToDefinition { source, .. }
+            | SyntacticRelation::CustomPath { source, .. } => Some(*source),
+            _ => None,
+        })
+    }
+
     /// Finds the parent `ModuleNodeId` of a given `ModuleNodeId`.
     ///
     /// Handles both inline modules (direct parent via `Contains`) and file-based modules
