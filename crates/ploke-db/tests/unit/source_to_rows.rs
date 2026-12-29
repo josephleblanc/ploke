@@ -372,6 +372,13 @@ fn wrong(table: &str, row: &Row, column: &str) -> bool {
     }
 }
 
+/// Tables that repeat the rows of another one in another order. `type_graph_queries::reach` compares each pair.
+const REORDERED: [&str; 3] = [
+    "type_use_by_root",
+    "type_contains_by_child",
+    "type_relation_by_target",
+];
+
 /// Each row as a line of text. Hashes are only checked to be there.
 fn lines(tables: &Tables) -> BTreeSet<String> {
     let mut lines = BTreeSet::new();
@@ -381,7 +388,7 @@ fn lines(tables: &Tables) -> BTreeSet<String> {
         .map(|row| to_uuid(&row["id"]).unwrap())
         .collect();
     for (table, rows) in &tables.0 {
-        if table == "id_crate" || is_type(table) {
+        if table == "id_crate" || is_type(table) || REORDERED.contains(&table.as_str()) {
             continue;
         }
         for row in rows {
@@ -392,8 +399,11 @@ fn lines(tables: &Tables) -> BTreeSet<String> {
                 {
                     continue;
                 }
+                // A type use is found by its owner, which has a crate.
+                let by_owner = table == "type_use" && column == "id";
                 if let DataValue::Uuid(id) = value
                     && !column.ends_with("hash")
+                    && !by_owner
                 {
                     assert!(
                         owned.contains(&id.0),
