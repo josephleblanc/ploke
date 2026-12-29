@@ -13,7 +13,9 @@ use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
-use super::type_processing_syn1::{get_or_create_trait_bound_type, get_or_create_type};
+use super::type_processing_syn1::{
+    convert_bound, get_or_create_trait_bound_type, get_or_create_type,
+};
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -2116,7 +2118,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
-                assoc_types.push(self.state.assoc_type(common, &generics, Some(&ty)));
+                assoc_types.push(self.state.assoc_type(common, &generics, &[], Some(&ty)));
             }
         }
 
@@ -2343,50 +2345,18 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let visibility = convert_visibility_syn1(&item_trait.vis);
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
+                let bounds: Vec<_> = item.bounds.iter().map(convert_bound).collect();
                 let ty = item.default.as_ref();
                 let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
-                assoc_types.push(self.state.assoc_type(common, &generics, ty.as_ref()));
+                let ty = ty.as_ref();
+                let item = self.state.assoc_type(common, &generics, &bounds, ty);
+                assoc_types.push(item);
             }
         }
 
         // Process generic parameters
         let generic_params = self.process_generics_syn1(&item_trait.generics);
         let where_predicates = self.process_where_predicates_syn1(&item_trait.generics);
-
-        let mut next_associated_type_index = 0;
-        let associated_type_bounds: Vec<AssociatedTypeBound> = self
-            .active(
-                item_trait.items.iter(),
-                super::attribute_processing_syn1::trait_item_attributes,
-            )
-            .filter_map(|item| {
-                let syn1::TraitItem::Type(assoc_type) = item else {
-                    return None;
-                };
-                let associated_type_index = next_associated_type_index;
-                next_associated_type_index += 1;
-                Some(
-                    assoc_type
-                        .bounds
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(bound_index, bound)| match bound {
-                            syn1::TypeParamBound::Trait(trait_bound) => Some(AssociatedTypeBound {
-                                associated_type_index,
-                                associated_type_name: assoc_type.ident.to_string(),
-                                bound_index,
-                                bound_type_id: get_or_create_trait_bound_type(
-                                    self.state,
-                                    trait_bound,
-                                ),
-                            }),
-                            syn1::TypeParamBound::Lifetime(_) => None,
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .flatten()
-            .collect();
 
         // Process super traits
         let super_traits: Vec<TraitTypeUseId> = item_trait
@@ -2427,7 +2397,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             generic_params,
             where_predicates,
             super_traits: super_traits.clone(),
-            associated_type_bounds,
             attributes,
             docstring,
             tracking_hash: Some(

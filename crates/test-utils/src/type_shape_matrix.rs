@@ -146,6 +146,11 @@ pub enum OwnerSelector {
         module_path: &'static [&'static str],
         name: &'static str,
     },
+    AssocTypeInTrait {
+        module_path: &'static [&'static str],
+        trait_name: &'static str,
+        name: &'static str,
+    },
     GenericTypeParamByContainingOwner {
         containing_owner: ContainingOwnerSelector,
         param_name: &'static str,
@@ -221,8 +226,6 @@ pub enum CoordinateSpec {
         bound_index: u32,
     },
     AssociatedTypeBoundSlot {
-        associated_type_index: u32,
-        associated_type_name: &'static str,
         bound_index: u32,
     },
 }
@@ -675,16 +678,13 @@ static POSITIVE_TYPE_SHAPE_CASES: &[TypeShapeCase] = &[
         kind: TypeShapeKind::AssociatedTypeBound,
         fixture: CorpusFixture::Chrono,
         source: "chronotope/chrono src/offset/mod.rs: trait TimeZone { type Offset: Offset; }",
-        owner: OwnerSelector::TraitInModule {
+        owner: OwnerSelector::AssocTypeInTrait {
             module_path: &["crate", "offset"],
-            name: "TimeZone",
+            trait_name: "TimeZone",
+            name: "Offset",
         },
         role: TypeUseRole::AssociatedTypeBound,
-        coordinate: CoordinateSpec::AssociatedTypeBoundSlot {
-            associated_type_index: 0,
-            associated_type_name: "Offset",
-            bound_index: 0,
-        },
+        coordinate: CoordinateSpec::AssociatedTypeBoundSlot { bound_index: 0 },
         terminal: TargetSelector::TraitInModule {
             module_path: &["crate", "offset"],
             name: "Offset",

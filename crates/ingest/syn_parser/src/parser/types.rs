@@ -33,15 +33,10 @@ pub struct TypeWherePredicate {
     pub bounds: Vec<TraitTypeUseId>,
 }
 
-/// A trait-position bound declared on an associated type item.
-///
-/// This keeps `trait X { type A: Y + Z; type B: W; }` lossless enough for
-/// downstream type-use coordinates without making associated type declarations
-/// first-class graph owners yet.
+/// A trait in the bounds of an associated type: `Clone` in `type Item: 'static + Clone;`.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct AssociatedTypeBound {
-    pub associated_type_index: usize,
-    pub associated_type_name: String,
+    /// The place among all bounds of the type. Lifetimes count.
     pub bound_index: usize,
     pub bound_type_id: TraitTypeUseId,
 }

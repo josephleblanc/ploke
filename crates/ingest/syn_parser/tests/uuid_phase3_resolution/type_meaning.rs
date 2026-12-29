@@ -408,13 +408,12 @@ mod one_id {
 
     /// The `U` of each associated type is its own parameter.
     #[test]
-    #[ignore = "3.4: the bounds of two associated types have one type ID"]
     fn assoc_bound_ids() {
         let lib = "pub trait Tr { type A<U>: Into<U>; type B<U>: Into<U>; }\n";
         let found = both(lib, |package| {
-            let bounds = &package.graph.traits()[0].associated_type_bounds;
-            assert_eq!(bounds.len(), 2);
-            bounds[0].bound_type_id == bounds[1].bound_type_id
+            let types = &package.graph.traits()[0].assoc_types;
+            let bounds = [0, 1].map(|at| types[at].bounds[0].bound_type_id);
+            bounds[0] == bounds[1]
         });
         assert_eq!(found, [false; 2]);
     }
@@ -493,7 +492,6 @@ mod names {
     use super::*;
 
     #[test]
-    #[ignore = "3.4: `U` in the bound of `Out<U>` is linked to a struct named `U`"]
     fn assoc_bound() {
         let lib = "pub struct U;\npub trait Tr { type Out<U>: Into<U>; }\n";
         let expected = ["parameter U of Out"];

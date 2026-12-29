@@ -4,11 +4,11 @@ use ploke_core::{ItemKind, TrackingHash};
 
 use super::calculate_cfg_hash_bytes;
 use super::state::VisitorState;
-use super::type_processing::get_or_create_type;
+use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
 use crate::parser::nodes::{
     AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, Attribute, GeneratesAnyNodeId,
 };
-use crate::parser::types::VisibilityKind;
+use crate::parser::types::{AssociatedTypeBound, VisibilityKind};
 
 /// What an associated const and an associated type have in common.
 pub(super) struct AssocItem {
@@ -58,11 +58,21 @@ impl VisitorState {
         &mut self,
         item: AssocItem,
         generics: &syn::Generics,
+        bounds: &[syn::TypeParamBound],
         ty: Option<&syn::Type>,
     ) -> AssocTypeNode {
         let id = self.assoc_id(&item, ItemKind::AssocType);
         let id: AssocTypeNodeId = id.try_into().expect("the kind gives the type of the ID");
         self.enter_assoc(id);
+        let bounds = bounds.iter().enumerate();
+        let bounds = bounds.filter_map(|(bound_index, bound)| match bound {
+            syn::TypeParamBound::Trait(bound) => Some(AssociatedTypeBound {
+                bound_index,
+                bound_type_id: get_or_create_trait_bound_type(self, bound),
+            }),
+            _ => None,
+        });
+        let bounds = bounds.collect();
         let type_id = ty.map(|ty| get_or_create_type(self, ty));
         let generic_params = self.process_generics(generics);
         let where_predicates = self.process_where_predicates(generics);
@@ -72,6 +82,7 @@ impl VisitorState {
             name: item.name,
             span: item.span,
             visibility: item.visibility,
+            bounds,
             type_id,
             generic_params,
             where_predicates,

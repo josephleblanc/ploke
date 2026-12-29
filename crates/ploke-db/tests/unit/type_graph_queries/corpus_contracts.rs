@@ -91,8 +91,8 @@ use ploke_test_utils::{
 
 use super::common::{
     TypePathDepth, assert_owner_reaches_target, assert_type_use_reaches_target,
-    const_id_by_name_in_file_suffix, enum_id_by_name, exactly_one_uuid, field_id_by_owner_index,
-    function_id_by_name_in_file_suffix, function_id_by_name_in_module,
+    assoc_type_id_in_trait, const_id_by_name_in_file_suffix, enum_id_by_name, exactly_one_uuid,
+    field_id_by_owner_index, function_id_by_name_in_file_suffix, function_id_by_name_in_module,
     impl_id_by_trait_and_self_type_names, method_id_by_impl_self_type_name,
     method_id_by_impl_trait_and_self_type_names, setup_typed_backup_db, setup_typed_corpus_db,
     static_id_by_name_in_file_suffix, struct_id_by_name, struct_id_by_name_in_file_suffix,
@@ -836,7 +836,8 @@ mod associated_type_bounds {
     fn chrono_backup_timezone_associated_offset_bound_reaches_offset_trait() -> Result<(), DbError>
     {
         let db = setup_typed_backup_db(&CORPUS_CHRONO_TYPE_GRAPH)?;
-        let timezone_id = trait_id_by_name_in_module(&db, &["crate", "offset"], "TimeZone")?;
+        let associated_id =
+            assoc_type_id_in_trait(&db, &["crate", "offset"], "TimeZone", "Offset")?;
         let offset_id = trait_id_by_name_in_module(&db, &["crate", "offset"], "Offset")?;
 
         // Source: `pub trait TimeZone { type Offset: Offset; }`.
@@ -845,17 +846,17 @@ mod associated_type_bounds {
         //   rg -n "trait TimeZone|type Offset: Offset|trait Offset" chrono/src
         //
         // Desired graphRAG traversal:
-        //   TimeZone trait declaration
-        //   -> associated type bound type Offset: Offset
+        //   associated type TimeZone::Offset
+        //   -> bound Offset
         //   -> Offset trait definition.
         //
         assert_owner_reaches_target(
             &db,
-            timezone_id,
+            associated_id,
             offset_id,
             TypeRelationKind::Trait,
             0,
-            "TimeZone should reach Offset through its associated type bound",
+            "TimeZone::Offset should reach Offset through its associated type bound",
         )
     }
 }

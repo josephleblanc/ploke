@@ -3,8 +3,8 @@ use ploke_db::{Database, DbError, TypeRelationKind, TypeUseCoordinate, TypeUseRo
 use uuid::Uuid;
 
 use super::common::{
-    function_id_by_name, function_param_type_by_name, own_typed_fixture_db, struct_id_by_name,
-    trait_id_by_name_in_module,
+    assoc_type_id_in_trait, function_id_by_name, function_param_type_by_name,
+    own_typed_fixture_db, struct_id_by_name, trait_id_by_name_in_module,
 };
 
 #[test]
@@ -94,7 +94,7 @@ fn owner_reachability_excludes_trait_relation_to_ordinary_target() -> Result<(),
 #[test]
 fn owner_reachability_excludes_ordinary_relation_from_trait_bound_source() -> Result<(), DbError> {
     let db = own_typed_fixture_db("fixture_type_resolution_v2")?;
-    let owner_id = trait_id_by_name_in_module(&db, &["crate"], "LocalAssocBound")?;
+    let owner_id = assoc_type_id_in_trait(&db, &["crate"], "LocalAssocBound", "Output")?;
     let source_id = associated_type_bound_root(&db, owner_id)?;
     let invalid_target_id = struct_id_by_name(&db, "T")?;
 
@@ -129,11 +129,7 @@ fn associated_type_bound_root(db: &Database, owner_id: Uuid) -> Result<Uuid, DbE
         .find(|root| {
             root.role == TypeUseRole::AssociatedTypeBound
                 && root.coordinate
-                    == (TypeUseCoordinate::AssociatedTypeBoundSlot {
-                        associated_type_index: 0,
-                        associated_type_name: "Output".to_string(),
-                        bound_index: 0,
-                    })
+                    == (TypeUseCoordinate::AssociatedTypeBoundSlot { bound_index: 0 })
         })
         .cloned()
         .unwrap_or_else(|| {

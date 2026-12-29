@@ -204,6 +204,19 @@ pub(super) fn assoc_type_row_by_owner_name(
     Ok((to_uuid(&rows.rows[0][0])?, to_uuid(&rows.rows[0][1])?))
 }
 
+pub(super) fn assoc_type_id_in_trait(
+    db: &Database,
+    module_path: &[&str],
+    trait_name: &str,
+    name: &str,
+) -> Result<Uuid, DbError> {
+    let trait_id = trait_id_by_name_in_module(db, module_path, trait_name)?;
+    let script = format!(
+        r#"?[id] := *assoc_type {{ id, owner_id: to_uuid("{trait_id}"), name: "{name}" @ 'NOW' }}"#
+    );
+    exactly_one_uuid(db, &script, 0)
+}
+
 pub(super) fn associated_const_row_by_owner_name(
     db: &Database,
     owner_id: Uuid,

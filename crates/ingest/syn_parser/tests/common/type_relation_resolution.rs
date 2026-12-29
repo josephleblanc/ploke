@@ -885,18 +885,15 @@ impl<'a> FixtureGraphView<'a> {
                 Ok(SourceSlotRoot::Trait(trait_node.super_traits[index]))
             }
             TypeUseSourceSlot::AssociatedTypeBound(index) => {
-                let AnyNodeId::Trait(id) = owner else {
-                    panic!("AssociatedTypeBound source used with non-trait owner {owner:?}");
-                };
-                let trait_node = self
+                let mut types = self
                     .graph
                     .traits()
                     .iter()
-                    .find(|trait_node| trait_node.id == id)
-                    .expect("trait owner should exist");
-                Ok(SourceSlotRoot::Trait(
-                    trait_node.associated_type_bounds[index].bound_type_id,
-                ))
+                    .flat_map(|node| &node.assoc_types);
+                let node = types
+                    .find(|node| node.id.as_any() == owner)
+                    .unwrap_or_else(|| panic!("no associated type of a trait: {owner:?}"));
+                Ok(SourceSlotRoot::Trait(node.bounds[index].bound_type_id))
             }
             TypeUseSourceSlot::WherePredicateSubject(index) => {
                 let predicates = self.where_predicates_for_owner(owner);

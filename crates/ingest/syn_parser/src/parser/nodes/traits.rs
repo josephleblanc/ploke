@@ -1,5 +1,5 @@
 use crate::parser::type_slots::TraitTypeUseId;
-use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
 use ploke_core::TrackingHash;
@@ -35,11 +35,6 @@ pub struct TraitNode {
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(checked_by = TypeSlots)]
     pub super_traits: Vec<TraitTypeUseId>,
-    /// Trait-position bounds declared on associated types, e.g.
-    /// `trait TimeZone { type Offset: Offset; }`.
-    #[serde(default)]
-    #[expected(todo = ignored)]
-    pub associated_type_bounds: Vec<AssociatedTypeBound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     #[expected(todo = outline)]

@@ -974,6 +974,8 @@ struct AssociatedIterState {
     methods: usize,
     consts: usize,
     types: usize,
+    /// Within the type.
+    bounds: usize,
     item: MethodIterState,
 }
 
@@ -983,6 +985,7 @@ impl AssociatedIterState {
             methods: 0,
             consts: 0,
             types: 0,
+            bounds: 0,
             item: MethodIterState::new(),
         }
     }
@@ -1064,7 +1067,6 @@ enum DirectTypeUseIter<'a> {
         generic_state: GenericBoundIterState,
         where_state: WherePredicateIterState,
         super_idx: usize,
-        associated_type_bound_idx: usize,
         associated: AssociatedIterState,
     },
     Impl {
@@ -1150,7 +1152,6 @@ impl<'a> DirectTypeUseIter<'a> {
                     generic_state: GenericBoundIterState::new(),
                     where_state: WherePredicateIterState::new(),
                     super_idx: 0,
-                    associated_type_bound_idx: 0,
                     associated: AssociatedIterState::new(),
                 }
             }
@@ -1317,7 +1318,6 @@ impl Iterator for DirectTypeUseIter<'_> {
                 generic_state,
                 where_state,
                 super_idx,
-                associated_type_bound_idx,
                 associated,
             } => {
                 let owner = GenericParamOwnerId::from(node.id);
@@ -1337,14 +1337,6 @@ impl Iterator for DirectTypeUseIter<'_> {
                 if let Some(type_id) = node.super_traits.get(*super_idx).copied() {
                     *super_idx += 1;
                     return Some(trait_type_use_site(owner.into(), *module, type_id));
-                }
-                if let Some(bound) = node.associated_type_bounds.get(*associated_type_bound_idx) {
-                    *associated_type_bound_idx += 1;
-                    return Some(trait_type_use_site(
-                        owner.into(),
-                        *module,
-                        bound.bound_type_id,
-                    ));
                 }
                 next_associated_type_use(
                     *module,
@@ -1508,6 +1500,11 @@ fn next_associated_type_use(
         return Some(ordinary_type_use_site(node.id.into(), module, node.type_id));
     }
     while let Some(node) = types.get(state.types) {
+        if let Some(bound) = node.bounds.get(state.bounds) {
+            state.bounds += 1;
+            let owner = GenericParamOwnerId::from(node.id).into();
+            return Some(trait_type_use_site(owner, module, bound.bound_type_id));
+        }
         // The same parts as a function without parameters: generics, `where`, and one type.
         if let Some(site) = next_callable_type_use(
             GenericParamOwnerId::from(node.id),
@@ -1521,6 +1518,7 @@ fn next_associated_type_use(
             return Some(site);
         }
         state.types += 1;
+        state.bounds = 0;
         state.item = MethodIterState::new();
     }
     None

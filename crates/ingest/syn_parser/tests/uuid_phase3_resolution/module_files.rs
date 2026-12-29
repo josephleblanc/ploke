@@ -340,9 +340,8 @@ impl Glow for Lamp { #[cfg(windows)] type Off = u8; type On = u8; fn on(&self) {
         assert_eq!(node.methods.len(), 1, "{edition}");
         assert_eq!(node.assoc_consts.len(), 0, "{edition}");
         assert_eq!(node.assoc_types.len(), 1, "{edition}");
-        let bounds = node.associated_type_bounds.iter();
-        let bounds = bounds.map(|b| (b.associated_type_index, &*b.associated_type_name));
-        assert_eq!(bounds.collect::<Vec<_>>(), [(0, "On")], "{edition}");
+        assert_eq!(node.assoc_types[0].name, "On", "{edition}");
+        assert_eq!(node.assoc_types[0].bounds.len(), 1, "{edition}");
         assert_eq!(graph.macro_calls().len(), 0, "{edition}");
     }
 }

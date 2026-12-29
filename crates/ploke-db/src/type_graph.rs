@@ -55,8 +55,6 @@ pub enum TypeUseCoordinate {
         bound_index: u32,
     },
     AssociatedTypeBoundSlot {
-        associated_type_index: u32,
-        associated_type_name: String,
         bound_index: u32,
     },
 }
@@ -358,13 +356,11 @@ impl Database {
                 let row = self.one_coordinate_row(
                     type_use_id,
                     "type_use_associated_type_bound_slot",
-                    "associated_type_index, associated_type_name, bound_index",
+                    "bound_index",
                     role,
                 )?;
                 Ok(TypeUseCoordinate::AssociatedTypeBoundSlot {
-                    associated_type_index: required_index(&row[0])?,
-                    associated_type_name: to_string(&row[1])?,
-                    bound_index: required_index(&row[2])?,
+                    bound_index: required_index(&row[0])?,
                 })
             }
             TypeUseRole::FunctionReturn
@@ -803,14 +799,17 @@ impl Database {
             );
         }
 
+        // What an alias stands for, and not its bounds.
+        let mut alias_uses = self.type_uses_for_owner(owner_id)?;
+        alias_uses.retain(|root| root.role == TypeUseRole::TypeAliasTarget);
+        let alias_uses: Vec<_> = alias_uses.iter().map(|root| root.id).collect();
         for target in self.type_targets_reachable_from_owner(owner_id)? {
-            let relation = if self.is_type_alias(owner_id)? {
-                let relation = if self.is_const_generic_alias(owner_id)? {
+            let relation = if alias_uses.contains(&target.type_use_id) {
+                if self.is_const_generic_alias(owner_id)? {
                     TypeContextRelation::ConstGenericAlias
                 } else {
                     TypeContextRelation::AliasExpansion
-                };
-                relation
+                }
             } else if target.depth == 0 && !owner_is_field {
                 TypeContextRelation::TypeDefinitionImpact
             } else {
@@ -850,7 +849,7 @@ impl Database {
         }
 
         self.expand_transparent_wrapper_target_users(target_id, options, candidates)?;
-        self.expand_target_fields(target_id, options, candidates)?;
+        self.expand_target_parts(target_id, options, candidates)?;
 
         if options.include_impls {
             self.expand_trait_impl_context(target_id, options, candidates)?;
@@ -940,7 +939,8 @@ impl Database {
         Ok(())
     }
 
-    fn expand_target_fields(
+    /// The fields of a struct or union, and the associated types of a trait, with their types and bounds.
+    fn expand_target_parts(
         &self,
         target_id: Uuid,
         options: TypeContextOptions,
@@ -953,25 +953,26 @@ impl Database {
         );
 
         let rows = self.run_script(
-            r#"?[field_id] :=
-                target_id = $target_id,
-                *field { id: field_id, owner_id: target_id @ 'NOW' }
-            :sort field_id"#,
+            r#"
+            part[id] := *field { id, owner_id: $target_id @ 'NOW' }
+            part[id] := *trait { id: $target_id @ 'NOW' }, *assoc_type { id, owner_id: $target_id @ 'NOW' }
+            ?[id] := part[id]
+            :sort id"#,
             params,
             ScriptMutability::Immutable,
         )?;
 
         for row in &rows.rows {
-            let field_id = to_uuid(&row[0])?;
+            let part_id = to_uuid(&row[0])?;
             self.insert_type_context_candidate(
                 candidates,
-                field_id,
+                part_id,
                 TypeContextRelation::UsesTypeNested,
                 1,
                 options,
             );
 
-            for target in self.type_targets_reachable_from_owner(field_id)? {
+            for target in self.type_targets_reachable_from_owner(part_id)? {
                 self.insert_type_context_candidate(
                     candidates,
                     target.target_id,
@@ -1081,21 +1082,6 @@ impl Database {
             .entry((node_id, relation))
             .and_modify(|current| *current = (*current).min(distance))
             .or_insert(distance);
-    }
-
-    fn is_type_alias(&self, node_id: Uuid) -> Result<bool, DbError> {
-        let mut params = BTreeMap::new();
-        params.insert("id".to_string(), DataValue::Uuid(UuidWrapper(node_id)));
-
-        let rows = self.run_script(
-            r#"
-            alias[id] := *type_alias { id @ 'NOW' }
-            alias[id] := *assoc_type { id @ 'NOW' }
-            ?[id] := id = $id, alias[id]"#,
-            params,
-            ScriptMutability::Immutable,
-        )?;
-        Ok(!rows.rows.is_empty())
     }
 
     fn is_field(&self, node_id: Uuid) -> Result<bool, DbError> {
