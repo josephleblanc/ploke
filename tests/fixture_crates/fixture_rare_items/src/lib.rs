@@ -9,6 +9,8 @@ mod functions;
 mod imports;
 mod macro_calls;
 mod modules;
+#[path = "placed/elsewhere.rs"]
+mod mounted;
 mod nested_blocks;
 mod parts;
 mod traits;
