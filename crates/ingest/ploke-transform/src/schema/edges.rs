@@ -10,6 +10,7 @@ use super::*;
 use crate::transform::PutRow;
 use cozo::{Db, MemStorage};
 use itertools::Itertools;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
@@ -33,6 +34,56 @@ define_schema!(TypeRelationSchema {
     source_kind: "String",
     target_kind: "String"
 });
+
+macro_rules! type_use_roles {
+    ($($Role:ident),+ $(,)?) => {
+        /// The place in an item where a type is written: the `role` of a `type_use` row.
+        ///
+        /// The transform writes it and `ploke-db` reads it, both by this one list.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum TypeUseRole {
+            $($Role),+
+        }
+
+        impl TypeUseRole {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$Role => stringify!($Role)),+
+                }
+            }
+
+            /// The role with this name, if there is one.
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($Role) => Some(Self::$Role),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+type_use_roles! {
+    FunctionParam,
+    FunctionReturn,
+    MethodParam,
+    MethodReturn,
+    FieldType,
+    TypeAliasTarget,
+    ImplSelf,
+    ImplTrait,
+    TraitSuper,
+    AssociatedTypeBound,
+    ConstType,
+    StaticType,
+    GenericBound,
+    GenericParamBound,
+    GenericParamDefault,
+    ConstParamType,
+    WherePredicateSubject,
+    WherePredicateBound,
+    WhereGenericParamBound,
+}
 
 pub struct TypeUseSchema;
 
@@ -60,13 +111,13 @@ impl TypeUseSchema {
         id: cozo::DataValue,
         owner_id: cozo::DataValue,
         root_type_id: cozo::DataValue,
-        role: &'static str,
+        role: TypeUseRole,
     ) -> Result<(), TransformError> {
         let mut params = BTreeMap::new();
         params.insert("id".to_string(), id);
         params.insert("owner_id".to_string(), owner_id);
         params.insert("root_type_id".to_string(), root_type_id);
-        params.insert("role".to_string(), cozo::DataValue::from(role));
+        params.insert("role".to_string(), cozo::DataValue::from(role.as_str()));
 
         db.put_row(Self::RELATION, params)
     }

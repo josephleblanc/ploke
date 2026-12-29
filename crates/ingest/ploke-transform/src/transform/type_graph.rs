@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     error::TransformError,
-    schema::edges::{TypeContainsSchema, TypeUseSchema},
+    schema::edges::{TypeContainsSchema, TypeUseRole, TypeUseSchema},
     transform::PutRow,
 };
 
@@ -26,51 +26,6 @@ use crate::{
 // and `type_relation` rows before DB/RAG/TUI tests consume them. Keep new
 // containment kinds or root roles reflected there instead of adding ad hoc
 // downstream-only expectations.
-
-#[derive(Debug, Clone, Copy)]
-enum TypeUseRole {
-    FunctionParam,
-    FunctionReturn,
-    MethodParam,
-    MethodReturn,
-    FieldType,
-    TypeAliasTarget,
-    ImplSelf,
-    ImplTrait,
-    TraitSuper,
-    AssociatedTypeBound,
-    ConstType,
-    StaticType,
-    GenericBound,
-    GenericParamBound,
-    WherePredicateSubject,
-    WherePredicateBound,
-    WhereGenericParamBound,
-}
-
-impl TypeUseRole {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::FunctionParam => "FunctionParam",
-            Self::FunctionReturn => "FunctionReturn",
-            Self::MethodParam => "MethodParam",
-            Self::MethodReturn => "MethodReturn",
-            Self::FieldType => "FieldType",
-            Self::TypeAliasTarget => "TypeAliasTarget",
-            Self::ImplSelf => "ImplSelf",
-            Self::ImplTrait => "ImplTrait",
-            Self::TraitSuper => "TraitSuper",
-            Self::AssociatedTypeBound => "AssociatedTypeBound",
-            Self::ConstType => "ConstType",
-            Self::StaticType => "StaticType",
-            Self::GenericBound => "GenericBound",
-            Self::GenericParamBound => "GenericParamBound",
-            Self::WherePredicateSubject => "WherePredicateSubject",
-            Self::WherePredicateBound => "WherePredicateBound",
-            Self::WhereGenericParamBound => "WhereGenericParamBound",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 enum TypeContainmentKind {
@@ -321,6 +276,32 @@ impl TypeUseRecord {
                 generic_param_index,
                 bound_index,
             },
+        )
+    }
+
+    /// `u8` in `struct S<T = u8>`. The parameter is the owner, and its row has the item and the index.
+    fn generic_param_default(
+        generic_param_id: impl Into<AnyNodeId>,
+        root_type_id: impl ToCozoUuid,
+    ) -> Self {
+        Self::new(
+            generic_param_id,
+            root_type_id,
+            TypeUseRole::GenericParamDefault,
+            TypeUseCoordinateRecord::None,
+        )
+    }
+
+    /// `usize` in `struct S<const N: usize>`. The parameter is the owner here too.
+    fn const_param_type(
+        generic_param_id: impl Into<AnyNodeId>,
+        root_type_id: impl ToCozoUuid,
+    ) -> Self {
+        Self::new(
+            generic_param_id,
+            root_type_id,
+            TypeUseRole::ConstParamType,
+            TypeUseCoordinateRecord::None,
         )
     }
 
@@ -614,14 +595,33 @@ fn transform_assoc_type_type_uses(
     Ok(())
 }
 
+/// The types in the declarations of generic parameters: bounds, defaults, and the types of constants.
 fn transform_generic_bound_type_uses(
     db: &impl PutRow,
     owner_id: AnyNodeId,
     generic_params: &[GenericParamNode],
 ) -> Result<(), TransformError> {
     for (generic_param_index, generic_param) in generic_params.iter().enumerate() {
-        let GenericParamKind::Type { bounds, .. } = &generic_param.kind else {
-            continue;
+        let bounds = match &generic_param.kind {
+            GenericParamKind::Type {
+                bounds, default, ..
+            } => {
+                if let Some(default) = *default {
+                    insert_type_use(
+                        db,
+                        TypeUseRecord::generic_param_default(generic_param.id, default),
+                    )?;
+                }
+                bounds
+            }
+            GenericParamKind::Const { type_id, .. } => {
+                insert_type_use(
+                    db,
+                    TypeUseRecord::const_param_type(generic_param.id, *type_id),
+                )?;
+                continue;
+            }
+            GenericParamKind::Lifetime { .. } => continue,
         };
 
         for (bound_idx, bound) in bounds.iter().copied().enumerate() {
@@ -688,7 +688,7 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
         DataValue::Uuid(UuidWrapper(record.id)),
         DataValue::Uuid(UuidWrapper(record.owner_id)),
         DataValue::Uuid(UuidWrapper(record.root_type_id)),
-        record.role.as_str(),
+        record.role,
     )?;
 
     let type_use_id = DataValue::Uuid(UuidWrapper(record.id));
