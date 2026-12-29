@@ -59,7 +59,7 @@ fn target_paths_recursive_query(owner_id: uuid::Uuid) -> String {
                 parent_type_id,
                 child_type_id: terminal_type_id,
                 kind,
-                position @ 'NOW'
+                place @ 'NOW'
             }},
             depth = previous_depth + 1
 
@@ -107,7 +107,7 @@ fn target_paths_fixed_rule_query(owner_id: uuid::Uuid) -> String {
             *type_use {{ id: type_use_id, owner_id, root_type_id, role @ 'NOW' }}
 
         contains[parent_type_id, child_type_id] :=
-            *type_contains {{ parent_type_id, child_type_id, kind, position @ 'NOW' }}
+            *type_contains {{ parent_type_id, child_type_id, kind, place @ 'NOW' }}
 
         ?[
             type_use_id,

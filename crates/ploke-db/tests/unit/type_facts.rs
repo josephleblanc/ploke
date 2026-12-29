@@ -16,7 +16,7 @@ fn stored(edition: &str, lib: &str) -> Database {
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("lib.rs");
     let output = syn_parser::try_run_phases_and_merge(dir.path());
-    let mut output = output.expect("the package parses");
+    let mut output = output.unwrap_or_else(|error| panic!("{edition}: {lib}: {error}"));
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
     let db = Database::init_with_schema().expect("database");
@@ -26,38 +26,157 @@ fn stored(edition: &str, lib: &str) -> Database {
 
 /// The rows that `script` finds for `lib` in edition 2015 and in 2021, each as a line of text.
 fn rows(lib: &str, script: &str) -> [Vec<String>; 2] {
-    ["2015", "2021"].map(|edition| {
-        let found = stored(edition, lib).raw_query(script).expect("rows");
-        let lines = found.rows.iter().map(|row| {
-            let words = row.iter().map(|value| match value {
-                DataValue::Str(text) => text.to_string(),
-                other => other.to_string(),
-            });
-            words.collect::<Vec<_>>().join(" ")
+    ["2015", "2021"].map(|edition| rows_in(edition, lib, script))
+}
+
+fn rows_in(edition: &str, lib: &str, script: &str) -> Vec<String> {
+    let found = stored(edition, lib).raw_query(script).expect("rows");
+    let lines = found.rows.iter().map(|row| {
+        let words = row.iter().map(|value| match value {
+            DataValue::Str(text) => text.to_string(),
+            other => other.to_string(),
         });
-        lines.collect()
-    })
+        words.collect::<Vec<_>>().join(" ")
+    });
+    lines.collect()
 }
 
 /// The parts of the second parameter of `f`.
-const PARTS: &str = r#"?[kind, position, path] := *function{id, name: "f" @ 'NOW'},
+const PARTS: &str = r#"?[kind, place, path] := *function{id, name: "f" @ 'NOW'},
     *param{function_id: id, param_index: 1, type_id @ 'NOW'},
-    *type_contains{parent_type_id: type_id, child_type_id: child, kind, position @ 'NOW'},
+    *type_contains{parent_type_id: type_id, child_type_id: child, kind, place @ 'NOW'},
     *named_type{type_id: child, path @ 'NOW'}
-    :order kind, position"#;
+    :order kind, place"#;
 
 #[test]
 fn fn_pointer_alone() {
     let lib = "pub fn f(_: u8, _: fn(u8, u16)) {}\n";
-    let expected = [r#"FunctionParam 0 ["u8"]"#, r#"FunctionParam 1 ["u16"]"#];
+    let expected = [
+        r#"FunctionParam [0] ["u8"]"#,
+        r#"FunctionParam [1] ["u16"]"#,
+    ];
     assert_eq!(rows(lib, PARTS), [expected; 2]);
 }
 
 #[test]
 fn fn_pointer_second() {
     let lib = "pub fn f(_: fn(u8) -> u16, _: fn(u8, u16)) {}\n";
-    let expected = [r#"FunctionParam 0 ["u8"]"#, r#"FunctionParam 1 ["u16"]"#];
+    let expected = [
+        r#"FunctionParam [0] ["u8"]"#,
+        r#"FunctionParam [1] ["u16"]"#,
+    ];
     assert_eq!(rows(lib, PARTS), [expected; 2]);
+}
+
+/// What the type of the second parameter of `f` has in its brackets, or the bound if it is `impl Bound`. A type
+/// is given by its path.
+const ARGUMENTS: &str = r#"
+    type[type_id] := *function{id, name: "f" @ 'NOW'},
+        *param{function_id: id, param_index: 1, type_id @ 'NOW'}
+    type[bound] := type[id],
+        *type_contains{parent_type_id: id, child_type_id: bound, kind: "TraitBound" @ 'NOW'}
+    path[type_id, path] := *named_type{type_id, path @ 'NOW'}
+    path[type_id, path] := *trait_bound_type{type_id, path @ 'NOW'}
+    ?[place, kind, name, text] := type[id], name = null,
+        *type_contains{parent_type_id: id, child_type_id: child, kind, place @ 'NOW'}, path[child, text],
+        kind != "TraitBound"
+    ?[place, kind, name, text] := type[id], *path_argument{type_id: id, place, kind, name, text @ 'NOW'}
+    :order place, kind"#;
+
+fn arguments(written: &str) -> String {
+    format!("pub fn f<'a, 'b, T>(_: u8, _: {written}) {{}}\n")
+}
+
+/// Whatever stands in the brackets of a path is in the rows, each part with its place.
+#[test]
+fn path_arguments() {
+    // `syn` 1, which reads edition 2015, does not know the last three.
+    let cases: [(&str, &[&str]); 9] = [
+        ("A", &[]),
+        ("A<>", &["[0] Angle null null"]),
+        ("F()", &["[0] Paren null null"]),
+        (
+            "F(u8) -> u16",
+            &[
+                "[0] Paren null null",
+                r#"[0, 0] ParenInput null ["u8"]"#,
+                r#"[0, 1] ParenOutput null ["u16"]"#,
+            ],
+        ),
+        (
+            "A<'a, u8, 3, { 1 + 2 }>",
+            &[
+                "[0, 0] Lifetime a null",
+                r#"[0, 1] Argument null ["u8"]"#,
+                "[0, 2] Const null 3",
+                "[0, 3] Const null { 1 + 2 }",
+            ],
+        ),
+        (
+            "A<u8>::B::C<u8>",
+            &[
+                r#"[0, 0] Argument null ["u8"]"#,
+                r#"[2, 0] Argument null ["u8"]"#,
+            ],
+        ),
+        (
+            "Tr<X = u8, Y = 3>",
+            &[
+                r#"[0, 0] AssocType null ["u8"]"#,
+                "[0, 0] AssocType X null",
+                "[0, 1] AssocConst Y 3",
+            ],
+        ),
+        (
+            "Tr<X<'a, u8> = u16>",
+            &[
+                r#"[0, 0] AssocType null ["u16"]"#,
+                "[0, 0] AssocType X null",
+                "[0, 0, 0] Lifetime a null",
+                r#"[0, 0, 1] Argument null ["u8"]"#,
+            ],
+        ),
+        (
+            "Tr<X<'a>: Copy + 'b>",
+            &[
+                "[0, 0] AssocBound X null",
+                "[0, 0, 0] Lifetime a null",
+                r#"[0, 0, 1] AssocBound null ["Copy"]"#,
+                "[0, 0, 2] LifetimeBound b null",
+            ],
+        ),
+    ];
+    for (index, (written, expected)) in cases.iter().enumerate() {
+        let editions = if index < 6 {
+            &["2015", "2021"][..]
+        } else {
+            &["2021"]
+        };
+        for edition in editions {
+            let found = rows_in(edition, &arguments(&format!("impl {written}")), ARGUMENTS);
+            assert_eq!(found, *expected, "{written} in edition {edition}");
+        }
+    }
+}
+
+/// `Out` has no arguments, and those of the trait are with the trait.
+#[test]
+fn projection_rows() {
+    let projection = "<T as ::a::Conv<u8>>::Out";
+    let expected = [
+        r#"[] QualifiedSelf null ["T"]"#,
+        r#"[] QualifiedTrait null ["a", "Conv"]"#,
+    ];
+    assert_eq!(rows(&arguments(projection), ARGUMENTS), [expected; 2]);
+    let lib = format!("pub fn f<T>(_: {projection}, _: <T>::Out, _: ::b::Out) {{}}\n");
+    let script =
+        "?[path, global] := *named_type{path, global @ 'NOW'}, path != ['T'], path != ['u8']";
+    let expected = [
+        r#"["Out"] false"#,
+        r#"["a", "Conv"] true"#,
+        r#"["b", "Out"] true"#,
+    ];
+    assert_eq!(rows(&lib, script), [expected; 2]);
 }
 
 #[test]
@@ -221,7 +340,7 @@ fn bound_index() {
         found[place, index] := *type_use_trait_super_slot{supertrait_index: index @ 'NOW'}, place = "super"
         found[place, index] := *type_use_where_bound_slot{bound_index: index @ 'NOW'}, place = "where"
         found[place, index] := *type_use_associated_type_bound_slot{bound_index: index @ 'NOW'}, place = "assoc"
-        found[place, index] := *type_contains{kind: "TraitBound", position: index @ 'NOW'}, place = "impl"
+        found[place, index] := *type_contains{kind: "TraitBound", place: at @ 'NOW'}, index = first(at), place = "impl"
         ?[place, index] := found[place, index]"#;
     let expected = ["assoc 1", "impl 1", "parameter 1", "super 1", "where 1"];
     assert_eq!(rows(lib, script), [expected; 2]);

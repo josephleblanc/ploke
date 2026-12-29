@@ -6,6 +6,7 @@ use crate::define_schema;
 /// "info"
 pub fn create_and_insert_types(db: &Db<MemStorage>) -> Result<(), TransformError> {
     NamedTypeSchema::SCHEMA.create_and_insert(db)?;
+    PathArgumentSchema::SCHEMA.create_and_insert(db)?;
     ReferenceTypeSchema::SCHEMA.create_and_insert(db)?;
     SliceTypeSchema::SCHEMA.create_and_insert(db)?;
     ArrayTypeSchema::SCHEMA.create_and_insert(db)?;
@@ -27,7 +28,19 @@ define_schema!(NamedTypeSchema {
     "named_type",
     type_id: "Uuid",
     path: "[String]",
-    is_fully_qualified: "Bool",
+    global: "Bool",
+});
+
+// What `type_contains` does not say about the arguments of a `named_type` or `trait_bound_type`. The place is
+// that of `TypePath::visit_arguments`. A type in the arguments has only its row in `type_contains`; for
+// `Item = T` that has `T`, and this the name `Item` with the same place.
+define_schema!(PathArgumentSchema {
+    "path_argument" keyed_by [place],
+    type_id: "Uuid",
+    place: "[Int]",
+    kind: "String",
+    name: "String?",
+    text: "String?",
 });
 
 define_schema!(ReferenceTypeSchema {
@@ -104,8 +117,7 @@ define_schema!(TraitBoundTypeSchema {
     "trait_bound_type",
     type_id: "Uuid",
     path: "[String]",
-    is_fully_qualified: "Bool",
-    related_types: "[Uuid]?"
+    global: "Bool",
 });
 
 define_schema!(ParenTypeSchema {

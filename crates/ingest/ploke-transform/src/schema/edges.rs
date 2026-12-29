@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
+use syn_parser::parser::type_nodes::TypeContainmentKind;
 use syn_parser::utils::LogStyle;
 
 define_schema!(SyntacticRelationSchema {
@@ -345,6 +346,14 @@ fn int(value: usize) -> cozo::DataValue {
     cozo::DataValue::from(value as i64)
 }
 
+pub(crate) fn int_list(values: &[usize]) -> cozo::DataValue {
+    cozo::DataValue::List(values.iter().copied().map(int).collect())
+}
+
+/// The place is that of `TypeNode::visit_children`.
+///
+/// For the arguments of a path it is that of the rows in `path_argument`, which has the rest of what is
+/// written there: names, lifetimes and values.
 pub struct TypeContainsSchema;
 
 impl TypeContainsSchema {
@@ -356,7 +365,7 @@ impl TypeContainsSchema {
                 parent_type_id: Uuid,
                 child_type_id: Uuid,
                 kind: String,
-                position: Int,
+                place: [Int],
                 at: Validity
             }"#,
             BTreeMap::new(),
@@ -369,17 +378,14 @@ impl TypeContainsSchema {
         db: &impl PutRow,
         parent_type_id: cozo::DataValue,
         child_type_id: cozo::DataValue,
-        kind: &'static str,
-        position: Option<usize>,
+        kind: TypeContainmentKind,
+        place: &[usize],
     ) -> Result<(), TransformError> {
         let mut params = BTreeMap::new();
         params.insert("parent_type_id".to_string(), parent_type_id);
         params.insert("child_type_id".to_string(), child_type_id);
-        params.insert("kind".to_string(), cozo::DataValue::from(kind));
-        params.insert(
-            "position".to_string(),
-            cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
-        );
+        params.insert("kind".to_string(), cozo::DataValue::from(kind.as_str()));
+        params.insert("place".to_string(), int_list(place));
 
         db.put_row(Self::RELATION, params)
     }

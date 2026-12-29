@@ -452,7 +452,7 @@ fn linked(output: &ParserOutput, root: &str) -> Vec<String> {
                 };
                 Some(format!(
                     "{} -> {}",
-                    node.path.join("::"),
+                    node.path.names().join("::"),
                     item(target.as_any())
                 ))
             }
@@ -593,7 +593,7 @@ fn check(a: LibLamp, b: targets::shared::Lamp, c: targets::Lamp, d: shared::Lamp
             };
             let from_library = target.as_any() == lamp_of("src/lib.rs");
             assert!(from_library || target.as_any() == lamp_of("src/main.rs"));
-            Some((node.path.join("::"), from_library))
+            Some((node.path.names().join("::"), from_library))
         })
         .collect();
     let expected = [

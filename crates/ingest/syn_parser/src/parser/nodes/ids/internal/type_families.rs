@@ -922,7 +922,9 @@ define_node_type_target_family!(
 mod tests {
     use super::*;
     use crate::parser::nodes::{ModuleNodeId, SyntaxNode, TypeSyntax};
-    use crate::parser::type_nodes::{NamedType, NeverType, TraitBoundType};
+    use crate::parser::type_nodes::{
+        NamedType, NeverType, PathSegment, SegmentArguments, TraitBoundType, TypePath,
+    };
     use ploke_core::NodeId;
     use uuid::Uuid;
 
@@ -934,21 +936,26 @@ mod tests {
         SyntaxNode::new(ModuleNodeId::create(synthetic_node_id()).into(), syntax).id()
     }
 
+    fn path(name: &str) -> TypePath {
+        TypePath {
+            global: false,
+            segments: vec![PathSegment {
+                name: name.into(),
+                arguments: SegmentArguments::None,
+            }],
+        }
+    }
+
     fn named_id() -> NamedTypeId {
         node_id(NamedType {
-            path: vec!["Example".into()],
-            is_fully_qualified: false,
-            qualified_self: None,
-            qualified_trait: None,
-            arguments: Vec::new(),
+            path: path("Example"),
+            qualified: None,
         })
     }
 
     fn bound_id() -> TraitBoundTypeId {
         node_id(TraitBoundType {
-            path: vec!["Display".into()],
-            is_fully_qualified: false,
-            arguments: Vec::new(),
+            path: path("Display"),
         })
     }
 

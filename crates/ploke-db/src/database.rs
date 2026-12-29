@@ -62,6 +62,7 @@ fn is_typed_type_graph_relation(relation: &str) -> bool {
         "type_relation"
             | "type_use"
             | "type_contains"
+            | "path_argument"
             | "type_use_param_slot"
             | "type_use_field_slot"
             | "type_use_trait_super_slot"

@@ -1321,8 +1321,8 @@ impl<'a> FixtureGraphView<'a> {
 
     fn source_path_matches(self, source: AnyTypeId, expected_path: &[&str]) -> bool {
         self.type_node(source).is_some_and(|node| match node {
-            TypeNode::Named(node) => path_matches(&node.path, expected_path),
-            TypeNode::TraitBound(node) => path_matches(&node.path, expected_path),
+            TypeNode::Named(node) => node.path.names() == expected_path,
+            TypeNode::TraitBound(node) => node.path.names() == expected_path,
             _ => false,
         })
     }
@@ -1416,14 +1416,6 @@ where
 {
     iter.exactly_one()
         .unwrap_or_else(|err| panic!("Expected exactly one {}; found {}", label(), err.count()))
-}
-
-fn path_matches(actual: &[String], expected: &[&str]) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .map(String::as_str)
-            .eq(expected.iter().copied())
 }
 
 fn format_relation_rows(rows: &[TypeRelation]) -> String {
