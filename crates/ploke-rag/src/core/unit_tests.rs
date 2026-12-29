@@ -1731,6 +1731,33 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         Ok(())
     }
 
+    /// Keyword search works without embeddings, and so do the related items of what it finds.
+    #[cfg(feature = "typed_type_graph")]
+    #[tokio::test]
+    async fn expansion_needs_no_embeddings() -> Result<(), Error> {
+        init_tracing_once();
+        let db = Arc::new(Database::new(setup_db_full_multi_embedding(
+            "fixture_nodes",
+        )?));
+        let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
+        let rag = init_test_rag_mock(Arc::clone(&db));
+        let bare = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        assert!(bare.0.len() > 1, "nothing related to the seed");
+
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let items = db.get_common_nodes()?;
+        let vectors = items.rows.iter().map(|row| {
+            let id = to_uuid(&row[0]).map_err(Error::from)?;
+            Ok((id, vec![0.5; dims]))
+        });
+        db.update_embeddings_batch(vectors.collect::<Result<_, Error>>()?)?;
+        let embedded = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        assert_eq!(bare, embedded);
+        Ok(())
+    }
+
     /// Type parameters and fields are found too, but have no code to show.
     #[cfg(feature = "typed_type_graph")]
     #[tokio::test]
