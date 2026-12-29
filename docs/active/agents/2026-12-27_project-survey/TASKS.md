@@ -120,3 +120,14 @@ The order of unattended work is in [RUN.md](RUN.md).
 - [x] 7.14 Associated consts and types with their own IDs, nodes and tables (F64, 2026-12-28)
 - [x] 7.16 Design documents (2026-12-28): [macro expansion](design-macro-expansion.md), [call graph](design-call-graph.md), [parser as checker](design-parser-as-checker.md). They await the owner
 - [ ] 7.10 Call graph from scratch, not from PR 74 (owner, 2026-12-28). After macro expansion
+
+## Phase 8: fill the gaps in the parser's node tests (owner wants it soon, 2026-12-29; wait for the go-ahead)
+
+Pattern (owner): the existing macros that regenerate the node ID and compare exact values, such as `paranoid_test_fields_and_values!` with its `ParanoidArgs` and `Expected*Node` tables. Use or extend them for the remaining gaps where possible.
+
+- [ ] 8.1 Port the switched-off tests worth keeping: type aliases, unions, macros and struct fields first. List and grouping: [test-triage.md](test-triage.md). Delete none without the owner
+- [ ] 8.2 Item kinds without an `Expected*Node`: impls (`nodes/impls.rs` is a stub), macros, associated consts and types
+- [ ] 8.3 Values the macros do not compare: text ranges (`verify_span` in `tests/common/mod.rs` has no caller), names and types of fields and parameters, hash values
+- [ ] 8.4 Expected values for cases the fixtures already contain: functions with a doc comment (`file_dir_detection`, mock `serde`), structs and methods under a `cfg` (`fixture_conflation`)
+- [ ] 8.5 Proposed, not decided: share the tables behind a test-only feature, and compare the stored rows of the same fixtures with them
+- [ ] 8.6 Proposed, not decided: compare links with rustc in `cargo xtask compare-rustc`, and add a small fixture for each fault found
