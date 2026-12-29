@@ -1,3 +1,4 @@
+use derive_test_helpers::ExpectedData;
 use ploke_core::TypeId;
 
 use serde::{Deserialize, Serialize};
@@ -26,9 +27,11 @@ pub struct GenericParamNode {
 
 /// A type predicate from a `where` clause, such as `where T: Clone` or
 /// `where Vec<T>: LocalTrait`.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct TypeWherePredicate {
+    #[expected(checked_by = TypeSlots)]
     pub subject: OrdinaryTypeUseId,
+    #[expected(checked_by = TypeSlots)]
     pub bounds: Vec<TraitTypeUseId>,
 }
 

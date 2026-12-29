@@ -31,7 +31,7 @@
 //! *   `imports: Vec<ImportNode>`: Covered by `ExpectedModuleNode.imports_count`. Good coverage (modules with 0, 1, or 2 imports are tested).
 //! *   `exports: Vec<ImportNodeId>`: Covered by `ExpectedModuleNode.exports_count`. Currently always 0 as Phase 2 does not populate `exports`. This is a known limitation.
 //! *   `span: (usize, usize)`: Not directly asserted by value.
-//! *   `tracking_hash: Option<TrackingHash>`: Covered by `ExpectedModuleNode.tracking_hash_check`. Excellent coverage (checked for `Some` on declarations/inline modules, and `None` for file-based root module definitions as per current implementation).
+//! *   `tracking_hash: Option<TrackingHash>`: Covered by `ExpectedModuleNode.tracking_hash_is_some`. Excellent coverage (checked for `Some` on declarations/inline modules, and `None` for file-based root module definitions as per current implementation).
 //! *   `module_def: ModuleKind`:
 //!     *   `mod_disc: ModDisc`: Excellent coverage (all three variants `FileBased`, `Inline`, `Declaration` are tested).
 //!     *   `expected_file_path_suffix: Option<&'static str>`: Excellent coverage (checked for `FileBased` modules, `None` for others).
@@ -79,17 +79,18 @@
 //! *   If precise span checking for module declarations or inline blocks becomes critical, consider adding specific assertions for `declaration_span` or `inline_span`, possibly through an extension to `ExpectedModuleNode` or separate, targeted tests.
 //! *   Add tests for modules containing `extern crate` items, ensuring they are correctly included in `items_count` and that the corresponding `ImportNode` is created.
 //! *   Add tests for modules that are part of a `#[cfg_attr(..., path = "...")]` scenario.
+use crate::common::table_checks::parsed_fixture;
 use crate::common::{ParanoidArgs, new_path_attribute};
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
+use syn_parser::parser::expect::ExpectedModuleDef;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{ExpectedModuleNode, ModDisc};
 use syn_parser::parser::types::VisibilityKind;
 
 // macro-related imports
 use crate::paranoid_test_fields_and_values;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 
 pub const LOG_TEST_MODULE: &str = "log_test_module";
 
@@ -101,18 +102,19 @@ lazy_static! {
         // Key format: "decl::{file_where_decl_is}::{module_name_at_decl}"
         m.insert("decl::main_rs::top_pub_mod", ExpectedModuleNode {
             name: "top_pub_mod", // Name of the module as declared
-            path: &["crate", "top_pub_mod"], // Canonical path of the module
+            path: vec!["crate", "top_pub_mod"], // Canonical path of the module
             visibility: VisibilityKind::Public, // Visibility of the `mod ...;` statement
             attributes: vec![],
             docstring: None,
             imports_count: 0, // Declarations should have 0 imports
             exports_count: 0,
-            tracking_hash_check: true, // Declarations have a tracking hash
-            mod_disc: ModDisc::Declaration,
-            expected_file_path_suffix: None, // Not FileBased
-            items_count: 0, // Declarations don't have items in ModuleNode.items directly
-            file_attrs_count: 0, // Not FileBased
-            file_docs_is_some: false, // Not FileBased
+            tracking_hash_is_some: true, // Declarations have a tracking hash
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration,
+                expected_file_path_suffix: None, // Not FileBased
+                items_count: 0, // Declarations don't have items in ModuleNode.items directly
+                file_attrs_count: 0, // Not FileBased
+                file_docs_is_some: false, // Not FileBased
+            },
             cfgs: vec![],
         });
 
@@ -120,165 +122,167 @@ lazy_static! {
         // Key format: "file::{path_to_definition_file}::{module_name_as_per_file_rules}"
         m.insert("file::top_pub_mod_rs::top_pub_mod", ExpectedModuleNode {
             name: "top_pub_mod", // Name of the module (often from file stem or parent decl)
-            path: &["crate", "top_pub_mod"], // Canonical path
+            path: vec!["crate", "top_pub_mod"], // Canonical path
             visibility: VisibilityKind::Inherited, // File-level module definitions have inherited visibility
             attributes: vec![],
             docstring: None,
             imports_count: 0, // No imports directly in top_pub_mod.rs
             exports_count: 0,
-            tracking_hash_check: true, // File-level root module definitions don't have a separate tracking hash in current impl
-            mod_disc: ModDisc::FileBased,
-            expected_file_path_suffix: Some("file_dir_detection/src/top_pub_mod.rs"), // Relative to fixture root
-            items_count: 6, // top_pub_func, duplicate_name, top_pub_priv_func, mod nested_pub, mod nested_priv, mod path_visible_mod
-            file_attrs_count: 0, // No file-level attributes in top_pub_mod.rs
-            file_docs_is_some: false, // No file-level doc comments in top_pub_mod.rs
+            tracking_hash_is_some: true, // File-level root module definitions don't have a separate tracking hash in current impl
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased,
+                expected_file_path_suffix: Some("file_dir_detection/src/top_pub_mod.rs"), // Relative to fixture root
+                items_count: 6, // top_pub_func, duplicate_name, top_pub_priv_func, mod nested_pub, mod nested_priv, mod path_visible_mod
+                file_attrs_count: 0, // No file-level attributes in top_pub_mod.rs
+                file_docs_is_some: false, // No file-level doc comments in top_pub_mod.rs
+            },
             cfgs: vec![],
         });
 
         // --- main.rs declarations ---
         m.insert("decl::main_rs::top_priv_mod", ExpectedModuleNode {
             name: "top_priv_mod",
-            path: &["crate", "top_priv_mod"],
+            path: vec!["crate", "top_priv_mod"],
             visibility: VisibilityKind::Inherited,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("decl::main_rs::crate_visible_mod", ExpectedModuleNode {
             name: "crate_visible_mod",
-            path: &["crate", "crate_visible_mod"], // in src/main.rs
+            path: vec!["crate", "crate_visible_mod"], // in src/main.rs
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("decl::main_rs::logical_name", ExpectedModuleNode {
             name: "logical_name",
-            path: &["crate", "logical_name"],
+            path: vec!["crate", "logical_name"],
             visibility: VisibilityKind::Public,
             attributes: vec![new_path_attribute("custom_path/real_file.rs")],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("decl::main_rs::example_mod", ExpectedModuleNode {
             name: "example_mod",
-            path: &["crate", "example_mod"],
+            path: vec!["crate", "example_mod"],
             visibility: VisibilityKind::Public,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- main.rs inline definitions ---
         m.insert("inline::main_rs::inline_pub_mod", ExpectedModuleNode {
             name: "inline_pub_mod",
-            path: &["crate", "inline_pub_mod"],
+            path: vec!["crate", "inline_pub_mod"],
             visibility: VisibilityKind::Public,
             attributes: vec![], // cfg(test) is extracted to cfgs
             docstring: Some("An inline public module doc comment."),
             imports_count: 1, // use std::collections::HashMap;
-            exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Inline, expected_file_path_suffix: None,
+            exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Inline, expected_file_path_suffix: None,
             items_count: 5, // HashMap import, inline_pub_func, duplicate_name, inline_nested_priv decl, super_visible_inline decl
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec!["test".to_string()],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec!["test"],
         });
         m.insert("inline::main_rs::inline_priv_mod", ExpectedModuleNode {
             name: "inline_priv_mod",
-            path: &["crate", "inline_priv_mod"],
+            path: vec!["crate", "inline_priv_mod"],
             visibility: VisibilityKind::Inherited,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Inline, expected_file_path_suffix: None,
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Inline, expected_file_path_suffix: None,
             items_count: 2, // inline_priv_func, inline_nested_pub decl
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- File-based module definitions (other than top_pub_mod.rs) ---
         m.insert("file::top_priv_mod_rs::top_priv_mod", ExpectedModuleNode {
             name: "top_priv_mod",
-            path: &["crate", "top_priv_mod"],
+            path: vec!["crate", "top_priv_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/top_priv_mod.rs"),
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/top_priv_mod.rs"),
             items_count: 4, // nested_pub_in_priv decl, nested_priv_in_priv decl, top_priv_func, top_priv_priv_func
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("file::crate_visible_mod_rs::crate_visible_mod", ExpectedModuleNode {
             name: "crate_visible_mod",
-            path: &["crate", "crate_visible_mod"],
+            path: vec!["crate", "crate_visible_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/crate_visible_mod.rs"),
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/crate_visible_mod.rs"),
             items_count: 3, // crate_vis_func, nested_priv decl, nested_crate_vis decl
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("file::custom_path_real_file_rs::real_file", ExpectedModuleNode {
             name: "real_file", // Name from file stem due to #[path]
-            path: &["crate", "custom_path", "real_file"], // Path from file system
+            path: vec!["crate", "custom_path", "real_file"], // Path from file system
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/custom_path/real_file.rs"),
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/custom_path/real_file.rs"),
             items_count: 2, // item_in_real_file, nested_in_real_file decl
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("file::example_mod_mod_rs::example_mod", ExpectedModuleNode {
             name: "example_mod",
-            path: &["crate", "example_mod"],
+            path: vec!["crate", "example_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/example_mod/mod.rs"),
+            imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/example_mod/mod.rs"),
             items_count: 6, // example_submod decl, example_private_submod decl, mod_sibling_one decl, mod_sibling_two decl, mod mod_sibling_private, item_in_example_mod
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- example_mod/mod.rs declarations ---
         m.insert("decl::example_mod_mod_rs::example_submod", ExpectedModuleNode {
-            name: "example_submod", path: &["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            name: "example_submod", path: vec!["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Public,
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
         m.insert("decl::example_mod_mod_rs::example_private_submod", ExpectedModuleNode {
-            name: "example_private_submod", path: &["crate", "example_mod", "example_private_submod"], visibility: VisibilityKind::Inherited, // private mod
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            name: "example_private_submod", path: vec!["crate", "example_mod", "example_private_submod"], visibility: VisibilityKind::Inherited, // private mod
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- example_mod/example_submod/mod.rs definition ---
         m.insert("file::example_mod_example_submod_mod_rs::example_submod", ExpectedModuleNode {
-            name: "example_submod", path: &["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/example_mod/example_submod/mod.rs"),
+            name: "example_submod", path: vec!["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Inherited,
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased, expected_file_path_suffix: Some("file_dir_detection/src/example_mod/example_submod/mod.rs"),
             items_count: 4, // submod_sibling_one, submod_sibling_private, submod_sibling_two, item_in_example_submod
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- Crate root module (main.rs file itself) ---
         m.insert("file::main_rs::crate", ExpectedModuleNode {
             name: "crate", // Name is just "crate" for now, might replace with actual crate name,
                            // e.g. "my_project", "serde", "anyhow", later
-            path: &["crate"],
+            path: vec!["crate"],
             visibility: VisibilityKind::Public, // Crate root is implicitly public
             attributes: vec![], // Outer attributes of the crate, not file-level #![...]
             docstring: None, // Crate-level docstring is on file_docs
             imports_count: 2, // use std::path::Path; pub use ... as reexported_func;
             exports_count: 0, // Phase 2, exports not populated yet
-            tracking_hash_check: true, // File-level root
-            mod_disc: ModDisc::FileBased,
-            expected_file_path_suffix: Some("file_dir_detection/src/main.rs"),
-            items_count: 13, // example_mod, top_pub_mod, top_priv_mod, crate_visible_mod, logical_name, inline_pub_mod, inline_priv_mod, main_pub_func, main_priv_func, reexported_func (ImportNode), duplicate_name, main, use std::path::Path (ImportNode)
-            file_attrs_count: 1, // #![allow(unused)]
-            file_docs_is_some: true, // //! This is the crate root doc comment.
+            tracking_hash_is_some: true, // File-level root
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased,
+                expected_file_path_suffix: Some("file_dir_detection/src/main.rs"),
+                items_count: 13, // example_mod, top_pub_mod, top_priv_mod, crate_visible_mod, logical_name, inline_pub_mod, inline_priv_mod, main_pub_func, main_priv_func, reexported_func (ImportNode), duplicate_name, main, use std::path::Path (ImportNode)
+                file_attrs_count: 1, // #![allow(unused)]
+                file_docs_is_some: true, // //! This is the crate root doc comment.
+            },
             cfgs: vec![], // No cfgs on the crate module item itself
         });
 
@@ -293,45 +297,45 @@ lazy_static! {
         // --- deeply_nested_mod (declared in subsubsubmod/mod.rs) ---
         m.insert("decl::example_mod_example_private_submod_subsubmod_subsubsubmod_mod_rs::deeply_nested_mod", ExpectedModuleNode {
             name: "deeply_nested_mod",
-            path: &["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
+            path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
             visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- deeply_nested_mod (defined in deeply_nested_mod/mod.rs) ---
         m.insert("file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_mod", ExpectedModuleNode {
             name: "deeply_nested_mod",
-            path: &["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
+            path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
             visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased,
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased,
             expected_file_path_suffix: Some("file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/mod.rs"),
             items_count: 2, // pub mod deeply_nested_file; fn item_in_deeply_nested_mod
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- deeply_nested_file (declared in deeply_nested_mod/mod.rs) ---
         m.insert("decl::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_file", ExpectedModuleNode {
             name: "deeply_nested_file",
-            path: &["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
+            path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
             visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+            module_def: ExpectedModuleDef { mod_disc: ModDisc::Declaration, expected_file_path_suffix: None, items_count: 0,
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         // --- deeply_nested_file (defined in deeply_nested_file.rs) ---
         m.insert("file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_deeply_nested_file_rs::deeply_nested_file", ExpectedModuleNode {
             name: "deeply_nested_file",
-            path: &["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
+            path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
             visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
-            mod_disc: ModDisc::FileBased,
+            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_is_some: true,
+        module_def: ExpectedModuleDef { mod_disc: ModDisc::FileBased,
             expected_file_path_suffix: Some("file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/deeply_nested_file.rs"),
             items_count: 1, // fn item_in_deeply_nested_file
-            file_attrs_count: 0, file_docs_is_some: false, cfgs: vec![],
+            file_attrs_count: 0, file_docs_is_some: false }, cfgs: vec![],
         });
 
         m
@@ -647,32 +651,57 @@ paranoid_test_fields_and_values!(
     LOG_TEST_MODULE
 );
 paranoid_test_fields_and_values!(
-    node_file_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs_deeply_nested_mod,
-    "file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_mod",
-    EXPECTED_MODULES_ARGS,
-    EXPECTED_MODULES_DATA,
-    syn_parser::parser::nodes::ModuleNode,
-    syn_parser::parser::nodes::ExpectedModuleNode,
-    as_module,
-    LOG_TEST_MODULE
-);
+        node_file_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs_deeply_nested_mod,
+        "file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_mod",
+        EXPECTED_MODULES_ARGS,
+        EXPECTED_MODULES_DATA,
+        syn_parser::parser::nodes::ModuleNode,
+        syn_parser::parser::nodes::ExpectedModuleNode,
+        as_module,
+        LOG_TEST_MODULE
+    );
 paranoid_test_fields_and_values!(
-    node_decl_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs_deeply_nested_file,
-    "decl::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_file",
-    EXPECTED_MODULES_ARGS,
-    EXPECTED_MODULES_DATA,
-    syn_parser::parser::nodes::ModuleNode,
-    syn_parser::parser::nodes::ExpectedModuleNode,
-    as_module,
-    LOG_TEST_MODULE
-);
+        node_decl_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs_deeply_nested_file,
+        "decl::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_mod_rs::deeply_nested_file",
+        EXPECTED_MODULES_ARGS,
+        EXPECTED_MODULES_DATA,
+        syn_parser::parser::nodes::ModuleNode,
+        syn_parser::parser::nodes::ExpectedModuleNode,
+        as_module,
+        LOG_TEST_MODULE
+    );
 paranoid_test_fields_and_values!(
-    node_file_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_deeply_nested_file_rs_deeply_nested_file,
-    "file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_deeply_nested_file_rs::deeply_nested_file",
-    EXPECTED_MODULES_ARGS,
-    EXPECTED_MODULES_DATA,
-    syn_parser::parser::nodes::ModuleNode,
-    syn_parser::parser::nodes::ExpectedModuleNode,
-    as_module,
-    LOG_TEST_MODULE
-);
+        node_file_example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_deeply_nested_file_rs_deeply_nested_file,
+        "file::example_mod_example_private_submod_subsubmod_subsubsubmod_deeply_nested_mod_deeply_nested_file_rs::deeply_nested_file",
+        EXPECTED_MODULES_ARGS,
+        EXPECTED_MODULES_DATA,
+        syn_parser::parser::nodes::ModuleNode,
+        syn_parser::parser::nodes::ExpectedModuleNode,
+        as_module,
+        LOG_TEST_MODULE
+    );
+
+/// What `CheckedBy::NeverFilled` stands for. When something fills `exports`, the tables have to compare it.
+#[test]
+pub(super) fn no_module_has_exports() {
+    for fixture in ["file_dir_detection", "fixture_nodes", "fixture_types"] {
+        let modules = parsed_fixture(fixture)
+            .iter()
+            .flat_map(|file| file.modules());
+        for module in modules {
+            assert_eq!(module.exports, [], "{fixture}: {}", module.path.join("::"));
+        }
+    }
+}
+
+/// `mod name;` has no contents of its own.
+#[test]
+fn no_module_declaration_has_imports() {
+    let files = parsed_fixture("file_dir_detection").iter();
+    let modules = files.flat_map(|file| file.modules());
+    let declarations: Vec<_> = modules.filter(|module| module.is_decl()).collect();
+    assert!(!declarations.is_empty());
+    for module in declarations {
+        assert_eq!(module.imports, [], "{}", module.path.join("::"));
+    }
+}

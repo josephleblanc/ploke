@@ -1,6 +1,3 @@
-#![allow(unused_must_use)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
-
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
@@ -15,14 +12,18 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 /// Represents a `const` item.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct ConstNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: ConstNodeId, // Use typed ID
     pub name: String,
+    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(checked_by = TypeSlots)]
     pub type_id: OrdinaryTypeUseId,
     pub value: Option<String>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

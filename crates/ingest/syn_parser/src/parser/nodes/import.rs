@@ -1,6 +1,3 @@
-#![allow(unused_must_use)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
-
 use derive_test_helpers::ExpectedData;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
@@ -83,9 +80,11 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, ExpectedData)] // Add derive
 pub struct ImportNode {
     /// Unique identifier for this import in the graph
+    #[expected(checked_by = IdRegenerated)]
     pub id: ImportNodeId, // Use typed ID
 
     /// Source code span (byte offsets) of the import statement
+    #[expected(todo = ignored)]
     pub span: (usize, usize),
 
     /// Full path segments in original order (e.g. ["std", "collections", "HashMap"]) of the item

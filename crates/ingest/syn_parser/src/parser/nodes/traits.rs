@@ -1,6 +1,3 @@
-#![allow(unused_must_use)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
-
 use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
@@ -18,24 +15,34 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Represents a trait definition
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive ExpectedData
 pub struct TraitNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: TraitNodeId, // Use typed ID
     pub name: String,
+    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(todo = outline)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
+    #[expected(todo = ignored)]
     pub assoc_consts: Vec<AssocConstNode>,
+    #[expected(todo = ignored)]
     pub assoc_types: Vec<AssocTypeNode>,
+    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
+    #[expected(checked_by = TypeSlots)]
     pub super_traits: Vec<TraitTypeUseId>,
     /// Trait-position bounds declared on associated types, e.g.
     /// `trait TimeZone { type Offset: Offset; }`.
     #[serde(default)]
+    #[expected(todo = ignored)]
     pub associated_type_bounds: Vec<AssociatedTypeBound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

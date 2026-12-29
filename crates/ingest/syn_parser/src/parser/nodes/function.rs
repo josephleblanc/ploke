@@ -1,5 +1,4 @@
-#![allow(unused_must_use, unused_imports)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
+#![allow(unused_imports)]
 
 use crate::parser::graph::GraphAccess;
 use crate::parser::type_slots::OrdinaryTypeUseId;
@@ -18,18 +17,26 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 /// Represents a standalone function item (`fn`).
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct FunctionNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: FunctionNodeId, // Use typed ID
     pub name: String,
+    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(todo = outline)]
     pub parameters: Vec<ParamData>,
+    #[expected(checked_by = TypeSlots)]
     pub return_type: Option<OrdinaryTypeUseId>,
+    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(todo = outline)]
     pub body: Option<String>,
+    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }
