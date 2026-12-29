@@ -36,8 +36,8 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 
 | Task | State |
 |---|---|
-| 0 Test data on the base machine, baseline of the suites | main databases made; type graph ones: semver only so far; clean cache being built |
-| 1 Measure | design in progress |
+| 0 Test data on the base machine, baseline of the suites | main databases made; clean cache built, 8.7 GB; type graph databases being made |
+| 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
 | 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
 | 3 Typed type IDs | [review](review-type-ids.md) done, by reading. Next: a failing test for each defect, before any fix |
 
@@ -50,3 +50,6 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
   (needs an arm per field and node again), and rustdoc (conflicts with values written by hand). The designer had not seen nomon's design; I knew its summary.
 - Decision, task 3: where two different types get one ID, what goes into the hash is parked, so it is not changed. A test shows it, and the question goes to the owner with the alternatives.
 - Order: tasks 2 and 3 both change `syn_parser`. Production code belongs to task 3, tests and the derive to task 2, except for the marks on the node structs.
+- 2026-12-29: Design for task 1 is in (12 minutes). Decision: the driver outside the commits. It won over measuring code inside each commit (cannot show an old regression, and a change of the tool looks like a change of ploke), criterion benches (time only),
+  and counters written into ploke (about 180 direct calls of the database would be missed in silence). The patched copy of Cozo belongs to the driver only; ploke's own dependencies do not change. rust-analyzer is not installed, so the comparison with it waits for the owner.
+- Three builders start: task 1 steps 1 and 2; task 2 part P0a; task 3 failing tests. They own different files.
