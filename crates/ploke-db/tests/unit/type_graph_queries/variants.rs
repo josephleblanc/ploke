@@ -11,7 +11,7 @@ use super::common::setup_typed_fixture_db;
 variants!(Roles: TypeUseRole {
     FunctionReturn, FunctionParam, MethodReturn, MethodParam, FieldType, TypeAliasTarget, ImplSelf, ImplTrait, TraitSuper,
     AssociatedTypeBound, ConstType, StaticType, GenericBound, GenericParamBound, WherePredicateSubject,
-    WherePredicateBound, WhereGenericParamBound,
+    WherePredicateBound, WhereGenericParamBound, GenericParamDefault, ConstParamType,
 });
 variants!(Containments: TypeContainmentKind {
     Argument, Element, Referenced, Pointee, TraitBound, QualifiedSelf, QualifiedTrait, Inner, FunctionParam,
