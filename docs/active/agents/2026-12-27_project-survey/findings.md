@@ -688,6 +688,10 @@ An unreadable manifest gives no edition, without an error. Discovery has the par
 *F114, cause and scope, 2026-12-29:* the rule "only what `members` lists" has no reason in the history. It affects checkouts: published packages have the section removed. A path dependency inside the folder is a member too (`criterion` lists none and has `plot`), so adding only
 the root package would still lose one without a message.
 
-**F116. Workspace status with one loaded package does not look for new members.** `collect_workspace_status_report` compares with the manifest only if more than one package is loaded. *Read, not proved. Not fixed.*
+**F116. Workspace status with one loaded package does not look for new members.** `collect_workspace_status_report` compares with the manifest only if more than one package is loaded. *Turned down 2026-12-29: ploke cannot tell a new member from one that the user left out. See the log in RUN.md.*
 
 *F114, limits found by the review of 2026-12-29:* `members` with `crates/*/*` or `crates/**` is not expanded (one `*`, last part only), and since F114 this also stops the parsing of selected packages and the status. `workspace_root_from_pwd` and `resolve_loaded_crate_target` drop the error of an unreadable member (`.ok()`), so the user hears that the target is missing. Path dependencies under the old spelling `[dev_dependencies]` may be missed: not checked. *Task 1b.*
+
+**F117. With several crates loaded, the crate in focus depends on where the project lies on disk.** `SystemStatus::focused_crate` returns the first entry of a map sorted by crate ID, a hash of the absolute path. `set_loaded_workspace` works out the crate that was asked for, and only returns it. The `cargo` tool, relative paths, saving and the prompt use it. *Proved: `workspace_load_crates_restores_removed_member_and_snapshot_metadata` passes in one folder and fails in another.* Task 3d.
+
+**F118. A TUI test edits a tracked fixture in place** (`fixture_update_embed/src/main.rs`) and puts it back at the end. If it is stopped in between, the change stays. *Seen while it ran. Not fixed.*
