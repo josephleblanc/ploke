@@ -83,8 +83,10 @@ pub struct PruningResult {
 }
 
 impl PruningResult {
-    pub(crate) fn contains(&self, module: ModuleNodeId) -> bool {
-        self.pruned_module_ids.contains(&module) || self.pruned_item_ids.contains(&module.as_any())
+    pub(crate) fn contains(&self, item: impl Into<AnyNodeId>) -> bool {
+        let item = item.into();
+        self.pruned_item_ids.contains(&item)
+            || matches!(item, AnyNodeId::Module(id) if self.pruned_module_ids.contains(&id))
     }
 }
 

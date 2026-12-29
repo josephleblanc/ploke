@@ -163,6 +163,26 @@ impl RootGraphPartition {
     }
 }
 
+/// The item whose names the type sees.
+fn scope_of(node: &TypeNode) -> TypeScopeId {
+    match node {
+        TypeNode::Named(node) => node.scope(),
+        TypeNode::Reference(node) => node.scope(),
+        TypeNode::Slice(node) => node.scope(),
+        TypeNode::Array(node) => node.scope(),
+        TypeNode::Tuple(node) => node.scope(),
+        TypeNode::Function(node) => node.scope(),
+        TypeNode::Never(node) => node.scope(),
+        TypeNode::Inferred(node) => node.scope(),
+        TypeNode::RawPointer(node) => node.scope(),
+        TypeNode::TraitObject(node) => node.scope(),
+        TypeNode::ImplTrait(node) => node.scope(),
+        TypeNode::TraitBound(node) => node.scope(),
+        TypeNode::Paren(node) => node.scope(),
+        TypeNode::Macro(node) => node.scope(),
+    }
+}
+
 fn root_selection_key(path: &Path) -> (u8, PathBuf) {
     let rank = match path.file_name().and_then(|name| name.to_str()) {
         Some("main.rs") => 0,
@@ -693,9 +713,6 @@ impl ParsedCodeGraph {
     /// **Note:** The current implementation is intentionally simple and may be
     /// optimized later.
     /// **Limitations:**
-    /// - Type nodes that are only referenced by the pruned items
-    ///   are *not* removed, so the graph may still contain “orphaned” types after
-    ///   pruning.
     /// - Currently does not explictly verify that secondary node types Variant, Field, Param, and
     ///   GenericParam are removed, though implicitly these are removed since they are fields of
     ///   other primary nodes such as Struct.
@@ -704,12 +721,6 @@ impl ParsedCodeGraph {
     /// - edited by JL Jul 28, 2025 (added limitation re: secondary nodes)
     #[instrument(target = TRACE_TARGET_PRUNE, skip_all, fields(self.file_path = ?self.file_path.as_path()), level = Level::DEBUG)]
     fn prune(&mut self, pruned_items: PruningResult) -> Result<(), SynParserError> {
-        // WARN: We are pruning all the unused items from the unlinked files, but that does not
-        // include the unused types currently, meaning we could be ending up with unlinked types?
-        // - Look into handling this problem within the way ModuleTree is handling types. It might
-        // cause an issue later when we try to handle Canonical type ids, or earlier if there is
-        // some behavior that relies on all items in the graph having a relation, and then there is
-        // no relation found with type nodes (which I don't think we currently guarentee?).
         // NOTE: There are smarter ways of doing the below, this is just the easiest to write. We
         // could also be going through the children of the modules being removed, but I'd rather be
         // inefficient and hamfisted for now. Improve this later.
@@ -739,6 +750,11 @@ impl ParsedCodeGraph {
         self.graph
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
+        // A type is used only by the item whose names it sees, or by a part of that item. Whole files
+        // are pruned, so both go or both stay.
+        self.graph
+            .type_graph
+            .retain(|node| !pruned_items.contains(scope_of(node)));
 
         let mut removed = HashSet::new();
         let mut keep = |id: AnyNodeId| {
