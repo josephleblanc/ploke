@@ -18,26 +18,22 @@ pub struct TraitNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: TraitNodeId, // Use typed ID
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(todo = outline)]
+    #[expected(checked_by = OwnRow)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
-    #[expected(todo = ignored)]
+    #[expected(checked_by = OwnRow)]
     pub assoc_consts: Vec<AssocConstNode>,
-    #[expected(todo = ignored)]
+    #[expected(checked_by = OwnRow)]
     pub assoc_types: Vec<AssocTypeNode>,
-    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(checked_by = TypeSlots)]
     pub super_traits: Vec<TraitTypeUseId>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

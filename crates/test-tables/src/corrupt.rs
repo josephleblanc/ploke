@@ -9,11 +9,12 @@ use serde_json::{Value, json};
 use syn_parser::parser::expect::Mismatch;
 
 /// Fields that hold IDs of types. A table does not see a change in them; the marks on the node structs say what does.
-const TYPES: [&str; 7] = [
+const TYPES: [&str; 8] = [
     "type_id",
     "return_type",
     "self_type",
     "trait_type",
+    "super_traits",
     "bounds",
     "default",
     "subject",

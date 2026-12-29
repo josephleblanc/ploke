@@ -111,11 +111,12 @@ impl RowArgs for ParanoidArgs<'static> {
     }
 
     fn scope(&self, node: &dyn GraphNode) -> Scope {
-        scope(
-            self.expected_path,
-            node,
-            self.expected_cfg.unwrap_or_default(),
-        )
+        let mut cfgs = self.expected_cfg.unwrap_or_default();
+        if node.as_type_alias().is_some() {
+            // Its own conditions come last. The parser does not use them for the IDs of its generic parameters.
+            cfgs = &cfgs[..cfgs.len().saturating_sub(node.cfgs().len())];
+        }
+        scope(self.expected_path, node, cfgs)
     }
 }
 
