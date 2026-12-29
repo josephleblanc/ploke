@@ -22,6 +22,7 @@ use syn_parser::{
 use thiserror::Error; // Ensure thiserror is imported
 
 pub mod assoc_paranoid;
+pub mod corrupt;
 pub mod debug_printers;
 pub mod macro_rule_tests;
 pub mod paranoid;

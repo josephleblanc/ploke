@@ -4,13 +4,15 @@
 //! generic parameters and the `where` predicates. Which types they name is checked in `type_relations_v2.rs`.
 
 use crate::common::ParanoidArgs;
+use crate::common::corrupt::assert_each_is_reported;
+use crate::common::table_checks::check_item;
 use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind; // Import TypeKind from ploke_core
 use std::collections::HashMap;
 use syn_parser::parser::expect::{ExpectedGenericParam, HashOf, Src};
 use syn_parser::parser::{
-    nodes::{Attribute, ExpectedFieldNode, ExpectedStructNode},
+    nodes::{Attribute, ExpectedFieldNode, ExpectedStructNode, StructNode},
     types::{ExpectedTypeWherePredicate, VisibilityKind},
 };
 
@@ -619,6 +621,23 @@ paranoid_test_fields_and_values!(
     as_struct,
     LOG_TEST_STRUCT
 );
+
+/// Every value of every row is changed in turn, and the row has to report exactly that one.
+#[test]
+fn a_change_of_any_value_of_a_struct_is_reported() {
+    let rows = EXPECTED_STRUCTS_ARGS.iter().map(|(key, args)| {
+        let want = &EXPECTED_STRUCTS_DATA[key];
+        let (node, file) =
+            check_item::<StructNode>(args, key, want, |node| node.as_struct(), |node| node.span);
+        (key, want, node, file)
+    });
+    let rows: Vec<_> = rows.collect();
+    let examples: Vec<_> = rows.iter().map(|(_, _, node, _)| *node).collect();
+    for (key, want, node, file) in &rows {
+        let count = assert_each_is_reported(*node, want, file, &examples);
+        println!("{key}: {count} changes");
+    }
+}
 
 // --- Old Test Cases (to be refactored/removed later) ---
 
