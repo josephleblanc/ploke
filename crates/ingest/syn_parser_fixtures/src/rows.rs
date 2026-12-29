@@ -169,10 +169,17 @@ fn assert_same<N: InFile>(
 
 /// The tokens as `syn` prints them after parsing, which is what the parser hashes: `> ;` where the text has `>;`.
 fn parsed(text: &str) -> TokenStream {
-    // A method without a body is not an item outside of a trait.
+    // A method without a body and a type without a value are not items outside of a trait.
     let method = syn::parse_str::<syn::TraitItemFn>(text).map(|item| item.to_token_stream());
+    let unset = || {
+        let item = syn::parse_str::<syn::TraitItemType>(text).ok();
+        item.filter(|item| item.default.is_none())
+            .map(|item| item.to_token_stream())
+    };
     let item = || syn::parse_str::<syn::File>(text).map(|file| file.to_token_stream());
-    method.or_else(|_| item()).expect("text of an item")
+    method
+        .or_else(|_| unset().map_or_else(item, Ok))
+        .expect("text of an item")
 }
 
 // Short forms for the rows. A row with more than these say uses `..field("name", visibility)`.

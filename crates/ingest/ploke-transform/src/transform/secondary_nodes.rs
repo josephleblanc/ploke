@@ -1,4 +1,4 @@
-use syn_parser::parser::types::GenericParamKind;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 
 use super::*;
 use crate::schema::secondary_nodes::{
@@ -36,8 +36,33 @@ pub(super) fn process_attributes(
     attr_params
 }
 
+/// A row for each attribute of an item, a part of an item, or a file.
+pub(super) fn put_attributes(
+    db: &impl PutRow,
+    owner_id: AnyNodeId,
+    attributes: &[Attribute],
+) -> Result<(), TransformError> {
+    let schema = AttributeNodeSchema::SCHEMA;
+    for (i, attribute) in attributes.iter().enumerate() {
+        db.put_row(schema.relation, process_attributes(owner_id, i, attribute))?;
+    }
+    Ok(())
+}
+
+pub(super) fn put_generic_params(
+    db: &impl PutRow,
+    owner_id: AnyNodeId,
+    generic_params: Vec<GenericParamNode>,
+) -> Result<(), TransformError> {
+    for (i, generic_param) in generic_params.into_iter().enumerate() {
+        let (table, row) = process_generic_params(owner_id, i as i64, generic_param);
+        db.put_row(table, row)?;
+    }
+    Ok(())
+}
+
 pub(super) fn process_params(
-    function: &FunctionNode,
+    owner_id: AnyNodeId,
     param_schema: &ParamNodeSchema,
     i: usize,
     param: &ParamData,
@@ -64,7 +89,10 @@ pub(super) fn process_params(
     // });
 
     let param_params = BTreeMap::from([
-        (param_schema.function_id().to_string(), function.id.into()),
+        (
+            param_schema.function_id().to_string(),
+            owner_id.to_cozo_uuid(),
+        ),
         (
             param_schema.param_index().to_string(),
             DataValue::from(i as i64),
@@ -144,7 +172,7 @@ pub(super) fn process_generic_params(
                     schema.param_index().to_string(),
                     DataValue::Num(cozo::Num::Int(i)),
                 ),
-                (schema.kind().to_string(), DataValue::Str("Type".into())),
+                (schema.kind().to_string(), DataValue::Str("Lifetime".into())),
                 (schema.name().to_string(), name),
                 (
                     schema.bounds().to_string(),
@@ -162,7 +190,7 @@ pub(super) fn process_generic_params(
                     schema.param_index().to_string(),
                     DataValue::Num(cozo::Num::Int(i)),
                 ),
-                (schema.kind().to_string(), DataValue::Str("Type".into())),
+                (schema.kind().to_string(), DataValue::Str("Const".into())),
                 (schema.name().to_string(), name),
                 (schema.type_id().to_string(), type_id.to_cozo_uuid()),
             ]);

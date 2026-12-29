@@ -24,6 +24,7 @@ pub(super) fn transform_unions(
         for (i, field) in onion.fields.iter().enumerate() {
             let field_params = process_fields(union_any_id, field_schema, i, field);
             db.put_row(field_schema.relation, field_params)?;
+            put_attributes(db, field.id.as_any(), &field.attributes)?;
         }
 
         // Add generic parameters

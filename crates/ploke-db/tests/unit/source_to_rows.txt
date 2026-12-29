@@ -1,12 +1,18 @@
+assoc_const: id=DARK@lib:50 name="DARK" owner_id=Shade@lib:49 span="#[deprecated]\n  " to "K: bool;" tracking_hash=some ty_id=bool vis_kind="public"
 assoc_const: id=SIDES@lib:24 name="SIDES" owner_id=impl@lib:23 span="const SIDES: usize = 4;" tracking_hash=some ty_id=usize value="4" vis_kind="inherited"
 assoc_const: id=SIDES@shapes:3 name="SIDES" owner_id=Shape@shapes:1 span="const SIDES: usize;" tracking_hash=some ty_id=usize vis_kind="public"
 assoc_const: id=WATTS@lib:19 name="WATTS" owner_id=impl@lib:18 span="pub const WATTS: u32 = 60;" tracking_hash=some ty_id=u32 value="60" vis_kind="public"
 assoc_type: docstring="Of the area." id=Unit@shapes:4 name="Unit" owner_id=Shape@shapes:1 span="/// Of the area." to "t: Copy;" tracking_hash=some vis_kind="public"
+assoc_type: id=Cover@lib:52 name="Cover" owner_id=Shade@lib:49 span="#[allow(unused)]" to "over<C>;" tracking_hash=some vis_kind="public"
 assoc_type: id=Unit@lib:25 name="Unit" owner_id=impl@lib:23 span="type Unit = (u8, u16);" tracking_hash=some ty_id=(u8, u16) vis_kind="inherited"
 attribute: args=["Debug", "PartialEq"] index=0 name="derive" owner_id=Lamp@lib:9
 attribute: args=["always"] index=0 name="inline" owner_id=sell@lib:39
+attribute: args=["dead_code"] index=0 name="allow" owner_id=Bulb@lib:48.on
 attribute: args=["u8"] index=0 name="repr" owner_id=Mode@lib:28
+attribute: args=["unused"] index=0 name="allow" owner_id=Cover@lib:52
+attribute: index=0 name="deprecated" owner_id=DARK@lib:50
 attribute: index=0 name="macro_export" owner_id=lamp@lib:36
+attribute: index=0 name="must_use" owner_id=over@lib:54
 attribute: index=0 name="path" owner_id=placed@lib:4 value="odd/place.rs"
 const: docstring="How many." id=COUNT@lib:33 name="COUNT" span="/// How many.\npu" to "= 1 + 1;" tracking_hash=some ty_id=usize value="1 + 1" vis_kind="public"
 const: id=_@lib:42 name="_" span="const _: () = { " to " {} } };" tracking_hash=some ty_id=() value="{ fn hidden () -> ! { loop { } } }" vis_kind="inherited"
@@ -14,6 +20,7 @@ crate_context: files=["ROOT/src/lib.rs", "ROOT/src/odd/place.rs", "ROOT/src/shap
 enum: id=Mode@lib:28 name="Mode" span="#[repr(u8)]\npub(" to " u16 } }" tracking_hash=some variants=[Mode@lib:28.Off, Mode@lib:28.Dim, Mode@lib:28.Bright] vis_kind="crate"
 field: id=Bits@lib:30.half index=1 name="half" owner_id=Bits@lib:30 type_id=[u16; 2] vis_kind="inherited"
 field: id=Bits@lib:30.whole index=0 name="whole" owner_id=Bits@lib:30 type_id=u32 vis_kind="inherited"
+field: id=Bulb@lib:48.on index=0 name="on" owner_id=Bulb@lib:48 type_id=bool vis_kind="inherited"
 field: id=Lamp@lib:9.name index=0 name="name" owner_id=Lamp@lib:9 type_id=&'a str vis_kind="public"
 field: id=Lamp@lib:9.other index=2 name="other" owner_id=Lamp@lib:9 type_id=Option<&'b mut Lamp> vis_kind="inherited"
 field: id=Lamp@lib:9.parts index=1 name="parts" owner_id=Lamp@lib:9 type_id=[T; null] vis_kind="inherited"
@@ -21,20 +28,24 @@ field: id=Mode@lib:28.Bright.level index=0 name="level" owner_id=Mode@lib:28.Bri
 field: id=Mode@lib:28.Dim.0 index=0 owner_id=Mode@lib:28.Dim type_id=u8 vis_kind="inherited"
 field: id=Pair@shapes:13.0 index=0 owner_id=Pair@shapes:13 type_id=u8 vis_kind="public"
 field: id=Pair@shapes:13.1 index=1 owner_id=Pair@shapes:13 type_id=super::super::Lamp vis_kind="restricted" vis_path=["super"]
-file_mod: file_docs="Lamps for sale." file_hash=some file_path="ROOT/src/lib.rs" items=[shapes@lib:2, placed@lib:4, Form@lib:6, shapes::*@lib:7, Lamp@lib:9, impl@lib:18, impl@lib:23, Mode@lib:28, Bits@lib:30, Lamps@lib:31, COUNT@lib:33, TOTAL@lib:35, lamp@lib:36, sell@lib:39, _@lib:42, hidden@lib:42, inner@lib:43, Nothing@lib:43, base@lib:44, impl@lib:47] namespace=fixture_lamps owner_id=crate@lib:1
+file_mod: file_docs="Lamps for sale." file_hash=some file_path="ROOT/src/lib.rs" items=[shapes@lib:2, placed@lib:4, Form@lib:6, shapes::*@lib:7, Lamp@lib:9, impl@lib:18, impl@lib:23, Mode@lib:28, Bits@lib:30, Lamps@lib:31, COUNT@lib:33, TOTAL@lib:35, lamp@lib:36, sell@lib:39, _@lib:42, hidden@lib:42, inner@lib:43, Nothing@lib:43, base@lib:44, impl@lib:47, Bulb@lib:48, Shade@lib:49] namespace=fixture_lamps owner_id=crate@lib:1
 file_mod: file_hash=some file_path="ROOT/src/odd/place.rs" items=[found@place:1, byte@place:3, Byte@place:4] namespace=fixture_lamps owner_id=placed@place:1
 file_mod: file_hash=some file_path="ROOT/src/shapes.rs" items=[Shape@shapes:1, inner@shapes:10] namespace=fixture_lamps owner_id=shapes@shapes:1
 function: body="{ loop { } }" id=hidden@lib:42 module_id=crate@lib:1 name="hidden" return_type_id=! span="fn hidden() -> ! { loop {} }" tracking_hash=some vis_kind="inherited"
 function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:39 module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<u8> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
 function: body="{ }" cfgs=["not (test)"] id=found@place:1 module_id=placed@place:1 name="found" span="#[cfg(not(test))" to "(u8)) {}" tracking_hash=some vis_kind="public"
-generic_const: id=Lamp@lib:9.N name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
-generic_lifetime: bounds=["a"] id=Lamp@lib:9.b name="b" owner_id=Lamp@lib:9 param_index=1
-generic_lifetime: id=Lamp@lib:9.a name="a" owner_id=Lamp@lib:9 param_index=0
-generic_lifetime: id=impl@lib:18.a name="a" owner_id=impl@lib:18 param_index=0
-generic_lifetime: id=impl@lib:18.b name="b" owner_id=impl@lib:18 param_index=1
+generic_const: id=Lamp@lib:9.N kind="Const" name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
+generic_const: id=over@lib:54.W kind="Const" name="W" owner_id=over@lib:54 param_index=1 type_id=usize
+generic_lifetime: bounds=["a"] id=Lamp@lib:9.b kind="Lifetime" name="b" owner_id=Lamp@lib:9 param_index=1
+generic_lifetime: id=Lamp@lib:9.a kind="Lifetime" name="a" owner_id=Lamp@lib:9 param_index=0
+generic_lifetime: id=Lamps@lib:31.a kind="Lifetime" name="a" owner_id=Lamps@lib:31 param_index=0
+generic_lifetime: id=impl@lib:18.a kind="Lifetime" name="a" owner_id=impl@lib:18 param_index=0
+generic_lifetime: id=impl@lib:18.b kind="Lifetime" name="b" owner_id=impl@lib:18 param_index=1
 generic_type: bounds=[Clone, Send] default=u8 id=Lamp@lib:9.T kind="Type" name="T" owner_id=Lamp@lib:9 param_index=2
+generic_type: bounds=[Clone] id=over@lib:54.L kind="Type" name="L" owner_id=over@lib:54 param_index=0
 generic_type: bounds=[Fn<u8, u8>] id=sell@lib:39.F kind="Type" name="F" owner_id=sell@lib:39 param_index=0
 generic_type: bounds=[Form<u8>] id=sell@lib:39.S kind="Type" name="S" owner_id=sell@lib:39 param_index=1
+generic_type: id=Cover@lib:52.C kind="Type" name="C" owner_id=Cover@lib:52 param_index=0
 impl: id=impl@lib:18 methods=[glow@lib:20] self_type=Lamp span="impl<'a, 'b> Lam" to " > 0 }\n}"
 impl: id=impl@lib:23 methods=[area@lib:26] self_type=Lamp span="impl Form for La" to ", 0) }\n}" trait_type=Form
 impl: id=impl@lib:47 methods=[taken@lib:47] self_type=Bits span="impl Bits { pub " to "f>) {} }"
@@ -51,29 +62,41 @@ method: body="{ Self :: SIDES * 2 }" cfgs=["not (feature = \"dim\")"] id=double@
 method: body="{ level += 1 ; level > 0 }" docstring="Lights up." id=glow@lib:20 name="glow" owner_id=impl@lib:18 span="/// Lights up.\n " to "el > 0 }" tracking_hash=some vis_kind="crate"
 method: body="{ }" id=taken@lib:47 name="taken" owner_id=impl@lib:47 span="pub fn taken(sel" to "elf>) {}" tracking_hash=some vis_kind="public"
 method: id=area@shapes:6 name="area" owner_id=Shape@shapes:1 span="fn area(&self) -> Self::Unit;" tracking_hash=some vis_kind="public"
+method: id=over@lib:54 name="over" owner_id=Shade@lib:49 span="#[must_use]\n    " to " [L; W];" tracking_hash=some vis_kind="public"
 module: docstring="Hidden." id=inner@shapes:10 module_kind="Inline" name="inner" path=["crate", "shapes", "inner"] span="/// Hidden.\npub(" to " {}; }\n}" tracking_hash=some vis_kind="crate"
 module: docstring="Outlines." id=shapes@lib:2 module_kind="Declaration" name="shapes" path=["crate", "shapes"] span="/// Outlines.\npub mod shapes;" tracking_hash=some vis_kind="public"
-module: id=crate@lib:1 module_kind="FileBased" name="crate" path=["crate"] span="//! Lamps for sa" to ">) {} }\n" tracking_hash=some vis_kind="public"
+module: id=crate@lib:1 module_kind="FileBased" name="crate" path=["crate"] span="//! Lamps for sa" to "; W];\n}\n" tracking_hash=some vis_kind="public"
 module: id=placed@lib:4 module_kind="Declaration" name="placed" path=["crate", "placed"] span="#[path = \"odd/pl" to " placed;" tracking_hash=some vis_kind="inherited"
 module: id=placed@place:1 module_kind="FileBased" name="placed" path=["crate", "placed"] span="#[cfg(not(test))" to "yte!();\n" tracking_hash=some vis_kind="inherited"
 module: id=shapes@shapes:1 module_kind="FileBased" name="shapes" path=["crate", "shapes"] span="/// Has sides.\np" to "{}; }\n}\n" tracking_hash=some vis_kind="inherited"
+param: function_id=area@lib:26 is_mutable=false is_self=true name="self" param_index=0 type_id=&Self
+param: function_id=area@shapes:6 is_mutable=false is_self=true name="self" param_index=0 type_id=&Self
+param: function_id=double@shapes:7 is_mutable=false is_self=true name="self" param_index=0 type_id=&Self
 param: function_id=found@place:1 is_mutable=false is_self=false name="any" param_index=1 type_id=*mut [u8]
 param: function_id=found@place:1 is_mutable=false is_self=false name="call" param_index=0 type_id=unsafe extern "C" fn(u8)
 param: function_id=found@place:1 is_mutable=false is_self=false name="odd" param_index=2 type_id=(u8)
+param: function_id=glow@lib:20 is_mutable=true is_self=false name="level" param_index=1 type_id=u8
+param: function_id=glow@lib:20 is_mutable=true is_self=true name="self" param_index=0 type_id=&mut Self
+param: function_id=over@lib:54 is_mutable=false is_self=false name="light" param_index=1 type_id=L
+param: function_id=over@lib:54 is_mutable=false is_self=true name="self" param_index=0 type_id=&Self
 param: function_id=sell@lib:39 is_mutable=false is_self=false name="_shape" param_index=2 type_id=S
 param: function_id=sell@lib:39 is_mutable=false is_self=false name="price" param_index=0 type_id=F
 param: function_id=sell@lib:39 is_mutable=false is_self=false param_index=1 type_id=&dyn Iterator<u8>
+param: function_id=taken@lib:47 is_mutable=false is_self=true name="self" param_index=0 type_id=Box<Self>
 static: id=TOTAL@lib:35 is_mutable=true name="TOTAL" span="static mut TOTAL" to ":null();" tracking_hash=some ty_id=*const u8 value="std :: ptr :: null ()" vis_kind="inherited"
 struct: cfgs=["not (feature = \"dim\")"] docstring="Gives light." id=Lamp@lib:9 name="Lamp" span="/// Gives light." to " 'b>>,\n}" tracking_hash=some vis_kind="public"
+struct: id=Bulb@lib:48 name="Bulb" span="pub struct Bulb " to ": bool }" tracking_hash=some vis_kind="public"
 struct: id=Pair@shapes:13 name="Pair" span="pub(in crate::sh" to "tatic>);" tracking_hash=some vis_kind="restricted" vis_path=["crate", "shapes"]
 struct: id=Unit@shapes:12 name="Unit" span="pub struct Unit;" tracking_hash=some vis_kind="public"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Bits@lib:30 target_kind="Primary"
+syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Bulb@lib:48 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=COUNT@lib:33 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Form@lib:6 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Lamp@lib:9 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Lamps@lib:31 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Mode@lib:28 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Nothing@lib:43 target_kind="Primary"
+syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=Shade@lib:49 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=TOTAL@lib:35 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=_@lib:42 target_kind="Primary"
 syntax_edge: relation_kind="Contains" source_id=crate@lib:1 source_kind="Module" target_id=base@lib:44 target_kind="Primary"
@@ -117,11 +140,15 @@ syntax_edge: relation_kind="ModuleImports" source_id=crate@lib:1 source_kind="Mo
 syntax_edge: relation_kind="ModuleImports" source_id=crate@lib:1 source_kind="Module" target_id=inner@lib:43 target_kind="Import"
 syntax_edge: relation_kind="ModuleImports" source_id=crate@lib:1 source_kind="Module" target_id=shapes::*@lib:7 target_kind="Import"
 syntax_edge: relation_kind="ResolvesToDefinition" source_id=shapes@lib:2 source_kind="Module" target_id=shapes@shapes:1 target_kind="Module"
+syntax_edge: relation_kind="StructField" source_id=Bulb@lib:48 source_kind="Struct" target_id=Bulb@lib:48.on target_kind="Field"
 syntax_edge: relation_kind="StructField" source_id=Lamp@lib:9 source_kind="Struct" target_id=Lamp@lib:9.name target_kind="Field"
 syntax_edge: relation_kind="StructField" source_id=Lamp@lib:9 source_kind="Struct" target_id=Lamp@lib:9.other target_kind="Field"
 syntax_edge: relation_kind="StructField" source_id=Lamp@lib:9 source_kind="Struct" target_id=Lamp@lib:9.parts target_kind="Field"
 syntax_edge: relation_kind="StructField" source_id=Pair@shapes:13 source_kind="Struct" target_id=Pair@shapes:13.0 target_kind="Field"
 syntax_edge: relation_kind="StructField" source_id=Pair@shapes:13 source_kind="Struct" target_id=Pair@shapes:13.1 target_kind="Field"
+syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shade@lib:49 source_kind="Trait" target_id=Cover@lib:52 target_kind="AssociatedItem"
+syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shade@lib:49 source_kind="Trait" target_id=DARK@lib:50 target_kind="AssociatedItem"
+syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shade@lib:49 source_kind="Trait" target_id=over@lib:54 target_kind="AssociatedItem"
 syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shape@shapes:1 source_kind="Trait" target_id=SIDES@shapes:3 target_kind="AssociatedItem"
 syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shape@shapes:1 source_kind="Trait" target_id=Unit@shapes:4 target_kind="AssociatedItem"
 syntax_edge: relation_kind="TraitAssociatedItem" source_id=Shape@shapes:1 source_kind="Trait" target_id=area@shapes:6 target_kind="AssociatedItem"
@@ -131,14 +158,17 @@ syntax_edge: relation_kind="UnionField" source_id=Bits@lib:30 source_kind="Union
 syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Bright source_kind="Variant" target_id=Mode@lib:28.Bright.level target_kind="Field"
 syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Dim source_kind="Variant" target_id=Mode@lib:28.Dim.0 target_kind="Field"
 trait: docstring="Has sides." id=Shape@shapes:1 methods=[area@shapes:6, double@shapes:7] name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
+trait: id=Shade@lib:49 methods=[over@lib:54] name="Shade" span="pub trait Shade " to "L; W];\n}" tracking_hash=some vis_kind="public"
 type_alias: docstring="Many lamps." id=Lamps@lib:31 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp> vis_kind="public"
 type_alias: id=Byte@place:4 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=byte!() vis_kind="public"
 type_contains: child_type_id=&'b mut Lamp kind="Argument" parent_type_id=Option<&'b mut Lamp> position=0
 type_contains: child_type_id=Iterator<u8> kind="TraitBound" parent_type_id=dyn Iterator<u8> position=0
 type_contains: child_type_id=Iterator<u8> kind="TraitBound" parent_type_id=impl Iterator<u8> position=0
+type_contains: child_type_id=L kind="Element" parent_type_id=[L; null] position=-1
 type_contains: child_type_id=Lamp kind="Argument" parent_type_id=Vec<Lamp> position=0
 type_contains: child_type_id=Lamp kind="Referenced" parent_type_id=&'b mut Lamp position=-1
 type_contains: child_type_id=Self kind="Argument" parent_type_id=Box<Self> position=0
+type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
@@ -160,6 +190,7 @@ type_contains: child_type_id=u8 kind="Inner" parent_type_id=(u8) position=-1
 type_contains: child_type_id=u8 kind="Pointee" parent_type_id=*const u8 position=-1
 type_relation: relation_kind="Ordinary" source_id=Bits source_kind="NamedTypeId" target_id=Bits@lib:30 target_kind="Union"
 type_relation: relation_kind="Ordinary" source_id=F source_kind="NamedTypeId" target_id=sell@lib:39.F target_kind="GenericParam"
+type_relation: relation_kind="Ordinary" source_id=L source_kind="NamedTypeId" target_id=over@lib:54.L target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=Lamp source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Lamp source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Lamp source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
@@ -174,12 +205,14 @@ type_relation: relation_kind="Trait" source_id=Form source_kind="NamedTypeId" ta
 type_relation: relation_kind="Trait" source_id=Form<u8> source_kind="TraitBoundTypeId" target_id=Shape@shapes:1 target_kind="Trait"
 type_use: id=AssociatedTypeBound of Shape@shapes:1 owner_id=Shape@shapes:1 role="AssociatedTypeBound" root_type_id=Copy
 type_use: id=ConstType of COUNT@lib:33 owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
+type_use: id=ConstType of DARK@lib:50 owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
 type_use: id=ConstType of SIDES@lib:24 owner_id=SIDES@lib:24 role="ConstType" root_type_id=usize
 type_use: id=ConstType of SIDES@shapes:3 owner_id=SIDES@shapes:3 role="ConstType" root_type_id=usize
 type_use: id=ConstType of WATTS@lib:19 owner_id=WATTS@lib:19 role="ConstType" root_type_id=u32
 type_use: id=ConstType of _@lib:42 owner_id=_@lib:42 role="ConstType" root_type_id=()
 type_use: id=FieldType of Bits@lib:30.half owner_id=Bits@lib:30.half role="FieldType" root_type_id=[u16; 2]
 type_use: id=FieldType of Bits@lib:30.whole owner_id=Bits@lib:30.whole role="FieldType" root_type_id=u32
+type_use: id=FieldType of Bulb@lib:48.on owner_id=Bulb@lib:48.on role="FieldType" root_type_id=bool
 type_use: id=FieldType of Lamp@lib:9.name owner_id=Lamp@lib:9.name role="FieldType" root_type_id=&'a str
 type_use: id=FieldType of Lamp@lib:9.other owner_id=Lamp@lib:9.other role="FieldType" root_type_id=Option<&'b mut Lamp>
 type_use: id=FieldType of Lamp@lib:9.parts owner_id=Lamp@lib:9.parts role="FieldType" root_type_id=[T; null]
@@ -197,10 +230,12 @@ type_use: id=FunctionReturn of hidden@lib:42 owner_id=hidden@lib:42 role="Functi
 type_use: id=FunctionReturn of sell@lib:39 owner_id=sell@lib:39 role="FunctionReturn" root_type_id=impl Iterator<u8>
 type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 role="GenericBound" root_type_id=Clone
 type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 role="GenericBound" root_type_id=Send
+type_use: id=GenericBound of over@lib:54 owner_id=over@lib:54 role="GenericBound" root_type_id=Clone
 type_use: id=GenericBound of sell@lib:39 owner_id=sell@lib:39 role="GenericBound" root_type_id=Fn<u8, u8>
 type_use: id=GenericBound of sell@lib:39 owner_id=sell@lib:39 role="GenericBound" root_type_id=Form<u8>
 type_use: id=GenericParamBound of Lamp@lib:9.T owner_id=Lamp@lib:9.T role="GenericParamBound" root_type_id=Clone
 type_use: id=GenericParamBound of Lamp@lib:9.T owner_id=Lamp@lib:9.T role="GenericParamBound" root_type_id=Send
+type_use: id=GenericParamBound of over@lib:54.L owner_id=over@lib:54.L role="GenericParamBound" root_type_id=Clone
 type_use: id=GenericParamBound of sell@lib:39.F owner_id=sell@lib:39.F role="GenericParamBound" root_type_id=Fn<u8, u8>
 type_use: id=GenericParamBound of sell@lib:39.S owner_id=sell@lib:39.S role="GenericParamBound" root_type_id=Form<u8>
 type_use: id=ImplSelf of impl@lib:18 owner_id=impl@lib:18 role="ImplSelf" root_type_id=Lamp
@@ -212,11 +247,14 @@ type_use: id=MethodParam of area@shapes:6 owner_id=area@shapes:6 role="MethodPar
 type_use: id=MethodParam of double@shapes:7 owner_id=double@shapes:7 role="MethodParam" root_type_id=&Self
 type_use: id=MethodParam of glow@lib:20 owner_id=glow@lib:20 role="MethodParam" root_type_id=&mut Self
 type_use: id=MethodParam of glow@lib:20 owner_id=glow@lib:20 role="MethodParam" root_type_id=u8
+type_use: id=MethodParam of over@lib:54 owner_id=over@lib:54 role="MethodParam" root_type_id=&Self
+type_use: id=MethodParam of over@lib:54 owner_id=over@lib:54 role="MethodParam" root_type_id=L
 type_use: id=MethodParam of taken@lib:47 owner_id=taken@lib:47 role="MethodParam" root_type_id=Box<Self>
 type_use: id=MethodReturn of area@lib:26 owner_id=area@lib:26 role="MethodReturn" root_type_id=Self::Unit
 type_use: id=MethodReturn of area@shapes:6 owner_id=area@shapes:6 role="MethodReturn" root_type_id=Self::Unit
 type_use: id=MethodReturn of double@shapes:7 owner_id=double@shapes:7 role="MethodReturn" root_type_id=usize
 type_use: id=MethodReturn of glow@lib:20 owner_id=glow@lib:20 role="MethodReturn" root_type_id=bool
+type_use: id=MethodReturn of over@lib:54 owner_id=over@lib:54 role="MethodReturn" root_type_id=[L; null]
 type_use: id=StaticType of TOTAL@lib:35 owner_id=TOTAL@lib:35 role="StaticType" root_type_id=*const u8
 type_use: id=TraitSuper of Shape@shapes:1 owner_id=Shape@shapes:1 role="TraitSuper" root_type_id=Sized
 type_use: id=TypeAliasTarget of Byte@place:4 owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=byte!()
@@ -227,6 +265,7 @@ type_use: id=WherePredicateBound of sell@lib:39 owner_id=sell@lib:39 role="Where
 type_use: id=WherePredicateSubject of sell@lib:39 owner_id=sell@lib:39 role="WherePredicateSubject" root_type_id=F
 type_use_associated_type_bound_slot: associated_type_index=0 associated_type_name="Unit" bound_index=0 type_use_id=AssociatedTypeBound of Shape@shapes:1
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bits@lib:30.whole
+type_use_field_slot: field_index=0 type_use_id=FieldType of Bulb@lib:48.on
 type_use_field_slot: field_index=0 type_use_id=FieldType of Lamp@lib:9.name
 type_use_field_slot: field_index=0 type_use_id=FieldType of Mode@lib:28.Bright.level
 type_use_field_slot: field_index=0 type_use_id=FieldType of Mode@lib:28.Dim.0
@@ -235,11 +274,13 @@ type_use_field_slot: field_index=1 type_use_id=FieldType of Bits@lib:30.half
 type_use_field_slot: field_index=1 type_use_id=FieldType of Lamp@lib:9.parts
 type_use_field_slot: field_index=1 type_use_id=FieldType of Pair@shapes:13.1
 type_use_field_slot: field_index=2 type_use_id=FieldType of Lamp@lib:9.other
+type_use_generic_bound_slot: bound_index=0 generic_param_index=0 type_use_id=GenericBound of over@lib:54
 type_use_generic_bound_slot: bound_index=0 generic_param_index=0 type_use_id=GenericBound of sell@lib:39
 type_use_generic_bound_slot: bound_index=0 generic_param_index=1 type_use_id=GenericBound of sell@lib:39
 type_use_generic_bound_slot: bound_index=0 generic_param_index=2 type_use_id=GenericBound of Lamp@lib:9
 type_use_generic_bound_slot: bound_index=1 generic_param_index=2 type_use_id=GenericBound of Lamp@lib:9
 type_use_generic_param_bound_slot: bound_index=0 containing_owner_id=Lamp@lib:9 generic_param_index=2 type_use_id=GenericParamBound of Lamp@lib:9.T
+type_use_generic_param_bound_slot: bound_index=0 containing_owner_id=over@lib:54 generic_param_index=0 type_use_id=GenericParamBound of over@lib:54.L
 type_use_generic_param_bound_slot: bound_index=0 containing_owner_id=sell@lib:39 generic_param_index=0 type_use_id=GenericParamBound of sell@lib:39.F
 type_use_generic_param_bound_slot: bound_index=0 containing_owner_id=sell@lib:39 generic_param_index=1 type_use_id=GenericParamBound of sell@lib:39.S
 type_use_generic_param_bound_slot: bound_index=1 containing_owner_id=Lamp@lib:9 generic_param_index=2 type_use_id=GenericParamBound of Lamp@lib:9.T
@@ -249,10 +290,12 @@ type_use_param_slot: param_index=0 type_use_id=MethodParam of area@lib:26
 type_use_param_slot: param_index=0 type_use_id=MethodParam of area@shapes:6
 type_use_param_slot: param_index=0 type_use_id=MethodParam of double@shapes:7
 type_use_param_slot: param_index=0 type_use_id=MethodParam of glow@lib:20
+type_use_param_slot: param_index=0 type_use_id=MethodParam of over@lib:54
 type_use_param_slot: param_index=0 type_use_id=MethodParam of taken@lib:47
 type_use_param_slot: param_index=1 type_use_id=FunctionParam of found@place:1
 type_use_param_slot: param_index=1 type_use_id=FunctionParam of sell@lib:39
 type_use_param_slot: param_index=1 type_use_id=MethodParam of glow@lib:20
+type_use_param_slot: param_index=1 type_use_id=MethodParam of over@lib:54
 type_use_param_slot: param_index=2 type_use_id=FunctionParam of found@place:1
 type_use_param_slot: param_index=2 type_use_id=FunctionParam of sell@lib:39
 type_use_trait_super_slot: supertrait_index=0 type_use_id=TraitSuper of Shape@shapes:1

@@ -1,0 +1,733 @@
+//! Each node of a parsed package has its rows, with each of its values, and there are no other rows.
+//!
+//! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
+//! says why it is not.
+
+use cozo::{DataValue, UuidWrapper};
+use ploke_common::fixtures_crates_dir;
+use ploke_db::Database;
+use syn_parser::parser::graph::CodeGraph;
+use syn_parser::parser::nodes::*;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
+use uuid::Uuid;
+
+use super::source_to_rows::{Row, Tables};
+
+/// The tables whose rows come from the nodes themselves. `source_to_rows` checks those for types and edges.
+const TABLES: [&str; 21] = [
+    "function",
+    "method",
+    "assoc_const",
+    "assoc_type",
+    "struct",
+    "enum",
+    "union",
+    "type_alias",
+    "trait",
+    "impl",
+    "const",
+    "static",
+    "macro",
+    "import",
+    "module",
+    "file_mod",
+    "field",
+    "variant",
+    "param",
+    "attribute",
+    "generic_type",
+];
+const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
+
+fn uuid(id: Uuid) -> DataValue {
+    DataValue::Uuid(UuidWrapper(id))
+}
+
+fn node(id: impl Into<AnyNodeId>) -> DataValue {
+    uuid(id.into().uuid())
+}
+
+fn string(text: &str) -> DataValue {
+    DataValue::from(text)
+}
+
+fn maybe(text: &Option<String>) -> DataValue {
+    text.as_deref().map_or(DataValue::Null, string)
+}
+
+fn strings(all: &[String]) -> DataValue {
+    DataValue::List(all.iter().map(|text| string(text)).collect())
+}
+
+fn int(number: usize) -> DataValue {
+    DataValue::from(number as i64)
+}
+
+fn span((start, end): (usize, usize)) -> DataValue {
+    DataValue::List(vec![int(start), int(end)])
+}
+
+type Values = Vec<(&'static str, DataValue)>;
+
+fn visibility(kind: &VisibilityKind) -> Values {
+    let (kind, path) = match kind {
+        VisibilityKind::Public => ("public", DataValue::Null),
+        VisibilityKind::Crate => ("crate", DataValue::Null),
+        VisibilityKind::Inherited => ("inherited", DataValue::Null),
+        VisibilityKind::Restricted(path) => ("restricted", strings(path)),
+    };
+    vec![("vis_kind", string(kind)), ("vis_path", path)]
+}
+
+/// Some tables have `null` for an empty list and some have `[]`.
+fn put(rows: &mut Vec<String>, table: &str, row: impl IntoIterator<Item = (String, DataValue)>) {
+    let row = row
+        .into_iter()
+        .filter(|(_, value)| ![DataValue::Null, DataValue::List(vec![])].contains(value));
+    let mut row: Vec<_> = row
+        .map(|(column, value)| format!("{column}={value}"))
+        .collect();
+    row.sort();
+    rows.push(format!("{table}: {}", row.join(" ")));
+}
+
+#[derive(Default)]
+struct Expected(Vec<String>);
+
+/// What most items have.
+macro_rules! common {
+    ($id:ident, $name:ident, $span:ident, $visibility:ident, $docstring:ident, $tracking_hash:ident, $cfgs:ident) => {{
+        let mut values = visibility($visibility);
+        values.extend([
+            ("id", node(*$id)),
+            ("name", string($name)),
+            ("span", span(*$span)),
+            ("docstring", maybe($docstring)),
+            ("tracking_hash", uuid($tracking_hash.expect("a hash").0)),
+            ("cfgs", strings($cfgs)),
+        ]);
+        values
+    }};
+}
+
+impl Expected {
+    fn row(&mut self, table: &str, values: Values) {
+        let values = values
+            .into_iter()
+            .map(|(column, value)| (column.to_string(), value));
+        put(&mut self.0, table, values);
+    }
+
+    fn attributes(&mut self, owner: impl Into<AnyNodeId>, attributes: &[Attribute]) {
+        let owner = owner.into();
+        for (index, Attribute { name, args, value }) in attributes.iter().enumerate() {
+            let values = vec![
+                ("owner_id", node(owner)),
+                ("index", int(index)),
+                ("name", string(name)),
+                ("args", strings(args)),
+                ("value", maybe(value)),
+            ];
+            self.row("attribute", values);
+        }
+    }
+
+    fn generics(&mut self, owner: impl Into<AnyNodeId>, generics: &[GenericParamNode]) {
+        let owner = owner.into();
+        for (index, GenericParamNode { id, kind }) in generics.iter().enumerate() {
+            let mut values = vec![
+                ("id", node(*id)),
+                ("owner_id", node(owner)),
+                ("param_index", int(index)),
+            ];
+            let table = match kind {
+                GenericParamKind::Type {
+                    name,
+                    bounds,
+                    default,
+                } => {
+                    let bounds = bounds.iter().map(|id| id.to_cozo_uuid()).collect();
+                    let default = default.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+                    values.extend([("name", string(name)), ("kind", string("Type"))]);
+                    values.extend([("bounds", DataValue::List(bounds)), ("default", default)]);
+                    "generic_type"
+                }
+                GenericParamKind::Lifetime { name, bounds } => {
+                    values.extend([("name", string(name)), ("kind", string("Lifetime"))]);
+                    values.push(("bounds", strings(bounds)));
+                    "generic_lifetime"
+                }
+                GenericParamKind::Const { name, type_id } => {
+                    values.extend([("name", string(name)), ("kind", string("Const"))]);
+                    values.push(("type_id", type_id.to_cozo_uuid()));
+                    "generic_const"
+                }
+            };
+            self.row(table, values);
+        }
+    }
+
+    fn parameters(&mut self, owner: impl Into<AnyNodeId>, parameters: &[ParamData]) {
+        let owner = owner.into();
+        for (index, parameter) in parameters.iter().enumerate() {
+            let ParamData {
+                name,
+                type_id,
+                is_mutable,
+                is_self,
+            } = parameter;
+            let values = vec![
+                ("function_id", node(owner)),
+                ("param_index", int(index)),
+                ("name", maybe(name)),
+                ("type_id", type_id.to_cozo_uuid()),
+                ("is_mutable", DataValue::from(*is_mutable)),
+                ("is_self", DataValue::from(*is_self)),
+            ];
+            self.row("param", values);
+        }
+    }
+
+    fn fields(&mut self, owner: impl Into<AnyNodeId>, fields: &[FieldNode]) {
+        let owner = owner.into();
+        for (index, field) in fields.iter().enumerate() {
+            let FieldNode {
+                id,
+                name,
+                type_id,
+                visibility: kind,
+                attributes,
+                cfgs,
+            } = field;
+            let mut values = visibility(kind);
+            values.extend([
+                ("id", node(*id)),
+                ("owner_id", node(owner)),
+                ("index", int(index)),
+                ("name", maybe(name)),
+                ("type_id", type_id.to_cozo_uuid()),
+                ("cfgs", strings(cfgs)),
+            ]);
+            self.row("field", values);
+            self.attributes(*id, attributes);
+        }
+    }
+
+    fn methods(&mut self, owner: impl Into<AnyNodeId>, methods: &[MethodNode]) -> DataValue {
+        let owner = owner.into();
+        for method in methods {
+            let MethodNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                parameters,
+                return_type: _, // `type_use`
+                generic_params,
+                where_predicates: _, // `type_use`
+                attributes,
+                docstring,
+                body,
+                tracking_hash,
+                cfgs,
+            } = method;
+            let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+            values.extend([("owner_id", node(owner)), ("body", maybe(body))]);
+            self.row("method", values);
+            self.parameters(*id, parameters);
+            self.generics(*id, generic_params);
+            self.attributes(*id, attributes);
+        }
+        DataValue::List(methods.iter().map(|method| node(method.id)).collect())
+    }
+
+    fn associated(
+        &mut self,
+        owner: impl Into<AnyNodeId>,
+        consts: &[AssocConstNode],
+        types: &[AssocTypeNode],
+    ) {
+        let owner = owner.into();
+        for item in consts {
+            let AssocConstNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                type_id,
+                value,
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            } = item;
+            let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+            values.extend([
+                ("owner_id", node(owner)),
+                ("ty_id", type_id.to_cozo_uuid()),
+                ("value", maybe(value)),
+            ]);
+            self.row("assoc_const", values);
+            self.attributes(*id, attributes);
+        }
+        for item in types {
+            let AssocTypeNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                type_id,
+                generic_params,
+                where_predicates: _, // `type_use`
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            } = item;
+            let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+            let type_id = type_id.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+            values.extend([("owner_id", node(owner)), ("ty_id", type_id)]);
+            self.row("assoc_type", values);
+            self.generics(*id, generic_params);
+            self.attributes(*id, attributes);
+        }
+    }
+
+    fn defined_type(&mut self, defined: &TypeDefNode) {
+        // `where` predicates are in `type_use`.
+        match defined {
+            TypeDefNode::Struct(StructNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                fields,
+                generic_params,
+                where_predicates: _,
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            }) => {
+                self.row(
+                    "struct",
+                    common!(id, name, place, kind, docstring, tracking_hash, cfgs),
+                );
+                self.fields(*id, fields);
+                self.generics(*id, generic_params);
+                self.attributes(*id, attributes);
+            }
+            TypeDefNode::Union(UnionNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                fields,
+                generic_params,
+                where_predicates: _,
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            }) => {
+                self.row(
+                    "union",
+                    common!(id, name, place, kind, docstring, tracking_hash, cfgs),
+                );
+                self.fields(*id, fields);
+                self.generics(*id, generic_params);
+                self.attributes(*id, attributes);
+            }
+            TypeDefNode::TypeAlias(TypeAliasNode {
+                id,
+                name,
+                span: place,
+                visibility: kind,
+                type_id,
+                generic_params,
+                where_predicates: _,
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            }) => {
+                let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+                values.push(("ty_id", type_id.to_cozo_uuid()));
+                self.row("type_alias", values);
+                self.generics(*id, generic_params);
+                self.attributes(*id, attributes);
+            }
+            TypeDefNode::Enum(EnumNode {
+                id: owner,
+                name,
+                span: place,
+                visibility: kind,
+                variants,
+                generic_params,
+                where_predicates: _,
+                attributes,
+                docstring,
+                tracking_hash,
+                cfgs,
+            }) => {
+                let mut values = common!(owner, name, place, kind, docstring, tracking_hash, cfgs);
+                let ids = variants.iter().map(|variant| node(variant.id)).collect();
+                values.push(("variants", DataValue::List(ids)));
+                self.row("enum", values);
+                self.generics(*owner, generic_params);
+                self.attributes(*owner, attributes);
+                for (index, variant) in variants.iter().enumerate() {
+                    let VariantNode {
+                        id,
+                        name,
+                        fields,
+                        discriminant,
+                        attributes,
+                        cfgs,
+                    } = variant;
+                    let values = vec![
+                        ("id", node(*id)),
+                        ("owner_id", node(*owner)),
+                        ("index", int(index)),
+                        ("name", string(name)),
+                        ("discriminant", maybe(discriminant)),
+                        ("cfgs", strings(cfgs)),
+                    ];
+                    self.row("variant", values);
+                    self.fields(*id, fields);
+                    self.attributes(*id, attributes);
+                }
+            }
+        }
+    }
+
+    fn module(&mut self, module: &ModuleNode, namespace: Uuid) {
+        let ModuleNode {
+            id,
+            name,
+            path,
+            visibility: kind,
+            attributes,
+            docstring,
+            imports: _, // also in the list of imports, and as edges
+            exports: _, // nothing fills it
+            span: place,
+            tracking_hash,
+            module_def,
+            cfgs,
+        } = module;
+        let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+        values.push(("path", strings(path)));
+        let module_kind = match module_def {
+            ModuleKind::FileBased {
+                items,
+                file_path,
+                file_hash,
+                file_attrs,
+                file_docs,
+            } => {
+                let items = items.iter().map(|id| node(*id)).collect();
+                let values = vec![
+                    ("owner_id", node(*id)),
+                    ("file_path", string(file_path.to_str().expect("path"))),
+                    ("file_hash", DataValue::Bytes(file_hash.0.to_vec())),
+                    ("file_docs", maybe(file_docs)),
+                    ("items", DataValue::List(items)),
+                    ("namespace", uuid(namespace)),
+                ];
+                self.row("file_mod", values);
+                assert!(
+                    attributes.is_empty() || file_attrs.is_empty(),
+                    "{name}: both have the same owner"
+                );
+                self.attributes(*id, file_attrs);
+                "FileBased"
+            }
+            // The items are edges. The span is that of the module.
+            ModuleKind::Inline { items: _, span: _ } => "Inline",
+            ModuleKind::Declaration {
+                declaration_span: _,
+                resolved_definition: _,
+            } => "Declaration",
+        };
+        values.push(("module_kind", string(module_kind)));
+        self.row("module", values);
+        self.attributes(*id, attributes);
+    }
+}
+
+fn expected(graph: &CodeGraph, namespace: Uuid) -> Vec<String> {
+    let CodeGraph {
+        functions,
+        defined_types,
+        type_graph: _, // the tables of types
+        impls,
+        traits,
+        relations: _, // `syntax_edge`
+        modules,
+        consts,
+        statics,
+        macros,
+        use_statements,
+        macro_calls: _,   // not stored: what they expand to is not known
+        foreign_types: _, // not stored
+    } = graph;
+    let mut all = Expected::default();
+    for item in functions {
+        let FunctionNode {
+            id,
+            name,
+            span: place,
+            visibility: kind,
+            parameters,
+            return_type,
+            generic_params,
+            where_predicates: _,
+            attributes,
+            docstring,
+            body,
+            tracking_hash,
+            cfgs,
+        } = item;
+        let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+        let contains = |module: &&ModuleNode| {
+            module
+                .items()
+                .is_some_and(|items| items.contains(&(*id).into()))
+        };
+        let module = modules
+            .iter()
+            .find(contains)
+            .expect("a module has the function");
+        let return_type = return_type.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+        values.extend([
+            ("body", maybe(body)),
+            ("return_type_id", return_type),
+            ("module_id", node(module.id)),
+        ]);
+        all.row("function", values);
+        all.parameters(*id, parameters);
+        all.generics(*id, generic_params);
+        all.attributes(*id, attributes);
+    }
+    defined_types
+        .iter()
+        .for_each(|defined| all.defined_type(defined));
+    for item in impls {
+        let ImplNode {
+            id,
+            self_type,
+            span: place,
+            trait_type,
+            methods,
+            assoc_consts,
+            assoc_types,
+            generic_params,
+            where_predicates: _,
+            cfgs,
+        } = item;
+        let methods = all.methods(*id, methods);
+        let values = vec![
+            ("id", node(*id)),
+            ("self_type", self_type.to_cozo_uuid()),
+            (
+                "trait_type",
+                trait_type.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
+            ),
+            ("span", span(*place)),
+            ("methods", methods),
+            ("cfgs", strings(cfgs)),
+        ];
+        all.row("impl", values);
+        all.associated(*id, assoc_consts, assoc_types);
+        all.generics(*id, generic_params);
+    }
+    for item in traits {
+        let TraitNode {
+            id,
+            name,
+            span: place,
+            visibility: kind,
+            methods,
+            assoc_consts,
+            assoc_types,
+            generic_params,
+            where_predicates: _,
+            super_traits: _,
+            associated_type_bounds: _, // all three in `type_use`
+            attributes,
+            docstring,
+            tracking_hash,
+            cfgs,
+        } = item;
+        let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+        values.push(("methods", all.methods(*id, methods)));
+        all.row("trait", values);
+        all.associated(*id, assoc_consts, assoc_types);
+        all.generics(*id, generic_params);
+        all.attributes(*id, attributes);
+    }
+    modules
+        .iter()
+        .for_each(|module| all.module(module, namespace));
+    for item in consts {
+        let ConstNode {
+            id,
+            name,
+            span: place,
+            visibility: kind,
+            type_id,
+            value,
+            attributes,
+            docstring,
+            tracking_hash,
+            cfgs,
+        } = item;
+        let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+        values.extend([("ty_id", type_id.to_cozo_uuid()), ("value", maybe(value))]);
+        all.row("const", values);
+        all.attributes(*id, attributes);
+    }
+    for item in statics {
+        let StaticNode {
+            id,
+            name,
+            span: place,
+            visibility: kind,
+            type_id,
+            is_mutable,
+            value,
+            attributes,
+            docstring,
+            tracking_hash,
+            cfgs,
+        } = item;
+        let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
+        values.extend([("ty_id", type_id.to_cozo_uuid()), ("value", maybe(value))]);
+        values.push(("is_mutable", DataValue::from(*is_mutable)));
+        all.row("static", values);
+        all.attributes(*id, attributes);
+    }
+    for item in macros {
+        let MacroNode {
+            id,
+            name,
+            span: place,
+            visibility: of,
+            kind,
+            attributes,
+            docstring,
+            body,
+            tracking_hash,
+            cfgs,
+        } = item;
+        let mut values = common!(id, name, place, of, docstring, tracking_hash, cfgs);
+        let (kind, procedural) = match kind {
+            MacroKind::DeclarativeMacro => ("Declarative", DataValue::Null),
+            MacroKind::ProcedureMacro { kind } => ("Procedural", string(&format!("{kind:?}"))),
+        };
+        values.extend([
+            ("kind", string(kind)),
+            ("proc_kind", procedural),
+            ("body", maybe(body)),
+        ]);
+        all.row("macro", values);
+        all.attributes(*id, attributes);
+    }
+    for item in use_statements {
+        let ImportNode {
+            id,
+            span: place,
+            source_path,
+            kind,
+            visible_name,
+            original_name,
+            is_glob,
+            is_self_import,
+            cfgs,
+        } = item;
+        let (kind, mut values) = match kind {
+            ImportKind::UseStatement(kind) => ("UseStatement", visibility(kind)),
+            // The parser does not keep the visibility of `extern crate`, and "public" is stored (F108).
+            ImportKind::ExternCrate => ("ExternCrate", vec![("vis_kind", string("public"))]),
+        };
+        values.extend([
+            ("id", node(*id)),
+            ("name", string(visible_name)),
+            ("visible_name", string(visible_name)),
+            ("original_name", maybe(original_name)),
+            ("source_path", strings(source_path)),
+            ("import_kind", string(kind)),
+            ("is_glob", DataValue::from(*is_glob)),
+            ("is_self_import", DataValue::from(*is_self_import)),
+            ("span", span(*place)),
+            ("cfgs", strings(cfgs)),
+        ]);
+        all.row("import", values);
+    }
+    all.0
+}
+
+fn stored(tables: &Tables) -> Vec<String> {
+    let mut rows = Vec::new();
+    for table in TABLES.into_iter().chain(OTHER_GENERICS) {
+        for row in tables.of(table) {
+            let row: Row = row.clone();
+            put(&mut rows, table, row);
+        }
+    }
+    rows
+}
+
+/// The rows of `left` that `right` does not have, each counted.
+fn without(left: &[String], right: &[String]) -> Vec<String> {
+    let mut right: Vec<_> = right.iter().collect();
+    right.sort();
+    let mut left: Vec<_> = left.iter().collect();
+    left.sort();
+    let mut right = right.into_iter().peekable();
+    let mut only = Vec::new();
+    for row in left {
+        while right.next_if(|other| *other < row).is_some() {}
+        if right.next_if(|other| *other == row).is_none() {
+            only.push(row.clone());
+        }
+    }
+    only
+}
+
+fn assert_stored(fixture: &str) {
+    let root = fixtures_crates_dir().join(fixture);
+    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
+    let trees = output.extract_module_trees();
+    let graph = output.extract_merged_graph().expect("a graph");
+    let expected = expected(&graph.graph, graph.crate_namespace);
+    let db = Database::init_with_schema().expect("database");
+    db.store_crate(graph, &trees).expect("stored");
+    let stored = stored(&Tables::read(&db));
+    let (lost, extra) = (without(&expected, &stored), without(&stored, &expected));
+    assert!(
+        lost.is_empty() && extra.is_empty(),
+        "{fixture}: {} rows expected, {} stored\nnot stored ({}):\n  {}\nnot expected ({}):\n  {}",
+        expected.len(),
+        stored.len(),
+        lost.len(),
+        lost.join("\n  "),
+        extra.len(),
+        extra.join("\n  ")
+    );
+}
+
+/// Together they have every kind of node.
+#[test]
+fn every_value_of_every_node_is_stored() {
+    for fixture in [
+        "fixture_lamps",
+        "fixture_nodes",
+        "fixture_types",
+        "fixture_proc_macros",
+        "file_dir_detection",
+    ] {
+        assert_stored(fixture);
+    }
+}

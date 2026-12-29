@@ -52,6 +52,15 @@ const fn in_impl(owner: AssocOwner<'static>, ident: &'static str) -> AssocParano
     }
 }
 
+const fn in_shade(ident: &'static str) -> AssocParanoidArgs<'static> {
+    in_impl(
+        AssocOwner::Trait {
+            trait_name: "Shade",
+        },
+        ident,
+    )
+}
+
 const fn in_shape(ident: &'static str) -> AssocParanoidArgs<'static> {
     AssocParanoidArgs {
         relative_file_path: SHAPES,
@@ -75,7 +84,7 @@ item_rows! {
             "crate",
             "fixture_lamps/src/lib.rs",
             vec!["Form", "shapes::*", "inner", "Nothing", "base"],
-            (20, 0, true),
+            (22, 0, true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
@@ -152,6 +161,13 @@ item_rows! {
             cfgs: vec![NOT_DIM],
             ..struct_row("Lamp", Public, text("/// Gives light.\n", "\n}"))
         },
+    struct_bulb: at(ItemKind::Struct, LIB, ROOT, "Bulb") => ExpectedStructNode {
+        fields: vec![ExpectedFieldNode {
+            attributes: vec![attribute("allow", &["dead_code"])],
+            ..field("on", Inherited)
+        }],
+        ..struct_row("Bulb", Public, whole("pub struct Bulb { #[allow(dead_code)] on: bool }"))
+    },
     struct_unit: at(ItemKind::Struct, SHAPES, IN_INNER, "Unit")
         => struct_row("Unit", Public, whole("pub struct Unit;")),
     struct_pair: at(ItemKind::Struct, SHAPES, IN_INNER, "Pair") => ExpectedStructNode {
@@ -311,6 +327,11 @@ item_rows! {
 
 item_rows! {
     TRAITS: TraitNode, as_trait;
+    trait_shade: at(ItemKind::Trait, LIB, ROOT, "Shade") => ExpectedTraitNode {
+        assoc_consts: vec!["DARK"],
+        assoc_types: vec!["Cover"],
+        ..trait_row("Shade", Public, vec!["over"], "pub trait Shade {")
+    },
     trait_shape: at(ItemKind::Trait, SHAPES, IN_SHAPES, "Shape") => ExpectedTraitNode {
         assoc_consts: vec!["SIDES"],
         assoc_types: vec!["Unit"],
@@ -378,6 +399,11 @@ item_rows! {
         ..assoc_const("WATTS", Some("60"), "pub const WATTS: u32 = 60;")
     },
     const_sides: in_impl(FORM, "SIDES") => assoc_const("SIDES", Some("4"), "const SIDES: usize = 4;"),
+    const_dark: in_shade("DARK") => ExpectedAssocConstNode {
+        visibility: Public,
+        attributes: vec![attribute("deprecated", &[])],
+        ..assoc_const("DARK", None, "#[deprecated]\n    const DARK: bool;")
+    },
     // As visible as the trait.
     const_sides_of_shape: in_shape("SIDES") => ExpectedAssocConstNode {
         visibility: Public,
@@ -395,6 +421,17 @@ item_rows! {
         generic_params: vec![],
         where_bounds: vec![],
         attributes: vec![],
+        docstring: None,
+        cfgs: vec![],
+    },
+    type_cover: in_shade("Cover") => ExpectedAssocTypeNode {
+        name: "Cover",
+        text: whole("#[allow(unused)]\n    type Cover<C>;"),
+        visibility: Public,
+        has_type: false,
+        generic_params: vec![type_param("C", 0)],
+        where_bounds: vec![],
+        attributes: vec![attribute("allow", &["unused"])],
         docstring: None,
         cfgs: vec![],
     },
@@ -448,6 +485,14 @@ item_rows! {
         ..method("taken", "pub fn taken(self: Box<Self>) {}")
     },
     method_area: in_impl(FORM, "area") => method("area", "fn area(&self) -> Self::Unit { (0, 0) }"),
+    method_over: in_shade("over") => ExpectedMethodNode {
+        visibility: Public,
+        parameters: vec![self_param(), param("light")],
+        generic_params: vec![type_param("L", 1), const_param("W")],
+        attributes: vec![attribute("must_use", &[])],
+        body_is_some: false,
+        ..method("over", "#[must_use]\n    fn over<L: Clone, const W: usize>(&self, light: L) -> [L; W];")
+    },
     method_area_of_shape: in_shape("area") => ExpectedMethodNode {
         visibility: Public,
         body_is_some: false,

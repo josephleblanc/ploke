@@ -45,3 +45,12 @@ extern crate std as base;
 #[cfg(feature = "dim")]
 pub struct Gone;
 impl Bits { pub fn taken(self: Box<Self>) {} }
+pub struct Bulb { #[allow(dead_code)] on: bool }
+pub trait Shade {
+    #[deprecated]
+    const DARK: bool;
+    #[allow(unused)]
+    type Cover<C>;
+    #[must_use]
+    fn over<L: Clone, const W: usize>(&self, light: L) -> [L; W];
+}

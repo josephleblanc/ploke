@@ -9,13 +9,13 @@ use syn_parser_fixtures::variants;
 use syn_parser_fixtures::variants::assert_seen;
 use uuid::Uuid;
 
-type Row = BTreeMap<String, DataValue>;
+pub type Row = BTreeMap<String, DataValue>;
 
 /// The current rows of every table, by column.
-struct Tables(BTreeMap<String, Vec<Row>>);
+pub struct Tables(BTreeMap<String, Vec<Row>>);
 
 impl Tables {
-    fn read(db: &Database) -> Self {
+    pub fn read(db: &Database) -> Self {
         let mut tables = BTreeMap::new();
         for table in db.relations_vec().expect("tables") {
             let described = db
@@ -31,6 +31,10 @@ impl Tables {
             tables.insert(table, rows);
         }
         Self(tables)
+    }
+
+    pub fn of(&self, table: &str) -> &[Row] {
+        &self.0[table]
     }
 
     /// The rows of a table that have this ID in this column.
@@ -214,14 +218,9 @@ fn ends(file: &str, span: &DataValue) -> String {
     format!("{:?} to {:?}", &item[..16], &item[item.len() - 8..])
 }
 
-/// Two values that are stored wrongly (F108): the kind of lifetimes and constants, and the visibility of
-/// `extern crate`.
+/// A value that is stored wrongly (F108): the visibility of `extern crate`.
 fn wrong(table: &str, row: &Row, column: &str) -> bool {
-    match column {
-        "kind" => ["generic_const", "generic_lifetime"].contains(&table),
-        "vis_kind" => table == "import" && text(&row["import_kind"]) == "ExternCrate",
-        _ => false,
-    }
+    column == "vis_kind" && table == "import" && text(&row["import_kind"]) == "ExternCrate"
 }
 
 /// Each row as a line of text. Hashes are only checked to be there.

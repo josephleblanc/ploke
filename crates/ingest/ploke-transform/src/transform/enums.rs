@@ -31,7 +31,9 @@ pub(super) fn transform_enums(
             for (i, field) in variant.fields.iter().enumerate() {
                 let field_params = process_fields(variant.id.as_any(), field_schema, i, field);
                 db.put_row(field_schema.relation, field_params)?;
+                put_attributes(db, field.id.as_any(), &field.attributes)?;
             }
+            put_attributes(db, variant.id.as_any(), &variant.attributes)?;
             let variant_params = process_variants(enm_any_id, variant_schema, i, variant);
             db.put_row(variant_schema.relation, variant_params)?;
         }

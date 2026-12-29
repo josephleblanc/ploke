@@ -25,7 +25,7 @@ pub(super) fn transform_functions(
         let param_schema = &ParamNodeSchema::SCHEMA;
         // Add function parameters
         for (i, param) in function.parameters.iter().enumerate() {
-            let param_params = process_params(&function, param_schema, i, param);
+            let param_params = process_params(function_any_id, param_schema, i, param);
             db.put_row(param_schema.relation, param_params)?;
         }
 

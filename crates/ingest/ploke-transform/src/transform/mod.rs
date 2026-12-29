@@ -79,7 +79,9 @@ mod type_node;
 use functions::transform_functions;
 
 // -- secondary node transformations
-use secondary_nodes::{process_attributes, process_generic_params, process_params};
+use secondary_nodes::{
+    process_attributes, process_generic_params, process_params, put_attributes, put_generic_params,
+};
 
 // -- schema
 use crate::schema::secondary_nodes::AttributeNodeSchema;

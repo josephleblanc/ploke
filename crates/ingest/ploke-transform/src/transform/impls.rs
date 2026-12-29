@@ -4,6 +4,7 @@ use tracing::instrument;
 use crate::{
     macro_traits::CommonFields,
     schema::assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
+    schema::secondary_nodes::ParamNodeSchema,
 };
 
 use super::*;
@@ -21,15 +22,12 @@ pub(super) fn transform_impls(
         let schema = &ImplNodeSchema::SCHEMA;
         let mut imple_params: BTreeMap<String, DataValue> = process_impl(&imple);
 
-        let method_schema = &MethodNodeSchema::SCHEMA;
-
         // Add enum variants
         // using vec for now, switch to iterator later.
         let mut method_ids: Vec<DataValue> = Vec::new();
         for method in imple.methods.into_iter() {
             method_ids.push(method.cozo_id());
-            let method_params = process_methods(imple_any_id, method);
-            db.put_row(method_schema.relation, method_params)?;
+            put_method(db, imple_any_id, method)?;
         }
 
         transform_assoc_consts(db, imple.id.into(), imple.assoc_consts)?;
@@ -87,10 +85,25 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
     ])
 }
 
-pub(super) fn process_methods(
-    imple_any_id: AnyNodeId,
+/// Stores a method of an impl or a trait, with its parameters, generic parameters and attributes.
+pub(super) fn put_method(
+    db: &impl PutRow,
+    owner_id: AnyNodeId,
     method: MethodNode,
-) -> BTreeMap<String, DataValue> {
+) -> Result<(), TransformError> {
+    let method_id = method.id.as_any();
+    let param_schema = &ParamNodeSchema::SCHEMA;
+    for (i, param) in method.parameters.iter().enumerate() {
+        let row = process_params(method_id, param_schema, i, param);
+        db.put_row(param_schema.relation, row)?;
+    }
+    put_attributes(db, method_id, &method.attributes)?;
+    put_generic_params(db, method_id, method.generic_params.clone())?;
+    let relation = MethodNodeSchema::SCHEMA.relation;
+    db.put_row(relation, process_methods(owner_id, method))
+}
+
+fn process_methods(imple_any_id: AnyNodeId, method: MethodNode) -> BTreeMap<String, DataValue> {
     let schema = &MethodNodeSchema::SCHEMA;
     let mut params = method.cozo_btree();
     let cozo_body = method
@@ -120,7 +133,7 @@ pub(super) fn transform_assoc_consts(
         params.insert(schema.ty_id().to_string(), node.type_id.to_cozo_uuid());
         params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
         db.put_row(schema.relation, params)?;
-        transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
+        put_attributes(db, node.id.as_any(), &node.attributes)?;
     }
     Ok(())
 }
@@ -138,20 +151,8 @@ pub(super) fn transform_assoc_types(
         params.insert(schema.ty_id().to_string(), ty_id);
         params.insert(schema.owner_id().to_string(), owner.as_any().to_cozo_uuid());
         db.put_row(schema.relation, params)?;
-        transform_assoc_attributes(db, node.id.into(), &node.attributes)?;
-    }
-    Ok(())
-}
-
-fn transform_assoc_attributes(
-    db: &impl PutRow,
-    owner: AssociatedItemNodeId,
-    attributes: &[Attribute],
-) -> Result<(), TransformError> {
-    let schema = AttributeNodeSchema::SCHEMA;
-    for (i, attribute) in attributes.iter().enumerate() {
-        let params = process_attributes(owner.as_any(), i, attribute);
-        db.put_row(schema.relation, params)?;
+        put_attributes(db, node.id.as_any(), &node.attributes)?;
+        put_generic_params(db, node.id.as_any(), node.generic_params)?;
     }
     Ok(())
 }
@@ -163,7 +164,7 @@ mod tests {
             assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema},
             create_and_insert_generic_schema,
             primary_nodes::ImplNodeSchema,
-            secondary_nodes::AttributeNodeSchema,
+            secondary_nodes::{AttributeNodeSchema, ParamNodeSchema},
         },
         transform::impls::transform_impls,
     };
@@ -189,6 +190,7 @@ mod tests {
         AttributeNodeSchema::create_and_insert_schema(&db)?;
         // create and insert generic schema
         create_and_insert_generic_schema(&db)?;
+        ParamNodeSchema::create_and_insert_schema(&db)?;
         // create and insert method schema
         MethodNodeSchema::create_and_insert_schema(&db)?;
         AssocConstNodeSchema::create_and_insert_schema(&db)?;
