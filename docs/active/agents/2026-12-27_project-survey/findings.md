@@ -650,3 +650,10 @@ Release build, median. The first three columns are `ploke-tui` alone, the last t
 The same fault in the library tests: `insert_rust_item_stages_file_scope_edit` read `structs.rs` of `fixture_nodes` while the edit tests changed it. It failed in 1 of 16 runs beside two of them, never in the whole suite. It now holds their lock, `FixtureRestoreGuard`. Of F22, `fixture_nodes` and `fixture_update_embed` are left: tests still edit and restore the tracked files.
 
 **F107. The database cache of `ploke-eval` did not notice the new tables and IDs.** An old cached database was opened, and then lookups and searches failed with an error. *Fixed 2026-12-29:* `STARTING_DB_CACHE_VERSION` is 5, before 4, so each task is indexed once more. Raise it with every change to the stored tables, the IDs or what gets indexed.
+
+**F108. Values that are stored wrongly or not at all.** Found 2026-12-29 by printing every table for a small package (`source_to_rows.rs` in `ploke-db`) and reading the rows against the source. *Proved. Not fixed.*
+- `generic_lifetime.kind` and `generic_const.kind` are always `"Type"` (`transform/secondary_nodes.rs`). No query in the workspace reads them.
+- `import.vis_kind` of `extern crate` is always `"public"` (`transform/imports.rs`). The parser treats the same import as private, and `ImportKind::ExternCrate` has no place for a `pub`.
+- `array_type.size` is a number only for a literal. For `[T; N]` it is empty, although the parser has the text.
+- Of `Trait<Name = u8, SIDES = 1>` only `u8` is kept: neither the name nor the constant (`visitor/type_processing.rs`). Lifetime arguments and the default of a const parameter are left out too.
+The first two are left out of the expected rows of the test, so it does not call them right. Rows that methods lack are F40.
