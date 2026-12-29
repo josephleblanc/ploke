@@ -22,7 +22,7 @@ use crate::parser::diagnostics::{TRACE_TARGET_PANIC_CONTEXT, emit_json_diagnosti
 use crate::parser::nodes::*;
 use crate::utils::{LogStyle, LogStyleDebug};
 use ploke_core::IdTrait;
-use ploke_core::{ItemKind, TypeId, TypeKind};
+use ploke_core::{ItemKind, TypeId};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -402,11 +402,6 @@ pub trait GraphAccess {
         self.type_graph()
             .iter()
             .find(|t| t.id().uuid() == type_id.uuid())
-    }
-
-    fn get_type_kind(&self, type_id: TypeId) -> Option<&TypeKind> {
-        let _ = type_id;
-        None
     }
 
     /// Finds a struct node by its ID.

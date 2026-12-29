@@ -204,16 +204,18 @@
 
 mod type_families;
 mod type_ids;
+mod type_shapes;
 
 use crate::parser::visitor::VisitorState;
 
 // We will move ID definitions, trait implementations, etc., here later.
 use super::*;
+use crate::parser::type_nodes::TypeNode;
 use crate::parser::types::{GenericParamKind, GenericParamNode};
 use crate::utils::{LogStyle, LogStyleDebug};
 use cozo::{DataValue, UuidWrapper};
 use log::debug;
-use ploke_core::{IdTrait, NodeId, TypeKind};
+use ploke_core::{IdTrait, NodeId};
 use uuid::Uuid;
 // Removed IdConversionError import
 use std::convert::TryFrom;
@@ -230,8 +232,10 @@ pub(in crate::parser) use type_ids::StructuralTypeId;
 pub use type_ids::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
     NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
+    TraitObjectTypeId, TupleTypeId,
 };
+pub use type_shapes::{TypeNodeOf, TypeShape};
+pub(in crate::parser) use type_shapes::{TypePlace, WritePart};
 
 // NOTE: WIP, turn this into macro for, e.g. FunctionNodeId, StructNodeId, etc
 // pub trait HasAnyNodeId {
@@ -489,50 +493,32 @@ impl GeneratesAnyNodeId for VisitorState {
     }
 }
 
-pub(in crate::parser) trait GenerateTypeId {
-    /// Helper to generate a synthetic NodeId using the current visitor state.
-    /// Uses the last ID pushed onto `current_primary_defn_scope` as the parent scope ID.
-    /// Accepts the calculated hash bytes of the effective CFG strings.
-    fn generate_type_id(&self, type_kind: &TypeKind, related_types: &[TypeId]) -> TypeId;
-}
-impl GenerateTypeId for VisitorState {
-    /// Generates the `TypeId::Synthetic` for a parsed item. This `TypeId`, while not necessarily
-    /// unique (for example `ExampleStruct(usize, usize)`), it should prevent false positives and
-    /// false negatives. A false positive could arise in large part due to renaming of imported
-    /// types, or through the use of type aliases. As such, it is necessary to use the `NodeId` of
-    /// the parent context in the generation of the `TypeId` here.
-    ///
-    /// The parent_scope is included as a chain of all of the following:
-    ///     - primary scope definition: the immediate primary node (e.g. impl, function, struct,
-    ///     etc) parent's NodeId
-    ///     - associated scope definition: the immediate associated node parent (if present), e.g. a method
-    ///     - secondary scope definition: the immediate secondary node parent (if present), e.g. field
-    fn generate_type_id(&self, type_kind: &TypeKind, related_types: &[TypeId]) -> TypeId {
-        // 2. Get the current parent scope ID from the state.
-        //    Assume it's always present because the root module ID is pushed first.
-        let parent_scope_id = self.current_primary_defn_scope.iter()
-            .copied()
-            .map(|pid| pid.as_any())
-            .chain(
-                self.current_assoc_defn_scope.iter()
-                    .map(|aid| aid.as_any())
-            )
-            .chain(
-                self.current_secondary_defn_scope.iter()
-                    .map(|sid| sid.as_any())
-            )
-            .last().expect(
-            "Invalid State: Visitor.self's current_primary_defn_scope should not be empty during type processing",
-        );
-        // 3. Generate the new Synthetic Type ID using structural info AND parent scope
-
-        TypeId::generate_synthetic(
-            self.crate_namespace,
-            &self.current_file_path,
-            type_kind,                 // Pass the determined TypeKind
-            related_types,             // Pass the determined related TypeIds
-            parent_scope_id.base_id(), // NOTE: This used to be an Option for no good reason
-        )
+impl VisitorState {
+    /// The ID of a type, which is added to the graph if it is not there yet.
+    pub(in crate::parser) fn intern<S: TypeShape>(&mut self, shape: S) -> S::Id
+    where
+        TypeNode: From<TypeNodeOf<S>>,
+    {
+        let primary = self.current_primary_defn_scope.last().map(|id| id.as_any());
+        let assoc = self.current_assoc_defn_scope.last().map(|id| id.as_any());
+        let secondary = self
+            .current_secondary_defn_scope
+            .last()
+            .map(|id| id.as_any());
+        let owner = secondary.or(assoc).or(primary);
+        let place = TypePlace {
+            crate_namespace: self.crate_namespace,
+            file: &self.current_file_path,
+            owner: owner
+                .expect("the module of the file is always a scope")
+                .base_id(),
+        };
+        let node = TypeNodeOf::new(shape, &place);
+        let id = node.id();
+        if self.type_ids.insert(id.into()) {
+            self.code_graph.type_graph.push(node.into());
+        }
+        id
     }
 }
 

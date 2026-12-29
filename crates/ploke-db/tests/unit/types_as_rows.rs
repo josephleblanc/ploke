@@ -89,139 +89,156 @@ impl Types {
 
     fn a_type(&mut self, of: &TypeNode) {
         match of {
-            TypeNode::Named(NamedTypeNode {
-                id,
-                path,
-                is_fully_qualified,
-                qualified_self,
-                qualified_trait,
-                arguments,
-            }) => {
+            TypeNode::Named(node) => {
+                let id = node.id();
+                let NamedType {
+                    path,
+                    is_fully_qualified,
+                    qualified_self,
+                    qualified_trait,
+                    arguments,
+                } = node.shape();
                 let values = vec![
                     ("path", strings(path)),
                     ("is_fully_qualified", flag(*is_fully_qualified)),
                 ];
-                self.type_row("named_type", *id, values);
+                self.type_row("named_type", id, values);
                 if let Some(of) = qualified_self {
-                    self.child(*id, "QualifiedSelf", None, *of);
+                    self.child(id, "QualifiedSelf", None, *of);
                 }
                 if let Some(of) = qualified_trait {
-                    self.child(*id, "QualifiedTrait", None, *of);
+                    self.child(id, "QualifiedTrait", None, *of);
                 }
-                self.children(*id, "Argument", arguments);
+                self.children(id, "Argument", arguments);
             }
-            TypeNode::Reference(ReferenceTypeNode {
-                id,
-                lifetime,
-                is_mutable,
-                referenced,
-            }) => {
+            TypeNode::Reference(node) => {
+                let id = node.id();
+                let ReferenceType {
+                    lifetime,
+                    is_mutable,
+                    referenced,
+                } = node.shape();
                 let values = vec![
                     ("lifetime", maybe(lifetime)),
                     ("is_mutable", flag(*is_mutable)),
                     ("references_type", referenced.to_cozo_uuid()),
                 ];
-                self.type_row("reference_type", *id, values);
-                self.child(*id, "Referenced", None, *referenced);
+                self.type_row("reference_type", id, values);
+                self.child(id, "Referenced", None, *referenced);
             }
-            TypeNode::Slice(SliceTypeNode { id, element }) => {
+            TypeNode::Slice(node) => {
+                let id = node.id();
+                let SliceType { element } = node.shape();
                 self.type_row(
                     "slice_type",
-                    *id,
+                    id,
                     vec![("element_type", element.to_cozo_uuid())],
                 );
-                self.child(*id, "Element", None, *element);
+                self.child(id, "Element", None, *element);
             }
-            TypeNode::Array(ArrayTypeNode { id, element, size }) => {
+            TypeNode::Array(node) => {
+                let id = node.id();
+                let ArrayType { element, size } = node.shape();
                 // Only a number is stored (F108).
                 let size = size.as_ref().and_then(|size| size.parse::<i64>().ok());
                 let values = vec![
                     ("element_type", element.to_cozo_uuid()),
                     ("size", size.map_or(DataValue::Null, DataValue::from)),
                 ];
-                self.type_row("array_type", *id, values);
-                self.child(*id, "Element", None, *element);
+                self.type_row("array_type", id, values);
+                self.child(id, "Element", None, *element);
             }
-            TypeNode::Tuple(TupleTypeNode { id, elements }) => {
-                self.type_row("tuple_type", *id, vec![("element_types", list(elements))]);
-                self.children(*id, "Element", elements);
+            TypeNode::Tuple(node) => {
+                let id = node.id();
+                let TupleType { elements } = node.shape();
+                self.type_row("tuple_type", id, vec![("element_types", list(elements))]);
+                self.children(id, "Element", elements);
             }
-            TypeNode::Function(FunctionTypeNode {
-                id,
-                parameters,
-                return_type,
-                is_unsafe,
-                is_extern,
-                abi,
-            }) => {
+            TypeNode::Function(node) => {
+                let id = node.id();
+                let FunctionType {
+                    parameters,
+                    return_type,
+                    is_unsafe,
+                    is_extern,
+                    abi,
+                } = node.shape();
                 let values = vec![
                     ("is_unsafe", flag(*is_unsafe)),
                     ("is_extern", flag(*is_extern)),
                     ("abi", maybe(abi)),
                 ];
-                self.type_row("function_type", *id, values);
-                self.children(*id, "FunctionParam", parameters);
+                self.type_row("function_type", id, values);
+                self.children(id, "FunctionParam", parameters);
                 if let Some(of) = return_type {
-                    self.child(*id, "FunctionReturn", None, *of);
+                    self.child(id, "FunctionReturn", None, *of);
                 }
             }
-            TypeNode::Never(NeverTypeNode { id }) => self.type_row("never_type", *id, vec![]),
-            TypeNode::Inferred(InferredTypeNode { id }) => {
-                self.type_row("inferred_type", *id, vec![]);
+            TypeNode::Never(node) => {
+                let id = node.id();
+                let NeverType {} = node.shape();
+                self.type_row("never_type", id, vec![]);
             }
-            TypeNode::RawPointer(RawPointerTypeNode {
-                id,
-                is_mutable,
-                pointee,
-            }) => {
+            TypeNode::Inferred(node) => {
+                let id = node.id();
+                let InferredType {} = node.shape();
+                self.type_row("inferred_type", id, vec![]);
+            }
+            TypeNode::RawPointer(node) => {
+                let id = node.id();
+                let RawPointerType {
+                    is_mutable,
+                    pointee,
+                } = node.shape();
                 let values = vec![
                     ("is_mutable", flag(*is_mutable)),
                     ("points_to", pointee.to_cozo_uuid()),
                 ];
-                self.type_row("raw_pointer_type", *id, values);
-                self.child(*id, "Pointee", None, *pointee);
+                self.type_row("raw_pointer_type", id, values);
+                self.child(id, "Pointee", None, *pointee);
             }
-            TypeNode::TraitObject(TraitObjectTypeNode {
-                id,
-                dyn_token,
-                bounds,
-            }) => {
+            TypeNode::TraitObject(node) => {
+                let id = node.id();
+                let TraitObjectType { dyn_token, bounds } = node.shape();
                 let values = vec![
                     ("dyn_token", flag(*dyn_token)),
                     ("trait_bounds", list(bounds)),
                 ];
-                self.type_row("trait_object_type", *id, values);
-                self.children(*id, "TraitBound", bounds);
+                self.type_row("trait_object_type", id, values);
+                self.children(id, "TraitBound", bounds);
             }
-            TypeNode::ImplTrait(ImplTraitTypeNode { id, bounds }) => {
-                self.type_row("impl_trait_type", *id, vec![("trait_bounds", list(bounds))]);
-                self.children(*id, "TraitBound", bounds);
+            TypeNode::ImplTrait(node) => {
+                let id = node.id();
+                let ImplTraitType { bounds } = node.shape();
+                self.type_row("impl_trait_type", id, vec![("trait_bounds", list(bounds))]);
+                self.children(id, "TraitBound", bounds);
             }
-            TypeNode::TraitBound(TraitBoundTypeNode {
-                id,
-                path,
-                is_fully_qualified,
-                arguments,
-            }) => {
+            TypeNode::TraitBound(node) => {
+                let id = node.id();
+                let TraitBoundType {
+                    path,
+                    is_fully_qualified,
+                    arguments,
+                } = node.shape();
                 let values = vec![
                     ("path", strings(path)),
                     ("is_fully_qualified", flag(*is_fully_qualified)),
                     ("related_types", list(arguments)),
                 ];
-                self.type_row("trait_bound_type", *id, values);
-                self.children(*id, "Argument", arguments);
+                self.type_row("trait_bound_type", id, values);
+                self.children(id, "Argument", arguments);
             }
-            TypeNode::Paren(ParenTypeNode { id, inner }) => {
-                self.type_row(
-                    "paren_type",
-                    *id,
-                    vec![("inner_type", inner.to_cozo_uuid())],
-                );
-                self.child(*id, "Inner", None, *inner);
+            TypeNode::Paren(node) => {
+                let id = node.id();
+                let ParenType { inner } = node.shape();
+                self.type_row("paren_type", id, vec![("inner_type", inner.to_cozo_uuid())]);
+                self.child(id, "Inner", None, *inner);
             }
-            TypeNode::Macro(MacroTypeNode { id, name, tokens }) => {
+            TypeNode::Macro(node) => {
+                let id = node.id();
+                let MacroType { name, tokens } = node.shape();
                 let values = vec![("name", string(name)), ("tokens", string(tokens))];
-                self.type_row("macro_type", *id, values);
+                self.type_row("macro_type", id, values);
             }
         }
     }

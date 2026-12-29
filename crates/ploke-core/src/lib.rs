@@ -19,9 +19,6 @@ pub const PROJECT_NAMESPACE_UUID: uuid::Uuid = uuid::Uuid::from_bytes([
 /// prefer removing temporary callsites after diagnosis.
 pub const EXECUTION_DEBUG_TARGET: &str = "ploke_exec";
 
-// Add top-level serde imports for derives
-use serde::{Deserialize, Serialize};
-
 pub mod io_types;
 pub use io_types::{
     ChangedFileData, CreateFileData, CreateFileResult, EmbeddingData, FileData, OnExists,
@@ -53,7 +50,9 @@ pub mod embeddings;
 pub mod file_hash;
 
 mod package_path;
+mod type_id_input;
 pub use package_path::{NoPathInPackage, PackagePath};
+pub use type_id_input::TypeIdInput;
 
 // Helper Hasher to collect bytes for UUID generation
 pub mod byte_hasher {
@@ -117,11 +116,9 @@ pub mod byte_hasher {
 }
 
 mod ids {
-    use crate::byte_hasher::ByteHasher; // Import the custom hasher
-    use std::hash::{Hash, Hasher}; // Import Hash traits
-    use std::path::Path;
-    // Import TypeKind into the ids module scope
-    use crate::{IdConversionError, TypeKind}; // Add IdConversionError
+    use crate::IdConversionError;
+    use std::hash::Hash;
+    use std::path::Path; // Add IdConversionError
 
     #[cfg(feature = "cozo")]
     use cozo::{DataValue, UuidWrapper};
@@ -298,107 +295,6 @@ mod ids {
         Synthetic(Uuid),
     }
     impl TypeId {
-        /// Generates a temporary `Synthetic` `TypeId` based on structural information.
-        ///
-        /// This ID is used during Phase 2 parsing before full type resolution. It aims
-        /// to be deterministic and stable against formatting changes by hashing the
-        /// structural components of the type (`TypeKind`, related `TypeId`s) rather
-        /// than its string representation.
-        ///
-        /// # Arguments
-        /// * `crate_namespace` - The UUID namespace of the crate where the type usage occurs.
-        /// * `file_path` - The absolute path to the file where the type usage occurs.
-        /// * `type_kind` - The structural kind of the type (e.g., `TypeKind::Named`, `TypeKind::Reference`).
-        /// * `related_type_ids` - A slice of `TypeId`s for nested types (e.g., generic arguments, tuple elements).
-        /// * `parent_scope_id` - The NodeId of the immediate parent.
-        ///
-        /// # Returns
-        /// A `TypeId::Synthetic` variant containing a UUIDv5 hash derived from the inputs.
-        ///
-        /// # Hashing Strategy
-        /// The hash incorporates:
-        /// - Crate namespace UUID bytes.
-        /// - File path bytes.
-        /// - The discriminant of the `TypeKind` enum variant.
-        /// - Bytes representing the specific data within the `TypeKind` variant (e.g., path segments, mutability flags).
-        /// - Bytes of all `related_type_ids` UUIDs in order.
-        ///
-        /// **Note on `Self` and Generic Parameters:** This function currently generates generic IDs
-        /// for usages of `Self` and generic parameters based on their simple names (e.g.,
-        /// `TypeKind::Named { path: ["Self"], .. }` or `TypeKind::Named { path: ["T"], .. }`).
-        /// This means `Self` used in `impl A` might temporarily get the same `Synthetic` `TypeId`
-        /// as `Self` used in `impl B` during Phase 2. Full contextual disambiguation to distinguish
-        /// these cases is deferred until Phase 3 (name resolution) or Step 3 (`Enhance VisitorState Context`).
-        /// NOTE: The `parent_scope_id` used here is temporary, and will likely be removed in most
-        /// cases. While it would be nice to use a `TypeId` that remains the same for all uses of
-        /// the same type in different files and module contexts, this is not feasible in parallel
-        /// parsing. The reason may be seen from the following example:
-        /// Suppose we are parsing the following files:
-        ///
-        /// ```ignore
-        /// // in src/main.rs
-        /// mod module_one;
-        /// use module_one::ExampleStruct;
-        /// pub fn some_func(ex_struct: ExampleStruct) {
-        ///  // do things...
-        /// }
-        /// // in src/module_one.rs
-        /// pub struct ExampleStruct {
-        ///     some_field: i32,
-        /// }
-        /// pub struct OtherExampleStruct(u32);
-        /// pub fn other_func(ex_struct: ExampleStruct) -> i32 {
-        ///     ex_struct.some_field
-        /// }
-        /// mod inner {
-        ///     use super::ExampleStruct as RenamedStruct;
-        ///     pub fn last_func(ex_struct: RenamedStruct) -> String {
-        ///         // do things
-        ///         format!("Renamed ExampleStruct holds value: {}", ex_struct.some_field);
-        ///     }
-        /// }
-        /// ```
-        /// While parsing the above files in parallel, we do not have access to the type of
-        /// `ExampleStruct` while parsing `main.rs`, as it is located in a different file.
-        /// Therefore the `TypeId` must be determined based only on the crate_namespace, file_path,
-        /// type_kind, and related_type_ids. In fact, we would not even need to use the file_path
-        /// here, and could simply use the other fields if we were trying to have the same `TypeId`
-        /// for all the same types.
-        ///
-        /// However, this is made more complex by the inclusion of `ImportNode`, which can rename
-        /// an item such as `ExampleStruct` being renamed to `RenamedStruct`. In that case, the two
-        /// underlying types, which are the same, will receive different `TypeId`s. Therefore it is
-        /// necessary to only assign a `TypeId` to an item after resolution, and *not* to attempt
-        /// to assign the same `TypeId` to different items which likely have the same underlying
-        /// type before resolution.
-        pub fn generate_synthetic(
-            crate_namespace: Uuid,
-            file_path: &PackagePath,
-            type_kind: &TypeKind, // Use TypeKind from this crate
-            related_type_ids: &[TypeId],
-            parent_scope_id: NodeId, // NEW: Add parent scope context
-        ) -> Self {
-            // Create our custom hasher
-            let mut hasher = ByteHasher::default();
-
-            // Hash the context components
-            crate_namespace.hash(&mut hasher);
-            file_path.id_bytes().hash(&mut hasher);
-
-            // Hash the structural components using their derived Hash impls
-            type_kind.hash(&mut hasher);
-            related_type_ids.hash(&mut hasher);
-
-            hasher.write(parent_scope_id.uuid().as_bytes()); // Use the uuid() method
-
-            // Retrieve the collected bytes
-            let collected_bytes = hasher.finish_bytes();
-
-            // Generate UUIDv5 using the collected bytes
-            let type_uuid = uuid::Uuid::new_v5(&PROJECT_NAMESPACE_UUID, &collected_bytes);
-            Self::Synthetic(type_uuid)
-        }
-
         /// Generates a canonical `Resolved` `TypeId` for a semantically resolved item-backed type.
         ///
         /// This is the type-side counterpart to path-based node resolution: once a named type has
@@ -912,73 +808,4 @@ pub enum ItemKind {
     Macro,       // Includes declarative (macro_rules!) and procedural macros
     Import, // Represents a specific item within a `use` statement (e.g., `HashMap` in `use std::collections::HashMap`)
     ExternCrate, // Represents an `extern crate` declaration
-}
-
-/// Different kinds of types encountered during parsing.
-/// Moved from `syn_parser::parser::types`.
-/// Used as input for structural `TypeId::Synthetic` generation.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Hash)] // Added Eq, Hash
-pub enum TypeKind {
-    /// Named types with definitions located at the stored `path`
-    // Is this the Canonical path?
-    Named {
-        path: Vec<String>, // Full path segments
-        is_fully_qualified: bool,
-    },
-    Reference {
-        lifetime: Option<String>, // Lifetimes are strings for now
-        is_mutable: bool,
-        // Type being referenced is in related_types[0]
-    },
-    Slice {
-        // Element type is in related_types[0]
-    },
-    Array {
-        // Element type is in related_types[0]
-        // TODO: Change this to an int64
-        size: Option<String>, // Size expression as string
-    },
-    Tuple {
-        // Element types are in related_types
-    },
-    // ANCHOR: ExternCrate
-    Function {
-        // Parameter types are in related_types (except last one)
-        // Return type is in related_types[last]
-        is_unsafe: bool,
-        is_extern: bool,
-        abi: Option<String>, // ABI as string
-    },
-    //ANCHOR_END: ExternCrate
-    Never,
-    Inferred,
-    RawPointer {
-        is_mutable: bool,
-        // Pointee type is in related_types[0]
-    },
-    // ANCHOR: TraitObject
-    TraitObject {
-        // Trait bounds are in related_types
-        dyn_token: bool,
-    },
-    //ANCHOR_END: TraitObject
-    // ANCHOR: ImplTrait
-    ImplTrait {
-        // Trait bounds are in related_types
-    },
-    //ANCHOR_END: ImplTrait
-    TraitBound {
-        path: Vec<String>,
-        is_fully_qualified: bool,
-        // Generic/associated/parenthesized arguments are in related_types
-    },
-    Paren {
-        // Inner type is in related_types[0]
-    },
-    // ANCHOR: ItemMacro
-    Macro {
-        name: String,
-        tokens: String, // Macro tokens as string
-    },
-    //ANCHOR_END: ItemMacro
 }

@@ -1,67 +1,175 @@
-//! Typed structural nodes for the type graph.
+//! The types of the type graph, as written in the source.
 //!
-//! This module is the type-graph analogue of [`crate::parser::nodes`]: each
-//! structural type node carries the refined ID that proves its admissible
-//! `TypeKind` class. The erased [`TypeNode`] enum is only a sum over already
-//! typed nodes, not the place where structural membership is proven.
-//!
-//! The older [`crate::parser::types::TypeNode`] representation remains in use
-//! while the parser is migrated. New type-graph work should prefer these
-//! typed-by-construction nodes so type-resolution relations can operate over
-//! `Copy` endpoint IDs instead of repeatedly refining a raw `TypeId`.
+//! Each kind of type has a struct with its content, such as [`NamedType`]. The node, such as [`NamedTypeNode`], is that
+//! content with the ID made from it. Only [`TypeNodeOf`] makes IDs, so an ID always belongs to its kind and its content.
 
 use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
     NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
-    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId,
+    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId, TypeNodeOf, TypeShape, WritePart,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
+use ploke_core::TypeIdInput;
 use serde::{Deserialize, Serialize};
 
-/// Erased structural type node.
+/// Defines the content of each kind of type and [`TypeNode`], the sum of them.
 ///
-/// Each variant contains a typed node whose `id` already proves membership in
-/// that structural type class. Use this enum only at boundaries that need to
-/// store or iterate over all structural type nodes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TypeNode {
-    Named(NamedTypeNode),
-    Reference(ReferenceTypeNode),
-    Slice(SliceTypeNode),
-    Array(ArrayTypeNode),
-    Tuple(TupleTypeNode),
-    Function(FunctionTypeNode),
-    Never(NeverTypeNode),
-    Inferred(InferredTypeNode),
-    RawPointer(RawPointerTypeNode),
-    TraitObject(TraitObjectTypeNode),
-    ImplTrait(ImplTraitTypeNode),
-    TraitBound(TraitBoundTypeNode),
-    Paren(ParenTypeNode),
-    Macro(MacroTypeNode),
+/// The macro writes every field into the ID, in the order given here, so a new field cannot be forgotten there.
+/// The number is the kind in the ID: the compiler refuses one that is used twice. Never reuse the number of a kind that
+/// was removed.
+macro_rules! type_shapes {
+    ($(
+        $(#[$doc:meta])*
+        $Variant:ident = $tag:literal, $Node:ident, $Id:ident,
+        struct $Shape:ident { $($(#[$about:meta])* $field:ident: $Type:ty,)* }
+    )+) => {
+        #[repr(u8)]
+        enum Tag {
+            $($Variant = $tag,)+
+        }
+
+        $(
+            $(#[$doc])*
+            #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+            pub struct $Shape {
+                $($(#[$about])* pub $field: $Type,)*
+            }
+
+            pub type $Node = TypeNodeOf<$Shape>;
+
+            impl TypeShape for $Shape {
+                type Id = $Id;
+
+                const TAG: u8 = Tag::$Variant as u8;
+
+                fn write(&self, _out: &mut TypeIdInput) {
+                    let Self { $($field,)* } = self;
+                    $($field.write_part(_out);)*
+                }
+            }
+
+            impl From<$Node> for TypeNode {
+                fn from(node: $Node) -> Self {
+                    Self::$Variant(node)
+                }
+            }
+        )+
+
+        /// Any type of the type graph.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum TypeNode {
+            $($Variant($Node),)+
+        }
+
+        impl TypeNode {
+            pub fn id(&self) -> AnyTypeId {
+                match self {
+                    $(Self::$Variant(node) => node.id().into(),)+
+                }
+            }
+        }
+    };
+}
+
+type_shapes! {
+    /// `Foo`, `crate::m::Foo`, or `<T as Trait>::Assoc`.
+    Named = 1, NamedTypeNode, NamedTypeId,
+    struct NamedType {
+        path: Vec<String>,
+        is_fully_qualified: bool,
+        qualified_self: Option<OrdinaryTypeUseId>,
+        qualified_trait: Option<TraitTypeUseId>,
+        arguments: Vec<OrdinaryTypeUseId>,
+    }
+
+    /// `&T` or `&'a mut T`.
+    Reference = 2, ReferenceTypeNode, ReferenceTypeId,
+    struct ReferenceType {
+        lifetime: Option<String>,
+        is_mutable: bool,
+        referenced: OrdinaryTypeUseId,
+    }
+
+    /// `[T]`.
+    Slice = 3, SliceTypeNode, SliceTypeId,
+    struct SliceType {
+        element: OrdinaryTypeUseId,
+    }
+
+    /// `[T; N]`.
+    Array = 4, ArrayTypeNode, ArrayTypeId,
+    struct ArrayType {
+        element: OrdinaryTypeUseId,
+        size: Option<String>,
+    }
+
+    /// `(A, B)`.
+    Tuple = 5, TupleTypeNode, TupleTypeId,
+    struct TupleType {
+        elements: Vec<OrdinaryTypeUseId>,
+    }
+
+    /// `unsafe extern "C" fn(A) -> B`.
+    Function = 6, FunctionTypeNode, FunctionTypeId,
+    struct FunctionType {
+        parameters: Vec<OrdinaryTypeUseId>,
+        return_type: Option<OrdinaryTypeUseId>,
+        is_unsafe: bool,
+        is_extern: bool,
+        abi: Option<String>,
+    }
+
+    /// `!`.
+    Never = 7, NeverTypeNode, NeverTypeId,
+    struct NeverType {}
+
+    /// `_`.
+    Inferred = 8, InferredTypeNode, InferredTypeId,
+    struct InferredType {}
+
+    /// `*const T` or `*mut T`.
+    RawPointer = 9, RawPointerTypeNode, RawPointerTypeId,
+    struct RawPointerType {
+        is_mutable: bool,
+        pointee: OrdinaryTypeUseId,
+    }
+
+    /// `dyn Display + Send`.
+    TraitObject = 10, TraitObjectTypeNode, TraitObjectTypeId,
+    struct TraitObjectType {
+        dyn_token: bool,
+        bounds: Vec<TraitTypeUseId>,
+    }
+
+    /// `impl Display + Send`.
+    ImplTrait = 11, ImplTraitTypeNode, ImplTraitTypeId,
+    struct ImplTraitType {
+        bounds: Vec<TraitTypeUseId>,
+    }
+
+    /// `Display` in `T: Display`.
+    TraitBound = 12, TraitBoundTypeNode, TraitBoundTypeId,
+    struct TraitBoundType {
+        path: Vec<String>,
+        is_fully_qualified: bool,
+        arguments: Vec<OrdinaryTypeUseId>,
+    }
+
+    /// `(T)`.
+    Paren = 13, ParenTypeNode, ParenTypeId,
+    struct ParenType {
+        inner: OrdinaryTypeUseId,
+    }
+
+    /// `name!(tokens)` in the place of a type.
+    Macro = 14, MacroTypeNode, MacroTypeId,
+    struct MacroType {
+        name: String,
+        tokens: String,
+    }
 }
 
 impl TypeNode {
-    #[inline]
-    pub fn id(&self) -> AnyTypeId {
-        match self {
-            Self::Named(node) => node.id.into(),
-            Self::Reference(node) => node.id.into(),
-            Self::Slice(node) => node.id.into(),
-            Self::Array(node) => node.id.into(),
-            Self::Tuple(node) => node.id.into(),
-            Self::Function(node) => node.id.into(),
-            Self::Never(node) => node.id.into(),
-            Self::Inferred(node) => node.id.into(),
-            Self::RawPointer(node) => node.id.into(),
-            Self::TraitObject(node) => node.id.into(),
-            Self::ImplTrait(node) => node.id.into(),
-            Self::TraitBound(node) => node.id.into(),
-            Self::Paren(node) => node.id.into(),
-            Self::Macro(node) => node.id.into(),
-        }
-    }
-
     pub fn child_type_ids(&self) -> ChildTypeIds<'_> {
         match self {
             Self::Named(node) => {
@@ -208,186 +316,53 @@ impl Iterator for ChildTypeIds<'_> {
     }
 }
 
-macro_rules! impl_type_node_from {
-    ($Node:ty, $Variant:ident) => {
-        impl From<$Node> for TypeNode {
-            #[inline]
-            fn from(node: $Node) -> Self {
-                Self::$Variant(node)
-            }
-        }
-    };
-}
-
-/// Named type syntax, such as `Foo`, `crate::m::Foo`, or `<T as Trait>::Assoc`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NamedTypeNode {
-    pub id: NamedTypeId,
-    pub path: Vec<String>,
-    pub is_fully_qualified: bool,
-    pub qualified_self: Option<OrdinaryTypeUseId>,
-    pub qualified_trait: Option<TraitTypeUseId>,
-    pub arguments: Vec<OrdinaryTypeUseId>,
-}
-
-impl_type_node_from!(NamedTypeNode, Named);
-
-/// Reference type syntax, such as `&T` or `&'a mut T`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReferenceTypeNode {
-    pub id: ReferenceTypeId,
-    pub lifetime: Option<String>,
-    pub is_mutable: bool,
-    pub referenced: OrdinaryTypeUseId,
-}
-
-impl_type_node_from!(ReferenceTypeNode, Reference);
-
-/// Slice type syntax, such as `[T]`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SliceTypeNode {
-    pub id: SliceTypeId,
-    pub element: OrdinaryTypeUseId,
-}
-
-impl_type_node_from!(SliceTypeNode, Slice);
-
-/// Array type syntax, such as `[T; N]`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArrayTypeNode {
-    pub id: ArrayTypeId,
-    pub element: OrdinaryTypeUseId,
-    pub size: Option<String>,
-}
-
-impl_type_node_from!(ArrayTypeNode, Array);
-
-/// Tuple type syntax, such as `(A, B)`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TupleTypeNode {
-    pub id: TupleTypeId,
-    pub elements: Vec<OrdinaryTypeUseId>,
-}
-
-impl_type_node_from!(TupleTypeNode, Tuple);
-
-/// Function pointer type syntax, such as `unsafe extern "C" fn(A) -> B`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FunctionTypeNode {
-    pub id: FunctionTypeId,
-    pub parameters: Vec<OrdinaryTypeUseId>,
-    pub return_type: Option<OrdinaryTypeUseId>,
-    pub is_unsafe: bool,
-    pub is_extern: bool,
-    pub abi: Option<String>,
-}
-
-impl_type_node_from!(FunctionTypeNode, Function);
-
-/// Never type syntax, `!`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NeverTypeNode {
-    pub id: NeverTypeId,
-}
-
-impl_type_node_from!(NeverTypeNode, Never);
-
-/// Inferred type syntax, `_`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InferredTypeNode {
-    pub id: InferredTypeId,
-}
-
-impl_type_node_from!(InferredTypeNode, Inferred);
-
-/// Raw pointer type syntax, such as `*const T` or `*mut T`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RawPointerTypeNode {
-    pub id: RawPointerTypeId,
-    pub is_mutable: bool,
-    pub pointee: OrdinaryTypeUseId,
-}
-
-impl_type_node_from!(RawPointerTypeNode, RawPointer);
-
-/// Trait object syntax, such as `dyn Display + Send`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TraitObjectTypeNode {
-    pub id: TraitObjectTypeId,
-    pub dyn_token: bool,
-    pub bounds: Vec<TraitTypeUseId>,
-}
-
-impl_type_node_from!(TraitObjectTypeNode, TraitObject);
-
-/// `impl Trait` type syntax.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ImplTraitTypeNode {
-    pub id: ImplTraitTypeId,
-    pub bounds: Vec<TraitTypeUseId>,
-}
-
-impl_type_node_from!(ImplTraitTypeNode, ImplTrait);
-
-/// Trait-bound type syntax, such as `Display` in `T: Display`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TraitBoundTypeNode {
-    pub id: TraitBoundTypeId,
-    pub path: Vec<String>,
-    pub is_fully_qualified: bool,
-    pub arguments: Vec<OrdinaryTypeUseId>,
-}
-
-impl_type_node_from!(TraitBoundTypeNode, TraitBound);
-
-/// Parenthesized type syntax, such as `(T)`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParenTypeNode {
-    pub id: ParenTypeId,
-    pub inner: OrdinaryTypeUseId,
-}
-
-impl_type_node_from!(ParenTypeNode, Paren);
-
-/// Macro type syntax.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MacroTypeNode {
-    pub id: MacroTypeId,
-    pub name: String,
-    pub tokens: String,
-}
-
-impl_type_node_from!(MacroTypeNode, Macro);
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ploke_core::TypeId;
+    use crate::parser::nodes::TypePlace;
+    use ploke_core::{IdTrait, NodeId, PackagePath};
+    use std::path::Path;
     use uuid::Uuid;
 
-    fn synthetic_type_id() -> TypeId {
-        TypeId::Synthetic(Uuid::nil())
+    fn node<S: TypeShape>(shape: S) -> TypeNodeOf<S> {
+        let place = TypePlace {
+            crate_namespace: Uuid::nil(),
+            file: &PackagePath::new(Path::new("/p"), Path::new("/p/src/lib.rs")).unwrap(),
+            owner: NodeId::Synthetic(Uuid::nil()),
+        };
+        TypeNodeOf::new(shape, &place)
     }
 
     #[test]
     fn erased_type_node_projects_refined_id() {
-        let id = NamedTypeId::try_refine(
-            synthetic_type_id(),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named type id");
-        let node = TypeNode::from(NamedTypeNode {
-            id,
+        let named = node(NamedType {
             path: vec!["Example".into()],
             is_fully_qualified: false,
             qualified_self: None,
             qualified_trait: None,
             arguments: Vec::new(),
         });
+        let id = named.id();
 
-        assert_eq!(node.id(), AnyTypeId::from(id));
+        assert_eq!(TypeNode::from(named).id(), AnyTypeId::from(id));
+    }
+
+    /// If this fails, stored types no longer match newly parsed ones. Change the number in `TypeIdInput` if that is
+    /// meant, so that no old ID can come up again for something else.
+    #[test]
+    fn ids_stay_the_same() {
+        let never = node(NeverType {}).id();
+        let array = node(ArrayType {
+            element: never.into(),
+            size: Some("3".into()),
+        });
+        assert_eq!(
+            never.uuid().to_string(),
+            "cc10e1c1-954d-5822-879f-059bea65e7e0"
+        );
+        assert_eq!(
+            array.id().uuid().to_string(),
+            "f8807afc-ec73-5192-adf5-41a15e66aa38"
+        );
     }
 }

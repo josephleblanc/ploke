@@ -24,7 +24,7 @@ pub use internal::{
 pub use internal::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
     NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
+    TraitObjectTypeId, TupleTypeId, TypeNodeOf, TypeShape,
 };
 pub use internal::{
     AssocConstNodeId, AssocTypeNodeId, ConstGenericParamNodeId, ConstNodeId, EnumNodeId,
@@ -64,7 +64,9 @@ pub use internal::{
 
 // --- semi-private ---
 // Would like to make these more private someday
-pub(in crate::parser) use internal::{GenerateTypeId, GeneratesAnyNodeId};
+#[cfg(test)]
+pub(in crate::parser) use internal::TypePlace;
+pub(in crate::parser) use internal::{GeneratesAnyNodeId, WritePart};
 
 // Tests
 pub use internal::test_ids;

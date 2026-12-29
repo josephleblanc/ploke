@@ -905,9 +905,14 @@ define_node_type_target_family!(
 
 #[cfg(test)]
 mod tests {
+    use super::super::type_ids::made::FromTypeId;
     use super::*;
     use ploke_core::NodeId;
     use uuid::Uuid;
+
+    fn type_id() -> TypeId {
+        TypeId::Synthetic(Uuid::new_v4())
+    }
 
     fn synthetic_node_id() -> NodeId {
         NodeId::Synthetic(Uuid::nil())
@@ -915,22 +920,8 @@ mod tests {
 
     #[test]
     fn type_source_round_trips_named_and_trait_bound_ids() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let bound = TraitBoundTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::TraitBound {
-                path: vec!["Display".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("trait-bound kind should refine");
+        let named: NamedTypeId = FromTypeId::from_type_id(type_id());
+        let bound: TraitBoundTypeId = FromTypeId::from_type_id(type_id());
 
         let named_src = TypeSourceId::from(named);
         let bound_src = TypeSourceId::from(bound);
@@ -944,19 +935,8 @@ mod tests {
 
     #[test]
     fn any_type_accepts_all_structural_type_wrappers() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let never = NeverTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Never,
-        )
-        .expect("never kind should refine");
+        let named: NamedTypeId = FromTypeId::from_type_id(type_id());
+        let never: NeverTypeId = FromTypeId::from_type_id(type_id());
 
         let named_any = AnyTypeId::from(named);
         let never_any = AnyTypeId::from(never);
@@ -968,22 +948,8 @@ mod tests {
 
     #[test]
     fn ordinary_type_use_excludes_trait_bound_syntax() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let bound = TraitBoundTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::TraitBound {
-                path: vec!["Display".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("trait-bound kind should refine");
+        let named: NamedTypeId = FromTypeId::from_type_id(type_id());
+        let bound: TraitBoundTypeId = FromTypeId::from_type_id(type_id());
 
         let ordinary = OrdinaryTypeUseId::from(named);
 

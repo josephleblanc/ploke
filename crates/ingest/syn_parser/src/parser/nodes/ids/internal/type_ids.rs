@@ -5,44 +5,16 @@
 //! let later code express admissible source kinds at the type level instead of
 //! relying on conventions over a bare `TypeId`.
 
-use ploke_core::{IdTrait, TypeId, TypeKind};
+use ploke_core::{IdTrait, TypeId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-fn type_kind_name(kind: &TypeKind) -> &'static str {
-    match kind {
-        TypeKind::Named { .. } => "Named",
-        TypeKind::Reference { .. } => "Reference",
-        TypeKind::Slice { .. } => "Slice",
-        TypeKind::Array { .. } => "Array",
-        TypeKind::Tuple { .. } => "Tuple",
-        TypeKind::Function { .. } => "Function",
-        TypeKind::Never => "Never",
-        TypeKind::Inferred => "Inferred",
-        TypeKind::RawPointer { .. } => "RawPointer",
-        TypeKind::TraitObject { .. } => "TraitObject",
-        TypeKind::ImplTrait { .. } => "ImplTrait",
-        TypeKind::TraitBound { .. } => "TraitBound",
-        TypeKind::Paren { .. } => "Paren",
-        TypeKind::Macro { .. } => "Macro",
-    }
-}
+/// Only [`super::TypeNodeOf`] can use this: nothing outside of `internal` can name it.
+pub(super) mod made {
+    use ploke_core::TypeId;
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("cannot refine TypeId {type_id} into {expected}; actual TypeKind is {found}")]
-pub struct TypeIdRefinementError {
-    expected: &'static str,
-    found: &'static str,
-    type_id: TypeId,
-}
-
-impl TypeIdRefinementError {
-    fn new(expected: &'static str, found: &'static str, type_id: TypeId) -> Self {
-        Self {
-            expected,
-            found,
-            type_id,
-        }
+    pub trait FromTypeId: Copy {
+        fn from_type_id(id: TypeId) -> Self;
     }
 }
 
@@ -57,81 +29,8 @@ pub(in crate::parser) trait StructuralTypeId:
 }
 
 macro_rules! define_structural_type_id {
-    ($Name:ident, $Variant:ident { .. }) => {
-        #[doc = concat!("Refined `TypeId` for `TypeKind::", stringify!($Variant), "`.")]
-        #[derive(
-            Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord,
-        )]
-        pub struct $Name(TypeId);
-
-        impl $Name {
-            #[inline]
-            pub fn matches(kind: &TypeKind) -> bool {
-                matches!(kind, TypeKind::$Variant { .. })
-            }
-
-            #[inline]
-            pub(in crate::parser) fn try_refine(
-                id: TypeId,
-                kind: &TypeKind,
-            ) -> Result<Self, TypeIdRefinementError> {
-                if Self::matches(kind) {
-                    Ok(Self(id))
-                } else {
-                    Err(TypeIdRefinementError::new(
-                        stringify!($Name),
-                        type_kind_name(kind),
-                        id,
-                    ))
-                }
-            }
-
-            #[inline]
-            pub fn kind_name() -> &'static str {
-                stringify!($Name)
-            }
-        }
-
-        impl StructuralTypeId for $Name {
-            #[inline]
-            fn base_id(self) -> TypeId {
-                self.0
-            }
-        }
-
-        impl IdTrait for $Name {
-            #[inline]
-            fn uuid(&self) -> uuid::Uuid {
-                self.0.uuid()
-            }
-
-            #[inline]
-            fn is_resolved(&self) -> bool {
-                self.0.is_resolved()
-            }
-
-            #[inline]
-            fn is_synthetic(&self) -> bool {
-                self.0.is_synthetic()
-            }
-        }
-
-        impl super::ToCozoUuid for $Name {
-            #[inline]
-            fn to_cozo_uuid(self) -> cozo::DataValue {
-                cozo::DataValue::Uuid(cozo::UuidWrapper(self.uuid()))
-            }
-        }
-
-        impl fmt::Display for $Name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "{}({})", stringify!($Name), self.0)
-            }
-        }
-    };
-
     ($Name:ident, $Variant:ident) => {
-        #[doc = concat!("Refined `TypeId` for `TypeKind::", stringify!($Variant), "`.")]
+        #[doc = concat!("ID of a [`", stringify!($Variant), "`](crate::parser::type_nodes::TypeNode::", stringify!($Variant), ").")]
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord,
         )]
@@ -139,29 +38,15 @@ macro_rules! define_structural_type_id {
 
         impl $Name {
             #[inline]
-            pub fn matches(kind: &TypeKind) -> bool {
-                matches!(kind, TypeKind::$Variant)
-            }
-
-            #[inline]
-            pub(in crate::parser) fn try_refine(
-                id: TypeId,
-                kind: &TypeKind,
-            ) -> Result<Self, TypeIdRefinementError> {
-                if Self::matches(kind) {
-                    Ok(Self(id))
-                } else {
-                    Err(TypeIdRefinementError::new(
-                        stringify!($Name),
-                        type_kind_name(kind),
-                        id,
-                    ))
-                }
-            }
-
-            #[inline]
             pub fn kind_name() -> &'static str {
                 stringify!($Name)
+            }
+        }
+
+        impl made::FromTypeId for $Name {
+            #[inline]
+            fn from_type_id(id: TypeId) -> Self {
+                Self(id)
             }
         }
 
@@ -204,17 +89,17 @@ macro_rules! define_structural_type_id {
     };
 }
 
-define_structural_type_id!(NamedTypeId, Named { .. });
-define_structural_type_id!(ReferenceTypeId, Reference { .. });
-define_structural_type_id!(SliceTypeId, Slice { .. });
-define_structural_type_id!(ArrayTypeId, Array { .. });
-define_structural_type_id!(TupleTypeId, Tuple { .. });
-define_structural_type_id!(FunctionTypeId, Function { .. });
+define_structural_type_id!(NamedTypeId, Named);
+define_structural_type_id!(ReferenceTypeId, Reference);
+define_structural_type_id!(SliceTypeId, Slice);
+define_structural_type_id!(ArrayTypeId, Array);
+define_structural_type_id!(TupleTypeId, Tuple);
+define_structural_type_id!(FunctionTypeId, Function);
 define_structural_type_id!(NeverTypeId, Never);
 define_structural_type_id!(InferredTypeId, Inferred);
-define_structural_type_id!(RawPointerTypeId, RawPointer { .. });
-define_structural_type_id!(TraitObjectTypeId, TraitObject { .. });
-define_structural_type_id!(ImplTraitTypeId, ImplTrait { .. });
-define_structural_type_id!(TraitBoundTypeId, TraitBound { .. });
-define_structural_type_id!(ParenTypeId, Paren { .. });
-define_structural_type_id!(MacroTypeId, Macro { .. });
+define_structural_type_id!(RawPointerTypeId, RawPointer);
+define_structural_type_id!(TraitObjectTypeId, TraitObject);
+define_structural_type_id!(ImplTraitTypeId, ImplTrait);
+define_structural_type_id!(TraitBoundTypeId, TraitBound);
+define_structural_type_id!(ParenTypeId, Paren);
+define_structural_type_id!(MacroTypeId, Macro);
