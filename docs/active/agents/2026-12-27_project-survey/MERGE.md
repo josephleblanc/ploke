@@ -1,0 +1,72 @@
+# Work order: one branch from two
+
+**Active since 2026-12-29 23:50 UTC. Ends 2026-12-30 03:00 UTC**, with everything that works merged and pushed by 02:45. The owner, 2026-12-29: merge the branches of nomon and Wren, test all three versions, above all where both changed the same thing,
+and "have the test data for correctness and performance to justify" that the result is the best of both. Work that does not depend on the merge goes on beside it.
+
+Read this file, [RUN.md](RUN.md) from "Direction" to "Settled" (its rules hold; the queue does not), and `AGENTS.md`. The comparison behind the choices: nomon's version stores items made by macros, stores crates and answers lookups at a cost that
+does not grow; Wren's has exact type links, safe saving, no outdated vectors, and search ready sooner.
+
+## Versions
+
+| Name | Commit | What |
+|---|---|---|
+| start | `69c448be0` | where both runs began |
+| nomon | `796c51eca` | final, `origin/nomon/pipeline-tests` |
+| wren | `789265879` | final code, `origin/wren/run` |
+| merged | branch `wren/merged` | starts at nomon's; every lane below lands here |
+
+`nomon/*` and `wren/run` are never changed. All commits are in this repository: read the other version with `git show wren/run:<path>` and `git log 69c448be0..wren/run -- <path>`.
+
+## Rules for every lane
+
+1. Your worktree starts at `wren/merged`. Make a branch `wren/m-<lane>`, commit in small parts, do not push. The orchestrator merges.
+2. **Carry over what the commit is for, not its lines.** nomon's structure stays. Where both solved the same thing, take the better one, say why in the commit message, and leave no second way of doing it. A plain `cherry-pick` is right only if the surroundings are the same.
+3. Touch only files of your lane. If you need a change elsewhere, make the smallest one and name it in the report; if it is more than a few lines, ask in the report.
+4. A failing test first. Bring the other branch's test for each repair, adapted to the helpers that are here. Never weaken a test, a check or an error. The tests of both sides have to pass for what you touch.
+5. IDs of written nodes do not change. Type IDs may change only where two different types share one. New tables or columns are fine; say so in the report, since databases have to be made again.
+6. When done: `git merge wren/merged` into your branch, solve conflicts, run the suites of the crates you touched, and list each failure that is not in the baseline. The baseline is 42 failures that both branches have; most lack a model key or a checkout of `serde` or `axum`.
+7. No `ploke-eval`, no live model calls, no new dependencies, no build script or procedural macro is ever run by ploke, nothing deleted that you did not make. No sub-agents of your own.
+8. **Time:** commit something useful within 40 minutes, hand back within 80. If a part turns out large, hand back what is finished and describe the rest. Run commands that do not depend on each other at the same time in one tool call; limit a test run to what you changed while you work, and run whole suites once at the end. A checking script should take about a minute unless the answer needs more.
+9. Builds: `cargo` runs on a build machine by itself ("Where builds run" in `AGENTS.md`). Call `cargo` directly in the command, never through a script or a variable; `git` in a call of its own. One crate per command hits the warm cache: `cargo test --locked -p <crate> <filter>`. Release builds only to measure. Logs under `/tmp/m-<lane>-*`. No `python3`, `jq` or `node` here; `perl`, `awk`, `rg` are.
+10. Names have at most three parts (`AGENTS.md`). Plain English in comments and commits. End each commit message with:
+    `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_017rkJH2egNMVFArxQgsmQ65`.
+11. **Report, at most 300 words:** branch and commits; before, after, unchanged with one small example; tests added and suites run with counts; changed tables or IDs; what is left; anything the owner has to decide. Longer material goes into a file in this folder, named `merge-<lane>.md`, only if someone will need it.
+
+## Lanes
+
+**Carry over (C):** each owns its files until it hands back.
+
+| Lane | What | Owns |
+|---|---|---|
+| `save` | Saving, loading and the commands that do nothing; refusing old formats; then the faults both versions have there | `ploke-tui/src/app_state`, `ploke-tui/src/app/commands`, saving and loading in `ploke-db/src/database.rs` |
+| `vectors` | Vectors of old text leave the index; items with equal text; collecting items and the keyword index in one query | `ploke-embed`, `ploke-db/src/{multi_embedding,bm25_index}` |
+| `types` | Exact types: what is read, kept and identified | `syn_parser/src/parser/{type_nodes,types.rs,nodes/ids}`, `visitor/type_processing*` |
+| `items` | Words before `fn`, methods without a body, syntax that cannot be read is told | `syn_parser/src/parser/{nodes,graph}`, `visitor/{code_visitor*,mod,state,supported_syntax}`, `ploke-transform` rows of items |
+| `links` | Names, imports, exported macros, `Self`, `T::Out` | `syn_parser/src/resolve` |
+| `related` | Fast search for related types, shown in the app; two items with one key are an error | `ploke-transform/**/type_graph.rs`, `ploke-db/src/type_graph.rs`, `store_crate.rs`, `ploke-rag` |
+| `derives` | Built-in derives (macro step 10), and syntax that the engine refuses | `ploke-mbe`, `syn_parser/src/parser/expand/mod.rs` |
+
+**Prove (V):** tools and results for start, nomon, wren and merged, run again after each group of merges.
+
+| Lane | What |
+|---|---|
+| `truth` | Correctness: known faults, all downloaded packages, rustc |
+| `speed` | Time and memory |
+| `app` | The app from outside: 151 checks |
+| `review` | nomon's macro steps 8 and 9, a review that is due |
+
+**Go on (N):** new work in files that no lane above owns.
+
+| Lane | What | Owns |
+|---|---|---|
+| `buildrs` | Settings and files that build scripts gave Cargo, read from its saved output | `syn_parser/src/discovery`, `visitor/cfg_evaluator.rs` |
+| `deps` | Dependencies as packages and links between packages (task 5): design, prototype, measured | new files |
+| `tools` | Macros in queries and tools: what a call made, where a macro is used, what is missing and why | new files in `ploke-db/src`, `ploke-tui/src/{tools,rag}` |
+
+**Next, as places get free:** macro calls in types (step 12); serde and thiserror derives, attribute macros recorded (step 11); values checked through every stage of the pipeline; comparing more than names with rustc; speed against rust-analyzer, and keeping what was read of a dependency between scans; trait resolution (task 6, design); faults that both versions have in the app.
+
+## State
+
+| Time (UTC) | What |
+|---|---|
+| 23:50 | Branch made at `796c51eca`. Fourteen lanes start |

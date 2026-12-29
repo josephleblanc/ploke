@@ -1,0 +1,141 @@
+# Why the vector index costs four times as much for twice the items
+
+2026-12-29, branch `wren/1-vector-index`. Release builds on one build machine, 384 dimensions, `m` 32 and `ef_construction` 200 as in
+the app, batches of 32. Measured with [`tools/vector_lab`](tools/vector_lab/Cargo.toml): Cozo 0.7.6 with counters, apart from ploke.
+
+## Answer
+
+1. **For items that differ, the growth is that of HNSW itself.** Each new item is compared with nearly all others until there are
+   about 1,000. Then the share falls: 62% of 2,000, 48% of 4,000, 33% of 8,000, 21% of 16,000. Twice the items need 4 times the
+   comparisons up to 500 (the 10, 20 and 40 files of the task are 170 to 680 items). All distances together grow 2.9 times at 4,000,
+   2.5 times at 16,000 and, in a plain HNSW, 2.3 times at 64,000. The cost of an item flattens slowly and never quite stops growing.
+2. **More than 64 items with the same text are a second cause, a fault in Cozo.** Such an item costs about 65 times the distances
+   of another, and a dropped link is never deleted, so that every visit reads more of them. It also makes the index **lose other
+   items**. The generated packages of `xtask perf` have four such groups from 66 files on, which explains the jump at 80 files.
+3. The made-up vectors of `new_mock` are a bad case: random in 384 dimensions, 3.5 to 3.8 times for each doubling from 1,000 on.
+4. Beside the growth, Cozo needs about 15 times the time of a plain HNSW with the same number of distances, since it reads and decodes
+   each vector from the store again for every item that is added.
+
+No repair of the growth was built. What helps needs a decision of the owner (parameters, no index, Cozo, or another table).
+
+## Growth
+
+For each item added, in the last step of each size. "Links" are index rows read. Recall is the share of the true nearest that a search
+finds, for `k` = `ef` = 160, which the app uses for 20 results (`top_k * 8`).
+
+Vectors with clusters. Their local dimension (7.4) and nearest distance (0.59 of the mean) are those of the 187 vectors that a real
+model made for `fixture_nodes` (7.2 and 0.56), compared at the same number of items.
+
+| Items | Distances | same, plain HNSW | Vectors read | Links | ms | Total s (for twice) | Recall@20 / @160 | Search, ms |
+|---|---|---|---|---|---|---|---|---|
+| 500 | 892 | 891 | 373 | 3,489 | 2.3 | 0.8 | 1.000 / 1.000 | 2.3 |
+| 1,000 | 1,356 | 1,354 | 713 | 4,358 | 3.4 | 2.5 (x3.1) | 1.000 / 1.000 | 3.2 |
+| 2,000 | 1,986 | 1,986 | 1,235 | 5,257 | 4.6 | 7.2 (x2.9) | 1.000 / 1.000 | 4.7 |
+| 4,000 | 2,796 | 2,798 | 1,911 | 6,219 | 7.2 | 21.6 (x3.0) | 1.000 / 0.999 | 7.3 |
+| 8,000 | 3,630 | 3,624 | 2,632 | 7,158 | 11.5 | 67.7 (x3.1) | 1.000 / 0.998 | 10.6 |
+| 16,000 | 4,359 | 4,346 | 3,278 | 7,928 | 13.0 | 172 (x2.5) | 1.000 / 0.996 | 12.7 |
+
+Made-up vectors (`new_mock`), and all vectors equal:
+
+| Items | mock: distances | ms | Total s | Recall@20 / @160 | equal: distances | dropped links read | ms | Total s |
+|---|---|---|---|---|---|---|---|---|
+| 1,000 | 1,914 | 4.1 | 2.9 | 1.000 / 1.000 | 131,507 | 56,767 | 54 | 42 |
+| 2,000 | 4,265 | 7.3 | 10.2 | 1.000 / 0.996 | 131,881 | 103,960 | 80 | 122 |
+| 4,000 | 9,611 | 13.5 | 37.1 | 0.990 / 0.979 | 132,211 | 236,283 | 164 | 451 |
+| 8,000 | 21,050 | 26.0 | 141 | 0.956 / 0.928 | | | | |
+| 16,000 | 39,232 | 43.7 | 490 | 0.903 / 0.833 | | | | |
+
+Real packages, by the indexer of ploke with unchanged Cozo and made-up vectors: semver 168 items 0.1 s, syn 1,653 items 7.7 s, petgraph
+2,338 items 14.3 s; generated files, 20 to 160: 0.5, 1.7, 8.6, 27.9 s (340 to 2,720 items). Between 40 and 80 files the groups
+pass 64: 5.1 times. ash has 15,935 items. So it is a real cost at real sizes, not only at the start.
+
+## Proof
+
+- **Normal growth:** a plain HNSW written from the paper (`plain.rs`) takes the same number of distances within 1% from 500 to 16,000
+  items, and the same recall: with clusters, and with made-up vectors if a new item gets 64 links as in Cozo. (The paper gives it 32:
+  20,987 distances in place of 39,232 at 16,000 made-up vectors, no difference with clusters.)
+- **Dropped links:** when a list is full, `hnsw_shrink_neighbour` marks the dropped link (`ignore_link`) and leaves it, and
+  `hnsw_get_neighbours` reads it each time. With a Cozo that deletes it, equal vectors cost 32 ms for each item at 2,000 and at 4,000
+  (before: 80 and 164), and twice the items cost twice as much (65 to 129 s). For vectors that differ this
+  gains 0 to 17%, about the noise of a single run.
+- **Reading vectors again:** the cache of vectors is made new for each item. Kept from item to item, and with dropped links
+  deleted, 16,000 items take 99 s, not 172 (162 with the links alone), and the growth stays.
+- **Equal texts:** the rule that chooses neighbours skips a candidate that is nearer to a chosen one than to the item. Between equal
+  vectors all distances are 0, so nothing is skipped: each links to 64 others, and each of these lists is chosen anew, 2,016
+  distances each. A list full of zeros drops every link to another item. What is added near the group is then linked to it, but
+  nothing links back.
+
+| Items | in groups over 64 | Items not found by their own vector | Recall@20 / @160 |
+|---|---|---|---|
+| ash, its real groups, clustered vectors | 756 of 15,935 (largest 161) | **272** | 0.96 to 0.99 / 0.97 to 0.98 |
+| the same without equal texts | 0 of 13,586 | 0 | 1.000 / 0.996 |
+| 160 generated files | 640 of 2,720 | **263** | 0.87 / 0.95 |
+
+syn, tokio, petgraph, hyper and semver have no group over 22. Between 6 and 15% of the items of a package share their text with another.
+
+## Found beside it
+
+- **A search found items by code they no longer have.** Repaired, see the next section.
+- The app leaves out hits with a squared distance over 100. Made-up vectors are about 256 apart, so with them the index gives no hits
+  at all. Seen in the lab with the limit of the app, not in the app.
+
+The ignored test `equal_vectors_do_not_hide_other_items` in `ploke-db` (`hnsw_ext.rs`) shows the other fault, with equal vectors.
+
+## Repaired: hits by a vector that was replaced (`wren/1-old-hits`)
+
+Through the app, the old code of an edited function found the function with its new text, in the first place and with full score, for
+each of two models. Deleted and moved items were not shown, but their vectors stayed and took places. Now:
+
+1. Each hit is joined with the current vector of its item, and dropped if they differ.
+2. A vector that an edit retracts leaves the index. Cozo does that only for a deleted row, so the row is deleted and imported again
+   (`while_deleted` in `hnsw_ext.rs`), after the edit is stored. History stays.
+3. A new index leaves out the history. Cozo reads all of it: 60 to 79 s for 2,000 items after 200 edits, where the
+   current vectors alone take about 7 s (table above).
+
+2,000 items with clusters, each edit embeds a file of 30 items again and changes one of them. Searches near the edited file, `k` = `ef` =
+160, by `vector_lab edits`. "Lost": items not found by their own vector among the first 10.
+
+| | Edits | Places taken by old vectors | Current hits | Recall@20 / @160, near and elsewhere | Lost | Search, ms | To find 160 current hits | Removal for an edit, ms |
+|---|---|---|---|---|---|---|---|---|
+| only 1: old vectors stay | 20 | 139 | 21 | 0.85 / 0.45 | 10 | 3.8 | `k` 1,280, 26 ms | |
+| | 200 | 159 | 1.4 | 0.26 / 0.10 | 836 | 4.4 | `k` 10,240, 216 ms | |
+| **with 2** | 20 | 0 | 160 | 1.00 / 1.00 | 0 | 4.2 | `k` 160 | 2.6 |
+| | 200 | 0 | 160 | 1.00 / 1.00 | 0 | 5.1 | `k` 160 | 4.7 |
+
+- **Asking for more loses.** The unchanged items of an edited file get an equal vector with each edit. After 64 edits such a group is an
+  island (the second cause above) and hides other items.
+- **Making the index anew loses.** It takes seconds, and brings the history back unless that is taken out first.
+- Removing leaves the index whole: no item was lost with 20 files edited in turn, with a file of 200 items (13 to 19 ms for an edit), or
+  with 300 and 1,000 items. With 1,000 items every one could still be reached from the entry point. Embedding the 30 items again takes 120 to 170 ms, so removal adds about 2 to 3%.
+- Steps 2 and 3 are not one transaction. If the import fails after the deletion, an error is given and the history of these vectors
+  is lost; current vectors are not touched.
+
+## Options
+
+| | Build, 16,000 items | One search | Recall@20 / @160 | Price and risk |
+|---|---|---|---|---|
+| 0. As now | 172 s; 177 MiB beside 31 MiB of vectors | 12.7 ms | 1.000 / 0.996; ash 0.96 to 0.99 / 0.97 to 0.98 | lost items stay |
+| **1. No index: a query reads all current vectors** | 0 | 98 ms (2,000 items: 11, 4,000: 23, 8,000: 47) | 1 / 1 | slower search in large workspaces; 1,536 dimensions take 3 times as long |
+| 1b. The same, over a copy of the vectors in memory | 0; about 25 MiB | 2.2 ms | 1 / 1 | the copy must follow every write |
+| 2. `ef_construction` 100 | about 55% of now | as now | at 8,000: 1.000 / 0.997 (now 0.998) | one number; same growth, lost items stay |
+| 2b. `m` 16, `ef_construction` 64 | 28 to 35% | 0.7 to 0.8 of now | at 8,000: 1.000 / 0.988 | loses a little |
+| 3. Each text embedded once: a table text to vector, and one item to text | ash: 15% fewer vectors | as now | as without equal texts | new tables, databases made again; fewer calls to the model; the growth stays |
+| 4. Repair Cozo: keep the cache, delete dropped links | 99 s | as now | as now, items still lost | an own copy of Cozo to look after; the growth stays |
+
+`m` 16 alone saves nothing (52.7 s against 56.5 at 8,000). `m` 8 with 20 is fast and finds 0.81 of 160 in ash.
+
+Turned down: other batches or building the index last (same growth); one row with a list of vectors, for which Cozo keeps the cache (each
+other vector then decodes the whole row; read, not measured); writing index rows ourselves (Cozo refuses imports into an index); a
+small random change to equal vectors (hides the cause, and stores what the model did not say).
+
+**Proposal: option 1.** It is exact, repairs the fault with equal texts, and can filter by crate and kind before it takes the nearest, where the
+index first takes 160 of everything. For five of the six packages a search takes up to 13 ms. For ash it takes 85 ms more, which is
+less than the call that embeds the question; the time to build pays for about 2,000 searches. If dependencies are indexed as full packages (task 5), 1b follows
+behind the same function. Until then option 2 is a change of one number.
+
+## Not verified
+
+- Real vectors of a large crate: the clusters were fitted to 187 vectors. Texts that are nearly equal, as in ash, may be denser.
+- Recall is for queries drawn like the items, not for questions in words. Levels are random, so recall with equal texts differs between
+  builds (0.96 and 0.99).
+- Option 1 inside `search_similar_kinds`, with the joins to files; only the nearest were measured.
