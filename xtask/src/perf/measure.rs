@@ -319,12 +319,14 @@ impl Driver {
             driver.envs(COUNTING);
         }
         run(&mut driver)?;
-        read_result(&result)
+        read_result(&result, &package)
     }
 }
 
-fn read_result<C: DeserializeOwned>(path: &Path) -> Result<Measured<C>, PerfError> {
+fn read_result<C: DeserializeOwned>(path: &Path, package: &Path) -> Result<Measured<C>, PerfError> {
     let text = fs::read_to_string(path).map_err(file_error(path))?;
+    // Some answers hold absolute paths, and each process has a package of its own.
+    let text = text.replace(&*package.to_string_lossy(), "<package>");
     serde_json::from_str(&text).map_err(|error| PerfError::Format {
         path: path.to_path_buf(),
         message: error.to_string(),

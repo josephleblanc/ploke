@@ -12,6 +12,7 @@ use super::counts::{Span, repeats, spans};
 use super::growth;
 use super::input::{self, Input};
 use super::measure::{ACTS, Counts, Driver, Measured};
+use super::time;
 
 #[derive(Args)]
 pub struct Compare {
@@ -20,8 +21,8 @@ pub struct Compare {
     /// The commit to judge. "." stands for the files as they are now
     #[arg(default_value = ".")]
     after: String,
-    /// Show counts. Required, because times are not measured yet
-    #[arg(long, required = true)]
+    /// Only count. Counts are also right on a busy machine, and a commit needs one build, not two
+    #[arg(long)]
     counts: bool,
     /// The packages to index and to edit, and "growth" for generated ones of several sizes.
     /// petgraph-0.8.3 is large, and takes minutes
@@ -59,9 +60,19 @@ impl Compare {
             driver.count(&[Input::Package(package); RUNS], &workshop)
         };
         let mut counted = Vec::new();
-        for package in packages {
+        for package in &packages {
             eprintln!("counting on {}", package.name);
             counted.push((package.name, count(&a, package)?, count(&b, package)?));
+        }
+        let mut timed = Vec::new();
+        if !self.counts {
+            let driver = |source| Driver::build(&workshop, source, Purpose::Times);
+            let (a, b) = (driver(before)?, driver(after)?);
+            for package in &packages {
+                eprintln!("timing {}", package.name);
+                let input = Input::Package(package);
+                timed.push((package.name, time::measure([&a, &b], &input, &workshop)?));
+            }
         }
         let mut grown = None;
         if !growth.is_empty() {
@@ -90,6 +101,9 @@ impl Compare {
         }
         for (name, a, b) in &counted {
             show(name, a, b);
+        }
+        for (name, timed) in &timed {
+            time::show(name, timed);
         }
         if let Some((a, b)) = &grown {
             growth::show(a, b);
