@@ -15,7 +15,7 @@ Check with two equal versions (2026-12-29, while other builds ran): no count of 
 
 Not measured: files read, queries run and databases opened.
 
-## Against rust-analyzer 1.101.0, 2026-12-29
+## Against rust-analyzer 1.101.0, 2026-12-29 (before macros)
 
 Release build, least of three runs for ploke. rust-analyzer: `analysis-stats --no-sysroot --no-test --skip-lowering --skip-inference --skip-mir-stats --skip-data-layout --skip-const-eval
 --disable-build-scripts --disable-proc-macros`, which reads the files, expands `macro_rules!` and resolves names. It uses one thread here. It also reads tests, examples and benches, as ploke does.
@@ -46,3 +46,20 @@ Full run at `cf09db178`, 2026-12-29, debug build, 4 cores, up to two suites at a
 | ploke-tui integration | 145 | 14 s |
 | xtask | 183 | 1.4 s |
 | ploke-eval lib | 1526 | 67 s |
+
+## The whole run of 2026-12-29
+
+`cargo xtask measure 69c448be0 d65f6cfb1`, the older one with the field that the program reads. Time in ms, memory and rows as a change.
+
+| Input | index | rescan after a comment | neighbors | lookup | keyword index | at rest | peak of index | rows |
+|---|---|---|---|---|---|---|---|---|
+| semver | 24 -> 16 | 44 -> 23 | 4.4 -> 4.2 | 0.9 -> 0.7 | 27 -> 21 | -20% | +16% | -29% |
+| syn | 386 -> 660 | 644 -> 775 (overlap) | 20 -> 4.4 | 2.1 -> 0.9 | 258 -> 484 | -7% | +50% | +12% |
+| tokio | 610 -> 490 | 948 -> 571 | 13 -> 4.4 | 1.4 -> 1.0 | 243 -> 338 | -68% | +4% | -58% |
+| 30 crates | 4,783 -> 313 | 357 -> 21 | 43 -> 4.2 | 1.7 -> 0.8 | 431 -> 390 | -15% | -63% | -27% |
+| 400 files | 167 -> 136 | 382 -> 210 | 24 -> 4.2 | 2.5 -> 0.9 | 245 -> 223 | -20% | +8% | -27% |
+
+Growth with the number of files, by allocations: `neighbors` 0.90 -> 0.00, `lookup` 0.85 -> 0.18, `parse` 1.37 -> 1.00.
+
+**Fewer rows, no item less.** Counted by table: `id_crate`, one row for each ID, is gone (1,301 in `semver`, 22,136 in `syn`, 27,036 in `tokio`; now a list for each crate in `crate_ids`), and so are the types of files that linking leaves
+out (F122; `named_type` in `tokio` 15,505 -> 2,094). No table of items is smaller.
