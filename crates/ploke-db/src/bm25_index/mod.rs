@@ -822,7 +822,7 @@ mod tests {
         pub static ref TEST_DB_NODES: Result<Arc< Database >, PlokeError> = {
             let db = Database::init_with_schema()?;
             let target_file = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
-            let prior_rels_vec = db.prior_rels_for_plain_backup_import()?;
+            let prior_rels_vec = db.prior_rels_for_current_schema_backup_import()?;
             db.import_from_backup(&target_file, &prior_rels_vec)
                 .map_err(DbError::from)
                 .map_err(ploke_error::Error::from)?;

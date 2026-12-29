@@ -10,10 +10,7 @@ use ploke_embed::{
     runtime::EmbeddingRuntime,
 };
 use ploke_io::IoManagerHandle;
-use ploke_test_utils::fixture_dbs::{
-    active_backup_db_fixtures, all_backup_db_fixtures, import_backup_with_embeddings_for_fixture,
-    plain_backup_import_relations,
-};
+use ploke_test_utils::fixture_dbs::{active_backup_db_fixtures, all_backup_db_fixtures};
 use ploke_test_utils::{
     CheckedFixturePath, FIXTURE_NODES_LOCAL_EMBEDDINGS, FixtureAutomation, FixtureCreationStrategy,
     FixtureDb, FixtureImportMode, FixtureManualRecreation, FixturePathScope, FixtureStatus,
@@ -860,7 +857,7 @@ fn verify_backup_dbs(args: Vec<String>) -> Result<(), XtaskError> {
 fn fixtures_command(args: Vec<String>) -> Result<(), XtaskError> {
     match args.as_slice() {
         [command, flag] if command == "ensure" && flag == "--snapshots" => {
-            ensure_all_snapshot_fixture_profiles()
+            ensure_all_snapshot_fixtures()
         }
         [command, flag] if command == "ensure" && flag == "--typed" => {
             if !cfg!(feature = "typed_type_graph") {
@@ -872,7 +869,7 @@ fn fixtures_command(args: Vec<String>) -> Result<(), XtaskError> {
             ensure_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
         }
         [command, flag] if command == "regenerate" && flag == "--all" => {
-            regenerate_all_snapshot_fixture_profiles()
+            regenerate_all_snapshot_fixtures()
         }
         [command, flag] if command == "regenerate" && flag == "--active" => {
             regenerate_snapshot_fixtures(SnapshotFixtureSelection::Active)
@@ -902,80 +899,15 @@ fn snapshot_fixture_matches_selection(
     }
 }
 
-fn regenerate_all_snapshot_fixture_profiles() -> Result<(), XtaskError> {
-    if cfg!(feature = "typed_type_graph") {
-        return Err(XtaskError::new(
-            "`fixtures regenerate --all` must be run without `typed_type_graph`; it regenerates active fixtures in the normal profile, then invokes the typed-only pass itself.",
-        ));
-    }
-
+fn regenerate_all_snapshot_fixtures() -> Result<(), XtaskError> {
     regenerate_snapshot_fixtures(SnapshotFixtureSelection::Active)?;
-    run_typed_fixture_regeneration_pass()?;
-    Ok(())
+    regenerate_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
 }
 
-fn ensure_all_snapshot_fixture_profiles() -> Result<(), XtaskError> {
-    if cfg!(feature = "typed_type_graph") {
-        return Err(XtaskError::new(
-            "`fixtures ensure --snapshots` must be run without `typed_type_graph`; it validates active fixtures in the normal profile, then invokes the typed-only pass itself.",
-        ));
-    }
-
+fn ensure_all_snapshot_fixtures() -> Result<(), XtaskError> {
     ensure_snapshot_fixtures(SnapshotFixtureSelection::Active)?;
-    run_typed_fixture_ensure_pass()?;
-    Ok(())
-}
-
-fn run_typed_fixture_regeneration_pass() -> Result<(), XtaskError> {
-    println!("Regenerating typed graph fixtures with xtask's typed_type_graph feature");
-    let status = ProcessCommand::new("cargo")
-        .current_dir(workspace_root())
-        .args([
-            "run",
-            "-p",
-            "xtask",
-            "--features",
-            "typed_type_graph",
-            "--",
-            "fixtures",
-            "regenerate",
-            "--typed",
-        ])
-        .status()
-        .map_err(|err| XtaskError::new(format!("spawn typed fixture regeneration pass: {err}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(XtaskError::new(format!(
-            "typed fixture regeneration pass exited with status {status}"
-        )))
-    }
-}
-
-fn run_typed_fixture_ensure_pass() -> Result<(), XtaskError> {
-    println!("Ensuring typed graph fixtures with xtask's typed_type_graph feature");
-    let status = ProcessCommand::new("cargo")
-        .current_dir(workspace_root())
-        .args([
-            "run",
-            "-p",
-            "xtask",
-            "--features",
-            "typed_type_graph",
-            "--",
-            "fixtures",
-            "ensure",
-            "--typed",
-        ])
-        .status()
-        .map_err(|err| XtaskError::new(format!("spawn typed fixture ensure pass: {err}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(XtaskError::new(format!(
-            "typed fixture ensure pass exited with status {status}"
-        )))
-    }
+    ensure_typed_fixture_sources()?;
+    ensure_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
 }
 
 fn regenerate_snapshot_fixtures(selection: SnapshotFixtureSelection) -> Result<(), XtaskError> {
@@ -1393,8 +1325,9 @@ fn verify_registered_backup_fixture(
     let reloaded = Database::init_with_schema().map_err(|err| err.to_string())?;
     match fixture.import_mode {
         FixtureImportMode::PlainBackup => {
-            let relations =
-                plain_backup_import_relations(fixture, &reloaded).map_err(|err| err.to_string())?;
+            let relations = reloaded
+                .prior_rels_for_current_schema_backup_import()
+                .map_err(|err| err.to_string())?;
             reloaded
                 .import_from_backup(&backup_path, &relations)
                 .map_err(|err| format!("roundtrip import: {err}"))?;
@@ -1403,7 +1336,8 @@ fn verify_registered_backup_fixture(
                 .map_err(|err| err.to_string())?;
         }
         FixtureImportMode::BackupWithEmbeddings => {
-            import_backup_with_embeddings_for_fixture(fixture, &reloaded, &backup_path)
+            reloaded
+                .import_backup_with_embeddings(&backup_path)
                 .map_err(|err| format!("roundtrip import with embeddings: {err}"))?;
         }
     }
@@ -1895,8 +1829,9 @@ fn verify_output_backup(fixture: &'static FixtureDb, output_path: &Path) -> Resu
     let reloaded = Database::init_with_schema().map_err(|err| err.to_string())?;
     match fixture.import_mode {
         FixtureImportMode::PlainBackup => {
-            let relations =
-                plain_backup_import_relations(fixture, &reloaded).map_err(|err| err.to_string())?;
+            let relations = reloaded
+                .prior_rels_for_current_schema_backup_import()
+                .map_err(|err| err.to_string())?;
             reloaded
                 .import_from_backup(output_path, &relations)
                 .map_err(|err| format!("validate generated backup import: {err}"))?;
@@ -1905,9 +1840,11 @@ fn verify_output_backup(fixture: &'static FixtureDb, output_path: &Path) -> Resu
                 .map_err(|err| err.to_string())?;
         }
         FixtureImportMode::BackupWithEmbeddings => {
-            import_backup_with_embeddings_for_fixture(fixture, &reloaded, output_path).map_err(
-                |err| format!("validate generated backup import with embeddings: {err}"),
-            )?;
+            reloaded
+                .import_backup_with_embeddings(output_path)
+                .map_err(|err| {
+                    format!("validate generated backup import with embeddings: {err}")
+                })?;
         }
     }
     validate_backup_fixture_contract(fixture, &reloaded)

@@ -276,7 +276,7 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
 mod typed_tests {
     use super::*;
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
-    use crate::parser::nodes::{AnyTypeId, TraitRefId};
+    use crate::parser::nodes::AnyTypeId;
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
     use crate::parser::type_nodes::{TypeNode, types_in};
     use crate::parser::visitor::ActiveCfg;

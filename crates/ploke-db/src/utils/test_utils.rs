@@ -13,7 +13,7 @@ lazy_static! {
 
         let target_file = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
         eprintln!("Loading backup db from file at:\n{}", target_file.display());
-        let prior_rels_vec = db.prior_rels_for_plain_backup_import()?;
+        let prior_rels_vec = db.prior_rels_for_current_schema_backup_import()?;
         db.import_from_backup(&target_file, &prior_rels_vec)
             .map_err(DbError::from)
             .map_err(ploke_error::Error::from)?;

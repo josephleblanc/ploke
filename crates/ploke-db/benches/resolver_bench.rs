@@ -12,8 +12,8 @@ fn bench_resolve_strict(c: &mut Criterion) {
     backup.push("tests/backup_dbs/fixture_nodes_canonical_2026-03-20.sqlite");
     if backup.exists() {
         let prior = db
-            .prior_rels_for_plain_backup_import()
-            .expect("prior_rels_for_plain_backup_import");
+            .prior_rels_for_current_schema_backup_import()
+            .expect("prior_rels_for_current_schema_backup_import");
         db.import_from_backup(&backup, &prior)
             .expect("import_from_backup");
     } else {

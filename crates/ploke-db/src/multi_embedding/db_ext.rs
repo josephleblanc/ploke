@@ -1384,7 +1384,7 @@ mod tests {
         fixture_path: &Path,
         embedding_set_key: &str,
     ) -> Result<(), PlokeError> {
-        db.import_plain_fixture_backup_with_embeddings(fixture_path)
+        db.import_backup_with_embeddings(fixture_path)
             .map_err(crate::DbError::from)
             .map_err(PlokeError::from)?;
         let selection = db

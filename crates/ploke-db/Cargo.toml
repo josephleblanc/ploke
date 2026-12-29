@@ -52,7 +52,7 @@ criterion = "0.7"
 ploke-common = { path = "../common" }
 
 [features]
-default = []
+default = ["typed_type_graph"]
 type_bearing_ids = []
 typed_type_graph = [
     "syn_parser/typed_type_graph",

@@ -27,5 +27,5 @@ lazy_static = "1.5.0"
 criterion = { version = "0.7", features = ["async_tokio"] }
 
 [features]
-default = []
+default = ["typed_type_graph"]
 typed_type_graph = ["ploke-db/typed_type_graph"]

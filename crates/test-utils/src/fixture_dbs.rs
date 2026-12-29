@@ -417,7 +417,7 @@ pub const FIXTURE_NODES_CANONICAL: FixtureDb = FixtureDb {
     bm25_index_expected: false,
     embedding: None,
     last_updated: "2026-05-17",
-    notes: "Canonical current-schema fixture_nodes backup for the normal type-resolution profile. It is imported as a plain active fixture; typed_type_graph workspace builds import the same code graph without claiming typed graph fixture coverage. Regeneration intentionally uses setup_db_full_multi_embedding so the saved snapshot includes the current multi-embedding schema relations expected by downstream tests without seeding local vectors.",
+    notes: "Canonical current-schema fixture_nodes backup used by most tests. Regeneration intentionally uses setup_db_full_multi_embedding so the saved snapshot includes the current multi-embedding schema relations expected by downstream tests without seeding local vectors.",
 };
 
 pub const FIXTURE_NODES_LOCAL_EMBEDDINGS: FixtureDb = FixtureDb {
@@ -904,12 +904,12 @@ fn import_backup_fixture_db(
     let db = Database::init_with_schema()?;
     match fixture.import_mode {
         FixtureImportMode::PlainBackup => {
-            let prior_rels = plain_backup_import_relations(fixture, &db)?;
+            let prior_rels = db.prior_rels_for_current_schema_backup_import()?;
             db.import_from_backup(&fixture_path, &prior_rels)
                 .map_err(DbError::from)?;
         }
         FixtureImportMode::BackupWithEmbeddings => {
-            import_backup_with_embeddings_for_fixture(fixture, &db, &fixture_path)?;
+            db.import_backup_with_embeddings(&fixture_path)?;
         }
     }
 
@@ -917,31 +917,17 @@ fn import_backup_fixture_db(
     Ok(db)
 }
 
-pub fn plain_backup_import_relations(
-    fixture: &'static FixtureDb,
-    db: &Database,
-) -> Result<Vec<String>, Error> {
-    match fixture.status {
-        FixtureStatus::TypedTypeGraph => db
-            .prior_rels_for_typed_type_graph_backup_import()
-            .map_err(Error::from),
-        _ => db.prior_rels_for_plain_backup_import().map_err(Error::from),
-    }
-}
-
-pub fn import_backup_with_embeddings_for_fixture(
-    fixture: &'static FixtureDb,
-    db: &Database,
-    fixture_path: &std::path::Path,
-) -> Result<(), Error> {
-    match fixture.status {
-        FixtureStatus::TypedTypeGraph => db
-            .import_backup_with_embeddings(fixture_path)
-            .map_err(Error::from),
-        _ => db
-            .import_plain_fixture_backup_with_embeddings(fixture_path)
-            .map_err(Error::from),
-    }
+/// The canonical `fixture_nodes` database without the links between types and items: every search by type finds nothing.
+pub fn canonical_db_without_types() -> Result<Database, Error> {
+    let path = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
+    let db = Database::init_with_schema()?;
+    let mut relations = db.prior_rels_for_current_schema_backup_import()?;
+    let holds_types = ["type_relation", "type_use", "type_contains"];
+    relations.retain(|relation| !holds_types.contains(&relation.as_str()));
+    db.import_from_backup(&path, &relations)
+        .map_err(DbError::from)?;
+    db.ensure_compilation_unit_relations()?;
+    Ok(db)
 }
 
 pub fn backup_fixture_path_or_seed(fixture: &'static FixtureDb) -> Result<PathBuf, Error> {

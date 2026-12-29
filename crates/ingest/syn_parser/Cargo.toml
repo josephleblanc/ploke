@@ -83,6 +83,7 @@ harness = false
 [features]
 default = [
     "type_bearing_ids",
+    "typed_type_graph",
     "reexport",
     "not_wip_marker",
     "cfg_eval",

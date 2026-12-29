@@ -734,7 +734,7 @@ mod tests {
     fn load_workspace_fixture_db() -> Result<Database, Error> {
         let db = Database::init_with_schema()?;
         let target_file = WS_FIXTURE_01_CANONICAL.checked_path()?.into_path();
-        let prior_rels = db.prior_rels_for_plain_backup_import()?;
+        let prior_rels = db.prior_rels_for_current_schema_backup_import()?;
         db.import_from_backup(&target_file, &prior_rels)
             .map_err(DbError::from)?;
         db.ensure_compilation_unit_relations()
@@ -1358,7 +1358,7 @@ embedding  @ 'NOW' }} or  *type_alias {{id, name, span, tracking_hash, embedding
 
         let target_file = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
         let prior_rels_vec = db
-            .prior_rels_for_plain_backup_import()
+            .prior_rels_for_current_schema_backup_import()
             .inspect_err(|e| error!(target: HNSW_TARGET, "{e:#?}"))?;
         let prior_rels_string = format!("{prior_rels_vec:#?}");
         info!(target: HNSW_TARGET, %prior_rels_string);
@@ -1405,7 +1405,7 @@ embedding  @ 'NOW' }} or  *type_alias {{id, name, span, tracking_hash, embedding
 
         let db = Database::init_with_schema()?;
         let target_file = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
-        let prior_rels_vec = db.prior_rels_for_plain_backup_import()?;
+        let prior_rels_vec = db.prior_rels_for_current_schema_backup_import()?;
         db.import_from_backup(&target_file, &prior_rels_vec)
             .map_err(DbError::from)
             .map_err(ploke_error::Error::from)?;

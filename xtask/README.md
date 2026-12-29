@@ -47,8 +47,7 @@ The original multi-command `xtask` expansion spec is currently **paused** after 
 - `cargo xtask fixtures ensure --snapshots`
   - Ensures current active and typed graph snapshots exist in the shared runtime
     snapshot directory.
-  - Runs active fixture validation in the normal profile, then invokes a
-    typed-only xtask pass for typed graph fixtures.
+  - Validates the active fixtures, then the typed graph fixtures.
   - Stages committed seed backups from `tests/backup_dbs/` when a shared
     snapshot is missing.
   - Uses `$XDG_CONFIG_HOME/ploke/db_snapshot_fixtures`, or
@@ -74,8 +73,7 @@ The original multi-command `xtask` expansion spec is currently **paused** after 
     the shared DB snapshot fixture directory using the currently registered
     filename.
   - Skips manual legacy/orphaned snapshots.
-  - Runs active fixtures in the normal profile, then invokes a typed-only xtask
-    pass for typed graph fixtures.
+  - Runs the active fixtures, then the typed graph fixtures.
   - Also supports `--active` and `--typed` to regenerate those subsets.
 - `cargo xtask recreate-backup-db --fixture <id>`
   - Recreates a registered backup fixture when that fixture has an automated
