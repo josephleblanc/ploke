@@ -5,6 +5,8 @@ pub mod method_embeddable;
 #[cfg(feature = "typed_type_graph")]
 mod named_ids;
 #[cfg(feature = "typed_type_graph")]
+mod raw_names;
+#[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "typed_type_graph")]
 mod type_facts;
