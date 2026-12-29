@@ -232,7 +232,10 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[String],
         is_fully_qualified: bool,
     ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        if let Some(type_param_id) = self.resolve_type_generic_param(context, path) {
+        // `<T>::Item` has the path `Item`.
+        if !is_fully_qualified
+            && let Some(type_param_id) = self.resolve_type_generic_param(context, path)
+        {
             return Ok(Some(type_param_id.into()));
         }
         self.resolve_path_target(context, path, is_fully_qualified, |candidate| {
