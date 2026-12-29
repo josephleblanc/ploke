@@ -148,10 +148,12 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
+    let unread_items = parsed_graph.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.unread_items = unread_items;
     Ok(update)
 }
 
@@ -192,11 +194,12 @@ fn write_graph(
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
     tracing::info!(
-        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, imports and types without a link: {unlinked:?}",
+        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, {} items not read, imports and types without a link: {unlinked:?}",
         crate_context.name,
         type_relations.len(),
         code_graph.macro_calls.len(),
         code_graph.foreign_types.len(),
+        code_graph.unread_items.len(),
     );
 
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());

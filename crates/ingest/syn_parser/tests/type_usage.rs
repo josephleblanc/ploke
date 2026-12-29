@@ -85,6 +85,7 @@ impl NamesTypes for CodeGraph {
             use_statements: _,
             macro_calls: _,
             foreign_types: _,
+            unread_items: _,
         } = self;
         types_in![functions, defined_types, impls, traits, consts, statics]
     }

@@ -132,7 +132,64 @@ pub(super) fn known_foreign_item_syn1(item: &syn1::ForeignItem) -> Option<syn1::
     matches!(item, Fn(_) | Static(_) | Type(_) | Macro(_)).then(|| item.clone())
 }
 
+/// A method without a body in an `impl`, such as a signal under `#[zbus(signal)]`. rustc parses it and refuses it only when
+/// no macro has replaced it. `syn` 1 reads it too, and `syn` 2 returns it as plain tokens.
+pub(super) struct BareMethod {
+    pub attrs: Vec<syn::Attribute>,
+    pub vis: syn::Visibility,
+    defaultness: Option<Token![default]>,
+    pub sig: syn::Signature,
+    semi: Token![;],
+}
+
+impl BareMethod {
+    pub fn read(item: &TokenStream) -> Option<Self> {
+        let parse = |input: ParseStream| {
+            Ok(Self {
+                attrs: input.call(syn::Attribute::parse_outer)?,
+                vis: input.parse()?,
+                defaultness: input.parse()?,
+                sig: input.parse()?,
+                semi: input.parse()?,
+            })
+        };
+        parse.parse2(item.clone()).ok()
+    }
+}
+
+/// As `syn` writes the methods that it knows, because hashes are made from this.
+impl ToTokens for BareMethod {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let Self {
+            attrs,
+            vis,
+            defaultness,
+            sig,
+            semi,
+        } = self;
+        tokens.extend(quote::quote!(#(#attrs)* #vis #defaultness #sig #semi));
+    }
+}
+
+/// Whether a method of an `impl` is only `fn name();`, which the source has in place of a block.
+pub(super) fn is_without_body_syn1(method: &syn1::ImplItemMethod) -> bool {
+    let last = method.to_token_stream().into_iter().last();
+    matches!(last, Some(TokenTree::Punct(_)))
+}
+
 impl<'ast> syn::visit::Visit<'ast> for Check {
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let syn::ImplItem::Verbatim(tokens) = item else {
+            return syn::visit::visit_impl_item(self, item);
+        };
+        if let Some(method) = BareMethod::read(tokens) {
+            for attribute in &method.attrs {
+                self.visit_attribute(attribute);
+            }
+            self.visit_signature(&method.sig);
+        }
+    }
+
     fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
         match known_foreign_item(item) {
             Some((known, _)) => syn::visit::visit_foreign_item(self, &known),

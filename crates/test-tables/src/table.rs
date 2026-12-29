@@ -333,6 +333,7 @@ pub fn all_nodes(graph: &ParsedCodeGraph) -> Vec<&dyn GraphNode> {
         use_statements,
         macro_calls: _,
         foreign_types: _,
+        unread_items: _,
     } = &graph.graph;
     let mut all: Vec<_> = nodes(functions).collect();
     all.extend(nodes(defined_types));

@@ -126,6 +126,79 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
+    /// A method of an `impl`.
+    fn impl_method(&mut self, item: FunctionItem) -> MethodNode {
+        let method_name = item.sig.ident.to_string();
+        // --- CFG Handling for Method (Raw Strings) ---
+        let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
+        let method_item_cfgs = super::attribute_processing::extract_cfg_strings(item.attrs);
+        let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
+            .iter()
+            .cloned()
+            .chain(method_item_cfgs.iter().cloned())
+            .collect();
+        let method_cfg_bytes = calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
+        // --- End CFG Handling ---
+
+        // Generate base ID for the method
+        // Methods are contained within the impl, not directly in the module.
+        // ANCHOR: method_from_impl_node
+        let method_any_id = self.state.generate_synthetic_node_id(
+            &method_name,
+            ItemKind::Method, // Use Method kind
+            method_cfg_bytes.as_deref(),
+        );
+
+        self.debug_new_id(&method_name, method_any_id); // Now uses trace!
+
+        // Convert method ID and push scope
+        let method_typed_id: MethodNodeId = method_any_id.try_into().unwrap();
+        self.push_assoc_scope(
+            &method_name,
+            method_typed_id,
+            &self.state.current_scope_cfgs.clone(),
+        );
+
+        let Signature {
+            header,
+            parameters,
+            variadic,
+            return_type,
+            generic_params,
+            where_predicates,
+        } = self.state.signature(item.sig);
+        // RelationKind::Method removed. Replaced by AssociatedItem below.
+
+        // Pop the method's ID from the scope stack AFTER processing its types/generics
+        // Use helper function for logging
+        self.pop_assoc_scope(&method_name);
+
+        // Extract doc comments and other attributes for methods
+        let docstring = extract_docstring(item.attrs);
+        let attributes = extract_attributes(item.attrs);
+
+        // Create info struct and then the node
+        let method_node_id = method_any_id.try_into().unwrap();
+        MethodNode {
+            id: method_node_id,
+            name: method_name.clone(),
+            span: item.span,
+            visibility: self.state.convert_visibility(item.vis),
+            header,
+            parameters,
+            variadic,
+            return_type,
+            generic_params,
+            where_predicates,
+            attributes,
+            docstring,
+            body: item.body,
+            tracking_hash: Some(self.state.generate_tracking_hash(&item.tokens)),
+            cfgs: method_item_cfgs,
+        }
+        // ANCHOR_END: method_from_impl_node
+    }
+
     fn add_function(&mut self, item: FunctionItem<'_>) {
         let fn_name = item.sig.ident.to_string();
 
@@ -1908,97 +1981,35 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             //     //       to handle syn::ImplItem::Const or syn::ImplItem::Type
             match item {
                 syn::ImplItem::Fn(method) => {
-                    let method_name = method.sig.ident.to_string();
-                    // NOTE: We may not actually want to change this to the above enumerated loop,
-                    // since we shouldn't ever have a situation in which the same impl block has the
-                    // same name repeat for each method.
-                    // let method_name = method.sig.ident.to_string();
-                    // let mut method_name: String = method
-                    //     .sig
-                    //     .ident
-                    //     .to_string()
-                    //     .chars()
-                    //     .chain("unnamed_method".chars())
-                    //     .chain(impl_name.as_str().chars())
-                    //     .collect();
-                    // method_name.push(i.into());
-
-                    // --- CFG Handling for Method (Raw Strings) ---
-                    let method_scope_cfgs = self.state.current_scope_cfgs.clone(); // Inherited scope
-                    let method_item_cfgs =
-                        super::attribute_processing::extract_cfg_strings(&method.attrs);
-                    let method_provisional_effective_cfgs: Vec<String> = method_scope_cfgs
-                        .iter()
-                        .cloned()
-                        .chain(method_item_cfgs.iter().cloned())
-                        .collect();
-                    let method_cfg_bytes =
-                        calculate_cfg_hash_bytes(&method_provisional_effective_cfgs);
-                    // --- End CFG Handling ---
-
-                    // Generate base ID for the method
-                    // Methods are contained within the impl, not directly in the module.
-                    // ANCHOR: method_from_impl_node
-                    let method_any_id = self.state.generate_synthetic_node_id(
-                        &method_name,
-                        ItemKind::Method, // Use Method kind
-                        method_cfg_bytes.as_deref(),
-                    );
-
-                    self.debug_new_id(&method_name, method_any_id); // Now uses trace!
-
-                    // Convert method ID and push scope
-                    let method_typed_id: MethodNodeId = method_any_id.try_into().unwrap();
-                    self.push_assoc_scope(
-                        &method_name,
-                        method_typed_id,
-                        &self.state.current_scope_cfgs.clone(),
-                    );
-
-                    let Signature {
-                        header,
-                        parameters,
-                        variadic,
-                        return_type,
-                        generic_params,
-                        where_predicates,
-                    } = self.state.signature(&method.sig);
-                    // RelationKind::Method removed. Replaced by AssociatedItem below.
-
-                    // Pop the method's ID from the scope stack AFTER processing its types/generics
-                    // Use helper function for logging
-                    self.pop_assoc_scope(&method_name);
-
-                    // Extract doc comments and other attributes for methods
-                    let docstring = extract_docstring(&method.attrs);
-                    let attributes = extract_attributes(&method.attrs);
-
-                    // Extract method body as a string
-                    let body = Some(method.block.to_token_stream().to_string());
-
-                    // Create info struct and then the node
-                    let method_node_id = method_any_id.try_into().unwrap();
-                    let method_node = MethodNode {
-                        id: method_node_id,
-                        name: method_name.clone(),
+                    let method = self.impl_method(FunctionItem {
+                        attrs: &method.attrs,
+                        vis: &method.vis,
+                        sig: &method.sig,
+                        body: Some(method.block.to_token_stream().to_string()),
                         span: method.extract_span_bytes(),
-                        visibility: self.state.convert_visibility(&method.vis),
-                        header,
-                        parameters,
-                        variadic,
-                        return_type,
-                        generic_params,
-                        where_predicates,
-                        attributes,
-                        docstring,
-                        body,
-                        tracking_hash: Some(
-                            self.state.generate_tracking_hash(&method.to_token_stream()),
-                        ),
-                        cfgs: method_item_cfgs,
-                    };
-                    methods.push(method_node);
-                    // ANCHOR_END: method_from_impl_node
+                        tokens: method.to_token_stream(),
+                        block: None,
+                    });
+                    methods.push(method);
+                }
+                syn::ImplItem::Verbatim(tokens) => {
+                    match super::supported_syntax::BareMethod::read(tokens) {
+                        Some(method) if !self.is_active(&method.attrs) => {}
+                        Some(method) => {
+                            let place = item.span().byte_range();
+                            let method = self.impl_method(FunctionItem {
+                                attrs: &method.attrs,
+                                vis: &method.vis,
+                                sig: &method.sig,
+                                body: None,
+                                span: (place.start, place.end),
+                                tokens: method.to_token_stream(),
+                                block: None,
+                            });
+                            methods.push(method);
+                        }
+                        None => self.state.record_unread_item(tokens),
+                    }
                 }
                 syn::ImplItem::Const(item) => {
                     let visibility = self.state.convert_visibility(&item.vis);
@@ -2015,7 +2026,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 syn::ImplItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
                 }
-                _ => {}
+                _ => self.state.record_unread_item(item),
             }
         }
 
@@ -2236,7 +2247,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 syn::TraitItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
                 }
-                _ => {}
+                _ => self.state.record_unread_item(item),
             }
         }
         // Process generic parameters
@@ -2803,6 +2814,18 @@ use statement ident: {:?}
         self.push_primary_scope(&static_name, static_id, &cfgs);
         self.visit_items_of_block(&item_static.expr);
         self.pop_primary_scope(&static_name);
+    }
+
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        use syn::Item::*;
+        match item {
+            Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
+            | Mod(_) | Static(_) | Struct(_) | Trait(_) | Type(_) | Union(_) | Use(_) => {
+                visit::visit_item(self, item)
+            }
+            // Plain tokens, or `trait Name = Bounds;`, which only nightly Rust has.
+            _ => self.state.record_unread_item(item),
+        }
     }
 
     // Visit macro definitions (macro_rules!)

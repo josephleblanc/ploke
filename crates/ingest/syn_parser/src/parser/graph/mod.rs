@@ -66,6 +66,7 @@ pub trait GraphAccess {
     fn use_statements_mut(&mut self) -> &mut Vec<ImportNode>;
     fn macro_calls(&self) -> &[MacroCall];
     fn foreign_types(&self) -> &[ForeignType];
+    fn unread_items(&self) -> &[UnreadItem];
 
     // ----- Secondary node methods -----
     // ANCHOR: find_methods_in_module_lookup

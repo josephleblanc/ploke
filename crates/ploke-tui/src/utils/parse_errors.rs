@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use ploke_error::DiagnosticInfo;
+use ploke_transform::transform::CrateChange;
 use serde::{Deserialize, Serialize};
-use syn_parser::{SkippedTarget, error::SynParserError};
+use syn_parser::{SkippedTarget, error::SynParserError, parser::nodes::UnreadItem};
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
 - Run the `cargo` tool call in the crate root (e.g., `cargo check`) to surface syntax or manifest issues.\n\
@@ -19,8 +20,23 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
     )
 }
 
+/// What to tell the user about the parts of a crate that are not in the database.
+pub fn format_left_out(change: &CrateChange) -> Vec<String> {
+    let targets = change.skipped_targets.iter().map(format_skipped_target);
+    let items = change.unread_items.iter().map(format_unread_item);
+    targets.chain(items).collect()
+}
+
+fn format_unread_item(item: &UnreadItem) -> String {
+    format!(
+        "Left out an item in {file}, because its syntax is not known: {text}\nIt cannot be found or edited by name. The rest of the crate is up to date.",
+        file = item.file.display(),
+        text = item.text,
+    )
+}
+
 /// What to tell the user about a test, example or bench that is not in the database.
-pub fn format_skipped_target(target: &SkippedTarget) -> String {
+fn format_skipped_target(target: &SkippedTarget) -> String {
     format!(
         "Left out {root}\nReason: {error}\nIts items cannot be found or edited by name until this is solved. The rest of the crate is up to date.",
         root = target.root.display(),
@@ -118,5 +134,47 @@ fn flatten_parser_diagnostics(
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod left_out_tests {
+    use ploke_db::Database;
+
+    use super::format_left_out;
+    use crate::parser::parse_and_store_crate;
+
+    #[test]
+    fn the_user_is_told_what_is_not_stored() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let files = [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            (
+                "src/lib.rs",
+                "pub struct Bus;\nimpl Bus {\n/// Docs.\n#[given(later)]\nconst LIMIT: u8;\n}\n",
+            ),
+            ("tests/bad.rs", "fn broken( {}\n"),
+        ];
+        for (file, text) in files {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+            std::fs::write(file, text).expect("a file");
+        }
+        let db = Database::init_with_schema().expect("a database");
+        let change = parse_and_store_crate(&db, folder.path()).expect("the package is stored");
+        let messages = format_left_out(&change);
+        assert_eq!(messages.len(), 2, "{messages:#?}");
+        let bad = folder.path().join("tests/bad.rs");
+        let target = format!("Left out {}\n", bad.display());
+        assert!(messages[0].starts_with(&target), "{}", messages[0]);
+        assert_eq!(
+            messages[1],
+            "Left out an item in src/lib.rs, because its syntax is not known: \
+             # [given (later)] const LIMIT : u8 ;\n\
+             It cannot be found or edited by name. The rest of the crate is up to date."
+        );
     }
 }

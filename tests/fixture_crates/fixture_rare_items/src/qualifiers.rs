@@ -44,3 +44,17 @@ unsafe extern "C" fn named_rest(first: u8, rest: ...) {}
 #[allow(unused_qualifications)]
 #[cfg(not(feature = "absent"))]
 impl Unpin for Pointer {}
+
+struct Signals;
+
+impl Signals {
+    /// Rust reads a method without a body, and an attribute macro like `#[zbus(signal)]` writes the body.
+    #[signal(name = "Changed")]
+    #[cfg(not(feature = "absent"))]
+    pub async fn changed<T: Copy>(&self, to: &T) -> u8;
+    #[cfg_attr(not(feature = "absent"), cfg(feature = "absent"))]
+    fn switched_off(&self);
+    fn empty(&self) {
+        ;
+    }
+}

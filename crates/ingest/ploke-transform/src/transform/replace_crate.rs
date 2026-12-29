@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::{EitherOrBoth, Itertools};
 use syn_parser::SkippedTarget;
+use syn_parser::parser::nodes::UnreadItem;
 use uuid::Uuid;
 
 use crate::error::TransformError;
@@ -40,6 +41,8 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
     pub skipped_targets: Vec<SkippedTarget>,
+    /// Items that the parser cannot name. They are not stored either.
+    pub unread_items: Vec<UnreadItem>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.

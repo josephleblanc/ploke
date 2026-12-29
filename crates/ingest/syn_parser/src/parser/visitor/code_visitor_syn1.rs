@@ -2137,8 +2137,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let docstring = extract_docstring(&method.attrs);
                 let attributes = extract_attributes(&method.attrs);
 
-                // Extract method body as a string
-                let body = Some(self.state.source_text(&method.block));
+                // Extract method body as a string. `syn` 1 has a block for `fn name(&self);` too.
+                let has_body = !super::supported_syntax::is_without_body_syn1(method);
+                let body = has_body.then(|| self.state.source_text(&method.block));
 
                 // Create info struct and then the node
                 let method_node_id = method_any_id.try_into().unwrap();
@@ -2163,6 +2164,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 };
                 methods.push(method_node);
                 // ANCHOR_END: method_from_impl_node
+            }
+            if let syn1::ImplItem::Verbatim(_) = item {
+                self.state.record_unread_item(item);
             }
             if let syn1::ImplItem::Macro(call) = item {
                 self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -2379,6 +2383,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 };
                 methods.push(method_node);
                 // ANCHOR_END: method_from_trait_node
+            }
+            if let syn1::TraitItem::Verbatim(_) = item {
+                self.state.record_unread_item(item);
             }
             if let syn1::TraitItem::Macro(call) = item {
                 self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -2968,6 +2975,18 @@ use statement ident: {:?}
         self.push_primary_scope(&static_name, static_id, &cfgs);
         self.visit_items_of_block(&item_static.expr);
         self.pop_primary_scope(&static_name);
+    }
+
+    fn visit_item(&mut self, item: &'ast syn1::Item) {
+        use syn1::Item::*;
+        match item {
+            Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
+            | Mod(_) | Static(_) | Struct(_) | Trait(_) | Type(_) | Union(_) | Use(_) => {
+                visit::visit_item(self, item)
+            }
+            // Plain tokens, or `trait Name = Bounds;` and `macro name() {}`, which only nightly Rust has.
+            _ => self.state.record_unread_item(item),
+        }
     }
 
     // Visit macro definitions (macro_rules!)

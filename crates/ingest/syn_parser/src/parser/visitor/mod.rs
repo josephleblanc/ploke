@@ -578,6 +578,10 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         call.span = remap_span_to_original(call.span, insertion_points);
     }
 
+    for item in &mut graph.unread_items {
+        item.span = remap_span_to_original(item.span, insertion_points);
+    }
+
     for node in &mut graph.foreign_types {
         node.span = remap_span_to_original(node.span, insertion_points);
         normalize_rewritten_name(&mut node.name);

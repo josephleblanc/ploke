@@ -13,6 +13,7 @@ mod structs;
 mod traits;
 mod type_alias;
 mod union;
+mod unread;
 // private ids and methods here
 mod ids;
 // ----- ids public re-exports -----
@@ -36,6 +37,7 @@ pub use assoc::{AssocConstNode, AssocTypeNode};
 pub use consts::ConstNode;
 pub use enums::{EnumNode, VariantNode};
 pub use foreign::ForeignType;
+pub use unread::UnreadItem;
 pub use function::{FnHeader, FunctionNode, ParamData};
 pub use impls::ImplNode;
 pub use import::{ImportKind, ImportNode};

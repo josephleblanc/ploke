@@ -248,7 +248,7 @@ pub fn problems(fixture: &str) -> Vec<String> {
     problems
 }
 
-/// A macro call and a foreign type are no nodes, so no table can hold them. A complete fixture has none.
+/// A macro call, a foreign type and an unread item are no nodes, so no table can hold them. A complete fixture has none.
 fn without_table(fixture: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for ParsedCodeGraph {
@@ -258,6 +258,7 @@ fn without_table(fixture: &str) -> Vec<String> {
         let CodeGraph {
             macro_calls,
             foreign_types,
+            unread_items,
             ..
         } = graph;
         let calls = macro_calls
@@ -266,8 +267,11 @@ fn without_table(fixture: &str) -> Vec<String> {
         let types = foreign_types
             .iter()
             .map(|ty| ("foreign type", ty.name.clone()));
+        let unread = unread_items
+            .iter()
+            .map(|item| ("unread item", item.text.clone()));
         problems.extend(
-            calls.chain(types).map(|(what, name)| {
+            calls.chain(types).chain(unread).map(|(what, name)| {
                 format!("no table for a {what}: {name}, {}", file_path.display())
             }),
         );
