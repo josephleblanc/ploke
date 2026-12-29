@@ -22,7 +22,6 @@ Some Rust constraint surfaces are still parsed or stored only as metadata, or
 are not represented precisely enough to become reachable typed graph relations:
 
 - Non-type where-clause predicates, such as lifetime-only predicates.
-- Generic defaults and const generic parameter types as queryable type roots.
 - Associated const/type items as precise associated-item owners, including
   associated type defaults and impl associated type definitions.
 
@@ -63,8 +62,9 @@ The current v2 type graph emits roots for ordinary owner/type slots in
 including functions, methods, fields, aliases, traits, impls, consts, and
 statics. Fresh ingestion now also emits `type_use` roots for generic type
 parameter bounds, type where-clause predicates, and trait associated type
-bounds. It does not yet emit roots for generic defaults or const generic
-parameter types.
+bounds. Since 2026-12-29 it also emits roots for generic defaults
+(`GenericParamDefault`) and const generic parameter types (`ConstParamType`),
+owned by the generic parameter node.
 
 Generic parameter bounds are collected as generic-param metadata in
 [`visitor/state.rs`](../../../crates/ingest/syn_parser/src/parser/visitor/state.rs)
@@ -168,7 +168,7 @@ Fresh-ingestion and regenerated real-corpus coverage for associated type bounds:
    corpus backups.
 2. Emit typed graph roots for generic defaults and const generic parameter
    types, with a clear owner policy for containing items vs generic parameter
-   nodes.
+   nodes. Done 2026-12-29: the generic parameter is the owner.
 3. Add and, if needed, regenerate real-corpus backup contracts for type
    where-clause predicates.
 4. Parse and persist associated type/const items as precise owners, then emit

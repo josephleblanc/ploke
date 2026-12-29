@@ -6,7 +6,7 @@
 //! 2015, which has its own visitor, and for 2021; a failure shows both.
 
 use cozo::DataValue;
-use ploke_db::Database;
+use ploke_db::{Database, TypeUseCoordinate, TypeUseRole, to_uuid};
 
 fn stored(edition: &str, lib: &str) -> Database {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -81,17 +81,60 @@ fn field_use() {
 }
 
 #[test]
-#[ignore = "3.5: the default of a type parameter has no `type_use` row"]
 fn default_use() {
     let lib = "pub struct Foo;\npub trait Tr<X = Foo> {}\n";
     assert_eq!(rows(lib, USES).map(|found| found.len()), [1; 2]);
 }
 
 #[test]
-#[ignore = "3.5: the type of a const parameter has no `type_use` row"]
 fn const_use() {
     let lib = "pub type Foo = usize;\npub struct S<const N: Foo>;\n";
     assert_eq!(rows(lib, USES).map(|found| found.len()), [1; 2]);
+}
+
+/// Both are found from the type, and read back with the parameter as the owner.
+#[test]
+fn declaration_roles() {
+    let lib = "pub struct Foo;\npub type Size = usize;\n\
+               pub struct S<const N: Size, T = Vec<Foo>>(T);\n";
+    let ends = r#"?[name, target, owner] := *struct{id: target, name @ 'NOW'},
+            *generic_type{id: owner, name: "T" @ 'NOW'}, name = "Foo"
+        ?[name, target, owner] := *type_alias{id: target, name @ 'NOW'},
+            *generic_const{id: owner, name: "N" @ 'NOW'}"#;
+    for edition in ["2015", "2021"] {
+        let db = stored(edition, lib);
+        let found = db
+            .raw_query(ends)
+            .expect("rows")
+            .rows
+            .into_iter()
+            .map(|row| {
+                let [target, owner] = [&row[1], &row[2]].map(|id| to_uuid(id).expect("an ID"));
+                let users = db.type_owners_for_target(target).expect("users");
+                let users: Vec<_> = users
+                    .iter()
+                    .map(|user| (user.owner_id, user.depth))
+                    .collect();
+                let uses = db.type_uses_for_owner(owner).expect("uses");
+                let [root] = &uses[..] else {
+                    panic!("{edition}: {uses:?}");
+                };
+                assert_eq!(root.coordinate, TypeUseCoordinate::None);
+                (
+                    root.role,
+                    users
+                        == [(
+                            owner,
+                            u32::from(root.role == TypeUseRole::GenericParamDefault),
+                        )],
+                )
+            });
+        let expected = [
+            (TypeUseRole::GenericParamDefault, true),
+            (TypeUseRole::ConstParamType, true),
+        ];
+        assert_eq!(found.collect::<Vec<_>>(), expected, "{edition}");
+    }
 }
 
 /// The type parameters that a `where` puts a bound on.

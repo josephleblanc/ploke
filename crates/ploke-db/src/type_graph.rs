@@ -12,77 +12,12 @@ use crate::{
 
 pub(crate) mod fixed_rules;
 
-/// Role of a root type use on a code-graph owner.
-///
-/// This is the DB-facing analogue of the parser-side type-use slots. It is
-/// intentionally kept at the owner/root boundary: deeper structural traversal
-/// belongs to [`TypeContainmentEdge`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TypeUseRole {
-    FunctionReturn,
-    FunctionParam,
-    MethodReturn,
-    MethodParam,
-    FieldType,
-    TypeAliasTarget,
-    ImplSelf,
-    ImplTrait,
-    TraitSuper,
-    AssociatedTypeBound,
-    ConstType,
-    StaticType,
-    GenericBound,
-    GenericParamBound,
-    WherePredicateSubject,
-    WherePredicateBound,
-    WhereGenericParamBound,
-}
+pub use ploke_transform::schema::edges::TypeUseRole;
 
-impl TypeUseRole {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::FunctionReturn => "FunctionReturn",
-            Self::FunctionParam => "FunctionParam",
-            Self::MethodReturn => "MethodReturn",
-            Self::MethodParam => "MethodParam",
-            Self::FieldType => "FieldType",
-            Self::TypeAliasTarget => "TypeAliasTarget",
-            Self::ImplSelf => "ImplSelf",
-            Self::ImplTrait => "ImplTrait",
-            Self::TraitSuper => "TraitSuper",
-            Self::AssociatedTypeBound => "AssociatedTypeBound",
-            Self::ConstType => "ConstType",
-            Self::StaticType => "StaticType",
-            Self::GenericBound => "GenericBound",
-            Self::GenericParamBound => "GenericParamBound",
-            Self::WherePredicateSubject => "WherePredicateSubject",
-            Self::WherePredicateBound => "WherePredicateBound",
-            Self::WhereGenericParamBound => "WhereGenericParamBound",
-        }
-    }
-
-    fn from_str(value: &str) -> Result<Self, DbError> {
-        match value {
-            "FunctionReturn" => Ok(Self::FunctionReturn),
-            "FunctionParam" => Ok(Self::FunctionParam),
-            "MethodReturn" => Ok(Self::MethodReturn),
-            "MethodParam" => Ok(Self::MethodParam),
-            "FieldType" => Ok(Self::FieldType),
-            "TypeAliasTarget" => Ok(Self::TypeAliasTarget),
-            "ImplSelf" => Ok(Self::ImplSelf),
-            "ImplTrait" => Ok(Self::ImplTrait),
-            "TraitSuper" => Ok(Self::TraitSuper),
-            "AssociatedTypeBound" => Ok(Self::AssociatedTypeBound),
-            "ConstType" => Ok(Self::ConstType),
-            "StaticType" => Ok(Self::StaticType),
-            "GenericBound" => Ok(Self::GenericBound),
-            "GenericParamBound" => Ok(Self::GenericParamBound),
-            "WherePredicateSubject" => Ok(Self::WherePredicateSubject),
-            "WherePredicateBound" => Ok(Self::WherePredicateBound),
-            "WhereGenericParamBound" => Ok(Self::WhereGenericParamBound),
-            other => Err(DbError::Cozo(format!("unknown type-use role {other:?}"))),
-        }
-    }
+fn role_of(value: &DataValue) -> Result<TypeUseRole, DbError> {
+    let name = to_string(value)?;
+    TypeUseRole::from_name(&name)
+        .ok_or_else(|| DbError::Cozo(format!("unknown type-use role {name:?}")))
 }
 
 /// Source coordinate for a direct root type use.
@@ -307,7 +242,7 @@ impl Database {
             .iter()
             .map(|row| {
                 let id = to_uuid(&row[0])?;
-                let role = TypeUseRole::from_str(&to_string(&row[3])?)?;
+                let role = role_of(&row[3])?;
                 Ok(TypeUseRoot {
                     id,
                     owner_id: to_uuid(&row[1])?,
@@ -438,7 +373,9 @@ impl Database {
             | TypeUseRole::ImplSelf
             | TypeUseRole::ImplTrait
             | TypeUseRole::ConstType
-            | TypeUseRole::StaticType => Ok(TypeUseCoordinate::None),
+            | TypeUseRole::StaticType
+            | TypeUseRole::GenericParamDefault
+            | TypeUseRole::ConstParamType => Ok(TypeUseCoordinate::None),
         }
     }
 
