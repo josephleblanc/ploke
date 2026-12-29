@@ -2006,7 +2006,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     let visibility = self.state.convert_visibility(&item.vis);
                     let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                     let ty = Some(&item.ty);
-                    assoc_types.push(self.state.assoc_type(common, &item.generics, ty));
+                    assoc_types.push(self.state.assoc_type(common, &item.generics, &[], ty));
                 }
                 syn::ImplItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -2236,8 +2236,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 syn::TraitItem::Type(item) => {
                     let visibility = self.state.convert_visibility(&item_trait.vis);
                     let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
+                    let bounds: Vec<_> = item.bounds.iter().cloned().collect();
                     let ty = item.default.as_ref().map(|(_, ty)| ty);
-                    assoc_types.push(self.state.assoc_type(common, &item.generics, ty));
+                    let item = self.state.assoc_type(common, &item.generics, &bounds, ty);
+                    assoc_types.push(item);
                 }
                 syn::TraitItem::Macro(call) => {
                     self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
@@ -2245,43 +2247,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 _ => {}
             }
         }
-        let mut next_associated_type_index = 0;
-        let associated_type_bounds: Vec<crate::parser::types::AssociatedTypeBound> = self
-            .active(
-                item_trait.items.iter(),
-                super::attribute_processing::trait_item_attributes,
-            )
-            .filter_map(|item| {
-                let syn::TraitItem::Type(assoc_type) = item else {
-                    return None;
-                };
-                let associated_type_index = next_associated_type_index;
-                next_associated_type_index += 1;
-                Some(
-                    assoc_type
-                        .bounds
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(bound_index, bound)| match bound {
-                            syn::TypeParamBound::Trait(trait_bound) => {
-                                Some(crate::parser::types::AssociatedTypeBound {
-                                    associated_type_index,
-                                    associated_type_name: assoc_type.ident.to_string(),
-                                    bound_index,
-                                    bound_type_id: get_or_create_trait_bound_type(
-                                        self.state,
-                                        trait_bound,
-                                    ),
-                                })
-                            }
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .flatten()
-            .collect();
-
         // Process generic parameters
         let generic_params = self.state.process_generics(&item_trait.generics);
         let where_predicates = self.state.process_where_predicates(&item_trait.generics);
@@ -2330,7 +2295,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             generic_params,
             where_predicates,
             super_traits: super_traits.clone(),
-            associated_type_bounds,
             attributes,
             docstring,
             tracking_hash: Some(

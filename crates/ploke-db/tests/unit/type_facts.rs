@@ -61,7 +61,6 @@ fn fn_pointer_second() {
 }
 
 #[test]
-#[ignore = "3.4: the bound of an associated type belongs to the trait"]
 fn assoc_bound_owner() {
     let lib = "pub trait Bound {}\npub trait Tr { type Out: Bound; }\n";
     let script = r#"?[name] := *type_use{owner_id, role: "AssociatedTypeBound" @ 'NOW'},

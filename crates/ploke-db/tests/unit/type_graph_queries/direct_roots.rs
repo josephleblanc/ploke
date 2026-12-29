@@ -3,7 +3,7 @@ use ploke_db::{Database, DbError, TypeUseCoordinate, TypeUseRole, TypeUseRoot};
 use syn_parser::parser::{graph::GraphAccess, nodes::AsAnyNodeId};
 
 use super::common::{
-    assoc_type_row_by_owner_name, associated_const_row_by_owner_name,
+    assoc_type_id_in_trait, assoc_type_row_by_owner_name, associated_const_row_by_owner_name,
     const_id_by_name_in_file_suffix, exactly_one_uuid, field_id_by_owner_index,
     function_id_by_name, function_id_by_name_in_module, function_param_type_by_name,
     function_return_type_by_name_in_module, generic_type_param_id_by_owner_name,
@@ -331,13 +331,12 @@ fn generic_bound_roots_are_queryable_from_item_and_param_owners() -> Result<(), 
     Ok(())
 }
 
-/// Associated type bounds should expose a direct trait-position root from the
-/// containing trait. Precise associated type item ownership is a separate
-/// future surface; this pins the current GraphRAG-friendly owner path.
+/// The bound belongs to the associated type, so its own parameters are in scope. A trait leads to it by its
+/// associated types.
 #[test]
-fn associated_type_bound_root_is_queryable_from_containing_trait() -> Result<(), DbError> {
+fn associated_type_bound_root_is_queryable_from_associated_type() -> Result<(), DbError> {
     let db = setup_typed_fixture_db("fixture_type_resolution_v2")?;
-    let owner_id = trait_id_by_name_in_module(&db, &["crate"], "LocalAssocBound")?;
+    let owner_id = assoc_type_id_in_trait(&db, &["crate"], "LocalAssocBound", "Output")?;
 
     let roots = db.type_uses_for_owner(owner_id)?;
 
@@ -346,13 +345,9 @@ fn associated_type_bound_root_is_queryable_from_containing_trait() -> Result<(),
             root.owner_id == owner_id
                 && root.role == TypeUseRole::AssociatedTypeBound
                 && root.coordinate
-                    == (TypeUseCoordinate::AssociatedTypeBoundSlot {
-                        associated_type_index: 0,
-                        associated_type_name: "Output".to_string(),
-                        bound_index: 0,
-                    })
+                    == (TypeUseCoordinate::AssociatedTypeBoundSlot { bound_index: 0 })
         }),
-        "expected LocalAssocBound to expose an AssociatedTypeBound root; roots: {roots:#?}"
+        "expected Output to expose an AssociatedTypeBound root; roots: {roots:#?}"
     );
 
     Ok(())

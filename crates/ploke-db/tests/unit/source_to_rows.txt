@@ -149,7 +149,7 @@ type_relation: relation_kind="Ordinary" source_id=T source_kind="NamedTypeId" ta
 type_relation: relation_kind="Ordinary" source_id=super::super::Lamp source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Trait" source_id=Form source_kind="NamedTypeId" target_id=Shape@shapes:1 target_kind="Trait"
 type_relation: relation_kind="Trait" source_id=Form<u8> source_kind="TraitBoundTypeId" target_id=Shape@shapes:1 target_kind="Trait"
-type_use: id=AssociatedTypeBound of Shape@shapes:1 owner_id=Shape@shapes:1 role="AssociatedTypeBound" root_type_id=Copy
+type_use: id=AssociatedTypeBound of Unit@shapes:4 owner_id=Unit@shapes:4 role="AssociatedTypeBound" root_type_id=Copy
 type_use: id=ConstParamType of Lamp@lib:9.N owner_id=Lamp@lib:9.N role="ConstParamType" root_type_id=usize
 type_use: id=ConstType of COUNT@lib:32 owner_id=COUNT@lib:32 role="ConstType" root_type_id=usize
 type_use: id=ConstType of SIDES@lib:24 owner_id=SIDES@lib:24 role="ConstType" root_type_id=usize
@@ -198,7 +198,7 @@ type_use: id=TypeAliasTarget of Unit@lib:25 owner_id=Unit@lib:25 role="TypeAlias
 type_use: id=WhereGenericParamBound of sell@lib:38.F owner_id=sell@lib:38.F role="WhereGenericParamBound" root_type_id=Send
 type_use: id=WherePredicateBound of sell@lib:38 owner_id=sell@lib:38 role="WherePredicateBound" root_type_id=Send
 type_use: id=WherePredicateSubject of sell@lib:38 owner_id=sell@lib:38 role="WherePredicateSubject" root_type_id=F
-type_use_associated_type_bound_slot: associated_type_index=0 associated_type_name="Unit" bound_index=0 type_use_id=AssociatedTypeBound of Shape@shapes:1
+type_use_associated_type_bound_slot: bound_index=0 type_use_id=AssociatedTypeBound of Unit@shapes:4
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bits@lib:29.whole
 type_use_field_slot: field_index=0 type_use_id=FieldType of Lamp@lib:9.name
 type_use_field_slot: field_index=0 type_use_id=FieldType of Mode@lib:28.Bright.level

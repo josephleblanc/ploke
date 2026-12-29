@@ -257,6 +257,23 @@ mod tests {
             OwnerSelector::TraitInModule { module_path, name } => {
                 one_uuid(db, &trait_in_module_query(module_path, name))
             }
+            OwnerSelector::AssocTypeInTrait {
+                module_path,
+                trait_name,
+                name,
+            } => {
+                let trait_id = one_uuid(db, &trait_in_module_query(module_path, trait_name))?;
+                one_uuid(
+                    db,
+                    &format!(
+                        r#"?[id] := *assoc_type {{
+                            id,
+                            owner_id: to_uuid("{trait_id}"),
+                            name: "{name}" @ 'NOW'
+                        }}"#
+                    ),
+                )
+            }
             OwnerSelector::GenericTypeParamByContainingOwner {
                 containing_owner,
                 param_name,
@@ -426,15 +443,9 @@ mod tests {
                 predicate_index,
                 bound_index,
             },
-            CoordinateSpec::AssociatedTypeBoundSlot {
-                associated_type_index,
-                associated_type_name,
-                bound_index,
-            } => TypeUseCoordinate::AssociatedTypeBoundSlot {
-                associated_type_index,
-                associated_type_name: associated_type_name.to_string(),
-                bound_index,
-            },
+            CoordinateSpec::AssociatedTypeBoundSlot { bound_index } => {
+                TypeUseCoordinate::AssociatedTypeBoundSlot { bound_index }
+            }
         })
     }
 

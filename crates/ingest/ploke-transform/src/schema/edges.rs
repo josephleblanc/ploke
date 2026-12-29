@@ -257,8 +257,6 @@ impl TypeUseSchema {
     pub fn insert_associated_type_bound_slot(
         db: &impl PutRow,
         type_use_id: cozo::DataValue,
-        associated_type_index: usize,
-        associated_type_name: &str,
         bound_index: usize,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
@@ -266,11 +264,6 @@ impl TypeUseSchema {
             "type_use_associated_type_bound_slot",
             &[
                 ("type_use_id", type_use_id),
-                ("associated_type_index", int(associated_type_index)),
-                (
-                    "associated_type_name",
-                    cozo::DataValue::from(associated_type_name),
-                ),
                 ("bound_index", int(bound_index)),
             ],
         )
@@ -328,8 +321,6 @@ fn create_type_use_coordinate_schema(db: &Db<MemStorage>) -> Result<(), Transfor
         r#":create type_use_associated_type_bound_slot {
             type_use_id: Uuid,
             at: Validity =>
-            associated_type_index: Int,
-            associated_type_name: String,
             bound_index: Int
         }"#,
     ] {

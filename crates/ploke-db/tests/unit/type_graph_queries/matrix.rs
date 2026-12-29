@@ -17,11 +17,11 @@ use ploke_test_utils::{
 use uuid::Uuid;
 
 use super::common::{
-    enum_id_by_name, exactly_one_uuid, field_id_by_owner_index, function_id_by_name_in_file_suffix,
-    function_id_by_name_in_module, generic_type_param_id_by_owner_name,
-    method_id_by_impl_self_type_name, method_id_by_impl_trait_and_self_type_names,
-    setup_typed_backup_db, struct_id_by_name, struct_id_by_name_in_module,
-    trait_id_by_name_in_module, type_alias_row_by_name,
+    assoc_type_id_in_trait, enum_id_by_name, exactly_one_uuid, field_id_by_owner_index,
+    function_id_by_name_in_file_suffix, function_id_by_name_in_module,
+    generic_type_param_id_by_owner_name, method_id_by_impl_self_type_name,
+    method_id_by_impl_trait_and_self_type_names, setup_typed_backup_db, struct_id_by_name,
+    struct_id_by_name_in_module, trait_id_by_name_in_module, type_alias_row_by_name,
 };
 
 #[test]
@@ -276,6 +276,11 @@ fn resolve_owner(db: &Database, selector: OwnerSelector) -> Result<Uuid, DbError
         OwnerSelector::TraitInModule { module_path, name } => {
             trait_id_by_name_in_module(db, module_path, name)
         }
+        OwnerSelector::AssocTypeInTrait {
+            module_path,
+            trait_name,
+            name,
+        } => assoc_type_id_in_trait(db, module_path, trait_name, name),
         OwnerSelector::GenericTypeParamByContainingOwner {
             containing_owner,
             param_name,
@@ -429,15 +434,9 @@ fn resolve_coordinate(db: &Database, spec: CoordinateSpec) -> Result<TypeUseCoor
             predicate_index,
             bound_index,
         },
-        CoordinateSpec::AssociatedTypeBoundSlot {
-            associated_type_index,
-            associated_type_name,
-            bound_index,
-        } => TypeUseCoordinate::AssociatedTypeBoundSlot {
-            associated_type_index,
-            associated_type_name: associated_type_name.to_string(),
-            bound_index,
-        },
+        CoordinateSpec::AssociatedTypeBoundSlot { bound_index } => {
+            TypeUseCoordinate::AssociatedTypeBoundSlot { bound_index }
+        }
     })
 }
 

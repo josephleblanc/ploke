@@ -35,10 +35,10 @@ use ploke_test_utils::{
 use uuid::Uuid;
 
 use super::common::{
-    enum_id_by_name, field_id_by_owner_index, function_id_by_name, function_id_by_name_in_module,
-    setup_typed_backup_db, setup_typed_fixture_db, struct_id_by_name,
-    struct_id_by_name_in_file_suffix, struct_id_by_name_in_module, trait_id_by_name_in_module,
-    type_alias_row_by_name,
+    assoc_type_id_in_trait, enum_id_by_name, field_id_by_owner_index, function_id_by_name,
+    function_id_by_name_in_module, setup_typed_backup_db, setup_typed_fixture_db,
+    struct_id_by_name, struct_id_by_name_in_file_suffix, struct_id_by_name_in_module,
+    trait_id_by_name_in_module, type_alias_row_by_name,
 };
 
 #[test]
@@ -151,6 +151,43 @@ fn trait_seed_returns_impl_junctions_and_self_types() -> Result<(), DbError> {
         impl_id,
         self_type_id,
         "the impl junction should rank before the self type reached through that impl",
+    );
+    Ok(())
+}
+
+#[test]
+fn trait_seed_returns_the_bounds_of_its_associated_types() -> Result<(), DbError> {
+    let db = setup_typed_fixture_db("fixture_type_resolution_v2")?;
+    let trait_id = trait_id_by_name_in_module(&db, &["crate"], "LocalAssocBound")?;
+    let output_id = assoc_type_id_in_trait(&db, &["crate"], "LocalAssocBound", "Output")?;
+    let bound_id = trait_id_by_name_in_module(&db, &["crate"], "LocalTrait")?;
+
+    let candidates = db.expand_type_context(
+        TypeContextSeed::Target(trait_id),
+        TypeContextOptions::default(),
+    )?;
+    for (id, reason) in [
+        (
+            output_id,
+            "LocalAssocBound should surface its associated type Output",
+        ),
+        (
+            bound_id,
+            "LocalAssocBound should surface the bound of Output",
+        ),
+    ] {
+        assert_candidate(&candidates, id, TypeContextRelation::UsesTypeNested, reason);
+    }
+
+    let candidates = db.expand_type_context(
+        TypeContextSeed::Owner(output_id),
+        TypeContextOptions::default(),
+    )?;
+    assert_candidate(
+        &candidates,
+        bound_id,
+        TypeContextRelation::TypeDefinitionImpact,
+        "a bound of an associated type is not what the type stands for",
     );
     Ok(())
 }

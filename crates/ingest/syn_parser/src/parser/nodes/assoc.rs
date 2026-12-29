@@ -1,7 +1,7 @@
 //! Consts and types that belong to an `impl` or a `trait`. rustc: `DefKind::AssocConst`, `DefKind::AssocTy`.
 
 use crate::parser::type_slots::OrdinaryTypeUseId;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
 
@@ -23,13 +23,15 @@ pub struct AssocConstNode {
     pub cfgs: Vec<String>,
 }
 
-/// `type Name = Type;` in an `impl` or a `trait`. A trait has its bounds in `associated_type_bounds`.
+/// `type Name = Type;` in an `impl` or a `trait`.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct AssocTypeNode {
     pub id: AssocTypeNodeId,
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    /// Only in a trait.
+    pub bounds: Vec<AssociatedTypeBound>,
     /// `None` in a trait that gives no default.
     pub type_id: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,

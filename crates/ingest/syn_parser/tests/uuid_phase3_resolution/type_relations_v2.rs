@@ -147,7 +147,7 @@ type_relation_cases!(
         ),
         v2_resolves_associated_type_bound => trait_relation(
             trait_source(
-                item(&["crate"], "LocalAssocBound", ItemKind::Trait),
+                trait_associated_type(&["crate"], "LocalAssocBound", "Output"),
                 TypeUseSourceSlot::AssociatedTypeBound(0),
                 root()
             ),
@@ -957,7 +957,7 @@ type_relations_exact_sources_case!(
         ),
         trait_relation(
             trait_source(
-                item(&["crate"], "LocalAssocBound", ItemKind::Trait),
+                trait_associated_type(&["crate"], "LocalAssocBound", "Output"),
                 TypeUseSourceSlot::AssociatedTypeBound(0),
                 root()
             ),

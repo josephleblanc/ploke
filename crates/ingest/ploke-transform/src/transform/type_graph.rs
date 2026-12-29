@@ -101,8 +101,6 @@ enum TypeUseCoordinateRecord {
         bound_index: usize,
     },
     AssociatedTypeBoundSlot {
-        associated_type_index: usize,
-        associated_type_name: String,
         bound_index: usize,
     },
 }
@@ -208,19 +206,13 @@ impl TypeUseRecord {
     fn associated_type_bound(
         owner_id: impl Into<AnyNodeId>,
         root_type_id: impl ToCozoUuid,
-        associated_type_index: usize,
-        associated_type_name: impl Into<String>,
         bound_index: usize,
     ) -> Self {
         Self::new(
             owner_id,
             root_type_id,
             TypeUseRole::AssociatedTypeBound,
-            TypeUseCoordinateRecord::AssociatedTypeBoundSlot {
-                associated_type_index,
-                associated_type_name: associated_type_name.into(),
-                bound_index,
-            },
+            TypeUseCoordinateRecord::AssociatedTypeBoundSlot { bound_index },
         )
     }
 
@@ -492,18 +484,6 @@ fn transform_type_uses(
                 TypeUseRecord::trait_super(trait_node.id, super_trait, idx),
             )?;
         }
-        for bound in &trait_node.associated_type_bounds {
-            insert_type_use(
-                db,
-                TypeUseRecord::associated_type_bound(
-                    trait_node.id,
-                    bound.bound_type_id,
-                    bound.associated_type_index,
-                    &bound.associated_type_name,
-                    bound.bound_index,
-                ),
-            )?;
-        }
         for method in &trait_node.methods {
             transform_method_type_uses(db, method, links)?;
         }
@@ -586,6 +566,16 @@ fn transform_assoc_type_type_uses(
 ) -> Result<(), TransformError> {
     for node in types {
         let owner = node.id.as_any();
+        for bound in &node.bounds {
+            insert_type_use(
+                db,
+                TypeUseRecord::associated_type_bound(
+                    node.id,
+                    bound.bound_type_id,
+                    bound.bound_index,
+                ),
+            )?;
+        }
         transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
         transform_where_predicate_type_uses(db, owner, &node.where_predicates, links)?;
         if let Some(type_id) = node.type_id {
@@ -749,18 +739,8 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
                 bound_index,
             )?;
         }
-        TypeUseCoordinateRecord::AssociatedTypeBoundSlot {
-            associated_type_index,
-            associated_type_name,
-            bound_index,
-        } => {
-            TypeUseSchema::insert_associated_type_bound_slot(
-                db,
-                type_use_id,
-                associated_type_index,
-                &associated_type_name,
-                bound_index,
-            )?;
+        TypeUseCoordinateRecord::AssociatedTypeBoundSlot { bound_index } => {
+            TypeUseSchema::insert_associated_type_bound_slot(db, type_use_id, bound_index)?;
         }
     }
 
@@ -828,13 +808,9 @@ impl TypeUseCoordinateRecord {
             } => format!(
                 "where-generic-param-bound:{containing_owner_id}:{predicate_index}:{bound_index}"
             ),
-            Self::AssociatedTypeBoundSlot {
-                associated_type_index,
-                associated_type_name,
-                bound_index,
-            } => format!(
-                "associated-type-bound:{associated_type_index}:{associated_type_name}:{bound_index}"
-            ),
+            Self::AssociatedTypeBoundSlot { bound_index } => {
+                format!("associated-type-bound:{bound_index}")
+            }
         }
     }
 }

@@ -28,3 +28,8 @@ pub(crate) fn get_or_create_trait_bound_type(
         .expect("syn1 trait bound should parse as syn2 trait bound");
     super::type_processing::get_or_create_trait_bound_type(state, &syn2_bound)
 }
+
+/// `supported_syntax` has checked that the bounds convert.
+pub(crate) fn convert_bound(bound: &syn1::TypeParamBound) -> syn::TypeParamBound {
+    syn::parse2(bound.to_token_stream()).expect("a bound of `syn` 1 is one of `syn` 2")
+}
