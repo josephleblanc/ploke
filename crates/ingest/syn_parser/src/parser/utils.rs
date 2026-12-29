@@ -539,25 +539,3 @@ impl ExtractSpan for ConstParam {}
 // Removed unused import: use quote::ToTokens;
 
 // Removed unused function: type_to_string
-
-// --- Example Usage in syn_parser ---
-/*
-// Inside get_or_create_type or similar logic:
-
-let type_str = type_to_string(ty); // Use the helper
-
-// Check cache... if not found:
-let new_type_id = TypeId::generate_synthetic(
-    state.crate_namespace,      // Namespace of the crate being parsed
-    &state.current_file_path,   // File where 'ty' was encountered
-    &type_str,                  // The string representation of 'ty'
-);
-
-// Store new_type_id in cache (mapping type_str -> new_type_id)
-// Create TypeNode using new_type_id
-// Return new_type_id
-*/
-
-// This implementation uses the string representation derived from `to_token_stream()` as the core
-// input representing the type, combined with the necessary file and crate context, to generate a
-// deterministic `TypeId::Synthetic`.
