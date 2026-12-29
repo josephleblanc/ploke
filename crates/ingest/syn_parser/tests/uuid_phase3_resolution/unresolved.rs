@@ -103,7 +103,7 @@ pub struct Uses<T: Shape + Clone + Debug> {
         ("Made", "macro?"),
         ("Nowhere", "not found"),
         ("Option", "other crate"),
-        ("Self", "needs types"),
+        ("Self", "trait `Self`"),
         ("Self::Unit", "needs types"),
         ("T::Unit", "needs types"),
         ("Thing", "other crate"),
