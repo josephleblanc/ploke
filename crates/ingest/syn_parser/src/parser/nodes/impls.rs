@@ -1,5 +1,6 @@
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use crate::parser::types::{GenericParamNode, TypeWherePredicate}; // Removed define_node_info_struct import
+use derive_test_helpers::ExpectedData;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -10,14 +11,20 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Removed the macro invocation for ImplNodeInfo
 
 // Represents an implementation block
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct ImplNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: ImplNodeId, // Use typed ID
+    #[expected(checked_by = TypeSlots)]
     pub self_type: OrdinaryTypeUseId,
     pub span: (usize, usize),
+    #[expected(checked_by = TypeSlots)]
     pub trait_type: Option<TraitTypeUseId>,
+    #[expected(todo = outline)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
+    #[expected(todo = outline)]
     pub assoc_consts: Vec<AssocConstNode>,
+    #[expected(todo = outline)]
     pub assoc_types: Vec<AssocTypeNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]

@@ -50,8 +50,9 @@ impl HasAttributes for EnumNode {
 // Removed the macro invocation for VariantNodeInfo
 
 // Represents a variant in an enum
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct VariantNode {
+    #[expected(todo = ignored)]
     pub id: VariantNodeId, // Use typed ID
     pub name: String,
     pub fields: Vec<FieldNode>,

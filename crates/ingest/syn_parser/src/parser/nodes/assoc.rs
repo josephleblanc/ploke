@@ -2,18 +2,21 @@
 
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
 
 use super::*;
 
 /// `const NAME: Type = value;` in an `impl` or a `trait`.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct AssocConstNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: AssocConstNodeId,
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(checked_by = TypeSlots)]
     pub type_id: OrdinaryTypeUseId,
     /// `None` in a trait that gives no default.
     pub value: Option<String>,
@@ -24,13 +27,15 @@ pub struct AssocConstNode {
 }
 
 /// `type Name = Type;` in an `impl` or a `trait`. A trait has its bounds in `associated_type_bounds`.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct AssocTypeNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: AssocTypeNodeId,
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     /// `None` in a trait that gives no default.
+    #[expected(checked_by = TypeSlots)]
     pub type_id: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
     pub where_predicates: Vec<TypeWherePredicate>,
