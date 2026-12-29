@@ -139,6 +139,16 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
             _ => self.reject(argument, "unsupported generic argument"),
         }
     }
+
+    fn visit_type_param_bound(&mut self, bound: &'ast syn::TypeParamBound) {
+        use syn::TypeParamBound::*;
+        match bound {
+            Trait(_) | Lifetime(_) | PreciseCapture(_) => {
+                syn::visit::visit_type_param_bound(self, bound)
+            }
+            _ => self.reject(bound, "unsupported bound"),
+        }
+    }
 }
 
 impl<'ast> syn1::visit::Visit<'ast> for Check {
@@ -201,6 +211,13 @@ mod tests {
         let error = check_file(&file).unwrap_err();
         assert_eq!(error.to_string(), "unsupported type: `dyn * Send`");
         assert_eq!(error.span().start().line, 2);
+    }
+
+    #[test]
+    fn unsupported_bound_is_an_error() {
+        let file = syn::parse_file("pub fn f<T: ~const Default>(_: T) {}\n").unwrap();
+        let error = check_file(&file).unwrap_err();
+        assert_eq!(error.to_string(), "unsupported bound: `~ const Default`");
     }
 
     #[test]

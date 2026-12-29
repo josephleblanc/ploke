@@ -46,6 +46,23 @@ fn list<T: ToCozoUuid + Copy>(ids: &[T]) -> DataValue {
     DataValue::List(ids.iter().map(|id| id.to_cozo_uuid()).collect())
 }
 
+fn traits(bounds: &[Bound]) -> DataValue {
+    let ids = bounds.iter().map(|bound| bound.trait_ref.to_cozo_uuid());
+    DataValue::List(ids.collect())
+}
+
+/// What is written in front of the trait.
+fn modifiers(bound: &Bound) -> Values {
+    let polarity = match bound.polarity {
+        Polarity::Positive => "Positive",
+        Polarity::Maybe => "Maybe",
+    };
+    vec![
+        ("polarity", string(polarity)),
+        ("for_lifetimes", strings(&bound.for_lifetimes)),
+    ]
+}
+
 fn flag(value: bool) -> DataValue {
     DataValue::from(value)
 }
@@ -67,6 +84,7 @@ impl Types {
             ("child_type_id", child.to_cozo_uuid()),
             ("kind", string(kind)),
             ("position", at.map_or(DataValue::from(-1), int)),
+            ("for_lifetimes", strings(&[])),
         ];
         self.0.row("type_contains", values);
     }
@@ -79,6 +97,19 @@ impl Types {
     ) {
         for (at, child) in all.iter().enumerate() {
             self.child(parent, kind, Some(at), *child);
+        }
+    }
+
+    fn child_bounds(&mut self, parent: impl ToCozoUuid + Copy, bounds: &[Bound]) {
+        for (at, bound) in bounds.iter().enumerate() {
+            let mut values = vec![
+                ("parent_type_id", parent.to_cozo_uuid()),
+                ("child_type_id", bound.trait_ref.to_cozo_uuid()),
+                ("kind", string("TraitBound")),
+                ("position", int(at)),
+            ];
+            values.extend(modifiers(bound));
+            self.0.row("type_contains", values);
         }
     }
 
@@ -214,6 +245,8 @@ impl Types {
             TypeNode::Function(node) => {
                 let id = node.id();
                 let FunctionType {
+                    for_lifetimes,
+                    is_variadic,
                     parameters,
                     return_type,
                     is_unsafe,
@@ -221,6 +254,8 @@ impl Types {
                     abi,
                 } = node.shape();
                 let values = vec![
+                    ("for_lifetimes", strings(for_lifetimes)),
+                    ("is_variadic", flag(*is_variadic)),
                     ("is_unsafe", flag(*is_unsafe)),
                     ("is_extern", flag(*is_extern)),
                     ("abi", maybe(abi)),
@@ -256,19 +291,34 @@ impl Types {
             }
             TypeNode::TraitObject(node) => {
                 let id = node.id();
-                let TraitObjectType { dyn_token, bounds } = node.shape();
+                let TraitObjectType {
+                    dyn_token,
+                    bounds,
+                    lifetimes,
+                } = node.shape();
                 let values = vec![
                     ("dyn_token", flag(*dyn_token)),
-                    ("trait_bounds", list(bounds)),
+                    ("trait_bounds", traits(bounds)),
+                    ("lifetimes", strings(lifetimes)),
                 ];
                 self.type_row("trait_object_type", id, values);
-                self.children(id, "TraitBound", bounds);
+                self.child_bounds(id, bounds);
             }
             TypeNode::ImplTrait(node) => {
                 let id = node.id();
-                let ImplTraitType { bounds } = node.shape();
-                self.type_row("impl_trait_type", id, vec![("trait_bounds", list(bounds))]);
-                self.children(id, "TraitBound", bounds);
+                let ImplTraitType {
+                    bounds,
+                    lifetimes,
+                    captures,
+                } = node.shape();
+                let captures = captures.as_deref().map_or(DataValue::Null, strings);
+                let values = vec![
+                    ("trait_bounds", traits(bounds)),
+                    ("lifetimes", strings(lifetimes)),
+                    ("captures", captures),
+                ];
+                self.type_row("impl_trait_type", id, values);
+                self.child_bounds(id, bounds);
             }
             TypeNode::TraitRef(node) => {
                 let id = node.id();
@@ -299,10 +349,24 @@ impl Types {
         root: impl ToCozoUuid,
         mut place: Values,
     ) {
+        if !place.iter().any(|(column, _)| *column == "for_lifetimes") {
+            place.push(("for_lifetimes", strings(&[])));
+        }
         place.push(("role", string(role)));
         place.push(("owner_id", node(owner)));
         place.push(("root_type_id", root.to_cozo_uuid()));
         self.0.row("type_use", place);
+    }
+
+    fn used_bound(
+        &mut self,
+        role: &str,
+        owner: impl Into<AnyNodeId>,
+        bound: &Bound,
+        place: Values,
+    ) {
+        let place = [place, modifiers(bound)].concat();
+        self.used(role, owner, bound.trait_ref, place);
     }
 
     fn bounds(
@@ -322,14 +386,25 @@ impl Types {
                     ("generic_param_index", int(index)),
                     ("bound_index", int(at)),
                 ];
-                self.used("GenericBound", owner, *bound, place.clone());
+                self.used_bound("GenericBound", owner, bound, place.clone());
                 let place = [place, vec![("containing_owner_id", node(owner))]].concat();
-                self.used("GenericParamBound", generic.id, *bound, place);
+                self.used_bound("GenericParamBound", generic.id, bound, place);
             }
         }
-        for (index, TypeWherePredicate { subject, bounds }) in predicates.iter().enumerate() {
+        for (index, predicate) in predicates.iter().enumerate() {
+            let TypeWherePredicate {
+                for_lifetimes,
+                subject,
+                bounds,
+            } = predicate;
             let place = vec![("predicate_index", int(index))];
-            self.used("WherePredicateSubject", owner, *subject, place.clone());
+            let names = vec![("for_lifetimes", strings(for_lifetimes))];
+            self.used(
+                "WherePredicateSubject",
+                owner,
+                *subject,
+                [place.clone(), names].concat(),
+            );
             // `T: Bound` is also a bound of the parameter `T`, if `T` is one of this item.
             let written = types
                 .iter()
@@ -345,10 +420,10 @@ impl Types {
             });
             for (at, bound) in bounds.iter().enumerate() {
                 let place = [place.clone(), vec![("bound_index", int(at))]].concat();
-                self.used("WherePredicateBound", owner, *bound, place.clone());
+                self.used_bound("WherePredicateBound", owner, bound, place.clone());
                 if let Some(parameter) = parameter {
                     let place = [place, vec![("containing_owner_id", node(owner))]].concat();
-                    self.used("WhereGenericParamBound", parameter.id, *bound, place);
+                    self.used_bound("WhereGenericParamBound", parameter.id, bound, place);
                 }
             }
         }
@@ -432,10 +507,10 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
     for item in &graph.traits {
         all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
         for (index, of) in item.super_traits.iter().enumerate() {
-            all.used(
+            all.used_bound(
                 "TraitSuper",
                 item.id,
-                *of,
+                of,
                 vec![("supertrait_index", int(index))],
             );
         }
@@ -445,7 +520,7 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
                 ("associated_type_name", string(&bound.associated_type_name)),
                 ("bound_index", int(bound.bound_index)),
             ];
-            all.used("AssociatedTypeBound", item.id, bound.bound_type_id, place);
+            all.used_bound("AssociatedTypeBound", item.id, &bound.bound, place);
         }
         all.methods(&item.methods, types);
         all.associated(&item.assoc_consts, &item.assoc_types, types);

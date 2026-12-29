@@ -78,6 +78,10 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
     let schema = ImplNodeSchema::SCHEMA;
     BTreeMap::from([
         (schema.id().to_string(), cozo_id),
+        (
+            schema.is_negative().to_string(),
+            DataValue::Bool(imple.is_negative),
+        ),
         (schema.self_type().to_string(), cozo_self_ty),
         (schema.span().to_string(), cozo_span),
         (schema.trait_type().to_string(), cozo_trait_id_ty),

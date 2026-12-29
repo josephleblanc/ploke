@@ -71,6 +71,7 @@ define_schema!(ImplNodeSchema {
     self_type: "Uuid",
     span: "[Int; 2]",
     trait_type: "Uuid?",
+    is_negative: "Bool",
     methods: "[Uuid]?",
     cfgs: "[String]",
 }); // needs methods, trait_type, generic_params linked by uuids

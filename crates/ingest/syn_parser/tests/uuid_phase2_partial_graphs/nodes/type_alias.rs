@@ -252,7 +252,7 @@ fn check_generic_params(
             assert!(default.is_none());
 
             // Check the bound TypeId corresponds to Display
-            let bound_type_id = bounds[0];
+            let bound_type_id = bounds[0].trait_ref;
             let bound_type_node = find_type_node(&graph_data.graph, bound_type_id);
             assert!(
                 matches!(bound_type_node, TypeNode::TraitRef(node) if node.path == ["std", "fmt", "Display"]),
@@ -417,7 +417,7 @@ fn test_type_alias_node_displayable_container_paranoid() {
             assert_eq!(name, "T");
             assert_eq!(bounds.len(), 1, "Expected one trait bound (Display)");
             // Check the bound TypeId corresponds to Display
-            let bound_type_id = bounds[0];
+            let bound_type_id = bounds[0].trait_ref;
             let bound_type_node = find_type_node(graph, bound_type_id);
             // Expecting path like ["std", "fmt", "Display"] - may need adjustment based on how paths are stored
             assert!(

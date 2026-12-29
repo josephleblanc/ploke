@@ -41,7 +41,7 @@ use crate::{
             TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
-        type_nodes::{NamedTypeNode, SegmentArgs, types_in},
+        type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
     },
 };
@@ -1285,16 +1285,16 @@ impl Iterator for DirectTypeUseIter<'_> {
                 ) {
                     return Some(site);
                 }
-                if let Some(type_id) = node.super_traits.get(*super_idx).copied() {
+                if let Some(bound) = node.super_traits.get(*super_idx) {
                     *super_idx += 1;
-                    return Some(trait_type_use_site(owner.into(), *module, type_id));
+                    return Some(trait_type_use_site(owner.into(), *module, bound.trait_ref));
                 }
                 if let Some(bound) = node.associated_type_bounds.get(*associated_type_bound_idx) {
                     *associated_type_bound_idx += 1;
                     return Some(trait_type_use_site(
                         owner.into(),
                         *module,
-                        bound.bound_type_id,
+                        bound.bound.trait_ref,
                     ));
                 }
                 next_associated_type_use(
@@ -1493,12 +1493,12 @@ fn next_where_predicate_type_use(
                 predicate.subject,
             ));
         }
-        if let Some(bound) = predicate.bounds.get(state.bound_idx).copied() {
+        if let Some(bound) = predicate.bounds.get(state.bound_idx) {
             state.bound_idx += 1;
             return Some(trait_type_use_site(
                 resolution_context_owner.into(),
                 module,
-                bound,
+                bound.trait_ref,
             ));
         }
         state.predicate_idx += 1;
@@ -1519,12 +1519,12 @@ fn next_generic_bound_type_use(
             GenericParamKind::Type {
                 bounds, default, ..
             } => {
-                if let Some(type_id) = bounds.get(state.bound_idx).copied() {
+                if let Some(bound) = bounds.get(state.bound_idx) {
                     state.bound_idx += 1;
                     return Some(trait_type_use_site(
                         resolution_context_owner.into(),
                         module,
-                        type_id,
+                        bound.trait_ref,
                     ));
                 }
                 if !state.yielded_value_type {
@@ -1638,9 +1638,9 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         }
     }
 
-    fn push_trait_children_rev(&mut self, ids: &[TraitRefId]) {
-        for id in ids.iter().rev().copied() {
-            self.push(TypeWorkItem::Trait(id));
+    fn push_bounds_rev(&mut self, bounds: &[Bound]) {
+        for bound in bounds.iter().rev() {
+            self.push(TypeWorkItem::Trait(bound.trait_ref));
         }
     }
 
@@ -1694,11 +1694,11 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 Ok(None)
             }
             TypeNode::TraitObject(node) => {
-                self.push_trait_children_rev(&node.bounds);
+                self.push_bounds_rev(&node.bounds);
                 Ok(None)
             }
             TypeNode::ImplTrait(node) => {
-                self.push_trait_children_rev(&node.bounds);
+                self.push_bounds_rev(&node.bounds);
                 Ok(None)
             }
             TypeNode::TraitRef(_) => Err(SynParserError::InternalState(format!(

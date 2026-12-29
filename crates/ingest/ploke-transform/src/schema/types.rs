@@ -63,6 +63,8 @@ define_schema!(TupleTypeSchema {
 define_schema!(FunctionTypeSchema {
     "function_type",
     type_id: "Uuid",
+    for_lifetimes: "[String]",
+    is_variadic: "Bool",
     is_unsafe: "Bool",
     is_extern: "Bool",
     abi: "String?",
@@ -90,13 +92,16 @@ define_schema!(TraitObjectTypeSchema {
     "trait_object_type",
     type_id: "Uuid",
     dyn_token: "Bool",
-    trait_bounds: "[Uuid]?"
+    trait_bounds: "[Uuid]?",
+    lifetimes: "[String]",
 });
 
 define_schema!(ImplTraitTypeSchema {
     "impl_trait_type",
     type_id: "Uuid",
     trait_bounds: "[Uuid]?",
+    lifetimes: "[String]",
+    captures: "[String]?",
 });
 
 define_schema!(TraitRefTypeSchema {

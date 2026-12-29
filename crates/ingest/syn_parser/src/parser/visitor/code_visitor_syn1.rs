@@ -13,9 +13,7 @@ use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
-use super::type_processing_syn1::{
-    get_or_create_trait_bound_type, get_or_create_trait_ref, get_or_create_type,
-};
+use super::type_processing_syn1::{get_or_create_trait_ref, get_or_create_type, split_bounds};
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -76,7 +74,6 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
 }
 
 use crate::parser::relations::*;
-use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
@@ -2134,6 +2131,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             span: impl_span,
             self_type: self_type_id,
             trait_type: trait_type_id,
+            is_negative: matches!(item_impl.trait_, Some((Some(_), _, _))),
             methods, // Pass the collected MethodNode Vec
             assoc_consts,
             assoc_types,
@@ -2373,46 +2371,25 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 };
                 let associated_type_index = next_associated_type_index;
                 next_associated_type_index += 1;
-                Some(
-                    assoc_type
-                        .bounds
-                        .iter()
+                let bounds = split_bounds(self.state, &assoc_type.bounds)
+                    .traits
+                    .into_iter();
+                let bounds =
+                    bounds
                         .enumerate()
-                        .filter_map(|(bound_index, bound)| match bound {
-                            syn1::TypeParamBound::Trait(trait_bound) => Some(AssociatedTypeBound {
-                                associated_type_index,
-                                associated_type_name: assoc_type.ident.to_string(),
-                                bound_index,
-                                bound_type_id: get_or_create_trait_bound_type(
-                                    self.state,
-                                    trait_bound,
-                                ),
-                            }),
-                            syn1::TypeParamBound::Lifetime(_) => None,
-                        })
-                        .collect::<Vec<_>>(),
-                )
+                        .map(move |(bound_index, bound)| AssociatedTypeBound {
+                            associated_type_index,
+                            associated_type_name: assoc_type.ident.to_string(),
+                            bound_index,
+                            bound,
+                        });
+                Some(bounds)
             })
             .flatten()
             .collect();
 
         // Process super traits
-        let super_traits: Vec<TraitTypeUseId> = item_trait
-            .supertraits
-            .iter()
-            .filter_map(|bound| {
-                // Use filter_map to handle non-trait bounds if necessary
-                match bound {
-                    syn1::TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(self.state, trait_bound))
-                    }
-                    syn1::TypeParamBound::Lifetime(_) => {
-                        // We don't store lifetime bounds as supertrait TypeIds currently
-                        None
-                    }
-                }
-            })
-            .collect();
+        let super_traits = split_bounds(self.state, &item_trait.supertraits).traits;
 
         // Pop the trait's ID from the scope stack AFTER processing its generics/supertraits
         // Note: This pop happens *before* visiting children, which might be incorrect

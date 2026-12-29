@@ -1235,8 +1235,13 @@ impl Database {
                 *trait_ref_type { type_id: source_id @ 'NOW' },
                 *trait { id: target_id @ 'NOW' }
 
+            # `impl !Trait for X` names the trait, but `X` does not have it.
+            keep[is_negative] := is_negative = false
+            keep[is_negative] := is_negative = true, $role != 'ImplTrait'
+
             roots[type_use_id, impl_id, root_type_id] :=
-                *impl { id: impl_id @ 'NOW' },
+                *impl { id: impl_id, is_negative @ 'NOW' },
+                keep[is_negative],
                 *type_use {
                     id: type_use_id,
                     owner_id: impl_id,

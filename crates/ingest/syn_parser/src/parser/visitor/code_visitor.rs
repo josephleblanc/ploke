@@ -11,9 +11,7 @@
 use super::assoc_items::AssocItem;
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::state::VisitorState;
-use super::type_processing::{
-    get_or_create_trait_bound_type, get_or_create_trait_ref, get_or_create_type,
-};
+use super::type_processing::{get_or_create_trait_ref, get_or_create_type, split_bounds};
 use crate::parser::graph::GraphAccess;
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
@@ -40,14 +38,12 @@ use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
 use crate::error::CodeVisitorError; // Import the new error type
-use crate::parser::type_slots::TraitTypeUseId;
 use crate::utils::LogStyleDebug;
 use crate::utils::logging::LogErrorConversion as _;
 use itertools::Itertools;
 
 use colored::*;
 use quote::ToTokens;
-use syn::TypePath;
 use syn::spanned::Spanned;
 use syn::{
     ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, ReturnType, Type,
@@ -2030,6 +2026,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             span: impl_span,
             self_type: self_type_id,
             trait_type: trait_type_id,
+            is_negative: matches!(item_impl.trait_, Some((Some(_), _, _))),
             methods, // Pass the collected MethodNode Vec
             assoc_consts,
             assoc_types,
@@ -2255,7 +2252,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             }
         }
         let mut next_associated_type_index = 0;
-        let associated_type_bounds: Vec<crate::parser::types::AssociatedTypeBound> = self
+        let associated_type_bounds: Vec<AssociatedTypeBound> = self
             .active(
                 item_trait.items.iter(),
                 super::attribute_processing::trait_item_attributes,
@@ -2266,27 +2263,19 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 };
                 let associated_type_index = next_associated_type_index;
                 next_associated_type_index += 1;
-                Some(
-                    assoc_type
-                        .bounds
-                        .iter()
+                let bounds = split_bounds(self.state, &assoc_type.bounds)
+                    .traits
+                    .into_iter();
+                let bounds =
+                    bounds
                         .enumerate()
-                        .filter_map(|(bound_index, bound)| match bound {
-                            syn::TypeParamBound::Trait(trait_bound) => {
-                                Some(crate::parser::types::AssociatedTypeBound {
-                                    associated_type_index,
-                                    associated_type_name: assoc_type.ident.to_string(),
-                                    bound_index,
-                                    bound_type_id: get_or_create_trait_bound_type(
-                                        self.state,
-                                        trait_bound,
-                                    ),
-                                })
-                            }
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>(),
-                )
+                        .map(move |(bound_index, bound)| AssociatedTypeBound {
+                            associated_type_index,
+                            associated_type_name: assoc_type.ident.to_string(),
+                            bound_index,
+                            bound,
+                        });
+                Some(bounds)
             })
             .flatten()
             .collect();
@@ -2296,27 +2285,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let where_predicates = self.state.process_where_predicates(&item_trait.generics);
 
         // Process super traits
-        let super_traits: Vec<TraitTypeUseId> = item_trait
-            .supertraits
-            .iter()
-            .filter_map(|bound| {
-                // Use filter_map to handle non-trait bounds if necessary
-                match bound {
-                    syn::TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(self.state, trait_bound))
-                    }
-                    syn::TypeParamBound::Lifetime(_) => {
-                        // We don't store lifetime bounds as supertrait TypeIds currently
-                        None
-                    }
-                    // Handle other TypeParamBound variants like Verbatim if needed in the future
-                    _ => {
-                        // Log or handle unexpected bound types if necessary
-                        None
-                    }
-                }
-            })
-            .collect();
+        let super_traits = split_bounds(self.state, &item_trait.supertraits).traits;
 
         // Pop the trait's ID from the scope stack AFTER processing its generics/supertraits
         // Note: This pop happens *before* visiting children, which might be incorrect

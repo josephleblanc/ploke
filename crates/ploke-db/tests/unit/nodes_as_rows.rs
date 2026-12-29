@@ -160,7 +160,10 @@ impl Expected {
                     bounds,
                     default,
                 } => {
-                    let bounds = bounds.iter().map(|id| id.to_cozo_uuid()).collect();
+                    let bounds = bounds
+                        .iter()
+                        .map(|id| id.trait_ref.to_cozo_uuid())
+                        .collect();
                     let default = default.map_or(DataValue::Null, |id| id.to_cozo_uuid());
                     values.extend([("name", string(name)), ("kind", string("Type"))]);
                     values.extend([("bounds", DataValue::List(bounds)), ("default", default)]);
@@ -534,6 +537,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             self_type,
             span: place,
             trait_type,
+            is_negative,
             methods,
             assoc_consts,
             assoc_types,
@@ -549,6 +553,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                 "trait_type",
                 trait_type.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
             ),
+            ("is_negative", DataValue::from(*is_negative)),
             ("span", span(*place)),
             ("methods", methods),
             ("cfgs", strings(cfgs)),

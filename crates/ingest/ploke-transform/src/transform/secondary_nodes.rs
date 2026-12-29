@@ -139,8 +139,10 @@ pub(super) fn process_generic_params(
             default,
         } => {
             let schema = GenericTypeNodeSchema::SCHEMA;
-            let cozo_bounds: Vec<DataValue> =
-                bounds.into_iter().map(|t| t.to_cozo_uuid()).collect();
+            let cozo_bounds: Vec<DataValue> = bounds
+                .iter()
+                .map(|bound| bound.trait_ref.to_cozo_uuid())
+                .collect();
 
             let cozo_default = default.map_or(DataValue::Null, |t| t.to_cozo_uuid());
 

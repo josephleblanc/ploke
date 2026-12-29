@@ -179,7 +179,7 @@ fn fixture_trait_super_type_by_slot(
     trait_node
         .super_traits
         .get(supertrait_index as usize)
-        .map(|type_id| type_id.uuid())
+        .map(|type_id| type_id.trait_ref.uuid())
         .ok_or_else(|| {
             DbError::QueryExecution(format!(
                 "fixture trait {owner_id} missing source supertrait slot {supertrait_index}"

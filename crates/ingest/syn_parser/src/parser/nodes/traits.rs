@@ -1,7 +1,7 @@
 #![allow(unused_must_use)]
 // Needed to get rid of proc-macro induced warning for `ExpectedData`
 
-use crate::parser::type_slots::TraitTypeUseId;
+use crate::parser::type_nodes::Bound;
 use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
@@ -36,7 +36,7 @@ pub struct TraitNode {
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(super_traits_count: usize = Vec::len)]
-    pub super_traits: Vec<TraitTypeUseId>,
+    pub super_traits: Vec<Bound>,
     /// Trait-position bounds declared on associated types, e.g.
     /// `trait TimeZone { type Offset: Offset; }`.
     #[serde(default)]

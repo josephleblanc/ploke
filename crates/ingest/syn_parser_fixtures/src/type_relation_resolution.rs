@@ -879,7 +879,9 @@ impl<'a> FixtureGraphView<'a> {
                     .iter()
                     .find(|trait_node| trait_node.id == id)
                     .expect("trait owner should exist");
-                Ok(SourceSlotRoot::Trait(trait_node.super_traits[index]))
+                Ok(SourceSlotRoot::Trait(
+                    trait_node.super_traits[index].trait_ref,
+                ))
             }
             TypeUseSourceSlot::AssociatedTypeBound(index) => {
                 let AnyNodeId::Trait(id) = owner else {
@@ -892,7 +894,7 @@ impl<'a> FixtureGraphView<'a> {
                     .find(|trait_node| trait_node.id == id)
                     .expect("trait owner should exist");
                 Ok(SourceSlotRoot::Trait(
-                    trait_node.associated_type_bounds[index].bound_type_id,
+                    trait_node.associated_type_bounds[index].bound.trait_ref,
                 ))
             }
             TypeUseSourceSlot::WherePredicateSubject(index) => {
@@ -917,12 +919,12 @@ impl<'a> FixtureGraphView<'a> {
                         predicates.len()
                     )
                 });
-                Ok(SourceSlotRoot::Trait(*predicate.bounds.get(bound_index).unwrap_or_else(|| {
+                Ok(SourceSlotRoot::Trait(predicate.bounds.get(bound_index).unwrap_or_else(|| {
                     panic!(
                         "bound index {bound_index} out of bounds for where predicate {predicate:?}; bound count {}",
                         predicate.bounds.len()
                     )
-                })))
+                }).trait_ref))
             }
             TypeUseSourceSlot::ConstType => {
                 if let AnyNodeId::AssocConst(id) = owner {
@@ -970,12 +972,12 @@ impl<'a> FixtureGraphView<'a> {
                 let bounds = generic_param.kind.bounds().unwrap_or_else(|| {
                     panic!("generic param {generic_param:?} does not have trait bounds")
                 });
-                Ok(SourceSlotRoot::Trait(*bounds.get(bound_index).unwrap_or_else(|| {
+                Ok(SourceSlotRoot::Trait(bounds.get(bound_index).unwrap_or_else(|| {
                     panic!(
                         "bound index {bound_index} out of bounds for generic param {generic_param:?}; bound count {}",
                         bounds.len()
                     )
-                })))
+                }).trait_ref))
             }
             TypeUseSourceSlot::GenericParamDefault(param_index) => {
                 let generic_params = self.generic_params_for_owner(owner);

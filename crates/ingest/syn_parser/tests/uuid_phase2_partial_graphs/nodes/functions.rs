@@ -749,7 +749,7 @@ pub fn print_for_cozo(node: &FunctionNode) -> String {
                     "  bounds: [{}]",
                     bounds
                         .iter()
-                        .map(|b| format!("'{}'", b))
+                        .map(|b| format!("'{}'", b.trait_ref))
                         .collect::<Vec<_>>()
                         .join(", ")
                 )

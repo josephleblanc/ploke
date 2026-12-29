@@ -4,8 +4,10 @@
 //! content with the ID made from it. Only [`TypeNodeOf`] makes IDs, so an ID always belongs to its kind and its content.
 
 mod arguments;
+mod bounds;
 
 pub use arguments::{AssocValue, GenericArg, GenericArgs, SegmentArgs, types_in};
+pub use bounds::{Bound, Polarity};
 
 use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
@@ -135,7 +137,10 @@ type_shapes! {
     /// `unsafe extern "C" fn(A) -> B`.
     Function = 6, FunctionTypeNode, FunctionTypeId,
     struct FunctionType {
+        for_lifetimes: Vec<String>,
         parameters: Vec<OrdinaryTypeUseId>,
+        /// `fn(u8, ...)`.
+        is_variadic: bool,
         return_type: Option<OrdinaryTypeUseId>,
         is_unsafe: bool,
         is_extern: bool,
@@ -161,13 +166,18 @@ type_shapes! {
     TraitObject = 10, TraitObjectTypeNode, TraitObjectTypeId,
     struct TraitObjectType {
         dyn_token: bool,
-        bounds: Vec<TraitTypeUseId>,
+        bounds: Vec<Bound>,
+        /// `dyn Display + 'a`.
+        lifetimes: Vec<String>,
     }
 
     /// `impl Display + Send`.
     ImplTrait = 11, ImplTraitTypeNode, ImplTraitTypeId,
     struct ImplTraitType {
-        bounds: Vec<TraitTypeUseId>,
+        bounds: Vec<Bound>,
+        lifetimes: Vec<String>,
+        /// `T` and `'a` of `use<'a, T>`.
+        captures: Option<Vec<String>>,
     }
 
     /// A trait, wherever it is written: `T: Display`, `impl Display for X`, `<T as Display>` or `dyn Display`.
@@ -198,6 +208,9 @@ impl TypeNode {
         fn all<T: Copy + Into<AnyTypeId>>(ids: &[T]) -> Vec<AnyTypeId> {
             ids.iter().map(|id| (*id).into()).collect()
         }
+        fn traits(bounds: &[Bound]) -> Vec<AnyTypeId> {
+            bounds.iter().map(|bound| bound.trait_ref.into()).collect()
+        }
         match self {
             Self::Named(node) => {
                 let of_self = node.qualifier.iter().map(|of| of.self_type.into());
@@ -218,8 +231,8 @@ impl TypeNode {
             }
             Self::Never(_) | Self::Inferred(_) | Self::Macro(_) => Vec::new(),
             Self::RawPointer(node) => vec![node.pointee.into()],
-            Self::TraitObject(node) => all(&node.bounds),
-            Self::ImplTrait(node) => all(&node.bounds),
+            Self::TraitObject(node) => traits(&node.bounds),
+            Self::ImplTrait(node) => traits(&node.bounds),
             Self::TraitRef(node) => arguments::any_types_in(&node.args).collect(),
             Self::Paren(node) => vec![node.inner.into()],
         }

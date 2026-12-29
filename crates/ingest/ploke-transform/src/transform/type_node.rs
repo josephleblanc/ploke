@@ -91,6 +91,14 @@ pub(super) fn transform_types(
                     .map(|abi| DataValue::Str(abi.into()))
                     .unwrap_or(DataValue::Null);
                 let params = BTreeMap::from([
+                    (
+                        schema.for_lifetimes().to_string(),
+                        cozo_names(&node.for_lifetimes),
+                    ),
+                    (
+                        schema.is_variadic().to_string(),
+                        DataValue::Bool(node.is_variadic),
+                    ),
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.is_unsafe().to_string(),
@@ -131,6 +139,7 @@ pub(super) fn transform_types(
             TypeNode::TraitObject(node) => {
                 let schema = TraitObjectTypeSchema::SCHEMA;
                 let params = BTreeMap::from([
+                    (schema.lifetimes().to_string(), cozo_names(&node.lifetimes)),
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.dyn_token().to_string(),
@@ -138,7 +147,7 @@ pub(super) fn transform_types(
                     ),
                     (
                         schema.trait_bounds().to_string(),
-                        cozo_type_list(node.bounds.iter().copied()),
+                        cozo_type_list(node.bounds.iter().map(|bound| bound.trait_ref)),
                     ),
                 ]);
                 (schema.relation, params)
@@ -146,10 +155,15 @@ pub(super) fn transform_types(
             TypeNode::ImplTrait(node) => {
                 let schema = ImplTraitTypeSchema::SCHEMA;
                 let params = BTreeMap::from([
+                    (
+                        schema.captures().to_string(),
+                        node.captures.as_deref().map_or(DataValue::Null, cozo_names),
+                    ),
+                    (schema.lifetimes().to_string(), cozo_names(&node.lifetimes)),
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.trait_bounds().to_string(),
-                        cozo_type_list(node.bounds.iter().copied()),
+                        cozo_type_list(node.bounds.iter().map(|bound| bound.trait_ref)),
                     ),
                 ]);
                 (schema.relation, params)
@@ -204,4 +218,8 @@ where
     T: ToCozoUuid,
 {
     DataValue::List(ids.into_iter().map(ToCozoUuid::to_cozo_uuid).collect())
+}
+
+fn cozo_names(names: &[String]) -> DataValue {
+    DataValue::List(names.iter().map(|name| name.as_str().into()).collect())
 }

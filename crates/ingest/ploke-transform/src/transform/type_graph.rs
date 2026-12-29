@@ -9,7 +9,9 @@ use syn_parser::parser::{
         NamedTypeId, StaticNodeId, ToCozoUuid, TraitNodeId, TypeAliasNodeId, TypeDefNode,
         TypeUseOwnerId,
     },
-    type_nodes::{AssocValue, GenericArg, GenericArgs, NamedTypeNode, SegmentArgs, TypeNode},
+    type_nodes::{
+        AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs, TypeNode,
+    },
     type_slots::{OrdinaryTypeUseId, TraitTypeUseId},
     types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
 };
@@ -195,6 +197,8 @@ struct TypeUseRecord {
     root_type_id: Uuid,
     role: TypeUseRole,
     coordinate: TypeUseCoordinateRecord,
+    polarity: Option<Polarity>,
+    for_lifetimes: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -322,14 +326,10 @@ impl TypeUseRecord {
         )
     }
 
-    fn trait_super(
-        owner_id: TraitNodeId,
-        root_type_id: TraitTypeUseId,
-        supertrait_index: usize,
-    ) -> Self {
-        Self::new(
+    fn trait_super(owner_id: TraitNodeId, bound: &Bound, supertrait_index: usize) -> Self {
+        Self::of_bound(
             owner_id,
-            root_type_id,
+            bound,
             TypeUseRole::TraitSuper,
             TypeUseCoordinateRecord::TraitSuperSlot { supertrait_index },
         )
@@ -337,14 +337,14 @@ impl TypeUseRecord {
 
     fn associated_type_bound(
         owner_id: TraitNodeId,
-        root_type_id: TraitTypeUseId,
+        bound: &Bound,
         associated_type_index: usize,
         associated_type_name: impl Into<String>,
         bound_index: usize,
     ) -> Self {
-        Self::new(
+        Self::of_bound(
             owner_id,
-            root_type_id,
+            bound,
             TypeUseRole::AssociatedTypeBound,
             TypeUseCoordinateRecord::AssociatedTypeBoundSlot {
                 associated_type_index,
@@ -392,13 +392,13 @@ impl TypeUseRecord {
 
     fn generic_bound(
         owner_id: GenericParamOwnerId,
-        root_type_id: TraitTypeUseId,
+        bound: &Bound,
         generic_param_index: usize,
         bound_index: usize,
     ) -> Self {
-        Self::new(
+        Self::of_bound(
             owner_id,
-            root_type_id,
+            bound,
             TypeUseRole::GenericBound,
             TypeUseCoordinateRecord::GenericBoundSlot {
                 generic_param_index,
@@ -410,14 +410,14 @@ impl TypeUseRecord {
     fn generic_param_bound(
         generic_param_id: GenericParamNodeId,
         containing_owner_id: GenericParamOwnerId,
-        root_type_id: TraitTypeUseId,
+        bound: &Bound,
         generic_param_index: usize,
         bound_index: usize,
     ) -> Self {
         let containing_owner_id = containing_owner_id.as_any().uuid();
-        Self::new(
+        Self::of_bound(
             generic_param_id,
-            root_type_id,
+            bound,
             TypeUseRole::GenericParamBound,
             TypeUseCoordinateRecord::GenericParamBoundSlot {
                 containing_owner_id,
@@ -429,26 +429,30 @@ impl TypeUseRecord {
 
     fn where_predicate_subject(
         owner_id: GenericParamOwnerId,
-        root_type_id: OrdinaryTypeUseId,
+        predicate: &TypeWherePredicate,
         predicate_index: usize,
     ) -> Self {
-        Self::new(
+        let record = Self::new(
             owner_id,
-            root_type_id,
+            predicate.subject,
             TypeUseRole::WherePredicateSubject,
             TypeUseCoordinateRecord::WhereSubjectSlot { predicate_index },
-        )
+        );
+        Self {
+            for_lifetimes: predicate.for_lifetimes.clone(),
+            ..record
+        }
     }
 
     fn where_predicate_bound(
         owner_id: GenericParamOwnerId,
-        root_type_id: TraitTypeUseId,
+        bound: &Bound,
         predicate_index: usize,
         bound_index: usize,
     ) -> Self {
-        Self::new(
+        Self::of_bound(
             owner_id,
-            root_type_id,
+            bound,
             TypeUseRole::WherePredicateBound,
             TypeUseCoordinateRecord::WhereBoundSlot {
                 predicate_index,
@@ -460,14 +464,14 @@ impl TypeUseRecord {
     fn where_generic_param_bound(
         generic_param_id: GenericParamNodeId,
         containing_owner_id: GenericParamOwnerId,
-        root_type_id: TraitTypeUseId,
+        bound: &Bound,
         predicate_index: usize,
         bound_index: usize,
     ) -> Self {
         let containing_owner_id = containing_owner_id.as_any().uuid();
-        Self::new(
+        Self::of_bound(
             generic_param_id,
-            root_type_id,
+            bound,
             TypeUseRole::WhereGenericParamBound,
             TypeUseCoordinateRecord::WhereGenericParamBoundSlot {
                 containing_owner_id,
@@ -492,6 +496,26 @@ impl TypeUseRecord {
             root_type_id,
             role,
             coordinate,
+            polarity: None,
+            for_lifetimes: Vec::new(),
+        }
+    }
+
+    fn of_bound(
+        owner_id: impl Into<TypeUseOwnerId>,
+        bound: &Bound,
+        role: TypeUseRole,
+        coordinate: TypeUseCoordinateRecord,
+    ) -> Self {
+        let Bound {
+            polarity,
+            for_lifetimes,
+            trait_ref,
+        } = bound;
+        Self {
+            polarity: Some(*polarity),
+            for_lifetimes: for_lifetimes.clone(),
+            ..Self::new(owner_id, *trait_ref, role, coordinate)
         }
     }
 }
@@ -602,7 +626,7 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
             &trait_node.where_predicates,
             &named,
         )?;
-        for (idx, super_trait) in trait_node.super_traits.iter().copied().enumerate() {
+        for (idx, super_trait) in trait_node.super_traits.iter().enumerate() {
             insert_type_use(
                 db,
                 TypeUseRecord::trait_super(trait_node.id, super_trait, idx),
@@ -613,7 +637,7 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 db,
                 TypeUseRecord::associated_type_bound(
                     trait_node.id,
-                    bound.bound_type_id,
+                    &bound.bound,
                     bound.associated_type_index,
                     &bound.associated_type_name,
                     bound.bound_index,
@@ -734,7 +758,7 @@ fn transform_generic_bound_type_uses(
             continue;
         };
 
-        for (bound_idx, bound) in bounds.iter().copied().enumerate() {
+        for (bound_idx, bound) in bounds.iter().enumerate() {
             insert_type_use(
                 db,
                 TypeUseRecord::generic_bound(owner_id, bound, generic_param_index, bound_idx),
@@ -764,13 +788,13 @@ fn transform_where_predicate_type_uses(
     for (predicate_idx, predicate) in where_predicates.iter().enumerate() {
         insert_type_use(
             db,
-            TypeUseRecord::where_predicate_subject(owner_id, predicate.subject, predicate_idx),
+            TypeUseRecord::where_predicate_subject(owner_id, predicate, predicate_idx),
         )?;
 
         let direct_type_param_owner =
             direct_type_param_subject(predicate.subject, generic_params, named);
 
-        for (bound_idx, bound) in predicate.bounds.iter().copied().enumerate() {
+        for (bound_idx, bound) in predicate.bounds.iter().enumerate() {
             insert_type_use(
                 db,
                 TypeUseRecord::where_predicate_bound(owner_id, bound, predicate_idx, bound_idx),
@@ -825,6 +849,8 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
         DataValue::Uuid(UuidWrapper(record.owner_id)),
         DataValue::Uuid(UuidWrapper(record.root_type_id)),
         record.role.as_str(),
+        record.polarity,
+        &record.for_lifetimes,
     )?;
 
     let type_use_id = DataValue::Uuid(UuidWrapper(record.id));
@@ -1060,26 +1086,10 @@ fn transform_type_contains(
                 )?;
             }
             TypeNode::TraitObject(node) => {
-                for (idx, child) in node.bounds.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::TraitBound,
-                        Some(idx),
-                    )?;
-                }
+                insert_bounds(db, node.id().into(), &node.bounds)?;
             }
             TypeNode::ImplTrait(node) => {
-                for (idx, child) in node.bounds.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::TraitBound,
-                        Some(idx),
-                    )?;
-                }
+                insert_bounds(db, node.id().into(), &node.bounds)?;
             }
             TypeNode::TraitRef(node) => {
                 insert_arguments(db, node.id().into(), &node.args)?;
@@ -1161,5 +1171,26 @@ fn insert_type_contains(
         child_type_id.into().to_cozo_uuid(),
         kind.as_str(),
         position,
+        None,
+        &[],
     )
+}
+
+fn insert_bounds(
+    db: &impl PutRow,
+    type_id: AnyTypeId,
+    bounds: &[Bound],
+) -> Result<(), TransformError> {
+    for (position, bound) in bounds.iter().enumerate() {
+        TypeContainsSchema::insert_relation(
+            db,
+            type_id.to_cozo_uuid(),
+            bound.trait_ref.to_cozo_uuid(),
+            TypeContainmentKind::TraitBound.as_str(),
+            Some(position),
+            Some(bound.polarity),
+            &bound.for_lifetimes,
+        )?;
+    }
+    Ok(())
 }

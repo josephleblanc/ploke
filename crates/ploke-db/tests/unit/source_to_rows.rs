@@ -4,12 +4,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cozo::DataValue;
-use ploke_db::{Database, TypeUseRole, to_uuid};
+use ploke_db::{
+    Database, TypeContextOptions, TypeContextRelation, TypeContextSeed, TypeUseRole, to_uuid,
+};
 use syn_parser_fixtures::variants;
 use syn_parser_fixtures::variants::assert_seen;
 use uuid::Uuid;
 
 pub type Row = BTreeMap<String, DataValue>;
+
+/// `for<'a> `, or nothing.
+fn for_names(row: &Row) -> String {
+    let names = row["for_lifetimes"].get_slice().unwrap().iter();
+    let names: Vec<_> = names.map(|name| format!("'{}", text(name))).collect();
+    match names.is_empty() {
+        true => String::new(),
+        false => format!("for<{}> ", names.join(", ")),
+    }
+}
 
 /// The current rows of every table, by column.
 pub struct Tables(BTreeMap<String, Vec<Row>>);
@@ -132,6 +144,34 @@ impl Tables {
         }
     }
 
+    /// The bounds of a `dyn` or `impl` type, as written.
+    fn bounds(&self, row: &Row, id: Uuid) -> String {
+        let bounds = self.with("type_contains", "parent_type_id", id);
+        let mut bounds: Vec<_> = bounds.collect();
+        bounds.sort_by_key(|bound| bound["position"].get_int());
+        let bounds = bounds.into_iter().map(|bound| {
+            let mark = match text(&bound["polarity"]).as_str() {
+                "Positive" => "",
+                "Maybe" => "?",
+                other => panic!("unknown polarity `{other}`"),
+            };
+            format!(
+                "{mark}{}{}",
+                for_names(bound),
+                self.show(&bound["child_type_id"])
+            )
+        });
+        let lifetimes = row["lifetimes"].get_slice().unwrap().iter();
+        let lifetimes = lifetimes.map(|name| format!("'{}", text(name)));
+        let captures = row.get("captures").and_then(DataValue::get_slice);
+        let captures = captures.map(|names| {
+            let names: Vec<_> = names.iter().map(text).collect();
+            format!("use<{}>", names.join(", "))
+        });
+        let all: Vec<_> = bounds.chain(lifetimes).chain(captures).collect();
+        all.join(" + ")
+    }
+
     fn type_text(&self, table: &str, row: &Row, id: Uuid) -> String {
         let list = |column: &str, separator: &str| {
             let ids = row[column].get_slice().unwrap().iter();
@@ -204,9 +244,18 @@ impl Tables {
                         ""
                     }
                 };
-                let words = [word("is_unsafe"), word("is_extern")].join(" ");
+                let names = for_names(row);
+                let abi = row["abi"].get_str().map(|name| format!("{name:?}"));
+                let abi = abi.unwrap_or_default();
+                let words = [word("is_unsafe"), word("is_extern"), &abi, "fn"];
+                let words: Vec<_> = words.into_iter().filter(|word| !word.is_empty()).collect();
+                let words = words.join(" ");
                 let (params, output) = (parts("FunctionParam"), parts("FunctionReturn"));
-                format!("{words} {} fn({params}) {output}", row["abi"])
+                let more = match row["is_variadic"].get_bool().unwrap() {
+                    true => ", ...",
+                    false => "",
+                };
+                format!("{names}{words}({params}{more}) {output}")
                     .trim()
                     .to_string()
             }
@@ -218,9 +267,9 @@ impl Tables {
                 } else {
                     ""
                 };
-                format!("{word}{}", list("trait_bounds", " + "))
+                format!("{word}{}", self.bounds(row, id))
             }
-            "impl_trait_type" => format!("impl {}", list("trait_bounds", " + ")),
+            "impl_trait_type" => format!("impl {}", self.bounds(row, id)),
             "paren_type" => format!("({})", self.show(&row["inner_type"])),
             "macro_type" => format!("{}!({})", text(&row["name"]), text(&row["tokens"])),
             _ => panic!("the text of a `{table}` is not known here"),
@@ -312,16 +361,21 @@ fn lines(tables: &Tables) -> Vec<String> {
     lines
 }
 
+fn stored(root: &Path) -> Database {
+    let mut output = syn_parser::try_run_phases_and_merge(root).expect("parsed");
+    let trees = output.extract_module_trees();
+    let db = Database::init_with_schema().expect("database");
+    let graph = output.extract_merged_graph().expect("a graph");
+    db.store_crate(graph, &trees).expect("stored");
+    db
+}
+
 /// The expected rows were checked by hand against the source of `fixture_lamps`. If a change to the parser or the schema
 /// changes them, check the new ones in the same way.
 #[test]
 fn every_row_of_a_package() {
     let root = ploke_common::fixtures_crates_dir().join("fixture_lamps");
-    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
-    let trees = output.extract_module_trees();
-    let db = Database::init_with_schema().expect("database");
-    let graph = output.extract_merged_graph().expect("a graph");
-    db.store_crate(graph, &trees).expect("stored");
+    let db = stored(&root);
 
     let root = root.to_str().expect("path");
     let mut extra: Vec<_> = lines(&Tables::read(&db))
@@ -395,4 +449,77 @@ fn every_role_of_a_type() {
         role::LISTED,
         names.filter(|name| rows.contains(&format!("role=\"{name}\""))),
     );
+}
+
+fn stored_source(source: &str) -> Database {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    std::fs::create_dir(dir.path().join("src")).expect("folder");
+    let manifest = "[package]\nname = \"lit\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+    std::fs::write(dir.path().join("src/lib.rs"), source).expect("source");
+    stored(dir.path())
+}
+
+#[test]
+fn what_is_written_around_a_bound_is_stored() {
+    let source = "
+pub trait Lit {}
+pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
+    _: Box<dyn Lit + 'a>,
+    _: unsafe extern \"C\" fn(u8, ...),
+    _: for<'y> fn(&'y u8),
+    _: Box<dyn for<'w> Fn(&'w T)>,
+) -> impl Lit + use<'a, T, F> where for<'z> &'z T: Lit { todo!() }
+";
+    let tables = Tables::read(&stored_source(source));
+    let uses = tables.of("type_use").iter();
+    let mut uses: Vec<_> = uses
+        .filter(|row| !text(&row["role"]).contains("GenericParam"))
+        .map(|row| {
+            let mark = row["polarity"].get_str().unwrap_or("-");
+            let ty = tables.show(&row["root_type_id"]);
+            format!("{} {mark} {}{ty}", text(&row["role"]), for_names(row))
+        })
+        .collect();
+    uses.sort();
+    let expected = [
+        "FunctionParam - Box<dyn Lit + 'a>",
+        "FunctionParam - Box<dyn for<'w> Fn(&'w T)>",
+        "FunctionParam - for<'y> fn(&'y u8)",
+        "FunctionParam - unsafe extern \"C\" fn(u8, ...)",
+        "FunctionReturn - impl Lit + use<'a, T, F>",
+        "GenericBound Maybe Sized",
+        "GenericBound Positive for<'x> Fn(&'x u8)",
+        "WherePredicateBound Positive Lit",
+        "WherePredicateSubject - for<'z> &'z T",
+    ];
+    assert_eq!(uses, expected);
+}
+
+#[test]
+fn a_negative_impl_is_not_an_impl_of_the_trait() {
+    let source = "
+pub trait Lit {}
+pub struct Torch;
+pub struct Stone;
+impl Lit for Torch {}
+impl !Lit for Stone {}
+";
+    let db = stored_source(source);
+    let tables = Tables::read(&db);
+    let id = to_uuid(&tables.of("trait")[0]["id"]).expect("the trait");
+    let seed = TypeContextSeed::Target(id);
+    let found = db.expand_type_context(seed, TypeContextOptions::default());
+    let found = found.expect("the query runs").into_iter();
+    let impls = found.filter(|found| found.relation == TypeContextRelation::ImplOfTrait);
+    let types: Vec<_> = impls
+        .map(|found| {
+            let row = tables
+                .with("impl", "id", found.node_id)
+                .next()
+                .expect("a row");
+            tables.show(&row["self_type"])
+        })
+        .collect();
+    assert_eq!(types, ["Torch"]);
 }

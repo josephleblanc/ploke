@@ -1,7 +1,10 @@
 use super::state::VisitorState;
+use super::type_processing::Bounds;
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use crate::parser::utils::{convert_path_syn1_to_syn2, convert_type_syn1_to_syn2};
 use quote::ToTokens;
+use syn::parse::Parser as _;
+use syn::punctuated::Punctuated;
 
 /// Gets or creates a TypeId for a given syn1::Type.
 ///
@@ -20,13 +23,14 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &syn1::Type) -> O
     super::type_processing::get_or_create_type(state, &syn2_ty)
 }
 
-pub(crate) fn get_or_create_trait_bound_type(
+pub(crate) fn split_bounds(
     state: &mut VisitorState,
-    bound: &syn1::TraitBound,
-) -> TraitTypeUseId {
-    let syn2_bound = syn::parse2::<syn::TraitBound>(bound.to_token_stream())
-        .expect("syn1 trait bound should parse as syn2 trait bound");
-    super::type_processing::get_or_create_trait_bound_type(state, &syn2_bound)
+    bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
+) -> Bounds {
+    let bounds = Punctuated::parse_terminated
+        .parse2(bounds.to_token_stream())
+        .expect("`supported_syntax` checks that bounds convert");
+    super::type_processing::split_bounds(state, &bounds)
 }
 
 /// The trait of an `impl`.

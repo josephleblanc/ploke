@@ -1292,7 +1292,7 @@ fn test_other_trait_nodes() {
     );
     assert_eq!(node.super_traits.len(), 1);
     // Check the supertrait TypeId corresponds to SimpleTrait
-    let super_trait_id = node.super_traits[0];
+    let super_trait_id = node.super_traits[0].trait_ref;
     let super_trait_type = find_type_node(graph, super_trait_id);
     assert!(
         matches!(&super_trait_type.kind, TypeKind::TraitBound { path, .. } if path == &["SimpleTrait"]),
@@ -1344,7 +1344,7 @@ fn test_other_trait_nodes() {
     assert_eq!(node.generic_params.len(), 1); // <T>
     assert_eq!(node.super_traits.len(), 1);
     // Check supertrait TypeId corresponds to GenericTrait<T>
-    let super_trait_id = node.super_traits[0];
+    let super_trait_id = node.super_traits[0].trait_ref;
     let super_trait_type = find_type_node(graph, super_trait_id);
     assert!(
         matches!(&super_trait_type.kind, TypeKind::TraitBound { path, .. } if path == &["GenericTrait"])
