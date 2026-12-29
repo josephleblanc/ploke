@@ -16,6 +16,7 @@ use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     helpers::owner_label,
+    multi_embedding::db_ext::{ABOVE_WANTED_RULES, READ_LINKS_ONCE},
 };
 
 /// What names an item in an exact lookup.
@@ -37,44 +38,52 @@ pub struct Neighbors {
 }
 
 const RULES: &str = r#"
-contains[parent, child] := *syntax_edge{source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW'}
-of_impl[owner, item] := *syntax_edge{source_id: owner, target_id: item, relation_kind: "ImplAssociatedItem" @ 'NOW'}
-of_trait[owner, item] := *syntax_edge{source_id: owner, target_id: item, relation_kind: "TraitAssociatedItem" @ 'NOW'}
-leads_to[line, file] := *syntax_edge{source_id: line, target_id: file, relation_kind: "ResolvesToDefinition" @ 'NOW'}
-leads_to[line, file] := *syntax_edge{source_id: line, target_id: file, relation_kind: "CustomPath" @ 'NOW'}
-is_line[line] := leads_to[line, file]
-
-type_of[owner, ty] := *impl{id: owner, self_type @ 'NOW'},
-  *type_relation{source_id: self_type, target_id: ty, relation_kind: "Ordinary" @ 'NOW'}, item[ty, kind, name]
-has_type[owner] := type_of[owner, ty]
-
-inside[parent, child] := contains[parent, child], not is_line[child]
-inside[parent, child] := leads_to[line, child], contains[parent, line]
-inside[parent, child] := of_trait[parent, child]
-inside[parent, child] := of_impl[owner, child], type_of[owner, parent]
-inside[parent, child] := of_impl[owner, child], not has_type[owner], contains[parent, owner]
-
-module_of[id, module] := *module{id @ 'NOW'}, module = id
-module_of[id, module] := contains[module, id], not is_module[id]
-module_of[id, module] := of_trait[owner, id], contains[module, owner]
-module_of[id, module] := of_impl[owner, id], contains[module, owner]
-is_module[id] := *module{id @ 'NOW'}
-file_of[module, file] := *file_mod{owner_id: module, file_path: file @ 'NOW'}
-file_of[module, file] := contains[parent, module], is_module[module], file_of[parent, file]
-
-owner_of[id, owner] := of_trait[owner, id]
-owner_of[id, owner] := of_impl[owner, id]
-owner_of[id, owner] := near[role, id], not of_trait[_, id], not of_impl[_, id], owner = null
-
+# From the file of a module to the `mod foo;` lines that lead to it
+line_of[file, line] := *syntax_edge{source_id: line, target_id: file, relation_kind @ 'NOW'},
+  relation_kind in ["ResolvesToDefinition", "CustomPath"]
+is_line[line] := line_of[file, line]
+focus[id] := line_of[id, line], line = $id
 focus[id] := id = $id, not is_line[id]
-focus[id] := line = $id, leads_to[line, id]
 
-near[role, id] := focus[from], inside[id, from], role = 'parent'
-near[role, id] := focus[from], inside[parent, from], inside[parent, id], id != from, role = 'sibling'
-near[role, id] := focus[from], inside[from, id], role = 'child'
+# The type of each impl, if it is an item here
+type_target[owner, ty] := *impl{id: owner, self_type @ 'NOW'},
+  *type_relation{source_id: self_type, target_id: ty, relation_kind: "Ordinary" @ 'NOW'}
+type_of[owner, ty] := type_target[owner, ty], is_item[ty]
+has_type[owner] := type_of[owner, ty]
+is_impl[owner] := *impl{id: owner @ 'NOW'}
 
-?[role, id, kind, name, path, file, owner] := near[role, id], item[id, kind, name], owner_of[id, owner],
-  module_of[id, module], *module{id: module, path @ 'NOW'}, file_of[module, file]
+parent[id] := focus[from], outer_of[from, id], not is_impl[id]
+parent[id] := focus[from], line_of[from, line], outer_of[line, id]
+parent[id] := focus[from], outer_of[from, owner], type_of[owner, id]
+parent[id] := focus[from], outer_of[from, owner], is_impl[owner], not has_type[owner], outer_of[owner, id]
+
+around[id] := focus[id]
+around[id] := parent[id]
+contained[outer, id] := around[outer], *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
+  relation_kind in ["Contains", "TraitAssociatedItem"]
+inside[outer, id] := contained[outer, id], not is_line[id]
+inside[outer, file] := contained[outer, line], *syntax_edge{source_id: line, target_id: file, relation_kind @ 'NOW'},
+  relation_kind in ["ResolvesToDefinition", "CustomPath"]
+inside[outer, id] := around[outer], type_of[owner, outer],
+  *syntax_edge{source_id: owner, target_id: id, relation_kind: "ImplAssociatedItem" @ 'NOW'}
+inside[outer, id] := contained[outer, owner], is_impl[owner], not has_type[owner],
+  *syntax_edge{source_id: owner, target_id: id, relation_kind: "ImplAssociatedItem" @ 'NOW'}
+
+near[role, id] := parent[id], role = 'parent'
+near[role, id] := parent[outer], inside[outer, id], not focus[id], role = 'sibling'
+near[role, id] := focus[outer], inside[outer, id], role = 'child'
+
+wanted[id] := near[role, id]
+# For a module, its own path and file; otherwise those of the module around it
+is_module[id] := *module{id @ 'NOW'}
+module_of[id, module, owner] := wanted[id], is_module[id], module = id, owner = null
+module_of[id, module, owner] := wanted[id], not is_module[id], outer_of[id, module], is_module[module], owner = null
+module_of[id, module, owner] := wanted[id], outer_of[id, owner], not is_module[owner], outer_of[owner, module]
+file_of[id, path] := wanted[id], *file_mod{owner_id: id, file_path: path @ 'NOW'}
+file_of[id, path] := above[id, file], *file_mod{owner_id: file, file_path: path @ 'NOW'}
+
+?[role, id, kind, name, path, file, owner] := near[role, id], item[id, kind, name],
+  module_of[id, module, owner], *module{id: module, path @ 'NOW'}, file_of[id, file]
 "#;
 
 /// The neighbors of an item, given its id. Imports are left out: a lookup cannot name them.
@@ -82,9 +91,12 @@ pub fn neighbors(db: &Database, id: Uuid) -> Result<Neighbors, DbError> {
     let kinds = NodeType::primary_and_assoc_nodes();
     let items = kinds.map(|kind| {
         let table = kind.relation_str();
-        format!("item[id, kind, name] := *{table}{{id, name @ 'NOW'}}, kind = '{table}'\n")
+        format!(
+            "item[id, kind, name] := wanted[id], *{table}{{id, name @ 'NOW'}}, kind = '{table}'\n\
+             is_item[id] := type_target[owner, id], *{table}{{id @ 'NOW'}}\n"
+        )
     });
-    let script = items.concat() + RULES;
+    let script = items.concat() + ABOVE_WANTED_RULES + RULES + READ_LINKS_ONCE;
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))]);
     let rows = db
         .run_script(&script, params, ScriptMutability::Immutable)

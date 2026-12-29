@@ -47,3 +47,28 @@ embedded[id] := *vectors{node_id: id @ 'NOW'}
 - One script has one timestamp, and at the same timestamp `ASSERT` wins. So retract then assert in one script works, but
   **assert then retract in one script leaves the row in place**. Use separate scripts for that.
 - A later statement in the same script sees earlier writes at `'NOW'`.
+
+## No indexes on these tables
+
+**Do not create an index (`::index create`) on a table with time travel.** Cozo 0.7.6 picks the index by itself for queries
+that do not mention it, and some of them then go wrong. Tried on `syntax_edge` on 2026-12-29, with an index by `target_id`:
+
+- `?[p, k] := *syntax_edge{target_id: $id, source_id: p, relation_kind: k @ 'NOW'}` gave five rows with values from another table,
+  where one row is right. There was no error.
+- The same with `source_kind`, a column outside the key, panicked.
+
+The result differs with the columns of the index and of the query, so a query that works proves nothing about the next.
+
+## Speed
+
+A row is found quickly only by the first columns of its key. For `syntax_edge` that is `source_id`; a lookup by `target_id` reads
+the whole table.
+
+- Start from the items that are wanted, not from all items: `ABOVE_WANTED_RULES` and `FILE_CONTENTS_RULES` in
+  `ploke-db/src/multi_embedding/db_ext.rs`.
+- By default Cozo makes a copy of a rule for each place that uses it, and each copy reads the table again.
+  `:disable_magic_rewrite true` (`READ_LINKS_ONCE`) computes each rule once. Then no rule may list more rows than are needed, since
+  Cozo no longer narrows them.
+- Bind an ID in the table itself: `found[id], *function{id, name @ 'NOW'}` looks each ID up.
+  `found[n], *function{id, name @ 'NOW'}, id == n` reads the whole table for each one: 328 ms against 9 ms for 200 IDs.
+- Measure in a release build. For these queries a debug build is six to seven times slower.

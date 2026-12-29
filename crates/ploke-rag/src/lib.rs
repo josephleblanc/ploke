@@ -125,10 +125,10 @@ use ploke_core::{
     rag_types::{TypeContextInfo, TypeContextKind},
 };
 use ploke_db::{
-    Database, DbError, NodeType, SimilarArgs, TypeContextOptions, TypeContextRelation,
-    TypeContextSeed, TypedEmbedData,
+    Database, DbError, NodeType, TypeContextOptions, TypeContextRelation, TypeContextSeed,
+    TypedEmbedData,
     bm25_index::bm25_service::{self, Bm25Cmd},
-    search_similar_args,
+    multi_embedding::hnsw_ext::{HnswExt, KindSearch},
 };
 use ploke_embed::indexer::{EmbeddingProcessor, IndexerTask};
 use thiserror::Error;

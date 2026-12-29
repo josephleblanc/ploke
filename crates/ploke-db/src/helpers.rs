@@ -2,7 +2,7 @@ use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
-    multi_embedding::db_ext::{ANCESTOR_RULES_NOW, METHOD_NODE_ANCESTOR_RULE},
+    multi_embedding::db_ext::{ABOVE_WANTED_RULES, FILE_CONTENTS_RULES, READ_LINKS_ONCE},
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
@@ -13,12 +13,71 @@ use std::{
 };
 use uuid::Uuid;
 
-fn lookup_ancestor_rules_now() -> String {
+/// `item[id, name, hash, span, file]`: the items with this name inside the module with this path. `file` is
+/// the module of the file. Looks in one file, or in all if there is none given.
+fn item_rules(
+    relation: &str,
+    file_path: Option<&Path>,
+    module_path: &[String],
+    item_name: &str,
+) -> String {
+    // JSON literals escape the values
+    let name = serde_json::json!(item_name);
+    let path = serde_json::json!(module_path);
+    let module_file = match file_path {
+        Some(file) => {
+            let file = serde_json::json!(file.to_string_lossy());
+            format!(
+                r#"
+wanted_file[file] := *file_mod{{ owner_id: file, file_path @ 'NOW' }}, file_path == {file}
+{FILE_CONTENTS_RULES}
+module_file[id, file] := in_file[id, file], *module{{ id, path @ 'NOW' }}, path == {path}
+"#
+            )
+        }
+        None => format!(
+            r#"
+wanted[id] := *module{{ id, path @ 'NOW' }}, path == {path}
+{ABOVE_WANTED_RULES}
+module_file[id, file] := wanted[id], *file_mod{{ owner_id: id @ 'NOW' }}, file = id
+module_file[id, file] := above[id, file], *file_mod{{ owner_id: file @ 'NOW' }}
+"#
+        ),
+    };
     format!(
-        r#"ancestor[desc, desc] := *module{{ id: desc @ 'NOW' }}
-{ANCESTOR_RULES_NOW}
-{METHOD_NODE_ANCESTOR_RULE}"#
+        r#"
+{module_file}
+inside[id, file] := module_file[id, file]
+inside[id, file] := inside[outer, file],
+  *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
+  relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
+item[id, name, hash, span, file] := inside[id, file],
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
+"#
     )
+}
+
+/// The [`item_rules`] with what is needed to read the items from their files.
+fn find_items(
+    db: &Database,
+    relation: &str,
+    file_path: Option<&Path>,
+    module_path: &[String],
+    item_name: &str,
+) -> Result<Vec<EmbeddingData>, DbError> {
+    let script = format!(
+        r#"
+{}
+?[id, name, file_path, file_hash, hash, span, namespace] := item[id, name, hash, span, file],
+  *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
+{READ_LINKS_ONCE}
+"#,
+        item_rules(relation, file_path, module_path, item_name)
+    );
+    // Map ploke_error::Error into DbError::Cozo for now; we can introduce a dedicated error variant later.
+    db.raw_query(&script)?
+        .to_embedding_nodes()
+        .map_err(|e| DbError::Cozo(e.to_string()))
 }
 
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.
@@ -35,40 +94,7 @@ pub fn graph_resolve_exact(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    // Escape values safely via serde_json string literals
-    let file_path_lit = serde_json::to_string(&file_path.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "\"\"".to_string());
-    let item_name_lit = serde_json::to_string(&item_name).unwrap_or_else(|_| "\"\"".to_string());
-    let mod_path_lit = serde_json::to_string(&module_path).unwrap_or_else(|_| "[]".to_string());
-    let ancestor_rules = lookup_ancestor_rules_now();
-
-    let script = format!(
-        r#"
-{ancestor_rules}
-module_has_file_mod[mid] := *file_mod{{ owner_id: mid @ 'NOW' }}
-file_owner_for_module[mod_id, file_owner_id] := module_has_file_mod[mod_id], file_owner_id = mod_id
-file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module_has_file_mod[parent], file_owner_id = parent
-
-?[id, name, file_path, file_hash, hash, span, namespace, mod_path] :=
-  *{rel}{{ id, name, tracking_hash: hash, span @ 'NOW' }},
-  ancestor[id, mod_id],
-  *module{{ id: mod_id, path: mod_path @ 'NOW' }},
-  file_owner_for_module[mod_id, file_owner_id],
-  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
-  name == {item_name_lit},
-  file_path == {file_path_lit},
-  mod_path == {mod_path_lit}
-"#,
-        rel = relation,
-        item_name_lit = item_name_lit,
-        file_path_lit = file_path_lit,
-        mod_path_lit = mod_path_lit
-    );
-
-    let qr = db.raw_query(&script)?;
-    // Map ploke_error::Error into DbError::Cozo for now; we can introduce a dedicated error variant later.
-    qr.to_embedding_nodes()
-        .map_err(|e| DbError::Cozo(e.to_string()))
+    find_items(db, relation, Some(file_path), module_path, item_name)
 }
 
 /// The name of the trait or type that an associated item belongs to, as written between the module
@@ -210,66 +236,43 @@ pub fn graph_resolve_edges(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
-    // Escape values safely via serde_json string literals
-    let file_path_lit = serde_json::to_string(&file_path.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "\"\"".to_string());
-    let item_name_lit = serde_json::to_string(&item_name).unwrap_or_else(|_| "\"\"".to_string());
-    let mod_path_lit = serde_json::to_string(&module_path).unwrap_or_else(|_| "[]".to_string());
-    let ancestor_rules = lookup_ancestor_rules_now();
-
-    let common_fields_embedded: &str = COMMON_FIELDS_EMBEDDED.as_ref();
+    let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
+    let name_rules = NodeType::primary_and_assoc_nodes()
+        .map(|kind| {
+            let table = kind.relation_str();
+            format!("name_of[id, name] := wanted[id], *{table}{{ id, name @ 'NOW' }}\n")
+        })
+        .concat();
 
     let script = format!(
         r#"
-{common_fields_embedded}
-{ancestor_rules}
+{item_rules}
 
-module_has_file_mod[mid] := *file_mod{{ owner_id: mid @ 'NOW' }}
-file_owner_for_module[mod_id, file_owner_id] := module_has_file_mod[mod_id], file_owner_id = mod_id
-file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module_has_file_mod[parent], file_owner_id = parent
+link[id, name, other, relation_kind] := item[id, name, hash, span, file],
+  *syntax_edge{{ source_id: id, target_id: other, relation_kind @ 'NOW' }}
+link[id, name, other, relation_kind] := item[id, name, hash, span, file],
+  *syntax_edge{{ source_id: other, target_id: id, relation_kind @ 'NOW' }}
 
-resolve_item[id, name, file_path, file_hash, hash, span, namespace, mod_path] :=
-  *{rel}{{ id, name, tracking_hash: hash, span @ 'NOW' }},
-  ancestor[id, mod_id],
-  *module{{ id: mod_id, path: mod_path @ 'NOW' }},
-  file_owner_for_module[mod_id, file_owner_id],
-  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
-  name == {item_name_lit},
-  file_path == {file_path_lit},
-  mod_path == {mod_path_lit}
+wanted[other] := link[id, name, other, relation_kind]
+{ABOVE_WANTED_RULES}
+{name_rules}
 
-node_with_context[id, name, canon_path, file_path] :=
-  parent_of[id, mod_id],
+node_with_context[id, name, canon_path, file_path] := name_of[id, name],
+  outer_of[id, mod_id],
   *module{{ id: mod_id, path: canon_path @ 'NOW' }},
-  file_owner_for_module[mod_id, file_owner_id],
-  *file_mod{{ owner_id: file_owner_id, file_path @ 'NOW' }},
-  has_embedding[id, name, hash, span]
+  above[id, file],
+  *file_mod{{ owner_id: file, file_path @ 'NOW' }}
 
 # A module in its own file has no `Contains` parent. Its path is its own, as a lookup needs it.
-node_with_context[id, name, canon_path, file_path] :=
+node_with_context[id, name, canon_path, file_path] := wanted[id],
   *module{{ id, name, path: canon_path @ 'NOW' }},
   *file_mod{{ owner_id: id, file_path @ 'NOW' }}
 
-edges_from_focus[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
-  resolve_item[source_id, source_name, focus_file_path, focus_file_hash, focus_hash, focus_span, focus_namespace, focus_mod_path],
-  *syntax_edge{{source_id, target_id, relation_kind @ 'NOW'}},
+?[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
+  link[source_id, source_name, target_id, relation_kind],
   node_with_context[target_id, target_name, canon_path, file_path]
-
-edges_to_focus[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
-  resolve_item[source_id, source_name, focus_file_path, focus_file_hash, focus_hash, focus_span, focus_namespace, focus_mod_path],
-  *syntax_edge{{source_id: other_id, target_id: source_id, relation_kind @ 'NOW'}},
-  node_with_context[other_id, target_name, canon_path, file_path],
-  target_id = other_id
-
-?[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
-  edges_from_focus[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind]
-?[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind] :=
-  edges_to_focus[source_name, target_name, source_id, target_id, canon_path, file_path, relation_kind]
-"#,
-        rel = relation,
-        item_name_lit = item_name_lit,
-        file_path_lit = file_path_lit,
-        mod_path_lit = mod_path_lit
+{READ_LINKS_ONCE}
+"#
     );
 
     let qr = db.raw_query(&script)?;
@@ -437,35 +440,7 @@ pub fn resolve_nodes_by_canon(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let item_name_lit = serde_json::to_string(&item_name).unwrap_or_else(|_| "\"\"".to_string());
-    let mod_path_lit = serde_json::to_string(&module_path).unwrap_or_else(|_| "[]".to_string());
-    let ancestor_rules = lookup_ancestor_rules_now();
-
-    let script = format!(
-        r#"
-{ancestor_rules}
-
-module_has_file_mod[mid] := *file_mod{{ owner_id: mid @ 'NOW' }}
-file_owner_for_module[mod_id, file_owner_id] := module_has_file_mod[mod_id], file_owner_id = mod_id
-file_owner_for_module[mod_id, file_owner_id] := ancestor[mod_id, parent], module_has_file_mod[parent], file_owner_id = parent
-
-?[id, name, file_path, file_hash, hash, span, namespace, mod_path] :=
-  *{rel}{{ id, name, tracking_hash: hash, span @ 'NOW' }},
-  ancestor[id, mod_id],
-  *module{{ id: mod_id, path: mod_path @ 'NOW' }},
-  file_owner_for_module[mod_id, file_owner_id],
-  *file_mod{{ owner_id: file_owner_id, file_path, file_hash, namespace @ 'NOW' }},
-  name == {item_name_lit},
-  mod_path == {mod_path_lit}
-"#,
-        rel = relation,
-        item_name_lit = item_name_lit,
-        mod_path_lit = mod_path_lit
-    );
-
-    let qr = db.raw_query(&script)?;
-    qr.to_embedding_nodes()
-        .map_err(|e| DbError::Cozo(e.to_string()))
+    find_items(db, relation, None, module_path, item_name)
 }
 
 #[cfg(test)]

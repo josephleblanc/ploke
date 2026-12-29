@@ -628,3 +628,21 @@ Names are now looked up for types, values and macros apart, as in rustc. On 936 
 **F103. Modules in the block of a const or static keep the path of the module around it.** Two blocks that each have `mod imp { .. }`, or one beside a module `imp`, are refused with "Duplicate definition path". This is valid Rust and older than F98, whose repair does not cover it. None of the 1,240 packages has it. *Proved.* Not fixed.
 
 **F104. An `impl` deeper in the value of a const or static is left out without a message.** In `const _: () = unsafe { impl Tr for A {} };` rustc counts the `impl` for the whole crate. Since F98 ploke leaves out everything in executable code, as ADR-024 says. For `impl` blocks that is a real gap, also in function bodies. *Proved.* *Question for the owner:* should they at least be reported?
+
+**F105. Lookups, searches and navigation read the whole graph several times.** To find the file of an item, the queries built the ancestors of every item and then kept the wanted one. The links added on 2026-12-28 (imports, modules, tests and benches) made that slower still. *Fixed 2026-12-29:* the queries start from the wanted items and read the link table once, and a dense search asks the vector index once for all kinds of items, not once for each.
+The stored tables are the same. On two databases (`ploke-tui`; and `ploke-tui`, `ploke-eval`, `ploke-db` and `syn_parser` together) 13 recorded outputs with 1,269 lines are identical before and after; for one of them, only the first 128 lines could be compared.
+An index by `target_id` would have been faster still, but Cozo 0.7.6 then gives wrong rows. See `docs/dependency_details/cozo/time-travel-in-ploke.md`.
+Release build, median. The first three columns are `ploke-tui` alone, the last two the four crates together:
+
+| | before 2026-12-28 | before this | now | four crates, before this | now |
+|---|---|---|---|---|---|
+| lookup by path | 58 ms | 99 | 1.4 | 580 | 2.3 |
+| lookup without file | 58 | 99 | 16 | 569 | 75 |
+| edges of an item | 70 | 211 | 34 | 673 | 177 |
+| neighbours | not there | 170 | 38 | 946 | 179 |
+| 15 items by ID | 190 | 210 | 18 | 2,694 | 78 |
+| dense search, all kinds | not comparable | 1,610 | 18 | 8,711 | 85 |
+
+`paths_from_id` (6.5 s) and `get_unembedded_node_data` (1.6 s) are unchanged; only tests use them. What still grows with the graph is the one pass over the link table.
+
+**F106. Two integration tests of `ploke-tui` disturb each other.** `targeted_scan_refreshes_changed_member_independent_of_focus` renames `nested_value` in the tracked `ws_fixture_01` for a moment, and `workspace_load_crates_conflict_preserves_runtime_state` reads that name. Each file has its own `fixture_lock`. On 2026-12-29 the second one failed in 5 of 9 runs; without the first, in none of 8. Not fixed. It belongs to F22.

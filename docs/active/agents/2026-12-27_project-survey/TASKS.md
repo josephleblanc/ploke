@@ -93,6 +93,7 @@
 - [x] 6.14 A deeply nested type does not abort the program (F24, 2026-12-28)
 - [x] 6.15 Name every file that does not parse in the error (2026-12-28)
 - [x] 6.16 Faults the review of tasks 11 to 14 found (F100, 2026-12-28)
+- [x] 6.18 Lookup, search and navigation queries start from the wanted items (F105, 2026-12-29)
 - [ ] 6.17 Valid code that is refused: `cfg` names that start with `target_` (F101), parameters without a name in edition 2015 (F102), modules in the blocks of consts (F103)
 - [ ] 6.9 Do not return an item together with what contains it (F56)
 - [ ] 6.11 Lookups by path (F59, F60). Waits for the owner to check [item-identity.md](item-identity.md)

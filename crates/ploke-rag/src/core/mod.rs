@@ -662,23 +662,26 @@ impl RagService {
         let node_types = NodeType::primary_and_assoc_nodes();
         let mut all_results: Vec<(Uuid, f32)> = Vec::with_capacity(node_types.len() * top_k);
 
-        for node_type in node_types {
-            let params = self.cfg.params_for(node_type);
-            let max_hits = params.max_hits.max(top_k);
-            let args = SimilarArgs {
-                db: &self.db,
-                vector_query: &query_embedding,
-                scope,
-                k: top_k * 8,
+        let kinds = node_types.map(|ty| {
+            let params = self.cfg.params_for(ty);
+            KindSearch {
+                ty,
                 ef: params.ef, // Configurable ef value
-                ty: node_type,
-                max_hits,
-                // radius: params.radius, // Configurable radius value
-                radius: 100.0, // Configurable radius value
-            };
+                max_hits: params.max_hits.max(top_k),
+            }
+        });
+        let embedding_set = self.db.with_active_set(|set| set.clone())?;
+        let found = self.db.search_similar_kinds(
+            &embedding_set,
+            &kinds,
+            scope,
+            query_embedding,
+            top_k * 8,
+            // radius: params.radius, // Configurable radius value
+            Some(100.0), // Configurable radius value
+        )?;
 
-            let result = search_similar_args(args)?;
-
+        for result in found {
             // Convert distance to similarity score (lower distance = higher similarity)
             all_results.extend(
                 result

@@ -732,32 +732,23 @@ impl Bm25Indexer {
 pub(crate) fn collect_rebuild_sources(
     db: &Database,
 ) -> Result<Vec<(Uuid, String, TrackingHash, Uuid)>, DbError> {
-    use crate::multi_embedding::db_ext::{ANCESTOR_RULES_NOW, METHOD_NODE_ANCESTOR_RULE};
+    use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, READ_LINKS_ONCE};
 
     let mut out: Vec<(Uuid, String, TrackingHash, Uuid)> = Vec::new();
     for node in NodeType::primary_and_assoc_nodes().iter() {
         let rel = node.relation_str();
 
-        // For associated items, include METHOD_NODE_ANCESTOR_RULE to connect them
-        // to their impl/trait owners and eventually to root modules (Option B)
-        let ancestor_rules = if node.is_assoc() {
-            format!("{}\n{}", ANCESTOR_RULES_NOW, METHOD_NODE_ANCESTOR_RULE)
-        } else {
-            ANCESTOR_RULES_NOW.to_string()
-        };
-
         let script = format!(
             r#"
-{ancestor_rules}
-is_root_module[id] := *module{{id @ 'NOW'}}, *file_mod{{owner_id: id @ 'NOW'}}
+wanted[id] := *{rel}{{ id @ 'NOW' }}
+{ABOVE_WANTED_RULES}
 
 ?[id, name, tracking_hash, namespace] :=
     *{rel}{{ id, name, tracking_hash @ 'NOW' }},
-    ancestor[id, mod_id],
-    is_root_module[mod_id],
+    above[id, mod_id],
     *file_mod{{ owner_id: mod_id, namespace @ 'NOW' }}
+{READ_LINKS_ONCE}
 "#,
-            ancestor_rules = ancestor_rules,
             rel = rel,
         );
         let res = db.raw_query(&script)?;

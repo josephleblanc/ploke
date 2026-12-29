@@ -12,12 +12,21 @@ use crate::{
     Database, DbError, EmbedDataVerbose, NodeType, QueryResult, TypedEmbedData,
     database::HNSW_SUFFIX,
     multi_embedding::{
-        db_ext::EmbeddingExt,
+        db_ext::{ABOVE_WANTED_RULES, EmbeddingExt, READ_LINKS_ONCE},
         schema::{EmbeddingSetExt, EmbeddingVector},
     },
+    result::get_pos,
 };
 
 pub(crate) const HNSW_TARGET: &str = "hnsw-index";
+
+/// How to search for one kind of item.
+#[derive(Debug, Clone, Copy)]
+pub struct KindSearch {
+    pub ty: NodeType,
+    pub ef: usize,
+    pub max_hits: usize,
+}
 
 pub trait HnswExt {
     fn ensure_embedding_relation(&self, embedding_set: &EmbeddingSet) -> Result<(), DbError>;
@@ -40,6 +49,18 @@ pub trait HnswExt {
         limit: usize,
         radius: Option<f64>,
     ) -> Result<EmbedDataVerbose, ploke_error::Error>;
+
+    /// [`Self::search_similar_for_set`] for several kinds at once: one result for each of `kinds`, in order.
+    /// The cost is about that of one kind.
+    fn search_similar_kinds(
+        &self,
+        embedding_set: &EmbeddingSet,
+        kinds: &[KindSearch],
+        scope: RetrievalScope,
+        vector_query: Vec<f32>,
+        k: usize,
+        radius: Option<f64>,
+    ) -> Result<Vec<EmbedDataVerbose>, ploke_error::Error>;
 
     fn search_similar_for_set_test(
         &self,
@@ -349,11 +370,26 @@ has_embedding[id, name, distance] :=
         limit: usize,
         radius: Option<f64>,
     ) -> Result<EmbedDataVerbose, ploke_error::Error> {
+        let kind = KindSearch {
+            ty: node_type,
+            ef,
+            max_hits: limit,
+        };
+        self.search_similar_kinds(embedding_set, &[kind], scope, vector_query, k, radius)
+            .map(|mut found| found.remove(0))
+    }
+
+    fn search_similar_kinds(
+        &self,
+        embedding_set: &EmbeddingSet,
+        kinds: &[KindSearch],
+        scope: RetrievalScope,
+        vector_query: Vec<f32>,
+        k: usize,
+        radius: Option<f64>,
+    ) -> Result<Vec<EmbedDataVerbose>, ploke_error::Error> {
         let mut params = BTreeMap::new();
         params.insert("k".into(), DataValue::from(k as i64));
-        let ef = ef.max(k);
-        params.insert("ef".into(), DataValue::from(ef as i64));
-        params.insert("limit".into(), DataValue::from(limit as i64));
         params.insert("vector_query".into(), Self::vec_to_param(vector_query));
         params.insert(
             "embedding_set_id".into(),
@@ -372,58 +408,59 @@ has_embedding[id, name, distance] :=
             ""
         };
 
-        let rel = node_type.relation_str();
         let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
         let radius_clause = if radius.is_some() {
             ",\n        radius: $radius,"
         } else {
             ","
         };
-        let script = format!(
-            r#"
-# Standard ancestor rules for Contains edges
-parent_of[child, parent] := *syntax_edge{{source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW'}}
-
-# Method ancestor rules: connect methods to their impl/trait owners
-{method_ancestor_rule}
-
-# Transitive ancestor (combines Contains edges with method parent edges)
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-
-from_index[node_id, distance] :=
-    ~{embed_rel}{hnsw_suffix}{{ node_id, embedding_set_id: set_id |
+        let index_rules = kinds
+            .iter()
+            .map(|kind| kind.ef.max(k))
+            .unique()
+            .map(|ef| {
+                format!(
+                    r#"
+from_index_{ef}[node_id, distance] :=
+    ~{embed_rel}{HNSW_SUFFIX}{{ node_id, embedding_set_id: set_id |
         query: vec($vector_query),
         k: $k,
-        ef: $ef{radius_clause}
+        ef: {ef}{radius_clause}
         bind_distance: distance
     }},
     set_id = $embedding_set_id
-
-has_embedding[id, name, hash, span, distance] :=
-    from_index[node_id, distance],
+"#
+                )
+            })
+            .join("");
+        let hit_rules = kinds
+            .iter()
+            .map(|kind| {
+                let (rel, ef) = (kind.ty.relation_str(), kind.ef.max(k));
+                format!(
+                    r#"
+hit[id, name, hash, span, distance, kind] :=
+    from_index_{ef}[id, distance],
     *{rel}{{ id, name, tracking_hash: hash, span @ 'NOW' }},
-    id == node_id
+    kind = '{rel}'
+"#
+                )
+            })
+            .join("");
+        let script = format!(
+            r#"
+{index_rules}
+{hit_rules}
+wanted[id] := hit[id, name, hash, span, distance, kind]
+{ABOVE_WANTED_RULES}
 
-is_root_module[id] := *module{{id @ 'NOW' }}, *file_mod {{owner_id: id @ 'NOW'}}
-
-batch[id, name, file_path, file_hash, hash, span, namespace, distance] :=
-    has_embedding[id, name, hash, span, distance],
-    ancestor[id, mod_id],
-    is_root_module[mod_id],
-    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}
-
-?[id, name, file_path, file_hash, hash, span, namespace, distance] :=
-    batch[id, name, file_path, file_hash, hash, span, namespace, distance]{scope_filter_clause}
+?[id, name, file_path, file_hash, hash, span, namespace, distance, kind] :=
+    hit[id, name, hash, span, distance, kind],
+    above[id, mod_id],
+    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}{scope_filter_clause}
 :order distance
-:limit $limit
-"#,
-            embed_rel = embed_rel,
-            hnsw_suffix = HNSW_SUFFIX,
-            rel = rel,
-            radius_clause = radius_clause,
-            scope_filter_clause = scope_filter_clause,
-            method_ancestor_rule = crate::multi_embedding::db_ext::METHOD_NODE_ANCESTOR_RULE,
+{READ_LINKS_ONCE}
+"#
         );
         debug!(target: "cozo-script", hnsw_script = %script);
 
@@ -440,24 +477,31 @@ batch[id, name, file_path, file_hash, hash, span, namespace, distance] :=
             }
         };
         debug!(hnsw_query_result = ?query_result);
-        let query_result = query_result?;
+        let QueryResult { rows, headers } = query_result?;
+        let kind_column = get_pos(&headers, "kind")?;
+        let distance_column = get_pos(&headers, "distance")?;
 
-        let mut dist_vec = Vec::new();
-        if let Some(dist_idx) = query_result.headers.iter().position(|h| h == "distance") {
-            dist_vec.extend(
-                query_result
-                    .rows
+        kinds
+            .iter()
+            .map(|kind| {
+                let relation = kind.ty.relation_str();
+                let of_kind = |row: &&Vec<DataValue>| row[kind_column].get_str() == Some(relation);
+                let rows: Vec<_> = rows
                     .iter()
-                    .filter_map(|row| row.get(dist_idx).and_then(|v| v.get_float())),
-            );
-        }
-
-        let v = query_result.to_embedding_nodes()?;
-        let typed_data = TypedEmbedData { v, ty: node_type };
-        Ok(EmbedDataVerbose {
-            typed_data,
-            dist: dist_vec,
-        })
+                    .filter(of_kind)
+                    .take(kind.max_hits)
+                    .cloned()
+                    .collect();
+                let distances = rows
+                    .iter()
+                    .filter_map(|row| row[distance_column].get_float());
+                let dist = distances.collect();
+                let headers = headers.clone();
+                let v = QueryResult { rows, headers }.to_embedding_nodes()?;
+                let typed_data = TypedEmbedData { v, ty: kind.ty };
+                Ok(EmbedDataVerbose { typed_data, dist })
+            })
+            .collect()
     }
 
     #[instrument(
@@ -496,6 +540,19 @@ batch[id, name, file_path, file_hash, hash, span, namespace, distance] :=
 }
 
 impl HnswExt for Database {
+    fn search_similar_kinds(
+        &self,
+        embedding_set: &EmbeddingSet,
+        kinds: &[KindSearch],
+        scope: RetrievalScope,
+        vector_query: Vec<f32>,
+        k: usize,
+        radius: Option<f64>,
+    ) -> Result<Vec<EmbedDataVerbose>, ploke_error::Error> {
+        self.deref()
+            .search_similar_kinds(embedding_set, kinds, scope, vector_query, k, radius)
+    }
+
     fn ensure_embedding_relation(&self, embedding_set: &EmbeddingSet) -> Result<(), DbError> {
         self.deref().ensure_embedding_relation(embedding_set)
     }
@@ -591,7 +648,7 @@ mod tests {
 
     use crate::{
         create_index_primary,
-        database::ImmutQuery,
+        database::{ImmutQuery, to_uuid},
         log_script,
         multi_embedding::{
             schema::CozoEmbeddingSetExt,
@@ -1104,6 +1161,64 @@ mod tests {
             "radius-filtered neighbor should have near-zero distance"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn search_similar_kinds_gives_what_each_kind_gives_alone() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&embedding_set)?;
+        let functions = seed_function_vectors(&db, &embedding_set, 4)?;
+
+        let dims = embedding_set.dims() as usize;
+        let rows = db
+            .raw_query("?[id] := *struct{ id @ 'NOW' } :limit 2")?
+            .rows;
+        let structs: Vec<Uuid> = rows
+            .iter()
+            .map(|row| to_uuid(&row[0]))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(structs.len(), 2);
+        let vectors = structs.iter().map(|id| {
+            embedding_set
+                .new_vector_with_node(*id, vec![0.2; dims])
+                .into_cozo_datavalue()
+        });
+        let params = BTreeMap::from([("updates".to_string(), DataValue::List(vectors.collect()))]);
+        let put_vectors = embedding_set.script_put_vector_with_param_batch();
+        db.run_script(&put_vectors, params, ScriptMutability::Mutable)
+            .map_err(DbError::from)?;
+        db.create_embedding_index(&embedding_set)?;
+
+        let search = |kinds: &[KindSearch]| {
+            let scope = RetrievalScope::LoadedWorkspace;
+            db.search_similar_kinds(&embedding_set, kinds, scope, vec![0.1; dims], 6, None)
+        };
+        let kind = |ty, ef, max_hits| KindSearch { ty, ef, max_hits };
+        // One function fewer than there are, so that the limit counts for this kind only
+        let kinds = [
+            kind(NodeType::Struct, 10, 6),
+            kind(NodeType::Function, 20, 3),
+            kind(NodeType::Enum, 10, 6),
+        ];
+        let together = search(&kinds)?;
+        let ids = |found: &EmbedDataVerbose| {
+            let rows = found.typed_data.v.iter();
+            rows.map(|row| row.id).collect::<HashSet<_>>()
+        };
+
+        assert_eq!(together.len(), 3);
+        assert_eq!(ids(&together[0]), structs.into_iter().collect());
+        assert_eq!(together[1].typed_data.v.len(), 3);
+        assert!(ids(&together[1]).iter().all(|id| functions.contains(id)));
+        assert!(together[2].typed_data.v.is_empty());
+        for (kind, found) in kinds.iter().zip(&together) {
+            let alone = search(&[*kind])?.remove(0);
+            assert_eq!(found.typed_data.ty, kind.ty);
+            assert_eq!(ids(found), ids(&alone));
+            assert_eq!(found.dist, alone.dist);
+        }
         Ok(())
     }
 

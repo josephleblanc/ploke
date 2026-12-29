@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::Database;
 use crate::database::to_uuid;
 use crate::error::DbError;
-use crate::multi_embedding::db_ext::METHOD_NODE_ANCESTOR_RULE;
+use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
     pub fn store_crate(
@@ -94,13 +94,9 @@ impl Database {
         }
         let script = format!(
             r#"
-root[id] <- $ids
-file_root[id] := *file_mod {{ owner_id: id @ 'NOW' }}
-parent_of[child, parent] := *syntax_edge {{ source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW' }}
-{METHOD_NODE_ANCESTOR_RULE}
-item[id] := root[id]
-item[id] := parent_of[id, parent], item[parent], not file_root[id]
-?[id] := item[id]
+wanted_file[file] <- $ids
+{FILE_CONTENTS_RULES}
+?[id] := in_file[id, file]
 "#
         );
         self.run_script(

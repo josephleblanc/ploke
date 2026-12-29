@@ -8,7 +8,9 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
-use crate::multi_embedding::db_ext::{EmbeddingExt, METHOD_NODE_ANCESTOR_RULE};
+use crate::multi_embedding::db_ext::{
+    ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, READ_LINKS_ONCE,
+};
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
 use crate::result::{get_byte_offsets, get_pos};
@@ -2806,7 +2808,7 @@ desc[id] := parent_of[id, parent], desc[parent]
             .map(|ty| {
                 format!(
                     r#"
-snippet_node[id, name, hash, span] :=
+snippet_node[id, name, hash, span] := wanted[id],
     *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}}
 "#,
                     rel = ty.relation_str()
@@ -2818,34 +2820,29 @@ snippet_node[id, name, hash, span] :=
             r#"
 target_ids[id, ordering] <- $data
 
-parent_of[child, parent] := *syntax_edge{{source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW'}}
+wanted[id] := target_ids[id, ordering]
+{ABOVE_WANTED_RULES}
 
-{method_ancestor_rule}
-
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
-
-own_module[id, mod_id] := *syntax_edge{{source_id: mod_id, target_id: id, relation_kind: "Contains" @ 'NOW'}}
-own_module[id, mod_id] :=
-    *syntax_edge{{source_id: owner_id, target_id: id, relation_kind @ 'NOW'}},
-    relation_kind in ["ImplAssociatedItem", "TraitAssociatedItem"],
-    *syntax_edge{{source_id: mod_id, target_id: owner_id, relation_kind: "Contains" @ 'NOW'}}
+# The item around an associated item is its impl or trait
+in_module[id] := wanted[id], outer_of[id, outer], *module{{id: outer @ 'NOW'}}
+own_module[id, mod_id] := in_module[id], outer_of[id, mod_id]
+own_module[id, mod_id] := wanted[id], not in_module[id], outer_of[id, owner_id], outer_of[owner_id, mod_id]
 
 {has_node_rule}
 
 batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
+    target_ids[id, ordering],
     snippet_node[id, name, hash, span],
-    ancestor[id, mod_id],
+    above[id, mod_id],
     *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}},
     own_module[id, own_id],
-    *module{{id: own_id, path: canon_path @ 'NOW'}},
-    target_ids[id, ordering]
+    *module{{id: own_id, path: canon_path @ 'NOW'}}
 
 ?[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering] :=
     batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, ordering]
 :sort ordering
+{READ_LINKS_ONCE}
 "#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE,
             has_node_rule = has_node_rule
         );
 

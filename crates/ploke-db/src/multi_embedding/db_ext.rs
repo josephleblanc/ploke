@@ -47,8 +47,30 @@ parent_of[item_id, impl_id] := *syntax_edge{source_id: impl_id, target_id: item_
 parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: item_id, relation_kind: "TraitAssociatedItem" @ 'NOW'}
 "#;
 
-const ROOT_MODULE_RULE: &str = r#"
-is_root_module[id] := *module{id}, *file_mod {owner_id: id}
+/// `above[id, outer]`: the items around each `wanted[id]`, up to the module of its file. The query must
+/// define `wanted` and end with [`READ_LINKS_ONCE`].
+pub const ABOVE_WANTED_RULES: &str = r#"
+outer_of[id, outer] :=
+    *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
+    relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
+above[id, outer] := wanted[id], outer_of[id, outer]
+above[id, outer] := above[id, inner], outer_of[inner, outer]
+"#;
+
+/// A link cannot be found by its target without reading all links. By default Cozo rewrites a rule for
+/// each place that uses it, and so reads them again for each step up. With this it computes every rule
+/// once, so other rules in the query must not list more rows than it needs.
+///
+/// An index by target is no way out: see `docs/dependency_details/cozo/time-travel-in-ploke.md`.
+pub const READ_LINKS_ONCE: &str = ":disable_magic_rewrite true";
+
+/// `in_file[id, file]`: the items in each `wanted_file[file]`, and the file's own module. Items of other
+/// files below it are not included. The query must define `wanted_file`.
+pub const FILE_CONTENTS_RULES: &str = r#"
+in_file[id, file] := wanted_file[file], id = file
+in_file[id, file] := in_file[outer, file],
+    *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
+    relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#;
 
 /// Trait used to extend the database with embeddings-aware methods
@@ -450,7 +472,7 @@ not embedded[id]
             .map(|ty| {
                 format!(
                     r#"
-has_embedding[id, name, hash, span] :=
+has_embedding[id, name, hash, span] := wanted[id],
     *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}},
     *{embed_rel}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
     set_id = $embedding_set_id
@@ -465,29 +487,22 @@ has_embedding[id, name, hash, span] :=
             r#"
 target_ids[id, ordering] <- $data
 
-# Standard ancestor rules for Contains edges
-parent_of[child, parent] := *syntax_edge{{source_id: parent, target_id: child, relation_kind: "Contains" @ 'NOW'}}
-
-# Method ancestor rules: connect methods to their impl/trait owners
-{method_ancestor_rule}
-
-# Transitive ancestor (combines Contains edges with method parent edges)
-ancestor[desc, asc] := parent_of[desc, asc]
-ancestor[desc, asc] := parent_of[desc, intermediate], ancestor[intermediate, asc]
+wanted[id] := target_ids[id, ordering]
+{ABOVE_WANTED_RULES}
 
 {has_embedding_rule}
 
 batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
+    target_ids[id, ordering],
     has_embedding[id, name, hash, span],
-    ancestor[id, mod_id],
-    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}},
-    target_ids[id, ordering]
+    above[id, mod_id],
+    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}}
 
 ?[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
     batch[id, name, file_path, file_hash, hash, span, namespace, ordering]
 :sort ordering
+{READ_LINKS_ONCE}
 "#,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE,
             has_embedding_rule = has_embedding_rule
         );
 
@@ -536,10 +551,6 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 
         let script = format!(
             r#"
-{ancestor_rules}
-{method_ancestor_rule}
-{root_module_rule}
-
     has_embedding[id] := *{embed_rel} {{
             node_id: id,
             embedding_set_id: set_id @ 'NOW'
@@ -552,24 +563,23 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             tracking_hash: hash,
             span @ 'NOW'
         }},
+        to_string(id) > to_string($cursor),
         not has_embedding[id]
 
+    wanted[id] := needs_embedding[id, name, hash, span]
+{ABOVE_WANTED_RULES}
     batch[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
         needs_embedding[id, name, hash, span],
-        ancestor[id, mod_id],
-        is_root_module[mod_id],
+        above[id, mod_id],
         *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW' }},
-        to_string(id) > to_string($cursor),
         string_id = to_string(id)
 
     ?[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
         batch[id, name, file_path, file_hash, hash, span, namespace, string_id]
         :sort string_id
         :limit $limit
+        {READ_LINKS_ONCE}
      "#,
-            ancestor_rules = ANCESTOR_RULES_NOW,
-            method_ancestor_rule = METHOD_NODE_ANCESTOR_RULE,
-            root_module_rule = ROOT_MODULE_RULE,
             node_relation_name = node_relation_name,
             embed_rel = embed_rel,
         );
