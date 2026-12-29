@@ -54,8 +54,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
-        UnresolvedTypeSource,
+        BUILTIN_TYPES, Binding, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
+        UnresolvedTypeSource, has_own_names, is_self_import,
     },
 };
 
@@ -552,8 +552,14 @@ impl<'a> TypeRelationResolver<'a> {
 
     /// Why `import`, whose path starts in `base`, leads nowhere.
     pub(super) fn explain_unlinked(&self, base: ModuleNodeId, import: &ImportNode) -> Cause {
-        let path = import.source_path();
-        self.names.explain(base, path, Some(import.id), |_| true)
+        // `use lamp::{self as other}` has the path `lamp::self`.
+        let path = match import.source_path() {
+            [path @ .., last] if last == "self" && !path.is_empty() => path,
+            path => path,
+        };
+        self.names.explain(base, path, Some(import.id), |id| {
+            !is_self_import(import) || has_own_names(id)
+        })
     }
 
     /// The module that the glob import `import`, written in `module`, reads.
@@ -642,28 +648,32 @@ impl<'a> TypeRelationResolver<'a> {
             });
             return Ok(found.into_iter().map(|binding| binding.id).collect());
         }
-        // `use lamp::{self}` and `use my_library as other`
-        let Some(name) = last.filter(|_| path.last().is_some_and(|name| name != "self")) else {
-            let module = match last {
-                Some(name) => self.resolve_module(place, name, user, skip)?,
-                None => Some(place),
-            };
-            return Ok(module
-                .map(|place| place.module.into())
-                .into_iter()
-                .collect());
+        // `use self as other` and `use my_library as other`
+        let Some(name) = last else {
+            return Ok(vec![place.module.into()]);
         };
+        let is_self = is_self_import(import);
         // In edition 2015 a single name is a path from the root.
-        let by_text = match path.len() == 1 && !self.tree.paths_from_root() {
+        let by_text = match path.len() == 1 && !is_self && !self.tree.paths_from_root() {
             true => self.names.macro_before(import, name),
             false => None,
         };
+        let namespaces = match is_self {
+            true => &[Namespace::Type][..],
+            false => &Namespace::ALL[..],
+        };
         let mut found = Vec::new();
-        for namespace in Namespace::ALL {
+        for &namespace in namespaces {
             // As in rustc, a macro from further up in the text hides those of the module.
             if namespace != Namespace::Macro || by_text.is_none() {
                 found.extend(place.lookup(name, namespace, user, skip)?);
             }
+        }
+        if is_self {
+            // Without items, it is an import from another crate.
+            found.retain(|Binding { items, .. }| {
+                items.is_empty() || items.iter().any(|(_, id)| has_own_names(*id))
+            });
         }
         // An import that may still get links hides the names of glob imports, but it may turn out to have none
         // in this namespace, so it is not a target yet.
