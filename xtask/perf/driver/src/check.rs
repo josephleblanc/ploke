@@ -11,8 +11,10 @@ use std::path::Path;
 use cozo::{DbInstance, MemStorage, ScriptMutability, Storage, StoreTx, TransactionPayload};
 use ploke_db::Database;
 
+use crate::Meter;
 use crate::app::{App, AppError};
 use crate::counts::{CountError, Counts, Window};
+use crate::parts::{self, Part};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CheckError {
@@ -29,6 +31,8 @@ pub enum CheckError {
     #[error(transparent)]
     App(#[from] AppError),
     #[error(transparent)]
+    Parts(#[from] parts::Overlap),
+    #[error(transparent)]
     File(#[from] io::Error),
     #[error("Cozo: {0}")]
     Cozo(String),
@@ -42,6 +46,8 @@ pub async fn run() -> Result<(), CheckError> {
     storage(&folder)?;
     scans(&folder)?;
     heap(&folder)?;
+    steps(&folder)?;
+    parts()?;
     files(&folder)?;
     actions(&folder).await
 }
@@ -257,7 +263,81 @@ fn heap(folder: &Path) -> Result<(), CheckError> {
         counts.allocated_bytes,
     )?;
     let counts = count(folder, || Ok(()))?;
-    expect("allocations: none by counting", 0, counts.allocations)
+    expect("allocations: none by counting", 0, counts.allocations)?;
+
+    let used = |blocks: usize, kept: usize| -> Result<Counts, CheckError> {
+        let mut held = Vec::with_capacity(blocks);
+        count(folder, || {
+            held.extend((0..blocks).map(|_| black_box(Vec::<u8>::with_capacity(1000))));
+            held.truncate(kept);
+            Ok(())
+        })
+    };
+    let (some, none) = (used(8, 3)?, used(0, 0)?);
+    // The list that holds them was made before.
+    let list = 8 * size_of::<Vec<u8>>() as u64;
+    let peak = some.peak_bytes - none.peak_bytes - list;
+    expect("heap: 8 times 1000 at once", 8000, peak)?;
+    let live = some.live_bytes - none.live_bytes - list;
+    expect("heap: 3 times 1000 kept", 3000, live)
+}
+
+/// How many counters the compiler puts into a loop is its own affair, but each pass costs the same.
+fn steps(folder: &Path) -> Result<(), CheckError> {
+    let passes = |passes: u64| -> Result<u64, CheckError> {
+        let counts = count(folder, || {
+            for pass in 0..passes {
+                black_box(pass);
+            }
+            Ok(())
+        })?;
+        Ok(counts.steps)
+    };
+    let (one, two, three) = (passes(1000)?, passes(2000)?, passes(3000)?);
+    let each = (two - one) / 1000;
+    if each == 0 {
+        return Err(CheckError::Unnoticed("a loop"));
+    }
+    expect("steps: 1000 more passes of a loop", 1000 * each, two - one)?;
+    expect("steps: 1000 more passes again", 1000 * each, three - two)
+}
+
+/// Work inside the spans that ploke opens counts to their parts.
+fn parts() -> Result<(), CheckError> {
+    parts::listen();
+    let work = |blocks: usize| {
+        (0..blocks).for_each(|_| drop(black_box(Vec::<u8>::with_capacity(1_000_000))));
+    };
+    parts::start(Window::spent);
+    work(1);
+    tracing::info_span!("try_run_phases_and_merge_with_target").in_scope(|| {
+        tracing::info_span!("analyze_files_parallel").in_scope(|| work(2));
+        tracing::info_span!("merge_targets").in_scope(|| work(3));
+        tracing::info_span!("another").in_scope(|| work(4));
+    });
+    work(1);
+    tracing::info_span!("Indexer::run").in_scope(|| work(6));
+    let spent = parts::stop()?;
+    let blocks = |part| {
+        spent
+            .get(&part)
+            .map_or(0, |s| s.allocated_bytes / 1_000_000)
+    };
+    expect("parts: 1 before the parse", 1, blocks(Part::Check))?;
+    expect("parts: 2 in parsing", 2, blocks(Part::Parse))?;
+    expect("parts: 3 in merging", 3, blocks(Part::Merge))?;
+    expect("parts: 5 in what follows", 5, blocks(Part::Store))?;
+    expect("parts: 6 in the search index", 6, blocks(Part::SearchIndex))?;
+
+    parts::start(Window::spent);
+    tracing::info_span!("try_run_phases_and_merge_with_target").in_scope(|| ());
+    tracing::info_span!("merge_targets").in_scope(|| {
+        std::thread::scope(|scope| {
+            let parse = || tracing::info_span!("analyze_files_parallel").in_scope(|| ());
+            scope.spawn(parse);
+        });
+    });
+    refused("two parts at the same time", parts::stop().is_err())
 }
 
 fn files(folder: &Path) -> Result<(), CheckError> {
@@ -332,15 +412,16 @@ async fn actions(folder: &Path) -> Result<(), CheckError> {
     fs::write(package.join("Cargo.toml"), manifest)?;
     fs::write(&lib, "mod other;\npub fn glow() -> u8 {\n    1\n}\n")?;
     fs::write(&other, "pub fn dim() -> u8 {\n    1\n}\n")?;
-    let app = App::new(&package)?;
+    let app = App::new(&package, true)?;
     app.index().await?;
 
+    let edited = [lib.clone()];
     let scan = |result| matches!(result, Err(AppError::Scan { .. }));
-    refused("a rescan without an edit", scan(app.rescan(&lib).await))?;
+    refused("a rescan without an edit", scan(app.rescan(&edited).await))?;
     fs::write(&lib, "mod other;\npub fn glow() -> u8 {\n    2\n}\n")?;
     fs::write(&other, "pub fn dim() -> u8 {\n    2\n}\n")?;
     refused(
         "a rescan that finds a second edited file",
-        scan(app.rescan(&lib).await),
+        scan(app.rescan(&edited).await),
     )
 }

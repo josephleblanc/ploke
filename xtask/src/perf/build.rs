@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use cargo_metadata::{Artifact, Message, MetadataCommand, diagnostic::DiagnosticLevel};
 use itertools::Itertools;
@@ -16,6 +16,35 @@ use super::{PerfError, file_error, run};
 
 /// Free disk, in bytes, below which no build is started.
 pub const DISK_NEEDED: u64 = 4_000_000_000;
+
+/// The environment of programs that are built to count. The compiler's runtime writes its counters
+/// to a file at the end, which nobody reads. With one thread in ploke's parallel loops no count
+/// is lost, as the counters of the compiler are not safe to share.
+pub const COUNTING: [(&str, &str); 2] = [
+    ("LLVM_PROFILE_FILE", "/dev/null"),
+    ("RAYON_NUM_THREADS", "1"),
+];
+
+/// Drivers kept for later runs. Each is more than 100 MB.
+const KEPT: usize = 12;
+
+/// What a driver measures. Counting costs time, so a commit gets a driver for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Counts,
+    Times,
+}
+
+impl Purpose {
+    /// The folder with the sources and the build. Cargo builds again what changed since the last
+    /// build there, so the two may not share one.
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Counts => "counts",
+            Self::Times => "times",
+        }
+    }
+}
 
 /// The folder where everything is built and run.
 pub struct Workshop {
@@ -142,47 +171,65 @@ impl Workshop {
         }
     }
 
-    /// The driver for these sources. Kept from an earlier run if nothing it is made of changed.
-    pub fn driver(&self, source: &Source) -> Result<PathBuf, PerfError> {
+    /// The patch, the sources of the driver and the compiler. Counts are only comparable with the
+    /// same ones.
+    pub fn tool_hash(&self) -> Result<String, PerfError> {
         let perf = self.checkout.join("xtask/perf");
-        let patch = perf.join("cozo-counts.patch");
+        let mut hash = Sha256::new();
+        hash.update(tree_hash(&perf.join("driver"))?);
+        hash.update(read(&perf.join("cozo-counts.patch"))?);
+        hash.update(&self.compiler);
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
+    /// The driver for these sources. Kept from an earlier run if nothing it is made of changed.
+    pub fn driver(&self, source: &Source, purpose: Purpose) -> Result<PathBuf, PerfError> {
         let mut key = Sha256::new();
         key.update(tree_hash(&source.folder)?);
-        key.update(tree_hash(&perf.join("driver"))?);
-        key.update(read(&patch)?);
-        key.update(&self.compiler);
-        let kept = self.home.join("bin").join(format!("{:x}", key.finalize()));
+        key.update(self.tool_hash()?);
+        key.update(purpose.folder());
+        let bin = self.home.join("bin");
+        fs::create_dir_all(&bin).map_err(file_error(&bin))?;
+        let kept = bin.join(format!("{:x}", key.finalize()));
         if kept.is_file() {
+            // The time says when it was last used.
+            let file = File::open(&kept).and_then(|file| file.set_modified(SystemTime::now()));
+            file.map_err(file_error(&kept))?;
             return Ok(kept);
         }
+        forget_oldest(&bin, KEPT - 1)?;
 
         let free = self.free_disk()?;
         if free < DISK_NEEDED {
             return Err(PerfError::DiskFull { free });
         }
-        println!("building the driver for {}", source.name);
+        println!("building the driver for {} ({purpose:?})", source.name);
+        let home = self.home.join(purpose.folder());
+        fs::create_dir_all(&home).map_err(file_error(&home))?;
         let start = Instant::now();
         // What changed is known only against sources that were built. Without that, start over.
-        let unbuilt = self.home.join("unbuilt");
+        let unbuilt = home.join("unbuilt");
         if unbuilt.exists() {
             for folder in ["src", "cozo", "driver"] {
-                empty(&self.home.join(folder))?;
+                empty(&home.join(folder))?;
             }
         }
         write(&unbuilt, b"")?;
-        let changed = self.lay_out(source, &patch)?;
-        let program = self.compile(source, &changed)?;
+        let changed = self.lay_out(source, &home)?;
+        let program = self.compile(source, &changed, &home, purpose)?;
         fs::remove_file(&unbuilt).map_err(file_error(&unbuilt))?;
-        // A driver whose counters are wrong is not kept, so it is never measured with.
-        let check = run(Command::new(&program).arg("check").env_clear())?;
-        print!("{}", String::from_utf8_lossy(&check.stdout));
-        let bin = self.home.join("bin");
-        fs::create_dir_all(&bin).map_err(file_error(&bin))?;
+        if purpose == Purpose::Counts {
+            // A driver whose counters are wrong is not kept, so it is never measured with.
+            let mut check = Command::new(&program);
+            check.arg("check").env_clear().envs(COUNTING);
+            let check = run(&mut check)?;
+            print!("{}", String::from_utf8_lossy(&check.stdout));
+        }
         let unfinished = kept.with_extension("new");
         fs::copy(&program, &unfinished).map_err(file_error(&program))?;
         fs::rename(&unfinished, &kept).map_err(file_error(&unfinished))?;
         println!(
-            "built and checked in {} s, {:.1} GB of disk used\n",
+            "built in {} s, {:.1} GB of disk used\n",
             start.elapsed().as_secs(),
             (free as f64 - self.free_disk()? as f64) / 1e9
         );
@@ -191,22 +238,22 @@ impl Workshop {
 
     /// Puts the commit in `src`, the patched Cozo in `cozo` and the package of the driver in
     /// `driver`. Returns the files of all three whose content is new.
-    fn lay_out(&self, source: &Source, patch: &Path) -> Result<BTreeSet<PathBuf>, PerfError> {
+    fn lay_out(&self, source: &Source, home: &Path) -> Result<BTreeSet<PathBuf>, PerfError> {
         let lock = self.expect_cozo(source)?;
-        let mut changed = copy_changes(&source.folder, &self.home.join("src"))?;
+        let mut changed = copy_changes(&source.folder, &home.join("src"))?;
 
         let original = self.registry.join(format!("cozo-{}", self.cozo));
-        let patched = self.home.join("cozo-patched");
+        let patched = home.join("cozo-patched");
         empty(&patched)?;
         copy_changes(&original, &patched)?;
         run(Command::new("patch")
             .args(["--strip=1", "--fuzz=0", "--batch", "--input"])
-            .arg(patch)
+            .arg(self.checkout.join("xtask/perf/cozo-counts.patch"))
             .current_dir(&patched))?;
-        changed.extend(copy_changes(&patched, &self.home.join("cozo"))?);
+        changed.extend(copy_changes(&patched, &home.join("cozo"))?);
 
         let template = self.checkout.join("xtask/perf/driver");
-        let package = self.home.join("driver");
+        let package = home.join("driver");
         changed.extend(copy_changes(&template.join("src"), &package.join("src"))?);
         let commit = table(&source.folder.join("Cargo.toml"))?;
         let mut manifest = table(&template.join("Cargo.toml"))?;
@@ -249,15 +296,27 @@ impl Workshop {
         read(&path)
     }
 
-    fn compile(&self, source: &Source, changed: &BTreeSet<PathBuf>) -> Result<PathBuf, PerfError> {
+    fn compile(
+        &self,
+        source: &Source,
+        changed: &BTreeSet<PathBuf>,
+        home: &Path,
+        purpose: Purpose,
+    ) -> Result<PathBuf, PerfError> {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
         // The folder decides which `.cargo/config.toml` holds: the user's, not the checkout's.
-        let output = Command::new(cargo)
+        let mut build = Command::new(cargo);
+        build
             .args(["build", "--release", "--offline", "--message-format=json"])
-            .current_dir(self.home.join("driver"))
-            .env("CARGO_TARGET_DIR", self.home.join("build"))
-            .output()
-            .map_err(file_error(Path::new("cargo")))?;
+            .current_dir(home.join("driver"))
+            .env("CARGO_TARGET_DIR", home.join("build"));
+        if purpose == Purpose::Counts {
+            let flags = "build.rustflags=['-Cinstrument-coverage']";
+            build.args(["--features=counting", "--config", flags]);
+            // Build scripts and macros are instrumented too, and would write files.
+            build.env("LLVM_PROFILE_FILE", "/dev/null");
+        }
+        let output = build.output().map_err(file_error(Path::new("cargo")))?;
         let mut errors = String::new();
         let mut program = None;
         for message in Message::parse_stream(&output.stdout[..]) {
@@ -267,7 +326,7 @@ impl Workshop {
                 }
                 Message::CompilerArtifact(artifact) => {
                     // The packages of the registry never change.
-                    if artifact.fresh && artifact.manifest_path.starts_with(&self.home) {
+                    if artifact.fresh && artifact.manifest_path.starts_with(home) {
                         expect_unchanged(&artifact, changed)?;
                     }
                     program = artifact.executable.or(program);
@@ -305,10 +364,28 @@ impl Workshop {
         })
     }
 
-    /// Where the package is put for each run. Always the same, as paths may show in the counts.
-    pub fn run_folder(&self) -> PathBuf {
-        self.home.join("run")
+    /// Where the package is put for a run. The paths are equally long, as they may show in the
+    /// counts.
+    pub fn run_folder(&self, place: usize) -> PathBuf {
+        self.home.join(format!("run/{place:03}"))
     }
+}
+
+/// Deletes the drivers that were not used for the longest time, so that `count` are left.
+fn forget_oldest(bin: &Path, count: usize) -> Result<(), PerfError> {
+    let failed = || file_error(bin);
+    let mut drivers = Vec::new();
+    for entry in fs::read_dir(bin).map_err(failed())? {
+        let entry = entry.map_err(failed())?;
+        let used = entry.metadata().and_then(|data| data.modified());
+        drivers.push((used.map_err(failed())?, entry.path()));
+    }
+    drivers.sort_unstable();
+    let surplus = drivers.len().saturating_sub(count);
+    for (_, driver) in &drivers[..surplus] {
+        fs::remove_file(driver).map_err(file_error(driver))?;
+    }
+    Ok(())
 }
 
 /// Fails if cargo reused a build although a source file it was made from is new. The compiler

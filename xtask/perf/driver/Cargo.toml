@@ -8,6 +8,10 @@ publish = false
 
 [workspace]
 
+[features]
+# Counts work instead of taking times. Needs `-C instrument-coverage`.
+counting = []
+
 [dependencies]
 ploke-tui = { path = "../src/crates/ploke-tui" }
 ploke-core = { path = "../src/crates/ploke-core" }
@@ -22,6 +26,9 @@ serde_json = "1"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+uuid = "1"
 
 [patch.crates-io]
 cozo = { path = "../cozo" }
