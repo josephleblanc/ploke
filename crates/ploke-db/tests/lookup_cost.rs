@@ -1,7 +1,8 @@
 //! What finding one item costs must not grow with the crate.
 //!
 //! The same small module is looked at in a crate of 20 other files and in one of 80. The answers are equal, so
-//! the allocations have to be about equal too. In a file of its own, since it counts all allocations of the program.
+//! the allocations have to be equal too, but for the names of the files: a lookup reads the row of the crate, which
+//! lists them. In a file of its own, since it counts all allocations of the program.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
@@ -54,7 +55,14 @@ fn write_crate(root: &Path, files: usize) {
             "pub struct Lamp{index} {{ pub watts: u32 }}\n\
              impl Lamp{index} {{ pub fn new(watts: u32) -> Self {{ Self {{ watts }} }} }}\n\
              impl Clone for Lamp{index} {{ fn clone(&self) -> Self {{ Self::new(self.watts) }} }}\n\
-             pub fn swap(lamp: &Lamp{index}) -> u32 {{ lamp.watts }}\n"
+             pub fn swap(lamp: &Lamp{index}) -> u32 {{ lamp.watts }}\n\
+             pub enum Mode{index} {{ On, Off }}\n\
+             pub union Bits{index} {{ pub all: u32 }}\n\
+             pub type Alias{index} = Lamp{index};\n\
+             pub const SIZE{index}: u32 = 1;\n\
+             pub static TOTAL{index}: u32 = 1;\n\
+             pub trait Shine{index} {{ const WATTS: u32; type Color; fn shine(&self); }}\n\
+             macro_rules! make{index} {{ () => {{}} }}\n"
         );
         fs::create_dir_all(root.join("src/others")).expect("folder");
         write(&format!("src/others/m{index}.rs"), &text);
@@ -119,9 +127,10 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
 fn finding_an_item_costs_the_same_in_a_larger_crate() {
     let small = costs(20);
     let large = costs(80);
+    // The path of a file is two. Reading any table whole is more for each file, since each has a row in all of them.
     let grown = small
         .iter()
-        .filter(|(what, cost)| large[*what] * 10 > **cost * 12);
+        .filter(|(what, cost)| large[*what] > **cost + 60 * 3);
     let grown = grown.map(|(what, cost)| format!("{what}: {cost} -> {}", large[what]));
     let grown = grown.collect::<Vec<_>>();
     assert!(grown.is_empty(), "allocations grow:\n{}", grown.join("\n"));

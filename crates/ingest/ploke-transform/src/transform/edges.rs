@@ -121,7 +121,8 @@ pub(super) fn transform_type_impls(
     relations: &[TypeRelation],
 ) -> Result<(), TransformError> {
     let schema = &TypeImplSchema::SCHEMA;
-    let mut item_of = HashMap::new();
+    // In a file of two targets a type can lead to an item of each
+    let mut items_of = HashMap::<_, Vec<_>>::new();
     for relation in relations {
         let TypeRelation::Ordinary { source, target } = relation else {
             continue;
@@ -131,7 +132,8 @@ pub(super) fn transform_type_impls(
             | OrdinaryTypeTargetId::Enum(_)
             | OrdinaryTypeTargetId::Union(_)
             | OrdinaryTypeTargetId::TypeAlias(_) => {
-                item_of.insert(*source, AnyNodeId::from(*target));
+                let items = items_of.entry(*source).or_default();
+                items.push(AnyNodeId::from(*target));
             }
             // `impl<T> Trait for T`
             OrdinaryTypeTargetId::GenericParam(_) => {}
@@ -142,7 +144,7 @@ pub(super) fn transform_type_impls(
         let Ok(named) = OrdinaryTypeSourceId::try_from(imple.self_type) else {
             continue;
         };
-        if let Some(item) = item_of.get(&named) {
+        for item in items_of.get(&named).into_iter().flatten() {
             let row = BTreeMap::from([
                 (schema.target_id().to_string(), item.to_cozo_uuid()),
                 (schema.impl_id().to_string(), imple.id.into()),

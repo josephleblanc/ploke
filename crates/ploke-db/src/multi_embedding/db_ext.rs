@@ -2120,4 +2120,19 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
 
         Ok(())
     }
+
+    /// A kind that is not in the list would have nothing around it, and so be left out of every search.
+    #[test]
+    fn going_up_starts_from_every_kind_of_item() {
+        for kind in NodeType::primary_and_assoc_nodes()
+            .into_iter()
+            .chain([NodeType::Impl])
+        {
+            let (table, column) = (kind.relation_str(), kind.outer_column());
+            let rule = format!(
+                "outer_of[id, outer] := climbed[id], *{table}{{id, {column}: outer @ 'NOW'}}, outer != null\n"
+            );
+            assert!(ABOVE_WANTED_RULES.contains(&rule), "no rule for `{table}`");
+        }
+    }
 }

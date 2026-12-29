@@ -812,7 +812,7 @@ fn without(left: &[String], right: &[String]) -> Vec<String> {
     only
 }
 
-fn assert_stored(root: &Path) {
+fn assert_stored(root: &Path) -> Tables {
     let fixture = root.display();
     let mut output = syn_parser::try_run_phases_and_merge(root).expect("parsed");
     let trees = output.extract_module_trees();
@@ -836,6 +836,7 @@ fn assert_stored(root: &Path) {
         extra.len(),
         extra.join("\n  ")
     );
+    tables
 }
 
 #[test]
@@ -849,4 +850,26 @@ fn every_value_of_every_node_is_stored() {
     for package in packages {
         assert_stored(&package);
     }
+}
+
+/// `crate::Lamp` in a file that the library and the program share is an item of each.
+#[test]
+fn a_file_of_two_targets_belongs_to_the_types_of_both() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"two\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    for (path, text) in [
+        ("Cargo.toml", manifest),
+        ("src/lib.rs", "pub struct Lamp;\nmod shared;\n"),
+        ("src/main.rs", "struct Lamp;\nmod shared;\nfn main() {}\n"),
+        (
+            "src/shared.rs",
+            "impl crate::Lamp { pub fn glow(&self) {} }\n",
+        ),
+    ] {
+        std::fs::write(root.join(path), text).expect("write file");
+    }
+    let tables = assert_stored(&root);
+    assert_eq!(tables.of("type_impl").len(), 2);
 }

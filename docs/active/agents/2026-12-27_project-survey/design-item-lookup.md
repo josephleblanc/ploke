@@ -1,6 +1,6 @@
 # Finding one item without reading the crate: design
 
-2026-12-29, for task 3b (F112). Proposed by a sub-agent that read ploke and the source of Cozo 0.7.6 without a solution of mine. Nothing here has been run yet; the queries are untested.
+2026-12-29, for task 3b (F112). The cause, the alternatives and the first design are by a sub-agent that read ploke and the source of Cozo 0.7.6 without a solution of mine. What is built is under "Changed after counting".
 
 ## Cause
 
@@ -27,7 +27,7 @@ Kept from the design below: `module_at`, `type_impl`, the steps, the guards. Not
 
 Better queries alone were not enough: a step up, from a type to its impls, and from a path to its module have no key to look up.
 
-Still grows a little: a lookup reads the row of each crate, which lists its files. That is 2 allocations for each file, 28% more for 400 files than for 20. To look at again in task 5, when there are hundreds of crates.
+Still grows a little: a lookup reads the row of each crate, which lists its files. That is 2 allocations for each file: 2,695 for a crate of 20 files, 3,455 for one of 400. To look at again in task 5, when there are hundreds of crates.
 
 ## The first design: better queries, then tables for the other direction
 

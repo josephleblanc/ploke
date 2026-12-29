@@ -193,6 +193,15 @@ impl NodeType {
         matches!(self, Self::Method | Self::AssocConst | Self::AssocType)
     }
 
+    /// The column with the ID of what is right around the item: its impl or trait, or its module.
+    pub(crate) fn outer_column(self) -> &'static str {
+        if self.is_assoc() {
+            "owner_id"
+        } else {
+            "module_id"
+        }
+    }
+
     pub fn is_primary_or_assoc(type_name: &str) -> bool {
         Self::primary_and_assoc_nodes()
             .iter()

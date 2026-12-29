@@ -175,7 +175,7 @@ mod tests {
                 //     "Processing Node:".log_step(),
                 //     enm.name.log_name(),
                 // );
-                // let mut enm_params = enm.cozo_btree();
+                // let enm_params = enm.cozo_btree();
                 //
                 // let script = enum_schema.script_put(&enm_params);
                 // db.run_script(&script, enm_params, ScriptMutability::Mutable)

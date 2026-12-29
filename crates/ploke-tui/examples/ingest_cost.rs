@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use ploke_core::RetrievalScope;
-use ploke_db::Database;
 use ploke_db::bm25_index::bm25_service::{self, Bm25Status};
 use ploke_db::helpers::graph_resolve_exact;
+use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::neighbors::neighbors;
+use ploke_db::{Database, NodeType};
 use ploke_embed::indexer::EmbeddingProcessor;
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
@@ -31,6 +32,7 @@ use ploke_tui::chat_history::ChatHistory;
 use ploke_tui::event_bus::{EventBus, EventBusCaps};
 use syn_parser::{merge_parsed_files, try_run_phases_and_resolve};
 use tokio::sync::{Mutex, RwLock, oneshot};
+use uuid::Uuid;
 
 /// Counts what is allocated, unless times are measured.
 struct Counting;
@@ -245,6 +247,21 @@ async fn main() {
     assert_eq!(found.len(), 1, "the new function is found");
     let near = step("neighbors", async { neighbors(db, found[0].id) }).await;
     near.expect("neighbors");
+    let set = db
+        .with_active_set(|set| set.clone())
+        .expect("embedding set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    // What the indexer reads to embed every item, in pages as it does
+    step("embedding_pages", async {
+        for kind in NodeType::primary_and_assoc_nodes() {
+            let mut cursor = Uuid::nil();
+            let page = |cursor| db.get_rel_with_cursor(kind, 100, cursor).expect("a page");
+            while let Some(last) = page(cursor).last() {
+                cursor = last.id;
+            }
+        }
+    })
+    .await;
     let rag = state.rag.as_ref().expect("search service");
     // The rebuild is only queued. The service answers about its status once the index is there.
     let build = async {

@@ -231,13 +231,12 @@ pub fn graph_resolve_edges(
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
     let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
-    let assoc =
-        NodeType::primary_and_assoc_nodes().map(|kind| (kind.relation_str(), kind.is_assoc()));
-    let outer = if assoc.contains(&(relation, true)) {
-        "owner_id"
-    } else {
-        "module_id"
-    };
+    let mut kinds = NodeType::primary_and_assoc_nodes().into_iter();
+    let kind = kinds.find(|kind| kind.relation_str() == relation);
+    let kind = kind.ok_or_else(|| {
+        DbError::QueryExecution(format!("`{relation}` is no table of named items"))
+    })?;
+    let outer = kind.outer_column();
     let name_rules = NodeType::primary_and_assoc_nodes()
         .map(|kind| {
             let table = kind.relation_str();
