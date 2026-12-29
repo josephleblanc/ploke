@@ -695,11 +695,36 @@ mod parts {
                 let TypeNode::Array(node) = package.node(id.into()) else {
                     panic!("not an array");
                 };
-                node.size.clone().expect("a length")
+                node.length.0.clone()
             });
             sizes.collect::<Vec<_>>()
         });
         assert_eq!(found, [["N", "4usize", "1_024", "1 + 2"]; 2]);
+    }
+
+    /// Whether `[u8; first]` and `[u8; second]` are one type, in each edition.
+    fn same_length(first: &str, second: &str) -> [bool; 2] {
+        let lib =
+            format!("pub fn f<'a, const N: usize>(_: [u8; {first}], _: [u8; {second}]) {{}}\n");
+        both(&lib, |package| {
+            let params = package.params("f");
+            params[0] == params[1]
+        })
+    }
+
+    #[test]
+    fn length_without_layout() {
+        let lengths = [
+            ["{N+1}", "{ /* one */ N\n+ 1 // more\n }"],
+            ["A::<{N}>::B", "A :: < { N } > :: B"],
+            ["m!(a,-b)", "m!(a, -b)"],
+            ["m!({&'a b})", "m!({ & 'a b })"],
+        ];
+        for [first, second] in lengths {
+            assert_eq!(same_length(first, second), [true; 2], "{first}");
+        }
+        assert_eq!(same_length("m!(a == b)", "m!(a = = b)"), [false; 2]);
+        assert_eq!(same_length("m!(a ..= b)", "m!(a .. = b)"), [false; 2]);
     }
 }
 

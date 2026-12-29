@@ -204,7 +204,10 @@ impl Tables {
             }
             "raw_pointer_type" => format!("*{}{}", mutable("const "), self.show(&row["points_to"])),
             "slice_type" => format!("[{}]", self.show(&row["element_type"])),
-            "array_type" => format!("[{}; {}]", self.show(&row["element_type"]), row["size"]),
+            "array_type" => {
+                let element = self.show(&row["element_type"]);
+                format!("[{element}; {}]", text(&row["length"]))
+            }
             "tuple_type" => format!("({})", list("element_types", ", ")),
             "function_type" => {
                 let word = |column: &'static str| {

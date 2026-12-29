@@ -243,7 +243,7 @@ impl_type_node_from!(SliceType, Slice);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct ArrayType {
     pub element: OrdinaryTypeUseId,
-    pub size: Option<String>,
+    pub length: ConstText,
 }
 
 impl_type_node_from!(ArrayType, Array);

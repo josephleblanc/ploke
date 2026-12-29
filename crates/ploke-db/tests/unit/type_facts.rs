@@ -432,22 +432,16 @@ fn extern_crate() {
 /// The length of each array among the parameters of `f`.
 const SIZES: &str = r#"?[index, size] := *function{id, name: "f" @ 'NOW'},
     *param{function_id: id, param_index: index, type_id @ 'NOW'},
-    *array_type{type_id, size @ 'NOW'}"#;
+    *array_type{type_id, length: size @ 'NOW'}"#;
 
 #[test]
-#[ignore = "section 4: the lengths `4usize` and `1_024` are stored as null"]
 fn literal_sizes() {
     let lib = "pub fn f(_: [u8; 4], _: [u8; 4usize], _: [u8; 1_024]) {}\n";
-    assert_eq!(rows(lib, SIZES), [["0 4", "1 4", "2 1024"]; 2]);
+    assert_eq!(rows(lib, SIZES), [["0 4", "1 4usize", "2 1_024"]; 2]);
 }
 
-/// How such a length should be stored is not decided, only that it is not left out.
 #[test]
-#[ignore = "section 4: the lengths `N` and `1 + 2` are stored as null"]
 fn expression_sizes() {
     let lib = "pub fn f<const N: usize>(_: [u8; N], _: [u8; 1 + 2]) {}\n";
-    let found = rows(lib, SIZES);
-    assert_eq!(found.each_ref().map(Vec::len), [2; 2]);
-    let empty = found.map(|lines| lines.iter().filter(|line| line.ends_with("null")).count());
-    assert_eq!(empty, [0; 2]);
+    assert_eq!(rows(lib, SIZES), [["0 N", "1 1 + 2"]; 2]);
 }

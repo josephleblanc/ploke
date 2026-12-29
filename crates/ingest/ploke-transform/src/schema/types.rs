@@ -58,11 +58,12 @@ define_schema!(SliceTypeSchema {
     element_type: "Uuid",
 });
 
+// The length is the text of its tokens, such as `N`, `4usize` or `{ N + 1 }`.
 define_schema!(ArrayTypeSchema {
     "array_type",
     type_id: "Uuid",
     element_type: "Uuid",
-    size: "Int?",
+    length: "String",
 });
 
 // Tuple type schema for the cozo database.

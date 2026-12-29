@@ -15,7 +15,7 @@ field: id=Bits@lib:29.half index=1 name="half" owner_id=Bits@lib:29 type_id=[u16
 field: id=Bits@lib:29.whole index=0 name="whole" owner_id=Bits@lib:29 type_id=u32 vis_kind="inherited"
 field: id=Lamp@lib:9.name index=0 name="name" owner_id=Lamp@lib:9 type_id=&'a str vis_kind="public"
 field: id=Lamp@lib:9.other index=2 name="other" owner_id=Lamp@lib:9 type_id=Option<&'b mut Lamp<'a, 'b>> vis_kind="inherited"
-field: id=Lamp@lib:9.parts index=1 name="parts" owner_id=Lamp@lib:9 type_id=[T; null] vis_kind="inherited"
+field: id=Lamp@lib:9.parts index=1 name="parts" owner_id=Lamp@lib:9 type_id=[T; N] vis_kind="inherited"
 field: id=Mode@lib:28.Bright.level index=0 name="level" owner_id=Mode@lib:28.Bright type_id=u16 vis_kind="inherited"
 field: id=Mode@lib:28.Dim.0 index=0 owner_id=Mode@lib:28.Dim type_id=u8 vis_kind="inherited"
 field: id=Pair@shapes:11.0 index=0 owner_id=Pair@shapes:11 type_id=u8 vis_kind="public"
@@ -144,7 +144,7 @@ type_contains: child_type_id=Lamp<'a, 'a> kind="Argument" parent_type_id=Vec<Lam
 type_contains: child_type_id=Lamp<'a, 'b> kind="Referenced" parent_type_id=&'b mut Lamp<'a, 'b>
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self
 type_contains: child_type_id=Self kind="Referenced" parent_type_id=&mut Self
-type_contains: child_type_id=T kind="Element" parent_type_id=[T; null]
+type_contains: child_type_id=T kind="Element" parent_type_id=[T; N]
 type_contains: child_type_id=[u8] kind="Pointee" parent_type_id=*mut [u8]
 type_contains: child_type_id=dyn Form<Unit = u8, SIDES = 1> kind="Referenced" parent_type_id=&dyn Form<Unit = u8, SIDES = 1>
 type_contains: child_type_id=str kind="Referenced" parent_type_id=&'a str
@@ -179,7 +179,7 @@ type_use: id=FieldType of Bits@lib:29.half owner_id=Bits@lib:29.half role="Field
 type_use: id=FieldType of Bits@lib:29.whole owner_id=Bits@lib:29.whole role="FieldType" root_type_id=u32
 type_use: id=FieldType of Lamp@lib:9.name owner_id=Lamp@lib:9.name role="FieldType" root_type_id=&'a str
 type_use: id=FieldType of Lamp@lib:9.other owner_id=Lamp@lib:9.other role="FieldType" root_type_id=Option<&'b mut Lamp<'a, 'b>>
-type_use: id=FieldType of Lamp@lib:9.parts owner_id=Lamp@lib:9.parts role="FieldType" root_type_id=[T; null]
+type_use: id=FieldType of Lamp@lib:9.parts owner_id=Lamp@lib:9.parts role="FieldType" root_type_id=[T; N]
 type_use: id=FieldType of Mode@lib:28.Bright.level owner_id=Mode@lib:28.Bright.level role="FieldType" root_type_id=u16
 type_use: id=FieldType of Mode@lib:28.Dim.0 owner_id=Mode@lib:28.Dim.0 role="FieldType" root_type_id=u8
 type_use: id=FieldType of Pair@shapes:11.0 owner_id=Pair@shapes:11.0 role="FieldType" root_type_id=u8

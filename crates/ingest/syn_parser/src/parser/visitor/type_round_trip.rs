@@ -222,9 +222,12 @@ impl Printer {
                 quote!([#element])
             }
             TypeNode::Array(node) => {
-                let ArrayType { element, size } = &**node;
-                let (element, size) = (self.ty(*element), code(size.as_ref().expect("a length")));
-                quote!([#element; #size])
+                let ArrayType {
+                    element,
+                    length: ConstText(length),
+                } = &**node;
+                let (element, length) = (self.ty(*element), code(length));
+                quote!([#element; #length])
             }
             TypeNode::Tuple(node) => {
                 let TupleType { elements } = &**node;

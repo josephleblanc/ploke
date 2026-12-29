@@ -252,7 +252,7 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         id(SliceType { element: small }),
         id(ArrayType {
             element: small,
-            size: Some("3".into()),
+            length: ConstText("3".into()),
         }),
         id(TupleType {
             elements: vec![small, small],
@@ -287,7 +287,7 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         ("Named", "c1c59ece-2729-50d3-a81c-207b5c41c042"),
         ("Reference", "4df930d9-9f22-5f3f-8807-e26eadd588e4"),
         ("Slice", "e47bd1d2-bec4-5eda-a8ff-bb779cad660f"),
-        ("Array", "6d836ae2-f940-5f1a-b5a1-6585c988547e"),
+        ("Array", "343d32e3-fbff-5b51-bdae-73deb580ba1d"),
         ("Tuple", "aa81f583-20a1-5df0-98a1-02c50b1de037"),
         ("Function", "b0620e04-74e5-52b1-9dc0-5c834ede68cd"),
         ("Never", "b8defa4e-d31d-5673-b81b-9a8389a33f5e"),

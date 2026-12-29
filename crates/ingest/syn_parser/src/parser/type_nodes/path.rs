@@ -93,7 +93,7 @@ pub enum Captured {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct LifetimeName(pub String);
 
-/// The tokens of a const expression, as `proc_macro2` prints them.
+/// The tokens of a const expression. Spaces and comments of the source do not change it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
 pub struct ConstText(pub String);
 

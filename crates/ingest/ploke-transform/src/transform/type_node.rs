@@ -62,17 +62,17 @@ pub(super) fn transform_types(
             }
             TypeNode::Array(node) => {
                 let schema = ArrayTypeSchema::SCHEMA;
-                let cozo_size = node.size.as_ref().map_or(DataValue::Null, |size| {
-                    size.parse::<i64>()
-                        .map_or(DataValue::Null, |parsed| DataValue::Num(Num::Int(parsed)))
-                });
+                let ConstText(length) = &node.length;
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.element_type().to_string(),
                         node.element.to_cozo_uuid(),
                     ),
-                    (schema.size().to_string(), cozo_size),
+                    (
+                        schema.length().to_string(),
+                        DataValue::from(length.as_str()),
+                    ),
                 ]);
                 (schema.relation, params)
             }

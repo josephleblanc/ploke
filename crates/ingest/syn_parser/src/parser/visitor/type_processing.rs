@@ -12,6 +12,7 @@ use crate::parser::type_nodes::{
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use ploke_core::IdTrait as _;
+use proc_macro2::{Group, Punct, Spacing, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
     AngleBracketedGenericArguments, GenericArgument, Path, PathArguments, ReturnType, TraitBound,
@@ -220,7 +221,48 @@ fn lifetime_name(lifetime: &syn::Lifetime) -> LifetimeName {
 }
 
 fn const_text(value: &syn::Expr) -> ConstText {
-    ConstText(value.to_token_stream().to_string())
+    ConstText(token_text(value.to_token_stream()))
+}
+
+/// Two signs that are one token if no space is between them.
+const JOINED: [&str; 22] = [
+    "&&", "||", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "==", "!=", "<=", ">=",
+    "..", ".=", "::", "->", "=>", "<-",
+];
+
+/// The text of tokens, which does not depend on the spaces in the source.
+///
+/// `syn` keeps the tokens of a macro as they are, and `proc_macro2` prints `,-` and `, -` in two ways. A space
+/// inside an operator stays, since `= =` is not `==`.
+fn token_text(tokens: TokenStream) -> String {
+    fn evened(tokens: TokenStream) -> TokenStream {
+        let mut tokens = tokens.into_iter().peekable();
+        let mut parts = Vec::new();
+        while let Some(token) = tokens.next() {
+            parts.push(match token {
+                TokenTree::Group(group) => {
+                    Group::new(group.delimiter(), evened(group.stream())).into()
+                }
+                TokenTree::Punct(sign) if sign.spacing() == Spacing::Joint => {
+                    let is_joined = match tokens.peek() {
+                        Some(TokenTree::Punct(next)) => {
+                            let pair = [sign.as_char(), next.as_char()];
+                            JOINED.contains(&String::from_iter(pair).as_str())
+                        }
+                        // The `'` of a lifetime.
+                        _ => true,
+                    };
+                    match is_joined {
+                        true => sign.into(),
+                        false => Punct::new(sign.as_char(), Spacing::Alone).into(),
+                    }
+                }
+                other => other,
+            });
+        }
+        parts.into_iter().collect()
+    }
+    evened(tokens).to_string()
 }
 
 fn trait_source_from_ordinary(type_id: OrdinaryTypeUseId) -> TraitTypeUseId {
@@ -281,8 +323,8 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
         }
         Type::Array(type_array) => {
             let element = get_or_create_type(state, &type_array.elem);
-            let size = Some(type_array.len.to_token_stream().to_string());
-            state.type_node(ArrayType { element, size }).into()
+            let length = const_text(&type_array.len);
+            state.type_node(ArrayType { element, length }).into()
         }
         Type::Tuple(type_tuple) => {
             let elements = type_tuple
@@ -345,7 +387,7 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
                     syn::MacroDelimiter::Brace(_) => MacroBrackets::Brace,
                     syn::MacroDelimiter::Bracket(_) => MacroBrackets::Bracket,
                 },
-                tokens: type_macro.mac.tokens.to_string(),
+                tokens: token_text(type_macro.mac.tokens.clone()),
             });
             id.into()
         }
