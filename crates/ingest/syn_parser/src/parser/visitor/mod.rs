@@ -19,6 +19,7 @@ mod cfg_evaluator;
 pub use cfg_evaluator::ActiveCfg;
 mod code_visitor;
 mod code_visitor_syn1;
+mod own_spans;
 mod state;
 mod supported_syntax;
 #[cfg(test)]
@@ -27,6 +28,8 @@ mod type_processing;
 mod type_processing_syn1;
 #[cfg(test)]
 mod type_round_trip;
+
+use own_spans::with_own_spans;
 
 pub use code_visitor::CodeVisitor;
 pub use state::VisitorState;
@@ -1298,12 +1301,15 @@ fn debug_relationships(visitor: &CodeVisitor<'_>) {
     }
 }
 
-/// The threads that parse. Parsing and visiting call themselves for each level of nesting, and a debug build
-/// takes about 50 KB for one, so the usual 2 MB overflow on the types of `typenum`. This is enough for more than
-/// 1,000 levels. Memory that a thread does not use is only reserved.
+/// The stack of a thread that parses. Parsing and visiting call themselves for each level of nesting, and a
+/// debug build takes about 50 KB for one, so the usual 2 MB overflow on the types of `typenum`. This is enough
+/// for more than 1,000 levels. Memory that a thread does not use is only reserved.
+const PARSE_STACK_BYTES: usize = 64 * 1024 * 1024;
+
+/// The threads that parse files.
 static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>> =
     LazyLock::new(|| {
-        let threads = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);
+        let threads = rayon::ThreadPoolBuilder::new().stack_size(PARSE_STACK_BYTES);
         threads.build()
     });
 
@@ -1407,21 +1413,24 @@ fn parse_input(
     input: ParseInput,
 ) -> Result<ParsedCodeGraph, SynParserError> {
     let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
-    analyze_file_phase2(
-        input.file_path.clone(),
-        package_path,
-        crate_context.namespace,
-        input.logical_path,
-        #[cfg(feature = "cfg_eval")]
-        crate_context,
-    )
-    .map_err(|error| {
-        let error = error.in_file(input.file_path.clone());
-        if !input.is_optional {
-            return error;
-        }
-        let path = input.file_path;
-        SynParserError::OptionalFile(Box::new(UnparsedFile { path, error }))
+    // An error reads its place in the file from a span, so it is converted in here.
+    with_own_spans(|| {
+        analyze_file_phase2(
+            input.file_path.clone(),
+            package_path,
+            crate_context.namespace,
+            input.logical_path,
+            #[cfg(feature = "cfg_eval")]
+            crate_context,
+        )
+        .map_err(|error| {
+            let error = error.in_file(input.file_path.clone());
+            if !input.is_optional {
+                return error;
+            }
+            let path = input.file_path;
+            SynParserError::OptionalFile(Box::new(UnparsedFile { path, error }))
+        })
     })
 }
 
