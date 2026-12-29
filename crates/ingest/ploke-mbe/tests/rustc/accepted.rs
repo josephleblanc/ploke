@@ -456,3 +456,105 @@ macro_rules! literal_ranges {
     ($a:literal, $b:literal) => { patterns! { $a..=$b, $a | $b, $a.., $a } };
 }
 literal_ranges! { 1, 2 }
+
+// A doc comment in a call is the attribute with a raw text.
+macro_rules! doc_texts {
+    (#[doc = r" One"] $($r:tt)*) => { sink! { raw one } };
+    (#[doc = " Two"] $($r:tt)*) => { sink! { plain two } };
+    (#[doc = r#" a "b" "#] $($r:tt)*) => { sink! { with quotes } };
+    (#[doc = r##" a "# "##] $($r:tt)*) => { sink! { with hashes } };
+    (#![doc = r" In"] $($r:tt)*) => { sink! { inner } };
+    (#[doc = $t:literal] $($r:tt)*) => { sink! { other $t } };
+}
+doc_texts! { /// One
+}
+doc_texts! { #[doc = r" One"] }
+doc_texts! { #[doc = " One"] }
+doc_texts! { /// Two
+}
+doc_texts! { #[doc = " Two"] }
+doc_texts! { /** a "b" */ }
+doc_texts! { /** a "# */ }
+doc_texts! { //! In
+}
+
+// What stands behind a fragment does not belong to it.
+macro_rules! meta_then { ($m:meta $($r:tt)*) => { trees! { $m then $($r)* } }; }
+meta_then! { a => b }
+meta_then! { a::b => c }
+meta_then! { a(b) => c }
+meta_then! { a = "b" => c }
+meta_then! { unsafe(a) => b }
+meta_then! { a == b }
+meta_then! { a, b }
+meta_then! { a + b }
+
+macro_rules! stmt_then { ($s:stmt => $($r:tt)*) => { trees! { $s then $($r)* } }; }
+stmt_then! { let a => b }
+stmt_then! { let a: u8 => b }
+stmt_then! { let a = 1 => b }
+stmt_then! { a => b }
+stmt_then! { a = b => c }
+stmt_then! { m!(a) => b }
+stmt_then! { struct S; => b }
+stmt_then! { return => b }
+
+macro_rules! expr_then { ($e:expr => $($r:tt)*) => { trees! { $e then $($r)* } }; }
+expr_then! { a => b }
+expr_then! { a = 1 => b }
+expr_then! { a == 1 => b }
+expr_then! { |x| x => b }
+expr_then! { return => b }
+expr_then! { break => b }
+expr_then! { a as u8 => b }
+expr_then! { a.. => b }
+expr_then! { a..=b => c }
+expr_then! { a < b => c }
+
+macro_rules! ty_then {
+    ($t:ty => $($r:tt)*) => { trees! { $t arrow $($r)* } };
+    ($t:ty = $($r:tt)*) => { trees! { $t equals $($r)* } };
+    ($t:ty | $($r:tt)*) => { trees! { $t or $($r)* } };
+    ($t:ty : $($r:tt)*) => { trees! { $t colon $($r)* } };
+    ($t:ty as $($r:tt)*) => { trees! { $t as $($r)* } };
+    ($t:ty [$($r:tt)*]) => { trees! { $t square $($r)* } };
+    ($t:ty { $($r:tt)* }) => { trees! { $t curly $($r)* } };
+}
+ty_then! { u8 => b }
+ty_then! { dyn A => b }
+ty_then! { fn(A) -> B => c }
+ty_then! { Fn(A) -> B => c }
+ty_then! { impl A + 'b => c }
+ty_then! { A<B> => c }
+ty_then! { A = b }
+ty_then! { A<B> = c }
+ty_then! { A | b }
+ty_then! { A: b }
+ty_then! { &'a A as b }
+ty_then! { A [b] }
+ty_then! { A { b } }
+
+macro_rules! path_then {
+    ($p:path => $($r:tt)*) => { trees! { $p arrow $($r)* } };
+    ($p:path = $($r:tt)*) => { trees! { $p equals $($r)* } };
+    ($p:path : $($r:tt)*) => { trees! { $p colon $($r)* } };
+    ($p:path { $($r:tt)* }) => { trees! { $p curly $($r)* } };
+}
+path_then! { a::b => c }
+path_then! { a<b> => c }
+path_then! { a = b }
+path_then! { a: b }
+path_then! { a::b { c } }
+
+macro_rules! pat_then {
+    ($p:pat => $($r:tt)*) => { trees! { $p arrow $($r)* } };
+    ($p:pat = $($r:tt)*) => { trees! { $p equals $($r)* } };
+    ($p:pat if $($r:tt)*) => { trees! { $p if $($r)* } };
+    ($p:pat in $($r:tt)*) => { trees! { $p in $($r)* } };
+}
+pat_then! { a => b }
+pat_then! { 1.. => b }
+pat_then! { a | b => c }
+pat_then! { a = b }
+pat_then! { a if b }
+pat_then! { a in b }

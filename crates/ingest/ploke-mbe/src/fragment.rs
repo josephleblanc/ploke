@@ -85,7 +85,7 @@ impl<'a> Streams<'a> {
             Kind::Expr | Kind::Expr2021 => stream.parse::<Expr>().map(drop),
             Kind::Guard => guard(stream),
             Kind::Item => stream.parse::<Item>().map(drop),
-            Kind::Meta => stream.parse::<Meta>().map(drop),
+            Kind::Meta => meta(stream),
             Kind::Pat => Pat::parse_multi_with_leading_vert(stream).map(drop),
             Kind::PatParam => Pat::parse_single(stream).map(drop),
             Kind::Path => path(stream),
@@ -271,6 +271,20 @@ fn ty(stream: ParseStream) -> syn::Result<()> {
     }
 }
 
+/// For `syn` also `=>` and `==` start with a `=`.
+fn has_value(stream: ParseStream) -> bool {
+    stream.peek(Token![=]) && !stream.peek(Token![=>]) && !stream.peek(Token![==])
+}
+
+fn meta(stream: ParseStream) -> syn::Result<()> {
+    let ahead = stream.fork();
+    if ahead.call(Path::parse_mod_style).is_ok() && ahead.peek(Token![=]) && !has_value(&ahead) {
+        stream.advance_to(&ahead);
+        return Ok(());
+    }
+    stream.parse::<Meta>().map(drop)
+}
+
 fn guard(stream: ParseStream) -> syn::Result<()> {
     stream.parse::<Token![if]>()?;
     stream.parse::<Expr>().map(drop)
@@ -320,7 +334,8 @@ fn binding(stream: ParseStream) -> syn::Result<()> {
     if stream.parse::<Option<Token![:]>>()?.is_some() {
         stream.parse::<Type>()?;
     }
-    if stream.parse::<Option<Token![=]>>()?.is_some() {
+    if has_value(stream) {
+        stream.parse::<Token![=]>()?;
         stream.parse::<Expr>()?;
         if stream.parse::<Option<Token![else]>>()?.is_some() {
             stream.parse::<Block>()?;

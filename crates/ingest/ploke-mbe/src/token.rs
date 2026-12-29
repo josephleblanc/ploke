@@ -34,8 +34,7 @@ pub enum TokenKind {
     Lifetime(Arc<str>),
     /// As it is written.
     Literal(Arc<str>),
-    /// The text of a doc comment, as a string literal. The comment is `#[doc = "text"]`, and only this is not as
-    /// written.
+    /// The text of a doc comment, as a raw literal. The comment is `#[doc = r"text"]`, and only this is not as written.
     DocText(Arc<str>),
     /// `$crate`
     Crate(CrateName),
@@ -177,6 +176,8 @@ impl Token {
         match (self.kind(), other.kind()) {
             (Some(TokenKind::Punct(one, _)), Some(TokenKind::Punct(two, _))) => one == two,
             (Some(TokenKind::Crate(_)), Some(TokenKind::Crate(_))) => true,
+            (Some(TokenKind::DocText(one)), Some(TokenKind::Literal(two)))
+            | (Some(TokenKind::Literal(one)), Some(TokenKind::DocText(two))) => one == two,
             (Some(one), Some(two)) => one == two,
             _ => false,
         }
