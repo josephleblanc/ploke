@@ -61,14 +61,18 @@
 1 enum crate::tls::InnerVersion
 1 enum crate::tls::TlsBackend
 1 fn crate::_assert_impls
+3 fn crate::async_impl::body::__assert_not_repr_packed
 1 fn crate::async_impl::body::box_err
 1 fn crate::async_impl::body::boxed
 1 fn crate::async_impl::body::response
 1 fn crate::async_impl::body::total_timeout
 1 fn crate::async_impl::body::with_read_timeout
+2 fn crate::async_impl::client::__assert_not_repr_packed
 1 fn crate::async_impl::client::default_rustls_crypto_provider
 1 fn crate::async_impl::request::extract_authority
 1 fn crate::async_impl::request::fmt_request_fields
+1 fn crate::connect::rustls_tls_conn::__assert_not_repr_packed
+1 fn crate::connect::sealed::__assert_not_repr_packed
 1 fn crate::connect::with_timeout
 1 fn crate::error::body
 1 fn crate::error::builder
@@ -107,6 +111,16 @@
 1 impl crate::async_impl::body::<Default for Body>
 5 impl crate::async_impl::body::<From for Body>
 1 impl crate::async_impl::body::<HttpBody for Body>
+1 impl crate::async_impl::body::<IntoBytesBody>
+1 impl crate::async_impl::body::<MustNotImplDrop for IntoBytesBody>
+1 impl crate::async_impl::body::<MustNotImplDrop for ReadTimeoutBody>
+3 impl crate::async_impl::body::<MustNotImplDrop for T>
+1 impl crate::async_impl::body::<MustNotImplDrop for TotalTimeoutBody>
+1 impl crate::async_impl::body::<ReadTimeoutBody>
+1 impl crate::async_impl::body::<TotalTimeoutBody>
+1 impl crate::async_impl::body::<Unpin for IntoBytesBody>
+1 impl crate::async_impl::body::<Unpin for ReadTimeoutBody>
+1 impl crate::async_impl::body::<Unpin for TotalTimeoutBody>
 1 impl crate::async_impl::client::<Client>
 2 impl crate::async_impl::client::<ClientBuilder>
 1 impl crate::async_impl::client::<ClientRef>
@@ -124,12 +138,17 @@
 1 impl crate::async_impl::client::<Default for ClientBuilder>
 1 impl crate::async_impl::client::<Future for Pending>
 1 impl crate::async_impl::client::<Future for PendingRequest>
-1 impl crate::async_impl::client::<Pending>
-1 impl crate::async_impl::client::<PendingRequest>
+1 impl crate::async_impl::client::<MustNotImplDrop for Pending>
+1 impl crate::async_impl::client::<MustNotImplDrop for PendingRequest>
+2 impl crate::async_impl::client::<MustNotImplDrop for T>
+2 impl crate::async_impl::client::<Pending>
+2 impl crate::async_impl::client::<PendingRequest>
 1 impl crate::async_impl::client::<Service for &Client>
 1 impl crate::async_impl::client::<Service for Client>
 1 impl crate::async_impl::client::<Service for HyperService>
 1 impl crate::async_impl::client::<TrivialClone for Accepts> (derived)
+1 impl crate::async_impl::client::<Unpin for Pending>
+1 impl crate::async_impl::client::<Unpin for PendingRequest>
 1 impl crate::async_impl::request::<Debug for Request>
 1 impl crate::async_impl::request::<Debug for RequestBuilder>
 1 impl crate::async_impl::request::<Request>
@@ -169,12 +188,20 @@
 1 impl crate::connect::<TlsInfoFactory for TokioIo>
 1 impl crate::connect::<TlsInfoFactory for UnixStream>
 4 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>
+1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for RustlsTlsConn>
+1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for T>
 1 impl crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>
+1 impl crate::connect::rustls_tls_conn::<RustlsTlsConn>
 1 impl crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>
+1 impl crate::connect::rustls_tls_conn::<Unpin for RustlsTlsConn>
 1 impl crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>
+1 impl crate::connect::sealed::<Conn>
 1 impl crate::connect::sealed::<Connection for Conn>
 1 impl crate::connect::sealed::<Debug for Unnameable> (derived)
+1 impl crate::connect::sealed::<MustNotImplDrop for Conn>
+1 impl crate::connect::sealed::<MustNotImplDrop for T>
 1 impl crate::connect::sealed::<Read for Conn>
+1 impl crate::connect::sealed::<Unpin for Conn>
 1 impl crate::connect::sealed::<Write for Conn>
 1 impl crate::connect::uds::<UnixSocketProvider for &Path>
 1 impl crate::connect::uds::<UnixSocketProvider for &str>
@@ -344,6 +371,12 @@
 1 method crate::async_impl::body::<HttpBody for Body>::is_end_stream
 1 method crate::async_impl::body::<HttpBody for Body>::poll_frame
 1 method crate::async_impl::body::<HttpBody for Body>::size_hint
+1 method crate::async_impl::body::<IntoBytesBody>::project
+1 method crate::async_impl::body::<IntoBytesBody>::project_ref
+1 method crate::async_impl::body::<ReadTimeoutBody>::project
+1 method crate::async_impl::body::<ReadTimeoutBody>::project_ref
+1 method crate::async_impl::body::<TotalTimeoutBody>::project
+1 method crate::async_impl::body::<TotalTimeoutBody>::project_ref
 1 method crate::async_impl::client::<Client>::builder
 1 method crate::async_impl::client::<Client>::delete
 1 method crate::async_impl::client::<Client>::execute
@@ -442,7 +475,11 @@
 1 method crate::async_impl::client::<Future for PendingRequest>::poll
 1 method crate::async_impl::client::<Pending>::inner
 1 method crate::async_impl::client::<Pending>::new_err
+1 method crate::async_impl::client::<Pending>::project
+1 method crate::async_impl::client::<Pending>::project_ref
 1 method crate::async_impl::client::<PendingRequest>::in_flight
+1 method crate::async_impl::client::<PendingRequest>::project
+1 method crate::async_impl::client::<PendingRequest>::project_ref
 1 method crate::async_impl::client::<PendingRequest>::read_timeout
 1 method crate::async_impl::client::<PendingRequest>::total_timeout
 1 method crate::async_impl::client::<Service for &Client>::call
@@ -550,12 +587,16 @@
 1 method crate::connect::TlsInfoFactory::tls_info
 4 method crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>::connected
 1 method crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>::poll_read
+1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project
+1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project_ref
 1 method crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>::tls_info
 1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::is_write_vectored
 1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_flush
 1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_shutdown
 1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write
 1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write_vectored
+1 method crate::connect::sealed::<Conn>::project
+1 method crate::connect::sealed::<Conn>::project_ref
 1 method crate::connect::sealed::<Connection for Conn>::connected
 1 method crate::connect::sealed::<Debug for Unnameable>::fmt (derived)
 1 method crate::connect::sealed::<Read for Conn>::poll_read
@@ -811,8 +852,11 @@
 1 mod crate::util
 1 struct crate::async_impl::body::Body
 1 struct crate::async_impl::body::IntoBytesBody
+3 struct crate::async_impl::body::Projection
+3 struct crate::async_impl::body::ProjectionRef
 1 struct crate::async_impl::body::ReadTimeoutBody
 1 struct crate::async_impl::body::TotalTimeoutBody
+3 struct crate::async_impl::body::__Origin
 1 struct crate::async_impl::client::Accepts
 1 struct crate::async_impl::client::Client
 1 struct crate::async_impl::client::ClientBuilder
@@ -821,6 +865,9 @@
 1 struct crate::async_impl::client::HyperService
 1 struct crate::async_impl::client::Pending
 1 struct crate::async_impl::client::PendingRequest
+2 struct crate::async_impl::client::Projection
+2 struct crate::async_impl::client::ProjectionRef
+2 struct crate::async_impl::client::__Origin
 1 struct crate::async_impl::request::Request
 1 struct crate::async_impl::request::RequestBuilder
 1 struct crate::async_impl::response::Response
@@ -829,9 +876,15 @@
 1 struct crate::config::TotalTimeout
 1 struct crate::connect::ConnectorBuilder
 1 struct crate::connect::ConnectorService
+1 struct crate::connect::rustls_tls_conn::Projection
+1 struct crate::connect::rustls_tls_conn::ProjectionRef
 1 struct crate::connect::rustls_tls_conn::RustlsTlsConn
+1 struct crate::connect::rustls_tls_conn::__Origin
 1 struct crate::connect::sealed::Conn
+1 struct crate::connect::sealed::Projection
+1 struct crate::connect::sealed::ProjectionRef
 1 struct crate::connect::sealed::Unnameable
+1 struct crate::connect::sealed::__Origin
 1 struct crate::connect::uds::Internal
 1 struct crate::connect::verbose::Vectored
 1 struct crate::connect::verbose::Verbose
@@ -870,10 +923,14 @@
 1 struct crate::tls::TlsInfo
 1 struct crate::tls::Version
 1 struct crate::util::Escape
+3 trait crate::async_impl::body::MustNotImplDrop
+2 trait crate::async_impl::client::MustNotImplDrop
 1 trait crate::config::RequestConfigValue
 1 trait crate::connect::AsyncConn
 1 trait crate::connect::AsyncConnWithInfo
 1 trait crate::connect::TlsInfoFactory
+1 trait crate::connect::rustls_tls_conn::MustNotImplDrop
+1 trait crate::connect::sealed::MustNotImplDrop
 1 trait crate::connect::uds::UnixSocketProvider
 1 trait crate::dns::resolve::IntoResolve
 1 trait crate::dns::resolve::Resolve

@@ -1,6 +1,6 @@
 # Unattended work order
 
-**Active: the owner said go on 2026-12-29.** Branch `nomon/pipeline-tests`, from `nomon/ingestion-fixes`. Replaces [last night's](RUN-2026-12-28.md). Read this whole file at the start of every work session, after every context
+**Ended 2026-12-29: the owner reviews.** Started when the owner said go on the same day. Branch `nomon/pipeline-tests`, from `nomon/ingestion-fixes`. Replaces [last night's](RUN-2026-12-28.md). Read this whole file at the start of every work session, after every context
 summary, and before choosing a task. Record state here and in [TASKS.md](TASKS.md), not only in the conversation.
 
 ## Direction
@@ -32,7 +32,7 @@ From the owner:
 | 3c | **Turned down.** F116: status of a single loaded package shows new members | See the log, 2026-12-29 |
 | 3e | **Done.** F123: doc comments and attributes that the parser drops (fields, variants, impls, imports), `where T: 'a`, the visibility of `extern crate`, the default of a const parameter. With the last commit of task 3, so that the schema changes once | The ignored test of doc comments passes; `nodes_as_rows` covers the new fields |
 | 4a | **Done.** F133: threads that parse, and those that check an edit, let go of the text they have read [found by the design for 4; its step 1] | Memory after indexing the same package many times does not grow; measured |
-| 4 | Macro expansion ([design](design-macros.md), 12 steps; the target is in the [first design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
+| 4 | **Steps 1 to 9 of 12 built; review of 8 and 9 due.** Macro expansion ([design](design-macros.md), 12 steps; the target is in the [first design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
 | 5 | Dependencies as full packages: each locked version parsed once, read-only, links across packages | Size, time and memory are measured before it is on by default. An ADR replaces ADR-003 |
 | 6 | Trait resolution: which impls apply to a type, with the type inference that calls need | Design first, then checked against rustc |
 | 7 | Call graph from scratch ([design](design-call-graph.md)) | Needs 4 to 6 |
@@ -255,6 +255,20 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   A fault of mine in the rework: files that no build has, such as the tests of `tokio` without its feature `full`, lost 2,497 items. The count over all packages showed it; no test did, so there is one now.
   Result over all packages: 154 items more in five packages, none less, no ID of a written item lost, the same time (98.8 and 98.5 s). The numbers for the 12 crates did not change.
   Not covered: a definition that only an attribute macro makes. The question whether a restated item may be edited (`pin_project!`) stays open for the owner; until then the strict answer holds, now also for docs and `pub` that a macro cut off.
+- 2026-12-29: **Suites for the rework of step 8 and for step 9**: no test fails that passed before, 30 new tests. All 1,237 downloaded packages (without `windows`): 11,410,738 -> 13,850,900 rows, none stores less, storing one again changes nothing, the same five do not parse. `ploke-eval` only compiles; its tests were last run at step 2.
+  Still due: a review by a new sub-agent of both, before step 10.
+  The run ends here. The owner is back and asked for a report in the form of the one on `wren/run`: "Ploke: nomon's run, progress review" (Claude doc, https://claude.ai/artifact/E58cxW7DV4yAhdMm7ScRki). `wren/run` starts from the same commit (`69c448be0`) and did the same tasks; a trial merge conflicts in 109 files. **No new task before the owner has decided which branch goes on.** F139 and F140 were found there and hold here too, F139 checked by reading.
+- 2026-12-29: **Task 4, step 9**: macros of dependencies are expanded.
+  Before: `bitflags! { .. }` or `pin_project! { .. }` was one row with the reason "the macro is from another package". After: the struct, its methods and constants are in the graph, with the call and the package that has the macro. The source comes from Cargo's folder on this machine, in the version of the lock file. If it is not there, the row says so; ploke downloads nothing. Unchanged: procedural macros and build scripts never run, and items of the dependency itself are not in the graph (task 5).
+  Existing databases have to be indexed again: `macro_call` has the package, and the reason of a gap is a row in `macro_gap` (cause, package, detail) and no longer an English sentence.
+  All packages: 897,245 -> 1,025,173 items, 57,345 -> 479,720 expanded calls. 603 calls of 1,237 packages have a macro name that is not found.
+  Against rustc: `reqwest` had 14 items missing, now 0 of 1,007. The comparison now looks into `const _` blocks too; it did not see 560 items of rustc's before.
+  **Cost**, release build: `semver`, `syn`, a workspace of 30 crates, generated packages: none outside the spread. `tokio`: +2% rows, up to +3% time and memory.
+  Packages that use macros of large dependencies pay for reading those: `anstream` 26 -> 400 ms, `toml_edit` 77 -> 560 ms, `objc2-quartz-core` 30 -> 2,500 ms. `objc2-ui-kit` has 131,000 calls of such macros and goes from 1.1 to 6 s. All packages together: 101 -> 211 s on a machine that was slower that day.
+  The first version took 469 s, since it read every dependency with all its own dependencies. Now it reads what a name needs. The IDs are the same with both.
+  **Found on the way:** packages that depend on each other in tests made the first version run until the memory was full. `use cached::proc_macro::cached` (an attribute) hid the `macro_rules! cached` from `cached!`; rustc skips attributes there, and now ploke does.
+- 2026-12-29: **Rework of step 8** after the review. The reviewer compared 43 small programs with rustc. Now 31 agree; rustc itself refuses 7, so there is nothing to agree with; 4 cannot be judged by that comparison (it gives ploke no dependency, or asks rustc for one build only); 1 is F138, which fails the package with an error.
+  Before, for example: a macro behind `mod a` was found although `a` is private; a name that has another meaning in tests got only one of them; `pub(in path)` could stop ploke. After: each is a test. A search or lookup now also says if the macro means something else in another target, or if that is not certain.
 - 2026-12-29: **Review of macro steps 7 and 8: "no" for both, reworked before step 9 goes on.** "Yes" for the fixes of F134 and F137.
   Step 7, fixed now: since macros are expanded, a method written in a file could not be edited if a macro had made one of the same name in the same module, for another type. Before my step 7 it could. The reviewer counted 2,662 of 45,163 written methods, in 83 of 282 packages; `tokio` has 53. After: the type is compared first. Test: `a_written_method_beside_made_ones_can_be_edited`.
   Step 7, open: a call whose expansion is not certain, or differs between targets, is stored so, but search and lookup do not say it. The reason of a gap is stored as an English sentence, not as a kind and a name.

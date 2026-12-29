@@ -22,6 +22,7 @@
 1 assoc type crate::net::addr::sealed::ToSocketAddrsPriv::Iter
 1 assoc type crate::util::cacheline::<Deref for CachePadded>::Target
 1 const crate::runtime::context::CONTEXT
+1 const crate::runtime::context::__RUST_STD_INTERNAL_INIT
 1 const crate::runtime::park::CURRENT_PARKER
 1 const crate::runtime::park::EMPTY
 1 const crate::runtime::park::NOTIFIED
@@ -41,6 +42,7 @@
 1 fn crate::runtime::driver::create_clock
 1 fn crate::runtime::driver::create_io_stack
 1 fn crate::runtime::driver::create_time_driver
+1 fn crate::runtime::park::__rust_std_internal_init_fn
 1 fn crate::runtime::park::clone
 1 fn crate::runtime::park::drop_waker
 1 fn crate::runtime::park::unparker_to_raw_waker

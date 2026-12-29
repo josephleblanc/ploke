@@ -8,6 +8,7 @@
 1 const crate::latch::SLEEPY
 1 const crate::latch::UNSET
 1 const crate::registry::WORKER_THREAD_STATE
+1 const crate::registry::__RUST_STD_INTERNAL_INIT
 1 const crate::sleep::ROUNDS_UNTIL_SLEEPING
 1 const crate::sleep::ROUNDS_UNTIL_SLEEPY
 1 const crate::sleep::counters::INACTIVE_SHIFT

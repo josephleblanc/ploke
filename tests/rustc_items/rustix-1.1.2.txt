@@ -149,9 +149,44 @@
 1 assoc const crate::ioctl::patterns::<Ioctl for NoArg>::IS_MUTATING
 1 assoc const crate::ioctl::patterns::<Ioctl for Setter>::IS_MUTATING
 1 assoc const crate::ioctl::patterns::<Ioctl for Updater>::IS_MUTATING
+1 assoc type crate::backend::io::types::<BitAnd for DupFlags>::Output
+1 assoc type crate::backend::io::types::<BitAnd for FdFlags>::Output
+3 assoc type crate::backend::io::types::<BitAnd for InternalBitFlags>::Output
+1 assoc type crate::backend::io::types::<BitAnd for ReadWriteFlags>::Output
+1 assoc type crate::backend::io::types::<BitOr for DupFlags>::Output
+1 assoc type crate::backend::io::types::<BitOr for FdFlags>::Output
+3 assoc type crate::backend::io::types::<BitOr for InternalBitFlags>::Output
+1 assoc type crate::backend::io::types::<BitOr for ReadWriteFlags>::Output
+1 assoc type crate::backend::io::types::<BitXor for DupFlags>::Output
+1 assoc type crate::backend::io::types::<BitXor for FdFlags>::Output
+3 assoc type crate::backend::io::types::<BitXor for InternalBitFlags>::Output
+1 assoc type crate::backend::io::types::<BitXor for ReadWriteFlags>::Output
 1 assoc type crate::backend::io::types::<Flags for DupFlags>::Bits
 1 assoc type crate::backend::io::types::<Flags for FdFlags>::Bits
 1 assoc type crate::backend::io::types::<Flags for ReadWriteFlags>::Bits
+3 assoc type crate::backend::io::types::<FromStr for InternalBitFlags>::Err
+1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::IntoIter
+1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::Item
+1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::IntoIter
+1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::Item
+3 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::IntoIter
+3 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::Item
+1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::IntoIter
+1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::Item
+1 assoc type crate::backend::io::types::<Not for DupFlags>::Output
+1 assoc type crate::backend::io::types::<Not for FdFlags>::Output
+3 assoc type crate::backend::io::types::<Not for InternalBitFlags>::Output
+1 assoc type crate::backend::io::types::<Not for ReadWriteFlags>::Output
+1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Internal
+1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Primitive
+1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Internal
+1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Primitive
+1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Internal
+1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Primitive
+1 assoc type crate::backend::io::types::<Sub for DupFlags>::Output
+1 assoc type crate::backend::io::types::<Sub for FdFlags>::Output
+3 assoc type crate::backend::io::types::<Sub for InternalBitFlags>::Output
+1 assoc type crate::backend::io::types::<Sub for ReadWriteFlags>::Output
 2 assoc type crate::buffer::<Sealed for &Vec>::Output
 1 assoc type crate::buffer::<Sealed for &[MaybeUninit; _]>::Output
 1 assoc type crate::buffer::<Sealed for &[MaybeUninit]>::Output
@@ -340,36 +375,119 @@
 1 impl crate::backend::io::errno::<PartialEq for Errno> (derived)
 1 impl crate::backend::io::errno::<StructuralPartialEq for Errno> (derived)
 1 impl crate::backend::io::errno::<TrivialClone for Errno> (derived)
+3 impl crate::backend::io::types::<AsRef for InternalBitFlags>
+1 impl crate::backend::io::types::<Binary for DupFlags>
+1 impl crate::backend::io::types::<Binary for FdFlags>
+3 impl crate::backend::io::types::<Binary for InternalBitFlags>
+1 impl crate::backend::io::types::<Binary for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitAnd for DupFlags>
+1 impl crate::backend::io::types::<BitAnd for FdFlags>
+3 impl crate::backend::io::types::<BitAnd for InternalBitFlags>
+1 impl crate::backend::io::types::<BitAnd for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitAndAssign for DupFlags>
+1 impl crate::backend::io::types::<BitAndAssign for FdFlags>
+3 impl crate::backend::io::types::<BitAndAssign for InternalBitFlags>
+1 impl crate::backend::io::types::<BitAndAssign for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitOr for DupFlags>
+1 impl crate::backend::io::types::<BitOr for FdFlags>
+3 impl crate::backend::io::types::<BitOr for InternalBitFlags>
+1 impl crate::backend::io::types::<BitOr for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitOrAssign for DupFlags>
+1 impl crate::backend::io::types::<BitOrAssign for FdFlags>
+3 impl crate::backend::io::types::<BitOrAssign for InternalBitFlags>
+1 impl crate::backend::io::types::<BitOrAssign for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitXor for DupFlags>
+1 impl crate::backend::io::types::<BitXor for FdFlags>
+3 impl crate::backend::io::types::<BitXor for InternalBitFlags>
+1 impl crate::backend::io::types::<BitXor for ReadWriteFlags>
+1 impl crate::backend::io::types::<BitXorAssign for DupFlags>
+1 impl crate::backend::io::types::<BitXorAssign for FdFlags>
+3 impl crate::backend::io::types::<BitXorAssign for InternalBitFlags>
+1 impl crate::backend::io::types::<BitXorAssign for ReadWriteFlags>
 1 impl crate::backend::io::types::<Clone for DupFlags> (derived)
 1 impl crate::backend::io::types::<Clone for FdFlags> (derived)
+3 impl crate::backend::io::types::<Clone for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<Clone for ReadWriteFlags> (derived)
 1 impl crate::backend::io::types::<Copy for DupFlags> (derived)
 1 impl crate::backend::io::types::<Copy for FdFlags> (derived)
+3 impl crate::backend::io::types::<Copy for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<Copy for ReadWriteFlags> (derived)
 1 impl crate::backend::io::types::<Debug for DupFlags> (derived)
 1 impl crate::backend::io::types::<Debug for FdFlags> (derived)
+3 impl crate::backend::io::types::<Debug for InternalBitFlags>
 1 impl crate::backend::io::types::<Debug for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<DupFlags>
+3 impl crate::backend::io::types::<Default for InternalBitFlags>
+3 impl crate::backend::io::types::<Display for InternalBitFlags>
+3 impl crate::backend::io::types::<DupFlags>
 1 impl crate::backend::io::types::<Eq for DupFlags> (derived)
 1 impl crate::backend::io::types::<Eq for FdFlags> (derived)
+3 impl crate::backend::io::types::<Eq for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<Eq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<FdFlags>
+1 impl crate::backend::io::types::<Extend for DupFlags>
+1 impl crate::backend::io::types::<Extend for FdFlags>
+3 impl crate::backend::io::types::<Extend for InternalBitFlags>
+1 impl crate::backend::io::types::<Extend for ReadWriteFlags>
+3 impl crate::backend::io::types::<FdFlags>
 1 impl crate::backend::io::types::<Flags for DupFlags>
 1 impl crate::backend::io::types::<Flags for FdFlags>
 1 impl crate::backend::io::types::<Flags for ReadWriteFlags>
+3 impl crate::backend::io::types::<From for InternalBitFlags>
+1 impl crate::backend::io::types::<FromIterator for DupFlags>
+1 impl crate::backend::io::types::<FromIterator for FdFlags>
+3 impl crate::backend::io::types::<FromIterator for InternalBitFlags>
+1 impl crate::backend::io::types::<FromIterator for ReadWriteFlags>
+3 impl crate::backend::io::types::<FromStr for InternalBitFlags>
 1 impl crate::backend::io::types::<Hash for DupFlags> (derived)
 1 impl crate::backend::io::types::<Hash for FdFlags> (derived)
+3 impl crate::backend::io::types::<Hash for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<Hash for ReadWriteFlags> (derived)
+9 impl crate::backend::io::types::<InternalBitFlags>
+1 impl crate::backend::io::types::<IntoIterator for DupFlags>
+1 impl crate::backend::io::types::<IntoIterator for FdFlags>
+3 impl crate::backend::io::types::<IntoIterator for InternalBitFlags>
+1 impl crate::backend::io::types::<IntoIterator for ReadWriteFlags>
+1 impl crate::backend::io::types::<LowerHex for DupFlags>
+1 impl crate::backend::io::types::<LowerHex for FdFlags>
+3 impl crate::backend::io::types::<LowerHex for InternalBitFlags>
+1 impl crate::backend::io::types::<LowerHex for ReadWriteFlags>
+1 impl crate::backend::io::types::<Not for DupFlags>
+1 impl crate::backend::io::types::<Not for FdFlags>
+3 impl crate::backend::io::types::<Not for InternalBitFlags>
+1 impl crate::backend::io::types::<Not for ReadWriteFlags>
+1 impl crate::backend::io::types::<Octal for DupFlags>
+1 impl crate::backend::io::types::<Octal for FdFlags>
+3 impl crate::backend::io::types::<Octal for InternalBitFlags>
+1 impl crate::backend::io::types::<Octal for ReadWriteFlags>
+3 impl crate::backend::io::types::<Ord for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<PartialEq for DupFlags> (derived)
 1 impl crate::backend::io::types::<PartialEq for FdFlags> (derived)
+3 impl crate::backend::io::types::<PartialEq for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<PartialEq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<ReadWriteFlags>
+3 impl crate::backend::io::types::<PartialOrd for InternalBitFlags> (derived)
+1 impl crate::backend::io::types::<PublicFlags for DupFlags>
+1 impl crate::backend::io::types::<PublicFlags for FdFlags>
+1 impl crate::backend::io::types::<PublicFlags for ReadWriteFlags>
+3 impl crate::backend::io::types::<ReadWriteFlags>
 1 impl crate::backend::io::types::<StructuralPartialEq for DupFlags> (derived)
 1 impl crate::backend::io::types::<StructuralPartialEq for FdFlags> (derived)
+3 impl crate::backend::io::types::<StructuralPartialEq for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<StructuralPartialEq for ReadWriteFlags> (derived)
+1 impl crate::backend::io::types::<Sub for DupFlags>
+1 impl crate::backend::io::types::<Sub for FdFlags>
+3 impl crate::backend::io::types::<Sub for InternalBitFlags>
+1 impl crate::backend::io::types::<Sub for ReadWriteFlags>
+1 impl crate::backend::io::types::<SubAssign for DupFlags>
+1 impl crate::backend::io::types::<SubAssign for FdFlags>
+3 impl crate::backend::io::types::<SubAssign for InternalBitFlags>
+1 impl crate::backend::io::types::<SubAssign for ReadWriteFlags>
 1 impl crate::backend::io::types::<TrivialClone for DupFlags> (derived)
 1 impl crate::backend::io::types::<TrivialClone for FdFlags> (derived)
+3 impl crate::backend::io::types::<TrivialClone for InternalBitFlags> (derived)
 1 impl crate::backend::io::types::<TrivialClone for ReadWriteFlags> (derived)
+1 impl crate::backend::io::types::<UpperHex for DupFlags>
+1 impl crate::backend::io::types::<UpperHex for FdFlags>
+3 impl crate::backend::io::types::<UpperHex for InternalBitFlags>
+1 impl crate::backend::io::types::<UpperHex for ReadWriteFlags>
 1 impl crate::backend::reg::<ArgNumber for A0>
 1 impl crate::backend::reg::<ArgNumber for A1>
 1 impl crate::backend::reg::<ArgNumber for A2>
@@ -447,27 +565,192 @@
 1 method crate::backend::io::errno::<Errno>::raw_os_error
 1 method crate::backend::io::errno::<Hash for Errno>::hash (derived)
 1 method crate::backend::io::errno::<PartialEq for Errno>::eq (derived)
+3 method crate::backend::io::types::<AsRef for InternalBitFlags>::as_ref
+1 method crate::backend::io::types::<Binary for DupFlags>::fmt
+1 method crate::backend::io::types::<Binary for FdFlags>::fmt
+3 method crate::backend::io::types::<Binary for InternalBitFlags>::fmt
+1 method crate::backend::io::types::<Binary for ReadWriteFlags>::fmt
+1 method crate::backend::io::types::<BitAnd for DupFlags>::bitand
+1 method crate::backend::io::types::<BitAnd for FdFlags>::bitand
+3 method crate::backend::io::types::<BitAnd for InternalBitFlags>::bitand
+1 method crate::backend::io::types::<BitAnd for ReadWriteFlags>::bitand
+1 method crate::backend::io::types::<BitAndAssign for DupFlags>::bitand_assign
+1 method crate::backend::io::types::<BitAndAssign for FdFlags>::bitand_assign
+3 method crate::backend::io::types::<BitAndAssign for InternalBitFlags>::bitand_assign
+1 method crate::backend::io::types::<BitAndAssign for ReadWriteFlags>::bitand_assign
+1 method crate::backend::io::types::<BitOr for DupFlags>::bitor
+1 method crate::backend::io::types::<BitOr for FdFlags>::bitor
+3 method crate::backend::io::types::<BitOr for InternalBitFlags>::bitor
+1 method crate::backend::io::types::<BitOr for ReadWriteFlags>::bitor
+1 method crate::backend::io::types::<BitOrAssign for DupFlags>::bitor_assign
+1 method crate::backend::io::types::<BitOrAssign for FdFlags>::bitor_assign
+3 method crate::backend::io::types::<BitOrAssign for InternalBitFlags>::bitor_assign
+1 method crate::backend::io::types::<BitOrAssign for ReadWriteFlags>::bitor_assign
+1 method crate::backend::io::types::<BitXor for DupFlags>::bitxor
+1 method crate::backend::io::types::<BitXor for FdFlags>::bitxor
+3 method crate::backend::io::types::<BitXor for InternalBitFlags>::bitxor
+1 method crate::backend::io::types::<BitXor for ReadWriteFlags>::bitxor
+1 method crate::backend::io::types::<BitXorAssign for DupFlags>::bitxor_assign
+1 method crate::backend::io::types::<BitXorAssign for FdFlags>::bitxor_assign
+3 method crate::backend::io::types::<BitXorAssign for InternalBitFlags>::bitxor_assign
+1 method crate::backend::io::types::<BitXorAssign for ReadWriteFlags>::bitxor_assign
 1 method crate::backend::io::types::<Clone for DupFlags>::clone (derived)
 1 method crate::backend::io::types::<Clone for FdFlags>::clone (derived)
+3 method crate::backend::io::types::<Clone for InternalBitFlags>::clone (derived)
 1 method crate::backend::io::types::<Clone for ReadWriteFlags>::clone (derived)
 1 method crate::backend::io::types::<Debug for DupFlags>::fmt (derived)
 1 method crate::backend::io::types::<Debug for FdFlags>::fmt (derived)
+3 method crate::backend::io::types::<Debug for InternalBitFlags>::fmt
 1 method crate::backend::io::types::<Debug for ReadWriteFlags>::fmt (derived)
+3 method crate::backend::io::types::<Default for InternalBitFlags>::default
+3 method crate::backend::io::types::<Display for InternalBitFlags>::fmt
+1 method crate::backend::io::types::<DupFlags>::all
+1 method crate::backend::io::types::<DupFlags>::bits
+1 method crate::backend::io::types::<DupFlags>::complement
+1 method crate::backend::io::types::<DupFlags>::contains
+1 method crate::backend::io::types::<DupFlags>::difference
+1 method crate::backend::io::types::<DupFlags>::empty
+1 method crate::backend::io::types::<DupFlags>::from_bits
+1 method crate::backend::io::types::<DupFlags>::from_bits_retain
+1 method crate::backend::io::types::<DupFlags>::from_bits_truncate
+1 method crate::backend::io::types::<DupFlags>::from_name
+1 method crate::backend::io::types::<DupFlags>::insert
+1 method crate::backend::io::types::<DupFlags>::intersection
+1 method crate::backend::io::types::<DupFlags>::intersects
+1 method crate::backend::io::types::<DupFlags>::is_all
+1 method crate::backend::io::types::<DupFlags>::is_empty
+1 method crate::backend::io::types::<DupFlags>::iter
+1 method crate::backend::io::types::<DupFlags>::iter_names
+1 method crate::backend::io::types::<DupFlags>::remove
+1 method crate::backend::io::types::<DupFlags>::set
+1 method crate::backend::io::types::<DupFlags>::symmetric_difference
+1 method crate::backend::io::types::<DupFlags>::toggle
+1 method crate::backend::io::types::<DupFlags>::union
 1 method crate::backend::io::types::<Eq for DupFlags>::assert_fields_are_eq (derived)
 1 method crate::backend::io::types::<Eq for FdFlags>::assert_fields_are_eq (derived)
+3 method crate::backend::io::types::<Eq for InternalBitFlags>::assert_fields_are_eq (derived)
 1 method crate::backend::io::types::<Eq for ReadWriteFlags>::assert_fields_are_eq (derived)
+1 method crate::backend::io::types::<Extend for DupFlags>::extend
+1 method crate::backend::io::types::<Extend for FdFlags>::extend
+3 method crate::backend::io::types::<Extend for InternalBitFlags>::extend
+1 method crate::backend::io::types::<Extend for ReadWriteFlags>::extend
+1 method crate::backend::io::types::<FdFlags>::all
+1 method crate::backend::io::types::<FdFlags>::bits
+1 method crate::backend::io::types::<FdFlags>::complement
+1 method crate::backend::io::types::<FdFlags>::contains
+1 method crate::backend::io::types::<FdFlags>::difference
+1 method crate::backend::io::types::<FdFlags>::empty
+1 method crate::backend::io::types::<FdFlags>::from_bits
+1 method crate::backend::io::types::<FdFlags>::from_bits_retain
+1 method crate::backend::io::types::<FdFlags>::from_bits_truncate
+1 method crate::backend::io::types::<FdFlags>::from_name
+1 method crate::backend::io::types::<FdFlags>::insert
+1 method crate::backend::io::types::<FdFlags>::intersection
+1 method crate::backend::io::types::<FdFlags>::intersects
+1 method crate::backend::io::types::<FdFlags>::is_all
+1 method crate::backend::io::types::<FdFlags>::is_empty
+1 method crate::backend::io::types::<FdFlags>::iter
+1 method crate::backend::io::types::<FdFlags>::iter_names
+1 method crate::backend::io::types::<FdFlags>::remove
+1 method crate::backend::io::types::<FdFlags>::set
+1 method crate::backend::io::types::<FdFlags>::symmetric_difference
+1 method crate::backend::io::types::<FdFlags>::toggle
+1 method crate::backend::io::types::<FdFlags>::union
 1 method crate::backend::io::types::<Flags for DupFlags>::bits
 1 method crate::backend::io::types::<Flags for DupFlags>::from_bits_retain
 1 method crate::backend::io::types::<Flags for FdFlags>::bits
 1 method crate::backend::io::types::<Flags for FdFlags>::from_bits_retain
 1 method crate::backend::io::types::<Flags for ReadWriteFlags>::bits
 1 method crate::backend::io::types::<Flags for ReadWriteFlags>::from_bits_retain
+3 method crate::backend::io::types::<From for InternalBitFlags>::from
+1 method crate::backend::io::types::<FromIterator for DupFlags>::from_iter
+1 method crate::backend::io::types::<FromIterator for FdFlags>::from_iter
+3 method crate::backend::io::types::<FromIterator for InternalBitFlags>::from_iter
+1 method crate::backend::io::types::<FromIterator for ReadWriteFlags>::from_iter
+3 method crate::backend::io::types::<FromStr for InternalBitFlags>::from_str
 1 method crate::backend::io::types::<Hash for DupFlags>::hash (derived)
 1 method crate::backend::io::types::<Hash for FdFlags>::hash (derived)
+3 method crate::backend::io::types::<Hash for InternalBitFlags>::hash (derived)
 1 method crate::backend::io::types::<Hash for ReadWriteFlags>::hash (derived)
+3 method crate::backend::io::types::<InternalBitFlags>::all
+3 method crate::backend::io::types::<InternalBitFlags>::bits
+3 method crate::backend::io::types::<InternalBitFlags>::bits_mut
+3 method crate::backend::io::types::<InternalBitFlags>::complement
+3 method crate::backend::io::types::<InternalBitFlags>::contains
+3 method crate::backend::io::types::<InternalBitFlags>::difference
+3 method crate::backend::io::types::<InternalBitFlags>::empty
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits_retain
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits_truncate
+3 method crate::backend::io::types::<InternalBitFlags>::from_name
+3 method crate::backend::io::types::<InternalBitFlags>::insert
+3 method crate::backend::io::types::<InternalBitFlags>::intersection
+3 method crate::backend::io::types::<InternalBitFlags>::intersects
+3 method crate::backend::io::types::<InternalBitFlags>::is_all
+3 method crate::backend::io::types::<InternalBitFlags>::is_empty
+3 method crate::backend::io::types::<InternalBitFlags>::iter
+3 method crate::backend::io::types::<InternalBitFlags>::iter_names
+3 method crate::backend::io::types::<InternalBitFlags>::remove
+3 method crate::backend::io::types::<InternalBitFlags>::set
+3 method crate::backend::io::types::<InternalBitFlags>::symmetric_difference
+3 method crate::backend::io::types::<InternalBitFlags>::toggle
+3 method crate::backend::io::types::<InternalBitFlags>::union
+1 method crate::backend::io::types::<IntoIterator for DupFlags>::into_iter
+1 method crate::backend::io::types::<IntoIterator for FdFlags>::into_iter
+3 method crate::backend::io::types::<IntoIterator for InternalBitFlags>::into_iter
+1 method crate::backend::io::types::<IntoIterator for ReadWriteFlags>::into_iter
+1 method crate::backend::io::types::<LowerHex for DupFlags>::fmt
+1 method crate::backend::io::types::<LowerHex for FdFlags>::fmt
+3 method crate::backend::io::types::<LowerHex for InternalBitFlags>::fmt
+1 method crate::backend::io::types::<LowerHex for ReadWriteFlags>::fmt
+1 method crate::backend::io::types::<Not for DupFlags>::not
+1 method crate::backend::io::types::<Not for FdFlags>::not
+3 method crate::backend::io::types::<Not for InternalBitFlags>::not
+1 method crate::backend::io::types::<Not for ReadWriteFlags>::not
+1 method crate::backend::io::types::<Octal for DupFlags>::fmt
+1 method crate::backend::io::types::<Octal for FdFlags>::fmt
+3 method crate::backend::io::types::<Octal for InternalBitFlags>::fmt
+1 method crate::backend::io::types::<Octal for ReadWriteFlags>::fmt
+3 method crate::backend::io::types::<Ord for InternalBitFlags>::cmp (derived)
 1 method crate::backend::io::types::<PartialEq for DupFlags>::eq (derived)
 1 method crate::backend::io::types::<PartialEq for FdFlags>::eq (derived)
+3 method crate::backend::io::types::<PartialEq for InternalBitFlags>::eq (derived)
 1 method crate::backend::io::types::<PartialEq for ReadWriteFlags>::eq (derived)
+3 method crate::backend::io::types::<PartialOrd for InternalBitFlags>::partial_cmp (derived)
+1 method crate::backend::io::types::<ReadWriteFlags>::all
+1 method crate::backend::io::types::<ReadWriteFlags>::bits
+1 method crate::backend::io::types::<ReadWriteFlags>::complement
+1 method crate::backend::io::types::<ReadWriteFlags>::contains
+1 method crate::backend::io::types::<ReadWriteFlags>::difference
+1 method crate::backend::io::types::<ReadWriteFlags>::empty
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_retain
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_truncate
+1 method crate::backend::io::types::<ReadWriteFlags>::from_name
+1 method crate::backend::io::types::<ReadWriteFlags>::insert
+1 method crate::backend::io::types::<ReadWriteFlags>::intersection
+1 method crate::backend::io::types::<ReadWriteFlags>::intersects
+1 method crate::backend::io::types::<ReadWriteFlags>::is_all
+1 method crate::backend::io::types::<ReadWriteFlags>::is_empty
+1 method crate::backend::io::types::<ReadWriteFlags>::iter
+1 method crate::backend::io::types::<ReadWriteFlags>::iter_names
+1 method crate::backend::io::types::<ReadWriteFlags>::remove
+1 method crate::backend::io::types::<ReadWriteFlags>::set
+1 method crate::backend::io::types::<ReadWriteFlags>::symmetric_difference
+1 method crate::backend::io::types::<ReadWriteFlags>::toggle
+1 method crate::backend::io::types::<ReadWriteFlags>::union
+1 method crate::backend::io::types::<Sub for DupFlags>::sub
+1 method crate::backend::io::types::<Sub for FdFlags>::sub
+3 method crate::backend::io::types::<Sub for InternalBitFlags>::sub
+1 method crate::backend::io::types::<Sub for ReadWriteFlags>::sub
+1 method crate::backend::io::types::<SubAssign for DupFlags>::sub_assign
+1 method crate::backend::io::types::<SubAssign for FdFlags>::sub_assign
+3 method crate::backend::io::types::<SubAssign for InternalBitFlags>::sub_assign
+1 method crate::backend::io::types::<SubAssign for ReadWriteFlags>::sub_assign
+1 method crate::backend::io::types::<UpperHex for DupFlags>::fmt
+1 method crate::backend::io::types::<UpperHex for FdFlags>::fmt
+3 method crate::backend::io::types::<UpperHex for InternalBitFlags>::fmt
+1 method crate::backend::io::types::<UpperHex for ReadWriteFlags>::fmt
 1 method crate::backend::reg::<FromAsm for RetReg>::from_asm
 1 method crate::backend::reg::<RetReg>::decode_c_int
 1 method crate::backend::reg::<RetReg>::decode_c_uint
@@ -572,6 +855,7 @@
 1 struct crate::backend::io::errno::Errno
 1 struct crate::backend::io::types::DupFlags
 1 struct crate::backend::io::types::FdFlags
+3 struct crate::backend::io::types::InternalBitFlags
 1 struct crate::backend::io::types::ReadWriteFlags
 1 struct crate::backend::reg::A0
 1 struct crate::backend::reg::A1
