@@ -14,6 +14,7 @@ mod counts;
 mod growth;
 mod input;
 mod measure;
+mod results;
 mod time;
 
 use std::fmt;
@@ -29,14 +30,17 @@ use crate::error::XtaskError;
 pub enum Perf {
     /// Compare the costs of indexing a crate and of editing one line, between two commits
     Compare(compare::Compare),
+    /// Show the counts of the commits that were saved, the oldest first
+    Log(results::Log),
 }
 
 impl Perf {
     pub fn run(self) -> Result<(), XtaskError> {
-        let Self::Compare(compare) = self;
-        compare
-            .run()
-            .map_err(|error| XtaskError::new(error.to_string()))
+        let result = match self {
+            Self::Compare(compare) => compare.run(),
+            Self::Log(log) => log.run(),
+        };
+        result.map_err(|error| XtaskError::new(error.to_string()))
     }
 }
 
@@ -84,6 +88,8 @@ pub enum PerfError {
         file: PathBuf,
     },
     UnknownInput(String),
+    /// Files that are not committed cannot be saved under a commit.
+    NotCommitted,
     /// The package in cargo's cache is not the one that the edit was chosen for.
     InputChanged {
         path: PathBuf,
@@ -135,6 +141,12 @@ impl fmt::Display for PerfError {
                 "there is no input {name}. The inputs are: {}, growth",
                 input::names().join(", ")
             ),
+            Self::NotCommitted => {
+                write!(
+                    f,
+                    "`--save` needs two commits, not the files as they are now"
+                )
+            }
             Self::InputChanged { path, hash } => {
                 write!(f, "{} has changed: its hash is {hash}", path.display())
             }

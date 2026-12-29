@@ -55,16 +55,20 @@ pub struct Workshop {
     /// The version of Cozo in the checkout, for which the patch was made.
     cozo: String,
     /// What `rustc -vV` says.
-    compiler: String,
+    pub compiler: String,
     /// Held until the end, since all runs use the same folders.
     _lock: File,
 }
 
 /// The sources of a commit, unpacked.
+#[derive(Clone)]
 pub struct Source {
     pub name: String,
     /// The full hash, or `files` for the files as they are now.
     pub commit: String,
+    /// Empty for the files as they are now, like the subject.
+    pub date: String,
+    pub subject: String,
     folder: PathBuf,
 }
 
@@ -145,18 +149,7 @@ impl Workshop {
             run(Command::new(script).arg(&archive).args(&missing))?;
             known.extend(unpack(&archive, &folder.join("found"))?);
         }
-        Ok(names
-            .iter()
-            .map(|name| {
-                let folder = known[name].clone();
-                let commit = folder.file_name().expect("a folder has a name");
-                Source {
-                    name: name.clone(),
-                    commit: commit.to_string_lossy().into_owned(),
-                    folder,
-                }
-            })
-            .collect())
+        Ok(names.iter().map(|name| known[name].clone()).collect())
     }
 
     fn expect_commit(&self, name: &str) -> Result<(), PerfError> {
@@ -414,8 +407,8 @@ fn expect_unchanged(artifact: &Artifact, changed: &BTreeSet<PathBuf>) -> Result<
     Ok(())
 }
 
-/// Unpacks what `export.sh` wrote. Returns the folder of each name.
-fn unpack(archive: &Path, folder: &Path) -> Result<BTreeMap<String, PathBuf>, PerfError> {
+/// Unpacks what `export.sh` wrote. Returns the commit of each name.
+fn unpack(archive: &Path, folder: &Path) -> Result<BTreeMap<String, Source>, PerfError> {
     empty(folder)?;
     run(Command::new("tar")
         .args(["--extract", "--xz", "--file"])
@@ -425,11 +418,20 @@ fn unpack(archive: &Path, folder: &Path) -> Result<BTreeMap<String, PathBuf>, Pe
     let path = folder.join("names");
     let names = fs::read_to_string(&path).map_err(file_error(&path))?;
     let names = names.lines().map(|line| {
-        let (commit, name) = line.split_once(' ').ok_or_else(|| PerfError::Format {
-            path: path.clone(),
-            message: format!("no commit and name in {line:?}"),
-        })?;
-        Ok((name.to_string(), folder.join(commit)))
+        let [commit, name, date, subject] = line.splitn(4, '\t').collect_vec()[..] else {
+            return Err(PerfError::Format {
+                path: path.clone(),
+                message: format!("no commit, name, date and subject in {line:?}"),
+            });
+        };
+        let source = Source {
+            name: name.to_string(),
+            commit: commit.to_string(),
+            date: date.to_string(),
+            subject: subject.to_string(),
+            folder: folder.join(commit),
+        };
+        Ok((name.to_string(), source))
     });
     names.collect()
 }

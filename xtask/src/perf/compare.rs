@@ -12,6 +12,7 @@ use super::counts::{LEAST_STEPS, Span, repeats, spans};
 use super::growth;
 use super::input::{self, Input};
 use super::measure::{ACTS, Counts, Driver, Measured};
+use super::results::Saved;
 use super::time;
 
 #[derive(Args)]
@@ -31,6 +32,9 @@ pub struct Compare {
     /// Commits packed by `xtask/perf/export.sh`, for those that git does not have here
     #[arg(long)]
     commits: Option<PathBuf>,
+    /// Write the results of both commits to `xtask/perf/results`, for `perf log`
+    #[arg(long)]
+    save: bool,
 }
 
 /// Every count is taken in this many processes, to see whether it varies.
@@ -56,6 +60,9 @@ impl Compare {
         let [before, after] = &sources[..] else {
             unreachable!("one source for each name")
         };
+        if self.save && sources.iter().any(|source| source.date.is_empty()) {
+            return Err(PerfError::NotCommitted);
+        }
         let driver = |source| Driver::build(&workshop, source, Purpose::Counts);
         let (a, b) = (driver(before)?, driver(after)?);
 
@@ -82,6 +89,25 @@ impl Compare {
             eprintln!("counting on generated packages");
             let measure = |driver| growth::measure(driver, &workshop);
             grown = Some((measure(&a)?, measure(&b)?));
+        }
+
+        if self.save {
+            for (side, source) in [before, after].into_iter().enumerate() {
+                let mut saved = Saved::new(source, &workshop)?;
+                for (at, (package, a, b)) in packages
+                    .iter()
+                    .zip(&counted)
+                    .map(|(p, (_, a, b))| (p, a, b))
+                    .enumerate()
+                {
+                    let times = timed.get(at).map(|(_, timed)| time::medians(timed, side));
+                    saved.add_input(package, [a, b][side], times.unwrap_or_default());
+                }
+                if let Some((a, b)) = &grown {
+                    saved.add_growth([a, b][side]);
+                }
+                eprintln!("saved {}", saved.write()?.display());
+            }
         }
 
         println!("A  {}", title(before));

@@ -15,7 +15,8 @@ use super::{PerfError, file_error};
 pub struct Package {
     /// Name and version, as the folder is called.
     pub name: &'static str,
-    hash: &'static str,
+    /// Of all its files, as `tree_hash` gives it.
+    pub hash: &'static str,
     file: &'static str,
     /// The function whose body has the edited line, and its module.
     function: &'static str,
