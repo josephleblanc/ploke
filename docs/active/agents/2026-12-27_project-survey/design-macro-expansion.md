@@ -1,5 +1,7 @@
 # Design: expanding macros as a pass after parsing
 
+**Superseded 2026-12-29 by [design-macros.md](design-macros.md).** "Higher target" at the end still holds: it is what the owner agreed to. The counts hold too.
+
 Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built. It needs the owner's answers at the end.
 
 ## What it is for

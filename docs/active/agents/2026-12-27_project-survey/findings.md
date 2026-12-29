@@ -725,6 +725,14 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F132. `Database::get_crate_name_id` ignores the name it is given** and returns the first crate, also one that was removed (it reads without `@ 'NOW'`). *Read only; nothing calls it, so it can go.*
 
+**F133. Every parse thread keeps a copy of all files it has read.** `proc_macro2` stores the text and the line starts of each parsed file in a map of the thread, for its spans. The threads of `PARSE_THREADS` (`parser/visitor/mod.rs`) live as long as the program, and nothing calls `invalidate_current_thread_spans()`. So memory grows with each rescan. *Found by the design for task 4, checked by reading; to be measured.*
+
+**F134. Outdated embeddings are found by changed files.** `write_update` (`ploke-db/src/store_crate.rs`) removes the embeddings of removed items and of all items in changed files. Right today. Once macros are expanded, a change of a macro in one file changes items in others, and those would keep their old embeddings without a word. *To be done before the first item made by a macro is stored (step 7 of [design-macros.md](design-macros.md)).*
+
+**F135. Which names are dependencies is not complete.** `DependencySpec` drops `package = ".."`, and `is_dependency` looks at `[dependencies]` and `[dev-dependencies]`, not at those of `[target.'cfg(..)']`. The effect today is only the reason given for a name without a link. *Checked by reading. Needed right for step 9 of task 4.*
+
+**F136. An attribute macro is recorded only on `extern` blocks.** `#[tokio::main]` or `#[async_trait]` on a function, impl or trait can change or add items, and nothing says so. *Checked by reading the design's reference, `code_visitor.rs:953`. Step 11 of task 4.*
+
 **F126. Types: what the review for task 3 found.** Letters as in [design-type-ids.md](design-type-ids.md), section 1. *Each has a test. Most pairs in `different_types_have_different_ids` had one ID before; those for D and E are told apart by the path and were so before, so E has a test of its own, `arguments_of_a_trait_are_not_those_of_its_item`.*
 
 | | Before | Now |

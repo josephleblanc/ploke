@@ -31,7 +31,8 @@ From the owner:
 | 3b | Built and measured, suites running. F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure`, for an item in a module of fixed size |
 | 3c | **Turned down.** F116: status of a single loaded package shows new members | See the log, 2026-12-29 |
 | 3e | **Done.** F123: doc comments and attributes that the parser drops (fields, variants, impls, imports), `where T: 'a`, the visibility of `extern crate`, the default of a const parameter. With the last commit of task 3, so that the schema changes once | The ignored test of doc comments passes; `nodes_as_rows` covers the new fields |
-| 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
+| 4a | F133: threads that parse let go of the text they have read [found by the design for 4; its step 1] | Memory after indexing the same package many times does not grow; measured |
+| 4 | Macro expansion ([design](design-macros.md), 12 steps; the target is in the [first design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
 | 5 | Dependencies as full packages: each locked version parsed once, read-only, links across packages | Size, time and memory are measured before it is on by default. An ADR replaces ADR-003 |
 | 6 | Trait resolution: which impls apply to a type, with the type inference that calls need | Design first, then checked against rustc |
 | 7 | Call graph from scratch ([design](design-call-graph.md)) | Needs 4 to 6 |
@@ -228,4 +229,6 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   First the keyword index of small packages got slower (35 -> 45 ms for `semver`): one query for each of 13 kinds, each with longer rules. It is one query now.
   Existing databases have to be indexed again. The nine test databases were made again.
   Found: F131 (the links of a trait leave out its own items), F132 (a method that nothing calls).
+- 2026-12-29: **Design for task 4**: the independent one is taken in place of mine, see its header.
+- 2026-12-29: **Added: 4a** (F133). Real: read in `proc_macro2` and in ploke, to be measured first. Why so: nobody knew; the map is not visible from outside. Direction: memory far below rust-analyzer, at rest too. Flattens nothing. Depends on it: every index and rescan, and more so once macros are expanded.
 - 2026-12-29: **F130.** Before: indexing a workspace wrote its metadata again each time, so its history grew by steps in which nothing changed. After: only a change is written. Unchanged: what is stored now. The test counts the rows of the history, and failed before.
