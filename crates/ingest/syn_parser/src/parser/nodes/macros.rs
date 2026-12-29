@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -71,6 +73,57 @@ impl CallOutcome {
             Self::ExpandedForFirstMount => "ExpandedForFirstMount",
             Self::ExpandedUnsure => "ExpandedUnsure",
         }
+    }
+}
+
+/// What tells more about a [`CallGap`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct GapDetail<'a> {
+    /// The package that is meant.
+    pub package: Option<&'a str>,
+    /// The name in the package, the error or the limit.
+    pub detail: Option<Cow<'a, str>>,
+}
+
+impl CallGap {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::TurnedOff => "TurnedOff",
+            Self::NotReached => "NotReached",
+            Self::Circular => "Circular",
+            Self::Attribute => "Attribute",
+            Self::NotFound => "NotFound",
+            Self::OtherPackage(_) => "OtherPackage",
+            Self::NotOnDisk(_) => "NotOnDisk",
+            Self::NotInPackage(_) => "NotInPackage",
+            Self::Procedural { .. } => "Procedural",
+            Self::Late => "Late",
+            Self::Definition(_) => "Definition",
+            Self::Call(_) => "Call",
+            Self::Items(_) => "Items",
+            Self::TooDeep(_) => "TooDeep",
+            Self::TooLarge(_) => "TooLarge",
+        }
+    }
+
+    pub fn detail(&self) -> GapDetail<'_> {
+        let (package, detail) = match self {
+            Self::TurnedOff
+            | Self::NotReached
+            | Self::Circular
+            | Self::Attribute
+            | Self::NotFound
+            | Self::Late => (None, None),
+            Self::OtherPackage(package)
+            | Self::NotOnDisk(package)
+            | Self::NotInPackage(package) => (Some(package.as_str()), None),
+            Self::Procedural { package, name } => (Some(package.as_str()), Some(name.into())),
+            Self::Definition(error) | Self::Call(error) | Self::Items(error) => {
+                (None, Some(error.into()))
+            }
+            Self::TooDeep(limit) | Self::TooLarge(limit) => (None, Some(limit.to_string().into())),
+        };
+        GapDetail { package, detail }
     }
 }
 

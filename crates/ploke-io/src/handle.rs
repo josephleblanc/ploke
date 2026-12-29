@@ -2,8 +2,8 @@ use crate::write::NsWriteResult;
 
 use super::*;
 use ploke_core::{
-    CreateFileData, CreateFileResult, ItemText, MadeItem, TrackingHash, WriteResult,
-    WriteSnippetData,
+    CallDoubt, CallPlace, CreateFileData, CreateFileResult, ItemText, MadeItem, TrackingHash,
+    WriteResult, WriteSnippetData,
 };
 use std::time::Instant;
 
@@ -213,8 +213,10 @@ impl IoManagerHandle {
                 let line = before.matches('\n').count() + 1;
                 format!(
                     "// Made by `{}!` in line {line} of this file. \
-                     To change it, edit that call or the macro.\n{}",
-                    item.call.path, item.text
+                     To change it, edit that call or the macro.\n{}{}",
+                    item.call.path,
+                    doubt_note(&item.call),
+                    item.text
                 )
             }),
         });
@@ -451,6 +453,21 @@ impl IoManagerHandle {
     }
 }
 
+fn doubt_note(call: &CallPlace) -> String {
+    match call.doubt {
+        None => String::new(),
+        Some(CallDoubt::OtherTarget) => format!(
+            "// In another target or in the tests, `{}!` means something else, so this item can be \
+             different there.\n",
+            call.path
+        ),
+        Some(CallDoubt::UnreadFile) => format!(
+            "// Not certain: a file that is not read can define another `{}!`.\n",
+            call.path
+        ),
+    }
+}
+
 fn text_before_call(item: &MadeItem) -> EmbeddingData {
     let call = &item.call;
     EmbeddingData {
@@ -468,7 +485,7 @@ fn text_before_call(item: &MadeItem) -> EmbeddingData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ploke_core::{CallPlace, PROJECT_NAMESPACE_UUID};
+    use ploke_core::PROJECT_NAMESPACE_UUID;
     use uuid::Uuid;
 
     #[tokio::test]
@@ -501,9 +518,14 @@ mod tests {
                 start_byte: 17,
                 end_byte: 29,
                 namespace: PROJECT_NAMESPACE_UUID,
+                doubt: None,
             },
         });
-        let items = vec![made.clone(), written.clone(), made];
+        let mut doubtful = made.clone();
+        if let ItemText::Made(item) = &mut doubtful {
+            item.call.doubt = Some(CallDoubt::UnreadFile);
+        }
+        let items = vec![made.clone(), written.clone(), doubtful];
         let io = IoManagerHandle::new();
         let texts = |read: Vec<Result<String, PlokeError>>| {
             let read = read.into_iter().collect::<Result<Vec<_>, _>>();
@@ -516,9 +538,14 @@ mod tests {
             ["fn desk() {}", "fn written() {}", "fn desk() {}"]
         );
         let shown = io.show_items(items.clone()).await.expect("an answer");
-        let made = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n\
-                    fn desk() {}";
-        assert_eq!(texts(shown), [made, "fn written() {}", made]);
+        let note = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n";
+        let doubt = "// Not certain: a file that is not read can define another `lamp!`.\n";
+        let expected = [
+            format!("{note}fn desk() {{}}"),
+            "fn written() {}".to_string(),
+            format!("{note}{doubt}fn desk() {{}}"),
+        ];
+        assert_eq!(texts(shown), expected);
 
         std::fs::write(&file_path, "\nlamp!(desk);\n").expect("lib.rs");
         let shown = io.show_items(items).await.expect("an answer");

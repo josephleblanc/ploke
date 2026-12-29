@@ -57,7 +57,7 @@ use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeImplSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
-use macro_calls::{ItemOfCallSchema, MacroCallSchema};
+use macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema};
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
@@ -106,6 +106,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     ImportNodeSchema::create_and_insert_schema(db)?;
     MacroNodeSchema::create_and_insert_schema(db)?;
     MacroCallSchema::create_and_insert_schema(db)?;
+    MacroGapSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;

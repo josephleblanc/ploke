@@ -1,5 +1,5 @@
 use super::*;
-use crate::schema::macro_calls::{ItemOfCallSchema, MacroCallSchema};
+use crate::schema::macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema};
 
 fn cozo_id(id: impl Into<AnyNodeId>) -> DataValue {
     id.into().to_cozo_uuid()
@@ -11,12 +11,9 @@ pub(super) fn transform_macro_calls(
 ) -> Result<(), TransformError> {
     let schema = &MacroCallSchema::SCHEMA;
     for call in calls {
-        let gap = match &call.outcome {
-            CallOutcome::Gap(gap) => gap.to_string().into(),
-            CallOutcome::Expanded
-            | CallOutcome::ExpandedForFirstMount
-            | CallOutcome::ExpandedUnsure => DataValue::Null,
-        };
+        if let CallOutcome::Gap(gap) = &call.outcome {
+            transform_gap(db, call.id, gap)?;
+        }
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
         let definition = call.definition.map(cozo_id);
@@ -35,7 +32,10 @@ pub(super) fn transform_macro_calls(
             (schema.span().to_string(), cozo_span(call.span)),
             (schema.cfgs().to_string(), DataValue::List(cfgs)),
             (schema.outcome().to_string(), call.outcome.kind_str().into()),
-            (schema.gap().to_string(), gap),
+            (
+                schema.macro_package().to_string(),
+                text_or_null(&call.package),
+            ),
             (
                 schema.made_text().to_string(),
                 text_or_null(&call.made_text),
@@ -44,6 +44,28 @@ pub(super) fn transform_macro_calls(
         db.put_row(schema.relation, row)?;
     }
     Ok(())
+}
+
+fn transform_gap(
+    db: &impl PutRow,
+    call: MacroCallNodeId,
+    gap: &CallGap,
+) -> Result<(), TransformError> {
+    let schema = &MacroGapSchema::SCHEMA;
+    let GapDetail { package, detail } = gap.detail();
+    let row = BTreeMap::from([
+        (schema.call_id().to_string(), cozo_id(call)),
+        (schema.cause().to_string(), gap.kind_str().into()),
+        (
+            schema.package().to_string(),
+            package.map_or(DataValue::Null, DataValue::from),
+        ),
+        (
+            schema.detail().to_string(),
+            detail.map_or(DataValue::Null, |detail| DataValue::from(&*detail)),
+        ),
+    ]);
+    db.put_row(schema.relation, row)
 }
 
 pub(super) fn transform_item_of_call(

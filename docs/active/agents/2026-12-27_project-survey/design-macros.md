@@ -292,6 +292,20 @@ A definition is compiled when it is first called. A faulty macro that nobody cal
 > - What a call in an impl, a trait, an `extern` block or the block of a const makes is put into an empty item of that kind before it is checked, because all checks take a file. The visitor has one function for the items of an impl and one for those of a trait, for written and made ones.
 > - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known. This holds for every item with a name, also in an impl, a trait or an `extern` block. An attribute macro on a call is recorded in place of the call.
 
+> **As built, steps 7 to 9.** Different from the text above:
+> - `macro_call` has no `module_id`, `tracking_hash` or kind: calls have an owner, and only calls of the form `name!` are in it, besides the attribute macros on them. `macro_gap` has the columns `cause`, `package` and `detail`.
+> - What a name means is asked in the order of rustc: the block or module, its globs, `#[macro_use]` from outside, the list of dependencies. A name that is only there in tests, or only in some builds, gives an answer for each. An attribute or derive is never meant by `name!`.
+> - `local_inner_macros` is a mark on the tokens: a `name!` that such a macro writes is `$crate::name!`, one that its caller gave is not.
+> - A file waits for a name that nothing gives yet. When nothing else goes on, those names are given up first that no call of another waiting file contains. So the order of the files does not matter, unless files wait for each other.
+> - A dependency is read in up to three ways, and each further one only if it can give the name:
+>   1. with its own macros expanded, and only those calls that can make a module, a macro or a `use`. Its `use` lines already lead to other packages;
+>   2. with the macros of other packages too, if the name is in such a call or in a macro that it reaches;
+>   3. with all features, if a file of it declares the name at all.
+>
+>   "Can make" is read from the words of the macro and all it mentions, without parsing. It can say yes wrongly, which costs time. It can say no wrongly only if a macro is called by a name that another macro makes; the call that needs it then has the gap `NotInPackage`.
+> - `Ambiguous` is not a gap. The features asked for decide, as Cargo adds them up for this package alone. Something else in a build can ask for more.
+> - `[patch]` in a manifest is not looked at.
+
 ## 10. Order of work
 
 Each step: the test fails first, then all 1,240 packages parse as before or the difference is explained.

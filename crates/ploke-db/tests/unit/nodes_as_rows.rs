@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 25] = [
+const TABLES: [&str; 26] = [
     "function",
     "method",
     "assoc_const",
@@ -47,6 +47,7 @@ const TABLES: [&str; 25] = [
     "attribute",
     "generic_type",
     "macro_call",
+    "macro_gap",
     "item_of_call",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
@@ -753,15 +754,34 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             cfgs,
             outer,
             definition,
+            package,
             made_text,
             outcome,
         } = call;
         let (outcome, gap) = match outcome {
-            CallOutcome::Expanded => ("Expanded", DataValue::Null),
-            CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", DataValue::Null),
-            CallOutcome::ExpandedUnsure => ("ExpandedUnsure", DataValue::Null),
-            CallOutcome::Gap(gap) => ("Gap", string(&gap.to_string())),
+            CallOutcome::Expanded => ("Expanded", None),
+            CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
+            CallOutcome::ExpandedUnsure => ("ExpandedUnsure", None),
+            CallOutcome::Gap(gap) => ("Gap", Some(gap)),
         };
+        if let Some(gap) = gap {
+            let (cause, package, detail) = match gap {
+                CallGap::NotFound => ("NotFound", None, None),
+                CallGap::NotOnDisk(package) => ("NotOnDisk", Some(package.clone()), None),
+                CallGap::Procedural { package, name } => {
+                    ("Procedural", Some(package.clone()), Some(name.clone()))
+                }
+                CallGap::Call(error) => ("Call", None, Some(error.clone())),
+                other => panic!("no test makes {other:?} yet"),
+            };
+            let values = vec![
+                ("call_id", node(*id)),
+                ("cause", string(cause)),
+                ("package", maybe(&package)),
+                ("detail", maybe(&detail)),
+            ];
+            all.row("macro_gap", values);
+        }
         let values = vec![
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
@@ -771,7 +791,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
-            ("gap", gap),
+            ("macro_package", maybe(package)),
             ("made_text", maybe(made_text)),
         ];
         all.row("macro_call", values);
@@ -927,9 +947,14 @@ fn every_value_of_every_node_is_stored() {
 #[test]
 fn a_call_and_its_items_are_stored() {
     let folder = tempfile::tempdir().expect("temporary folder");
-    let root = std::fs::canonicalize(folder.path()).expect("folder");
-    std::fs::create_dir(root.join("src")).expect("folder");
-    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let folder = std::fs::canonicalize(folder.path()).expect("folder");
+    let root = folder.join("made");
+    std::fs::create_dir_all(root.join("src")).expect("folder");
+    std::fs::create_dir_all(folder.join("tools/src")).expect("folder");
+    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+        [dependencies]\ntools = { path = \"../tools\" }\ngone = { path = \"../gone\" }\n";
+    let tools = "[package]\nname = \"tools\"\nversion = \"0.2.0\"\nedition = \"2021\"\n";
+    let lamps = "#[macro_export]\nmacro_rules! light { () => { struct Light; } }\n";
     let source = r#"
 macro_rules! lamp { ($name:ident) => { struct $name; impl $name { fn glow(&self) {} } }; }
 macro_rules! lamps { ($($name:ident)*) => { $( lamp!($name); )* }; }
@@ -937,9 +962,17 @@ macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 #[cfg(unix)]
 lamps!(Desk Floor);
 as_is! { fn written() {} }
+tools::light!();
 absent!();
+gone::lamp!();
+as_is!(1);
 "#;
-    for (path, text) in [("Cargo.toml", manifest), ("src/lib.rs", source)] {
+    for (path, text) in [
+        ("Cargo.toml", manifest),
+        ("src/lib.rs", source),
+        ("../tools/Cargo.toml", tools),
+        ("../tools/src/lib.rs", lamps),
+    ] {
         std::fs::write(root.join(path), text).expect("write file");
     }
     let tables = assert_stored(&root);
@@ -950,8 +983,31 @@ absent!();
         call.expect("the call")["id"].clone()
     };
     let paths = calls.iter().map(|call| call["path"].clone());
-    let expected = ["absent", "as_is", "lamp", "lamp", "lamps"];
+    let expected = [
+        "absent",
+        "as_is",
+        "as_is",
+        "gone::lamp",
+        "lamp",
+        "lamp",
+        "lamps",
+        "tools::light",
+    ];
     assert_eq!(paths.sorted().collect_vec(), expected.map(string));
+    let from_tools = calls
+        .iter()
+        .filter(|call| call["macro_package"] != DataValue::Null);
+    let from_tools = from_tools.map(|call| (&call["path"], &call["macro_package"]));
+    let expected = (&string("tools::light"), &string("tools 0.2.0"));
+    assert_eq!(from_tools.collect_vec(), [expected]);
+    let gaps = tables.of("macro_gap").iter();
+    let gaps = gaps.map(|gap| [&gap["cause"], &gap["package"]].map(Clone::clone));
+    let expected = [
+        [string("Call"), DataValue::Null],
+        [string("NotFound"), DataValue::Null],
+        [string("NotOnDisk"), string("gone")],
+    ];
+    assert_eq!(gaps.sorted().collect_vec(), expected);
     for call in calls.iter().filter(|call| call["path"] == string("lamp")) {
         assert_eq!(call["outer_id"], id_of("lamps"));
         assert_eq!(call["span"], DataValue::Null);

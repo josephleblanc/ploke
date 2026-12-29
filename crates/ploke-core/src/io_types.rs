@@ -51,6 +51,16 @@ pub struct CallPlace {
     pub start_byte: usize,
     pub end_byte: usize,
     pub namespace: Uuid,
+    pub doubt: Option<CallDoubt>,
+}
+
+/// Why the items can be others than the compiler makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CallDoubt {
+    /// In another target or in tests, the name of the macro means another one or none.
+    OtherTarget,
+    /// A file that is not read can define a macro of the same name.
+    UnreadFile,
 }
 
 impl ItemText {

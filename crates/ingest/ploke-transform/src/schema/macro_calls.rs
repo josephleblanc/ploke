@@ -12,13 +12,24 @@ define_schema!(MacroCallSchema {
     outer_id: "Uuid?",
     // The definition that the name means here.
     macro_id: "Uuid?",
+    // The package that has the definition, if it is another one: `bitflags 2.9.1`.
+    macro_package: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
-    // Why the items are not in the graph.
-    gap: "String?",
     // What the call made, if some of it is not in the file.
     made_text: "String?",
+});
+
+// Why the items of a call are not in the graph. A call with `outcome` "Gap" has one row, the others none.
+define_schema!(MacroGapSchema {
+    "macro_gap" keyed_by [call_id],
+    call_id: "Uuid",
+    // The kind, such as "NotOnDisk".
+    cause: "String",
+    package: "String?",
+    // The name in the package, the error or the limit.
+    detail: "String?",
 });
 
 // Every item that came through a macro call, also those whose text is in the file.

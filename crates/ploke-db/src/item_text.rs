@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
-use ploke_core::{CallPlace, EmbeddingData, ItemText, MadeItem, TrackingHash, file_hash::FileHash};
+use ploke_core::{
+    CallDoubt, CallPlace, EmbeddingData, ItemText, MadeItem, TrackingHash, file_hash::FileHash,
+};
 use uuid::Uuid;
 
 use crate::database::{to_usize, to_uuid};
@@ -111,6 +113,7 @@ fn made_item(row: &Row<'_>, made: &mut HashMap<Uuid, MadeText>) -> Result<MadeIt
             start_byte: found.place.0,
             end_byte: found.place.1,
             namespace: row.get("namespace")?,
+            doubt: found.doubt,
         },
     })
 }
@@ -121,6 +124,7 @@ struct MadeText {
     call: Uuid,
     path: String,
     place: (usize, usize),
+    doubt: Option<CallDoubt>,
 }
 
 fn made_texts(
@@ -142,8 +146,12 @@ from[call, call] := made[item, call, made_span]
 from[call, outer] := from[call, inner],
     *macro_call{ id: inner, span, outer_id: outer @ 'NOW' }, is_null(span), !is_null(outer)
 
-?[item, call, made_span, written, path, span] := made[item, call, made_span], from[call, written],
-    *macro_call{ id: written, path, span @ 'NOW' }, !is_null(span)
+# Each call on this way can be in doubt
+outcomes_of[call, unique(outcome)] := from[call, other], *macro_call{ id: other, outcome @ 'NOW' }
+
+?[item, call, made_span, written, path, span, outcomes] := made[item, call, made_span],
+    from[call, written], *macro_call{ id: written, path, span @ 'NOW' }, !is_null(span),
+    outcomes_of[call, outcomes]
 "#,
         items.iter().copied(),
     )?;
@@ -174,10 +182,25 @@ wanted[id] <- $ids
             call: to_uuid(&row[3])?,
             path: row[4].get_str().unwrap_or_default().to_string(),
             place: two_numbers(&row[5])?,
+            doubt: doubt_of(&row[6])?,
         };
         Ok((to_uuid(&row[0])?, made))
     });
     found.collect()
+}
+
+fn doubt_of(outcomes: &DataValue) -> Result<Option<CallDoubt>, DbError> {
+    let outcomes = outcomes.get_slice().unwrap_or_default().iter();
+    let doubts = outcomes.map(|outcome| match outcome.get_str() {
+        Some("Expanded") => Ok(None),
+        Some("ExpandedForFirstMount") => Ok(Some(CallDoubt::OtherTarget)),
+        Some("ExpandedUnsure") => Ok(Some(CallDoubt::UnreadFile)),
+        _ => Err(DbError::Cozo(format!(
+            "no call that made items has the outcome {outcome:?}"
+        ))),
+    });
+    let doubts = doubts.collect::<Result<Vec<_>, _>>()?;
+    Ok(doubts.into_iter().flatten().next())
 }
 
 fn rows_of(

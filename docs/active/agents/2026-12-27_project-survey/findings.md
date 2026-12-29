@@ -750,3 +750,5 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 | - | `impl !Send for X` counted as an impl of `Send` | `impl.is_negative`; the search for impls of a trait leaves it out |
 
 Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; the arguments of a binding (`Item<'a> = T`) are text.
+
+**F138. One module with a file for tests and another for the rest fails the package.** `#[cfg(test)] #[path = "a.rs"] mod imp; #[cfg(not(test))] #[path = "b.rs"] mod imp;` is valid, but stops with "Duplicate definition path 'crate::imp'". The two `mod` lines have different IDs, and the tree of modules allows one definition per path. *Found by the reviewer of macro steps 7 and 8, repeated by me. None of the 1,237 packages has it. Files that only some builds have belong to the parked question of build targets.*

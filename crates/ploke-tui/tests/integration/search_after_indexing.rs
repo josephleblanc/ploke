@@ -357,6 +357,36 @@ async fn items_of_a_macro_call_are_found_and_shown() {
     assert!(!text.contains("tungsten"), "{text}");
 }
 
+/// The library and the program share `shared.rs`, and `lamp!` means another macro in each.
+#[tokio::test]
+async fn a_made_item_that_differs_between_targets_says_so() {
+    let lamp = |text: &str| {
+        format!(
+            "macro_rules! lamp {{ () => {{ pub fn glow() -> &'static str {{ \"{text}\" }} }} }}\nmod shared;\n"
+        )
+    };
+    let main = format!("{}fn main() {{}}\n", lamp("zanzibar"));
+    let indexed = Indexed::with_files(&[
+        ("lib.rs", &lamp("tungsten")),
+        ("main.rs", &main),
+        ("shared.rs", "lamp! {}\n"),
+    ])
+    .await;
+    let rag = indexed.state.rag.as_ref().expect("rag service");
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let budget = TokenBudget::default();
+    let everywhere = RetrievalScope::LoadedWorkspace;
+    let context = rag.get_context("tungsten", 5, &budget, &strategy, everywhere);
+    let parts = context.await.expect("context").parts;
+    let made: Vec<_> = parts
+        .iter()
+        .filter(|part| part.text.contains("Made by"))
+        .collect();
+    assert_eq!(made.len(), 1);
+    let doubt = "// In another target or in the tests, `lamp!` means something else";
+    assert!(made[0].text.contains(doubt), "{}", made[0].text);
+}
+
 #[tokio::test]
 async fn an_edit_of_a_made_item_names_the_call() {
     let indexed = Indexed::with_files(&[("lib.rs", MADE)]).await;
