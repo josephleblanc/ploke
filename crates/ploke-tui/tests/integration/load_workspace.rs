@@ -347,7 +347,7 @@ async fn an_edit_after_loading_is_found_by_a_rescan() {
     assert!(code.contains("neon"), "{code}");
 }
 
-/// A saved database without the table `method`, and one that the registry describes wrongly.
+/// Saved databases that lack a table or have another data format, and one that the registry describes wrongly.
 #[tokio::test]
 async fn a_load_that_fails_changes_nothing() {
     let registry = Registry::new().await;
@@ -358,21 +358,32 @@ async fn a_load_that_fails_changes_nothing() {
     let before = tables(&lamps.state.db);
     let whole = std::fs::read(&entry.snapshot_file).expect("the saved database");
 
-    let broken = Database::create_new_backup_default(&entry.snapshot_file).await;
-    let broken = broken.expect("the saved database");
-    broken.raw_query_mut("::remove method").expect("removed");
-    std::fs::remove_file(&entry.snapshot_file).expect("removed");
-    broken
-        .write_backup_to_path(&entry.snapshot_file)
-        .expect("saved");
-    let damaged = std::fs::read(&entry.snapshot_file).expect("the damaged database");
+    let other_format =
+        "?[format, at] <- [[0, [0, true]]] :replace data_format { format: Int, at: Validity }";
+    for (damage, reason) in [
+        ("::remove method", "has no table 'method'"),
+        ("::remove data_format", "has no data format"),
+        (other_format, "has data format 0"),
+    ] {
+        std::fs::write(&entry.snapshot_file, &whole).expect("restored");
+        let broken = Database::create_new_backup_default(&entry.snapshot_file).await;
+        let broken = broken.expect("the saved database");
+        broken.raw_query_mut(damage).expect(damage);
+        std::fs::remove_file(&entry.snapshot_file).expect("removed");
+        let saved = broken.write_backup_to_path(&entry.snapshot_file);
+        saved.expect("saved");
+        let damaged = std::fs::read(&entry.snapshot_file).expect("the damaged database");
 
-    let seen = load(&lamps, &entry).await;
-    assert_eq!(seen.done, Some(false), "{}", seen.text);
-    assert!(seen.text.contains("'method'"), "{}", seen.text);
-    assert!(seen.text.contains("Index the code again"), "{}", seen.text);
-    let left = std::fs::read(&entry.snapshot_file).expect("the damaged database");
-    assert!(left == damaged, "the file was changed");
+        let seen = load(&lamps, &entry).await;
+        assert_eq!(seen.done, Some(false), "{damage}: {}", seen.text);
+        let one_crate = load_crate(&lamps, &entry, "lamps").await;
+        for text in [seen.text, one_crate.text] {
+            assert!(text.contains(reason), "{damage}: {text}");
+            assert!(text.contains("Index the code again"), "{damage}: {text}");
+        }
+        let left = std::fs::read(&entry.snapshot_file).expect("the damaged database");
+        assert!(left == damaged, "{damage}: the file was changed");
+    }
 
     std::fs::write(&entry.snapshot_file, whole).expect("restored");
     let path = registry.folder.path().join("workspaces.toml");
@@ -385,10 +396,10 @@ async fn a_load_that_fails_changes_nothing() {
     assert_eq!(seen.done, Some(false), "{}", seen.text);
     assert!(seen.text.contains("other_set"), "{}", seen.text);
 
-    assert_same_tables("after both", &tables(&lamps.state.db), &before);
+    assert_same_tables("after all", &tables(&lamps.state.db), &before);
     let root = lamps.state.system.loaded_workspace_root_for_test().await;
     assert_eq!(root, Some(lamps.root()));
-    assert_answers("after both", &lamps, &lamps, GLOW).await;
+    assert_answers("after all", &lamps, &lamps, GLOW).await;
 }
 
 #[tokio::test]
