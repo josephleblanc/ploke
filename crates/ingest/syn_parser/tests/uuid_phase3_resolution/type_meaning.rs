@@ -252,7 +252,6 @@ mod one_id {
     };
 
     #[test]
-    #[ignore = "3.1: `fn(u8) -> u16` and `fn(u8, u16)` have one type ID"]
     fn fn_pointer_id() {
         assert_eq!(FN_POINTER.share_id(), [false; 2]);
     }
@@ -264,7 +263,6 @@ mod one_id {
 
     /// The second keeps its own parameters and return type.
     #[test]
-    #[ignore = "3.1: `fn(u8, u16)` after `fn(u8) -> u16` is read back as the first"]
     fn fn_pointer_kept() {
         let lib = "pub fn f(_: fn(u8) -> u16, _: fn(u8, u16)) {}\n";
         let found = both(lib, |package| {
@@ -278,7 +276,6 @@ mod one_id {
 
     /// The fields of a struct share its scope, as the parameters of a function do.
     #[test]
-    #[ignore = "3.1: two fields with different function pointers have one type ID"]
     fn field_ids() {
         let lib = "pub struct S { pub a: fn(u8) -> u16, pub b: fn(u8, u16) }\n";
         let found = both(lib, |package| {

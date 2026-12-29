@@ -54,7 +54,6 @@ fn fn_pointer_alone() {
 }
 
 #[test]
-#[ignore = "3.1: the rows of `fn(u8, u16)` after `fn(u8) -> u16` say that `u16` is returned"]
 fn fn_pointer_second() {
     let lib = "pub fn f(_: fn(u8) -> u16, _: fn(u8, u16)) {}\n";
     let expected = [r#"FunctionParam 0 ["u8"]"#, r#"FunctionParam 1 ["u16"]"#];
