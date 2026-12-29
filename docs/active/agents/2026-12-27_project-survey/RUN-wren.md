@@ -20,6 +20,8 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 - Understand a flaky test; do not let it lie. Before changing an old test's expectation, find out why it was written.
 - Tests share read-only databases; do not make one per test, and make no embeddings per test.
 - New reading or writing of files in the pipeline: show the tradeoff.
+- **Type IDs may change (2026-12-29):** "Finding a fix for the typed ids is fine, I'll allow changing those ids to address those problems this time. I think as long as the issues are effectively address tweaking the id is fine in this case."
+  This is about type IDs and the problems in [the review](review-type-ids.md), this time. How node IDs are made and how changes are found stay parked.
 - Reports: give the total for one action of a user first, then the parts. Before and after, not the present state. Plain, exact words. No praise and no apology.
 
 ## Orchestration
@@ -39,7 +41,7 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 | 0 Test data on the base machine, baseline of the suites | main databases made; clean cache built, 8.7 GB; type graph databases being made |
 | 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
 | 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
-| 3 Typed type IDs | [review](review-type-ids.md) done, by reading. Next: a failing test for each defect, before any fix |
+| 3 Typed type IDs | [review](review-type-ids.md) done, by reading. Failing tests being written; an independent design for the IDs being made |
 
 ## Log
 
@@ -48,8 +50,15 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
   the lost `!` of `impl !Trait`, the missing uses for defaults (3.5) and the skipped fields of the derive. All are there as described. Not run yet.
 - Decision, task 2: rules by field type, as designed. It won over a snapshot of the graph (values made by the tool), directives in the fixtures (a field nobody names stays silent), the present match on names with an error at the end
   (needs an arm per field and node again), and rustdoc (conflicts with values written by hand). The designer had not seen nomon's design; I knew its summary.
-- Decision, task 3: where two different types get one ID, what goes into the hash is parked, so it is not changed. A test shows it, and the question goes to the owner with the alternatives.
+- Decision, task 3: where two different types get one ID, what goes into the hash was parked. The owner has since allowed changing it (see above), so it will be fixed properly.
 - Order: tasks 2 and 3 both change `syn_parser`. Production code belongs to task 3, tests and the derive to task 2, except for the marks on the node structs.
 - 2026-12-29: Design for task 1 is in (12 minutes). Decision: the driver outside the commits. It won over measuring code inside each commit (cannot show an old regression, and a change of the tool looks like a change of ploke), criterion benches (time only),
   and counters written into ploke (about 180 direct calls of the database would be missed in silence). The patched copy of Cozo belongs to the driver only; ploke's own dependencies do not change. rust-analyzer is not installed, so the comparison with it waits for the owner.
 - Three builders start: task 1 steps 1 and 2; task 2 part P0a; task 3 failing tests. They own different files.
+- 2026-12-29, my proposal for the type IDs, written before the independent one came back:
+  - A type node stays "this written type inside this scope", so two equal types in one signature still share a node. The scope and the file stay in the ID.
+  - The ID is made from the node's own content by one constructor per node kind. It takes the payload and returns the node with its typed ID; nobody can pass a kind and a payload that differ, and nothing refines afterwards.
+  - Each payload writes itself into the hash with a fixed kind byte, and for each field a label and a length. It takes itself apart without `..`, so a new field does not compile until it is hashed. Not the derived `Hash`.
+  - The nodes gain what they lack: arguments per path segment as lifetime, type, const or named associated item; parenthesized arguments with their return; bounds with `?`, `for<..>` and lifetimes; variadics.
+  - An ID that exists with a different payload is then an internal error, since only a fault in the encoding can cause it.
+  - Losing alternative: an ID for each written place (owner, slot, path inside the type). It cannot collide at all, but makes a row for every occurrence, and an inserted parameter would move the IDs of those after it.
