@@ -133,3 +133,4 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
   2. Edition 2015: `self: Box<Self>` and `self: &mut Self` are not taken for a receiver, and the trait of an impl has another kind of type than in later editions. Small. After type IDs step 4, as it is in the same files.
   3. All editions: a macro with `#[macro_export]` is at the root of its crate, but ploke keeps it only in its module. `use crate::name` finds nothing, and `crate::module::name` gets a link too many. First find out how many packages this concerns.
 - Started: indexing in linear time (`wren/1-index-batches`).
+- 2026-12-29 12:44: Suites of `77e63b8ca`, passed/failed: syn_parser 723/20, ploke-transform 39/0, ploke-db 244/2, xtask 195/3; the workspace check passes. No test gone, no new failure. ploke-rag and ploke-tui not run, as only tests and marks changed. Pushed.
