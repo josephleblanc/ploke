@@ -1775,6 +1775,7 @@ impl Iterator for TypeTreeRelationIter<'_, '_> {
 
 /// Resolves the type uses of every target of a package, with one report for each tree, in the same order.
 /// Programs, tests and the like can name the library.
+#[tracing::instrument(skip_all)]
 pub fn resolve_types_of_trees(
     graph: &ParsedCodeGraph,
     trees: &[ModuleTree],
