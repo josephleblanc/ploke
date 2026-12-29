@@ -732,50 +732,13 @@ impl Bm25Indexer {
 pub(crate) fn collect_rebuild_sources(
     db: &Database,
 ) -> Result<Vec<(Uuid, String, TrackingHash, Uuid)>, DbError> {
-    use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, READ_LINKS_ONCE};
-
-    let mut out: Vec<(Uuid, String, TrackingHash, Uuid)> = Vec::new();
-    for node in NodeType::primary_and_assoc_nodes().iter() {
-        let rel = node.relation_str();
-
-        let script = format!(
-            r#"
-wanted[id] := *{rel}{{ id @ 'NOW' }}
-{ABOVE_WANTED_RULES}
-
-?[id, name, tracking_hash, namespace] :=
-    *{rel}{{ id, name, tracking_hash @ 'NOW' }},
-    above[id, mod_id],
-    *file_mod{{ owner_id: mod_id, namespace @ 'NOW' }}
-{READ_LINKS_ONCE}
-"#,
-            rel = rel,
-        );
-        let res = db.raw_query(&script)?;
-        for row in res.rows.iter() {
-            if row.len() < 4 {
-                continue;
-            }
-            let id = match &row[0] {
-                DataValue::Uuid(UuidWrapper(u)) => *u,
-                _ => continue,
-            };
-            let name = match &row[1] {
-                DataValue::Str(s) if !s.is_empty() => s.clone(),
-                _ => continue,
-            };
-            let th = match &row[2] {
-                DataValue::Uuid(UuidWrapper(u)) => TrackingHash(*u),
-                _ => continue,
-            };
-            let namespace = match &row[3] {
-                DataValue::Uuid(UuidWrapper(u)) => *u,
-                _ => continue,
-            };
-            out.push((id, name.to_string(), th, namespace));
-        }
-    }
-    Ok(out)
+    let items = db
+        .get_all_snippet_nodes()
+        .map_err(|e| DbError::QueryExecution(e.to_string()))?;
+    let named = items.into_iter().filter(|item| !item.name.is_empty());
+    Ok(named
+        .map(|item| (item.id, item.name, item.node_tracking_hash, item.namespace))
+        .collect())
 }
 
 // ------------------------- Tests -------------------------
