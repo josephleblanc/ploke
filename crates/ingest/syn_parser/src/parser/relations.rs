@@ -41,7 +41,8 @@ pub enum TypeRelation {
         target: OrdinaryTypeTargetId,
     },
     /// Trait-position resolution, such as `impl Display for T`,
-    /// `trait T: Display`, or a bound `U: Display`.
+    /// `trait T: Display`, or a bound `U: Display`, or a trait object without `dyn`, such as
+    /// `Box<Display>` before edition 2021.
     Trait {
         source: TraitTypeSourceId,
         target: TraitTypeTargetId,

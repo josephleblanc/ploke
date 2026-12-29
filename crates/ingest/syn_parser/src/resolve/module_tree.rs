@@ -93,6 +93,8 @@ pub struct ModuleTree {
     unresolved_imports: Vec<UnresolvedImport>,
     /// Edition 2015: `use` paths, and paths with `::` in front, start at the root of the crate.
     paths_from_root: bool,
+    /// Editions 2015 and 2018: a trait stands for its trait object, without `dyn`.
+    has_bare_traits: bool,
 }
 
 impl ModuleTree {
@@ -227,6 +229,10 @@ impl ModuleTree {
         self.paths_from_root
     }
 
+    pub(super) fn has_bare_traits(&self) -> bool {
+        self.has_bare_traits
+    }
+
     pub fn unresolved_imports(&self) -> &[UnresolvedImport] {
         &self.unresolved_imports
     }
@@ -283,6 +289,7 @@ impl ModuleTree {
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
             paths_from_root: false,
+            has_bare_traits: false,
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -887,9 +894,11 @@ impl ModuleTree {
         self.glob_modules.get(&import).copied()
     }
 
-    /// In edition 2015, `use` paths start at the root of the crate.
+    /// Sets what depends on the edition: `paths_from_root` and `has_bare_traits`.
     pub(crate) fn set_edition(&mut self, edition: Option<cargo_toml::Edition>) {
-        self.paths_from_root = edition == Some(cargo_toml::Edition::E2015);
+        use cargo_toml::Edition::{E2015, E2018};
+        self.paths_from_root = edition == Some(E2015);
+        self.has_bare_traits = matches!(edition, Some(E2015 | E2018));
     }
 
     /// The module where the path of an import starts, if no keyword says so.
