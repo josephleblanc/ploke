@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::{
     Database, DbError, EmbedDataVerbose, NodeType, QueryResult, TypedEmbedData,
     create_index_for_set,
-    database::HNSW_SUFFIX,
+    database::{HNSW_SUFFIX, to_usize, to_uuid},
     multi_embedding::schema::{CozoEmbeddingSetExt, EmbeddingSetExt, EmbeddingVector},
     query::builder::EMBEDDABLE_NODES_NOW,
 };
@@ -72,6 +72,15 @@ in_file[id, file] := in_file[outer, file],
     *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
     relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#;
+
+/// An item without an embedding, from [`EmbeddingExt::list_pending`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingItem {
+    pub ty: NodeType,
+    pub id: Uuid,
+    /// The module of the file that the item is in.
+    pub file: Uuid,
+}
 
 /// Trait used to extend the database with embeddings-aware methods
 pub trait EmbeddingExt {
@@ -170,6 +179,27 @@ pub trait EmbeddingExt {
         embedding_set: &EmbeddingSet,
     ) -> Result<Vec<EmbeddingData>, PlokeError>;
 
+    /// Every item without an embedding that is in a file, in the order in which they are embedded:
+    /// that of the kinds in [`NodeType::primary_and_assoc_nodes`], and within a kind that of
+    /// `to_string(id)`, as in [`Self::get_rel_with_cursor`].
+    ///
+    /// This reads all links, since the file of an item cannot be found otherwise. Call it once, and
+    /// then [`Self::read_pending`] for each batch.
+    fn list_pending(&self, embedding_set: &EmbeddingSet) -> Result<Vec<PendingItem>, PlokeError>;
+
+    /// What is needed to embed these items, in the same order. Items that were deleted or embedded
+    /// since they were listed are left out. The cost depends on the items and their files, not on the
+    /// crate.
+    fn read_pending(
+        &self,
+        items: &[PendingItem],
+        embedding_set: &EmbeddingSet,
+    ) -> Result<Vec<TypedEmbedData>, PlokeError>;
+
+    /// The first `limit` items of a kind after `cursor`, without an embedding.
+    ///
+    /// Each call reads all links, all items of the kind and all embeddings, so do not ask for a crate
+    /// in batches with it: use [`Self::list_pending`].
     // ANCHOR: get_rel_with_cursor_primary_nodes
     fn get_rel_with_cursor(
         &self,
@@ -238,6 +268,29 @@ pub trait EmbeddingExt {
 fn script_embedded_rule(embedding_set: &EmbeddingSet) -> String {
     let rel_name = embedding_set.rel_name.as_ref().replace('-', "_");
     format!("embedded[id] := *{rel_name} {{node_id: id @ 'NOW'}}")
+}
+
+/// Reads the items of one kind in `$items`, each given as `[place, id, file]`. Every table is looked
+/// up by the first column of its key. The row of a file lists all that is in it, so it is read once
+/// and not again for each item.
+fn script_read_pending(ty: NodeType, embedding_set: &EmbeddingSet) -> String {
+    let rel = ty.relation_str();
+    let vectors = embedding_set.rel_name.as_ref().replace('-', "_");
+    format!(
+        r#"
+input[place, id, file] <- $items
+embedded[id] := input[place, id, file], *{vectors}{{node_id: id @ 'NOW'}}
+wanted_file[file] := input[place, id, file]
+file_row[file, file_path, file_hash, namespace] := wanted_file[file],
+    *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
+?[place, id, name, file_path, file_hash, hash, span, namespace] :=
+    input[place, id, file],
+    not embedded[id],
+    *{rel}{{id, name, tracking_hash: hash, span @ 'NOW'}},
+    file_row[file, file_path, file_hash, namespace]
+:order place
+"#
+    )
 }
 
 impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
@@ -538,6 +591,82 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         query_result.to_embedding_nodes()
     }
     // ANCHOR_END: get_nodes_ordered_for_set_primary_nodes
+
+    fn list_pending(&self, embedding_set: &EmbeddingSet) -> Result<Vec<PendingItem>, PlokeError> {
+        let kinds = NodeType::primary_and_assoc_nodes();
+        let pending_rules = kinds
+            .iter()
+            .enumerate()
+            .map(|(kind, ty)| {
+                let rel = ty.relation_str();
+                format!(
+                    "pending[id, kind] := *{rel}{{id @ 'NOW'}}, not embedded[id], kind = {kind}"
+                )
+            })
+            .join("\n");
+        // Cozo cannot compare UUIDs, and writes one as the list of its bytes in decimal. So this is
+        // not the order of `Uuid`.
+        let script = format!(
+            r#"
+{embedded_rule}
+{pending_rules}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+?[kind, string_id, id, file] :=
+    pending[id, kind],
+    in_file[id, file],
+    id != file,
+    string_id = to_string(id)
+:order kind, string_id
+{READ_LINKS_ONCE}
+"#,
+            embedded_rule = script_embedded_rule(embedding_set)
+        );
+        let rows = self
+            .run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        rows.rows
+            .iter()
+            .map(|row| {
+                Ok(PendingItem {
+                    ty: kinds[to_usize(&row[0])?],
+                    id: to_uuid(&row[2])?,
+                    file: to_uuid(&row[3])?,
+                })
+            })
+            .collect()
+    }
+
+    fn read_pending(
+        &self,
+        items: &[PendingItem],
+        embedding_set: &EmbeddingSet,
+    ) -> Result<Vec<TypedEmbedData>, PlokeError> {
+        let mut batch = Vec::new();
+        for of_kind in items.chunk_by(|a, b| a.ty == b.ty) {
+            let ty = of_kind[0].ty;
+            let ids = of_kind.iter().enumerate().map(|(place, item)| {
+                DataValue::List(vec![
+                    DataValue::from(place as i64),
+                    DataValue::Uuid(UuidWrapper(item.id)),
+                    DataValue::Uuid(UuidWrapper(item.file)),
+                ])
+            });
+            let params = BTreeMap::from([("items".to_string(), DataValue::List(ids.collect()))]);
+            let rows = self
+                .run_script(
+                    &script_read_pending(ty, embedding_set),
+                    params,
+                    ScriptMutability::Immutable,
+                )
+                .map_err(DbError::from)?;
+            let v = QueryResult::from(rows).to_embedding_nodes()?;
+            if !v.is_empty() {
+                batch.push(TypedEmbedData { v, ty });
+            }
+        }
+        Ok(batch)
+    }
 
     fn get_rel_with_cursor(
         &self,
@@ -1071,6 +1200,18 @@ impl EmbeddingExt for Database {
         self.deref().get_rel_name_by_id(embedding_set_id)
     }
 
+    fn list_pending(&self, embedding_set: &EmbeddingSet) -> Result<Vec<PendingItem>, PlokeError> {
+        self.deref().list_pending(embedding_set)
+    }
+
+    fn read_pending(
+        &self,
+        items: &[PendingItem],
+        embedding_set: &EmbeddingSet,
+    ) -> Result<Vec<TypedEmbedData>, PlokeError> {
+        self.deref().read_pending(items, embedding_set)
+    }
+
     fn get_rel_with_cursor(
         &self,
         node_type: NodeType,
@@ -1334,7 +1475,7 @@ mod tests {
     use syn_parser::utils::LogStyle;
 
     use super::*;
-    use cozo::{MemStorage, ScriptMutability};
+    use cozo::{JsonData, MemStorage, ScriptMutability};
     use ploke_core::embeddings::{
         EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
     };
@@ -1834,6 +1975,43 @@ mod tests {
             "get_rel_with_cursor respects limit even with multi-embedding schema"
         );
 
+        Ok(())
+    }
+
+    /// Until 2026-12-29 each batch of items to embed read all links, all embeddings and all items of
+    /// a kind, so that the time to index grew with the square of the crate.
+    #[test]
+    fn read_pending_looks_every_row_up_by_its_key() -> Result<(), PlokeError> {
+        let cozo_db = setup_db()?;
+        cozo_db.ensure_default_relation_set()?;
+        let params = BTreeMap::from([("items".to_string(), DataValue::List(Vec::new()))]);
+        for ty in NodeType::primary_and_assoc_nodes() {
+            let script = script_read_pending(ty, &EmbeddingSet::default());
+            let plan = cozo_db
+                .run_script(
+                    &format!("::explain {{ {script} }}"),
+                    params.clone(),
+                    ScriptMutability::Immutable,
+                )
+                .map_err(DbError::from)?;
+            let column = |name: &str| {
+                let at = plan.headers.iter().position(|head| head == name);
+                at.expect("a column of `::explain`")
+            };
+            let (op, table, joins) = (column("op"), column("ref"), column("joins_on"));
+            let names = plan.rows.iter().filter_map(|row| row[table].get_str());
+            let read = names.filter_map(|name| name.strip_prefix(':'));
+            let read = read.sorted().collect_vec();
+            let vectors = EmbeddingSet::default().rel_name.as_ref().replace('-', "_");
+            let tables = [vectors.as_str(), "file_mod", ty.relation_str()];
+            assert_eq!(read, tables.into_iter().sorted().collect_vec(), "{plan:?}");
+            // A table that is read in full has no join, a `stored_mat_join`, or one on no column.
+            let no_column = DataValue::Json(JsonData(serde_json::json!({})));
+            let by_key = plan.rows.iter().filter(|row| {
+                row[op].get_str() == Some("stored_prefix_join") && row[joins] != no_column
+            });
+            assert_eq!(by_key.count(), tables.len(), "{plan:?}");
+        }
         Ok(())
     }
 

@@ -18,7 +18,9 @@
         from the row around them.
       - If the parser is wrong, keep the right value in the row and add `.known_fault(path, found, reason)` to it. The row
         fails once the parser is repaired.
-      - Fields marked `#[expected(todo = ..)]` in the node type are not compared by value yet.
+      - A row of a module has the names of its items in order, so a new item also goes into the row of its module in
+        `tables/modules.rs`.
+      - A field marked `#[expected(todo = ..)]` in the node type is not compared by value yet. At present there is none.
   3. Delete the line of the item from `MISSING` in the same file, and make its length smaller
       - In `fixture_nodes`, `fixture_types` and `file_dir_detection` (modules only), `nodes/ledger.rs` fails for an item
         that has neither a row nor a line in `MISSING`, and for a line whose item has a row or is gone.

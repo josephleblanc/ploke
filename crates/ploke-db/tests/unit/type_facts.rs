@@ -6,7 +6,9 @@
 //! 2015, which has its own visitor, and for 2021; a failure shows both.
 
 use cozo::DataValue;
-use ploke_db::{Database, TypeUseCoordinate, TypeUseRole, to_uuid};
+use ploke_db::{
+    Database, TypeContextRelation, TypeContextSeed, TypeUseCoordinate, TypeUseRole, to_uuid,
+};
 
 fn stored(edition: &str, lib: &str) -> Database {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -80,7 +82,7 @@ const ARGUMENTS: &str = r#"
     ?[place, kind, name, text] := type[id], name = null,
         *type_contains{parent_type_id: id, child_type_id: child, kind, place @ 'NOW'}, path[child, text],
         kind != "TraitBound"
-    ?[place, kind, name, text] := type[id], *path_argument{type_id: id, place, kind, name, text @ 'NOW'}
+    ?[place, kind, name, text] := type[id], *type_part{type_id: id, place, kind, name, text @ 'NOW'}
     :order place, kind"#;
 
 fn arguments(written: &str) -> String {
@@ -185,6 +187,32 @@ fn assoc_bound_owner() {
     let script = r#"?[name] := *type_use{owner_id, role: "AssociatedTypeBound" @ 'NOW'},
         *assoc_type{id: owner_id, name @ 'NOW'}"#;
     assert_eq!(rows(lib, script), [["Out"]; 2]);
+}
+
+/// The declaration decides, not the name.
+#[test]
+fn const_param_of_alias() {
+    let lib = "pub struct Row<const N: usize>;
+pub struct Plain<T>(T);
+pub type Line<const N: usize> = Row<N>;
+pub type ConstGenericNone<T> = Plain<T>;
+";
+    for edition in ["2015", "2021"] {
+        let db = stored(edition, lib);
+        let relations = |alias: &str| {
+            let script = format!(r#"?[id] := *type_alias{{id, name: "{alias}" @ 'NOW'}}"#);
+            let id = to_uuid(&db.raw_query(&script).expect("alias").rows[0][0]).unwrap();
+            let found = db.expand_type_context(TypeContextSeed::Owner(id), Default::default());
+            let found = found.expect("related types").into_iter();
+            found.map(|found| found.relation).collect::<Vec<_>>()
+        };
+        assert_eq!(relations("Line"), [TypeContextRelation::ConstGenericAlias]);
+        assert_eq!(
+            relations("ConstGenericNone"),
+            [TypeContextRelation::AliasExpansion; 2],
+            "the struct and the parameter"
+        );
+    }
 }
 
 /// Where the type `Foo` is used.
@@ -331,7 +359,6 @@ fn other_subject() {
 
 /// `Clone` is the second bound in every place, so its index is 1.
 #[test]
-#[ignore = "3.9: only the bounds of associated types are counted with the lifetimes"]
 fn bound_index() {
     let lib = "pub trait Tr<A: 'static + Clone>: 'static + Clone where A: 'static + Clone {\n\
                type Out: 'static + Clone;\n}\npub fn f(_: impl 'static + Clone) {}\n";
@@ -344,6 +371,56 @@ fn bound_index() {
         ?[place, index] := found[place, index]"#;
     let expected = ["assoc 1", "impl 1", "parameter 1", "super 1", "where 1"];
     assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+/// A lifetime in the bounds of an item, with its place among them. In a `where` the predicate comes first.
+#[test]
+fn lifetime_bounds() {
+    let lib = "pub trait Tr<'a, A: Clone + 'a>: Clone + 'static where A: Clone, A: Clone + 'a {\n\
+               type Out: 'a + Clone where Self: 'a;\n}\n";
+    let script = r#"
+        owner[id, name] := *trait{id, name @ 'NOW'}
+        owner[id, name] := *assoc_type{id, name @ 'NOW'}
+        owner[id, name] := *generic_type{id, name @ 'NOW'}
+        ?[owner, place, name] := *lifetime_bound{owner_id, place, name @ 'NOW'}, owner[owner_id, owner]
+        :order owner, place"#;
+    let expected = [
+        "A [1] a",
+        "Out [0] a",
+        "Out [0, 0] a",
+        "Tr [1] static",
+        "Tr [1, 1] a",
+    ];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+/// `?Sized` is not the bound `Sized`, and `for<'c>` and the lifetimes are there.
+#[test]
+fn bound_rows() {
+    let script = r#"?[path, is_maybe, is_tilde_const, is_paren, binder] :=
+        *trait_bound_type{path, is_maybe, is_tilde_const, is_paren, binder @ 'NOW'}"#;
+    let lib = "pub fn f<T: ?Sized>(_: &T, _: Box<dyn for<'c, 'd> Fn(&'c T, &'d T) + (Send)>) {}\n";
+    let expected = [
+        r#"["Fn"] false false false ["c", "d"]"#,
+        r#"["Send"] false false true []"#,
+        r#"["Sized"] true false false []"#,
+    ];
+    assert_eq!(rows(lib, script), [expected; 2]);
+    let lib = "pub trait Tr {}\npub fn f<T: ~const Tr>(_: T) {}\n";
+    assert_eq!(
+        rows_in("2021", lib, script),
+        [r#"["Tr"] false true false []"#]
+    );
+
+    let script = "?[place, kind, name] := *type_part{place, kind, name @ 'NOW'} :order place";
+    let lib = "pub fn f<'a, T>(_: &'a T) -> impl 'a + Send + use<'a, T> {}\n";
+    let expected = [
+        "[0] LifetimeBound a",
+        "[2] Captures null",
+        "[2, 0] CapturedLifetime a",
+        "[2, 1] CapturedParam T",
+    ];
+    assert_eq!(rows_in("2021", lib, script), expected);
 }
 
 #[test]

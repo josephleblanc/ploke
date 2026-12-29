@@ -6,16 +6,20 @@
 //! The derive also has marks for fields that a row does not compare by value. The rules written by hand here use
 //! the same words in a comment, so that `grep -rn 'expected(todo' src` lists everything that is left to do.
 
+use std::collections::HashMap;
 use std::fmt::{self, Debug};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use ploke_core::file_hash::FileHash;
 use ploke_core::{IdTrait, ItemKind, NodeId, PackagePath, TrackingHash};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use uuid::Uuid;
 
-use super::nodes::{AnyNodeId, Attribute, GraphNode, ImportKind, MacroKind, ModDisc, ModuleKind};
+use super::nodes::{
+    AnyNodeId, Attribute, GraphNode, ImportKind, MacroKind, ModuleKind, PrimaryNodeId,
+};
 use super::types::{GenericParamKind, GenericParamNode, VisibilityKind};
 use super::visitor::calculate_cfg_hash_bytes;
 
@@ -59,8 +63,9 @@ pub fn all_mismatches<N: Expect>(
 pub enum CheckedBy {
     /// The ID is made again from its parts, and the node is looked up with it.
     IdRegenerated,
-    /// Each item in an impl or a trait has a row in the table of its kind, and `every_item_of_..._has_an_entry` misses
-    /// it if not. The row of the impl or trait has the names, in order.
+    /// Each item in an impl or a trait, and each import, has a row in the table of its kind, and
+    /// `every_item_of_..._has_an_entry` misses it if not. The row of the impl, trait or module has the names, in order.
+    /// `the_imports_of_a_module_are_those_of_the_graph` ties the list of imports to the nodes with rows.
     OwnRow,
     /// `type_relations_v2.rs` checks what is in each place for a type.
     TypeSlots,
@@ -126,6 +131,8 @@ pub struct SourceFile {
     pub text: String,
     pub namespace: Uuid,
     pub path: PackagePath,
+    /// What a row calls each node of the file, such as `fn five`. Only for nodes that hold the IDs of others.
+    pub names: HashMap<AnyNodeId, String>,
 }
 
 impl SourceFile {
@@ -135,7 +142,13 @@ impl SourceFile {
             text: std::fs::read_to_string(file)?,
             namespace,
             path: PackagePath::new(package, file).map_err(std::io::Error::other)?,
+            names: HashMap::new(),
         })
+    }
+
+    fn name_of(&self, id: AnyNodeId) -> String {
+        let name = self.names.get(&id).cloned();
+        name.unwrap_or_else(|| format!("{id}, which is no node of this file"))
     }
 
     /// The number of the line that holds this byte, and its text.
@@ -321,6 +334,13 @@ pub enum Src {
         last: &'static str,
         lines: usize,
     },
+    /// Of the text `around` only `part`, which is there once. For one name in a `use`.
+    Part {
+        around: &'static str,
+        part: &'static str,
+    },
+    /// The whole file.
+    File,
 }
 
 impl Src {
@@ -331,6 +351,15 @@ impl Src {
                 return starts.map(|(start, _)| start..start + item.len()).collect();
             }
             Src::Ends { first, last, lines } => (first, last, lines),
+            Src::Part { around, part } => {
+                let mut offsets = around.match_indices(part).map(|(offset, _)| offset);
+                let (Some(offset), None) = (offsets.next(), offsets.next()) else {
+                    return Vec::new();
+                };
+                let starts = text.match_indices(around).map(|(start, _)| start + offset);
+                return starts.map(|start| start..start + part.len()).collect();
+            }
+            Src::File => return vec![0..text.len()],
         };
         let starts = text.match_indices(first).map(|(start, _)| start);
         let ends = starts.filter_map(|start| {
@@ -354,15 +383,22 @@ impl Expect for (usize, usize) {
 
     fn diff(want: &Src, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
         cx.places = want.places(&cx.file.text);
-        if cx.places.contains(&(got.0..got.1)) {
+        cx.check_place(&format!("{want:?}"), *got, at, out);
+    }
+}
+
+impl Cx<'_> {
+    /// Compares a span with the place of the present node. `want` is what the row calls it.
+    fn check_place(&self, want: &str, got: (usize, usize), at: &str, out: &mut Vec<Mismatch>) {
+        if self.places.contains(&(got.0..got.1)) {
             return;
         }
-        let show = |place: &Range<usize>| match cx.file.text.get(place.clone()) {
+        let show = |place: &Range<usize>| match self.file.text.get(place.clone()) {
             Some(text) => format!("bytes {place:?}, {text:?}"),
             None => format!("bytes {place:?}, which is not text of this file"),
         };
-        let expected = match cx.places.as_slice() {
-            [] => format!("{want:?}, which is not in this file"),
+        let expected = match self.places.as_slice() {
+            [] => format!("{want}, which is not in this file"),
             places => places.iter().map(show).collect::<Vec<_>>().join(" or "),
         };
         out.push(Mismatch {
@@ -382,22 +418,28 @@ pub enum HashOf {
     /// Not for an item with a `cfg_attr` that applies. The parser adds the attributes it stands for, and hashes those
     /// too.
     Source,
+    /// Of all tokens of the file, in the same way.
+    File,
 }
 
 impl Expect for TrackingHash {
     type Want = HashOf;
 
     fn diff(want: &HashOf, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
-        let HashOf::Source = want;
-        let texts = cx.places.iter().map(|place| &cx.file.text[place.clone()]);
-        let hashes: Vec<_> = texts.map(|text| hash_of_item(text, cx.file)).collect();
+        let hashes: Vec<_> = match want {
+            HashOf::Source => {
+                let texts = cx.places.iter().map(|place| &cx.file.text[place.clone()]);
+                texts.map(|text| hash_of_item(text, cx.file)).collect()
+            }
+            HashOf::File => vec![hash_of_file(cx.file)],
+        };
         if hashes.contains(&Ok(*got)) {
             return;
         }
         let expected = match hashes.first() {
-            Some(Ok(hash)) => format!("{hash:?}, from the text of the item"),
+            Some(Ok(hash)) => format!("{hash:?}, from the text of the item or file"),
             Some(Err(error)) => {
-                format!("the hash of an item, but its text does not parse: {error}")
+                format!("the hash of an item or file, but its text does not parse: {error}")
             }
             None => "the hash of an item, but the text in the row is not in this file".to_string(),
         };
@@ -417,10 +459,11 @@ pub trait Rule<T> {
     fn diff(want: &Self::Want, got: &T, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>);
 }
 
-/// The rule for the block of a function.
+/// The rule for the block of a function, and for the text of a macro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyOf {
-    /// The tokens between and with the braces of the function that is written at the span in the same row.
+    /// The tokens of the function that is written at the span in the same row, between and with its braces. Those of
+    /// `macro_rules!` are without the braces.
     Source,
 }
 
@@ -449,13 +492,13 @@ impl Rule<Option<String>> for BodyOf {
             return;
         };
         let texts = cx.places.iter().map(|place| &cx.file.text[place.clone()]);
-        let bodies: Vec<_> = texts.map(body_of_function).collect();
+        let bodies: Vec<_> = texts.map(body_of_item).collect();
         let is_same = |body: &Result<String, String>| body.as_ref().ok() == got.as_ref();
         if !bodies.iter().any(is_same) {
             report(match bodies.first() {
-                Some(Ok(body)) => format!("{body:?}, from the text of the function"),
+                Some(Ok(body)) => format!("{body:?}, from the text of the item"),
                 Some(Err(error)) => {
-                    format!("a block, but the text of the function has none: {error}")
+                    format!("a block, but the text of the item has none: {error}")
                 }
                 None => "a block, but the text in the row is not in this file".to_string(),
             });
@@ -463,12 +506,26 @@ impl Rule<Option<String>> for BodyOf {
     }
 }
 
-fn body_of_function(text: &str) -> Result<String, String> {
+fn body_of_item(text: &str) -> Result<String, String> {
+    if let Ok(item) = syn::parse_str::<syn::ItemMacro>(text) {
+        return Ok(item.mac.tokens.to_string());
+    }
     let function: syn::ItemFn = syn::parse_str(text).map_err(|error| error.to_string())?;
     Ok(function.block.to_token_stream().to_string())
 }
 
-/// The names of the items in an impl or a trait, for the derive. Each has a row of its own.
+/// The rule for the ID of another node of the file: a row has its name, see [`SourceFile::names`].
+pub struct NameOf;
+
+impl<T: Copy + Into<AnyNodeId>> Rule<T> for NameOf {
+    type Want = &'static str;
+
+    fn diff(want: &&'static str, got: &T, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
+        String::diff(want, &cx.file.name_of((*got).into()), cx, at, out);
+    }
+}
+
+/// The names of the items in an impl or a trait and of the imports of a module, for the derive. Each has a row of its own.
 pub fn names<N: GraphNode>(items: &[N]) -> Vec<String> {
     items.iter().map(|item| item.name().to_string()).collect()
 }
@@ -481,12 +538,20 @@ pub fn hash_of_item(text: &str, file: &SourceFile) -> Result<TrackingHash, Strin
     Ok(TrackingHash::generate(file.namespace, &file.path, &tokens))
 }
 
+fn hash_of_file(file: &SourceFile) -> Result<TrackingHash, String> {
+    let tokens = syn::parse_file(&file.text).map_err(|error| error.to_string())?;
+    let tokens = tokens.to_token_stream();
+    Ok(TrackingHash::generate(file.namespace, &file.path, &tokens))
+}
+
 fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
     let item: syn::Item = match syn::parse_str(text) {
         Ok(item) => item,
         // In an impl the `where` of a type comes after the `=`.
-        Err(error) => match syn::parse_str(text) {
-            Ok(syn::ImplItem::Type(item)) => return Ok(item.to_token_stream()),
+        Err(error) => match (syn::parse_str(text), syn::parse_str(text)) {
+            (Ok(syn::ImplItem::Type(item)), _) => return Ok(item.to_token_stream()),
+            // `safe fn` is only for an `extern` block.
+            (_, Ok(item @ syn::ForeignItem::Verbatim(_))) => return Ok(item.to_token_stream()),
             _ => return Err(error),
         },
     };
@@ -508,7 +573,7 @@ fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
 pub enum ExpectedGenericParam {
     Type {
         name: &'static str,
-        /// Of traits. The parser leaves out lifetimes, as in `T: 'a`.
+        /// Of traits and lifetimes.
         bounds_count: usize,
         default_is_some: bool,
     },
@@ -580,67 +645,85 @@ impl Expect for GenericParamNode {
     }
 }
 
-/// A row for a [`ModuleKind`].
+/// A row for a [`ModuleKind`]. Two values of the parser are not in it, because they follow from others: the hash of the
+/// bytes of a file, and the second copy of the span of any other module.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpectedModuleDef {
-    pub mod_disc: ModDisc,
-    /// Only for a file.
-    pub expected_file_path_suffix: Option<&'static str>,
-    pub items_count: usize,
-    pub file_attrs_count: usize,
-    pub file_docs_is_some: bool,
+pub enum ExpectedModuleDef {
+    /// The contents of a file.
+    File {
+        /// The last part of it, from the folder of the package.
+        path: &'static str,
+        /// The names of the items in it, see [`SourceFile::names`].
+        items: Vec<&'static str>,
+        attributes: Vec<Attribute>,
+        docs: Option<&'static str>,
+    },
+    /// `mod name { .. }`
+    Inline { items: Vec<&'static str> },
+    /// `mod name;`. The definition is not known until files are merged.
+    Declaration,
 }
 
 impl Expect for ModuleKind {
     type Want = ExpectedModuleDef;
 
-    fn diff(want: &Self::Want, got: &Self, _: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
-        // `#[expected(todo = outline)]`: `items`, `file_attrs` and `file_docs`.
-        // `#[expected(todo = ignored)]`: `file_hash`, `span`, `declaration_span` and `resolved_definition`, which stays
-        // `None` until files are merged.
-        let no_path = &PathBuf::new();
-        let (disc, items, path, attributes, has_docs) = match got {
-            ModuleKind::FileBased {
-                items,
-                file_path,
-                file_hash: _,
-                file_attrs,
-                file_docs,
-            } => {
-                let numbers = (items.len(), file_attrs.len());
-                let has_docs = file_docs.is_some();
-                (
-                    ModDisc::FileBased,
-                    numbers.0,
+    fn diff(want: &Self::Want, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
+        use ExpectedModuleDef as Row;
+        let names = |items: &[PrimaryNodeId]| -> Vec<String> {
+            let names = items.iter().map(|id| cx.file.name_of((*id).into()));
+            names.collect()
+        };
+        let own_place = "the span of the module";
+        match (want, got) {
+            (
+                Row::File {
+                    path,
+                    items,
+                    attributes,
+                    docs,
+                },
+                ModuleKind::FileBased {
+                    items: ids,
                     file_path,
-                    numbers.1,
-                    has_docs,
-                )
+                    file_hash,
+                    file_attrs,
+                    file_docs,
+                },
+            ) => {
+                Vec::diff(items, &names(ids), cx, &field(at, "items"), out);
+                if !file_path.ends_with(path) {
+                    out.push(Mismatch {
+                        path: field(at, "file_path"),
+                        expected: format!("a path that ends with {:?}", Path::new(path)),
+                        found: format!("{file_path:?}"),
+                    });
+                }
+                let hash = FileHash::from_bytes(cx.file.text.as_bytes());
+                equal(&hash, file_hash, &field(at, "file_hash"), out);
+                Vec::diff(attributes, file_attrs, cx, &field(at, "file_attrs"), out);
+                Option::diff(docs, file_docs, cx, &field(at, "file_docs"), out);
             }
-            ModuleKind::Inline { items, span: _ } => {
-                (ModDisc::Inline, items.len(), no_path, 0, false)
+            (Row::Inline { items }, ModuleKind::Inline { items: ids, span }) => {
+                Vec::diff(items, &names(ids), cx, &field(at, "items"), out);
+                cx.check_place(own_place, *span, &field(at, "span"), out);
             }
-            ModuleKind::Declaration {
-                declaration_span: _,
-                resolved_definition: _,
-            } => (ModDisc::Declaration, 0, no_path, 0, false),
-        };
-        equal(&want.mod_disc, &disc, at, out);
-        equal(&want.items_count, &items, &field(at, "items"), out);
-        let count = &want.file_attrs_count;
-        equal(count, &attributes, &field(at, "file_attrs"), out);
-        let is_some = &want.file_docs_is_some;
-        equal(is_some, &has_docs, &field(at, "file_docs"), out);
-        let is_right_path = match want.expected_file_path_suffix {
-            Some(suffix) => path.ends_with(suffix),
-            None => disc != ModDisc::FileBased,
-        };
-        if !is_right_path {
-            out.push(Mismatch {
-                path: field(at, "file_path"),
-                expected: format!("{:?}", want.expected_file_path_suffix),
-                found: format!("{path:?}"),
-            });
+            (
+                Row::Declaration,
+                ModuleKind::Declaration {
+                    declaration_span,
+                    resolved_definition,
+                },
+            ) => {
+                let span = field(at, "declaration_span");
+                cx.check_place(own_place, *declaration_span, &span, out);
+                let definition = field(at, "resolved_definition");
+                equal(&None, resolved_definition, &definition, out);
+            }
+            _ => out.push(Mismatch {
+                path: at.to_string(),
+                expected: format!("{want:?}"),
+                found: format!("{got:?}"),
+            }),
         }
     }
 }

@@ -2,19 +2,20 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use super::state::VisitorState;
+use super::supported_syntax::tilde_const_bound;
 use crate::parser::nodes::TraitTypeSourceId;
 use crate::parser::type_nodes::{
-    ArrayType, Bound, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroType, NamedType, NeverType, ParenType, PathSegment, QualifiedSelf,
-    RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode, TraitBoundType,
-    TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
+    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
+    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
+    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode,
+    TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use ploke_core::IdTrait as _;
 use quote::ToTokens;
 use syn::{
     AngleBracketedGenericArguments, GenericArgument, Path, PathArguments, ReturnType, TraitBound,
-    Type, TypeParamBound, TypeReference,
+    TraitBoundModifier, Type, TypeParamBound, TypeReference,
 };
 use uuid::Uuid;
 
@@ -151,22 +152,60 @@ fn generic_arg(state: &mut VisitorState, argument: &GenericArgument) -> GenericA
         }) => GenericArg::AssocBound {
             name: ident.to_string(),
             arguments: own(state, generics),
-            bounds: bounds.iter().filter_map(|b| type_bound(state, b)).collect(),
+            bounds: type_bounds(state, bounds),
         },
         _ => unreachable!("`syn` 2.0 has no other argument"),
     }
 }
 
-/// `None` for `~const Tr`, which `syn` does not take apart. The other lists of bounds leave it out as well.
-fn type_bound(state: &mut VisitorState, bound: &TypeParamBound) -> Option<Bound> {
-    match bound {
-        TypeParamBound::Trait(bound) => {
-            Some(Bound::Trait(get_or_create_trait_bound_type(state, bound)))
+/// All bounds in a list, for types and for items.
+pub(crate) fn type_bounds<'a>(
+    state: &mut VisitorState,
+    bounds: impl IntoIterator<Item = &'a TypeParamBound>,
+) -> Vec<Bound> {
+    let bounds = bounds.into_iter().map(|bound| match bound {
+        TypeParamBound::Trait(bound) => trait_bound(state, bound, false),
+        TypeParamBound::Lifetime(lifetime) => Bound::Lifetime(lifetime_name(lifetime)),
+        TypeParamBound::PreciseCapture(capture) => {
+            let captured = capture.params.iter().map(|param| match param {
+                syn::CapturedParam::Lifetime(name) => Captured::Lifetime(lifetime_name(name)),
+                syn::CapturedParam::Ident(name) => Captured::Param(name.to_string()),
+                _ => unreachable!("`syn` 2.0 has no other parameter here"),
+            });
+            Bound::Captures(captured.collect())
         }
-        TypeParamBound::Lifetime(lifetime) => Some(Bound::Lifetime(lifetime_name(lifetime))),
-        TypeParamBound::PreciseCapture(_) => unreachable!("`syn` refuses `use<..>` in a path"),
-        _ => None,
-    }
+        TypeParamBound::Verbatim(tokens) => {
+            let bound = tilde_const_bound(tokens);
+            trait_bound(state, &bound.expect("`supported_syntax` checks it"), true)
+        }
+        _ => unreachable!("`syn` 2.0 has no other bound"),
+    });
+    bounds.collect()
+}
+
+fn trait_bound(state: &mut VisitorState, bound: &TraitBound, is_tilde_const: bool) -> Bound {
+    let TraitBound {
+        paren_token,
+        modifier,
+        lifetimes,
+        path: Path {
+            leading_colon,
+            segments,
+        },
+    } = bound;
+    let binder = lifetimes.iter().flat_map(|binder| &binder.lifetimes);
+    let binder = binder.map(|param| match param {
+        syn::GenericParam::Lifetime(param) => lifetime_name(&param.lifetime),
+        _ => unreachable!("`syn` 2.0 reads only lifetimes here"),
+    });
+    let node = TraitBoundType {
+        is_paren: paren_token.is_some(),
+        is_tilde_const,
+        is_maybe: matches!(modifier, TraitBoundModifier::Maybe(_)),
+        binder: binder.collect(),
+        path: type_path(state, leading_colon.is_some(), segments.iter()),
+    };
+    Bound::Trait(state.type_node(node).into())
 }
 
 fn return_type(state: &mut VisitorState, output: &ReturnType) -> Option<OrdinaryTypeUseId> {
@@ -193,35 +232,6 @@ fn trait_source_from_ordinary(type_id: OrdinaryTypeUseId) -> TraitTypeUseId {
 
 pub(crate) fn get_or_create_trait_type(state: &mut VisitorState, ty: &Type) -> TraitTypeUseId {
     trait_source_from_ordinary(get_or_create_type(state, ty))
-}
-
-pub(crate) fn get_or_create_trait_bound_type(
-    state: &mut VisitorState,
-    bound: &TraitBound,
-) -> TraitTypeUseId {
-    let Path {
-        leading_colon,
-        segments,
-    } = &bound.path;
-    let path = type_path(state, leading_colon.is_some(), segments.iter());
-    state.type_node(TraitBoundType { path }).into()
-}
-
-/// The bounds of a `dyn` or `impl` type that are traits.
-fn trait_bounds<'a>(
-    state: &mut VisitorState,
-    bounds: impl IntoIterator<Item = &'a TypeParamBound>,
-) -> Vec<TraitTypeUseId> {
-    bounds
-        .into_iter()
-        .filter_map(|bound| match bound {
-            TypeParamBound::Trait(trait_bound) => {
-                Some(get_or_create_trait_bound_type(state, trait_bound))
-            }
-            TypeParamBound::Lifetime(_) => None,
-            _ => None,
-        })
-        .collect()
 }
 
 fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
@@ -312,7 +322,7 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
             id.into()
         }
         Type::TraitObject(type_trait_object) => {
-            let bounds = trait_bounds(state, &type_trait_object.bounds);
+            let bounds = type_bounds(state, &type_trait_object.bounds);
             let id = state.type_node(TraitObjectType {
                 dyn_token: type_trait_object.dyn_token.is_some(),
                 bounds,
@@ -320,7 +330,7 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
             id.into()
         }
         Type::ImplTrait(type_impl_trait) => {
-            let bounds = trait_bounds(state, &type_impl_trait.bounds);
+            let bounds = type_bounds(state, &type_impl_trait.bounds);
             state.type_node(ImplTraitType { bounds }).into()
         }
         Type::Paren(type_paren) => {
@@ -330,6 +340,11 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
         Type::Macro(type_macro) => {
             let id = state.type_node(MacroType {
                 name: type_macro.mac.path.to_token_stream().to_string(),
+                brackets: match type_macro.mac.delimiter {
+                    syn::MacroDelimiter::Paren(_) => MacroBrackets::Paren,
+                    syn::MacroDelimiter::Brace(_) => MacroBrackets::Brace,
+                    syn::MacroDelimiter::Bracket(_) => MacroBrackets::Bracket,
+                },
                 tokens: type_macro.mac.tokens.to_string(),
             });
             id.into()
@@ -457,7 +472,7 @@ pub(super) mod typed_tests {
             trait_object
                 .bounds
                 .iter()
-                .all(|bound| matches!(bound, TraitTypeSourceId::TraitBound(_)))
+                .all(|bound| matches!(bound, Bound::Trait(TraitTypeSourceId::TraitBound(_))))
         );
 
         // Find the `Iterator<Item = Vec<Foo>>` bound so we can inspect the
@@ -467,8 +482,7 @@ pub(super) mod typed_tests {
         let iterator_bound = trait_object
             .bounds
             .iter()
-            .copied()
-            .find_map(|bound| match bound {
+            .find_map(|bound| match bound.trait_id()? {
                 TraitTypeSourceId::TraitBound(id) => {
                     state.type_nodes.nodes.iter().find_map(|node| match node {
                         TypeNode::TraitBound(node)

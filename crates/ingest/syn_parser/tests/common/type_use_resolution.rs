@@ -683,7 +683,7 @@ fn source_slot_type_id(
                 .iter()
                 .find(|trait_node| trait_node.id == id)
                 .expect("trait owner should exist");
-            Ok(Some(trait_node.super_traits[index]))
+            Ok(trait_node.super_traits[index].trait_id())
         }
         TypeUseSourceSlot::ConstType => {
             let AnyNodeId::Const(id) = owner else {

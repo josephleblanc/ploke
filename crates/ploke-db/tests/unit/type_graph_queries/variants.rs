@@ -23,6 +23,7 @@ fn seen_in(script: &str) -> Result<Seen, DbError> {
     let mut seen = Seen::default();
     for fixture in [
         "fixture_nodes",
+        "fixture_rare_items",
         "fixture_type_resolution_v2",
         "fixture_types",
     ] {

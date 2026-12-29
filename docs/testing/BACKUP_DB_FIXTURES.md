@@ -53,6 +53,19 @@ and validated before it is copied or staged.
   `corpus_*_type_graph` fixtures, `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`, `ploke_db_primary`,
   `ws_fixture_01_canonical` and `ws_fixture_01_member_single`. Not regenerated, as they need a key: the
   `corpus_*_openrouter_embeddings` fixtures. The registry is unchanged.
+- 2026-12-29, later: the bounds in types and items are stored in full. `path_argument` became `type_part` and also has the
+  lifetimes and `use<..>` of `dyn` and `impl` types, `trait_bound_type` got `is_paren`, `is_tilde_const`, `is_maybe` and
+  `binder`, `macro_type` got `brackets`, and `lifetime_bound` is new. A backup made before does not import. The same ten
+  fixtures as in the entry above were regenerated. The registry is unchanged.
+- 2026-12-29, after that: the schema gained the tables `type_use_by_root`, `type_contains_by_child` and
+  `type_relation_by_target`, and `type_use` starts with `owner_id`, so every backup made before does not import. The
+  same ten fixtures were made again on the machine of that change; other machines have to do the same.
+  - `corpus_generic_array_type_graph` now has the rows of generic parameters. The alias `ConstGenericArray` is found to have
+    a const parameter by its row in `generic_const`, and no longer by its name.
+  - `cargo xtask fixtures regenerate --all` makes the local ones, then stops at the first `*_openrouter_embeddings` fixture
+    if there is no key, and leaves out the typed ones after it. Make those one at a time:
+    `cargo run -p xtask --features typed_type_graph -- recreate-backup-db --fixture <id>`. That writes a file with the date of
+    the day, which has to be renamed to the name in the registry.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

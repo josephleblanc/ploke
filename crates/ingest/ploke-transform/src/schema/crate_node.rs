@@ -16,7 +16,7 @@ define_schema!(CrateContextSchema {
 });
 
 // Which crate each ID belongs to. The first key column of every table of the code graph is such an ID, so this
-// gives the rows of a crate.
+// gives the rows of a crate. The ID of a type use may be missing here: its row starts with its owner.
 define_schema!(IdCrateSchema {
     "id_crate",
     id: "Uuid",

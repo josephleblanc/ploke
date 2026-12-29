@@ -13,7 +13,6 @@ pub struct StaticNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: StaticNodeId, // Use typed ID
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     #[expected(checked_by = TypeSlots)]
@@ -22,7 +21,6 @@ pub struct StaticNode {
     pub value: Option<String>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

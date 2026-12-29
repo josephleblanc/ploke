@@ -18,19 +18,15 @@ pub struct TypeAliasNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: TypeAliasNodeId, // Use typed ID
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     #[expected(checked_by = TypeSlots)]
     pub type_id: OrdinaryTypeUseId, // The ID of the aliased type
-    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

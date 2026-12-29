@@ -3,471 +3,616 @@
 use std::sync::LazyLock;
 
 use ploke_core::ItemKind;
-use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode, TraitNode};
-use syn_parser::parser::types::VisibilityKind;
+use syn_parser::parser::expect::{ExpectedGenericParam, HashOf, Src};
+use syn_parser::parser::nodes::{ExpectedTraitNode, TraitNode};
+use syn_parser::parser::types::VisibilityKind::{self, *};
 
+use super::parts::{
+    attribute, const_param, lifetime_param, type_param, value_attribute, where_predicate,
+};
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
 
 /// The items without a row, see [`crate::ledger`]. This number only goes down.
-const MISSING: [&str; 8] = [
-    "fixture_types/src/lib.rs crate::Drawable",
-    "fixture_types/src/lib.rs crate::duplicate_names::Drawable",
-    "fixture_nodes/src/const_static.rs crate::const_static::ExampleTrait",
-    "fixture_nodes/src/impls.rs crate::impls::SimpleTrait",
-    "fixture_nodes/src/impls.rs crate::impls::PrivateTrait",
-    "fixture_nodes/src/impls.rs crate::impls::GenericTrait",
-    "fixture_nodes/src/impls.rs crate::impls::AssocTrait",
-    "fixture_nodes/src/new_test_module.rs crate::new_test_module::NewTestTrait",
-];
+const MISSING: [&str; 0] = [];
 
 pub static TRAITS: LazyLock<Table<TraitNode>> = LazyLock::new(|| Table::new(&MISSING, rows()));
+
+/// A trait of `fixture_nodes/src/traits.rs`. The rows of other files write out what differs.
+const TRAITS_FILE: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_nodes",
+    relative_file_path: "src/traits.rs",
+    ident: "",
+    expected_path: &["crate", "traits"],
+    item_kind: ItemKind::Trait,
+    expected_cfg: None,
+};
+const INNER: ParanoidArgs = ParanoidArgs {
+    expected_path: &["crate", "traits", "inner"],
+    ..TRAITS_FILE
+};
+const IMPLS: ParanoidArgs = ParanoidArgs {
+    relative_file_path: "src/impls.rs",
+    expected_path: &["crate", "impls"],
+    ..TRAITS_FILE
+};
+const TYPES: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_types",
+    relative_file_path: "src/lib.rs",
+    expected_path: &["crate"],
+    ..TRAITS_FILE
+};
+const RARE: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_rare_items",
+    ..TRAITS_FILE
+};
+
+/// A trait with nothing in it, and without generic parameters, supertraits, attributes, a doc comment and conditions.
+/// A row writes out what differs.
+fn plain(name: &'static str, visibility: VisibilityKind, span: Src) -> ExpectedTraitNode {
+    ExpectedTraitNode {
+        name,
+        span,
+        visibility,
+        methods: vec![],
+        assoc_consts: vec![],
+        assoc_types: vec![],
+        generic_params: vec![],
+        where_predicates: vec![],
+        super_traits_count: 0,
+        attributes: vec![],
+        docstring: None,
+        tracking_hash: Some(HashOf::Source),
+        cfgs: vec![],
+    }
+}
 
 fn rows() -> Vec<Row<TraitNode>> {
     vec![
         row(
             "crate::traits::SimpleTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "SimpleTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "SimpleTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["required_method"],
+                ..plain(
+                    "SimpleTrait",
+                    Public,
+                    Src::Whole("pub trait SimpleTrait {\n    fn required_method(&self) -> i32;\n}"),
+                )
             },
         ),
         row(
             "crate::traits::InternalTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "InternalTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "InternalTrait",
-                visibility: VisibilityKind::Inherited,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["default_method"],
+                ..plain(
+                    "InternalTrait",
+                    Inherited,
+                    Src::Whole(
+                        "trait InternalTrait {\n    fn default_method(&self) -> String {\n        \"Default implementation\".to_string()\n    }\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::CrateTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "CrateTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "CrateTrait",
-                visibility: VisibilityKind::Crate,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["crate_method"],
+                ..plain(
+                    "CrateTrait",
+                    Crate,
+                    Src::Whole("pub(crate) trait CrateTrait {\n    fn crate_method(&self);\n}"),
+                )
             },
         ),
         row(
             "crate::traits::DocumentedTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "DocumentedTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "DocumentedTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
+                methods: vec!["documented_method"],
                 docstring: Some("Documented public trait"),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                ..plain(
+                    "DocumentedTrait",
+                    Public,
+                    Src::Whole(
+                        "/// Documented public trait\npub trait DocumentedTrait {\n    /// Required method documentation\n    fn documented_method(&self);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::GenericTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "GenericTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "GenericTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 1,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["process"],
+                generic_params: vec![type_param("T", 0)],
+                ..plain(
+                    "GenericTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait GenericTrait<T> {\n    fn process(&self, item: T) -> T;\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::LifetimeTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "LifetimeTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "LifetimeTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 1,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["get_ref"],
+                generic_params: vec![lifetime_param("a", vec![])],
+                ..plain(
+                    "LifetimeTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait LifetimeTrait<'a> {\n    fn get_ref(&'a self) -> &'a str;\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::ComplexGenericTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "ComplexGenericTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "ComplexGenericTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 3,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["complex_process"],
+                generic_params: vec![
+                    lifetime_param("a", vec![]),
+                    type_param("T", 2),
+                    type_param("S", 2),
+                ],
+                // `T: 'a`.
+                where_predicates: vec![where_predicate(1)],
+                ..plain(
+                    "ComplexGenericTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait ComplexGenericTrait<'a, T: Debug + Clone, S: Send + Sync>\nwhere\n    T: 'a,\n{\n    fn complex_process(&'a self, item: T, other: S) -> &'a T;\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::AssocTypeTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "AssocTypeTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "AssocTypeTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["generate"],
+                assoc_types: vec!["Output"],
+                ..plain(
+                    "AssocTypeTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait AssocTypeTrait {\n    type Output;\n    fn generate(&self) -> Self::Output;\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::AssocTypeWithBounds",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "AssocTypeWithBounds",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "AssocTypeWithBounds",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["generate_bounded"],
+                assoc_types: vec!["BoundedOutput"],
+                ..plain(
+                    "AssocTypeWithBounds",
+                    Public,
+                    Src::Whole(
+                        "pub trait AssocTypeWithBounds {\n    type BoundedOutput: Debug + Clone;\n    fn generate_bounded(&self) -> Self::BoundedOutput;\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::AssocConstTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "AssocConstTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "AssocConstTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["get_id"],
+                assoc_consts: vec!["ID"],
+                ..plain(
+                    "AssocConstTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait AssocConstTrait {\n    const ID: u32;\n    fn get_id(&self) -> u32 {\n        Self::ID\n    }\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::SuperTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "SuperTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "SuperTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
+                methods: vec!["super_method"],
                 super_traits_count: 1,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                ..plain(
+                    "SuperTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait SuperTrait: SimpleTrait {\n    fn super_method(&self);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::MultiSuperTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "MultiSuperTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "MultiSuperTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
+                methods: vec!["multi_super_method"],
                 super_traits_count: 3,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                ..plain(
+                    "MultiSuperTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait MultiSuperTrait: SimpleTrait + InternalTrait + Debug {\n    fn multi_super_method(&self);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::GenericSuperTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "GenericSuperTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "GenericSuperTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 1,
+                methods: vec!["generic_super_method"],
+                generic_params: vec![type_param("T", 0)],
                 super_traits_count: 1,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                ..plain(
+                    "GenericSuperTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait GenericSuperTrait<T>: GenericTrait<T> {\n    fn generic_super_method(&self, item: T);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::AttributedTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "AttributedTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "AttributedTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![Attribute {
-                    name: "must_use".to_string(),
-                    args: vec![],
-                    value: Some("Trait results should be used".to_string()),
-                }],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["calculate"],
+                attributes: vec![value_attribute("must_use", "Trait results should be used")],
+                ..plain(
+                    "AttributedTrait",
+                    Public,
+                    Src::Whole(
+                        "#[must_use = \"Trait results should be used\"]\npub trait AttributedTrait {\n    fn calculate(&self) -> f64;\n}",
+                    ),
+                )
             },
         ),
+        // That it is `unsafe` is not in the node.
         row(
             "crate::traits::UnsafeTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "UnsafeTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "UnsafeTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["unsafe_method"],
+                ..plain(
+                    "UnsafeTrait",
+                    Public,
+                    Src::Whole(
+                        "pub unsafe trait UnsafeTrait {\n    unsafe fn unsafe_method(&self);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::inner::InnerSecretTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "InnerSecretTrait",
-                expected_path: &["crate", "traits", "inner"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..INNER
             },
             ExpectedTraitNode {
-                name: "InnerSecretTrait",
-                visibility: VisibilityKind::Inherited,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["secret_op"],
+                ..plain(
+                    "InnerSecretTrait",
+                    Inherited,
+                    Src::Whole("trait InnerSecretTrait {\n        fn secret_op(&self);\n    }"),
+                )
             },
         ),
         row(
             "crate::traits::inner::InnerPublicTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "InnerPublicTrait",
-                expected_path: &["crate", "traits", "inner"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..INNER
             },
             ExpectedTraitNode {
-                name: "InnerPublicTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["public_inner_op"],
+                ..plain(
+                    "InnerPublicTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait InnerPublicTrait {\n        fn public_inner_op(&self);\n    }",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::inner::SuperGraphNodeTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "SuperGraphNodeTrait",
-                expected_path: &["crate", "traits", "inner"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..INNER
             },
             ExpectedTraitNode {
-                name: "SuperGraphNodeTrait",
-                visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
-                methods_count: 1,
-                generic_params_count: 0,
+                methods: vec!["super_visible_op"],
                 super_traits_count: 1,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                ..plain(
+                    "SuperGraphNodeTrait",
+                    Restricted(vec!["super".to_string()]),
+                    Src::Whole(
+                        "pub(super) trait SuperGraphNodeTrait: super::SimpleTrait {\n        fn super_visible_op(&self);\n    }",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::SelfUsageTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "SelfUsageTrait",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "SelfUsageTrait",
-                visibility: VisibilityKind::Public,
-                methods_count: 2,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["returns_self", "takes_self"],
+                ..plain(
+                    "SelfUsageTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait SelfUsageTrait {\n    fn returns_self(self) -> Self\n    where\n        Self: Sized;\n    fn takes_self(&self, other: &Self);\n}",
+                    ),
+                )
             },
         ),
         row(
             "crate::traits::SelfInAssocBound",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/traits.rs",
                 ident: "SelfInAssocBound",
-                expected_path: &["crate", "traits"],
-                item_kind: ItemKind::Trait,
-                expected_cfg: None,
+                ..TRAITS_FILE
             },
             ExpectedTraitNode {
-                name: "SelfInAssocBound",
-                visibility: VisibilityKind::Public,
-                methods_count: 1,
-                generic_params_count: 0,
-                super_traits_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
+                methods: vec!["get_related"],
+                assoc_types: vec!["Related"],
+                ..plain(
+                    "SelfInAssocBound",
+                    Public,
+                    Src::Whole(
+                        "pub trait SelfInAssocBound {\n    type Related: SimpleTrait; // Related type must implement SimpleTrait\n    fn get_related(&self) -> Self::Related;\n}",
+                    ),
+                )
             },
+        ),
+        row(
+            "crate::impls::SimpleTrait",
+            ParanoidArgs {
+                ident: "SimpleTrait",
+                ..IMPLS
+            },
+            ExpectedTraitNode {
+                methods: vec!["trait_method"],
+                ..plain(
+                    "SimpleTrait",
+                    Public,
+                    Src::Whole("pub trait SimpleTrait {\n    fn trait_method(&self) -> i32;\n}"),
+                )
+            },
+        ),
+        row(
+            "crate::impls::PrivateTrait",
+            ParanoidArgs {
+                ident: "PrivateTrait",
+                ..IMPLS
+            },
+            ExpectedTraitNode {
+                methods: vec!["private_trait_method"],
+                ..plain(
+                    "PrivateTrait",
+                    Inherited,
+                    Src::Whole("trait PrivateTrait {\n    fn private_trait_method(&self);\n}"),
+                )
+            },
+        ),
+        row(
+            "crate::impls::GenericTrait",
+            ParanoidArgs {
+                ident: "GenericTrait",
+                ..IMPLS
+            },
+            ExpectedTraitNode {
+                methods: vec!["generic_trait_method"],
+                generic_params: vec![type_param("T", 0)],
+                ..plain(
+                    "GenericTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait GenericTrait<T> {\n    fn generic_trait_method(&self, value: T);\n}",
+                    ),
+                )
+            },
+        ),
+        row(
+            "crate::impls::AssocTrait",
+            ParanoidArgs {
+                ident: "AssocTrait",
+                ..IMPLS
+            },
+            ExpectedTraitNode {
+                methods: vec!["create_output"],
+                assoc_consts: vec!["ID"],
+                assoc_types: vec!["Output"],
+                ..plain(
+                    "AssocTrait",
+                    Public,
+                    Src::Whole(
+                        "pub trait AssocTrait {\n    type Output;\n    const ID: u32;\n\n    fn create_output(&self) -> Self::Output;\n}",
+                    ),
+                )
+            },
+        ),
+        row(
+            "crate::const_static::ExampleTrait",
+            ParanoidArgs {
+                ident: "ExampleTrait",
+                relative_file_path: "src/const_static.rs",
+                expected_path: &["crate", "const_static"],
+                ..TRAITS_FILE
+            },
+            ExpectedTraitNode {
+                assoc_consts: vec!["TRAIT_REQ_CONST"],
+                ..plain(
+                    "ExampleTrait",
+                    Inherited,
+                    Src::Whole(
+                        "trait ExampleTrait {\n    /// An associated constant required by a trait.\n    const TRAIT_REQ_CONST: bool;\n}",
+                    ),
+                )
+            },
+        ),
+        row(
+            "crate::new_test_module::NewTestTrait",
+            ParanoidArgs {
+                ident: "NewTestTrait",
+                relative_file_path: "src/new_test_module.rs",
+                expected_path: &["crate", "new_test_module"],
+                ..TRAITS_FILE
+            },
+            ExpectedTraitNode {
+                methods: vec!["process", "summary"],
+                docstring: Some("A new trait for testing trait implementation patterns"),
+                ..plain(
+                    "NewTestTrait",
+                    Public,
+                    Src::Ends {
+                        first: "/// A new trait for testing trait implementation patterns\npub trait NewTestTrait {",
+                        last: "}",
+                        lines: 10,
+                    },
+                )
+            },
+        ),
+        row(
+            "crate::Drawable",
+            ParanoidArgs {
+                ident: "Drawable",
+                ..TYPES
+            },
+            ExpectedTraitNode {
+                methods: vec!["draw"],
+                ..plain(
+                    "Drawable",
+                    Public,
+                    Src::Whole("pub trait Drawable {\n    fn draw(&self);\n}"),
+                )
+            },
+        ),
+        row(
+            "crate::duplicate_names::Drawable",
+            ParanoidArgs {
+                ident: "Drawable",
+                expected_path: &["crate", "duplicate_names"],
+                ..TYPES
+            },
+            ExpectedTraitNode {
+                methods: vec!["draw"],
+                ..plain(
+                    "Drawable",
+                    Public,
+                    Src::Whole("pub trait Drawable {\n        fn draw(&self);\n    }"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::Full",
+            ParanoidArgs {
+                ident: "Full",
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+                ..RARE
+            },
+            ExpectedTraitNode {
+                methods: vec!["first", "second"],
+                assoc_consts: vec!["FIRST", "SECOND"],
+                assoc_types: vec!["One", "Two"],
+                // That `N` has a default is not in the node.
+                generic_params: vec![
+                    lifetime_param("a", vec![]),
+                    lifetime_param("b", vec!["a"]),
+                    ExpectedGenericParam::Type {
+                        name: "T",
+                        // `Clone + 'a`.
+                        bounds_count: 2,
+                        default_is_some: true,
+                    },
+                    const_param("N"),
+                ],
+                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
+                where_predicates: vec![where_predicate(2), where_predicate(1)],
+                // `Debug + Send + 'a`.
+                super_traits_count: 3,
+                attributes: vec![attribute("must_use", &[]), attribute("allow", &["unused"])],
+                docstring: Some(
+                    "Every kind of generic parameter and of item, attributes and a condition.",
+                ),
+                cfgs: vec!["not (feature = \"absent\")"],
+                ..plain(
+                    "Full",
+                    Restricted(vec!["crate".to_string(), "traits".to_string()]),
+                    Src::Ends {
+                        first: "/// Every kind of generic parameter and of item, attributes and a condition.",
+                        last: "}",
+                        lines: 26,
+                    },
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::Marker",
+            ParanoidArgs {
+                ident: "Marker",
+                ..RARE
+            },
+            plain("Marker", Inherited, Src::Whole("trait Marker {}")),
         ),
     ]
 }

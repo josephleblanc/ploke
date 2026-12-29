@@ -1,7 +1,7 @@
 //! One file for each kind of node.
 //!
-//! Finished are structs, enums, unions, impls, methods, and associated consts and types: every value is written by hand
-//! from the source, and the tests `a_change_of_any_value_of_..._is_reported` of `syn_parser` change each of them.
+//! Every value is written by hand from the source, and the tests `a_change_of_any_value_of_..._is_reported` of
+//! `syn_parser` change each of them.
 //! [`parts`] writes the fields, variants, parameters and generic parameters of all kinds.
 
 mod assoc_consts;

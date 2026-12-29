@@ -3,857 +3,950 @@
 use std::sync::LazyLock;
 
 use ploke_core::ItemKind;
+use syn_parser::parser::expect::Src;
 use syn_parser::parser::nodes::{ExpectedImportNode, ImportKind, ImportNode};
-use syn_parser::parser::types::VisibilityKind;
+use syn_parser::parser::types::VisibilityKind::*;
 
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
 
 /// The items without a row, see [`crate::ledger`]. This number only goes down.
-const MISSING: [&str; 14] = [
-    "fixture_types/src/lib.rs crate::use std::fmt::Debug",
-    "fixture_types/src/lib.rs crate::duplicate_names::use std::fmt::Debug",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::use std::fmt::Display",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::use crate::MathOperation",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::use crate::Point",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::restricted_duplicate::use std::fmt::Display",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::restricted_duplicate::use crate::MathOperation",
-    "fixture_types/src/func/return_types.rs crate::func::return_types::restricted_duplicate::use crate::Point",
-    "fixture_nodes/src/impls.rs crate::impls::use std::fmt::Debug",
-    "fixture_nodes/src/impls.rs crate::impls::inner::use super::SimpleStruct",
-    "fixture_nodes/src/impls.rs crate::impls::inner::use super::SimpleTrait",
-    "fixture_nodes/src/macros.rs crate::macros::use crate::documented_macro",
-    "fixture_nodes/src/new_test_module.rs crate::new_test_module::tests::use super::*",
-    "fixture_nodes/src/traits.rs crate::traits::use std::fmt::Debug",
-];
+const MISSING: [&str; 0] = [];
 
 pub static IMPORTS: LazyLock<Table<ImportNode>> = LazyLock::new(|| Table::new(&MISSING, rows()));
 
+/// A name in `fixture_nodes/src/imports.rs`. The rows of other files write out what differs. `ident` is what the ID is
+/// made from: the path as it is written, with the new name after it if there is one, and `{self}` or `*` at the end.
+/// Of `extern crate` it is `name as name`.
+const NODES: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_nodes",
+    relative_file_path: "src/imports.rs",
+    ident: "",
+    expected_path: &["crate", "imports"],
+    item_kind: ItemKind::Import,
+    expected_cfg: None,
+};
+const SUB: ParanoidArgs = ParanoidArgs {
+    expected_path: &["crate", "imports", "sub_imports"],
+    ..NODES
+};
+const RETURNS: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_types",
+    relative_file_path: "src/func/return_types.rs",
+    expected_path: &["crate", "func", "return_types"],
+    ..NODES
+};
+const RETURNS_INNER: ParanoidArgs = ParanoidArgs {
+    expected_path: &["crate", "func", "return_types", "restricted_duplicate"],
+    ..RETURNS
+};
+const RARE: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_rare_items",
+    ..NODES
+};
+
+/// A private `use` without a new name and without conditions. A row writes out what differs. A path that starts with
+/// `::` has an empty first name.
+fn plain(path: &[&'static str], name: &'static str, span: Src) -> ExpectedImportNode {
+    ExpectedImportNode {
+        span,
+        source_path: path.to_vec(),
+        kind: ImportKind::UseStatement(Inherited),
+        visible_name: name,
+        original_name: None,
+        is_glob: false,
+        is_self_import: false,
+        cfgs: vec![],
+    }
+}
+
+/// `part` is what the span covers. The text around it is there once in the file.
+fn part(around: &'static str, part: &'static str) -> Src {
+    Src::Part { around, part }
+}
+
 fn rows() -> Vec<Row<ImportNode>> {
     vec![
-        // --- Module Path: ["crate", "imports"] ---
-        // NOTE: Having issues here, I think we might handle the import ID generation differently
-        // than the other nodes,
-        // m.insert("crate::imports::TupleStruct", ParanoidArgs {
-        //     fixture: "fixture_nodes",
-        //     relative_file_path: "src/imports.rs",
-        //     ident: "TupleStruct",
-        //     expected_cfg: None,
-        //     expected_path: &["crate", "imports"],
-        //     item_kind: ItemKind::Import,
-        // });
-        // NOTE: Creating a duplicate of the problematic `TupleStruct` here, using a different
-        // naming convention.
         row(
             "crate::imports::TupleStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::structs::TupleStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "structs", "TupleStruct"],
-                visible_name: "TupleStruct",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "structs", "TupleStruct"],
+                "TupleStruct",
+                part(
+                    "use crate::structs::{TupleStruct, UnitStruct};",
+                    "TupleStruct",
+                ),
+            ),
         ),
         row(
             "crate::imports::HashMap",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::collections::HashMap",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "collections", "HashMap"],
-                visible_name: "HashMap",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "collections", "HashMap"],
+                "HashMap",
+                part("use std::collections::HashMap;", "HashMap"),
+            ),
         ),
         row(
             "crate::imports::fmt",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::fmt",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "fmt"],
-                visible_name: "fmt",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(&["std", "fmt"], "fmt", part("use std::fmt;", "fmt")),
         ),
         row(
             "crate::imports::Arc",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::sync::Arc",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "sync", "Arc"],
-                visible_name: "Arc",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "sync", "Arc"],
+                "Arc",
+                part("use std::sync::Arc; // Importing a module", "Arc"),
+            ),
         ),
         row(
             "crate::imports::MySimpleStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::structs::SampleStruct::MySimpleStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "structs", "SampleStruct"],
-                visible_name: "MySimpleStruct",
                 original_name: Some("SampleStruct"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["crate", "structs", "SampleStruct"],
+                    "MySimpleStruct",
+                    part(
+                        "use crate::structs::SampleStruct as MySimpleStruct;",
+                        "SampleStruct as MySimpleStruct",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::IoResult",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::io::Result::IoResult",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["std", "io", "Result"],
-                visible_name: "IoResult",
                 original_name: Some("Result"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["std", "io", "Result"],
+                    "IoResult",
+                    part("use std::io::Result as IoResult;", "Result as IoResult"),
+                )
             },
         ),
         row(
             "crate::imports::EnumWithData",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::enums::EnumWithData",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "enums", "EnumWithData"],
-                visible_name: "EnumWithData",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "enums", "EnumWithData"],
+                "EnumWithData",
+                part("enums::{EnumWithData, SampleEnum1}", "EnumWithData"),
+            ),
         ),
         row(
             "crate::imports::SampleEnum1",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::enums::SampleEnum1",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "enums", "SampleEnum1"],
-                visible_name: "SampleEnum1",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "enums", "SampleEnum1"],
+                "SampleEnum1",
+                part("enums::{EnumWithData, SampleEnum1}", "SampleEnum1"),
+            ),
         ),
         row(
             "crate::imports::MyGenTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::GenericTrait::MyGenTrait",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits", "GenericTrait"],
-                visible_name: "MyGenTrait",
                 original_name: Some("GenericTrait"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["crate", "traits", "GenericTrait"],
+                    "MyGenTrait",
+                    part(
+                        "traits::{GenericTrait as MyGenTrait, SimpleTrait}",
+                        "GenericTrait as MyGenTrait",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::SimpleTrait",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::SimpleTrait",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "traits", "SimpleTrait"],
-                visible_name: "SimpleTrait",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "traits", "SimpleTrait"],
+                "SimpleTrait",
+                part(
+                    "traits::{GenericTrait as MyGenTrait, SimpleTrait}",
+                    "SimpleTrait",
+                ),
+            ),
         ),
         row(
             "crate::imports::CrateVisibleStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::structs::SampleStruct::CrateVisibleStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "structs", "SampleStruct"],
-                visible_name: "CrateVisibleStruct",
                 original_name: Some("SampleStruct"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Crate),
-                cfgs: vec![],
+                kind: ImportKind::UseStatement(Crate),
+                ..plain(
+                    &["crate", "structs", "SampleStruct"],
+                    "CrateVisibleStruct",
+                    part(
+                        "use crate::structs::SampleStruct as CrateVisibleStruct;",
+                        "SampleStruct as CrateVisibleStruct",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::sub_imports::restricted_scope::RestrictedTraitAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::SimpleTrait::RestrictedTraitAlias",
-                expected_cfg: None,
                 expected_path: &["crate", "imports", "sub_imports", "restricted_scope"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits", "SimpleTrait"],
-                visible_name: "RestrictedTraitAlias",
                 original_name: Some("SimpleTrait"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Restricted(vec![
+                kind: ImportKind::UseStatement(Restricted(vec![
                     "crate".into(),
                     "imports".into(),
                     "sub_imports".into(),
                     "restricted_scope".into(),
                 ])),
-                cfgs: vec![],
+                ..plain(
+                    &["crate", "traits", "SimpleTrait"],
+                    "RestrictedTraitAlias",
+                    part(
+                        "use crate::traits::SimpleTrait as RestrictedTraitAlias;",
+                        "SimpleTrait as RestrictedTraitAlias",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::CfgStructAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::structs::CfgOnlyStruct::CfgStructAlias",
                 expected_cfg: Some(&["feature = \"fixture_nodes_cfg\""]),
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "structs", "CfgOnlyStruct"],
-                visible_name: "CfgStructAlias",
                 original_name: Some("CfgOnlyStruct"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
                 cfgs: vec!["feature = \"fixture_nodes_cfg\""],
+                ..plain(
+                    &["crate", "structs", "CfgOnlyStruct"],
+                    "CfgStructAlias",
+                    part(
+                        "use crate::structs::CfgOnlyStruct as CfgStructAlias;",
+                        "CfgOnlyStruct as CfgStructAlias",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::CfgTraitAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::SimpleTrait::CfgTraitAlias",
                 expected_cfg: Some(&["feature = \"fixture_nodes_cfg\""]),
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits", "SimpleTrait"],
-                visible_name: "CfgTraitAlias",
                 original_name: Some("SimpleTrait"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Public),
+                kind: ImportKind::UseStatement(Public),
                 cfgs: vec!["feature = \"fixture_nodes_cfg\""],
+                ..plain(
+                    &["crate", "traits", "SimpleTrait"],
+                    "CfgTraitAlias",
+                    part(
+                        "pub use crate::traits::SimpleTrait as CfgTraitAlias;",
+                        "SimpleTrait as CfgTraitAlias",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::UnitStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::structs::UnitStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "structs", "UnitStruct"],
-                visible_name: "UnitStruct",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "structs", "UnitStruct"],
+                "UnitStruct",
+                part(
+                    "use crate::structs::{TupleStruct, UnitStruct};",
+                    "UnitStruct",
+                ),
+            ),
         ),
         row(
             "crate::imports::EnumVariant1",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::enums::SampleEnum1::Variant1::EnumVariant1",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "enums", "SampleEnum1", "Variant1"],
-                visible_name: "EnumVariant1",
                 original_name: Some("Variant1"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["crate", "enums", "SampleEnum1", "Variant1"],
+                    "EnumVariant1",
+                    part(
+                        "use crate::enums::SampleEnum1::Variant1 as EnumVariant1;",
+                        "Variant1 as EnumVariant1",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::TOP_LEVEL_BOOL",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::const_static::TOP_LEVEL_BOOL",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "const_static", "TOP_LEVEL_BOOL"],
-                visible_name: "TOP_LEVEL_BOOL",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "const_static", "TOP_LEVEL_BOOL"],
+                "TOP_LEVEL_BOOL",
+                part("use crate::const_static::TOP_LEVEL_BOOL;", "TOP_LEVEL_BOOL"),
+            ),
         ),
         row(
             "crate::imports::TOP_LEVEL_COUNTER",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::const_static::TOP_LEVEL_COUNTER",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "const_static", "TOP_LEVEL_COUNTER"],
-                visible_name: "TOP_LEVEL_COUNTER",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "const_static", "TOP_LEVEL_COUNTER"],
+                "TOP_LEVEL_COUNTER",
+                part(
+                    "use crate::const_static::TOP_LEVEL_COUNTER;",
+                    "TOP_LEVEL_COUNTER",
+                ),
+            ),
         ),
         row(
             "crate::imports::IntOrFloat",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::unions::IntOrFloat",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "unions", "IntOrFloat"],
-                visible_name: "IntOrFloat",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "unions", "IntOrFloat"],
+                "IntOrFloat",
+                part("use crate::unions::IntOrFloat;", "IntOrFloat"),
+            ),
         ),
         row(
             "crate::imports::documented_macro",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::macros::documented_macro",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "macros", "documented_macro"],
-                visible_name: "documented_macro",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "macros", "documented_macro"],
+                "documented_macro",
+                part("use crate::macros::documented_macro;", "documented_macro"),
+            ),
         ),
         row(
             "crate::imports::TraitsMod",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::TraitsMod",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits"],
-                visible_name: "TraitsMod",
                 original_name: Some("traits"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Public),
-                cfgs: vec![],
+                kind: ImportKind::UseStatement(Public),
+                ..plain(
+                    &["crate", "traits"],
+                    "TraitsMod",
+                    part("pub use crate::traits as TraitsMod;", "traits as TraitsMod"),
+                )
             },
         ),
+        // The path and the name are those of the module that `self` stands for.
         row(
             "crate::imports::fs",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::fs::{self}",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["std", "fs"],
-                visible_name: "fs",
-                original_name: None,
-                is_glob: false,
                 is_self_import: true,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(&["std", "fs"], "fs", part("fs::{self, File}", "self"))
             },
         ),
         row(
             "crate::imports::File",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::fs::File",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "fs", "File"],
-                visible_name: "File",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "fs", "File"],
+                "File",
+                part("fs::{self, File}", "File"),
+            ),
         ),
         row(
             "crate::imports::Path",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::path::Path",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "path", "Path"],
-                visible_name: "Path",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "path", "Path"],
+                "Path",
+                part("path::{Path,", "Path"),
+            ),
         ),
         row(
             "crate::imports::PathBuf",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::path::PathBuf",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "path", "PathBuf"],
-                visible_name: "PathBuf",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "path", "PathBuf"],
+                "PathBuf",
+                part("path::{Path, PathBuf}", "PathBuf"),
+            ),
         ),
+        // The name of a glob import is its whole path.
         row(
             "crate::imports::traits_glob",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::*",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits"],
-                visible_name: "crate::traits::*",
-                original_name: None,
                 is_glob: true,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["crate", "traits"],
+                    "crate::traits::*",
+                    part("use crate::traits::*;", "*"),
+                )
             },
         ),
-        // NOTE: Changed env_gob after modifying how globs are handled, since now they use their
-        // full paths as their names, so not strictly the `ident` in the `syn` sense
         row(
             "crate::imports::env_glob",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::env::*",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["std", "env"],
-                visible_name: "std::env::*",
-                original_name: None,
                 is_glob: true,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                ..plain(
+                    &["std", "env"],
+                    "std::env::*",
+                    part("use std::env::*;", "*"),
+                )
             },
         ),
         row(
             "crate::imports::SubItem",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "self::sub_imports::SubItem",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["self", "sub_imports", "SubItem"],
-                visible_name: "SubItem",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["self", "sub_imports", "SubItem"],
+                "SubItem",
+                part("use self::sub_imports::SubItem;", "SubItem"),
+            ),
         ),
         row(
             "crate::imports::AttributedStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "super::structs::AttributedStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["super", "structs", "AttributedStruct"],
-                visible_name: "AttributedStruct",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["super", "structs", "AttributedStruct"],
+                "AttributedStruct",
+                part("use super::structs::AttributedStruct;", "AttributedStruct"),
+            ),
         ),
         row(
             "crate::imports::SimpleId",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::type_alias::SimpleId",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "type_alias", "SimpleId"],
-                visible_name: "SimpleId",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "type_alias", "SimpleId"],
+                "SimpleId",
+                part("use crate::type_alias::SimpleId;", "SimpleId"),
+            ),
         ),
-        // NOTE: Kind of awkward, but the "" empty &str is encoding a leading "::",
-        // because the way we handle these is by using source_path.join("::").
-        // The target is "::std::time::Duration"
         row(
             "crate::imports::Duration",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "::std::time::Duration",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
-            ExpectedImportNode {
-                source_path: vec!["", "std", "time", "Duration"],
-                visible_name: "Duration",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["", "std", "time", "Duration"],
+                "Duration",
+                part("use ::std::time::Duration;", "Duration"),
+            ),
         ),
+        // The span of an `extern crate` is that of the whole item.
         row(
             "crate::imports::serde_extern",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "serde as serde",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
                 item_kind: ItemKind::ExternCrate,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["serde"],
-                visible_name: "serde",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
                 kind: ImportKind::ExternCrate,
-                cfgs: vec![],
+                ..plain(&["serde"], "serde", Src::Whole("extern crate serde;"))
             },
         ),
         row(
             "crate::imports::SerdeAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "serde as SerdeAlias",
-                expected_cfg: None,
-                expected_path: &["crate", "imports"],
                 item_kind: ItemKind::ExternCrate,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["serde"],
-                visible_name: "SerdeAlias",
-                original_name: Some("serde"),
-                is_glob: false,
-                is_self_import: false,
                 kind: ImportKind::ExternCrate,
-                cfgs: vec![],
+                original_name: Some("serde"),
+                ..plain(
+                    &["serde"],
+                    "SerdeAlias",
+                    Src::Whole("extern crate serde as SerdeAlias;"),
+                )
             },
         ),
         row(
             "crate::imports::trait_chain::ChainPublicTraitAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "super::trait_chain_stage::StageOneTraitAlias::ChainPublicTraitAlias",
-                expected_cfg: None,
                 expected_path: &["crate", "imports", "trait_chain"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["super", "trait_chain_stage", "StageOneTraitAlias"],
-                visible_name: "ChainPublicTraitAlias",
                 original_name: Some("StageOneTraitAlias"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Public),
-                cfgs: vec![],
+                kind: ImportKind::UseStatement(Public),
+                ..plain(
+                    &["super", "trait_chain_stage", "StageOneTraitAlias"],
+                    "ChainPublicTraitAlias",
+                    part(
+                        "use super::trait_chain_stage::StageOneTraitAlias as ChainPublicTraitAlias;",
+                        "StageOneTraitAlias as ChainPublicTraitAlias",
+                    ),
+                )
             },
         ),
         row(
             "crate::imports::trait_chain_stage::StageOneTraitAlias",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::traits::SimpleTrait::StageOneTraitAlias",
-                expected_cfg: None,
                 expected_path: &["crate", "imports", "trait_chain_stage"],
-                item_kind: ItemKind::Import,
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["crate", "traits", "SimpleTrait"],
-                visible_name: "StageOneTraitAlias",
                 original_name: Some("SimpleTrait"),
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Public),
-                cfgs: vec![],
+                kind: ImportKind::UseStatement(Public),
+                ..plain(
+                    &["crate", "traits", "SimpleTrait"],
+                    "StageOneTraitAlias",
+                    part(
+                        "use crate::traits::SimpleTrait as StageOneTraitAlias;",
+                        "SimpleTrait as StageOneTraitAlias",
+                    ),
+                )
             },
         ),
-        // --- Module Path: ["crate", "sub_imports"] ---
-        // --- Module Path: ["crate", "imports", "sub_imports"] ---
         row(
             "crate::imports::sub_imports::fmt",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "super::fmt",
-                expected_cfg: None,
-                expected_path: &["crate", "imports", "sub_imports"],
-                item_kind: ItemKind::Import,
+                ..SUB
             },
-            ExpectedImportNode {
-                source_path: vec!["super", "fmt"],
-                visible_name: "fmt",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(&["super", "fmt"], "fmt", part("use super::fmt;", "fmt")),
         ),
         row(
             "crate::imports::sub_imports::DocumentedEnum",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "crate::enums::DocumentedEnum",
-                expected_cfg: None,
-                expected_path: &["crate", "imports", "sub_imports"],
-                item_kind: ItemKind::Import,
+                ..SUB
             },
-            ExpectedImportNode {
-                source_path: vec!["crate", "enums", "DocumentedEnum"],
-                visible_name: "DocumentedEnum",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["crate", "enums", "DocumentedEnum"],
+                "DocumentedEnum",
+                part("use crate::enums::DocumentedEnum;", "DocumentedEnum"),
+            ),
         ),
         row(
             "crate::imports::sub_imports::Arc",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "std::sync::Arc",
-                expected_cfg: None,
-                expected_path: &["crate", "imports", "sub_imports"],
-                item_kind: ItemKind::Import,
+                ..SUB
             },
-            ExpectedImportNode {
-                source_path: vec!["std", "sync", "Arc"],
-                visible_name: "Arc",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["std", "sync", "Arc"],
+                "Arc",
+                part("// Import from std\n    use std::sync::Arc;", "Arc"),
+            ),
         ),
         row(
             "crate::imports::sub_imports::NestedItem",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "self::nested_sub::NestedItem",
-                expected_cfg: None,
-                expected_path: &["crate", "imports", "sub_imports"],
-                item_kind: ItemKind::Import,
+                ..SUB
             },
-            ExpectedImportNode {
-                source_path: vec!["self", "nested_sub", "NestedItem"],
-                visible_name: "NestedItem",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
-            },
+            plain(
+                &["self", "nested_sub", "NestedItem"],
+                "NestedItem",
+                part("use self::nested_sub::NestedItem;", "NestedItem"),
+            ),
         ),
         row(
             "crate::imports::sub_imports::TupleStruct",
             ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/imports.rs",
                 ident: "super::super::structs::TupleStruct",
-                expected_cfg: None,
-                expected_path: &["crate", "imports", "sub_imports"],
-                item_kind: ItemKind::Import,
+                ..SUB
+            },
+            plain(
+                &["super", "super", "structs", "TupleStruct"],
+                "TupleStruct",
+                part("use super::super::structs::TupleStruct;", "TupleStruct"),
+            ),
+        ),
+        row(
+            "crate::Debug",
+            ParanoidArgs {
+                ident: "std::fmt::Debug",
+                fixture: "fixture_types",
+                relative_file_path: "src/lib.rs",
+                expected_path: &["crate"],
+                ..NODES
+            },
+            plain(
+                &["std", "fmt", "Debug"],
+                "Debug",
+                part("use std::fmt::Debug;\n\nmod func;", "Debug"),
+            ),
+        ),
+        row(
+            "crate::duplicate_names::Debug",
+            ParanoidArgs {
+                ident: "std::fmt::Debug",
+                fixture: "fixture_types",
+                relative_file_path: "src/lib.rs",
+                expected_path: &["crate", "duplicate_names"],
+                ..NODES
+            },
+            plain(
+                &["std", "fmt", "Debug"],
+                "Debug",
+                part("mod duplicate_names {\n    use std::fmt::Debug;", "Debug"),
+            ),
+        ),
+        row(
+            "crate::func::return_types::Display",
+            ParanoidArgs {
+                ident: "std::fmt::Display",
+                ..RETURNS
+            },
+            plain(
+                &["std", "fmt", "Display"],
+                "Display",
+                part("use std::fmt::Display;\n\nuse crate", "Display"),
+            ),
+        ),
+        row(
+            "crate::func::return_types::MathOperation",
+            ParanoidArgs {
+                ident: "crate::MathOperation",
+                ..RETURNS
+            },
+            plain(
+                &["crate", "MathOperation"],
+                "MathOperation",
+                part("\n\nuse crate::{MathOperation, Point};", "MathOperation"),
+            ),
+        ),
+        row(
+            "crate::func::return_types::Point",
+            ParanoidArgs {
+                ident: "crate::Point",
+                ..RETURNS
+            },
+            plain(
+                &["crate", "Point"],
+                "Point",
+                part("\n\nuse crate::{MathOperation, Point};", "Point"),
+            ),
+        ),
+        row(
+            "crate::func::return_types::restricted_duplicate::Display",
+            ParanoidArgs {
+                ident: "std::fmt::Display",
+                ..RETURNS_INNER
+            },
+            plain(
+                &["std", "fmt", "Display"],
+                "Display",
+                part(
+                    "mod restricted_duplicate {\n    use std::fmt::Display;",
+                    "Display",
+                ),
+            ),
+        ),
+        row(
+            "crate::func::return_types::restricted_duplicate::MathOperation",
+            ParanoidArgs {
+                ident: "crate::MathOperation",
+                ..RETURNS_INNER
+            },
+            plain(
+                &["crate", "MathOperation"],
+                "MathOperation",
+                part("    use crate::{MathOperation, Point};", "MathOperation"),
+            ),
+        ),
+        row(
+            "crate::func::return_types::restricted_duplicate::Point",
+            ParanoidArgs {
+                ident: "crate::Point",
+                ..RETURNS_INNER
+            },
+            plain(
+                &["crate", "Point"],
+                "Point",
+                part("    use crate::{MathOperation, Point};", "Point"),
+            ),
+        ),
+        row(
+            "crate::impls::Debug",
+            ParanoidArgs {
+                ident: "std::fmt::Debug",
+                relative_file_path: "src/impls.rs",
+                expected_path: &["crate", "impls"],
+                ..NODES
+            },
+            plain(
+                &["std", "fmt", "Debug"],
+                "Debug",
+                part("use std::fmt::Debug;", "Debug"),
+            ),
+        ),
+        row(
+            "crate::impls::inner::SimpleStruct",
+            ParanoidArgs {
+                ident: "super::SimpleStruct",
+                relative_file_path: "src/impls.rs",
+                expected_path: &["crate", "impls", "inner"],
+                ..NODES
+            },
+            plain(
+                &["super", "SimpleStruct"],
+                "SimpleStruct",
+                part("use super::{SimpleStruct, SimpleTrait};", "SimpleStruct"),
+            ),
+        ),
+        row(
+            "crate::impls::inner::SimpleTrait",
+            ParanoidArgs {
+                ident: "super::SimpleTrait",
+                relative_file_path: "src/impls.rs",
+                expected_path: &["crate", "impls", "inner"],
+                ..NODES
+            },
+            plain(
+                &["super", "SimpleTrait"],
+                "SimpleTrait",
+                part("use super::{SimpleStruct, SimpleTrait};", "SimpleTrait"),
+            ),
+        ),
+        row(
+            "crate::macros::documented_macro",
+            ParanoidArgs {
+                ident: "crate::documented_macro",
+                relative_file_path: "src/macros.rs",
+                expected_path: &["crate", "macros"],
+                ..NODES
             },
             ExpectedImportNode {
-                source_path: vec!["super", "super", "structs", "TupleStruct"],
-                visible_name: "TupleStruct",
-                original_name: None,
-                is_glob: false,
-                is_self_import: false,
-                kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-                cfgs: vec![],
+                kind: ImportKind::UseStatement(Public),
+                ..plain(
+                    &["crate", "documented_macro"],
+                    "documented_macro",
+                    part("pub use crate::documented_macro;\n", "documented_macro"),
+                )
+            },
+        ),
+        // The condition is that of the module.
+        row(
+            "crate::new_test_module::tests::super_glob",
+            ParanoidArgs {
+                ident: "super::*",
+                relative_file_path: "src/new_test_module.rs",
+                expected_path: &["crate", "new_test_module", "tests"],
+                expected_cfg: Some(&["test"]),
+                ..NODES
+            },
+            ExpectedImportNode {
+                is_glob: true,
+                ..plain(&["super"], "super::*", part("use super::*;", "*"))
+            },
+        ),
+        row(
+            "crate::traits::Debug",
+            ParanoidArgs {
+                ident: "std::fmt::Debug",
+                relative_file_path: "src/traits.rs",
+                expected_path: &["crate", "traits"],
+                ..NODES
+            },
+            plain(
+                &["std", "fmt", "Debug"],
+                "Debug",
+                part("use std::fmt::Debug;", "Debug"),
+            ),
+        ),
+        // `self` stands for the module `std::fmt`, as in `use std::fs::{self}`.
+        row(
+            "fixture_rare_items::format",
+            ParanoidArgs {
+                ident: "std::fmt::self::format",
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+                ..RARE
+            },
+            ExpectedImportNode {
+                original_name: Some("self"),
+                kind: ImportKind::UseStatement(Restricted(vec![
+                    "crate".to_string(),
+                    "imports".to_string(),
+                ])),
+                is_self_import: true,
+                cfgs: vec!["not (feature = \"absent\")"],
+                ..plain(
+                    &["std", "fmt"],
+                    "format",
+                    part("fmt::{self as format, Write as _}", "self as format"),
+                )
+            },
+        )
+        .known_fault(
+            "source_path[2]",
+            "\"self\"",
+            "a renamed `self` stays in the path",
+        )
+        .known_fault("is_self_import", "false", "only seen without a new name"),
+        row(
+            "fixture_rare_items::Write",
+            ParanoidArgs {
+                ident: "std::fmt::Write::_",
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+                ..RARE
+            },
+            ExpectedImportNode {
+                original_name: Some("Write"),
+                kind: ImportKind::UseStatement(Restricted(vec![
+                    "crate".to_string(),
+                    "imports".to_string(),
+                ])),
+                cfgs: vec!["not (feature = \"absent\")"],
+                ..plain(
+                    &["std", "fmt", "Write"],
+                    "_",
+                    part("fmt::{self as format, Write as _}", "Write as _"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::io_glob",
+            ParanoidArgs {
+                ident: "std::io::*",
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+                ..RARE
+            },
+            ExpectedImportNode {
+                is_glob: true,
+                kind: ImportKind::UseStatement(Restricted(vec![
+                    "crate".to_string(),
+                    "imports".to_string(),
+                ])),
+                cfgs: vec!["not (feature = \"absent\")"],
+                ..plain(&["std", "io"], "std::io::*", part("io::*", "*"))
+            },
+        ),
+        row(
+            "fixture_rare_items::sync",
+            ParanoidArgs {
+                ident: "::std::sync::{self}",
+                ..RARE
+            },
+            ExpectedImportNode {
+                is_self_import: true,
+                ..plain(
+                    &["", "std", "sync"],
+                    "sync",
+                    part("use ::std::sync::{self};", "self"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::base",
+            ParanoidArgs {
+                ident: "core as base",
+                item_kind: ItemKind::ExternCrate,
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+                ..RARE
+            },
+            ExpectedImportNode {
+                kind: ImportKind::ExternCrate,
+                original_name: Some("core"),
+                cfgs: vec!["not (feature = \"absent\")"],
+                ..plain(
+                    &["core"],
+                    "base",
+                    Src::Whole("#[cfg(not(feature = \"absent\"))]\nextern crate core as base;"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::own",
+            ParanoidArgs {
+                ident: "self as own",
+                item_kind: ItemKind::ExternCrate,
+                ..RARE
+            },
+            ExpectedImportNode {
+                kind: ImportKind::ExternCrate,
+                original_name: Some("self"),
+                ..plain(&["self"], "own", Src::Whole("extern crate self as own;"))
             },
         ),
     ]

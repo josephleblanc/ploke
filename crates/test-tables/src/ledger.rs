@@ -4,7 +4,7 @@
 //! table. Such a line is `{fixture}/{file} {path}`, with the conditions of the item and, where there are several of the
 //! same name, a number. The other fixtures serve single cases, and their items need no row.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ploke_core::ItemKind;
 use syn_parser::parser::graph::{CodeGraph, GraphAccess, GraphNode};
@@ -67,7 +67,7 @@ pub fn items(fixture: &str) -> Vec<Item> {
     all
 }
 
-fn span(node: &dyn GraphNode) -> (usize, usize) {
+pub(crate) fn span(node: &dyn GraphNode) -> (usize, usize) {
     macro_rules! span_of {
         ($($cast:ident),+) => { None$(.or_else(|| node.$cast().map(TableNode::span)))+ };
     }
@@ -94,7 +94,7 @@ fn span(node: &dyn GraphNode) -> (usize, usize) {
 /// Where the item is and what it is called, such as `crate::impls::<impl SimpleTrait for i32>::trait_method`.
 fn path_of(node: &dyn GraphNode, file: &FixtureFile) -> String {
     let own = match (node.as_impl(), node.as_import()) {
-        (Some(node), _) => format!("<{}>", header(node, file)),
+        (Some(node), _) => format!("<{}>", header(node, &file.source.text)),
         (_, Some(node)) => imported(node),
         _ => node.name().to_string(),
     };
@@ -114,9 +114,40 @@ fn path_of(node: &dyn GraphNode, file: &FixtureFile) -> String {
     format!("{}::{own}", path_of(owner.expect("the owner"), file))
 }
 
-/// `impl Trait for Type`, as it is written.
-fn header(node: &ImplNode, file: &FixtureFile) -> String {
-    let text = &file.source.text[node.span.0..node.span.1];
+/// What a row calls each node of a file: `fn five`, `mod inner`, `impl Trait for Type`, `use a::b as c`.
+pub fn names(graph: &ParsedCodeGraph, text: &str) -> HashMap<AnyNodeId, String> {
+    let nodes = all_nodes(graph).into_iter();
+    nodes
+        .map(|node| (node.any_id(), name_of(node, text)))
+        .collect()
+}
+
+fn name_of(node: &dyn GraphNode, text: &str) -> String {
+    let word = match node.kind() {
+        ItemKind::Function | ItemKind::Method => "fn",
+        ItemKind::Struct => "struct",
+        ItemKind::Enum => "enum",
+        ItemKind::Union => "union",
+        ItemKind::TypeAlias | ItemKind::AssocType => "type",
+        ItemKind::Trait => "trait",
+        ItemKind::Module => "mod",
+        ItemKind::Const | ItemKind::AssocConst => "const",
+        ItemKind::Static => "static",
+        ItemKind::Macro => "macro",
+        ItemKind::Impl => return header(node.as_impl().expect("an impl"), text),
+        ItemKind::Import | ItemKind::ExternCrate => {
+            return imported(node.as_import().expect("an import"));
+        }
+        part @ (ItemKind::Field | ItemKind::Variant | ItemKind::GenericParam) => {
+            unreachable!("a {part:?} is no node of `all_nodes`")
+        }
+    };
+    format!("{word} {}", node.name())
+}
+
+/// `impl Trait for Type`, as it is written in the file with this text.
+fn header(node: &ImplNode, text: &str) -> String {
+    let text = &text[node.span.0..node.span.1];
     let is_start =
         |line: &&str| line.contains("impl") && !line.trim_start().starts_with(['#', '/']);
     let first = text.lines().find(is_start).expect("an impl says so");

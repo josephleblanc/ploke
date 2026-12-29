@@ -63,6 +63,8 @@ The result differs with the columns of the index and of the query, so a query th
 
 A row is found quickly only by the first columns of its key. For `syntax_edge` that is `source_id`; a lookup by `target_id` reads
 the whole table.
+For the other direction there is a second table with the same rows and another key, written with the first: `type_use_by_root`,
+`type_contains_by_child` and `type_relation_by_target`. The test `type_graph_queries::reach` compares each pair.
 
 - Start from the items that are wanted, not from all items: `ABOVE_WANTED_RULES` and `FILE_CONTENTS_RULES` in
   `ploke-db/src/multi_embedding/db_ext.rs`.

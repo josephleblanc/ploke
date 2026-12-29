@@ -11,9 +11,7 @@
 use super::assoc_items::AssocItem;
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::state::VisitorState;
-use super::type_processing::{
-    get_or_create_trait_bound_type, get_or_create_trait_type, get_or_create_type,
-};
+use super::type_processing::{get_or_create_trait_type, get_or_create_type, type_bounds};
 use crate::parser::graph::GraphAccess;
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
@@ -40,7 +38,6 @@ use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
 use crate::error::CodeVisitorError; // Import the new error type
-use crate::parser::type_slots::TraitTypeUseId;
 use crate::utils::LogStyleDebug;
 use crate::utils::logging::LogErrorConversion as _;
 use itertools::Itertools;
@@ -2252,27 +2249,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let where_predicates = self.state.process_where_predicates(&item_trait.generics);
 
         // Process super traits
-        let super_traits: Vec<TraitTypeUseId> = item_trait
-            .supertraits
-            .iter()
-            .filter_map(|bound| {
-                // Use filter_map to handle non-trait bounds if necessary
-                match bound {
-                    syn::TypeParamBound::Trait(trait_bound) => {
-                        Some(get_or_create_trait_bound_type(self.state, trait_bound))
-                    }
-                    syn::TypeParamBound::Lifetime(_) => {
-                        // We don't store lifetime bounds as supertrait TypeIds currently
-                        None
-                    }
-                    // Handle other TypeParamBound variants like Verbatim if needed in the future
-                    _ => {
-                        // Log or handle unexpected bound types if necessary
-                        None
-                    }
-                }
-            })
-            .collect();
+        let super_traits = type_bounds(self.state, &item_trait.supertraits);
 
         // Pop the trait's ID from the scope stack AFTER processing its generics/supertraits
         // Note: This pop happens *before* visiting children, which might be incorrect

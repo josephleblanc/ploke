@@ -111,11 +111,12 @@ impl RowArgs for ParanoidArgs<'static> {
     }
 
     fn scope(&self, node: &dyn GraphNode) -> Scope {
-        scope(
-            self.expected_path,
-            node,
-            self.expected_cfg.unwrap_or_default(),
-        )
+        let mut cfgs = self.expected_cfg.unwrap_or_default();
+        if node.as_type_alias().is_some() {
+            // Its own conditions come last. The parser does not use them for the IDs of its generic parameters.
+            cfgs = &cfgs[..cfgs.len().saturating_sub(node.cfgs().len())];
+        }
+        scope(self.expected_path, node, cfgs)
     }
 }
 
@@ -376,7 +377,7 @@ impl<N: TableNode> Table<N> {
     }
 
     /// Changes every value of every node with a row in turn. The row has to report exactly that one. For a table whose
-    /// nodes have no `#[expected(todo = ..)]` left.
+    /// nodes have no `#[expected(todo = ..)]`.
     pub fn assert_changes_are_reported(&self) {
         let rows = self.rows.iter();
         let rows = rows.map(|row| (row, self.check(row.key)));

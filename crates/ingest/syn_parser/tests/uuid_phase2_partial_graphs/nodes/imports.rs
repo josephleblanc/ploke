@@ -1,79 +1,18 @@
-//! Tests for `ImportNode` parsing and field extraction.
+//! Tests for `ImportNode`. The rows are in `crates/test-tables/src/tables/imports.rs`.
 //!
-//! ## Test Coverage Analysis
+//! They cover every name that a `use` or an `extern crate` brings in, in `fixture_nodes` and `fixture_types`, and the
+//! rare forms in `fixture_rare_items/src/imports.rs`: `self as name`, `name as _`, and `extern crate self`.
 //!
-//! *   **Fixture:** `tests/fixture_crates/fixture_nodes/src/imports.rs`
-//! *   **Tests:** `crates/ingest/syn_parser/tests/uuid_phase2_partial_graphs/nodes/imports.rs` (using `paranoid_test_fields_and_values!`)
+//! Every value is compared. `a_change_of_any_value_of_an_import_is_reported` in `changes.rs` proves it. The copy of the
+//! node in its module is compared in `modules.rs`.
 //!
-//! ### 1. Coverage of Fixture Items:
-//!
-//! The rows in `crates/test-tables/src/tables/imports.rs` cover every import item identified in the fixture (`use` statements, `pub use`, and `extern crate` declarations), including those at the crate root and within the nested `sub_imports` module. This includes:
-//! *   Simple path imports (`std::collections::HashMap`, `std::fmt`, `crate::structs::TupleStruct`).
-//! *   Renamed imports (`as IoResult`, `as MySimpleStruct`, `as MyGenTrait`, `as SerdeAlias`).
-//! *   Grouped imports (`use crate::{...}`, `use std::{...}`).
-//! *   Glob import (`std::env::*;`).
-//! *   Relative path imports (`self::`, `super::`, `crate::`, `super::super::`).
-//! *   Absolute path import (`::std::time::Duration`).
-//! *   `extern crate` (simple and renamed).
-//! *   Enum variants (`use crate::enums::SampleEnum1::Variant1 as EnumVariant1`).
-//! *   Constants/statics (`TOP_LEVEL_BOOL`, `TOP_LEVEL_COUNTER`), unions (`IntOrFloat`), and macros (`documented_macro`).
-//! *   Module aliasing via `pub use crate::traits as TraitsMod;`.
-//! *   Imports within nested modules.
-//!
-//! **Conclusion for Fixture Coverage:** Excellent. All import statements from the fixture are covered by the `paranoid_test_fields_and_values!` tests, including the new unit-struct, enum-variant, const/static, union, macro, and module-alias cases.
-//!
-//! ### 2. Coverage of `ImportNode` Property Variations:
-//!
-//! Based on the currently covered items:
-//!
-//! *   `id: ImportNodeId`: Implicitly covered by ID generation and lookup.
-//! *   `span: (usize, usize)`: Not directly asserted by value in the new tests (previously checked for non-zero in Tier 2).
-//! *   `source_path: Vec<String>`: Excellent coverage (various lengths, `std`, `crate`, `self`, `super`, `::` prefix via empty string).
-//! *   `kind: ImportKind`: Excellent coverage (`UseStatement(VisibilityKind::Inherited)` and `ExternCrate`). The fixture now also includes `UseStatement(VisibilityKind::Public)` via the module alias.
-//! *   `visible_name: String`: Excellent coverage (simple names, renamed names, `*` for glob).
-//! *   `original_name: Option<String>`: Excellent coverage (`None` for direct imports, `Some` for renamed imports).
-//! *   `is_glob: bool`: Excellent coverage (both `true` and `false`).
-//! *   `is_self_import: bool`: Excellent coverage (both `true` for `std::fs::{self, File}` -> `fs` and `false` for others).
-//! *   `cfgs: Vec<String>`: Poor coverage (only items without `cfg` attributes are tested).
-//!
-//! **Conclusion for Property Variation Coverage:** Most fields have excellent coverage.
-//! *   **Areas for potential expansion:**
-//!     *   `cfgs`: Add fixture imports with `#[cfg(...)]` attributes.
-//!     *   `kind`: Add fixture imports with additional restricted visibility (e.g., `pub(crate) use`, `pub(in path)`) to exercise more `UseStatement` variants.
-//!
-//! ### 3. Differences in Testing `ImportNode` vs. Other Nodes:
-//!
-//! Testing `ImportNode` focuses on correctly capturing the structure of `use` and `extern crate` statements:
-//!
-//! *   **Path Complexity:** `source_path` can involve various path prefixes (`std`, `crate`, `self`, `super`, `::`). Tests verify these are parsed correctly.
-//! *   **Renaming:** The interplay between `visible_name` and `original_name` for `as` clauses is specifically tested.
-//! *   **Special Cases:** Glob imports (`*`) and self imports (`some::path::{self}`) require specific handling for `visible_name`, `is_glob`, and `is_self_import`, which are covered.
-//! *   **`kind` Field:** Distinguishing between `UseStatement` and `ExternCrate` is crucial and tested.
-//! *   **No Value/Type:** Unlike `ConstNode` or `FunctionNode`, `ImportNode` doesn't have an associated `value` or complex `type_id` to check beyond its basic structure.
-//!
-//! ### 4. Lost Coverage from Old Tests:
-//!
-//! The refactoring replaces the previous tiered tests. The main coverage potentially lost is:
-//!
-//! *   **Explicit Span Checks:** The old Tier 2 tests explicitly checked that spans were non-zero. The new macro framework doesn't assert specific span values.
-//! *   **Explicit ID Regeneration Assertions:** Old Tier 2 tests sometimes included explicit calls to `NodeId::generate_synthetic` and asserted equality. While the new macro *uses* ID generation for lookup, it doesn't explicitly assert the regeneration logic itself in the same way.
-//! *   **`ModuleImports` Relation:** The old Tier 4 tests explicitly checked for the `RelationKind::ModuleImports` relation between the containing module and the import node. The new macro only checks for `RelationKind::Contains`. While `ModuleImports` might be redundant if `Contains` is present for all imports, this specific relation check is no longer performed by the macro-generated tests.
-//!
-//! ### 5. Suggestions for Future Inclusions:
-//!
-//! *   Add fixture items and corresponding tests for `use` statements with `pub`, `pub(crate)`, and `pub(in path)` visibility.
-//! *   Add fixture items and corresponding tests for `use` or `extern crate` statements with `#[cfg(...)]` attributes.
-
-#![cfg(test)]
-#![allow(unused_imports, non_snake_case)]
+//! Not in the node, and so not in the table: doc comments and attributes other than `cfg`.
 //!
 //! To run tests with debug logging:
 //!     RUST_LOG=log_test_node,log_test_import,test_id_regen=debug cargo test -p syn_parser -- --test-threads=1
-//!
-//! e.g. for all nodes in this module:
-//!     RUST_LOG=log_test_node,log_test_import,test_id_regen=debug cargo test -p syn_parser imports -- --test-threads=1
-//! e.g. for only the target "crate::imports::TupleStruct"
-//!     RUST_LOG=log_test_node,log_test_import,test_id_regen=debug cargo test -p syn_parser imports::node_TupleStruct -- --test-threads=1
+
+#![cfg(test)]
+#![allow(unused_imports, non_snake_case)]
 use ploke_test_tables::paranoid_test_fields_and_values;
 use ploke_test_tables::tables::IMPORTS;
 use std::collections::HashMap;

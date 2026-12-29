@@ -179,6 +179,7 @@ fn fixture_trait_super_type_by_slot(
     trait_node
         .super_traits
         .get(supertrait_index as usize)
+        .and_then(|bound| bound.trait_id())
         .map(|type_id| type_id.uuid())
         .ok_or_else(|| {
             DbError::QueryExecution(format!(

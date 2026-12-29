@@ -1,22 +1,26 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::PROJECT_NAMESPACE_UUID;
 use syn_parser::parser::{
     graph::CodeGraph,
     nodes::{
-        AnyNodeId, AnyTypeId, AsAnyNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, ToCozoUuid,
+        AnyNodeId, AsAnyNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, ToCozoUuid,
         TypeDefNode, TypeGenericParamNodeId,
     },
     relations::TypeRelation,
-    type_nodes::TypeNode,
+    type_nodes::{Bound, LifetimeName},
+    type_slots::TraitTypeUseId,
     types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
 };
 use uuid::Uuid;
 
 use crate::{
     error::TransformError,
-    schema::edges::{TypeContainsSchema, TypeUseRole, TypeUseSchema},
+    schema::{
+        edges::{TypeUseRole, TypeUseSchema, int_list},
+        secondary_nodes::LifetimeBoundSchema,
+    },
     transform::PutRow,
 };
 
@@ -340,9 +344,7 @@ pub(super) fn transform_type_graph_edges(
     graph: &CodeGraph,
     relations: &[TypeRelation],
 ) -> Result<(), TransformError> {
-    transform_type_uses(db, graph, &param_links(relations))?;
-    transform_type_contains(db, &graph.type_graph)?;
-    Ok(())
+    transform_type_uses(db, graph, &param_links(relations))
 }
 
 /// The type parameter that a named type was linked to.
@@ -447,7 +449,8 @@ fn transform_type_uses(
             &trait_node.where_predicates,
             links,
         )?;
-        for (idx, super_trait) in trait_node.super_traits.iter().copied().enumerate() {
+        put_lifetime_bounds(db, trait_node.id.as_any(), &[], &trait_node.super_traits)?;
+        for (idx, super_trait) in traits(&trait_node.super_traits) {
             insert_type_use(
                 db,
                 TypeUseRecord::trait_super(trait_node.id, super_trait, idx),
@@ -535,14 +538,11 @@ fn transform_assoc_type_type_uses(
 ) -> Result<(), TransformError> {
     for node in types {
         let owner = node.id.as_any();
-        for bound in &node.bounds {
+        put_lifetime_bounds(db, owner, &[], &node.bounds)?;
+        for (bound_index, bound) in traits(&node.bounds) {
             insert_type_use(
                 db,
-                TypeUseRecord::associated_type_bound(
-                    node.id,
-                    bound.bound_type_id,
-                    bound.bound_index,
-                ),
+                TypeUseRecord::associated_type_bound(node.id, bound, bound_index),
             )?;
         }
         transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
@@ -583,7 +583,8 @@ fn transform_generic_bound_type_uses(
             GenericParamKind::Lifetime { .. } => continue,
         };
 
-        for (bound_idx, bound) in bounds.iter().copied().enumerate() {
+        put_lifetime_bounds(db, generic_param.id.as_any(), &[], bounds)?;
+        for (bound_idx, bound) in traits(bounds) {
             insert_type_use(
                 db,
                 TypeUseRecord::generic_bound(owner_id, bound, generic_param_index, bound_idx),
@@ -619,7 +620,8 @@ fn transform_where_predicate_type_uses(
         let source = OrdinaryTypeSourceId::try_from(predicate.subject).ok();
         let bounded_param = source.and_then(|source| links.get(&source).copied());
 
-        for (bound_idx, bound) in predicate.bounds.iter().copied().enumerate() {
+        put_lifetime_bounds(db, owner_id, &[predicate_idx], &predicate.bounds)?;
+        for (bound_idx, bound) in traits(&predicate.bounds) {
             insert_type_use(
                 db,
                 TypeUseRecord::where_predicate_bound(owner_id, bound, predicate_idx, bound_idx),
@@ -637,6 +639,43 @@ fn transform_where_predicate_type_uses(
                 )?;
             }
         }
+    }
+    Ok(())
+}
+
+/// The traits in `bounds`, each with its place among all of them.
+fn traits(bounds: &[Bound]) -> impl Iterator<Item = (usize, TraitTypeUseId)> {
+    let bounds = bounds.iter().enumerate();
+    bounds.filter_map(|(index, bound)| Some((index, bound.trait_id()?)))
+}
+
+/// See [`LifetimeBoundSchema`]. `place` is that of the list.
+fn put_lifetime_bounds(
+    db: &impl PutRow,
+    owner_id: AnyNodeId,
+    place: &[usize],
+    bounds: &[Bound],
+) -> Result<(), TransformError> {
+    let schema = LifetimeBoundSchema::SCHEMA;
+    for (index, bound) in bounds.iter().enumerate() {
+        let LifetimeName(name) = match bound {
+            Bound::Lifetime(name) => name,
+            Bound::Trait(_) => continue,
+            // The parser refuses it.
+            Bound::Captures(_) => {
+                let message = format!("`use<..>` in the bounds of {owner_id}");
+                return Err(TransformError::Transformation(message));
+            }
+        };
+        let row = BTreeMap::from([
+            (schema.owner_id().to_string(), owner_id.to_cozo_uuid()),
+            (
+                schema.place().to_string(),
+                int_list(&[place, &[index]].concat()),
+            ),
+            (schema.name().to_string(), DataValue::from(name.as_str())),
+        ]);
+        db.put_row(schema.relation, row)?;
     }
     Ok(())
 }
@@ -782,23 +821,4 @@ impl TypeUseCoordinateRecord {
             }
         }
     }
-}
-
-fn transform_type_contains(
-    db: &impl PutRow,
-    type_nodes: &[TypeNode],
-) -> Result<(), TransformError> {
-    for node in type_nodes {
-        let parent = node.id();
-        let mut result = Ok(());
-        node.visit_children(|kind, place, child| {
-            if result.is_ok() {
-                let child = AnyTypeId::from(child).to_cozo_uuid();
-                let parent = parent.to_cozo_uuid();
-                result = TypeContainsSchema::insert_relation(db, parent, child, kind, place);
-            }
-        });
-        result?;
-    }
-    Ok(())
 }

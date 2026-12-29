@@ -4,7 +4,8 @@
 //! A row says which node it is about ([`ParanoidArgs`], [`assoc_args::AssocParanoidArgs`]) and has every value of
 //! that node, written by hand from the source. The ID of the node is made again from its parts, and the node is
 //! looked up with it. [`table`] does the comparison, [`ledger`] finds items without a row, and [`variants`] finds
-//! variants of enums that no fixture has.
+//! variants of enums that no fixture has. [`relations`] makes the relations of a file from its
+//! nodes, and [`graphs`] compares whole graphs.
 //!
 //! Use this crate from `tests/` in `syn_parser`. Its unit tests in `src/` would see two copies of `syn_parser`.
 //!
@@ -15,7 +16,10 @@ pub mod args;
 pub mod assoc_args;
 pub mod corrupt;
 pub mod fixtures;
+pub mod graphs;
 pub mod ledger;
+pub mod names;
+pub mod relations;
 pub mod table;
 pub mod tables;
 pub mod variants;

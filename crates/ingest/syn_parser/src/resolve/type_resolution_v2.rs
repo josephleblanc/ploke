@@ -44,7 +44,8 @@ use crate::{
             TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
-        type_nodes::ChildTypeId,
+        type_nodes::{Bound, ChildTypeId},
+        type_slots::TraitTypeUseId,
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
     },
 };
@@ -596,16 +597,24 @@ impl<'a> TypeRelationResolver<'a> {
                 .into_iter()
                 .collect());
         };
+        // In edition 2015 a single name is a path from the root.
+        let by_text = match path.len() == 1 && !self.tree.paths_from_root() {
+            true => self.names.macro_before(import, name),
+            false => None,
+        };
         let mut found = Vec::new();
         for namespace in Namespace::ALL {
-            found.extend(place.lookup(name, namespace, user, skip)?);
+            // As in rustc, a macro from further up in the text hides those of the module.
+            if namespace != Namespace::Macro || by_text.is_none() {
+                found.extend(place.lookup(name, namespace, user, skip)?);
+            }
         }
         // An import that may still get links hides the names of glob imports, but it may turn out to have none
         // in this namespace, so it is not a target yet.
         if !self.tree.are_imports_settled() {
             found.retain(|binding| !binding.items.is_empty());
         }
-        let mut targets = Vec::new();
+        let mut targets: Vec<_> = by_text.into_iter().collect();
         for binding in found {
             // An import in a file that both targets use leads to other items in the library than here.
             let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);
@@ -1315,8 +1324,7 @@ impl Iterator for DirectTypeUseIter<'_> {
                 ) {
                     return Some(site);
                 }
-                if let Some(type_id) = node.super_traits.get(*super_idx).copied() {
-                    *super_idx += 1;
+                if let Some(type_id) = next_trait(&node.super_traits, super_idx) {
                     return Some(trait_type_use_site(owner.into(), *module, type_id));
                 }
                 next_associated_type_use(
@@ -1481,10 +1489,9 @@ fn next_associated_type_use(
         return Some(ordinary_type_use_site(node.id.into(), module, node.type_id));
     }
     while let Some(node) = types.get(state.types) {
-        if let Some(bound) = node.bounds.get(state.bounds) {
-            state.bounds += 1;
+        if let Some(bound) = next_trait(&node.bounds, &mut state.bounds) {
             let owner = GenericParamOwnerId::from(node.id).into();
-            return Some(trait_type_use_site(owner, module, bound.bound_type_id));
+            return Some(trait_type_use_site(owner, module, bound));
         }
         // The same parts as a function without parameters: generics, `where`, and one type.
         if let Some(site) = next_callable_type_use(
@@ -1505,6 +1512,17 @@ fn next_associated_type_use(
     None
 }
 
+/// The first trait in `bounds` from `index` on, which then is the one after it.
+fn next_trait(bounds: &[Bound], index: &mut usize) -> Option<TraitTypeUseId> {
+    while let Some(bound) = bounds.get(*index) {
+        *index += 1;
+        if let Bound::Trait(id) = bound {
+            return Some(*id);
+        }
+    }
+    None
+}
+
 fn next_where_predicate_type_use(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
@@ -1521,8 +1539,7 @@ fn next_where_predicate_type_use(
                 predicate.subject,
             ));
         }
-        if let Some(bound) = predicate.bounds.get(state.bound_idx).copied() {
-            state.bound_idx += 1;
+        if let Some(bound) = next_trait(&predicate.bounds, &mut state.bound_idx) {
             return Some(trait_type_use_site(
                 resolution_context_owner.into(),
                 module,
@@ -1547,8 +1564,7 @@ fn next_generic_bound_type_use(
             GenericParamKind::Type {
                 bounds, default, ..
             } => {
-                if let Some(type_id) = bounds.get(state.bound_idx).copied() {
-                    state.bound_idx += 1;
+                if let Some(type_id) = next_trait(bounds, &mut state.bound_idx) {
                     return Some(trait_type_use_site(
                         resolution_context_owner.into(),
                         module,
@@ -1662,7 +1678,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
     /// Puts the types inside `node` on the stack, so that the first one is taken first.
     fn push_children(&mut self, node: &TypeNode) {
         let first = self.len;
-        node.visit_children(|_, _, id| self.push(id));
+        node.children().into_iter().for_each(|id| self.push(id));
         self.stack[first..self.len].reverse();
     }
 

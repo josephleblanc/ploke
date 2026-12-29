@@ -17,10 +17,10 @@ use crate::parser::nodes::{
     TypeScopeId,
 };
 use crate::parser::type_nodes::{
-    ArrayType, Bound, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroType, NamedType, NeverType, ParenType, PathSegment, QualifiedSelf,
-    RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode, TraitBoundType,
-    TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
+    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
+    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
+    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, SyntaxNode,
+    TraitBoundType, TraitObjectType, TupleType, TypeConflict, TypeNode, TypePath, TypeSyntax,
 };
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::VisibilityKind;
@@ -170,15 +170,13 @@ fn named(name: &str) -> NamedType {
     }
 }
 
+fn life() -> LifetimeName {
+    LifetimeName("a".into())
+}
+
 /// One argument of each kind, with one bound of each kind.
 fn every_argument(ty: OrdinaryTypeUseId) -> Vec<GenericArg> {
-    let life = || LifetimeName("a".into());
-    let bound = in_scope(
-        1,
-        TraitBoundType {
-            path: path_with("Tr", SegmentArguments::None),
-        },
-    );
+    let bound = in_scope(1, trait_bound(SegmentArguments::None));
     vec![
         GenericArg::Lifetime(life()),
         GenericArg::Type(ty),
@@ -201,6 +199,16 @@ fn every_argument(ty: OrdinaryTypeUseId) -> Vec<GenericArg> {
     ]
 }
 
+fn trait_bound(arguments: SegmentArguments) -> TraitBoundType {
+    TraitBoundType {
+        is_paren: true,
+        is_tilde_const: true,
+        is_maybe: true,
+        binder: vec![life()],
+        path: path_with("Tr", arguments),
+    }
+}
+
 /// These change if the format does, and then every database has to be made again. Say so in the commit.
 #[test]
 fn the_ids_of_one_node_of_each_kind_stay() {
@@ -210,10 +218,15 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         (S::KIND, id.uuid().to_string())
     }
     let small: OrdinaryTypeUseId = in_scope(1, named("u8")).id().into();
-    let bound = TraitBoundType {
-        path: path_with("Tr", SegmentArguments::Angle(every_argument(small))),
-    };
-    let bounds = vec![in_scope(1, bound.clone()).id().into()];
+    let bound = trait_bound(SegmentArguments::Angle(every_argument(small)));
+    let bounds = vec![
+        Bound::Trait(in_scope(1, bound.clone()).id().into()),
+        Bound::Lifetime(life()),
+        Bound::Captures(vec![
+            Captured::Lifetime(life()),
+            Captured::Param("T".into()),
+        ]),
+    ];
     let ids = [
         id(NamedType {
             path: TypePath {
@@ -266,6 +279,7 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         id(ParenType { inner: small }),
         id(MacroType {
             name: "m".into(),
+            brackets: MacroBrackets::Bracket,
             tokens: "a b".into(),
         }),
     ];
@@ -279,11 +293,11 @@ fn the_ids_of_one_node_of_each_kind_stay() {
         ("Never", "b8defa4e-d31d-5673-b81b-9a8389a33f5e"),
         ("Inferred", "5d3ca2b0-3850-5d90-baac-5c4b6d78c530"),
         ("RawPointer", "aa55b61e-3354-59e4-bc1b-62251aad6021"),
-        ("TraitObject", "8b145eea-73c9-5f04-af2c-b30acf7bfda0"),
-        ("ImplTrait", "3365998f-2774-5109-9206-35c82976e694"),
-        ("TraitBound", "867ac88f-8afc-54ad-b32f-4992687f98ed"),
+        ("TraitObject", "52c81450-e35e-57f0-9c51-e8a2ffbc3662"),
+        ("ImplTrait", "54eae10c-79d0-5839-bd3b-80f3acdb2d6d"),
+        ("TraitBound", "9578f3d9-0a67-541b-a639-a03e2da5d11b"),
         ("Paren", "3b423322-0732-5924-b479-0d9d473aab2b"),
-        ("Macro", "b0b3ecbd-82f0-5136-bb08-0a1c5457ed8c"),
+        ("Macro", "fbae91dd-2c44-521e-aac8-5a606a38b751"),
     ];
     assert_eq!(ids, expected.map(|(kind, id)| (kind, id.to_string())));
 }

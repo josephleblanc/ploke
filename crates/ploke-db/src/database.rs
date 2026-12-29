@@ -9,7 +9,7 @@ use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, READ_LINKS_ONCE,
+    ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, PendingItem, READ_LINKS_ONCE,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -62,7 +62,11 @@ fn is_typed_type_graph_relation(relation: &str) -> bool {
         "type_relation"
             | "type_use"
             | "type_contains"
-            | "path_argument"
+            | "type_part"
+            | "lifetime_bound"
+            | "type_use_by_root"
+            | "type_contains_by_child"
+            | "type_relation_by_target"
             | "type_use_param_slot"
             | "type_use_field_slot"
             | "type_use_trait_super_slot"
@@ -2941,6 +2945,18 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
         v.truncate(limit.min(count_less_flat));
         let ty_embed = TypedEmbedData { v, ty: node_type };
         Ok(ty_embed)
+    }
+
+    /// [`EmbeddingExt::list_pending`] for the active embedding set.
+    pub fn list_pending(&self) -> Result<Vec<PendingItem>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().list_pending(&active_set)
+    }
+
+    /// [`EmbeddingExt::read_pending`] for the active embedding set.
+    pub fn read_pending(&self, items: &[PendingItem]) -> Result<Vec<TypedEmbedData>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().read_pending(items, &active_set)
     }
 
     // TODO:migrate-multi-embed-full
