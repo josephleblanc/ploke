@@ -5,6 +5,7 @@ use std::path::Path;
 
 use cozo::DataValue;
 use ploke_db::{Database, to_uuid};
+use ploke_transform::schema::data_format::{DATA_FORMAT_TABLE, FINGERPRINT};
 use uuid::Uuid;
 
 const MANIFEST: &str = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
@@ -77,6 +78,10 @@ impl Tables {
     fn read(db: &Database) -> Self {
         let mut tables = BTreeMap::new();
         for table in db.relations_vec().expect("tables") {
+            // The number of the format, which follows from the rows of the others.
+            if table == DATA_FORMAT_TABLE {
+                continue;
+            }
             let described = db
                 .raw_query(&format!("::columns {table}"))
                 .expect("columns");
@@ -431,24 +436,8 @@ fn lines(tables: &Tables) -> BTreeSet<String> {
 /// changes them, check the new ones in the same way.
 #[test]
 fn every_row_of_a_package() {
-    let package = tempfile::tempdir().expect("package");
+    let (package, db) = stored_package();
     let root = std::fs::canonicalize(package.path()).expect("path");
-    std::fs::create_dir_all(root.join("src/odd")).expect("folders");
-    let files = [
-        ("Cargo.toml", MANIFEST),
-        ("src/lib.rs", LIB),
-        ("src/shapes.rs", SHAPES),
-        ("src/odd/place.rs", PLACE),
-    ];
-    for (file, source) in files {
-        std::fs::write(root.join(file), source).expect("write");
-    }
-    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
-    let trees = output.extract_module_trees();
-    let db = Database::init_with_schema().expect("database");
-    let graph = output.extract_merged_graph().expect("a graph");
-    db.store_crate(graph, &trees).expect("stored");
-
     let root = root.to_str().expect("path");
     let found = lines(&Tables::read(&db)).into_iter();
     let found: BTreeSet<_> = found.map(|line| line.replace(root, "ROOT")).collect();
@@ -468,4 +457,62 @@ fn every_row_of_a_package() {
         missing.is_empty() && extra.is_empty(),
         "missing:\n{missing}not expected:\n{extra}"
     );
+}
+
+/// Of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it covers the folder, and an
+/// old one only makes ploke parse the crate again.
+fn fingerprint() -> String {
+    let (package, db) = stored_package();
+    let root = std::fs::canonicalize(package.path()).expect("path");
+    let mut tables = Tables::read(&db).0;
+    for row in tables.get_mut("crate_context").expect("the crate") {
+        row.remove("inputs_hash").expect("the hash of the files");
+    }
+    let tables = tables.into_iter();
+    let tables = tables.filter(|(_, rows)| !rows.is_empty());
+    let sorted = tables.map(|(table, rows)| (table, BTreeSet::from_iter(rows)));
+    let text = format!("{:?}", sorted.collect::<Vec<_>>());
+    let text = text.replace(root.to_str().expect("path"), "ROOT");
+    Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()).to_string()
+}
+
+/// Saved databases of another format are refused. The rows of a table can change their meaning while its columns
+/// stay, and then only the number of the format tells.
+#[test]
+fn the_data_format_is_known() {
+    let found = fingerprint();
+    assert_eq!(
+        found,
+        fingerprint(),
+        "it depends on the folder or on chance"
+    );
+    assert!(
+        found == FINGERPRINT,
+        "The same source gives other rows than before. In `FORMATS` (ploke-transform/src/schema/data_format.rs):
+- If only the source in this file changed, put \"{found}\" in the place of the last line.
+- Otherwise add \"{found}\" as a new line. Saved databases are then refused until their code is indexed again. \
+Make the test databases again (docs/testing/BACKUP_DB_FIXTURES.md), and raise `STARTING_DB_CACHE_VERSION` in ploke-eval."
+    );
+}
+
+/// The package above, parsed and stored.
+fn stored_package() -> (tempfile::TempDir, Database) {
+    let package = tempfile::tempdir().expect("package");
+    let root = std::fs::canonicalize(package.path()).expect("path");
+    std::fs::create_dir_all(root.join("src/odd")).expect("folders");
+    let files = [
+        ("Cargo.toml", MANIFEST),
+        ("src/lib.rs", LIB),
+        ("src/shapes.rs", SHAPES),
+        ("src/odd/place.rs", PLACE),
+    ];
+    for (file, source) in files {
+        std::fs::write(root.join(file), source).expect("write");
+    }
+    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
+    let trees = output.extract_module_trees();
+    let db = Database::init_with_schema().expect("database");
+    let graph = output.extract_merged_graph().expect("a graph");
+    db.store_crate(graph, &trees).expect("stored");
+    (package, db)
 }

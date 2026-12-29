@@ -197,7 +197,7 @@ fn a_type_with_two_contents_is_refused() {
 
 ## 10. A database saved by an older ploke
 
-Written 2026-12-29. Not built. Each line of the table was seen with a temporary test that saved a database, changed it, and loaded it with `load_db`.
+Written 2026-12-29, built the same day; "As built" below says how it differs from the proposal. Each line of the table was seen before that, with a temporary test that saved a database, changed it, and loaded it with `load_db`.
 
 | What is old in the file | `/load workspace` | What the user sees |
 |---|---|---|
@@ -208,6 +208,7 @@ Written 2026-12-29. Not built. Each line of the table was seen with a temporary 
 - Any database from before step 5 is refused, since `array_type` changed there. The third line is what a later change without a new column would do, and what the change of `kind` in step 7 does now.
 - `/load crates` reads the same way, but `handle_workspace_cmd` (`dispatcher.rs`) drops the error with `let _ =`, so the user sees nothing after "Attempting to load". *Read, not run through the command.*
 - A database that loads is not usable either: F117.
+- Both are repaired. `/load crates` did not even run, see F117.
 
 **Proposal.** A number for the meaning of the stored rows.
 
@@ -216,6 +217,14 @@ Written 2026-12-29. Not built. Each line of the table was seen with a temporary 
 - A test pins the number together with a hash of `source_to_rows.txt`. Whoever changes the expected rows then has to decide about the number.
 - `/load crates` shows its error, as `/load workspace` does.
 - Cost: all test databases are made again once, and saved workspaces are indexed again once. `STARTING_DB_CACHE_VERSION` of `ploke-eval` could later be this number.
+
+**As built.** `FORMATS` in `ploke-transform/src/schema/data_format.rs` has one fingerprint for each format, and the number is the length of that list.
+
+- The fingerprint is a hash of every value stored for the package of `source_to_rows.rs`, IDs and hashes included. A hash of `source_to_rows.txt`, as proposed, misses a change of IDs, since that file shows labels in their place: with one byte changed in how item IDs are made, only the new test failed. `inputs_hash` is left out, since it covers the folder.
+- The test `the_data_format_is_known` prints the line to add. It asks to replace the last line instead if only the package in the test grew, so that nobody has to index again for that. This choice is left to whoever changes it.
+- It sees what the package exercises, and not the embeddings.
+- The number is not checked by `create_new_backup_default`, which restores a whole file. `ploke-eval` opens its cache with it, so `STARTING_DB_CACHE_VERSION` still has to be raised by hand; the test says so.
+- Lost: storing the fingerprint itself as the format. Nobody could forget it, but every growth of the test package would make all users index again.
 
 **Other ways.** Turn only a missing table into `BackupLayout`: smaller, needs no new databases, and leaves the silent case. Convert old databases: code for each change, while indexing again takes seconds.
 

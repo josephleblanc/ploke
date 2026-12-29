@@ -77,6 +77,10 @@ and validated before it is copied or staged.
 - 2026-12-29, with the default `typed_type_graph`: `generic_lifetime.kind` and `generic_const.kind` say `Lifetime` and
   `Const`; both said `Type` before. No column changed, so a backup made before still imports and `verify-backup-dbs` does not
   report it. No query reads the two columns. Older backups keep the wrong value until they are made again.
+- 2026-12-29, with the table `data_format`: it holds one number for what the stored rows mean (`DATA_FORMAT` in
+  `ploke-transform/src/schema/data_format.rs`), and an import refuses a file with another number or none. This also
+  finds a change like the one of `kind` above. A backup made before does not import. The ten fixtures from above were
+  made again on the machine of that change. The test `the_data_format_is_known` says when they have to be made again.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
