@@ -281,10 +281,14 @@ A definition is compiled when it is first called. A faulty macro that nobody cal
 
 > **As built (2026-12-29), steps 5 and 6** in `syn_parser/src/parser/expand/`. Different from the text above:
 > - `Entry` has no index into a list; the entries are a stack, so what a call makes comes next without a second rule.
-> - The gap `SharedFile` is an outcome of its own, `ExpandedForFirstTarget`: the items are there, and only another target would have others. It does not occur in the 1,237 packages.
+> - The gap `SharedFile` is an outcome of its own, `ExpandedForFirstMount`: the items are there, and only another target, or a second `mod` line for the same file, would have others. It does not occur in the 1,237 packages.
+> - Each `mod` line that leads to a file has its own `Walk` through it, with its own macros in scope. The first one expands the calls. A further one passes the same steps again without expanding, gives its own macros on to the files below, and says where a call would mean something else.
+> - "No undetermined state" was wrong while some calls are not expanded: `include!`, a macro of a dependency or a `#[macro_use]` file outside the package can define a macro. Each leaves a mark in the scope. A definition found above the mark is used, and the outcome is `ExpandedUnsure`. Attribute macros leave no mark: one that defines a `macro_rules!` with a name that is already in use is possible, but I have not seen one.
+> - `Builds` is there as designed. In between, one flag "only in tests" stood for it, which cannot say `#[cfg(not(test))]`.
+> - An item is `Written` only if it is whole: if the macro cut off docs, an attribute or `pub` in front, it is `Made`. Two items with shared bytes are both `Made`; a part of an item, such as a method of an impl, does not count as a second item.
 > - The recursion limit is the largest one of all targets of the package, since a file of two targets is expanded once.
 > - What a call in an impl, a trait, an `extern` block or the block of a const makes is put into an empty item of that kind before it is checked, because all checks take a file. The visitor has one function for the items of an impl and one for those of a trait, for written and made ones.
-> - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known.
+> - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known. This holds for every item with a name.
 
 ## 10. Order of work
 

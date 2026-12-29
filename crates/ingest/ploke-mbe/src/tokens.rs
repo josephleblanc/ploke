@@ -26,6 +26,14 @@ pub struct Token {
     pub kind: TokenKind,
 }
 
+/// Where a call has the words of an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restated {
+    pub bytes: Range<usize>,
+    /// `false` if the macro cut something off that stands in front there, such as the docs or `pub`.
+    pub is_whole: bool,
+}
+
 /// Where a token was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin(u32);
@@ -157,8 +165,8 @@ impl Tokens {
     /// `call` is what stands in the brackets of the outermost call.
     ///
     /// Words that the macro wrote itself count if the call has the same ones there, as `struct` in
-    /// `struct $name { $($fields)* }`. Attributes that the macro put in front do not count.
-    pub fn restated(&self, bytes: Range<usize>, call: &Self) -> Option<Range<usize>> {
+    /// `struct $name { $($fields)* }`. Attributes that are only of the macro do not count.
+    pub fn restated(&self, bytes: Range<usize>, call: &Self) -> Option<Restated> {
         // The brackets around a fragment are not in the text of a call.
         let is_word = |index: &usize| {
             !matches!(
@@ -168,16 +176,11 @@ impl Tokens {
             )
         };
         let words: Vec<usize> = self.indices(bytes).filter(is_word).collect();
-        let mut words = &words[..];
-        loop {
-            if let Some(place) = self.same_words(words, call) {
-                return Some(place);
-            }
-            words = self.without_made_attribute(words)?;
-        }
+        self.same_words(&words, call)
+            .or_else(|| self.same_words(&self.without_made_attributes(&words)?, call))
     }
 
-    fn same_words(&self, words: &[usize], call: &Self) -> Option<Range<usize>> {
+    fn same_words(&self, words: &[usize], call: &Self) -> Option<Restated> {
         let origin = |index: &usize| self.table[*index].origin.written();
         let (before, place) = words
             .iter()
@@ -199,22 +202,57 @@ impl Tokens {
             let length = call
                 .bytes(start + words.len() - 1..start + words.len())
                 .len();
-            is_same.then(|| at(&same[0])..at(last) + length)
+            is_same.then(|| Restated {
+                bytes: at(&same[0])..at(last) + length,
+                is_whole: !call.has_part_of_item_before(start),
+            })
         })
     }
 
-    /// The words after an attribute in front that no part of the call wrote.
-    fn without_made_attribute<'a>(&self, words: &'a [usize]) -> Option<&'a [usize]> {
-        let [mark, open, ..] = words else {
-            return None;
+    /// Whether an attribute, a visibility or a word such as `unsafe` ends before this token.
+    fn has_part_of_item_before(&self, index: usize) -> bool {
+        const WORDS: [&str; 8] = [
+            "pub", "unsafe", "async", "const", "extern", "default", "auto", "safe",
+        ];
+        let Some(last) = index.checked_sub(1) else {
+            return false;
         };
-        let is_made = self.table[*mark].origin == Origin::MADE && self.text_of(*mark) == "#";
-        let TokenKind::Open(Bracket::Square) = self.table[*open].kind else {
-            return None;
+        let before = |index: usize| index.checked_sub(1).map(|index| self.text_of(index));
+        let opening = || {
+            let is_opening = |open: &usize| {
+                let token = &self.table[*open];
+                matches!(token.kind, TokenKind::Open(_)) && token.end as usize == last
+            };
+            (0..last).rev().find(is_opening)
         };
-        let end = self.table[*open].end as usize;
-        let after = words.iter().position(|word| *word == end)? + 1;
-        is_made.then(|| &words[after..])
+        match self.table[last].kind {
+            TokenKind::Ident => WORDS.contains(&self.text_of(last)),
+            TokenKind::Literal => before(last) == Some("extern"),
+            TokenKind::Close(Bracket::Square) => opening().and_then(before) == Some("#"),
+            TokenKind::Close(Bracket::Paren) => opening().and_then(before) == Some("pub"),
+            _ => false,
+        }
+    }
+
+    /// Leaves out the attributes in front that no part of the call wrote. `None` if there are none.
+    fn without_made_attributes(&self, words: &[usize]) -> Option<Vec<usize>> {
+        let mut kept = Vec::new();
+        let mut rest = words;
+        while let [mark, open, ..] = rest
+            && self.text_of(*mark) == "#"
+            && let TokenKind::Open(Bracket::Square) = self.table[*open].kind
+        {
+            let end = self.table[*open].end as usize;
+            let after = rest.iter().position(|word| *word == end)? + 1;
+            let (attribute, others) = rest.split_at(after);
+            let is_made = |word: &usize| self.table[*word].origin == Origin::MADE;
+            if !attribute.iter().all(is_made) {
+                kept.extend_from_slice(attribute);
+            }
+            rest = others;
+        }
+        kept.extend_from_slice(rest);
+        (kept.len() < words.len()).then_some(kept)
     }
 
     fn copy_source(&mut self, trees: &mut Trees, place: &mut Place) {

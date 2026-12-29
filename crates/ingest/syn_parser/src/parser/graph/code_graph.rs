@@ -5,8 +5,8 @@ use crate::error::SynParserError;
 use crate::parser::{
     // Updated node types
     nodes::{
-        ConstNode, ForeignType, FunctionNode, ImplNode, ImportNode, ItemSpan, MacroCall, MacroNode,
-        ModuleKind, ModuleNode, StaticNode, TraitNode, TypeDefNode,
+        AnyNodeId, ConstNode, ForeignType, FunctionNode, GraphNode as _, ImplNode, ImportNode,
+        ItemSpan, MacroCall, MacroNode, ModuleKind, ModuleNode, StaticNode, TraitNode, TypeDefNode,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -46,74 +46,52 @@ pub struct CodeGraph {
 }
 
 impl CodeGraph {
-    /// Changes where items are. An import is in two lists, and the span of a module may be there twice.
-    pub(crate) fn for_each_span(&mut self, mut change: impl FnMut(&mut ItemSpan)) {
-        self.functions
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
+    /// Visits where each item is. An import is in two lists, and the span of a module may be there twice. The
+    /// types of an `extern` block have no ID.
+    pub fn try_for_each_span<E>(
+        &mut self,
+        mut visit: impl FnMut(Option<AnyNodeId>, &mut ItemSpan) -> Result<(), E>,
+    ) -> Result<(), E> {
+        macro_rules! visit {
+            ($($nodes:expr),+) => {
+                $(for node in $nodes.iter_mut() {
+                    visit(Some(node.id.into()), &mut node.span)?;
+                })+
+            };
+        }
+        visit!(self.functions, self.consts, self.statics, self.macros);
+        visit!(self.use_statements, self.macro_calls);
         for node in &mut self.defined_types {
-            change(match node {
+            let id = node.any_id();
+            let span = match node {
                 TypeDefNode::Struct(node) => &mut node.span,
                 TypeDefNode::Enum(node) => &mut node.span,
                 TypeDefNode::TypeAlias(node) => &mut node.span,
                 TypeDefNode::Union(node) => &mut node.span,
-            });
+            };
+            visit(Some(id), span)?;
         }
+        visit!(self.impls, self.traits, self.modules);
         for node in &mut self.impls {
-            change(&mut node.span);
-            node.methods
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
-            node.assoc_consts
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
-            node.assoc_types
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
+            visit!(node.methods, node.assoc_consts, node.assoc_types);
         }
         for node in &mut self.traits {
-            change(&mut node.span);
-            node.methods
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
-            node.assoc_consts
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
-            node.assoc_types
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
+            visit!(node.methods, node.assoc_consts, node.assoc_types);
         }
         for node in &mut self.modules {
-            change(&mut node.span);
             match &mut node.module_def {
-                ModuleKind::Inline { span, .. } => change(span),
+                ModuleKind::Inline { span, .. } => visit(Some(node.id.into()), span)?,
                 ModuleKind::Declaration {
                     declaration_span, ..
-                } => change(declaration_span),
+                } => visit(Some(node.id.into()), declaration_span)?,
                 ModuleKind::FileBased { .. } => {}
             }
-            node.imports
-                .iter_mut()
-                .for_each(|node| change(&mut node.span));
+            visit!(node.imports);
         }
-        self.consts
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
-        self.statics
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
-        self.macros
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
-        self.use_statements
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
-        self.macro_calls
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
-        self.foreign_types
-            .iter_mut()
-            .for_each(|node| change(&mut node.span));
+        for node in &mut self.foreign_types {
+            visit(None, &mut node.span)?;
+        }
+        Ok(())
     }
 }
 

@@ -18,8 +18,8 @@ fn places(rules: &str, call: &str) -> Vec<Option<String>> {
     let made = made.expect("a result");
     let items = syn::parse_file(made.text()).expect("items").items;
     let place = |item: &dyn Spanned| {
-        let range = made.restated(item.span().byte_range(), &argument)?;
-        Some(file[range].to_string())
+        let place = made.restated(item.span().byte_range(), &argument)?;
+        place.is_whole.then(|| file[place.bytes].to_string())
     };
     let mut places = Vec::new();
     for item in &items {
@@ -77,16 +77,56 @@ fn an_item_with_a_word_more_or_less_is_made() {
     );
     // With `pub` in front
     assert_places("($i:item) => { pub $i }", "fn a() {}", &[None]);
-    // Without the attribute
+    // Without something that stands in front of it and belongs to it
     assert_places(
         "(#[$a:meta] $($r:tt)*) => { $($r)* }",
         "#[pin] struct S;",
-        &[Some("struct S;")],
+        &[None],
+    );
+    for call in [
+        "pub fn a() {}",
+        "pub(crate) fn a() {}",
+        "/// Doc.\n fn a() {}",
+    ] {
+        assert_places(
+            "(pub fn $($r:tt)*) => { fn $($r)* }; (pub(crate) $($r:tt)*) => { $($r)* }; (#[$a:meta] $($r:tt)*) => { $($r)* }",
+            call,
+            &[None],
+        );
+    }
+    // After something that does not
+    assert_places(
+        "($a:ident, $($r:tt)*) => { $($r)* }",
+        "name, fn a() {}",
+        &[Some("fn a() {}")],
     );
     // In another order
     assert_places(
         "($a:ident $b:ident) => { struct $b { $a: u8 } }",
         "a B",
+        &[None],
+    );
+}
+
+/// The docs and `#[repr(C)]` are part of the item, so an edit gets them too.
+#[test]
+fn attributes_of_the_call_count_and_those_of_the_macro_do_not() {
+    let call = "/// Docs.\n #[repr(C)] pub struct S;";
+    for made in [
+        "$(#[$a])* #[derive(Clone)] pub struct $n;",
+        "#[derive(Clone)] $(#[$a])* pub struct $n;",
+        "$(#[$a])* pub struct $n;",
+    ] {
+        assert_places(
+            &format!("($(#[$a:meta])* pub struct $n:ident;) => {{ {made} }}"),
+            call,
+            &[Some(call)],
+        );
+    }
+    // Part of the attribute is from the call, so `struct S;` alone is not the item.
+    assert_places(
+        "($a:ident struct $n:ident;) => { #[derive($a)] struct $n; }",
+        "Clone struct S;",
         &[None],
     );
 }

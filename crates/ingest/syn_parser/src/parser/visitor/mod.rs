@@ -829,16 +829,34 @@ impl OpenFile {
         modules.find(|module| module.id == id)
     }
 
-    /// `#![recursion_limit = "1024"]` in the root of a target.
-    pub(in crate::parser) fn recursion_limit(&self) -> Option<usize> {
+    /// `#![name]` at the start of the file.
+    fn attribute(&self, name: &str) -> Option<&super::nodes::Attribute> {
         use super::nodes::ModuleKind;
         let root = self.state.code_graph.modules.first()?;
         let ModuleKind::FileBased { file_attrs, .. } = &root.module_def else {
             return None;
         };
-        let mut attributes = file_attrs.iter();
-        let limit = attributes.find(|attribute| attribute.name == "recursion_limit")?;
+        file_attrs.iter().find(|attribute| attribute.name == name)
+    }
+
+    pub(in crate::parser) fn has_attribute(&self, name: &str) -> bool {
+        self.attribute(name).is_some()
+    }
+
+    /// `#![recursion_limit = "1024"]` in the root of a target.
+    pub(in crate::parser) fn recursion_limit(&self) -> Option<usize> {
+        let limit = self.attribute("recursion_limit")?;
         limit.value.as_ref()?.parse().ok()
+    }
+
+    /// A text is only needed while it is visited. Calls and definitions in it keep it for themselves.
+    pub(in crate::parser) fn release_text(&mut self) {
+        self.state.source = expand::Source::File("".into());
+    }
+
+    pub(in crate::parser) fn settle_places(&mut self) {
+        let restated = std::mem::take(&mut self.state.restated);
+        restated.settle(&mut self.state.code_graph);
     }
 
     pub(in crate::parser) fn take_entries(&mut self) -> Vec<expand::Entry> {
@@ -1153,8 +1171,10 @@ validate_unique_rels = <deferred>", file_path.display());
     drop(visitor);
     #[cfg(feature = "convert_keyword_2015")]
     if let Some(rewrite) = legacy_rewrite {
-        // Their positions are those of the rewritten text.
-        state.entries.clear();
+        // The positions of the calls are those of the rewritten text.
+        state
+            .entries
+            .retain(|entry| matches!(entry, expand::Entry::Step(_)));
         traced_normalize_rewritten_graph(
             &mut state.code_graph,
             &rewrite.insertion_points,
@@ -1549,7 +1569,12 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
         let first = open.len();
         for file in round {
             match file {
-                Ok(file) => open.push(file),
+                Ok(mut file) => {
+                    file.release_text();
+                    #[cfg(not(feature = "expand_macros"))]
+                    file.take_entries();
+                    open.push(file)
+                }
                 Err(error) => parsed.push(Err(error)),
             }
         }
@@ -1571,7 +1596,7 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
         // What a call makes can have a `mod` line too.
         #[cfg(feature = "expand_macros")]
         let named = loop {
-            if let Err(error) = expansion.advance(crate_context, &mut open) {
+            if let Err(error) = expansion.advance(&mut open) {
                 parsed.push(Err(error.into()));
                 break BTreeSet::new();
             }

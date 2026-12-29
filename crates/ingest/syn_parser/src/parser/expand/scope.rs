@@ -7,33 +7,77 @@ use std::sync::{Arc, OnceLock};
 use ploke_mbe::{DefinitionError, Edition, PackageIndex, Rules};
 
 use super::Source;
+use crate::parser::nodes::MacroNodeId;
+
+/// Builds of the package that can have different definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Builds {
+    pub(crate) normal: bool,
+    /// With `cfg(test)`.
+    pub(crate) test: bool,
+}
+
+impl Builds {
+    pub(super) const ALL: Self = Self {
+        normal: true,
+        test: true,
+    };
+
+    pub(super) fn and(self, other: Self) -> Self {
+        Self {
+            normal: self.normal && other.normal,
+            test: self.test && other.test,
+        }
+    }
+
+    /// The graph shows the normal build. So the test build only counts for what no normal one has. A file under
+    /// `#![cfg(feature = "..")]` can be in no build and still be in the graph: a call there sees everything.
+    fn shown(self) -> Self {
+        Self {
+            normal: self.normal,
+            test: self.test && !self.normal,
+        }
+    }
+
+    fn has_all_of(self, other: Self) -> bool {
+        self.and(other) == other
+    }
+}
 
 /// A `macro_rules!`. Its rules are read when the first call needs them.
 #[derive(Clone)]
 pub(crate) struct Definition(Arc<Inner>);
 
 struct Inner {
+    id: MacroNodeId,
+    /// Without `r#`, which does not make it another name.
     name: String,
     source: Source,
     rules: Range<usize>,
-    only_in_tests: bool,
+    builds: Builds,
     read: OnceLock<Result<Rules, String>>,
 }
 
 impl Definition {
     pub(crate) fn new(
+        id: MacroNodeId,
         name: &str,
         source: Source,
         rules: Range<usize>,
-        only_in_tests: bool,
+        builds: Builds,
     ) -> Self {
         Self(Arc::new(Inner {
-            name: name.to_string(),
+            id,
+            name: name.trim_start_matches("r#").to_string(),
             source,
             rules,
-            only_in_tests,
+            builds,
             read: OnceLock::new(),
         }))
+    }
+
+    pub(super) fn id(&self) -> MacroNodeId {
+        self.0.id
     }
 
     /// The rules, or why they cannot be read.
@@ -55,23 +99,58 @@ impl Definition {
 pub(crate) struct Scope(Option<Arc<Link>>);
 
 struct Link {
-    definition: Definition,
+    /// `None` for a text that is not read and that can define macros.
+    definition: Option<Definition>,
+    builds: Builds,
     above: Scope,
 }
 
+/// What a name means at one place.
+pub(super) struct Found<'a> {
+    pub(super) definition: &'a Definition,
+    /// `false` if something below the definition is not read.
+    pub(super) is_sure: bool,
+}
+
 impl Scope {
-    pub(super) fn with(&self, definition: Definition) -> Self {
-        let above = self.clone();
-        Self(Some(Arc::new(Link { definition, above })))
+    /// `around`: the builds that have the file.
+    pub(super) fn with(&self, definition: Definition, around: Builds) -> Self {
+        let builds = definition.0.builds.and(around);
+        self.with_link(Some(definition), builds)
     }
 
-    /// A call that a normal build has cannot mean a definition that only a test build has.
-    pub(super) fn find(&self, name: &str, only_in_tests: bool) -> Option<&Definition> {
+    /// The scope below something that is not read.
+    pub(super) fn with_unread(&self, builds: Builds) -> Self {
+        self.with_link(None, builds)
+    }
+
+    fn with_link(&self, definition: Option<Definition>, builds: Builds) -> Self {
+        let above = self.clone();
+        Self(Some(Arc::new(Link {
+            definition,
+            builds,
+            above,
+        })))
+    }
+
+    /// What the name means for a call that these builds have.
+    pub(super) fn find(&self, name: &str, builds: Builds) -> Option<Found<'_>> {
+        let name = name.trim_start_matches("r#");
+        let shown = builds.shown();
+        let mut is_sure = true;
         let mut scope = self;
         while let Some(link) = &scope.0 {
-            let inner = &link.definition.0;
-            if inner.name == name && (only_in_tests || !inner.only_in_tests) {
-                return Some(&link.definition);
+            if link.builds.has_all_of(shown) {
+                match &link.definition {
+                    None => is_sure = false,
+                    Some(definition) if definition.0.name == name => {
+                        return Some(Found {
+                            definition,
+                            is_sure,
+                        });
+                    }
+                    Some(_) => {}
+                }
             }
             scope = &link.above;
         }
@@ -103,39 +182,53 @@ impl fmt::Debug for Definition {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use ploke_core::NodeId;
+    use uuid::Uuid;
 
-    fn definition(name: &str, only_in_tests: bool) -> Definition {
-        Definition::new(name, Source::File("".into()), 0..0, only_in_tests)
+    use super::*;
+    use crate::parser::nodes::test_ids::TestIds as _;
+
+    const IN_TESTS: Builds = Builds {
+        normal: false,
+        test: true,
+    };
+
+    fn definition(name: &str, builds: Builds) -> Definition {
+        let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
+        Definition::new(id, name, Source::File("".into()), 0..0, builds)
     }
 
-    fn is_same(found: Option<&Definition>, expected: &Definition) -> bool {
-        found.is_some_and(|found| Arc::ptr_eq(&found.0, &expected.0))
+    fn is_same(found: Option<Found>, expected: &Definition) -> bool {
+        found.is_some_and(|found| found.definition == expected)
     }
 
     #[test]
     fn a_name_means_the_last_definition_above() {
-        let (first, second) = (definition("m", false), definition("m", false));
-        let above = Scope::default().with(first.clone());
-        let below = above.with(second.clone()).with(definition("n", false));
-        assert!(is_same(above.find("m", false), &first));
-        assert!(is_same(below.find("m", false), &second));
-        assert!(above.find("n", false).is_none());
+        let (first, second) = (definition("m", Builds::ALL), definition("m", Builds::ALL));
+        let above = Scope::default().with(first.clone(), Builds::ALL);
+        let below = above
+            .with(second.clone(), Builds::ALL)
+            .with(definition("n", Builds::ALL), Builds::ALL);
+        assert!(is_same(above.find("m", Builds::ALL), &first));
+        assert!(is_same(below.find("m", Builds::ALL), &second));
+        assert!(above.find("n", Builds::ALL).is_none());
     }
 
     #[test]
     fn a_normal_build_does_not_see_the_definitions_of_a_test_build() {
-        let (normal, test) = (definition("m", false), definition("m", true));
-        let scope = Scope::default().with(normal.clone()).with(test.clone());
-        assert!(is_same(scope.find("m", false), &normal));
-        assert!(is_same(scope.find("m", true), &test));
+        let (normal, test) = (definition("m", Builds::ALL), definition("m", IN_TESTS));
+        let scope = Scope::default()
+            .with(normal.clone(), Builds::ALL)
+            .with(test.clone(), Builds::ALL);
+        assert!(is_same(scope.find("m", Builds::ALL), &normal));
+        assert!(is_same(scope.find("m", IN_TESTS), &test));
     }
 
     #[test]
     fn a_long_scope_is_dropped_in_a_small_stack() {
         let mut scope = Scope::default();
         for _ in 0..200_000 {
-            scope = scope.with(definition("m", false));
+            scope = scope.with(definition("m", Builds::ALL), Builds::ALL);
         }
         drop(scope);
     }

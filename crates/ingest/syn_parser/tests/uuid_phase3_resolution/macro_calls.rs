@@ -87,7 +87,9 @@ fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)> {
         .iter()
         .map(|call| {
             let gap = match &call.outcome {
-                CallOutcome::Expanded | CallOutcome::ExpandedForFirstTarget => None,
+                CallOutcome::Expanded
+                | CallOutcome::ExpandedForFirstMount
+                | CallOutcome::ExpandedUnsure => None,
                 CallOutcome::Gap(gap) => Some(gap.clone()),
             };
             (call.path.join("::"), gap)
@@ -244,6 +246,53 @@ struct Lamp;
     assert_eq!(texts(&graph.graph, lib), names(&expected));
 }
 
+/// A rule that protects an item has to protect the call and the macro that make it, and a made item can only
+/// be shown from the text of its call.
+#[test]
+fn an_item_leads_to_its_call_and_the_call_to_its_macro() {
+    let lib = r#"
+macro_rules! make { ($n:ident) => { fn $n() {} } }
+fn plain() {}
+macro_rules! pass { ($($i:item)*) => { $($i)* make! { inner } } }
+pass! { fn passed() {} }
+macro_rules! twice { ($i:item) => { mod a { $i } mod b { $i } } }
+twice! { fn doubled() {} }
+macro_rules! wrap { ($i:item) => { #[inline] $i } }
+wrap! { fn wrapped() {} }
+"#;
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let calls = graph.macro_calls();
+    let call = |path: &str| calls.iter().find(|call| call.path == [path]).expect(path);
+    let function = |name: &str| {
+        let mut functions = graph.functions().iter();
+        functions.find(|node| node.name == name).expect(name)
+    };
+    let made_text = |name: &str| {
+        let ItemSpan::Made { call, start, end } = function(name).span else {
+            panic!("{name} is written in the file");
+        };
+        let call = calls
+            .iter()
+            .find(|other| other.id == call)
+            .expect("the call");
+        let text = call.made_text.as_ref().expect("text");
+        text[start as usize..end as usize].to_string()
+    };
+    assert_eq!(function("plain").span.call(), None);
+    assert_eq!(function("passed").span.call(), Some(call("pass").id));
+    assert_eq!(function("inner").span.call(), Some(call("make").id));
+    assert_eq!(call("make").outer, Some(call("pass").id));
+    assert_eq!(made_text("inner"), "fn inner () {}");
+    assert_eq!(made_text("doubled"), "fn doubled() {}");
+    for call in calls {
+        let mut macros = graph.macros().iter();
+        let definition = macros.find(|node| Some(node.id) == call.definition);
+        assert_eq!(definition.map(|node| &node.name), call.path.last());
+    }
+    // The text is only kept for what is not in the file.
+    assert_eq!(call("wrap").made_text, None);
+}
+
 /// An item that a call makes is in the same place, with the same ID, as if it stood there.
 #[test]
 fn calls_make_items_wherever_items_can_stand() {
@@ -357,15 +406,23 @@ fn the_root_of_a_target_can_allow_deeper_calls() {
 
 /// `atspi-common` does this: the attribute gives each module a name of its own, which ploke does not know.
 #[test]
-fn a_module_that_an_attribute_macro_renames_can_be_made_twice() {
-    let lib = "macro_rules! tests { ($n:ident) => { #[rename::with($n)] mod foo { fn $n() {} } } }\ntests! { a }\ntests! { b }\n";
-    for edition in ["2015", "2021"] {
-        let graph = parse(edition, &[("lib.rs", lib)]).expect("parses");
-        assert_eq!(
-            functions(&graph),
-            names(&["lib.rs crate::foo::a"]),
-            "{edition}"
-        );
+fn an_item_that_an_attribute_macro_renames_can_be_made_twice() {
+    let cases = [
+        ("mod foo { fn $n() {} }", "lib.rs crate::foo::a"),
+        ("fn foo() { $n() }", "lib.rs crate::foo"),
+        (
+            "struct Foo { $n: [u8; { fn a() {} 1 }] }",
+            "lib.rs crate::a",
+        ),
+    ];
+    let cases = cases
+        .iter()
+        .flat_map(|case| [("2015", case), ("2021", case)]);
+    for (edition, (item, function)) in cases {
+        let rule = format!("($n:ident) => {{ #[rename::with($n)] {item} }}");
+        let lib = format!("macro_rules! tests {{ {rule} }}\ntests! {{ a }}\ntests! {{ b }}\n");
+        let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+        assert_eq!(functions(&graph), names(&[function]), "{edition}");
         let gaps: Vec<_> = outcomes(&graph)
             .into_iter()
             .filter(|(_, gap)| gap.is_some())
@@ -417,7 +474,7 @@ fn a_file_of_two_targets_says_where_they_differ() {
     let differs = |name: &str| {
         let mut calls = graph.macro_calls().iter();
         let call = calls.find(|call| call.path == [name]).expect("the call");
-        call.outcome == CallOutcome::ExpandedForFirstTarget
+        call.outcome == CallOutcome::ExpandedForFirstMount
     };
     assert_eq!(["make", "both", "own"].map(differs), [true, false, false]);
 }
@@ -471,4 +528,251 @@ one! { a }
         "wasm_bindgen: attribute",
     ];
     assert_eq!(gaps, expected);
+}
+
+/// The names of the functions, and the calls that have an outcome of this kind.
+fn made_with(files: &[(&str, &str)], outcome: CallOutcome) -> (BTreeSet<String>, Vec<String>) {
+    let graph = parse("2021", files).expect("parses");
+    let calls = graph.macro_calls().iter();
+    let calls = calls.filter(|call| call.outcome == outcome);
+    let mut calls: Vec<_> = calls.map(|call| call.path.join("::")).collect();
+    calls.sort();
+    (functions(&graph), calls)
+}
+
+fn makes(name: &str, function: &str) -> String {
+    format!("macro_rules! {name} {{ () => {{ fn {function}() {{}} }} }}\n")
+}
+
+/// `tests/common` is an ordinary layout: each test program has macros of its own above the shared file.
+#[test]
+fn a_shared_file_gives_each_target_its_own_macros_back() {
+    let test = |name: &str| {
+        let own = makes(&format!("only_{name}"), &format!("only_{name}"));
+        let calls = format!("kind! {{}}\nonly_{name}! {{}}\nshared! {{}}\n");
+        format!(
+            "{}{own}#[macro_use] mod common;\n{calls}",
+            makes("kind", name)
+        )
+    };
+    let files = [
+        ("lib.rs", ""),
+        ("../tests/a.rs", &test("a")),
+        ("../tests/b.rs", &test("b")),
+        ("../tests/common/mod.rs", &makes("shared", "shared")),
+    ];
+    let (functions, unsure) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    let expected = [
+        "a.rs crate::a",
+        "a.rs crate::only_a",
+        "a.rs crate::shared",
+        "b.rs crate::b",
+        "b.rs crate::only_b",
+        "b.rs crate::shared",
+    ];
+    assert_eq!(functions, names(&expected));
+    assert!(unsure.is_empty(), "{unsure:?}");
+}
+
+#[test]
+fn a_file_below_a_shared_one_says_where_targets_differ() {
+    let files = [
+        ("lib.rs", &*format!("{}mod a;\n", makes("make", "from_lib"))),
+        (
+            "main.rs",
+            &format!("{}mod a;\nfn main() {{}}\n", makes("make", "from_main")),
+        ),
+        ("a.rs", "mod b;\n"),
+        ("a/b.rs", "make! {}\n"),
+    ];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["make"]);
+}
+
+/// The graph has one set of nodes for the file, and here the test build comes first.
+#[test]
+fn a_file_with_two_places_in_a_target_says_where_they_differ() {
+    let lib = [
+        makes("make", "real"),
+        format!("#[cfg(test)] {}", makes("make", "fake")),
+        "#[cfg(test)] #[path = \"x.rs\"] mod x_test;\nmod x;\n".to_string(),
+    ];
+    let files = [("lib.rs", &*lib.concat()), ("x.rs", "make! {}\n")];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["make"]);
+}
+
+/// Checked with `rustc -Zunpretty=expanded`, with and without `--cfg test`.
+#[test]
+fn each_build_has_its_own_definitions() {
+    let (real, fake) = (makes("make", "real"), makes("make", "fake"));
+    let fakes = format!("{real}#[cfg(test)] #[macro_use] mod fakes;\nmake! {{}}\n");
+    let nested = format!("{real}#[cfg(test)] {fake}#[cfg(test)] mod t {{ mod x; }}\n");
+    let by_file = format!("{real}#[cfg(test)] {fake}mod t;\n");
+    let either = format!(
+        "#[cfg(test)] {fake}#[cfg(not(test))] {real}make! {{}}\n#[cfg(test)] mod t {{ make! {{}} }}\n"
+    );
+    let cases: [(&[(&str, &str)], &[&str]); 4] = [
+        (
+            &[("lib.rs", &fakes), ("fakes.rs", &fake)],
+            &["lib.rs crate::real"],
+        ),
+        (
+            &[("lib.rs", &nested), ("t/x.rs", "make! {}\n")],
+            &["x.rs crate::t::x::fake"],
+        ),
+        (
+            &[
+                ("lib.rs", &by_file),
+                ("t.rs", "#![cfg(test)]\nmod y;\n"),
+                ("t/y.rs", "make! {}\n"),
+            ],
+            &["y.rs crate::t::y::fake"],
+        ),
+        (
+            &[("lib.rs", &either)],
+            &["lib.rs crate::real", "lib.rs crate::t::fake"],
+        ),
+    ];
+    for (files, expected) in cases {
+        let graph = parse("2021", files).expect("parses");
+        assert_eq!(functions(&graph), names(expected), "{files:?}");
+    }
+}
+
+/// The graph has the items of a file that no build has. `tests/async_send_sync.rs` of tokio is one.
+#[test]
+fn a_file_without_a_build_has_its_own_macros() {
+    let file = format!(
+        "#![cfg(feature = \"off\")]\n{}make! {{}}\n",
+        makes("make", "made")
+    );
+    let files = [("lib.rs", ""), ("../tests/a.rs", &*file)];
+    let graph = parse("2021", &files).expect("parses");
+    assert_eq!(functions(&graph), names(&["a.rs crate::made"]));
+}
+
+#[test]
+fn a_definition_in_a_block_ends_with_the_block() {
+    let fake = makes("make", "fake");
+    for item in [
+        "struct Q([u8; { BODY 3 }]);",
+        "union Q { a: [u8; { BODY 3 }] }",
+        "enum E { A = { BODY 3 } }",
+        "type A = [u8; { BODY 3 }];",
+        "static A: u8 = { BODY 3 };",
+        "fn q(_: [u8; { BODY 3 }]) {}",
+    ] {
+        let item = item.replace("BODY", &fake);
+        let lib = format!("{}{item}\nmake! {{}}\n", makes("make", "real"));
+        for edition in ["2015", "2021"] {
+            let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+            let functions = functions(&graph);
+            assert!(
+                functions.contains("lib.rs crate::real"),
+                "{edition} {item}: {functions:?}"
+            );
+        }
+    }
+}
+
+/// Only the file that names the absent one goes on without it.
+#[test]
+fn a_file_above_an_absent_one_waits_for_the_file_between() {
+    let lib = format!(
+        "{}#[macro_use] mod macros;\nmake! {{}}\n",
+        makes("make", "old")
+    );
+    let macros = format!("#[macro_use] mod absent;\n{}", makes("make", "new"));
+    let files = [("lib.rs", &*lib), ("macros.rs", &macros)];
+    let (functions, unsure) = made_with(&files, CallOutcome::ExpandedUnsure);
+    assert_eq!(functions, names(&["lib.rs crate::new"]));
+    // It is defined below what could not be read.
+    assert!(unsure.is_empty(), "{unsure:?}");
+}
+
+/// A name from above a text that ploke does not read can have got another meaning there.
+#[test]
+fn a_call_below_something_unread_is_not_sure() {
+    for unread in [
+        "#[macro_use] #[path = \"../../outside.rs\"] mod macros;",
+        "include!(\"defs.in\");",
+        "other_crate::define! {}",
+    ] {
+        let lib = [
+            makes("make", "old"),
+            "mod above { make! {} }\nmod inside { ".to_string(),
+            unread.replace("../../", "../../../"),
+            " }\nmod after { make! {} }\n".to_string(),
+            format!("mod below {{ {unread}\nmake! {{}}\n"),
+            makes("own", "own"),
+            "own! {} }\n".to_string(),
+        ];
+        let lib = lib.concat();
+        let (functions, unsure) = made_with(&[("lib.rs", &lib)], CallOutcome::ExpandedUnsure);
+        let expected = [
+            "lib.rs crate::above::old",
+            "lib.rs crate::after::old",
+            "lib.rs crate::below::old",
+            "lib.rs crate::below::own",
+        ];
+        assert_eq!(functions, names(&expected), "{unread}");
+        // `mod inside` with `#[macro_use]` keeps nothing, since the `mod` around it has none.
+        assert_eq!(unsure, ["make"], "{unread}");
+    }
+}
+
+#[test]
+fn a_raw_name_is_the_same_name() {
+    let lib = [
+        makes("make", "old"),
+        makes("r#make", "new"),
+        "make! {}\nmod m { r#make! {} }\n".to_string(),
+    ];
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", &lib.concat())]).expect("parses");
+        let expected = ["lib.rs crate::m::new", "lib.rs crate::new"];
+        assert_eq!(functions(&graph), names(&expected), "{edition}");
+    }
+}
+
+/// `xml-rs` does this.
+#[test]
+fn a_file_can_say_itself_that_it_keeps_its_macros() {
+    let macros = format!("#![macro_use]\n{}", makes("make", "made"));
+    let files = [
+        ("lib.rs", "mod macros;\nmake! {}\n"),
+        ("macros.rs", &*macros),
+    ];
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &files).expect("parses");
+        assert_eq!(
+            functions(&graph),
+            names(&["lib.rs crate::made"]),
+            "{edition}"
+        );
+    }
+}
+
+/// An edit replaces all bytes of an item, so no two items may have the same ones.
+#[test]
+fn items_that_share_bytes_are_made() {
+    let lib = r#"
+macro_rules! two { (#[$a:meta] $i:item) => { mod a { #[$a] $i } mod b { $i } } }
+two! { #[inline] fn both() {} }
+macro_rules! nested { ($($t:tt)*) => { impl Lamp { pass! { $($t)* } } } }
+macro_rules! pass { ($($t:tt)*) => { $($t)* } }
+nested! { fn inside(&self) {} }
+pass! { impl Lamp { fn whole(&self) {} } }
+struct Lamp;
+"#;
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let expected = [
+        "both: made",
+        "impl: impl Lamp { fn whole(&self) {} }",
+        "impl: made",
+        "inside: fn inside(&self) {}",
+        "whole: fn whole(&self) {}",
+    ];
+    assert_eq!(texts(&graph.graph, lib), names(&expected));
 }

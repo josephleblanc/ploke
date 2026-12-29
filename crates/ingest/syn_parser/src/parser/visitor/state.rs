@@ -1,13 +1,13 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
-use crate::parser::expand::{Call, CallKind, Definition, Entry, Restated, Site, Source};
+use crate::parser::expand::{Call, CallKind, Definition, Entry, RestatedItems, Site, Source, Step};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
-    PrimaryNodeId,
+    MacroNodeId, PrimaryNodeId,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -63,7 +63,10 @@ pub struct VisitorState {
     pub(crate) source: Source,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
-    pub(crate) restated: Restated,
+    pub(crate) restated: RestatedItems,
+
+    /// The named items under an attribute macro. See [`Self::is_named_again`].
+    named: HashSet<(Option<PrimaryNodeId>, ItemKind, String, Vec<String>)>,
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
@@ -130,7 +133,8 @@ impl VisitorState {
             active_cfg,
             source: Source::File(text),
             entries: Vec::new(),
-            restated: Restated::default(),
+            restated: RestatedItems::default(),
+            named: HashSet::new(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
         }
@@ -167,7 +171,7 @@ impl VisitorState {
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
             return;
         };
-        let span = self.item_span(range);
+        let span = self.item_span(range.clone());
         let own_cfgs = self.with_call_cfgs(own_cfgs);
         let mut cfgs = self.current_scope_cfgs.clone();
         cfgs.extend(own_cfgs.iter().cloned());
@@ -188,6 +192,7 @@ impl VisitorState {
             self.entries.push(Entry::Call(Call {
                 index: self.code_graph.macro_calls.len(),
                 source: self.source.clone(),
+                range,
                 argument,
                 in_extern_block,
                 site: Site {
@@ -197,7 +202,7 @@ impl VisitorState {
                     scope_cfgs: self.current_scope_cfgs.clone(),
                     own_cfgs,
                 },
-                only_in_tests: !self.active_cfg.includes_without_tests(&cfgs),
+                builds: self.active_cfg.builds(&cfgs),
             }));
         }
         self.code_graph.macro_calls.push(MacroCall {
@@ -207,23 +212,46 @@ impl VisitorState {
             span,
             cfgs,
             outer,
+            definition: None,
+            made_text: None,
             outcome: CallOutcome::Gap(gap),
         });
     }
 
-    pub(crate) fn has_module(&self, id: AnyNodeId) -> bool {
-        let mut modules = self.code_graph.modules.iter();
-        modules.any(|module| AnyNodeId::from(module.id) == id)
+    /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
+    /// `#[rename_item::rename(..)] mod foo { .. }` stands in some macros. The attribute macro, which is not
+    /// expanded, would give each its real name.
+    pub(crate) fn is_named_again(&mut self, kind: ItemKind, name: String, cfgs: &[String]) -> bool {
+        let scope = self.current_primary_defn_scope.last().copied();
+        let cfgs = [&self.current_scope_cfgs, cfgs].concat();
+        let is_new = self.named.insert((scope, kind, name, cfgs));
+        !is_new && matches!(self.source, Source::Made(_))
+    }
+
+    pub(crate) fn enter_block(&mut self) {
+        self.entries.push(Entry::Step(Step::Enter(None)));
+    }
+
+    pub(crate) fn leave_block(&mut self) {
+        let keeps_macros = false;
+        self.entries.push(Entry::Step(Step::Leave { keeps_macros }));
     }
 
     /// Records a `macro_rules!` whose rules stand in these bytes of the text.
-    pub(crate) fn define_macro(&mut self, name: &str, rules: Range<usize>, cfgs: &[String]) {
-        self.entries.push(Entry::Define(Definition::new(
+    pub(crate) fn define_macro(
+        &mut self,
+        id: MacroNodeId,
+        name: &str,
+        rules: Range<usize>,
+        cfgs: &[String],
+    ) {
+        self.entries.push(Entry::Step(Step::Define(Definition::new(
+            id,
             name,
             self.source.clone(),
             rules,
-            !self.active_cfg.includes_without_tests(cfgs),
-        )));
+            self.active_cfg.builds(cfgs),
+        ))));
     }
 
     pub(crate) fn generate_tracking_hash(

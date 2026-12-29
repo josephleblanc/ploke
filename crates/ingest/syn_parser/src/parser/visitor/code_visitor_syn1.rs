@@ -64,7 +64,7 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
     }
 }
 
-use crate::parser::expand::{CallKind, Entry, Source};
+use crate::parser::expand::{CallKind, Entry, Step};
 use crate::parser::relations::*;
 use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -563,11 +563,9 @@ impl<'a> CodeVisitor<'a> {
         let syn1::Expr::Block(value) = value else {
             return;
         };
-        self.state.entries.push(Entry::Enter(None));
+        self.state.enter_block();
         self.visit_statements(&value.block.stmts);
-        self.state.entries.push(Entry::Leave {
-            keeps_macros: false,
-        });
+        self.state.leave_block();
     }
 
     fn visit_statements(&mut self, statements: &[syn1::Stmt]) {
@@ -1318,6 +1316,32 @@ impl<'a> CodeVisitor<'a> {
 
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
+    fn visit_item(&mut self, item: &'ast syn1::Item) {
+        if let Some((kind, name, attributes)) = named_item(item)
+            && let Some(path) = attribute_macro(attributes)
+            && super::attribute_processing_syn1::should_include_item(
+                attributes,
+                &self.state.active_cfg,
+            )
+        {
+            let own = super::attribute_processing_syn1::extract_cfg_strings(attributes);
+            let cfgs = self.state.with_call_cfgs(own.clone());
+            if self.state.is_named_again(kind, name.to_string(), &cfgs) {
+                let range = item.span().byte_range();
+                let kind = CallKind::Attribute;
+                return self.state.record_macro_call(path, own, range, kind);
+            }
+        }
+        visit::visit_item(self, item);
+    }
+
+    /// Definitions in a block end with it, also if the block is the length of an array.
+    fn visit_block(&mut self, block: &'ast syn1::Block) {
+        self.state.enter_block();
+        visit::visit_block(self, block);
+        self.state.leave_block();
+    }
+
     // Visit function definitions
     fn visit_item_fn(&mut self, func: &'ast ItemFn) {
         #[cfg(feature = "cfg_eval")]
@@ -2558,18 +2582,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         } // Skip if parent module not found
         let (module_any_id, parent_mod_id) = registration_result.unwrap();
 
-        // `macro_rules!` cannot put names together, so `#[rename_item::rename(..)] mod foo { .. }` stands in
-        // some macros, and two calls make the same module. The attribute macro would give it its real name.
-        if matches!(self.state.source, Source::Made(_))
-            && let Some(path) = attribute_macro(&module.attrs)
-            && self.state.has_module(module_any_id)
-        {
-            let range = module.span().byte_range();
-            return self
-                .state
-                .record_macro_call(path, item_cfgs, range, CallKind::Attribute);
-        }
-
         self.debug_mod_stack(); // Now uses trace!
 
         let span = self.state.item_span(module.span().byte_range());
@@ -2650,17 +2662,20 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .attrs
             .iter()
             .any(|attr| attr.path.is_ident("macro_use"));
-        self.state.entries.push(match &module.content {
-            Some(_) => Entry::Enter(Some(module_typed_id)),
-            None => Entry::File {
+        self.state.entries.push(Entry::Step(match &module.content {
+            Some(_) => Step::Enter(Some(module_typed_id)),
+            None => Step::File {
                 module: module_typed_id,
                 keeps_macros,
+                builds: self.state.active_cfg.builds(&provisional_effective_cfgs),
             },
-        });
+        }));
         // Continue visiting children.
         visit::visit_item_mod(self, module);
         if module.content.is_some() {
-            self.state.entries.push(Entry::Leave { keeps_macros });
+            self.state
+                .entries
+                .push(Entry::Step(Step::Leave { keeps_macros }));
         }
 
         // Pop the module's scope using the helper *after* visiting children
@@ -3181,6 +3196,7 @@ use statement ident: {:?}
 
         let rules = inside(&item_macro.mac.delimiter);
         self.state.define_macro(
+            typed_macro_id,
             &item_macro.ident.as_ref().unwrap().to_string(),
             rules,
             &provisional_effective_cfgs,
@@ -3276,6 +3292,22 @@ fn type_to_string(ty: &Type) -> String {
     // Normalize whitespace and remove extra spaces from token stream
     let s = ty.to_token_stream().to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// An item whose name stands for one item only.
+fn named_item(item: &syn1::Item) -> Option<(ItemKind, &syn1::Ident, &[syn1::Attribute])> {
+    Some(match item {
+        syn1::Item::Const(item) if item.ident != "_" => (ItemKind::Const, &item.ident, &item.attrs),
+        syn1::Item::Enum(item) => (ItemKind::Enum, &item.ident, &item.attrs),
+        syn1::Item::Fn(item) => (ItemKind::Function, &item.sig.ident, &item.attrs),
+        syn1::Item::Mod(item) => (ItemKind::Module, &item.ident, &item.attrs),
+        syn1::Item::Static(item) => (ItemKind::Static, &item.ident, &item.attrs),
+        syn1::Item::Struct(item) => (ItemKind::Struct, &item.ident, &item.attrs),
+        syn1::Item::Trait(item) => (ItemKind::Trait, &item.ident, &item.attrs),
+        syn1::Item::Type(item) => (ItemKind::TypeAlias, &item.ident, &item.attrs),
+        syn1::Item::Union(item) => (ItemKind::Union, &item.ident, &item.attrs),
+        _ => return None,
+    })
 }
 
 /// The first attribute that is a macro.

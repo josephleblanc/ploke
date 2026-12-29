@@ -38,6 +38,10 @@ pub struct MacroCall {
     pub cfgs: Vec<String>,
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
+    /// What the name means at this place.
+    pub definition: Option<MacroNodeId>,
+    /// What the call made, if some of it is not in the file.
+    pub made_text: Option<String>,
     pub outcome: CallOutcome,
 }
 
@@ -47,9 +51,24 @@ pub enum CallOutcome {
     /// The items that it makes are in the graph.
     Expanded,
     Gap(CallGap),
-    /// The items are those of the first target that has the file. For another target the name means another
-    /// macro, or none, and the graph has one set of nodes for a file.
-    ExpandedForFirstTarget,
+    /// The items are those for the first `mod` line that leads to the file. For another one, of another
+    /// target or for tests only, the name means another macro or none. The graph has one set of nodes for a
+    /// file.
+    ExpandedForFirstMount,
+    /// Between the call and the definition above it is a call that is not expanded, or a `#[macro_use]` file
+    /// that is not read. If that defines a macro of the same name, the items are not the right ones.
+    ExpandedUnsure,
+}
+
+impl CallOutcome {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Expanded => "Expanded",
+            Self::Gap(_) => "Gap",
+            Self::ExpandedForFirstMount => "ExpandedForFirstMount",
+            Self::ExpandedUnsure => "ExpandedUnsure",
+        }
+    }
 }
 
 /// Why the items that a macro call makes are not in the graph.

@@ -16,6 +16,7 @@ use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
 use crate::discovery::{Dependencies, DependencyMap as _, Features};
+use crate::parser::expand::Builds;
 
 const BARE_ATOMIC: &str = "target_has_atomic";
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
@@ -121,6 +122,17 @@ impl ActiveCfg {
     /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
     pub fn includes_without_tests<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
         self.includes_when(conditions, false)
+    }
+
+    /// The builds that have an item with these `cfg` conditions.
+    ///
+    /// # Panics
+    /// As [`Self::includes`].
+    pub(crate) fn builds<S: AsRef<str>>(&self, conditions: &[S]) -> Builds {
+        Builds {
+            normal: self.includes_when(conditions, false),
+            test: self.includes_when(conditions, true),
+        }
     }
 
     fn includes_when<S: AsRef<str>>(&self, conditions: &[S], test: bool) -> bool {
