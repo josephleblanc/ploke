@@ -25,6 +25,10 @@ const RUNS: usize = 2;
 /// with it. n log n stays below this for 100 to 200.
 const SLACK: f64 = 1.15;
 
+/// What B takes more than A is shown from this part of what A takes. Less can be the size that a
+/// table happened to grow to.
+const LEAST: f64 = 0.01;
+
 /// One thing that grows while the others stay the same.
 struct Axis {
     name: &'static str,
@@ -170,9 +174,59 @@ impl Factor {
         }
     }
 
+    /// That of what B takes more than A, if it does so in both sizes and in every run. What both
+    /// take can hide it: a loop over all pairs of functions made merging a large crate dearer by
+    /// a few percent only.
+    fn of_extra(a: [Span; 2], b: [Span; 2]) -> Option<Self> {
+        let extra = |at: usize| {
+            let least = b[at]
+                .low
+                .checked_sub(a[at].high)
+                .filter(|least| *least > 0)?;
+            Some(Span::of([least, b[at].high - a[at].low]))
+        };
+        Some(Self::of(extra(0)?, extra(1)?))
+    }
+
     fn outgrows(self, ratio: f64) -> bool {
         self.least > ratio * SLACK
     }
+}
+
+/// What B takes more than A, where that grows faster than the input, in lines.
+pub fn extras(a: &Grown, b: &Grown) -> Vec<String> {
+    let mut lines = Vec::new();
+    for axis in &AXES {
+        let ratio = axis.last_ratio();
+        for act in axis.acts {
+            let before = axis.counts(a, *act);
+            for (count, after, _) in axis.counts(b, *act) {
+                let shown = SHOWN.contains(&&*count) || count.starts_with("steps, ");
+                let same = before.iter().find(|(name, ..)| *name == count);
+                let Some((_, before, _)) = same.filter(|_| shown) else {
+                    continue;
+                };
+                let last = |values: &[Span]| [values[values.len() - 2], values[values.len() - 1]];
+                let (before_last, after_last) = (last(before), last(&after));
+                let extra = Factor::of_extra(before_last, after_last);
+                let Some(factor) = extra.filter(|factor| factor.outgrows(ratio)) else {
+                    continue;
+                };
+                if (after_last[1].low as f64) < before_last[1].high as f64 * (1.0 + LEAST) {
+                    continue;
+                }
+                lines.push(format!(
+                    "{act}, {count}: x{:.2} for x{ratio}\n    A {}\n    B {}\n    for {} {}",
+                    factor.middle,
+                    before.iter().join(", "),
+                    after.iter().join(", "),
+                    axis.sizes.iter().join(", "),
+                    axis.name
+                ));
+            }
+        }
+    }
+    lines
 }
 
 /// What grows faster than the input, in lines. Those of B come first.
@@ -263,6 +317,19 @@ mod tests {
         // Hidden behind fixed costs in a small input.
         assert!(!factor(1010, 1040).outgrows(2.0));
         assert!(factor(50_000, 170_000).outgrows(2.0));
+    }
+
+    #[test]
+    fn a_small_extra_that_outgrows_the_input_is_seen_behind_a_large_cost() {
+        let spans = |values: [u64; 2]| values.map(|value| Span::of([value, value + 10]));
+        let a = spans([1_000_000, 2_000_000]);
+        let square = spans([1_010_000, 2_040_000]);
+        assert!(!Factor::of(square[0], square[1]).outgrows(2.0));
+        assert!(Factor::of_extra(a, square).unwrap().outgrows(2.0));
+        let linear = spans([1_010_000, 2_020_000]);
+        assert!(!Factor::of_extra(a, linear).unwrap().outgrows(2.0));
+        assert_eq!(Factor::of_extra(a, a), None);
+        assert_eq!(Factor::of_extra(square, a), None);
     }
 
     #[test]
