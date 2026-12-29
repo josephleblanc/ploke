@@ -5,7 +5,7 @@ use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId, TypeScopeId,
+    AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId, TypeScopeId, UnreadItem,
 };
 use crate::parser::type_nodes::TypeConflict;
 use crate::parser::types::{
@@ -16,9 +16,13 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::{ItemKind, PackagePath};
+use proc_macro2::TokenStream;
 use quote::ToTokens;
-use syn::{FnArg, Generics, Pat, PatIdent, Visibility};
+use syn::parse::{ParseStream, Parser};
+use syn::spanned::Spanned;
+use syn::{Attribute, FnArg, Generics, Pat, PatIdent, Visibility};
 
+use super::attribute_processing::{extract_cfg_strings, should_include_item};
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
 use super::type_processing::{
@@ -106,6 +110,7 @@ impl VisitorState {
                 use_statements: Vec::new(),
                 macro_calls: Vec::new(),
                 foreign_types: Vec::new(),
+                unread_items: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -182,6 +187,39 @@ impl VisitorState {
             owner,
             span,
             cfgs,
+        });
+    }
+
+    /// Records what the parser gives back as plain tokens in the place of an item.
+    pub(super) fn record_unread_item(&mut self, item: impl ToTokens) {
+        let item = self.new_words.restore(item.to_token_stream());
+        let split = |input: ParseStream| {
+            let attributes = input.call(Attribute::parse_outer)?;
+            Ok((attributes, input.parse::<TokenStream>()?))
+        };
+        let place = item.span().byte_range();
+        // If they cannot be read either, no condition is known, and the item is reported.
+        let (attributes, code) = split.parse2(item.clone()).unwrap_or((Vec::new(), item));
+        if !should_include_item(&attributes, &self.active_cfg) {
+            return;
+        }
+        let scope = self.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return;
+        };
+        let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
+        let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
+        let shown = shown.map(ToTokens::to_token_stream).chain([code]);
+        self.code_graph.unread_items.push(UnreadItem {
+            text: shown.collect::<TokenStream>().to_string(),
+            file: self.current_file_path.as_path().to_path_buf(),
+            owner,
+            span: (place.start, place.end),
+            cfgs: [
+                &self.current_scope_cfgs[..],
+                &extract_cfg_strings(&attributes),
+            ]
+            .concat(),
         });
     }
 

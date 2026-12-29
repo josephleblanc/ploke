@@ -1864,5 +1864,72 @@ fn rows() -> Vec<Row<MethodNode>> {
                 body: Some(BodyOf::Source),
             },
         ),
+        row(
+            "fixture_rare_items::inherent_Signals::changed",
+            AssocParanoidArgs {
+                fixture: "fixture_rare_items",
+                relative_file_path: "src/qualifiers.rs",
+                expected_path: &["crate", "qualifiers"],
+                owner: AssocOwner::Impl { span: (1093, 1472) },
+                ident: "changed",
+                expected_cfg: Some(&["not (feature = \"absent\")"]),
+            },
+            ExpectedMethodNode {
+                name: "changed",
+                span: Src::Ends {
+                    first: "/// Rust reads a method without a body, and an attribute macro like `#[zbus(signal)]` writes the body.",
+                    last: "pub async fn changed<T: Copy>(&self, to: &T) -> u8;",
+                    lines: 4,
+                },
+                visibility: Public,
+                header: ExpectedFnHeader {
+                    is_async: true,
+                    ..PLAIN
+                },
+                attributes: vec![Attribute {
+                    name: "signal".to_string(),
+                    args: vec!["name = \"Changed\"".to_string()],
+                    value: None,
+                }],
+                docstring: Some(
+                    "Rust reads a method without a body, and an attribute macro like `#[zbus(signal)]` writes the body.",
+                ),
+                cfgs: vec!["not (feature = \"absent\")"],
+                tracking_hash: Some(HashOf::Source),
+                parameters: vec![self_param(), param("to")],
+                variadic: None,
+                generic_params: vec![type_param("T", 1)],
+                where_predicates: vec![],
+                return_type_is_some: true,
+                body: None,
+            },
+        ),
+        row(
+            "fixture_rare_items::inherent_Signals::empty",
+            AssocParanoidArgs {
+                fixture: "fixture_rare_items",
+                relative_file_path: "src/qualifiers.rs",
+                expected_path: &["crate", "qualifiers"],
+                owner: AssocOwner::Impl { span: (1093, 1472) },
+                ident: "empty",
+                expected_cfg: None,
+            },
+            ExpectedMethodNode {
+                name: "empty",
+                span: Src::Whole("fn empty(&self) {\n        ;\n    }"),
+                visibility: Inherited,
+                header: PLAIN,
+                attributes: vec![],
+                docstring: None,
+                cfgs: vec![],
+                tracking_hash: Some(HashOf::Source),
+                parameters: vec![self_param()],
+                variadic: None,
+                generic_params: vec![],
+                where_predicates: vec![],
+                return_type_is_some: false,
+                body: Some(BodyOf::Source),
+            },
+        ),
     ]
 }

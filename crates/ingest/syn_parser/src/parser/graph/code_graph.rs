@@ -6,7 +6,7 @@ use crate::parser::{
     // Updated node types
     nodes::{
         ConstNode, ForeignType, FunctionNode, ImplNode, ImportNode, MacroCall, MacroNode,
-        ModuleNode, StaticNode, TraitNode, TypeDefNode,
+        ModuleNode, StaticNode, TraitNode, TypeDefNode, UnreadItem,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -43,6 +43,7 @@ pub struct CodeGraph {
     pub macro_calls: Vec<MacroCall>,
     /// Types in `extern` blocks, which are not in the graph either.
     pub foreign_types: Vec<ForeignType>,
+    pub unread_items: Vec<UnreadItem>,
 }
 
 impl GraphAccess for CodeGraph {
@@ -151,6 +152,10 @@ impl GraphAccess for CodeGraph {
     fn foreign_types(&self) -> &[ForeignType] {
         &self.foreign_types
     }
+
+    fn unread_items(&self) -> &[UnreadItem] {
+        &self.unread_items
+    }
 }
 
 impl CodeGraph {
@@ -180,6 +185,7 @@ impl CodeGraph {
             use_statements,
             macro_calls,
             foreign_types,
+            unread_items,
         } = other;
         self.functions.extend(functions);
         self.defined_types.extend(defined_types);
@@ -194,6 +200,7 @@ impl CodeGraph {
         self.use_statements.extend(use_statements);
         self.macro_calls.extend(macro_calls);
         self.foreign_types.extend(foreign_types);
+        self.unread_items.extend(unread_items);
     }
     // ANCHOR_END: code_graph_append_all
 }
