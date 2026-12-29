@@ -69,7 +69,9 @@
 mod consts;
 mod enums;
 mod functions;
+mod impls;
 mod imports;
+mod macro_defs;
 mod modules;
 mod statics;
 mod structs;
@@ -78,8 +80,6 @@ mod type_alias;
 mod unions;
 
 // -- Files that have yet to be updated are gated behind the cfgs below:
-#[cfg(not(feature = "type_bearing_ids"))]
-mod impls;
 #[cfg(not(feature = "type_bearing_ids"))]
 mod macros;
 // Add other node types here later:

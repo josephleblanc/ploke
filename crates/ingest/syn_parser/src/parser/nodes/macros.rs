@@ -1,3 +1,4 @@
+use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
@@ -9,16 +10,19 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Removed the macro invocation for MacroNodeInfo
 
 // Represents a macro definition
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct MacroNode {
+    #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: MacroNodeId, // Use typed ID
     pub name: String,
+    #[expected(text)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     pub kind: MacroKind,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub body: Option<String>,
+    #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

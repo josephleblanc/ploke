@@ -1,4 +1,4 @@
-//! Helpers for associated-item ([`MethodNode`]) paranoid ID regeneration tests.
+//! Helpers for paranoid ID regeneration tests of associated items: methods, consts and types.
 //!
 //! Synthetic IDs for methods use the owning [`ImplNodeId`] or [`TraitNodeId`] as
 //! `parent_scope_id`, matching the visitor stack when methods are parsed (see
@@ -20,7 +20,7 @@ use syn_parser::utils::logging::LOG_TEST_ID_REGEN;
 
 use super::LOG_PARANOID_CHECK;
 
-/// Owning scope for a [`MethodNode`]: an inherent / trait impl block, or a trait definition.
+/// Owning scope for an associated item: an inherent / trait impl block, or a trait definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssocOwner<'a> {
     /// Match exactly one [`ImplNode`] in the target file by byte span.
@@ -29,7 +29,7 @@ pub enum AssocOwner<'a> {
     Trait { trait_name: &'a str },
 }
 
-/// Arguments to regenerate a [`MethodNode`]'s synthetic [`NodeId`] the same way phase-2 parsing does.
+/// Arguments to regenerate the synthetic [`NodeId`] of an associated item the same way phase-2 parsing does.
 #[derive(Debug, Clone)]
 pub struct AssocParanoidArgs<'a> {
     /// Fixture directory name under the fixtures crates root (e.g. `"fixture_nodes"`).
@@ -41,18 +41,18 @@ pub struct AssocParanoidArgs<'a> {
     pub expected_path: &'a [&'a str],
     /// Owning `impl` or `trait` block.
     pub owner: AssocOwner<'a>,
-    /// Method name (`ident` in `NodeId::generate_synthetic`).
+    /// Name of the item (`ident` in `NodeId::generate_synthetic`).
     pub ident: &'a str,
     /// Optional cfg strings for hashing; Phase 1: `None` or empty (merged cfgs empty).
     pub expected_cfg: Option<&'a [&'a str]>,
 }
 
-/// Output of [`AssocParanoidArgs::generate_method_pid`].
+/// Output of [`AssocParanoidArgs::generate_pid`].
 #[derive(Debug, Clone)]
 pub struct AssocTestInfo<'a> {
     args: &'a AssocParanoidArgs<'a>,
     target_data: &'a ParsedCodeGraph,
-    test_method_id: MethodNodeId,
+    test_id: AssociatedItemNodeId,
 }
 
 impl<'a> AssocTestInfo<'a> {
@@ -64,13 +64,13 @@ impl<'a> AssocTestInfo<'a> {
         self.target_data
     }
 
-    pub fn test_method_id(&self) -> MethodNodeId {
-        self.test_method_id
+    pub fn test_id(&self) -> AssociatedItemNodeId {
+        self.test_id
     }
 
-    /// [`AnyNodeId`] for the regenerated method id (for [`GraphAccess::find_node_unique`]).
+    /// [`AnyNodeId`] for the regenerated id (for [`GraphAccess::find_node_unique`]).
     pub fn test_any_id(&self) -> AnyNodeId {
-        self.test_method_id.into()
+        self.test_id.into()
     }
 }
 
@@ -127,11 +127,12 @@ fn find_trait_in_module_by_name_checked<'a, G: GraphAccess + ?Sized>(
 }
 
 impl<'a> AssocParanoidArgs<'a> {
-    /// Regenerates the synthetic ID for an associated [`MethodNode`] using the owning impl or trait
+    /// Regenerates the synthetic ID of an associated item of this `kind` using the owning impl or trait
     /// scope and the same `relative_path` / cfg inputs as [`super::ParanoidArgs::generate_pid`].
-    pub fn generate_method_pid(
+    pub fn generate_pid(
         &'a self,
         parsed_graphs: &'a [ParsedCodeGraph],
+        kind: ItemKind,
     ) -> Result<AssocTestInfo<'a>, SynParserError> {
         let fixture_root = ploke_common::fixtures_crates_dir().join(self.fixture);
         let target_file_path = fixture_root.join(self.relative_file_path);
@@ -172,16 +173,16 @@ impl<'a> AssocParanoidArgs<'a> {
         };
 
         if log::log_enabled!(target: LOG_TEST_ID_REGEN, log::Level::Debug) {
-            log::debug!(target: LOG_TEST_ID_REGEN, "AssocParanoidArgs::generate_method_pid");
+            log::debug!(target: LOG_TEST_ID_REGEN, "AssocParanoidArgs::generate_pid");
             log::debug!(target: LOG_TEST_ID_REGEN,
                 "  Inputs for {} ({:?}):\n    crate_namespace: {}\n    file_path: {:?}\n    relative_path: {:?}\n    item_name: {}\n    item_kind: {:?}\n    parent_scope_id: {:?}\n    cfg_bytes: {:?}\n    owner: {:?}",
                 self.ident,
-                ItemKind::Method,
+                kind,
                 target_data.crate_namespace,
                 &target_file_path,
                 &exp_path_string,
                 self.ident,
-                ItemKind::Method,
+                kind,
                 parent_scope_id,
                 actual_cfg_bytes_for_id_gen,
                 self.owner,
@@ -193,17 +194,22 @@ impl<'a> AssocParanoidArgs<'a> {
             &PackagePath::new(&fixture_root, &target_file_path).expect("a path in the fixture"),
             &exp_path_string,
             self.ident,
-            ItemKind::Method,
+            kind,
             parent_scope_id,
             actual_cfg_bytes_for_id_gen,
         );
 
-        let test_method_id = MethodNodeId::new_test(generated_id);
+        let test_id: AssociatedItemNodeId = match kind {
+            ItemKind::Method => MethodNodeId::new_test(generated_id).into(),
+            ItemKind::AssocConst => AssocConstNodeId::new_test(generated_id).into(),
+            ItemKind::AssocType => AssocTypeNodeId::new_test(generated_id).into(),
+            _ => panic!("{kind:?} is not a kind of associated item"),
+        };
 
         Ok(AssocTestInfo {
             args: self,
             target_data,
-            test_method_id,
+            test_id,
         })
     }
 }
@@ -254,11 +260,11 @@ impl AssocParanoidArgs<'_> {
     }
 
     /// Asserts there is an [`SyntacticRelation::ImplAssociatedItem`] or [`SyntacticRelation::TraitAssociatedItem`]
-    /// from the resolved owner to `AssociatedItemNodeId::Method(method_id)`.
+    /// from the resolved owner to the item.
     pub fn assert_associated_item_relation<G: GraphAccess + ?Sized>(
         &self,
         graph: &G,
-        method_id: MethodNodeId,
+        target_assoc: AssociatedItemNodeId,
     ) -> Result<(), SynParserError> {
         let exp_path: Vec<String> = self
             .expected_path
@@ -266,7 +272,6 @@ impl AssocParanoidArgs<'_> {
             .copied()
             .map(String::from)
             .collect();
-        let target_assoc = AssociatedItemNodeId::Method(method_id);
         match self.owner {
             AssocOwner::Impl { span } => {
                 let imp = find_impl_by_span_checked(graph, span)?;
@@ -280,7 +285,7 @@ impl AssocParanoidArgs<'_> {
                 assert!(
                     relation_found,
                     "Missing SyntacticRelation::ImplAssociatedItem from impl {} to associated item {:?}. \
-                     Owner span: {:?}, method ident: {}",
+                     Owner span: {:?}, ident: {}",
                     imp.id(),
                     target_assoc,
                     span,
@@ -299,7 +304,7 @@ impl AssocParanoidArgs<'_> {
                 assert!(
                     relation_found,
                     "Missing SyntacticRelation::TraitAssociatedItem from trait {} to associated item {:?}. \
-                     trait_name: {}, method ident: {}",
+                     trait_name: {}, ident: {}",
                     tr.trait_id(),
                     target_assoc,
                     trait_name,

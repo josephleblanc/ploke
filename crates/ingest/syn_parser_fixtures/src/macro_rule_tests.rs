@@ -131,9 +131,9 @@ macro_rules! paranoid_test_fields_and_values {
     };
 }
 
-/// Like [`paranoid_test_fields_and_values!`], but for associated [`syn_parser::parser::nodes::MethodNode`] items.
+/// Like [`paranoid_test_fields_and_values!`], but for the methods, consts and types of an `impl` or a trait.
 ///
-/// Uses [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_method_pid`] so
+/// Uses [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_pid`] so
 /// synthetic IDs match the owning `impl` / `trait` scope. Asserts
 /// [`syn_parser::parser::relations::SyntacticRelation::ImplAssociatedItem`] or
 /// [`syn_parser::parser::relations::SyntacticRelation::TraitAssociatedItem`] (not `Contains` from the parent module).
@@ -161,13 +161,14 @@ macro_rules! assoc_paranoid_test_fields_and_values {
                 .get($data_key)
                 .unwrap_or_else(|| panic!("no row for `{}`", $data_key));
             log::debug!(target: $log_target, "{args:?}");
-            $crate::rows::check_method_row(args, row)
+            let check = $crate::rows::check_assoc_row::<$node_type>;
+            check(args, row, |node| node.$downcast_method())
         }
     };
 }
 
 /// Name-only check for an associated [`syn_parser::parser::nodes::MethodNode`], mirroring [`paranoid_test_name_check!`]
-/// but using [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_method_pid`].
+/// but using [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_pid`].
 #[macro_export]
 macro_rules! assoc_paranoid_test_name_check {
     (
@@ -192,7 +193,7 @@ macro_rules! assoc_paranoid_test_name_check {
                 expected_cfg: $cfg,
             };
 
-            let test_info = args.generate_method_pid(&successful_graphs)?;
+            let test_info = args.generate_pid(&successful_graphs, ploke_core::ItemKind::Method)?;
 
             let graph_data = test_info.target_data();
             let expected_any = test_info.test_any_id();

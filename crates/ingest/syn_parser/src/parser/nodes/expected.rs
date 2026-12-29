@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use ploke_core::TrackingHash;
 
 use super::{
-    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, MethodNode, ModuleKind,
+    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, MacroKind, MethodNode,
+    ModuleKind,
 };
 use crate::parser::types::{
     AssociatedTypeBound, GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
@@ -135,7 +136,14 @@ macro_rules! written_as_is {
     )*};
 }
 
-written_as_is!(bool, usize, VisibilityKind, Attribute, ImportKind);
+written_as_is!(
+    bool,
+    usize,
+    VisibilityKind,
+    Attribute,
+    ImportKind,
+    MacroKind
+);
 
 impl HasExpected for String {
     type Expected = &'static str;

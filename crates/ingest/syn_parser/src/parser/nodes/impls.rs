@@ -1,5 +1,6 @@
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use crate::parser::types::{GenericParamNode, TypeWherePredicate}; // Removed define_node_info_struct import
+use derive_test_helpers::ExpectedData;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -10,17 +11,25 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Removed the macro invocation for ImplNodeInfo
 
 // Represents an implementation block
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct ImplNode {
+    #[expected(skip = "made again from the header of the impl, and used to find the node")]
     pub id: ImplNodeId, // Use typed ID
+    #[expected(skip = "checked in type_relations_v2")]
     pub self_type: OrdinaryTypeUseId,
+    #[expected(text)]
     pub span: (usize, usize),
+    #[expected(has_trait: bool = Option::is_some)]
     pub trait_type: Option<TraitTypeUseId>,
+    #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
+    #[expected(assoc_consts: Vec<String> = expected::const_names)]
     pub assoc_consts: Vec<AssocConstNode>,
+    #[expected(assoc_types: Vec<String> = expected::type_names)]
     pub assoc_types: Vec<AssocTypeNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub cfgs: Vec<String>,
 }

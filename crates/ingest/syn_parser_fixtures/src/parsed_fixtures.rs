@@ -31,6 +31,12 @@ lazy_static! {
 }
 
 lazy_static! {
+    /// Parsed data for the "fixture_proc_macros" crate.
+    pub static ref PARSED_FIXTURE_CRATE_PROC_MACROS: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_proc_macros");
+}
+
+lazy_static! {
     /// Parsed data for the "fixture_path_resolution" crate.
     /// Used for path-resolution and relation-heavy phase 3 tests.
     pub static ref PARSED_FIXTURE_CRATE_PATH_RESOLUTION: Vec<ParsedCodeGraph> =

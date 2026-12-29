@@ -8,10 +8,8 @@ use quote::ToTokens;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::{GraphAccess, GraphNode};
-use syn_parser::parser::nodes::expected::{
-    ExpectedGenericParam, HasExpected, InFile, ItemText, Mismatch,
-};
-use syn_parser::parser::nodes::{AnyNodeId, MethodNode};
+use syn_parser::parser::nodes::expected::{ExpectedGenericParam, InFile, ItemText, Mismatch};
+use syn_parser::parser::nodes::{AnyNodeId, AssocConstNode, AssocTypeNode, MethodNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::VisibilityKind;
 
@@ -26,6 +24,7 @@ pub fn parsed_fixture(name: &str) -> &'static [ParsedCodeGraph] {
         "fixture_nodes" => &PARSED_FIXTURE_CRATE_NODES,
         "file_dir_detection" => &PARSED_FIXTURE_CRATE_DIR_DETECTION,
         "fixture_path_resolution" => &PARSED_FIXTURE_CRATE_PATH_RESOLUTION,
+        "fixture_proc_macros" => &PARSED_FIXTURE_CRATE_PROC_MACROS,
         "fixture_spp_edge_cases_no_cfg" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES_NO_CFG,
         "fixture_spp_edge_cases" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES,
         "fixture_types" => &PARSED_FIXTURE_CRATE_TYPES,
@@ -73,10 +72,28 @@ pub fn check_row<N: InFile>(
     Ok((node, graph))
 }
 
-/// Like [`check_row`], for a method of an `impl` or a trait.
-pub fn check_method_row(
+/// A method, const or type of an `impl` or a trait.
+pub trait Associated: InFile {
+    const KIND: ItemKind;
+}
+
+impl Associated for MethodNode {
+    const KIND: ItemKind = ItemKind::Method;
+}
+
+impl Associated for AssocConstNode {
+    const KIND: ItemKind = ItemKind::AssocConst;
+}
+
+impl Associated for AssocTypeNode {
+    const KIND: ItemKind = ItemKind::AssocType;
+}
+
+/// Like [`check_row`], for an associated item.
+pub fn check_assoc_row<N: Associated>(
     args: &'static AssocParanoidArgs<'static>,
-    row: &<MethodNode as HasExpected>::Expected,
+    row: &N::Expected,
+    downcast: Downcast<N>,
 ) -> Result<(), SynParserError> {
     let place = format!(
         "{}/{} {} {:?}::{}",
@@ -86,12 +103,12 @@ pub fn check_method_row(
         args.owner,
         args.ident
     );
-    let made = args.generate_method_pid(parsed_fixture(args.fixture))?;
+    let made = args.generate_pid(parsed_fixture(args.fixture), N::KIND)?;
     let graph = made.target_data();
     args.check_graph(graph)?;
-    let node = find(graph, made.test_any_id(), &place, |node| node.as_method());
+    let node = find(graph, made.test_any_id(), &place, downcast);
     assert_same(args.fixture, graph, node, row, &place);
-    args.assert_associated_item_relation(graph, made.test_method_id())
+    args.assert_associated_item_relation(graph, made.test_id())
 }
 
 fn find<'a, N>(

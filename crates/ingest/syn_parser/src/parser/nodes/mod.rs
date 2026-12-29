@@ -54,10 +54,13 @@ pub use union::UnionNode;
 // This might be kind of a dirty way to do it, but I just hope it works:
 #[cfg(feature = "test_tables")]
 pub use {
+    assoc::{ExpectedAssocConstNode, ExpectedAssocTypeNode},
     consts::ExpectedConstNode,
     enums::{ExpectedEnumNode, ExpectedVariantNode},
     function::{ExpectedFunctionNode, ExpectedParamData},
+    impls::ExpectedImplNode,
     import::ExpectedImportNode,
+    macros::ExpectedMacroNode,
     method::ExpectedMethodNode,
     module::ExpectedModuleNode,
     statics::ExpectedStaticNode,

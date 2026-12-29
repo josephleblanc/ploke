@@ -12,6 +12,7 @@ exclude = [
     "tests/fixture_crates/fixture_edge_cases",
     "tests/fixture_crates/fixture_generics",
     "tests/fixture_crates/fixture_macros",
+    "tests/fixture_crates/fixture_proc_macros",
     "tests/fixture_crates/fixture_tracking_hash",
     "tests/fixture_crates/fixture_types",
     "tests/fixture_crates/simple_crate",
