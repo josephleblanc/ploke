@@ -328,6 +328,12 @@ trees are used for type resolution and then dropped. For `ploke-db`, 30 `Resolve
 
 **F40. Methods lose most of their detail.** The `method` table has no parameters, generics or
 attributes. Traits and type aliases lose their generics. *Method proved; others read.*
+*Generics fixed 2026-12-29*: the parameters in the `<..>` of every kind of item are stored. Tests: `parameters_of_items`,
+and `named_ids`, which checks that every ID in a stored row has a row. Parameters and attributes of methods are still
+missing. Nothing points at them, and only tests read `param`. To store them, `process_params` takes the owner in place
+of the `FunctionNode`, and `transform_methods` calls it and `transform_assoc_attributes`; the schema stays, though
+`param.function_id` would then also hold methods. It adds one row for each: `ash` 18,266 (4.6%), `clap_builder` 2,276
+(5.2%), `hashbrown` 1,766 (4.4%), `itertools` 860 (2.0%), `petgraph` 1,407 (2.1%).
 
 **F41. Methods were never embedded.** **Fixed 2026-12-28.** The indexer looped over `primary_nodes()`, which leaves out
 `Method`, and the count of pending items left methods out too. Both now use `primary_and_assoc_nodes()`, and a rescan
@@ -346,7 +352,8 @@ without an embedding. *Proved: `edited_code_is_embedded_and_found_again` failed 
 
 **F44. Storing is not atomic, and nothing checks it afterwards.** Rescans retract old rows, then
 write new ones one script at a time. No check looks for edges to missing rows; the audit
-found 230 type edges pointing at generic parameters with no row, in 25 of 43 crates.
+found 230 type edges pointing at generic parameters with no row, in 25 of 43 crates. *Those edges are
+fixed 2026-12-29 (F40), and no other ID dangles in 62 packages.*
 
 **F45. Call resolution in PR 74.** It resolves 24% of 29,149 calls in 85 sample crates: 58%
 unsupported, 10% unresolved, 7% external, 0.5% ambiguous. It counts every outcome and adds no
