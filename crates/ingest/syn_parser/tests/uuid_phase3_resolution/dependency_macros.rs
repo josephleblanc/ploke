@@ -379,3 +379,57 @@ fn a_call_does_not_mean_an_attribute() {
     let expected = ["lib.rs crate::both", "lib.rs crate::other"];
     assert_eq!(functions(&graph), names(&expected));
 }
+
+/// `use bitflags::bitflags;` brings the macro. It brings no module, so `bitflags` in a path is still the package.
+#[test]
+fn a_macro_can_have_the_name_of_its_package() {
+    let same = "[dependencies]\nsame = { path = \"../same\" }\n";
+    let app = format!(
+        "{same}both = {{ path = \"../both\" }}\nfacade = {{ path = \"../facade\" }}\nderive = {{ path = \"../derive\" }}\n"
+    );
+    let lib = "use same::same;\nsame! {}\nmod a { use same::same; same! {} mod b { same::same! {} } }\n\
+        mod c { same::same! {} }\nmod d { facade::same! {} }\nmod e { use facade::*; same! {} }\n\
+        mod f { use both::both; both! {} mod g { use super::both; both::inner! {} } }\n\
+        mod h { use derive::derive; derive! {} }\n";
+    let both = format!(
+        "{}{}pub mod both {{ pub use crate::hidden as inner; }}\n",
+        exported("both", "both"),
+        exported("hidden", "inner"),
+    );
+    for edition in ["2018", "2021"] {
+        let graph = parse(&[
+            ("app/Cargo.toml", &format!("app {edition}\n{app}")),
+            ("app/src/lib.rs", lib),
+            ("same/Cargo.toml", "same 2021"),
+            ("same/src/lib.rs", &exported("same", "same")),
+            ("both/Cargo.toml", "both 2021"),
+            ("both/src/lib.rs", &both),
+            ("facade/Cargo.toml", &format!("facade 2021\n{same}")),
+            ("facade/src/lib.rs", "pub use same::same;\n"),
+            (
+                "derive/Cargo.toml",
+                "derive 2021\n[lib]\nproc-macro = true\n",
+            ),
+            (
+                "derive/src/lib.rs",
+                "use proc_macro::TokenStream;\n#[proc_macro]\npub fn derive(input: TokenStream) -> TokenStream { input }\n",
+            ),
+        ]);
+        let gap = CallGap::Procedural {
+            package: "derive 0.1.0".to_string(),
+            name: "derive".to_string(),
+        };
+        assert_eq!(gaps(&graph), [("derive".to_string(), gap)], "{edition}");
+        let expected = [
+            "lib.rs crate::a::b::same",
+            "lib.rs crate::a::same",
+            "lib.rs crate::c::same",
+            "lib.rs crate::d::same",
+            "lib.rs crate::e::same",
+            "lib.rs crate::f::both",
+            "lib.rs crate::f::g::inner",
+            "lib.rs crate::same",
+        ];
+        assert_eq!(functions(&graph), names(&expected), "{edition}");
+    }
+}

@@ -1093,7 +1093,10 @@ impl<'a> Search<'a> {
         if let Some(known) = self.known.get(&key) {
             return known.clone();
         }
-        if self.trail.lines.contains(&key) {
+        // As in rustc, a line does not help to find what itself means, also not as a module on the way to a macro:
+        // the first `a` of `use a::a` is never this `a`.
+        let mut lines = self.trail.lines.iter();
+        if lines.any(|line| line.import == key.import && line.name == key.name) {
             return None;
         }
         self.trail.lines.push(key.clone());
@@ -1127,12 +1130,9 @@ impl<'a> Search<'a> {
                 None => None,
             },
             (_, true) => self.called(start, &import.path).map(Meaning::Macro),
-            (_, false) => self.way(start, &import.path).map(Meaning::Way),
+            (_, false) => self.existing(start, &import.path).map(Meaning::Way),
         };
-        // What another package gives at the end of the path is only asked after this.
-        if !matches!(found, Some(Meaning::Way(Way::Package(..)))) {
-            self.trail.lines.retain(|line| *line != key);
-        }
+        self.trail.lines.retain(|line| *line != key);
         self.known.insert(key, found.clone());
         found
     }
@@ -1188,6 +1188,18 @@ impl<'a> Search<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// As [`Self::way`], but a path into another package has to lead to a module there. `use bitflags::bitflags`
+    /// brings a macro and no module, so `bitflags` in a path is still the package.
+    fn existing(&mut self, start: Start, path: &[String]) -> Option<Way> {
+        match self.way(start, path)? {
+            Way::Package(number, path) => {
+                let answer = self.packages.module_in(number, &path, &self.trail);
+                self.take(answer)
+            }
+            way => Some(way),
+        }
     }
 
     /// The module that a path means.
