@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability};
+use itertools::Itertools;
 use ploke_core::WorkspaceId;
 use syn_parser::{
     ModuleTree, ParsedCodeGraph, ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection,
@@ -54,6 +55,23 @@ pub(super) fn transform_workspace_metadata(
 ) -> Result<(), TransformError> {
     let schema = &WorkspaceMetadataSchema::SCHEMA;
     let workspace_params = process_workspace_metadata(workspace, schema)?;
+
+    // Writing the row again would add a step to its history in which nothing changed
+    let columns = workspace_params.keys().join(", ");
+    let stored = format!(
+        "?[{columns}] := id = $id, *{} {{ {columns} @ 'NOW' }}",
+        schema.relation
+    );
+    let id = schema.id().to_string();
+    let id = BTreeMap::from([(id.clone(), workspace_params[&id].clone())]);
+    let stored = db.run_script(&stored, id, ScriptMutability::Immutable)?;
+    if stored
+        .rows
+        .iter()
+        .any(|row| row.iter().eq(workspace_params.values()))
+    {
+        return Ok(());
+    }
 
     let script = schema.script_put(&workspace_params);
     db.run_script(&script, workspace_params, ScriptMutability::Mutable)
@@ -136,7 +154,7 @@ fn cozo_file_value(path: &PathBuf) -> Result<DataValue, TransformError> {
 
 #[cfg(test)]
 mod tests {
-    use cozo::{DataValue, Db, MemStorage, UuidWrapper};
+    use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
     use ploke_common::workspace_root;
     use ploke_core::WorkspaceId;
     use std::collections::BTreeMap;
@@ -156,7 +174,7 @@ mod tests {
         db.initialize().expect("Failed to initialize database");
         WorkspaceMetadataSchema::create_and_insert_schema(&db)?;
 
-        let workspace = WorkspaceMetadataSection {
+        let mut workspace = WorkspaceMetadataSection {
             path: PathBuf::from("/tmp/ploke-workspace"),
             exclude: Some(vec![PathBuf::from("/tmp/ploke-workspace/ignored")]),
             resolver: Some("2".to_string()),
@@ -164,7 +182,20 @@ mod tests {
             package: None,
         };
 
+        // The resolver of every row ever written, oldest first
+        let history = || {
+            let script = "?[at, resolver] := *workspace_metadata { at, resolver } :order -at";
+            let rows = db.run_script(script, BTreeMap::new(), ScriptMutability::Immutable);
+            let rows = rows.expect("history").rows.into_iter();
+            rows.map(|row| row[1].clone()).collect::<Vec<_>>()
+        };
         transform_workspace_metadata(&db, &workspace)?;
+        transform_workspace_metadata(&db, &workspace)?;
+        assert_eq!(history(), [DataValue::from("2")]);
+
+        workspace.resolver = Some("3".to_string());
+        transform_workspace_metadata(&db, &workspace)?;
+        assert_eq!(history(), [DataValue::from("2"), DataValue::from("3")]);
         Ok(())
     }
 

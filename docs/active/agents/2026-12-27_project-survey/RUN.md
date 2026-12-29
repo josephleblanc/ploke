@@ -228,3 +228,4 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   First the keyword index of small packages got slower (35 -> 45 ms for `semver`): one query for each of 13 kinds, each with longer rules. It is one query now.
   Existing databases have to be indexed again. The nine test databases were made again.
   Found: F131 (the links of a trait leave out its own items), F132 (a method that nothing calls).
+- 2026-12-29: **F130.** Before: indexing a workspace wrote its metadata again each time, so its history grew by steps in which nothing changed. After: only a change is written. Unchanged: what is stored now. The test counts the rows of the history, and failed before.
