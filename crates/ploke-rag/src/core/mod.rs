@@ -785,8 +785,8 @@ impl RagService {
                 other => other,
             }
         });
-        expanded.truncate(cfg.max_expanded_hits);
 
+        // Parameters and fields have no code to show, so they are left out before the limit is applied.
         let expanded_ids = expanded.iter().map(|(id, _)| *id).collect::<Vec<_>>();
         let materialized_ids = self
             .db
@@ -796,14 +796,12 @@ impl RagService {
             .map(|node| node.id)
             .collect::<HashSet<_>>();
 
-        let mut merged = Vec::with_capacity(hits.len() + materialized_ids.len());
-        merged.extend_from_slice(hits);
-        merged.extend(
-            expanded
-                .into_iter()
-                .filter(|(id, _)| materialized_ids.contains(id)),
-        );
-        expanded_context.retain(|id, _| materialized_ids.contains(id));
+        expanded.retain(|(id, _)| materialized_ids.contains(id));
+        expanded.truncate(cfg.max_expanded_hits);
+
+        let shown = expanded.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
+        expanded_context.retain(|id, _| shown.contains(id));
+        let merged = [hits, expanded.as_slice()].concat();
         Ok((merged, expanded_context))
     }
 

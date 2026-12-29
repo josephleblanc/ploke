@@ -1731,6 +1731,44 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         Ok(())
     }
 
+    /// Type parameters and fields are found too, but have no code to show.
+    #[cfg(feature = "typed_type_graph")]
+    #[tokio::test]
+    async fn expansion_limit_counts_shown_items() -> Result<(), Error> {
+        init_tracing_once();
+        let db = Arc::new(Database::new(setup_db_full_multi_embedding(
+            "fixture_nodes",
+        )?));
+        let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let items = db.get_common_nodes()?;
+        let vectors = items.rows.iter().map(|row| {
+            let id = to_uuid(&row[0]).map_err(Error::from)?;
+            Ok((id, vec![0.5; dims]))
+        });
+        db.update_embeddings_batch(vectors.collect::<Result<_, Error>>()?)?;
+
+        let mut rag = init_test_rag_mock(db);
+        let mut shown = |limit| {
+            rag.cfg.type_context.max_expanded_hits = limit;
+            let (hits, context) = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+            assert_eq!(
+                hits.len(),
+                context.len() + 1,
+                "each added item has a reason"
+            );
+            Ok::<_, Error>(hits)
+        };
+        let all = shown(1000)?;
+        assert!(all.len() > 2, "too few to compare: {all:?}");
+        for limit in 1..all.len() {
+            assert_eq!(shown(limit)?, all[..=limit], "limit {limit}");
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "typed_type_graph")]
     #[tokio::test]
     async fn corpus_type_shape_matrix_expands_db_and_rag_type_context() -> Result<(), Error> {
