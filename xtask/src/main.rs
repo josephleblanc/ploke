@@ -866,13 +866,7 @@ fn fixtures_command(args: Vec<String>) -> Result<(), XtaskError> {
             ensure_all_snapshot_fixture_profiles()
         }
         [command, flag] if command == "ensure" && flag == "--typed" => {
-            if !cfg!(feature = "typed_type_graph") {
-                return Err(XtaskError::new(
-                    "Typed type graph fixture validation requires xtask's `typed_type_graph` feature. Run `cargo run -p xtask --features typed_type_graph -- fixtures ensure --typed`.",
-                ));
-            }
-            ensure_typed_fixture_sources()?;
-            ensure_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
+            ensure_typed_fixtures()
         }
         [command, flag] if command == "regenerate" && flag == "--all" => {
             regenerate_all_snapshot_fixture_profiles()
@@ -905,80 +899,31 @@ fn snapshot_fixture_matches_selection(
     }
 }
 
-fn regenerate_all_snapshot_fixture_profiles() -> Result<(), XtaskError> {
+fn require_typed_feature() -> Result<(), XtaskError> {
     if cfg!(feature = "typed_type_graph") {
-        return Err(XtaskError::new(
-            "`fixtures regenerate --all` must be run without `typed_type_graph`; it regenerates active fixtures in the normal profile, then invokes the typed-only pass itself.",
-        ));
+        return Ok(());
     }
+    Err(XtaskError::new(
+        "Typed type graph fixtures need xtask's default feature `typed_type_graph`. Run without `--no-default-features`.",
+    ))
+}
 
+fn regenerate_all_snapshot_fixture_profiles() -> Result<(), XtaskError> {
+    require_typed_feature()?;
     regenerate_snapshot_fixtures(SnapshotFixtureSelection::Active)?;
-    run_typed_fixture_regeneration_pass()?;
-    Ok(())
+    regenerate_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
 }
 
 fn ensure_all_snapshot_fixture_profiles() -> Result<(), XtaskError> {
-    if cfg!(feature = "typed_type_graph") {
-        return Err(XtaskError::new(
-            "`fixtures ensure --snapshots` must be run without `typed_type_graph`; it validates active fixtures in the normal profile, then invokes the typed-only pass itself.",
-        ));
-    }
-
+    require_typed_feature()?;
     ensure_snapshot_fixtures(SnapshotFixtureSelection::Active)?;
-    run_typed_fixture_ensure_pass()?;
-    Ok(())
+    ensure_typed_fixtures()
 }
 
-fn run_typed_fixture_regeneration_pass() -> Result<(), XtaskError> {
-    println!("Regenerating typed graph fixtures with xtask's typed_type_graph feature");
-    let status = ProcessCommand::new("cargo")
-        .current_dir(workspace_root())
-        .args([
-            "run",
-            "-p",
-            "xtask",
-            "--features",
-            "typed_type_graph",
-            "--",
-            "fixtures",
-            "regenerate",
-            "--typed",
-        ])
-        .status()
-        .map_err(|err| XtaskError::new(format!("spawn typed fixture regeneration pass: {err}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(XtaskError::new(format!(
-            "typed fixture regeneration pass exited with status {status}"
-        )))
-    }
-}
-
-fn run_typed_fixture_ensure_pass() -> Result<(), XtaskError> {
-    println!("Ensuring typed graph fixtures with xtask's typed_type_graph feature");
-    let status = ProcessCommand::new("cargo")
-        .current_dir(workspace_root())
-        .args([
-            "run",
-            "-p",
-            "xtask",
-            "--features",
-            "typed_type_graph",
-            "--",
-            "fixtures",
-            "ensure",
-            "--typed",
-        ])
-        .status()
-        .map_err(|err| XtaskError::new(format!("spawn typed fixture ensure pass: {err}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(XtaskError::new(format!(
-            "typed fixture ensure pass exited with status {status}"
-        )))
-    }
+fn ensure_typed_fixtures() -> Result<(), XtaskError> {
+    require_typed_feature()?;
+    ensure_typed_fixture_sources()?;
+    ensure_snapshot_fixtures(SnapshotFixtureSelection::TypedTypeGraph)
 }
 
 fn regenerate_snapshot_fixtures(selection: SnapshotFixtureSelection) -> Result<(), XtaskError> {
@@ -1000,10 +945,8 @@ fn regenerate_snapshot_fixtures(selection: SnapshotFixtureSelection) -> Result<(
     let typed_selected = fixtures
         .iter()
         .any(|(fixture, _)| fixture.status == FixtureStatus::TypedTypeGraph);
-    if typed_selected && !cfg!(feature = "typed_type_graph") {
-        return Err(XtaskError::new(
-            "Typed type graph fixture regeneration requires xtask's `typed_type_graph` feature. Run `cargo run -p xtask --features typed_type_graph -- fixtures regenerate --typed`.",
-        ));
+    if typed_selected {
+        require_typed_feature()?;
     }
 
     let shared_count = fixtures
@@ -1378,11 +1321,21 @@ struct BackupFixtureVerification {
     roundtrip_ok: bool,
 }
 
+/// Compares the layout of every table in the file with the current one. The import of an active fixture leaves
+/// out the type tables with `typed_type_graph`, so it does not notice an old layout there.
+fn check_table_layouts(path: &Path) -> Result<(), String> {
+    let db = Database::init_with_schema().map_err(|err| err.to_string())?;
+    let tables = db.prior_rels_for_current_schema_backup_import();
+    db.import_from_backup(path, &tables.map_err(|err| err.to_string())?)
+        .map_err(|err| format!("import of all tables: {err}"))
+}
+
 fn verify_registered_backup_fixture(
     fixture: &'static FixtureDb,
 ) -> Result<BackupFixtureVerification, String> {
     let loaded = load_backup_fixture_db(fixture).map_err(|err| err.to_string())?;
     let (path, db) = loaded.into_parts();
+    check_table_layouts(path.path())?;
     let relation_count = db.relations_vec().map_err(|err| err.to_string())?.len();
     if relation_count == 0 {
         return Err("imported fixture has zero relations".to_string());
@@ -1895,6 +1848,7 @@ fn stderr_or_status(output: &std::process::Output) -> String {
 }
 
 fn verify_output_backup(fixture: &'static FixtureDb, output_path: &Path) -> Result<(), String> {
+    check_table_layouts(output_path)?;
     let reloaded = Database::init_with_schema().map_err(|err| err.to_string())?;
     match fixture.import_mode {
         FixtureImportMode::PlainBackup => {

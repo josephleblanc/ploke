@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ploke-db = { path = "../../ploke-db" }
+ploke-db = { path = "../../ploke-db", default-features = false }
 ploke-io = { path = "../../ploke-io" }
 ploke-core = { path = "../../ploke-core" }
 ploke-llm = { path = "../../ploke-llm" }

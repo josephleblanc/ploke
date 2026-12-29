@@ -1205,9 +1205,9 @@ impl Database {
     /// Relation names for active plain fixtures that are shared between the legacy and typed
     /// type-resolution build profiles.
     ///
-    /// In the normal profile this includes `resolved_type_use`. In the `typed_type_graph`
-    /// profile, active non-typed fixtures intentionally do not claim typed type graph coverage, so
-    /// typed type graph relations remain empty after import. Typed graph corpus fixtures must use
+    /// With `typed_type_graph`, which is a default, active fixtures intentionally do not claim typed
+    /// type graph coverage, so typed type graph relations remain empty after import. Without it they
+    /// are imported too. Typed graph corpus fixtures must use
     /// [`Self::prior_rels_for_typed_type_graph_backup_import`] instead.
     pub fn prior_rels_for_plain_backup_import(&self) -> Result<Vec<String>, PlokeError> {
         #[cfg(not(feature = "typed_type_graph"))]

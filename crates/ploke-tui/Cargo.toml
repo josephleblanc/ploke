@@ -39,8 +39,8 @@ ploke-llm = { path = "../ploke-llm" }
 # embeddings
 ploke-embed = { path = "../ingest/ploke-embed" }
 ploke-io = { path = "../ploke-io", features = ["watcher"] }
-ploke-db = { path = "../ploke-db" }
-ploke-rag = { path = "../ploke-rag" }
+ploke-db = { path = "../ploke-db", default-features = false }
+ploke-rag = { path = "../ploke-rag", default-features = false }
 
 # seraialize/deserialize
 serde = { version = "1.0", features = ["derive"] }

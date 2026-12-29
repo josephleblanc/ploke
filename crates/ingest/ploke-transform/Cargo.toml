@@ -32,7 +32,7 @@ name = "transform_pipeline"
 harness = false
 
 [features]
-default = ["type_bearing_ids"]
+default = ["type_bearing_ids", "typed_type_graph"]
 debug = []
 type_bearing_ids = []
 typed_type_graph = ["syn_parser/typed_type_graph"]

@@ -87,6 +87,7 @@ default = [
     "reexport",
     "not_wip_marker",
     "cfg_eval",
+    "typed_type_graph",
     # turn off for release
     # "validate",
 ]
