@@ -16,7 +16,7 @@
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -26,8 +26,8 @@ use ploke_mbe::{Edition, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ItemSpan, MacroCall, MacroCallNodeId, MacroCallOwner,
-    ModuleNodeId, PrimaryNodeId,
+    CallGap, CallOutcome, FileSpan, ItemSpan, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
+    PrimaryNodeId,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items};
 use crate::discovery::{CrateContext, TargetKind};
@@ -98,8 +98,10 @@ pub(crate) enum Step {
         keeps_macros: bool,
         builds: Builds,
     },
-    /// A call that is expanded.
+    /// A call that is expanded. What it makes follows, up to its [`Self::Made`].
     Called(Lookup),
+    /// The end of what the last call makes that has not ended.
+    Made,
 }
 
 /// What the visitor finds in a text, in the order of the text.
@@ -295,8 +297,21 @@ struct Walk {
     /// The walk through the file that has the `mod` line.
     above: Option<usize>,
     wait: Option<Wait>,
+    /// Whether each call around this place is sure to be expanded with the right macro.
+    calls: Vec<bool>,
     /// How many tokens the current call in the file has made.
     made: usize,
+}
+
+/// What a call means for a further walk.
+enum Meaning {
+    Same {
+        is_sure: bool,
+    },
+    /// Another macro, or none.
+    Other,
+    /// The builds that have the file do not have the call.
+    Absent,
 }
 
 /// A `mod name;` that a walk has passed: the files that it can stand for, and what goes with it.
@@ -447,6 +462,7 @@ impl<'a> Expansion<'a> {
             around: Vec::new(),
             above: mount.above.map(|(walk, _)| walk),
             wait: None,
+            calls: Vec::new(),
             made: 0,
         });
         steps.has_walk = true;
@@ -508,10 +524,28 @@ impl<'a> Expansion<'a> {
             while walk.wait.is_none()
                 && let Some(step) = steps.passed.get(walk.next)
             {
-                if let Step::Called(lookup) = step
-                    && let Some(outcome) = walk.outcome_here(lookup)
-                {
-                    file.set_outcome(lookup.call, outcome);
+                if let Step::Called(lookup) = step {
+                    match walk.meaning_here(lookup) {
+                        Meaning::Same { is_sure: true } => {}
+                        Meaning::Same { is_sure: false } => {
+                            if file.outcome(lookup.call) == &CallOutcome::Expanded {
+                                file.set_outcome(lookup.call, CallOutcome::ExpandedUnsure);
+                            }
+                        }
+                        Meaning::Absent => {
+                            walk.skip_call(&steps.passed);
+                            continue;
+                        }
+                        Meaning::Other => {
+                            for step in walk.skip_call(&steps.passed) {
+                                if let Step::Called(lookup) = step {
+                                    let outcome = CallOutcome::ExpandedForFirstMount;
+                                    file.set_outcome(lookup.call, outcome);
+                                }
+                            }
+                            continue;
+                        }
+                    }
                 }
                 let mount = walk.pass(number, step, file, &self.files, self.rules.package)?;
                 self.mounts.extend(mount);
@@ -522,7 +556,6 @@ impl<'a> Expansion<'a> {
 
     /// Settles what can only be known once every file is read.
     pub(crate) fn finish(self, open: &mut [OpenFile]) {
-        self.mark_what_follows(open);
         for (file, steps) in open.iter_mut().zip(self.steps) {
             file.settle_places();
             let gap = match steps.has_walk {
@@ -536,48 +569,37 @@ impl<'a> Expansion<'a> {
             }
         }
     }
-
-    /// If a call would mean something else for another `mod` line, so would a call that it makes, and one of a
-    /// macro that it defines.
-    fn mark_what_follows(&self, open: &mut [OpenFile]) {
-        let differs = |call: &MacroCall| matches!(call.outcome, CallOutcome::ExpandedForFirstMount);
-        let calls = open.iter().flat_map(|file| file.macro_calls());
-        let mut differing: HashSet<_> = calls
-            .filter(|call| differs(call))
-            .map(|call| call.id)
-            .collect();
-        let mut known = 0;
-        while differing.len() > known {
-            known = differing.len();
-            for (file, steps) in open.iter_mut().zip(&self.steps) {
-                for step in &steps.passed {
-                    let Step::Called(lookup) = step else { continue };
-                    let call = &file.macro_calls()[lookup.call];
-                    let (id, outer) = (call.id, call.outer);
-                    let mut from = [outer, lookup.found.made_by()].into_iter().flatten();
-                    if !differing.contains(&id) && from.any(|call| differing.contains(&call)) {
-                        differing.insert(id);
-                        file.set_outcome(lookup.call, CallOutcome::ExpandedForFirstMount);
-                    }
-                }
-            }
-        }
-    }
 }
 
 impl Walk {
-    /// What is to be said of a call that the first walk has expanded, if this one finds another macro.
-    fn outcome_here(&self, lookup: &Lookup) -> Option<CallOutcome> {
+    /// What a call that the first walk has expanded means for this one.
+    fn meaning_here(&self, lookup: &Lookup) -> Meaning {
         let builds = self.builds.and(lookup.builds);
         if self.builds.has_any() && !builds.has_any() {
-            // The build that has the file does not have the call.
-            return None;
+            return Meaning::Absent;
         }
         match self.scope.find(&lookup.name, builds) {
-            Some(found) if *found.definition == lookup.found => {
-                (!found.is_sure).then_some(CallOutcome::ExpandedUnsure)
+            Some(found) if *found.definition == lookup.found => Meaning::Same {
+                is_sure: found.is_sure,
+            },
+            _ => Meaning::Other,
+        }
+    }
+
+    /// Passes a call and what it makes, which this walk does not have, and gives these steps.
+    fn skip_call<'s>(&mut self, steps: &'s [Step]) -> &'s [Step] {
+        let first = self.next;
+        let mut open = 0;
+        loop {
+            match &steps[self.next] {
+                Step::Called(_) => open += 1,
+                Step::Made => open -= 1,
+                _ => {}
             }
-            _ => Some(CallOutcome::ExpandedForFirstMount),
+            self.next += 1;
+            if open == 0 {
+                return &steps[first..self.next];
+            }
         }
     }
 
@@ -601,6 +623,9 @@ impl Walk {
                 Entry::Step(step) => Some(step),
                 Entry::Call(call) => {
                     let step = self.call(call, file, rules);
+                    if step.is_some() {
+                        steps.left.push(Entry::Step(Step::Made));
+                    }
                     let first = steps.left.len();
                     steps.left.extend(file.take_entries());
                     steps.left[first..].reverse();
@@ -630,7 +655,8 @@ impl Walk {
         self.next += 1;
         match step {
             Step::Define(definition) => {
-                self.scope = self.scope.with(definition.clone(), self.builds);
+                let is_sure = self.calls.last() != Some(&false);
+                self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
             }
             Step::Enter(module) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
@@ -651,6 +677,9 @@ impl Walk {
                 keeps_macros,
                 builds,
             } => {
+                if !self.is_first && self.builds.has_any() && !self.builds.and(*builds).has_any() {
+                    return Ok(None);
+                }
                 let module = file.module(*module).expect("the visitor has made it");
                 let mount = Mount {
                     files: self.place.files_of(module)?,
@@ -673,7 +702,17 @@ impl Walk {
                 }
                 return Ok(Some(mount));
             }
-            Step::Called(_) => {}
+            Step::Called(lookup) => {
+                let found = self
+                    .scope
+                    .find(&lookup.name, self.builds.and(lookup.builds));
+                let is_sure = found.is_some_and(|found| found.is_sure);
+                self.calls
+                    .push(is_sure && self.calls.last() != Some(&false));
+            }
+            Step::Made => {
+                self.calls.pop();
+            }
         }
         Ok(None)
     }

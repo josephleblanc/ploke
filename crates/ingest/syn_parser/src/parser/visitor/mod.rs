@@ -37,9 +37,7 @@ use crate::{
         diagnostics::TRACE_TARGET_INVARIANTS,
         expand,
         graph::UnparsedFile,
-        nodes::{
-            CallOutcome, MacroCall, MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId,
-        },
+        nodes::{CallOutcome, MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId},
         relations::SyntacticRelation,
     },
     resolve::{module_files::declared_files, module_tree::PathNormalize},
@@ -865,8 +863,8 @@ impl OpenFile {
         std::mem::take(&mut self.state.entries)
     }
 
-    pub(in crate::parser) fn macro_calls(&self) -> &[MacroCall] {
-        &self.state.code_graph.macro_calls
+    pub(in crate::parser) fn outcome(&self, call: usize) -> &CallOutcome {
+        &self.state.code_graph.macro_calls[call].outcome
     }
 
     pub(in crate::parser) fn set_outcome(&mut self, call: usize, outcome: CallOutcome) {

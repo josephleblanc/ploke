@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use ploke_mbe::{DefinitionError, Edition, PackageIndex, Rules};
 
 use super::Source;
-use crate::parser::nodes::{MacroCallNodeId, MacroNodeId};
+use crate::parser::nodes::MacroNodeId;
 
 /// Builds of the package that can have different definitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,16 +54,19 @@ struct Inner {
     source: Source,
     rules: Range<usize>,
     builds: Builds,
+    is_sure: bool,
     read: OnceLock<Result<Rules, String>>,
 }
 
 impl Definition {
+    /// `is_sure`: `false` if it may be absent, since it stands under an attribute macro.
     pub(crate) fn new(
         id: MacroNodeId,
         name: &str,
         source: Source,
         rules: Range<usize>,
         builds: Builds,
+        is_sure: bool,
     ) -> Self {
         Self(Arc::new(Inner {
             id,
@@ -71,20 +74,13 @@ impl Definition {
             source,
             rules,
             builds,
+            is_sure,
             read: OnceLock::new(),
         }))
     }
 
     pub(super) fn id(&self) -> MacroNodeId {
         self.0.id
-    }
-
-    /// The call that made it.
-    pub(super) fn made_by(&self) -> Option<MacroCallNodeId> {
-        match &self.0.source {
-            Source::File(_) => None,
-            Source::Made(made) => Some(made.call),
-        }
     }
 
     /// The rules, or why they cannot be read.
@@ -108,6 +104,7 @@ pub(crate) struct Scope(Option<Arc<Link>>);
 struct Link {
     /// `None` for a `#[macro_use]` file that is not read.
     definition: Option<Definition>,
+    is_sure: bool,
     builds: Builds,
     above: Scope,
 }
@@ -115,26 +112,28 @@ struct Link {
 /// What a name means at one place.
 pub(super) struct Found<'a> {
     pub(super) definition: &'a Definition,
-    /// `false` if something below the definition is not read.
+    /// `false` if the definition may be absent, or something below it is not read.
     pub(super) is_sure: bool,
 }
 
 impl Scope {
-    /// `around`: the builds that have the file.
-    pub(super) fn with(&self, definition: Definition, around: Builds) -> Self {
+    /// `around`: the builds that have the file. `is_sure`: of the calls that make the definition.
+    pub(super) fn with(&self, definition: Definition, around: Builds, is_sure: bool) -> Self {
         let builds = definition.0.builds.and(around);
-        self.with_link(Some(definition), builds)
+        let is_sure = is_sure && definition.0.is_sure;
+        self.with_link(Some(definition), builds, is_sure)
     }
 
     /// The scope below something that is not read.
     pub(super) fn with_unread(&self, builds: Builds) -> Self {
-        self.with_link(None, builds)
+        self.with_link(None, builds, false)
     }
 
-    fn with_link(&self, definition: Option<Definition>, builds: Builds) -> Self {
+    fn with_link(&self, definition: Option<Definition>, builds: Builds, is_sure: bool) -> Self {
         let above = self.clone();
         Self(Some(Arc::new(Link {
             definition,
+            is_sure,
             builds,
             above,
         })))
@@ -153,7 +152,7 @@ impl Scope {
                     Some(definition) if definition.0.name == name => {
                         return Some(Found {
                             definition,
-                            is_sure,
+                            is_sure: is_sure && link.is_sure,
                         });
                     }
                     Some(_) => {}
@@ -206,7 +205,7 @@ mod tests {
 
     fn definition(name: &str, builds: Builds) -> Definition {
         let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
-        Definition::new(id, name, Source::File("".into()), 0..0, builds)
+        Definition::new(id, name, Source::File("".into()), 0..0, builds, true)
     }
 
     fn is_same(found: Option<Found>, expected: &Definition) -> bool {
@@ -216,10 +215,10 @@ mod tests {
     #[test]
     fn a_name_means_the_last_definition_above() {
         let (first, second) = (definition("m", ALL), definition("m", ALL));
-        let above = Scope::default().with(first.clone(), ALL);
+        let above = Scope::default().with(first.clone(), ALL, true);
         let below = above
-            .with(second.clone(), ALL)
-            .with(definition("n", ALL), ALL);
+            .with(second.clone(), ALL, true)
+            .with(definition("n", ALL), ALL, true);
         assert!(is_same(above.find("m", ALL), &first));
         assert!(is_same(below.find("m", ALL), &second));
         assert!(above.find("n", ALL).is_none());
@@ -229,8 +228,8 @@ mod tests {
     fn a_normal_build_does_not_see_the_definitions_of_a_test_build() {
         let (normal, test) = (definition("m", ALL), definition("m", IN_TESTS));
         let scope = Scope::default()
-            .with(normal.clone(), ALL)
-            .with(test.clone(), ALL);
+            .with(normal.clone(), ALL, true)
+            .with(test.clone(), ALL, true);
         assert!(is_same(scope.find("m", ALL), &normal));
         assert!(is_same(scope.find("m", IN_TESTS), &test));
     }
@@ -239,7 +238,7 @@ mod tests {
     fn a_long_scope_is_dropped_in_a_small_stack() {
         let mut scope = Scope::default();
         for _ in 0..200_000 {
-            scope = scope.with(definition("m", ALL), ALL);
+            scope = scope.with(definition("m", ALL), ALL, true);
         }
         drop(scope);
     }

@@ -738,6 +738,136 @@ fn what_follows_from_a_call_that_differs_differs_too() {
     assert_eq!(differs, ["def", "make", "make"]);
 }
 
+/// The file `x.rs` is the module only for the library, so its macros are there only for the library.
+#[test]
+fn a_target_does_not_have_what_a_call_makes_for_another_one() {
+    let lib = "macro_rules! on { ($($t:tt)*) => { $($t)* } }\nmod a;\n";
+    let main = format!(
+        "macro_rules! on {{ ($($t:tt)*) => {{ {} }} }}\nmod a;\nfn main() {{}}\n",
+        makes("make", "from_main")
+    );
+    let files = [
+        ("lib.rs", lib),
+        ("main.rs", &main),
+        ("a.rs", "on! { #[macro_use] mod x; }\nmake! {}\n"),
+        ("a/x.rs", &makes("make", "from_x")),
+    ];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["make", "on"]);
+}
+
+/// The first one keeps or drops the item, and ploke does not know which.
+#[test]
+fn a_definition_under_an_attribute_macro_is_not_sure() {
+    let new = makes("make", "new");
+    let old = makes("make", "old");
+    let lib = format!(
+        "#[rustversion::since(1.40)] {new}#[rustversion::before(1.40)] {old}make! {{}}\n{}own! {{}}\n",
+        makes("own", "own")
+    );
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+        let calls = graph.macro_calls().iter();
+        let outcomes: Vec<_> = calls.map(|call| (&*call.path[0], &call.outcome)).collect();
+        let expected = [
+            ("make", &CallOutcome::ExpandedUnsure),
+            ("own", &CallOutcome::Expanded),
+        ];
+        assert_eq!(outcomes, expected, "{edition}");
+    }
+}
+
+#[test]
+fn what_follows_from_a_call_that_is_not_sure_is_not_sure() {
+    let lib = format!(
+        "macro_rules! def {{ () => {{ {}make! {{}} }} }}\n{}\
+         #[macro_use] #[path = \"../../outside.rs\"] mod gone;\n\
+         def! {{}}\nmod m {{ make! {{}} }}\n{}own! {{}}\n",
+        makes("make", "made"),
+        "",
+        makes("own", "own")
+    );
+    let (_, unsure) = made_with(&[("lib.rs", &lib)], CallOutcome::ExpandedUnsure);
+    assert_eq!(unsure, ["def", "make", "make"]);
+}
+
+/// One program has another `make`, a later one is only not sure.
+#[test]
+fn that_a_call_differs_counts_more_than_that_it_is_not_sure() {
+    let same = "#[path = \"../macros.rs\"] #[macro_use] mod macros;\n";
+    let end = "#[path = \"../a.rs\"] mod a;\nfn main() {}\n";
+    let other = makes("make", "other");
+    let gone = "#[macro_use] #[path = \"../../../outside.rs\"] mod gone;\n";
+    let files = [
+        ("lib.rs", ""),
+        ("bin/b1.rs", &*format!("{same}{end}")),
+        ("bin/b2.rs", &format!("{same}{other}{end}")),
+        ("bin/b3.rs", &format!("{same}{gone}{end}")),
+        ("macros.rs", &makes("make", "made")),
+        ("a.rs", "make! {}\n"),
+    ];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["make"]);
+}
+
+#[test]
+fn a_target_does_not_follow_a_mod_line_that_it_does_not_have() {
+    let files = [
+        (
+            "lib.rs",
+            &*format!("{}mod shared;\n", makes("make", "made")),
+        ),
+        ("shared.rs", "#[cfg(not(test))] #[path = \"y.rs\"] mod y;\n"),
+        ("y.rs", "make! {}\n"),
+        (
+            "../tests/a.rs",
+            "#[path = \"../src/shared.rs\"] mod shared;\n",
+        ),
+    ];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert!(differs.is_empty(), "{differs:?}");
+}
+
+#[test]
+fn a_renamed_item_can_stand_next_to_the_other_one_in_a_call() {
+    let two = "fn foo() {} #[rename::with(b)] fn foo() {}";
+    for (rule, call) in [
+        (two.to_string(), "impl S { m! {} }"),
+        (format!("impl S {{ {two} }}"), "m! {}"),
+        (format!("trait T {{ {two} }}"), "m! {}"),
+    ] {
+        let lib = format!("struct S;\nmacro_rules! m {{ () => {{ {rule} }} }}\n{call}\n");
+        for edition in ["2015", "2021"] {
+            let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
+            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let expected = [("m".to_string(), None), renamed];
+            assert_eq!(outcomes(&graph), expected, "{edition} {lib}");
+        }
+    }
+}
+
+#[test]
+fn the_bounds_of_a_type_stay_with_it_if_another_one_is_left_out() {
+    let types =
+        "#[rename::with(a)] type Foo: Clone; #[rename::with(b)] type Foo: Send; type Bar: Copy;";
+    let lib = format!(
+        "macro_rules! m {{ () => {{ {types} }} }}\ntrait T {{ type Zero: Sync; m! {{}} }}\n"
+    );
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+        let node = &graph.traits()[0];
+        let bounds = node.associated_type_bounds.iter();
+        let bounds: Vec<_> = bounds
+            .map(|bound| {
+                let index = bound.associated_type_index;
+                (&*bound.associated_type_name, &*node.assoc_types[index].name)
+            })
+            .collect();
+        let expected = [("Zero", "Zero"), ("Foo", "Foo"), ("Bar", "Bar")];
+        assert_eq!(bounds, expected, "{edition}");
+    }
+}
+
 #[test]
 fn a_target_with_an_unread_file_is_not_sure() {
     let same = "#[macro_use] mod macros;\n";

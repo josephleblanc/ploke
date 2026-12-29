@@ -64,7 +64,7 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
     }
 }
 
-use crate::parser::expand::{CallKind, Entry, Step};
+use crate::parser::expand::{CallKind, Entry, Source, Step};
 use crate::parser::relations::*;
 use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -773,6 +773,7 @@ impl<'a> CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
+        let mut types_kept = Vec::new();
         for item in self.active(
             items.iter(),
             super::attribute_processing_syn1::trait_item_attributes,
@@ -896,6 +897,7 @@ impl<'a> CodeVisitor<'a> {
                 assoc_consts.push(self.state.assoc_const(common, &ty, value));
             }
             if let syn1::TraitItem::Type(item) = item {
+                types_kept.push(item);
                 let visibility = visibility.clone();
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
@@ -909,18 +911,11 @@ impl<'a> CodeVisitor<'a> {
                 ));
             }
         }
-        let mut next_associated_type_index = types_before;
-        let associated_type_bounds: Vec<AssociatedTypeBound> = self
-            .active(
-                items.iter(),
-                super::attribute_processing_syn1::trait_item_attributes,
-            )
-            .filter_map(|item| {
-                let syn1::TraitItem::Type(assoc_type) = item else {
-                    return None;
-                };
-                let associated_type_index = next_associated_type_index;
-                next_associated_type_index += 1;
+        let associated_type_bounds: Vec<AssociatedTypeBound> = types_kept
+            .into_iter()
+            .enumerate()
+            .map(|(index, assoc_type)| {
+                let associated_type_index = types_before + index;
                 let bounds = split_bounds(self.state, &assoc_type.bounds)
                     .traits
                     .into_iter();
@@ -933,7 +928,7 @@ impl<'a> CodeVisitor<'a> {
                             bound_index,
                             bound,
                         });
-                Some(bounds)
+                bounds
             })
             .flatten()
             .collect();
@@ -1113,7 +1108,6 @@ impl<'a> CodeVisitor<'a> {
         parts.collect::<Vec<_>>().into_iter()
     }
 
-    /// `block`: the conditions on the `extern` block around it.
     /// Whether a macro call makes a second item with this name, under an attribute macro. That is not expanded,
     /// and would give each its real name. So the item is recorded as a call of the attribute macro.
     fn is_renamed(
@@ -1124,9 +1118,9 @@ impl<'a> CodeVisitor<'a> {
         block_cfgs: &[String],
         item: &impl syn1::spanned::Spanned,
     ) -> bool {
-        let Some(path) = attribute_macro(attributes) else {
+        if matches!(self.state.source, Source::File(_)) {
             return false;
-        };
+        }
         let own = [
             block_cfgs,
             &super::attribute_processing_syn1::extract_cfg_strings(attributes),
@@ -1136,12 +1130,16 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
+        let Some(path) = attribute_macro(attributes) else {
+            return false;
+        };
         let range = item.span().byte_range();
         let kind = CallKind::Attribute;
         self.state.record_macro_call(path, own, range, kind);
         true
     }
 
+    /// `block`: the conditions on the `extern` block around it.
     fn record_macro_call(
         &mut self,
         attrs: &[syn1::Attribute],
@@ -3249,6 +3247,7 @@ use statement ident: {:?}
             &item_macro.ident.as_ref().unwrap().to_string(),
             rules,
             &provisional_effective_cfgs,
+            attribute_macro(&item_macro.attrs).is_none(),
         );
 
         // Do NOT recurse into the macro body with visit::visit_item_macro

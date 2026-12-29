@@ -252,6 +252,7 @@ impl VisitorState {
         name: &str,
         rules: Range<usize>,
         cfgs: &[String],
+        is_sure: bool,
     ) {
         self.entries.push(Entry::Step(Step::Define(Definition::new(
             id,
@@ -259,6 +260,7 @@ impl VisitorState {
             self.source.clone(),
             rules,
             self.active_cfg.builds(cfgs),
+            is_sure,
         ))));
     }
 

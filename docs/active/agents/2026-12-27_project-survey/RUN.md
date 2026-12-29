@@ -255,6 +255,12 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   A fault of mine in the rework: files that no build has, such as the tests of `tokio` without its feature `full`, lost 2,497 items. The count over all packages showed it; no test did, so there is one now.
   Result over all packages: 154 items more in five packages, none less, no ID of a written item lost, the same time (98.8 and 98.5 s). The numbers for the 12 crates did not change.
   Not covered: a definition that only an attribute macro makes. The question whether a restated item may be edited (`pin_project!`) stays open for the owner; until then the strict answer holds, now also for docs and `pub` that a macro cut off.
+- 2026-12-29: **Third review of steps 5 and 6**: **yes, this may be built on**, with six rare faults, none of which any package shows. All fixed, each with a test that failed before.
+  Two gave a wrong answer without a sign: `#[rustversion::before(..)] macro_rules! make` was taken as certainly there, and the bounds of a trait's associated types got wrong numbers if one of them was left out (this one would have reached the database).
+  The best point was about my design. I had marked "what follows from a call that differs" with a loop at the end, and it missed macros in files that such a call names. Now another target skips what the call made, so later calls differ by themselves. That is less code and also right in other files.
+  The rest: a certain difference was overwritten by "not sure"; what follows from an unsure call was not marked; a target followed `mod` lines that it does not have; two items of one name in one made impl still failed the package.
+  Left as it is: a renamed item that is made first, and a plain one of the same name made later. The package fails, with the name in the error.
+  Before, after: the same items, calls and IDs in all packages, 99.0 and 98.7 s.
 - 2026-12-29: **Second review of steps 5 and 6**, by the same sub-agent: **no, but close**, reworked. Seven points, each a test now that failed before.
   1. A file that two `mod` lines of one target lead to, with a `cfg(test)` macro of its own, could get the wrong macro without a word. Only calls of macros from outside the file were compared; now every expanded call is.
   2. If a call would make something else for another target, then so would the calls of a macro that it defines. They say so now.
