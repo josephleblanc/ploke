@@ -129,6 +129,16 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
             _ => self.reject(ty, "unsupported type"),
         }
     }
+
+    fn visit_generic_argument(&mut self, argument: &'ast syn::GenericArgument) {
+        use syn::GenericArgument::*;
+        match argument {
+            Lifetime(_) | Type(_) | Const(_) | AssocType(_) | AssocConst(_) | Constraint(_) => {
+                syn::visit::visit_generic_argument(self, argument)
+            }
+            _ => self.reject(argument, "unsupported generic argument"),
+        }
+    }
 }
 
 impl<'ast> syn1::visit::Visit<'ast> for Check {

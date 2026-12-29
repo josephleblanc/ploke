@@ -13,7 +13,7 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::ExpectedTypeAliasNode;
 use syn_parser::parser::nodes::TypeAliasNode;
-use syn_parser::parser::type_nodes::TypeNode;
+use syn_parser::parser::type_nodes::{TypeNode, types_in};
 use syn_parser::parser::types::GenericParamKind;
 
 // Keep old imports for existing tests
@@ -197,18 +197,18 @@ fn check_generic_params_mapping(
     assert_eq!(aliased_type_node.path, ["std", "collections", "HashMap"]);
     // Check the related types K and V for std::collections::HashMap<K, V>
     assert_eq!(
-        aliased_type_node.arguments.len(),
+        types_in(&aliased_type_node.args).count(),
         2,
         "std::collections::HashMap<K, V> should have two related types (K, V)"
     );
-    let related_type_id_for_vec_k = aliased_type_node.arguments[0];
+    let related_type_id_for_vec_k = types_in(&aliased_type_node.args).nth(0).unwrap();
     let related_type_node_for_vec_k = find_type_node(&graph_data.graph, related_type_id_for_vec_k);
     assert!(
         matches!(related_type_node_for_vec_k, TypeNode::Named(node) if node.path == ["K"]),
         "Expected related type 'K' for HashMap, found {:?}",
         related_type_node_for_vec_k
     );
-    let related_type_id_for_vec_v = aliased_type_node.arguments[1];
+    let related_type_id_for_vec_v = types_in(&aliased_type_node.args).nth(1).unwrap();
     let related_type_node_for_vec_v = find_type_node(&graph_data.graph, related_type_id_for_vec_v);
     assert!(
         matches!(related_type_node_for_vec_v, TypeNode::Named(node) if node.path == ["V"]),
@@ -278,7 +278,7 @@ fn check_generic_params(
 
     // Check the related type (T) for Vec<T>
     assert_eq!(
-        aliased_type_node.arguments.len(),
+        types_in(&aliased_type_node.args).count(),
         1,
         "Vec<T> should have one related type (T)"
     );

@@ -87,6 +87,67 @@ impl Types {
         self.0.row(table, values);
     }
 
+    fn arguments(&mut self, id: impl ToCozoUuid + Copy, args: &[SegmentArgs]) {
+        let mut position = 0;
+        for SegmentArgs { segment, args } in args {
+            let nothing = || DataValue::Null;
+            let rows: Vec<_> = match args {
+                GenericArgs::Fn { inputs, output } => {
+                    let inputs = inputs.iter().map(|id| ("FunctionParam", id));
+                    let output = output.iter().map(|id| ("FunctionReturn", id));
+                    let all = inputs.chain(output);
+                    all.map(|(kind, id)| (kind, nothing(), nothing(), nothing(), Some((kind, *id))))
+                        .collect()
+                }
+                GenericArgs::Angle(args) => args
+                    .iter()
+                    .map(|arg| match arg {
+                        GenericArg::Lifetime(name) => {
+                            ("Lifetime", string(name), nothing(), nothing(), None)
+                        }
+                        GenericArg::Type(id) => {
+                            let child = Some(("Argument", *id));
+                            ("Type", nothing(), nothing(), nothing(), child)
+                        }
+                        GenericArg::Const(value) => {
+                            ("Const", nothing(), nothing(), string(value), None)
+                        }
+                        GenericArg::Assoc {
+                            name,
+                            own_args,
+                            value,
+                        } => {
+                            let (kind, value, child) = match value {
+                                AssocValue::Type(id) => ("AssocType", nothing(), Some(*id)),
+                                AssocValue::Const(value) => ("AssocConst", string(value), None),
+                                AssocValue::Bounds(id) => {
+                                    ("AssocBounds", nothing(), Some((*id).into()))
+                                }
+                            };
+                            let child = child.map(|id| ("Argument", id));
+                            (kind, string(name), maybe(own_args), value, child)
+                        }
+                    })
+                    .collect(),
+            };
+            for (kind, name, own_args, value, child) in rows {
+                if let Some((kind, child)) = child {
+                    self.child(id, kind, Some(position), child);
+                }
+                let values = vec![
+                    ("position", int(position)),
+                    ("segment", int(*segment)),
+                    ("kind", string(kind)),
+                    ("name", name),
+                    ("own_args", own_args),
+                    ("value", value),
+                ];
+                self.type_row("type_argument", id, values);
+                position += 1;
+            }
+        }
+    }
+
     fn a_type(&mut self, of: &TypeNode) {
         match of {
             TypeNode::Named(node) => {
@@ -96,7 +157,7 @@ impl Types {
                     is_fully_qualified,
                     qualified_self,
                     qualified_trait,
-                    arguments,
+                    args,
                 } = node.shape();
                 let values = vec![
                     ("path", strings(path)),
@@ -109,7 +170,7 @@ impl Types {
                 if let Some(of) = qualified_trait {
                     self.child(id, "QualifiedTrait", None, *of);
                 }
-                self.children(id, "Argument", arguments);
+                self.arguments(id, args);
             }
             TypeNode::Reference(node) => {
                 let id = node.id();
@@ -138,12 +199,10 @@ impl Types {
             }
             TypeNode::Array(node) => {
                 let id = node.id();
-                let ArrayType { element, size } = node.shape();
-                // Only a number is stored (F108).
-                let size = size.as_ref().and_then(|size| size.parse::<i64>().ok());
+                let ArrayType { element, length } = node.shape();
                 let values = vec![
                     ("element_type", element.to_cozo_uuid()),
-                    ("size", size.map_or(DataValue::Null, DataValue::from)),
+                    ("length", string(length)),
                 ];
                 self.type_row("array_type", id, values);
                 self.child(id, "Element", None, *element);
@@ -218,15 +277,15 @@ impl Types {
                 let TraitBoundType {
                     path,
                     is_fully_qualified,
-                    arguments,
+                    args,
                 } = node.shape();
                 let values = vec![
                     ("path", strings(path)),
                     ("is_fully_qualified", flag(*is_fully_qualified)),
-                    ("related_types", list(arguments)),
+                    ("related_types", list(&types_in(args).collect::<Vec<_>>())),
                 ];
                 self.type_row("trait_bound_type", id, values);
-                self.children(id, "Argument", arguments);
+                self.arguments(id, args);
             }
             TypeNode::Paren(node) => {
                 let id = node.id();
@@ -292,7 +351,7 @@ impl Types {
                 else {
                     return false;
                 };
-                let plain = written.arguments.is_empty() && written.qualified_self.is_none();
+                let plain = written.args.is_empty() && written.qualified_self.is_none();
                 plain && written.path == [name.clone()]
             });
             for (at, bound) in bounds.iter().enumerate() {
@@ -423,7 +482,7 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
 /// A type use is shown together with its row in one of [`SLOTS`]. Its own ID is only what joins the two.
 pub fn stored(tables: &Tables) -> Vec<String> {
     let mut rows = Vec::new();
-    for table in TYPES.into_iter().chain(["type_contains"]) {
+    for table in TYPES.into_iter().chain(["type_contains", "type_argument"]) {
         for row in tables.of(table) {
             put(&mut rows, table, row.clone());
         }

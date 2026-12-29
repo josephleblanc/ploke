@@ -19,6 +19,7 @@ pub fn create_and_insert_types(db: &Db<MemStorage>) -> Result<(), TransformError
     TraitBoundTypeSchema::SCHEMA.create_and_insert(db)?;
     ParenTypeSchema::SCHEMA.create_and_insert(db)?;
     MacroTypeSchema::SCHEMA.create_and_insert(db)?;
+    TypeArgumentSchema::SCHEMA.create_and_insert(db)?;
 
     Ok(())
 }
@@ -38,7 +39,6 @@ define_schema!(ReferenceTypeSchema {
     references_type: "Uuid",
 });
 
-// TODO: Add length
 define_schema!(SliceTypeSchema {
     "slice_type",
     type_id: "Uuid",
@@ -49,7 +49,7 @@ define_schema!(ArrayTypeSchema {
     "array_type",
     type_id: "Uuid",
     element_type: "Uuid",
-    size: "Int?",
+    length: "String",
 });
 
 // Tuple type schema for the cozo database.
@@ -120,4 +120,20 @@ define_schema!(MacroTypeSchema {
     type_id: "Uuid",
     name: "String",
     tokens: "String",
+});
+
+// The generic arguments in the path of a type or trait, one row for each. The type of an argument, if it has one, is in
+// `type_contains` at the same position.
+// `segment` is the segment of the path that has the argument.
+// `name` is that of a lifetime, or `Item` in `Item<'a> = u8`, where `own_args` is `<'a>`.
+// `value` is a constant as written.
+define_schema!(TypeArgumentSchema {
+    "type_argument" keyed_by [position],
+    type_id: "Uuid",
+    position: "Int",
+    segment: "Int",
+    kind: "String",
+    name: "String?",
+    own_args: "String?",
+    value: "String?",
 });

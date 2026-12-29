@@ -3,6 +3,10 @@
 //! Each kind of type has a struct with its content, such as [`NamedType`]. The node, such as [`NamedTypeNode`], is that
 //! content with the ID made from it. Only [`TypeNodeOf`] makes IDs, so an ID always belongs to its kind and its content.
 
+mod arguments;
+
+pub use arguments::{AssocValue, GenericArg, GenericArgs, SegmentArgs, types_in};
+
 use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
     NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
@@ -79,7 +83,7 @@ type_shapes! {
         is_fully_qualified: bool,
         qualified_self: Option<OrdinaryTypeUseId>,
         qualified_trait: Option<TraitTypeUseId>,
-        arguments: Vec<OrdinaryTypeUseId>,
+        args: Vec<SegmentArgs>,
     }
 
     /// `&T` or `&'a mut T`.
@@ -100,7 +104,8 @@ type_shapes! {
     Array = 4, ArrayTypeNode, ArrayTypeId,
     struct ArrayType {
         element: OrdinaryTypeUseId,
-        size: Option<String>,
+        /// As written: a number, a name or an expression.
+        length: String,
     }
 
     /// `(A, B)`.
@@ -152,7 +157,7 @@ type_shapes! {
     struct TraitBoundType {
         path: Vec<String>,
         is_fully_qualified: bool,
-        arguments: Vec<OrdinaryTypeUseId>,
+        args: Vec<SegmentArgs>,
     }
 
     /// `(T)`.
@@ -170,148 +175,35 @@ type_shapes! {
 }
 
 impl TypeNode {
-    pub fn child_type_ids(&self) -> ChildTypeIds<'_> {
+    /// The types written directly inside of this one.
+    pub fn child_type_ids(&self) -> Vec<AnyTypeId> {
+        fn all<T: Copy + Into<AnyTypeId>>(ids: &[T]) -> Vec<AnyTypeId> {
+            ids.iter().map(|id| (*id).into()).collect()
+        }
         match self {
             Self::Named(node) => {
-                ChildTypeIds::named(node.qualified_self, node.qualified_trait, &node.arguments)
+                let of_self = node.qualified_self.map(AnyTypeId::from);
+                let of_trait = node.qualified_trait.map(AnyTypeId::from);
+                let qualifier = of_self.into_iter().chain(of_trait);
+                qualifier
+                    .chain(arguments::any_types_in(&node.args))
+                    .collect()
             }
-            Self::Reference(node) => ChildTypeIds::single_ordinary(node.referenced),
-            Self::Slice(node) => ChildTypeIds::single_ordinary(node.element),
-            Self::Array(node) => ChildTypeIds::single_ordinary(node.element),
-            Self::Tuple(node) => ChildTypeIds::ordinary_slice(&node.elements),
-            Self::Function(node) => ChildTypeIds::function(&node.parameters, node.return_type),
-            Self::Never(_) | Self::Inferred(_) | Self::Macro(_) => ChildTypeIds::empty(),
-            Self::RawPointer(node) => ChildTypeIds::single_ordinary(node.pointee),
-            Self::TraitObject(node) => ChildTypeIds::trait_slice(&node.bounds),
-            Self::ImplTrait(node) => ChildTypeIds::trait_slice(&node.bounds),
-            Self::TraitBound(node) => ChildTypeIds::ordinary_slice(&node.arguments),
-            Self::Paren(node) => ChildTypeIds::single_ordinary(node.inner),
-        }
-    }
-}
-
-/// Iterator over child type IDs widened to the type-graph vertex umbrella.
-///
-/// Typed type-node payloads keep the narrow family proven by each syntactic
-/// position. This iterator is the explicit traversal boundary where those
-/// families widen into `AnyTypeId`.
-pub enum ChildTypeIds<'a> {
-    Empty,
-    SingleOrdinary(Option<OrdinaryTypeUseId>),
-    Named {
-        qualified_self: Option<OrdinaryTypeUseId>,
-        qualified_trait: Option<TraitTypeUseId>,
-        arguments: &'a [OrdinaryTypeUseId],
-        index: usize,
-    },
-    OrdinarySlice {
-        ids: &'a [OrdinaryTypeUseId],
-        index: usize,
-    },
-    TraitSlice {
-        ids: &'a [TraitTypeUseId],
-        index: usize,
-    },
-    Function {
-        parameters: &'a [OrdinaryTypeUseId],
-        index: usize,
-        return_type: Option<OrdinaryTypeUseId>,
-    },
-}
-
-impl<'a> ChildTypeIds<'a> {
-    #[inline]
-    fn empty() -> Self {
-        Self::Empty
-    }
-
-    #[inline]
-    fn single_ordinary(id: OrdinaryTypeUseId) -> Self {
-        Self::SingleOrdinary(Some(id))
-    }
-
-    #[inline]
-    fn named(
-        qualified_self: Option<OrdinaryTypeUseId>,
-        qualified_trait: Option<TraitTypeUseId>,
-        arguments: &'a [OrdinaryTypeUseId],
-    ) -> Self {
-        Self::Named {
-            qualified_self,
-            qualified_trait,
-            arguments,
-            index: 0,
-        }
-    }
-
-    #[inline]
-    fn ordinary_slice(ids: &'a [OrdinaryTypeUseId]) -> Self {
-        Self::OrdinarySlice { ids, index: 0 }
-    }
-
-    #[inline]
-    fn trait_slice(ids: &'a [TraitTypeUseId]) -> Self {
-        Self::TraitSlice { ids, index: 0 }
-    }
-
-    #[inline]
-    fn function(
-        parameters: &'a [OrdinaryTypeUseId],
-        return_type: Option<OrdinaryTypeUseId>,
-    ) -> Self {
-        Self::Function {
-            parameters,
-            index: 0,
-            return_type,
-        }
-    }
-}
-
-impl Iterator for ChildTypeIds<'_> {
-    type Item = AnyTypeId;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::Empty => None,
-            Self::SingleOrdinary(id) => id.take().map(AnyTypeId::from),
-            Self::Named {
-                qualified_self,
-                qualified_trait,
-                arguments,
-                index,
-            } => {
-                if let Some(id) = qualified_self.take() {
-                    return Some(id.into());
-                }
-                if let Some(id) = qualified_trait.take() {
-                    return Some(id.into());
-                }
-                let id = arguments.get(*index).copied()?;
-                *index += 1;
-                Some(id.into())
+            Self::Reference(node) => vec![node.referenced.into()],
+            Self::Slice(node) => vec![node.element.into()],
+            Self::Array(node) => vec![node.element.into()],
+            Self::Tuple(node) => all(&node.elements),
+            Self::Function(node) => {
+                let mut ids = all(&node.parameters);
+                ids.extend(node.return_type.map(AnyTypeId::from));
+                ids
             }
-            Self::OrdinarySlice { ids, index } => {
-                let id = ids.get(*index).copied()?;
-                *index += 1;
-                Some(id.into())
-            }
-            Self::TraitSlice { ids, index } => {
-                let id = ids.get(*index).copied()?;
-                *index += 1;
-                Some(id.into())
-            }
-            Self::Function {
-                parameters,
-                index,
-                return_type,
-            } => {
-                if let Some(id) = parameters.get(*index).copied() {
-                    *index += 1;
-                    Some(id.into())
-                } else {
-                    return_type.take().map(AnyTypeId::from)
-                }
-            }
+            Self::Never(_) | Self::Inferred(_) | Self::Macro(_) => Vec::new(),
+            Self::RawPointer(node) => vec![node.pointee.into()],
+            Self::TraitObject(node) => all(&node.bounds),
+            Self::ImplTrait(node) => all(&node.bounds),
+            Self::TraitBound(node) => arguments::any_types_in(&node.args).collect(),
+            Self::Paren(node) => vec![node.inner.into()],
         }
     }
 }
@@ -340,7 +232,7 @@ mod tests {
             is_fully_qualified: false,
             qualified_self: None,
             qualified_trait: None,
-            arguments: Vec::new(),
+            args: Vec::new(),
         });
         let id = named.id();
 
@@ -354,7 +246,7 @@ mod tests {
         let never = node(NeverType {}).id();
         let array = node(ArrayType {
             element: never.into(),
-            size: Some("3".into()),
+            length: "3".into(),
         });
         assert_eq!(
             never.uuid().to_string(),
@@ -362,7 +254,7 @@ mod tests {
         );
         assert_eq!(
             array.id().uuid().to_string(),
-            "f8807afc-ec73-5192-adf5-41a15e66aa38"
+            "eb2eeb12-c8d2-5aa5-bd7e-de9e7ca1338c"
         );
     }
 }

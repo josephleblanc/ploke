@@ -1,73 +1,85 @@
 use super::state::VisitorState;
 use crate::parser::nodes::{NamedTypeId, TraitTypeSourceId};
 use crate::parser::type_nodes::{
-    ArrayType, FunctionType, ImplTraitType, InferredType, MacroType, NamedType, NeverType,
-    ParenType, RawPointerType, ReferenceType, SliceType, TraitBoundType, TraitObjectType,
-    TupleType,
+    ArrayType, AssocValue, FunctionType, GenericArg, GenericArgs, ImplTraitType, InferredType,
+    MacroType, NamedType, NeverType, ParenType, RawPointerType, ReferenceType, SegmentArgs,
+    SliceType, TraitBoundType, TraitObjectType, TupleType,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::{
-    AngleBracketedGenericArguments, GenericArgument, Path, PathArguments, ReturnType, Token,
-    TraitBound, Type, TypeImplTrait, TypeParamBound, TypePath,
+    GenericArgument, PathArguments, PathSegment, ReturnType, Token, TraitBound, Type,
+    TypeParamBound, TypePath,
 };
 
-fn collect_path_segments_and_type_arguments(
-    state: &mut VisitorState,
-    path: &Path,
-    arguments: &mut Vec<OrdinaryTypeUseId>,
-) -> Vec<String> {
-    collect_path_segments_and_type_arguments_until(state, path, path.segments.len(), arguments)
+/// Tokens with a space between them. A test holds the ID of such a text, in case `proc-macro2` changes how it prints.
+fn as_written(tokens: &impl ToTokens) -> String {
+    tokens.to_token_stream().to_string()
 }
 
-fn collect_path_segments_and_type_arguments_until(
+/// A path that starts with `::` gets an empty name first, as an import does.
+fn names_and_args<'a>(
     state: &mut VisitorState,
-    path: &Path,
-    end: usize,
-    arguments: &mut Vec<OrdinaryTypeUseId>,
-) -> Vec<String> {
-    path.segments
-        .iter()
-        .take(end)
-        .map(|seg| {
-            match &seg.arguments {
-                PathArguments::AngleBracketed(AngleBracketedGenericArguments { args, .. }) => {
-                    for arg in args {
-                        match arg {
-                            GenericArgument::Type(arg_type) => {
-                                arguments.push(get_or_create_type(state, arg_type));
-                            }
-                            GenericArgument::AssocType(assoc_type) => {
-                                arguments.push(get_or_create_type(state, &assoc_type.ty));
-                            }
-                            // `Item: Bound` means that `Item` is some type with that bound, which is what `impl Bound` says.
-                            GenericArgument::Constraint(constraint) => {
-                                let some_type = Type::ImplTrait(TypeImplTrait {
-                                    impl_token: Default::default(),
-                                    bounds: constraint.bounds.clone(),
-                                });
-                                arguments.push(get_or_create_type(state, &some_type));
-                            }
-                            // Lifetimes and const values have no type of their own.
-                            _ => {}
-                        }
-                    }
-                }
-                PathArguments::Parenthesized(parenthesized) => {
-                    for input in &parenthesized.inputs {
-                        arguments.push(get_or_create_type(state, input));
-                    }
-                    if let ReturnType::Type(_, return_ty) = &parenthesized.output {
-                        arguments.push(get_or_create_type(state, return_ty));
-                    }
-                }
-                PathArguments::None => {}
+    is_global: bool,
+    segments: impl Iterator<Item = &'a PathSegment>,
+) -> (Vec<String>, Vec<SegmentArgs>) {
+    let mut names: Vec<_> = is_global.then(String::new).into_iter().collect();
+    let mut all = Vec::new();
+    for PathSegment { ident, arguments } in segments {
+        let segment = names.len();
+        names.push(ident.to_string());
+        let args = match arguments {
+            PathArguments::None => continue,
+            PathArguments::AngleBracketed(args) => {
+                let args = args.args.iter();
+                GenericArgs::Angle(args.map(|arg| generic_arg(state, arg)).collect())
             }
+            PathArguments::Parenthesized(args) => {
+                let inputs = args.inputs.iter();
+                GenericArgs::Fn {
+                    inputs: inputs.map(|ty| get_or_create_type(state, ty)).collect(),
+                    output: return_type(state, &args.output),
+                }
+            }
+        };
+        all.push(SegmentArgs { segment, args });
+    }
+    (names, all)
+}
 
-            seg.ident.to_string()
-        })
-        .collect()
+fn return_type(state: &mut VisitorState, output: &ReturnType) -> Option<OrdinaryTypeUseId> {
+    match output {
+        ReturnType::Type(_, ty) => Some(get_or_create_type(state, ty)),
+        ReturnType::Default => None,
+    }
+}
+
+fn generic_arg(state: &mut VisitorState, arg: &GenericArgument) -> GenericArg {
+    let (name, own_args, value) = match arg {
+        GenericArgument::Lifetime(name) => return GenericArg::Lifetime(name.ident.to_string()),
+        GenericArgument::Type(ty) => return GenericArg::Type(get_or_create_type(state, ty)),
+        GenericArgument::Const(value) => return GenericArg::Const(as_written(value)),
+        GenericArgument::AssocType(of) => {
+            let value = AssocValue::Type(get_or_create_type(state, &of.ty));
+            (&of.ident, &of.generics, value)
+        }
+        GenericArgument::AssocConst(of) => {
+            let value = AssocValue::Const(as_written(&of.value));
+            (&of.ident, &of.generics, value)
+        }
+        GenericArgument::Constraint(of) => {
+            let bounds = trait_bounds(state, &of.bounds);
+            let value = AssocValue::Bounds(state.intern(ImplTraitType { bounds }));
+            (&of.ident, &of.generics, value)
+        }
+        _ => unreachable!("`supported_syntax` rejects other arguments before the visitor runs"),
+    };
+    GenericArg::Assoc {
+        name: name.to_string(),
+        own_args: own_args.as_ref().map(as_written),
+        value,
+    }
 }
 
 pub(crate) fn get_or_create_trait_type(state: &mut VisitorState, ty: &Type) -> TraitTypeUseId {
@@ -81,12 +93,11 @@ pub(crate) fn get_or_create_trait_bound_type(
     state: &mut VisitorState,
     bound: &TraitBound,
 ) -> TraitTypeUseId {
-    let mut arguments = Vec::new();
-    let path = collect_path_segments_and_type_arguments(state, &bound.path, &mut arguments);
+    let (path, args) = names_and_args(state, false, bound.path.segments.iter());
     let id = state.intern(TraitBoundType {
         path,
         is_fully_qualified: bound.path.leading_colon.is_some(),
-        arguments,
+        args,
     });
     TraitTypeSourceId::from(id)
 }
@@ -106,32 +117,28 @@ fn trait_bounds(
 }
 
 fn named_type(state: &mut VisitorState, TypePath { path, qself }: &TypePath) -> NamedTypeId {
-    let mut arguments = Vec::new();
-    let mut segments = collect_path_segments_and_type_arguments(state, path, &mut arguments);
-    if qself.is_none() && path.leading_colon.is_some() {
-        // `::name::Type`, kept as an import keeps it.
-        segments.insert(0, String::new());
-    }
+    let is_global = qself.is_none() && path.leading_colon.is_some();
+    let (names, args) = names_and_args(state, is_global, path.segments.iter());
     let qualified_self = qself.as_ref().map(|of| get_or_create_type(state, &of.ty));
     let of_trait = qself.as_ref().filter(|of| of.position > 0);
     let qualified_trait = of_trait.map(|of| {
-        let mut arguments = Vec::new();
-        let end = of.position;
+        let (path_of_trait, args) =
+            names_and_args(state, false, path.segments.iter().take(of.position));
         let named = NamedType {
-            path: collect_path_segments_and_type_arguments_until(state, path, end, &mut arguments),
+            path: path_of_trait,
             is_fully_qualified: path.leading_colon.is_some(),
             qualified_self: None,
             qualified_trait: None,
-            arguments,
+            args,
         };
         state.intern(named).into()
     });
     state.intern(NamedType {
-        path: segments,
+        path: names,
         is_fully_qualified: qself.is_some(),
         qualified_self,
         qualified_trait,
-        arguments,
+        args,
     })
 }
 
@@ -154,7 +161,7 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
         Type::Array(ty) => {
             let shape = ArrayType {
                 element: get_or_create_type(state, &ty.elem),
-                size: Some(ty.len.to_token_stream().to_string()),
+                length: as_written(&ty.len),
             };
             state.intern(shape).into()
         }
@@ -169,10 +176,7 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
                 parameters: parameters
                     .map(|input| get_or_create_type(state, &input.ty))
                     .collect(),
-                return_type: match &ty.output {
-                    ReturnType::Type(_, ty) => Some(get_or_create_type(state, ty)),
-                    ReturnType::Default => None,
-                },
+                return_type: return_type(state, &ty.output),
                 is_unsafe: ty.unsafety.is_some(),
                 is_extern: ty.abi.is_some(),
                 abi: ty
@@ -225,7 +229,7 @@ mod typed_tests {
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
     use crate::parser::nodes::AnyTypeId;
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
-    use crate::parser::type_nodes::TypeNode;
+    use crate::parser::type_nodes::{TypeNode, types_in};
     use crate::parser::visitor::ActiveCfg;
     use ploke_core::{CrateId, ItemKind, PackagePath};
     use std::path::PathBuf;
@@ -261,7 +265,13 @@ mod typed_tests {
     /// Each pair once had one ID, so the type that came second was stored as the first.
     #[test]
     fn different_types_have_different_ids() {
-        let pairs = [("fn(u8, u16)", "fn(u8) -> u16")];
+        let pairs = [
+            ("fn(u8, u16)", "fn(u8) -> u16"),
+            ("A<3>", "A<4>"),
+            ("A<'a>", "A<'b>"),
+            ("dyn Fn(u8, u16)", "dyn Fn(u8) -> u16"),
+            ("dyn I<X: B>", "dyn I<X = impl B>"),
+        ];
         for (one, other) in pairs {
             let mut state = test_state();
             let [one, other] = [one, other].map(|written| {
@@ -289,7 +299,7 @@ mod typed_tests {
             panic!("expected named root type");
         };
         assert_eq!(named.path, vec!["Vec"]);
-        assert_eq!(named.arguments.len(), 1);
+        assert_eq!(types_in(&named.args).count(), 1);
         assert_eq!(state.code_graph.type_graph.len(), 4);
     }
 
@@ -382,22 +392,28 @@ mod typed_tests {
                 })
                 .expect("Iterator trait bound node");
 
-        assert_eq!(iterator_bound.arguments.len(), 1);
+        let GenericArgs::Angle(args) = &iterator_bound.args[0].args else {
+            panic!("expected `<..>`");
+        };
+        let [GenericArg::Assoc { name, value, .. }] = args.as_slice() else {
+            panic!("expected one named argument, found {args:?}");
+        };
+        assert_eq!(name, "Item");
 
         // `Vec<Foo>` is stored as `OrdinaryTypeUseId::Named(_)`, not as a trait
         // use. The fact that it appears inside `Iterator<...>` does not make
         // it a trait-position bound; the syntactic position of the argument
         // controls the family.
         assert!(matches!(
-            iterator_bound.arguments[0],
-            OrdinaryTypeUseId::Named(_)
+            value,
+            AssocValue::Type(OrdinaryTypeUseId::Named(_))
         ));
 
         // Traversal is the first point where these narrow child families are
         // widened into `AnyTypeId`. For the root trait-object node, that means
         // its two stored `TraitTypeSourceId` bounds project to
         // `AnyTypeId::TraitBound(_)` children.
-        let widened_children: Vec<_> = root.child_type_ids().collect();
+        let widened_children = root.child_type_ids();
         assert!(
             widened_children
                 .iter()

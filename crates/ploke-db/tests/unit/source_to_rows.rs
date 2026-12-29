@@ -89,6 +89,49 @@ impl Tables {
         "NOWHERE".to_string()
     }
 
+    /// The generic arguments of one segment of a path, as written.
+    fn arguments(&self, id: Uuid, segment: usize) -> String {
+        let rows = self.with("type_argument", "type_id", id);
+        let mut rows: Vec<_> = rows
+            .filter(|row| row["segment"] == DataValue::from(segment as i64))
+            .collect();
+        rows.sort_by_key(|row| row["position"].get_int());
+        let mut inputs = Vec::new();
+        let mut output = String::new();
+        let mut is_fn = false;
+        for row in rows {
+            let mut parts = self.with("type_contains", "parent_type_id", id);
+            let child = parts.find(|part| {
+                part["position"] == row["position"] && !text(&part["kind"]).starts_with("Qualified")
+            });
+            let child = child.map(|part| self.show(&part["child_type_id"]));
+            let child = || child.clone().unwrap_or("NOWHERE".to_string());
+            let name = || text(&row["name"]) + row["own_args"].get_str().unwrap_or_default();
+            match text(&row["kind"]).as_str() {
+                "Lifetime" => inputs.push(format!("'{}", name())),
+                "Type" => inputs.push(child()),
+                "Const" => inputs.push(text(&row["value"])),
+                "AssocType" => inputs.push(format!("{} = {}", name(), child())),
+                "AssocConst" => inputs.push(format!("{} = {}", name(), text(&row["value"]))),
+                "AssocBounds" => inputs.push(format!("{}: {}", name(), child())),
+                "FunctionParam" => {
+                    is_fn = true;
+                    inputs.push(child());
+                }
+                "FunctionReturn" => {
+                    is_fn = true;
+                    output = format!(" -> {}", child());
+                }
+                kind => panic!("unknown kind of argument `{kind}`"),
+            }
+        }
+        match inputs.join(", ") {
+            inputs if is_fn => format!("({inputs}){output}"),
+            inputs if inputs.is_empty() => inputs,
+            inputs => format!("<{inputs}>"),
+        }
+    }
+
     fn type_text(&self, table: &str, row: &Row, id: Uuid) -> String {
         let list = |column: &str, separator: &str| {
             let ids = row[column].get_slice().unwrap().iter();
@@ -96,7 +139,7 @@ impl Tables {
                 .collect::<Vec<_>>()
                 .join(separator)
         };
-        let path = |arguments: String| {
+        let path = || {
             let global = if row["is_fully_qualified"] == DataValue::from(true) {
                 "::"
             } else {
@@ -106,14 +149,10 @@ impl Tables {
                 .get_slice()
                 .unwrap()
                 .iter()
-                .map(text)
+                .enumerate()
+                .map(|(segment, name)| format!("{}{}", text(name), self.arguments(id, segment)))
                 .collect::<Vec<_>>();
-            let arguments = if arguments.is_empty() {
-                arguments
-            } else {
-                format!("<{arguments}>")
-            };
-            format!("{global}{}{arguments}", path.join("::"))
+            format!("{global}{}", path.join("::"))
         };
         let parts = |kind: &str| {
             let parts = self.with("type_contains", "parent_type_id", id);
@@ -133,8 +172,7 @@ impl Tables {
             false => other,
         };
         match table {
-            "named_type" => path(parts("Argument")),
-            "trait_bound_type" => path(list("related_types", ", ")),
+            "named_type" | "trait_bound_type" => path(),
             "reference_type" => {
                 let life = row["lifetime"]
                     .get_str()
@@ -147,7 +185,10 @@ impl Tables {
             }
             "raw_pointer_type" => format!("*{}{}", mutable("const "), self.show(&row["points_to"])),
             "slice_type" => format!("[{}]", self.show(&row["element_type"])),
-            "array_type" => format!("[{}; {}]", self.show(&row["element_type"]), row["size"]),
+            "array_type" => {
+                let element = self.show(&row["element_type"]);
+                format!("[{element}; {}]", text(&row["length"]))
+            }
             "tuple_type" => format!("({})", list("element_types", ", ")),
             "function_type" => {
                 let word = |column: &'static str| {

@@ -41,6 +41,7 @@ use crate::{
             TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
+        type_nodes::{SegmentArgs, types_in},
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
     },
 };
@@ -1639,6 +1640,12 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         }
     }
 
+    fn push_argument_types_rev(&mut self, args: &[SegmentArgs]) {
+        for id in types_in(args).rev() {
+            self.push(TypeWorkItem::Ordinary(id));
+        }
+    }
+
     fn push_trait_children_rev(&mut self, ids: &[TraitTypeSourceId]) {
         for id in ids.iter().rev().copied() {
             self.push(TypeWorkItem::Trait(id));
@@ -1652,7 +1659,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
     ) -> Result<Option<TypeUse>, SynParserError> {
         match resolver.type_node(source)? {
             TypeNode::Named(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
+                self.push_argument_types_rev(&node.args);
                 if let Some(qualified_trait) = node.qualified_trait {
                     self.push(TypeWorkItem::Trait(qualified_trait));
                 }
@@ -1724,7 +1731,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
     ) -> Result<Option<TypeUse>, SynParserError> {
         match resolver.type_node(source)? {
             TypeNode::Named(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
+                self.push_argument_types_rev(&node.args);
                 if let Some(qualified_trait) = node.qualified_trait {
                     self.push(TypeWorkItem::Trait(qualified_trait));
                 }
@@ -1739,7 +1746,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 )
             }
             TypeNode::TraitBound(node) => {
-                self.push_ordinary_children_rev(&node.arguments);
+                self.push_argument_types_rev(&node.args);
                 resolver.trait_type_use(
                     self.context,
                     TraitTypeSourceId::from(node.id()),

@@ -1,6 +1,6 @@
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::{IdTrait, PROJECT_NAMESPACE_UUID};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use syn_parser::parser::{
     graph::CodeGraph,
     nodes::{
@@ -9,7 +9,7 @@ use syn_parser::parser::{
         NamedTypeId, StaticNodeId, ToCozoUuid, TraitNodeId, TypeAliasNodeId, TypeDefNode,
         TypeUseOwnerId,
     },
-    type_nodes::{NamedTypeNode, TypeNode},
+    type_nodes::{AssocValue, GenericArg, GenericArgs, NamedTypeNode, SegmentArgs, TypeNode},
     type_slots::{OrdinaryTypeUseId, TraitTypeUseId},
     types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
 };
@@ -17,7 +17,10 @@ use uuid::Uuid;
 
 use crate::{
     error::TransformError,
-    schema::edges::{TypeContainsSchema, TypeUseSchema},
+    schema::{
+        edges::{TypeContainsSchema, TypeUseSchema},
+        types::TypeArgumentSchema,
+    },
     transform::PutRow,
 };
 
@@ -101,6 +104,87 @@ impl TypeContainmentKind {
             Self::FunctionParam => "FunctionParam",
             Self::FunctionReturn => "FunctionReturn",
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ArgumentKind {
+    Lifetime,
+    Type,
+    Const,
+    AssocType,
+    AssocConst,
+    AssocBounds,
+    FunctionParam,
+    FunctionReturn,
+}
+
+impl ArgumentKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Lifetime => "Lifetime",
+            Self::Type => "Type",
+            Self::Const => "Const",
+            Self::AssocType => "AssocType",
+            Self::AssocConst => "AssocConst",
+            Self::AssocBounds => "AssocBounds",
+            Self::FunctionParam => "FunctionParam",
+            Self::FunctionReturn => "FunctionReturn",
+        }
+    }
+}
+
+/// A row of `type_argument`, and the type for `type_contains`.
+struct ArgumentRow<'a> {
+    kind: ArgumentKind,
+    name: Option<&'a str>,
+    own_args: Option<&'a str>,
+    value: Option<&'a str>,
+    child: Option<OrdinaryTypeUseId>,
+}
+
+impl<'a> ArgumentRow<'a> {
+    fn new(kind: ArgumentKind) -> Self {
+        Self {
+            kind,
+            name: None,
+            own_args: None,
+            value: None,
+            child: None,
+        }
+    }
+
+    fn of(arg: &'a GenericArg) -> Self {
+        let mut row = match arg {
+            GenericArg::Lifetime(name) => Self {
+                name: Some(name),
+                ..Self::new(ArgumentKind::Lifetime)
+            },
+            GenericArg::Type(_) => Self::new(ArgumentKind::Type),
+            GenericArg::Const(value) => Self {
+                value: Some(value),
+                ..Self::new(ArgumentKind::Const)
+            },
+            GenericArg::Assoc {
+                name,
+                own_args,
+                value,
+            } => {
+                let (kind, value) = match value {
+                    AssocValue::Type(_) => (ArgumentKind::AssocType, None),
+                    AssocValue::Const(value) => (ArgumentKind::AssocConst, Some(value.as_str())),
+                    AssocValue::Bounds(_) => (ArgumentKind::AssocBounds, None),
+                };
+                Self {
+                    name: Some(name),
+                    own_args: own_args.as_deref(),
+                    value,
+                    ..Self::new(kind)
+                }
+            }
+        };
+        row.child = arg.type_id();
+        row
     }
 }
 
@@ -720,7 +804,7 @@ fn direct_type_param_subject<'a>(
     let subject_node = named.get(&subject_id)?;
 
     if subject_node.is_fully_qualified
-        || !subject_node.arguments.is_empty()
+        || !subject_node.args.is_empty()
         || subject_node.qualified_self.is_some()
         || subject_node.qualified_trait.is_some()
         || subject_node.path.len() != 1
@@ -907,15 +991,7 @@ fn transform_type_contains(
                         None,
                     )?;
                 }
-                for (idx, child) in node.arguments.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::Argument,
-                        Some(idx),
-                    )?;
-                }
+                insert_arguments(db, node.id().into(), &node.args)?;
             }
             TypeNode::Reference(node) => {
                 insert_type_contains(
@@ -1008,18 +1084,66 @@ fn transform_type_contains(
                 }
             }
             TypeNode::TraitBound(node) => {
-                for (idx, child) in node.arguments.iter().copied().enumerate() {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        child,
-                        TypeContainmentKind::Argument,
-                        Some(idx),
-                    )?;
-                }
+                insert_arguments(db, node.id().into(), &node.args)?;
             }
             TypeNode::Paren(node) => {
                 insert_type_contains(db, node.id(), node.inner, TypeContainmentKind::Inner, None)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn insert_arguments(
+    db: &impl PutRow,
+    type_id: AnyTypeId,
+    args: &[SegmentArgs],
+) -> Result<(), TransformError> {
+    let mut position = 0;
+    let mut insert = |segment: usize, row: ArgumentRow<'_>| {
+        if let Some(child) = row.child {
+            let kind = match row.kind {
+                ArgumentKind::FunctionParam => TypeContainmentKind::FunctionParam,
+                ArgumentKind::FunctionReturn => TypeContainmentKind::FunctionReturn,
+                _ => TypeContainmentKind::Argument,
+            };
+            insert_type_contains(db, type_id, child, kind, Some(position))?;
+        }
+        let schema = TypeArgumentSchema::SCHEMA;
+        let text = |text: Option<&str>| text.map_or(DataValue::Null, DataValue::from);
+        let row = [
+            (schema.type_id(), type_id.to_cozo_uuid()),
+            (schema.position(), DataValue::from(position as i64)),
+            (schema.segment(), DataValue::from(segment as i64)),
+            (schema.kind(), DataValue::from(row.kind.as_str())),
+            (schema.name(), text(row.name)),
+            (schema.own_args(), text(row.own_args)),
+            (schema.value(), text(row.value)),
+        ];
+        position += 1;
+        let row = row.map(|(column, value)| (column.to_string(), value));
+        db.put_row(schema.relation, BTreeMap::from(row))
+    };
+    for SegmentArgs { segment, args } in args {
+        match args {
+            GenericArgs::Angle(args) => {
+                for arg in args {
+                    insert(*segment, ArgumentRow::of(arg))?;
+                }
+            }
+            GenericArgs::Fn { inputs, output } => {
+                let inputs = inputs.iter().map(|id| (ArgumentKind::FunctionParam, id));
+                let output = output.iter().map(|id| (ArgumentKind::FunctionReturn, id));
+                for (kind, id) in inputs.chain(output) {
+                    let child = Some(*id);
+                    insert(
+                        *segment,
+                        ArgumentRow {
+                            child,
+                            ..ArgumentRow::new(kind)
+                        },
+                    )?;
+                }
             }
         }
     }
