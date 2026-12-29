@@ -275,36 +275,22 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
 #[cfg(test)]
 mod typed_tests {
     use super::*;
-    use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
+    use crate::discovery::{Dependencies, Features};
     use crate::parser::nodes::AnyTypeId;
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
     use crate::parser::type_nodes::{TypeNode, types_in};
     use crate::parser::visitor::ActiveCfg;
-    use ploke_core::{CrateId, ItemKind, PackagePath};
+    use ploke_core::{ItemKind, PackagePath};
     use std::path::PathBuf;
+    use std::sync::Arc;
     use uuid::Uuid;
 
     fn test_state() -> VisitorState {
         let namespace = Uuid::new_v4();
         let root = PathBuf::from("/tmp/typed-type-graph-test");
-        let context = CrateContext {
-            id: CrateId::from_root_path(&root),
-            name: "typed_type_graph_test".into(),
-            version: "0.0.0".into(),
-            namespace,
-            root_path: root.clone(),
-            files: vec![root.join("src/lib.rs")],
-            targets: Vec::new(),
-            features: Features::default(),
-            dependencies: Dependencies::default(),
-            dev_dependencies: DevDependencies::default(),
-            workspace_path: None,
-            build_script: false,
-            inputs_hash: None,
-        };
-        let active_cfg = ActiveCfg::from_crate_context(&context).expect("known target");
+        let cfg = ActiveCfg::of_package(&Features::default(), &Dependencies::default(), false);
         let lib = PackagePath::new(&root, &root.join("src/lib.rs")).expect("a path in the package");
-        let mut state = VisitorState::new(namespace, lib, active_cfg);
+        let mut state = VisitorState::new(namespace, lib, Arc::new(cfg.expect("known target")));
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
         state.current_primary_defn_scope.push(module_id.into());

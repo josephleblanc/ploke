@@ -6,6 +6,7 @@ use quote::ToTokens;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     hash::Hasher,
+    sync::Arc,
 };
 use syn::visit::Visit;
 use tracing::instrument;
@@ -16,7 +17,7 @@ mod attribute_processing_syn1;
 mod cfg_attr;
 mod cfg_evaluator;
 #[cfg(feature = "cfg_eval")]
-pub use cfg_evaluator::ActiveCfg;
+pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
 mod state;
@@ -145,24 +146,7 @@ fn should_attempt_legacy_keyword_fallback(
     err.to_string()
         .contains("expected identifier, found keyword")
         && file_content.contains("async")
-        && crate_effective_edition(crate_context)
-            .is_some_and(|edition| edition == cargo_toml::Edition::E2015)
-}
-
-#[cfg(feature = "convert_keyword_2015")]
-fn crate_effective_edition(
-    crate_context: &crate::discovery::CrateContext,
-) -> Option<cargo_toml::Edition> {
-    crate_effective_edition_inner(crate_context)
-}
-
-// Unconditional version for dual-syn dispatch
-pub(crate) fn crate_effective_edition_inner(
-    crate_context: &crate::discovery::CrateContext,
-) -> Option<cargo_toml::Edition> {
-    let manifest_path = crate_context.root_path.join("Cargo.toml");
-    let manifest = cargo_toml::Manifest::from_path(&manifest_path).ok()?;
-    manifest.package.as_ref().map(cargo_toml::Package::edition)
+        && crate_context.edition == cargo_toml::Edition::E2015
 }
 
 #[cfg(feature = "convert_keyword_2015")]
@@ -698,15 +682,6 @@ use {
     uuid::Uuid,
 };
 
-/// The configuration to check items against.
-#[cfg(feature = "cfg_eval")]
-fn active_configuration(
-    crate_context: &crate::discovery::CrateContext,
-) -> Result<ActiveCfg, syn::Error> {
-    ActiveCfg::from_crate_context(crate_context)
-        .map_err(|e| syn::Error::new(proc_macro2::Span::call_site(), e))
-}
-
 /// The names in `conditions` that the configuration cannot decide.
 #[cfg(feature = "cfg_eval")]
 fn undecided_names(
@@ -741,7 +716,7 @@ fn analyze_file_phase2_syn1(
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
         file = parse(&blanked)?;
     }
-    let active_cfg = active_configuration(crate_context)?;
+    let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file_syn1(&file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &conditions);
@@ -860,8 +835,7 @@ pub fn analyze_file_phase2(
     })?;
 
     // Check edition for dual-syn dispatch
-    let edition = crate_effective_edition_inner(crate_context);
-    if edition == Some(cargo_toml::Edition::E2015) {
+    if crate_context.edition == cargo_toml::Edition::E2015 {
         // Use syn1 for Rust 2015 edition (handles bare trait objects)
         return analyze_file_phase2_syn1(
             file_content,
@@ -882,7 +856,7 @@ pub fn analyze_file_phase2(
     }
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
-    let active_cfg = active_configuration(crate_context)?;
+    let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file(&file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &conditions);

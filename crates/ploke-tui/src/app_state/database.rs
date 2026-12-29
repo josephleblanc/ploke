@@ -145,7 +145,7 @@ impl IndexTarget {
             }
             Self::LoadedWorkspace => status.loaded_workspace_root().map(IndexTargetDir::new),
             Self::LoadedCrate(crate_id) => status.loaded_crate(crate_id).map(|loaded| {
-                let loaded_root = &loaded.context.root_path;
+                let loaded_root = &loaded.info.root_path;
                 let member_roots = status.loaded_workspace_member_roots();
                 let is_workspace_member = member_roots.iter().any(|root| root == loaded_root);
 

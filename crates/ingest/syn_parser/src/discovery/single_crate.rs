@@ -18,7 +18,10 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use uuid::Uuid;
+
+use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
 // The old comment block explaining it remains relevant but the constant itself is moved.
@@ -574,7 +577,7 @@ pub struct TargetSelector {
 ///
 /// This struct automatically implements `Send + Sync` because all its members
 /// (`String`, `Uuid`, `PathBuf`, `Vec<PathBuf>`) are `Send + Sync`.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CrateContext {
     /// The unique identifier for this crate, derived from its root path.
     /// This is a path-based UUID that identifies the crate instance.
@@ -604,13 +607,14 @@ pub struct CrateContext {
         reason = "Useful later for resolving dev dependencies"
     )]
     pub dev_dependencies: DevDependencies,
-    /// Location of workspace, if present. Defaults to `None` and skips for serde, not
-    /// reflective of Cargo.toml structure
+    /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
-    /// Whether the package has a build script, which can set `cfg` conditions ploke cannot see.
-    #[serde(default)]
-    pub build_script: bool,
+    /// The edition of the package, inherited from the workspace if the manifest says so.
+    pub edition: cargo_toml::Edition,
+    /// The configuration that decides which items exist.
+    #[serde(serialize_with = "ActiveCfg::write_shared")]
+    pub cfg: Arc<ActiveCfg>,
     /// Hash of the files this crate is parsed from, taken before parsing them. `None` if this did not come
     /// from discovery or a file could not be read: then nothing is known about whether they changed.
     #[serde(skip)]

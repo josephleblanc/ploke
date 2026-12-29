@@ -20,7 +20,6 @@ use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::parser::visitor::ActiveCfg;
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use crate::error::XtaskError;
@@ -380,7 +379,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         .crate_context
         .as_ref()
         .ok_or_else(|| failed(&package, "no crate context"))?;
-    let cfg = ActiveCfg::from_crate_context(context).map_err(|e| failed(&package, e))?;
+    let cfg = &context.cfg;
     // An item that no build has is kept here, so that it is counted as extra.
     let only_in_tests = |cfgs: &[String]| cfg.includes(cfgs) && !cfg.includes_without_tests(cfgs);
 

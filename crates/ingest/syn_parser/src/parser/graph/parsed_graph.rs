@@ -36,7 +36,7 @@ pub enum ParsedGraphError {
     DuplicateRootFile(PathBuf),
 }
 
-#[derive(Debug, Deserialize, serde::Serialize, Clone)]
+#[derive(Debug, serde::Serialize, Clone)]
 pub struct ParsedCodeGraph {
     /// The absolute path of the file that was parsed.
     pub file_path: PathBuf,
@@ -47,7 +47,6 @@ pub struct ParsedCodeGraph {
     /// Crate Context for target crate, such as name, dependencies, etc.
     pub crate_context: Option<CrateContext>,
     /// `cfg` names on items that only the package's build script could decide. They count as unset.
-    #[serde(default)]
     pub undecided_cfgs: BTreeSet<String>,
     /// Files that do not parse, with the error. It counts for the targets that use the file.
     #[serde(skip)]
@@ -658,7 +657,9 @@ impl ParsedCodeGraph {
         let outside = self.files_outside(&files.reached());
 
         // 2. Register the modules under the paths that their declarations give them.
-        let mut tree = ModuleTree::new_from_root(root_module)?;
+        let context = self.crate_context.as_ref();
+        let context = context.ok_or(ParsedGraphError::MissingCrateContext)?;
+        let mut tree = ModuleTree::new_from_root(root_module, context.edition)?;
         for module in self.modules() {
             log_build_tree_processing_module(module);
             let Some(path) = files.path(module.id) else {
@@ -686,9 +687,6 @@ impl ParsedCodeGraph {
                 .map_into::<TreeRelation>()
                 .filter(|relation| !outside_relations.contains(relation)),
         );
-
-        let context = self.crate_context.as_ref();
-        tree.set_edition(context.and_then(crate::parser::visitor::crate_effective_edition_inner));
         Ok((tree, outside))
     }
 

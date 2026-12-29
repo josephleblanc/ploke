@@ -5,6 +5,7 @@ use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::parser::visitor::UnknownTriple;
 use ploke_error::{DiagnosticField, DiagnosticInfo, DiagnosticSite, DiagnosticSpan, SourceSpan};
 use serde::Serialize;
 use toml;
@@ -339,6 +340,8 @@ pub enum DiscoveryError {
 
     #[error("Parent directory for Cargo.toml not found")]
     ParentNotFound { workspace_path: PathBuf },
+    #[error(transparent)]
+    UnknownTriple(#[from] UnknownTriple),
 }
 
 impl DiagnosticInfo for DiscoveryError {
@@ -366,6 +369,7 @@ impl DiagnosticInfo for DiscoveryError {
             DiscoveryError::WorkspacePathMismatch { .. } => "workspace_path_mismatch",
             DiscoveryError::MultipleWorkspacesDetected { .. } => "multiple_workspaces_detected",
             DiscoveryError::ParentNotFound { .. } => "parent_not_found",
+            DiscoveryError::UnknownTriple(_) => "unknown_target_triple",
         }
     }
 
@@ -419,7 +423,7 @@ impl DiagnosticInfo for DiscoveryError {
                 expected_workspace_path,
                 ..
             } => Some(expected_workspace_path.as_path()),
-            DiscoveryError::NonFatalErrors(_) => None,
+            DiscoveryError::NonFatalErrors(_) | DiscoveryError::UnknownTriple(_) => None,
         }
     }
 
@@ -787,6 +791,11 @@ impl From<DiscoveryError> for ploke_error::Error {
                     build_status
                 ),
                 source: None,
+            }
+            .into(),
+            ref err @ DiscoveryError::UnknownTriple(_) => ploke_error::FatalError::PathResolution {
+                path: "TARGET".to_string(),
+                source: Some(Arc::new(err.clone())),
             }
             .into(),
             ref err @ DiscoveryError::ParentNotFound { ref workspace_path } => {

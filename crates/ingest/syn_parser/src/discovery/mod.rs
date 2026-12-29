@@ -5,12 +5,12 @@ pub mod workspace;
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use cargo_toml::Manifest;
 pub use error::*;
 use ploke_core::{CrateId, file_hash::InputsHash};
-use serde::Serialize;
 pub use single_crate::*;
 use single_crate::{
     dependencies_from_cargo_toml, dev_dependencies_from_cargo_toml, features_from_cargo_toml,
@@ -20,6 +20,7 @@ pub use workspace::{
     try_parse_manifest,
 };
 
+use crate::parser::visitor::ActiveCfg;
 use itertools::Itertools as _;
 use tracing::{Level, instrument};
 use walkdir::WalkDir;
@@ -113,6 +114,7 @@ pub fn run_discovery_phase_with_target(
         }
         let dependencies = dependencies_from_cargo_toml(normal);
         let dev_dependencies = dev_dependencies_from_cargo_toml(dev);
+        let cfg = ActiveCfg::of_package(&features, &dependencies, build_script)?;
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
@@ -260,7 +262,8 @@ pub fn run_discovery_phase_with_target(
             features,         // Add the parsed features
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
-            build_script,
+            edition: package.edition(),
+            cfg: Arc::new(cfg),
             inputs_hash,
         };
 
@@ -493,7 +496,7 @@ fn target_precedence_key(target: &TargetSpec) -> (u8, &str) {
 /// context by the parallel parsing phase (Phase 2). If Phase 2 required
 /// concurrent *writes* to this shared structure, `dashmap::DashMap` would be
 /// necessary.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct DiscoveryOutput {
     /// Context information for each successfully discovered crate, keyed by the absolute crate
     /// root path.

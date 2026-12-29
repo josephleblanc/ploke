@@ -421,8 +421,8 @@ impl LoadCmd {
                     .values()
                     .map(|loaded| {
                         (
-                            loaded.context.name.clone(),
-                            loaded.context.root_path.display().to_string(),
+                            loaded.info.name.clone(),
+                            loaded.info.root_path.display().to_string(),
                         )
                     })
                     .collect::<Vec<_>>();

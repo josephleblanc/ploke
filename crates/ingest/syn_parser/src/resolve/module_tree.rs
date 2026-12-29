@@ -263,7 +263,10 @@ impl ModuleTree {
             .unwrap_or(&[]) // Returns &[] if None
     }
 
-    pub fn new_from_root(root: &ModuleNode) -> Result<Self, ModuleTreeError> {
+    pub fn new_from_root(
+        root: &ModuleNode,
+        edition: cargo_toml::Edition,
+    ) -> Result<Self, ModuleTreeError> {
         let root_id = root.id;
         if !root.is_file_based() {
             return Err(ModuleTreeError::RootModuleNotFileBased(root_id));
@@ -282,7 +285,7 @@ impl ModuleTree {
             glob_modules: HashMap::new(),
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
-            paths_from_root: false,
+            paths_from_root: edition == cargo_toml::Edition::E2015,
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -885,11 +888,6 @@ impl ModuleTree {
     /// The module that a glob import reads, once it is linked.
     pub(super) fn module_of_glob(&self, import: ImportNodeId) -> Option<ModuleNodeId> {
         self.glob_modules.get(&import).copied()
-    }
-
-    /// In edition 2015, `use` paths start at the root of the crate.
-    pub(crate) fn set_edition(&mut self, edition: Option<cargo_toml::Edition>) {
-        self.paths_from_root = edition == Some(cargo_toml::Edition::E2015);
     }
 
     /// The module where the path of an import starts, if no keyword says so.

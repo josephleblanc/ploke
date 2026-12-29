@@ -8,12 +8,14 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use cfg_expr::targets::{TargetInfo, get_builtin_target_by_triple};
 use cfg_expr::{Expression, Predicate};
 use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
+use serde::{Serialize, Serializer};
 
-use crate::discovery::{CrateContext, DependencyMap as _};
+use crate::discovery::{Dependencies, DependencyMap as _, Features};
 
 const BARE_ATOMIC: &str = "target_has_atomic";
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
@@ -57,23 +59,37 @@ fn unset_bare_atomic(tokens: TokenStream) -> TokenStream {
 }
 
 /// The configuration that items are checked against.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ActiveCfg {
     features: HashSet<String>,
+    #[serde(serialize_with = "write_triple")]
     target: &'static TargetInfo,
     debug_assertions: bool,
+    /// Whether the package has a build script, which can set conditions ploke cannot see.
     build_script: bool,
 }
 
+fn write_triple<S: Serializer>(target: &TargetInfo, out: S) -> Result<S::Ok, S::Error> {
+    target.triple.as_str().serialize(out)
+}
+
 impl ActiveCfg {
-    /// The package's default features, on the platform named by `$TARGET` or x86-64 Linux.
-    pub fn from_crate_context(context: &CrateContext) -> Result<Self, UnknownTriple> {
+    pub(crate) fn write_shared<S: Serializer>(cfg: &Arc<Self>, out: S) -> Result<S::Ok, S::Error> {
+        cfg.as_ref().serialize(out)
+    }
+
+    /// The default features of a package, on the platform named by `$TARGET` or x86-64 Linux.
+    pub(crate) fn of_package(
+        features: &Features,
+        dependencies: &Dependencies,
+        build_script: bool,
+    ) -> Result<Self, UnknownTriple> {
         let triple = std::env::var("TARGET").unwrap_or_else(|_| DEFAULT_TRIPLE.to_string());
         Ok(Self {
-            features: default_features(context),
+            features: default_features(features, dependencies),
             target: target_info(&triple)?,
             debug_assertions: true,
-            build_script: context.build_script,
+            build_script,
         })
     }
 
@@ -174,8 +190,7 @@ fn target_info(triple: &str) -> Result<&'static TargetInfo, UnknownTriple> {
 }
 
 /// The features Cargo enables when none are requested: `default` and all that it leads to.
-fn default_features(context: &CrateContext) -> HashSet<String> {
-    let table = context.features();
+fn default_features(table: &Features, dependencies: &Dependencies) -> HashSet<String> {
     let mut enabled = HashSet::new();
     let mut queue = Vec::new();
     if table.contains_key("default") {
@@ -191,7 +206,7 @@ fn default_features(context: &CrateContext) -> HashSet<String> {
                 _ if entry.starts_with("dep:") => {}
                 Some((dependency, _)) if dependency.ends_with('?') => {}
                 // `name/feature` also enables an optional dependency, and the feature named after it.
-                Some((dependency, _)) if has_implicit_feature(context, dependency) => {
+                Some((dependency, _)) if has_implicit_feature(table, dependencies, dependency) => {
                     queue.push(dependency)
                 }
                 Some(_) => {}
@@ -203,19 +218,13 @@ fn default_features(context: &CrateContext) -> HashSet<String> {
 }
 
 /// An optional dependency is also a feature, unless the feature table refers to it with `dep:`.
-fn has_implicit_feature(context: &CrateContext, dependency: &str) -> bool {
-    let optional = context
-        .dependencies()
+fn has_implicit_feature(table: &Features, dependencies: &Dependencies, dependency: &str) -> bool {
+    let optional = dependencies
         .get(dependency)
         .and_then(|spec| spec.is_optional())
         .unwrap_or(false);
     let explicit = format!("dep:{dependency}");
-    optional
-        && !context
-            .features()
-            .values()
-            .flatten()
-            .any(|e| *e == explicit)
+    optional && !table.values().flatten().any(|e| *e == explicit)
 }
 
 #[cfg(test)]
@@ -239,7 +248,7 @@ mod tests {
         .unwrap();
         let found = run_discovery_phase(None, &[package.path().to_path_buf()]).unwrap();
         let context = found.crate_contexts.values().next().unwrap();
-        ActiveCfg::from_crate_context(context).unwrap()
+        ActiveCfg::clone(&context.cfg)
     }
 
     /// Every expected answer is what `rustc --print cfg` gives for x86-64 Linux.

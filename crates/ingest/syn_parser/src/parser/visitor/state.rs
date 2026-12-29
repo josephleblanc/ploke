@@ -24,6 +24,7 @@ use {
     crate::parser::nodes::ParamData,
     ploke_core::TrackingHash,
     std::collections::{HashMap, HashSet},
+    std::sync::Arc,
     uuid::Uuid,
 };
 
@@ -53,7 +54,7 @@ pub struct VisitorState {
     pub(crate) cfg_stack: Vec<Vec<String>>,
     /// Active configuration for cfg evaluation
     #[cfg(feature = "cfg_eval")]
-    pub active_cfg: ActiveCfg,
+    pub active_cfg: Arc<ActiveCfg>,
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
@@ -84,7 +85,7 @@ impl VisitorState {
     pub(crate) fn new(
         crate_namespace: Uuid,
         current_file_path: PackagePath,
-        active_cfg: ActiveCfg,
+        active_cfg: Arc<ActiveCfg>,
     ) -> Self {
         Self {
             code_graph: CodeGraph {
