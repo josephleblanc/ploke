@@ -84,7 +84,7 @@ item_rows! {
             "crate",
             "fixture_lamps/src/lib.rs",
             vec!["Form", "shapes::*", "inner", "Nothing", "base"],
-            (22, 0, true),
+            (22, vec![], true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
@@ -97,11 +97,11 @@ item_rows! {
         ..declared("placed", "#[path = \"odd/place.rs\"]\nmod placed;")
     },
     file_shapes: at(ItemKind::Module, SHAPES, ROOT, "shapes")
-        => file("shapes", "fixture_lamps/src/shapes.rs", vec![], (2, 0, false)),
+        => file("shapes", "fixture_lamps/src/shapes.rs", vec![], (2, vec![], false)),
     // Linking gives this file its name from `mod placed;`.
     file_placed: at(ItemKind::Module, "src/odd/place.rs", &["crate", "odd"], "place") => ExpectedModuleNode {
         path: vec!["crate", "odd", "place"],
-        ..file("place", "fixture_lamps/src/odd/place.rs", vec![], (3, 0, false))
+        ..file("place", "fixture_lamps/src/odd/place.rs", vec![], (3, vec![], false))
     },
     inline_inner: at(ItemKind::Module, SHAPES, IN_SHAPES, "inner") => ExpectedModuleNode {
         docstring: Some("Hidden."),

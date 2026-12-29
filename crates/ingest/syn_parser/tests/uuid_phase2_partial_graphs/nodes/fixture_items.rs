@@ -5,6 +5,7 @@ use crate::common::ParanoidArgs;
 use crate::common::item_rows;
 use crate::common::rows::*;
 use ploke_core::ItemKind;
+use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::expected::{ExpectedModuleKind, ItemText};
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::VisibilityKind::{self, Crate, Inherited, Public, Restricted};
@@ -148,12 +149,20 @@ pub fn declared(name: &'static str, all: &'static str) -> ExpectedModuleNode {
     }
 }
 
-/// A file, with the number of its items, of its `#![..]`, and whether it starts with `//!`.
+/// One `#![allow(..)]` for each name.
+fn allowed(names: &[&str]) -> Vec<Attribute> {
+    names
+        .iter()
+        .map(|name| attribute("allow", &[name]))
+        .collect()
+}
+
+/// A file, with the number of its items, its `#![..]`, and whether it starts with `//!`.
 pub fn file(
     name: &'static str,
     file_path: &'static str,
     imports: Vec<&'static str>,
-    (items_count, file_attrs_count, file_docs_is_some): (usize, usize, bool),
+    (items_count, file_attrs, file_docs_is_some): (usize, Vec<Attribute>, bool),
 ) -> ExpectedModuleNode {
     ExpectedModuleNode {
         visibility: Inherited,
@@ -162,7 +171,7 @@ pub fn file(
         module_def: ExpectedModuleKind::FileBased {
             file_path,
             items_count,
-            file_attrs_count,
+            file_attrs,
             file_docs_is_some,
         },
         ..declared(name, "")
@@ -192,7 +201,7 @@ item_rows! {
     root_of_fixture_nodes: module("src/lib.rs", &[], "crate") => ExpectedModuleNode {
         path: vec!["crate"],
         visibility: Public,
-        ..file("crate", "fixture_nodes/src/lib.rs", vec![], (9, 0, false))
+        ..file("crate", "fixture_nodes/src/lib.rs", vec![], (9, vec![], false))
     },
     declares_const_static: module("src/lib.rs", ROOT, "const_static") => declared("const_static", "pub mod const_static;"),
     declares_enums: module("src/lib.rs", ROOT, "enums") => declared("enums", "pub mod enums;"),
@@ -204,10 +213,10 @@ item_rows! {
     declares_type_alias: module("src/lib.rs", ROOT, "type_alias") => declared("type_alias", "pub mod type_alias;"),
     declares_unions: module("src/lib.rs", ROOT, "unions") => declared("unions", "pub mod unions;"),
     file_const_static: module("src/const_static.rs", ROOT, "const_static")
-        => file("const_static", "src/const_static.rs", vec![], (22, 2, true)),
+        => file("const_static", "src/const_static.rs", vec![], (22, allowed(&["dead_code", "unused_mut"]), true)),
     // Without `CfgEnum`, whose feature is off.
-    file_enums: module("src/enums.rs", ROOT, "enums") => file("enums", "src/enums.rs", vec![], (16, 0, false)),
-    file_impls: module("src/impls.rs", ROOT, "impls") => file("impls", "src/impls.rs", vec!["Debug"], (21, 0, false)),
+    file_enums: module("src/enums.rs", ROOT, "enums") => file("enums", "src/enums.rs", vec![], (16, vec![], false)),
+    file_impls: module("src/impls.rs", ROOT, "impls") => file("impls", "src/impls.rs", vec!["Debug"], (21, vec![], false)),
     file_imports: module("src/imports.rs", ROOT, "imports") => file(
         "imports",
         "src/imports.rs",
@@ -218,16 +227,16 @@ item_rows! {
             "CfgStructAlias", "CfgTraitAlias", "crate::traits::*", "std::env::*", "SubItem", "AttributedStruct",
             "SimpleId", "Duration", "serde", "SerdeAlias",
         ],
-        // The imports, 3 modules and 5 functions.
-        (40, 2, true),
+        // The imports, 3 modules and 5 functions. Arguments are kept as tokens, so with spaces.
+        (40, allowed(&["unused_imports", "clippy :: single_component_path_imports"]), true),
     ),
     file_macros: module("src/macros.rs", ROOT, "macros")
-        => file("macros", "src/macros.rs", vec!["documented_macro"], (5, 1, true)),
-    file_structs: module("src/structs.rs", ROOT, "structs") => file("structs", "src/structs.rs", vec![], (7, 0, false)),
-    file_traits: module("src/traits.rs", ROOT, "traits") => file("traits", "src/traits.rs", vec!["Debug"], (20, 0, false)),
+        => file("macros", "src/macros.rs", vec!["documented_macro"], (5, allowed(&["unused_macros"]), true)),
+    file_structs: module("src/structs.rs", ROOT, "structs") => file("structs", "src/structs.rs", vec![], (7, vec![], false)),
+    file_traits: module("src/traits.rs", ROOT, "traits") => file("traits", "src/traits.rs", vec!["Debug"], (20, vec![], false)),
     file_type_alias: module("src/type_alias.rs", ROOT, "type_alias")
-        => file("type_alias", "src/type_alias.rs", vec![], (20, 0, false)),
-    file_unions: module("src/unions.rs", ROOT, "unions") => file("unions", "src/unions.rs", vec![], (9, 0, false)),
+        => file("type_alias", "src/type_alias.rs", vec![], (20, vec![], false)),
+    file_unions: module("src/unions.rs", ROOT, "unions") => file("unions", "src/unions.rs", vec![], (9, vec![], false)),
     inline_in_const_static: module("src/const_static.rs", &["crate", "const_static"], "inner_mod")
         => inline(vec!["crate", "const_static", "inner_mod"], Inherited, text("mod inner_mod {", "\n}"), vec![], 2),
     inline_in_impls: module("src/impls.rs", &["crate", "impls"], "inner")
@@ -269,7 +278,7 @@ item_rows! {
         => ExpectedModuleNode {
             path: vec!["crate"],
             visibility: Public,
-            ..file("crate", "fixture_proc_macros/src/lib.rs", vec!["TokenStream"], (4, 0, true))
+            ..file("crate", "fixture_proc_macros/src/lib.rs", vec!["TokenStream"], (4, vec![], true))
         },
 }
 

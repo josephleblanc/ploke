@@ -198,7 +198,7 @@ pub enum ExpectedModuleKind {
     FileBased {
         file_path: &'static str,
         items_count: usize,
-        file_attrs_count: usize,
+        file_attrs: Vec<Attribute>,
         file_docs_is_some: bool,
     },
     Inline {
@@ -226,7 +226,7 @@ impl HasExpected for ModuleKind {
                 Row::FileBased {
                     file_path: path_end,
                     items_count,
-                    file_attrs_count,
+                    file_attrs: row_attrs,
                     file_docs_is_some,
                 },
             ) => {
@@ -235,10 +235,10 @@ impl HasExpected for ModuleKind {
                 items
                     .len()
                     .compare(items_count, &place("items_count"), found);
-                let attrs = file_attrs.len();
-                attrs.compare(file_attrs_count, &place("file_attrs_count"), found);
+                file_attrs.compare(row_attrs, &place("file_attrs"), found);
                 docs.compare(file_docs_is_some, &place("file_docs_is_some"), found);
             }
+            // The span is that of the module, which its row gives.
             (Self::Inline { items, span: _ }, Row::Inline { items_count }) => {
                 items
                     .len()
@@ -246,6 +246,7 @@ impl HasExpected for ModuleKind {
             }
             (
                 Self::Declaration {
+                    // The same.
                     declaration_span: _,
                     // Set when the files are linked, after what these tables describe.
                     resolved_definition: _,

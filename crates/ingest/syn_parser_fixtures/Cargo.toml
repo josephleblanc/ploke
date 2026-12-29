@@ -21,8 +21,9 @@ log = { workspace = true }
 env_logger = "0.11"
 
 [features]
-# As in `syn_parser`: whoever turns `typed_type_graph` on there turns it on here.
-default = ["type_bearing_ids"]
+# `typed_type_graph` is a default because `type_use_resolution.rs`, the module without it, needs
+# `syn_parser::resolve::type_resolution`, which no longer exists (F110).
+default = ["type_bearing_ids", "typed_type_graph"]
 type_bearing_ids = []
 typed_type_graph = ["syn_parser/typed_type_graph"]
 verbose_debug = []

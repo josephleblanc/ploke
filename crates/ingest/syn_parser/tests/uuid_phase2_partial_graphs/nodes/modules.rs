@@ -36,7 +36,7 @@
 //!     *   `module_def: ExpectedModuleKind`: Excellent coverage (all three variants `FileBased`, `Inline`, `Declaration` are tested).
 //!     *   `expected_file_path_suffix: Option<&'static str>`: Excellent coverage (checked for `FileBased` modules, `None` for others).
 //!     *   `items_count: usize`: Good coverage (various counts, including 0 for declarations, and counts for items within file-based and inline modules).
-//!     *   `file_attrs_count: usize`: Good coverage (tested for `main.rs` which has `#![allow(unused)]`).
+//!     *   `file_attrs: Vec<Attribute>`: Good coverage (tested for `main.rs` which has `#![allow(unused)]`).
 //!     *   `file_docs_is_some: bool`: Good coverage (tested for `main.rs` which has `//! ...`).
 //! *   `cfgs: Vec<String>`: Fair coverage (tested `#[cfg(test)]` on `inline_pub_mod`). More complex `cfg` attributes or combinations are not explicitly tested.
 //!
@@ -50,10 +50,10 @@
 //!
 //! Testing `ModuleNode`s has several unique aspects:
 //!
-//! *   **`ModuleKind` Variants:** The core distinction is between `FileBased`, `Inline`, and `Declaration` modules. `ExpectedModuleNode` uses `ExpectedModuleKind` with its fields (`file_path`, `items_count`, `file_attrs_count`, `file_docs_is_some`) to verify these.
+//! *   **`ModuleKind` Variants:** The core distinction is between `FileBased`, `Inline`, and `Declaration` modules. `ExpectedModuleNode` uses `ExpectedModuleKind` with its fields (`file_path`, `items_count`, `file_attrs`, `file_docs_is_some`) to verify these.
 //! *   **Declarations vs. Definitions:** The parser creates distinct `ModuleNode`s for a module declaration (`mod foo;`) and its definition (e.g., `foo.rs` or `mod foo {}`). Tests verify properties specific to each, like `tracking_hash` presence or `imports_count` (declarations should have 0).
 //! *   **`#[path]` Attribute:** The `logical_name` test case specifically covers a `mod logical_name;` declaration with a `#[path = "custom_path/real_file.rs"]` attribute. The test for the `Declaration` node checks for this attribute, while the test for the `FileBased` definition node (`real_file`) verifies its file-derived path and name.
-//! *   **File-Level vs. Item-Level Metadata:** For `FileBased` modules, `ModuleNode.module_def.FileBased.file_attrs` and `file_docs` capture `#![...]` and `//!` from the module's file. These are distinct from attributes/docs on the `mod item;` itself (which are on `ModuleNode.attributes` and `ModuleNode.docstring`). `ExpectedModuleNode` checks these via `file_attrs_count` and `file_docs_is_some`.
+//! *   **File-Level vs. Item-Level Metadata:** For `FileBased` modules, `ModuleNode.module_def.FileBased.file_attrs` and `file_docs` capture `#![...]` and `//!` from the module's file. These are distinct from attributes/docs on the `mod item;` itself (which are on `ModuleNode.attributes` and `ModuleNode.docstring`). `ExpectedModuleNode` checks these via `file_attrs` and `file_docs_is_some`.
 //! *   **`items` Field:** `ExpectedModuleNode.items_count` verifies the number of `PrimaryNodeId`s directly contained within a module's definition. The `paranoid_test_fields_and_values!` macro also asserts the `SyntacticRelation::Contains` between the parent module and the tested node.
 //! *   **`imports` and `exports`:** `imports_count` checks the number of `ImportNode`s parsed directly within the module. `exports_count` is for re-exported `ImportNodeId`s, which are not populated in Phase 2.
 //!
@@ -127,7 +127,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/top_pub_mod.rs",
                 items_count: 6, // top_pub_func, duplicate_name, top_pub_priv_func, mod nested_pub, mod nested_priv, mod path_visible_mod
-                file_attrs_count: 0, // No file-level attributes in top_pub_mod.rs
+                file_attrs: vec![], // No file-level attributes in top_pub_mod.rs
                 file_docs_is_some: false, // No file-level doc comments in top_pub_mod.rs
             },
             cfgs: vec![],
@@ -211,7 +211,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/top_priv_mod.rs",
                 items_count: 4, // nested_pub_in_priv decl, nested_priv_in_priv decl, top_priv_func, top_priv_priv_func
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -224,7 +224,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/crate_visible_mod.rs",
                 items_count: 3, // crate_vis_func, nested_priv decl, nested_crate_vis decl
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -237,7 +237,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/custom_path/real_file.rs",
                 items_count: 2, // item_in_real_file, nested_in_real_file decl
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -250,7 +250,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/mod.rs",
                 items_count: 6, // example_submod decl, example_private_submod decl, mod_sibling_one decl, mod_sibling_two decl, mod mod_sibling_private, item_in_example_mod
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -277,7 +277,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_submod/mod.rs",
                 items_count: 4, // submod_sibling_one, submod_sibling_private, submod_sibling_two, item_in_example_submod
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -297,7 +297,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/main.rs",
                 items_count: 13, // example_mod, top_pub_mod, top_priv_mod, crate_visible_mod, logical_name, inline_pub_mod, inline_priv_mod, main_pub_func, main_priv_func, reexported_func (ImportNode), duplicate_name, main, use std::path::Path (ImportNode)
-                file_attrs_count: 1, // #![allow(unused)]
+                file_attrs: vec![attribute("allow", &["unused"])],
                 file_docs_is_some: true, // //! This is the crate root doc comment.
             },
             cfgs: vec![], // No cfgs on the crate module item itself
@@ -330,7 +330,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/mod.rs",
                 items_count: 2, // pub mod deeply_nested_file; fn item_in_deeply_nested_mod
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],
@@ -355,7 +355,7 @@ lazy_static! {
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/deeply_nested_file.rs",
                 items_count: 1, // fn item_in_deeply_nested_file
-                file_attrs_count: 0,
+                file_attrs: vec![],
                 file_docs_is_some: false,
             },
             cfgs: vec![],

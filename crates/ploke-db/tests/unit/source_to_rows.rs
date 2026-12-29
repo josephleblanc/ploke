@@ -284,6 +284,8 @@ fn every_row_of_a_package() {
     let mut missing = Vec::new();
     // One by one, so that a row stored twice is noticed.
     for line in include_str!("source_to_rows.txt").lines() {
+        // After `//`: the finding, if the parser or the schema gives a wrong or incomplete value.
+        let line = line.split("  // ").next().unwrap_or(line);
         match extra.iter().position(|found| found == line) {
             Some(place) => drop(extra.swap_remove(place)),
             None => missing.push(line),
@@ -295,6 +297,26 @@ fn every_row_of_a_package() {
         missing.is_empty() && extra.is_empty(),
         "missing:\n  {missing}\nnot expected:\n  {extra}"
     );
+}
+
+#[test]
+#[ignore = "F123: fields, variants, impls and imports have no place for a doc comment"]
+fn every_doc_comment_is_stored() {
+    let root = ploke_common::fixtures_crates_dir().join("fixture_lamps");
+    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
+    let trees = output.extract_module_trees();
+    let db = Database::init_with_schema().expect("database");
+    let graph = output.extract_merged_graph().expect("a graph");
+    db.store_crate(graph, &trees).expect("stored");
+    let stored = lines(&Tables::read(&db)).join("\n");
+    let mut lost = Vec::new();
+    for file in ["src/lib.rs", "src/shapes.rs", "src/odd/place.rs"] {
+        let source = std::fs::read_to_string(root.join(file)).expect("source");
+        let comments = source.split("/// ").skip(1);
+        let comments = comments.map(|after| after.lines().next().expect("a line").to_string());
+        lost.extend(comments.filter(|text| !stored.contains(&format!("docstring=\"{text}"))));
+    }
+    assert!(lost.is_empty(), "in no table: {lost:?}");
 }
 
 variants!(role: TypeUseRole {

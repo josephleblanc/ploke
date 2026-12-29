@@ -724,12 +724,7 @@ impl ParsedCodeGraph {
     /// - edited by JL Jul 28, 2025 (added limitation re: secondary nodes)
     #[instrument(target = TRACE_TARGET_PRUNE, skip_all, fields(self.file_path = ?self.file_path.as_path()), level = Level::DEBUG)]
     fn prune(&mut self, pruned_items: PruningResult) -> Result<(), SynParserError> {
-        // WARN: We are pruning all the unused items from the unlinked files, but that does not
-        // include the unused types currently, meaning we could be ending up with unlinked types?
-        // - Look into handling this problem within the way ModuleTree is handling types. It might
-        // cause an issue later when we try to handle Canonical type ids, or earlier if there is
-        // some behavior that relies on all items in the graph having a relation, and then there is
-        // no relation found with type nodes (which I don't think we currently guarentee?).
+        // The types of the unlinked files are dropped in `merge_targets`.
         // NOTE: There are smarter ways of doing the below, this is just the easiest to write. We
         // could also be going through the children of the modules being removed, but I'd rather be
         // inefficient and hamfisted for now. Improve this later.

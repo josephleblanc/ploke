@@ -125,11 +125,11 @@ The order of unattended work is in [RUN.md](RUN.md).
 
 Pattern (owner): the existing macros that regenerate the node ID and compare exact values, such as `paranoid_test_fields_and_values!` with its `ParanoidArgs` and `Expected*Node` tables. Use or extend them for the remaining gaps where possible.
 
-- [ ] 8.1 Port the switched-off tests worth keeping: type aliases, unions, macros and struct fields first. List and grouping: [test-triage.md](test-triage.md). Delete none without the owner
-- [ ] 8.2 Item kinds without an `Expected*Node`: impls (`nodes/impls.rs` is a stub), macros, associated consts and types
-- [ ] 8.3 Values the macros do not compare: text ranges (`verify_span` in `tests/common/mod.rs` has no caller), names and types of fields and parameters, hash values
-- [ ] 8.4 Expected values for cases the fixtures already contain: functions with a doc comment (`file_dir_detection`, mock `serde`), structs and methods under a `cfg` (`fixture_conflation`)
-- [ ] 8.5 Proposed, not decided: share the tables behind a test-only feature, and compare the stored rows of the same fixtures with them
+- [x] 8.1 (2026-12-29, see [design-pipeline-tests.md](design-pipeline-tests.md)) Port the switched-off tests worth keeping: type aliases, unions, macros and struct fields first. List and grouping: [test-triage.md](test-triage.md). Delete none without the owner
+- [x] 8.2 (2026-12-29, see [design-pipeline-tests.md](design-pipeline-tests.md)) Item kinds without an `Expected*Node`: impls (`nodes/impls.rs` is a stub), macros, associated consts and types
+- [x] 8.3 (2026-12-29, see [design-pipeline-tests.md](design-pipeline-tests.md)) Values the macros do not compare: text ranges (`verify_span` in `tests/common/mod.rs` has no caller), names and types of fields and parameters, hash values
+- [x] 8.4 (2026-12-29, see [design-pipeline-tests.md](design-pipeline-tests.md)) Expected values for cases the fixtures already contain: functions with a doc comment (`file_dir_detection`, mock `serde`), structs and methods under a `cfg` (`fixture_conflation`)
+- [x] 8.5 (2026-12-29, see [design-pipeline-tests.md](design-pipeline-tests.md)) Proposed, not decided: share the tables behind a test-only feature, and compare the stored rows of the same fixtures with them
 - [ ] 8.6 Proposed, not decided: compare links with rustc in `cargo xtask compare-rustc`, and add a small fixture for each fault found
 
 Problems in the macros themselves, read from the code on 2026-12-29 (under discussion, nothing changed):

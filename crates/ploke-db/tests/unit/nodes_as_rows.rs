@@ -3,17 +3,22 @@
 //! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
 //! says why it is not.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use cozo::{DataValue, UuidWrapper};
 use ploke_common::fixtures_crates_dir;
+use ploke_core::file_hash::FileHash;
 use ploke_db::Database;
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
+use syn_parser::resolve::module_tree::ModuleTree;
 use uuid::Uuid;
 
-use super::source_to_rows::{Row, Tables};
+use super::source_to_rows::Tables;
 
-/// The tables whose rows come from the nodes themselves. `source_to_rows` checks those for types and edges.
+/// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `source_to_rows` checks the tables of types.
 const TABLES: [&str; 21] = [
     "function",
     "method",
@@ -422,11 +427,12 @@ impl Expected {
             ModuleKind::FileBased {
                 items,
                 file_path,
-                file_hash,
+                file_hash: _, // made again from the file
                 file_attrs,
                 file_docs,
             } => {
                 let items = items.iter().map(|id| node(*id)).collect();
+                let file_hash = FileHash::from_bytes(&std::fs::read(file_path).expect("the file"));
                 let values = vec![
                     ("owner_id", node(*id)),
                     ("file_path", string(file_path.to_str().expect("path"))),
@@ -456,14 +462,14 @@ impl Expected {
     }
 }
 
-fn expected(graph: &CodeGraph, namespace: Uuid) -> Vec<String> {
+fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<String> {
     let CodeGraph {
         functions,
         defined_types,
         type_graph: _, // the tables of types
         impls,
         traits,
-        relations: _, // `syntax_edge`
+        relations,
         modules,
         consts,
         statics,
@@ -665,6 +671,22 @@ fn expected(graph: &CodeGraph, namespace: Uuid) -> Vec<String> {
         ]);
         all.row("import", values);
     }
+    // Some links only the trees have, and some they share.
+    let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());
+    let relations: BTreeSet<_> = of_trees
+        .map(|link| *link.rel())
+        .chain(relations.iter().copied())
+        .collect();
+    for relation in relations {
+        let printed = format!("{relation:?}");
+        let kind = printed.split(' ').next().expect("the name of the variant");
+        let values = vec![
+            ("relation_kind", string(kind)),
+            ("source_id", node(relation.source())),
+            ("target_id", node(relation.target())),
+        ];
+        all.row("syntax_edge", values);
+    }
     all.0
 }
 
@@ -672,9 +694,14 @@ fn stored(tables: &Tables) -> Vec<String> {
     let mut rows = Vec::new();
     for table in TABLES.into_iter().chain(OTHER_GENERICS) {
         for row in tables.of(table) {
-            let row: Row = row.clone();
-            put(&mut rows, table, row);
+            put(&mut rows, table, row.clone());
         }
+    }
+    for row in tables.of("syntax_edge") {
+        let mut row = row.clone();
+        // These two repeat the kind of the relation. `source_to_rows` has each of them.
+        assert!(row.remove("source_kind").is_some() && row.remove("target_kind").is_some());
+        put(&mut rows, "syntax_edge", row);
     }
     rows
 }
@@ -696,12 +723,12 @@ fn without(left: &[String], right: &[String]) -> Vec<String> {
     only
 }
 
-fn assert_stored(fixture: &str) {
-    let root = fixtures_crates_dir().join(fixture);
-    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
+fn assert_stored(root: &Path) {
+    let fixture = root.display();
+    let mut output = syn_parser::try_run_phases_and_merge(root).expect("parsed");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
-    let expected = expected(&graph.graph, graph.crate_namespace);
+    let expected = expected(&graph.graph, &trees, graph.crate_namespace);
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
     let stored = stored(&Tables::read(&db));
@@ -718,16 +745,15 @@ fn assert_stored(fixture: &str) {
     );
 }
 
-/// Together they have every kind of node.
 #[test]
 fn every_value_of_every_node_is_stored() {
-    for fixture in [
-        "fixture_lamps",
-        "fixture_nodes",
-        "fixture_types",
-        "fixture_proc_macros",
-        "file_dir_detection",
-    ] {
-        assert_stored(fixture);
+    let folders = std::fs::read_dir(fixtures_crates_dir()).expect("fixtures");
+    let folders = folders.map(|entry| entry.expect("entry").path());
+    let packages: Vec<_> = folders
+        .filter(|folder| folder.join("Cargo.toml").exists())
+        .collect();
+    assert!(!packages.is_empty());
+    for package in packages {
+        assert_stored(&package);
     }
 }
