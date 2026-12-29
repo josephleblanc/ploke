@@ -1,6 +1,8 @@
 use cozo::{DataValue, Db, MemStorage};
 use ploke_db::{Database, DbError, TypeRelationKind, TypeUseCoordinate, TypeUseRole, to_uuid};
+use ploke_test_tables::{PerFixture, merged_fixture};
 use ploke_transform::{schema::create_schema_all, transform::transform_parsed_graph};
+use syn_parser::{ModuleTree, ParsedCodeGraph};
 use uuid::Uuid;
 
 pub(super) enum TypePathDepth {
@@ -8,11 +10,15 @@ pub(super) enum TypePathDepth {
     Min(u32),
 }
 
-pub(super) fn setup_typed_fixture_db(fixture: &'static str) -> Result<Database, DbError> {
-    setup_typed_db_from_parser_output(
-        syn_parser::merge_parsed_files(ploke_test_utils::test_run_phases_and_collect(fixture))
-            .map_err(|err| DbError::QueryExecution(err.to_string()))?,
-    )
+/// The stored fixture, made once and shared. A test that writes takes [`own_typed_fixture_db`].
+pub(super) fn setup_typed_fixture_db(fixture: &str) -> Result<&'static Database, DbError> {
+    static STORED: PerFixture<Result<Database, DbError>> = PerFixture::new(own_typed_fixture_db);
+    STORED.get(fixture).as_ref().map_err(DbError::clone)
+}
+
+pub(super) fn own_typed_fixture_db(fixture: &str) -> Result<Database, DbError> {
+    let (graph, trees) = merged_fixture(fixture);
+    store_graph(graph.clone(), trees)
 }
 
 pub(super) fn setup_typed_corpus_db(corpus_dir: &'static str) -> Result<Database, DbError> {
@@ -32,14 +38,17 @@ pub(super) fn setup_typed_backup_db(
 fn setup_typed_db_from_parser_output(
     mut output: syn_parser::ParserOutput,
 ) -> Result<Database, DbError> {
-    let db = Db::new(MemStorage::default()).expect("in-memory cozo db");
-    db.initialize().expect("initialize cozo db");
-    create_schema_all(&db).map_err(|err| DbError::QueryExecution(err.to_string()))?;
-
     let merged = output
         .extract_merged_graph()
         .ok_or_else(|| DbError::QueryExecution("parser output missing merged graph".into()))?;
-    transform_parsed_graph(&db, merged, &output.extract_module_trees())
+    store_graph(merged, &output.extract_module_trees())
+}
+
+fn store_graph(graph: ParsedCodeGraph, trees: &[ModuleTree]) -> Result<Database, DbError> {
+    let db = Db::new(MemStorage::default()).expect("in-memory cozo db");
+    db.initialize().expect("initialize cozo db");
+    create_schema_all(&db).map_err(|err| DbError::QueryExecution(err.to_string()))?;
+    transform_parsed_graph(&db, graph, trees)
         .map_err(|err| DbError::QueryExecution(err.to_string()))?;
 
     Ok(Database::new(db))

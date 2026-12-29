@@ -33,8 +33,8 @@
 //!
 //! - Parser fixture ingestion supplies source coordinates for each where
 //!   subject and bound.
-//! - `setup_typed_fixture_db` reparses the focused fixture and runs the
-//!   transform before each DB assertion, so `direct_roots`, `reachability`,
+//! - `setup_typed_fixture_db` parses the focused fixture and runs the
+//!   transform once for each test program, so `direct_roots`, `reachability`,
 //!   `fixed_rules`, and `invariants` are parser -> transform -> database
 //!   contracts, not hand-inserted DB fixtures.
 //! - `direct_roots` pins the persisted DB coordinate model:
@@ -95,4 +95,5 @@ mod invariants;
 mod matrix;
 mod reachability;
 mod related_owners;
+mod variants;
 mod wishlist_contracts;
