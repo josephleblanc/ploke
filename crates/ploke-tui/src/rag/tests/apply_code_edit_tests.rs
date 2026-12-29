@@ -59,7 +59,8 @@ fn restore_fixture() {
     });
 }
 
-struct FixtureRestoreGuard {
+/// Every test in this binary that reads or edits `structs.rs` of `fixture_nodes` must hold this.
+pub(crate) struct FixtureRestoreGuard {
     _lock: MutexGuard<'static, ()>,
 }
 
@@ -69,7 +70,7 @@ fn fixture_lock() -> &'static Mutex<()> {
 }
 
 impl FixtureRestoreGuard {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let lock = fixture_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());

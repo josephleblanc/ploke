@@ -1,7 +1,6 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::{Mutex as StdMutex, OnceLock};
 
 use cozo::DataValue;
 use ploke_db::Database;
@@ -23,27 +22,27 @@ use tui::app_state::{
 use tui::chat_history::ChatHistory;
 use tui::event_bus::{EventBus, EventBusCaps};
 
-fn fixture_lock() -> &'static StdMutex<()> {
-    static LOCK: OnceLock<StdMutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| StdMutex::new(()))
-}
-
-struct FileRestoreGuard {
-    path: PathBuf,
-    original: String,
-}
-
-impl FileRestoreGuard {
-    fn new(path: PathBuf) -> Self {
-        let original = std::fs::read_to_string(&path).expect("read original fixture file");
-        Self { path, original }
+/// A copy of `ws_fixture_01`. The tests here edit its files, and other tests read the original.
+fn private_workspace() -> (tempfile::TempDir, PathBuf) {
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("create directory of the copy");
+        for entry in std::fs::read_dir(from).expect("read fixture directory") {
+            let source = entry.expect("fixture entry").path();
+            let copy = to.join(source.file_name().expect("fixture entry name"));
+            if source.is_dir() {
+                copy_dir(&source, &copy);
+            } else {
+                std::fs::copy(&source, &copy).expect("copy fixture file");
+            }
+        }
     }
-}
-
-impl Drop for FileRestoreGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::write(&self.path, &self.original);
-    }
+    let dir = tempfile::tempdir().expect("temp workspace");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical workspace root");
+    copy_dir(
+        &workspace_root().join("tests/fixture_workspace/ws_fixture_01"),
+        &root,
+    );
+    (dir, root)
 }
 
 fn build_state() -> Arc<AppState> {
@@ -121,11 +120,8 @@ fn function_exists(db: &Database, function_name: &str) -> bool {
 /// refreshes stale members without dropping embeddings from untouched members.
 #[tokio::test]
 async fn workspace_status_and_update_operate_per_loaded_crate() {
-    let _lock = fixture_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let repo_root = workspace_root();
-    let workspace_root = repo_root.join("tests/fixture_workspace/ws_fixture_01");
+    let (_dir, workspace_root) = private_workspace();
     let changed_member = workspace_root.join("member_root/src/lib.rs");
-    let _restore_guard = FileRestoreGuard::new(changed_member.clone());
 
     let state = build_state();
     let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
@@ -212,12 +208,9 @@ async fn workspace_status_and_update_operate_per_loaded_crate() {
 /// changed file instead of scanning whichever crate is currently focused.
 #[tokio::test]
 async fn targeted_scan_refreshes_changed_member_independent_of_focus() {
-    let _lock = fixture_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let repo_root = workspace_root();
-    let workspace_root = repo_root.join("tests/fixture_workspace/ws_fixture_01");
+    let (_dir, workspace_root) = private_workspace();
     let focused_member = workspace_root.join("member_root");
     let changed_member_file = workspace_root.join("nested/member_nested/src/lib.rs");
-    let _restore_guard = FileRestoreGuard::new(changed_member_file.clone());
 
     let state = build_state();
     let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
@@ -375,11 +368,8 @@ async fn a_broken_test_is_left_out_with_a_message() {
 /// silently absorbing added or removed members.
 #[tokio::test]
 async fn workspace_status_reports_workspace_member_drift() {
-    let _lock = fixture_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let repo_root = workspace_root();
-    let workspace_root = repo_root.join("tests/fixture_workspace/ws_fixture_01");
+    let (_dir, workspace_root) = private_workspace();
     let manifest_path = workspace_root.join("Cargo.toml");
-    let _restore_guard = FileRestoreGuard::new(manifest_path.clone());
 
     let state = build_state();
     let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));

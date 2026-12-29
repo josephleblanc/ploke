@@ -128,6 +128,8 @@ Using `fixture_nodes` + Backup DB (Pattern)
 - Prefer realistic tests against the well-known `fixture_nodes` crate:
   - Path: `tests/fixture_crates/fixture_nodes`
   - If a test mutates files, restore from `tests/fixture_crates/fixture_nodes_copy` on teardown or panic to keep runs hermetic.
+  - Tests run at the same time. A test that reads or edits `src/structs.rs` in the `ploke-tui` library must hold `FixtureRestoreGuard`.
+  - For other fixtures, edit a copy in a temporary directory, not the tracked files. See `private_workspace` in `workspace_status_update.rs`.
 - Use the backed-up, parsed and embedded database to validate canonical edits without live indexing costs:
   - Path: `tests/backup_dbs/fixture_nodes_bfc25988-15c1-5e58-9aa8-3d33b5e58b92`
   - This DB is heavily validated in `syn_parser` (fields and NodeId v5 UUID regeneration), making it a strong ground truth.

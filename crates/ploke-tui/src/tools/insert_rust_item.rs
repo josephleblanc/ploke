@@ -667,6 +667,7 @@ lazy_static::lazy_static! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rag::tests::apply_code_edit_tests::FixtureRestoreGuard;
     use crate::{EventPriority, test_utils::new_test_harness::AppHarness};
     use uuid::Uuid;
 
@@ -693,6 +694,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[cfg(feature = "test_harness")]
     async fn insert_rust_item_stages_file_scope_edit() {
+        let _fixture_guard = FixtureRestoreGuard::new();
         let harness = AppHarness::spawn().await.expect("spawn harness");
         let request_id = Uuid::new_v4();
         let call_id = ploke_core::ArcStr::from("test_insert_rust_item");

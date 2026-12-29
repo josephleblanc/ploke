@@ -645,4 +645,8 @@ Release build, median. The first three columns are `ploke-tui` alone, the last t
 
 `paths_from_id` (6.5 s) and `get_unembedded_node_data` (1.6 s) are unchanged; only tests use them. What still grows with the graph is the one pass over the link table.
 
-**F106. Two integration tests of `ploke-tui` disturb each other.** `targeted_scan_refreshes_changed_member_independent_of_focus` renames `nested_value` in the tracked `ws_fixture_01` for a moment, and `workspace_load_crates_conflict_preserves_runtime_state` reads that name. Each file has its own `fixture_lock`. On 2026-12-29 the second one failed in 5 of 9 runs; without the first, in none of 8. Not fixed. It belongs to F22.
+**F106. Two integration tests of `ploke-tui` disturb each other.** `targeted_scan_refreshes_changed_member_independent_of_focus` renames `nested_value` in the tracked `ws_fixture_01` for a moment, and `workspace_load_crates_conflict_preserves_runtime_state` reads that name. Each file has its own `fixture_lock`. On 2026-12-29 the second one failed in 5 of 9 runs; without the first, in none of 8.
+*Fixed 2026-12-29:* the three tests in `workspace_status_update.rs` edit a copy in a temporary directory, so nothing changes `ws_fixture_01` any more.
+The same fault in the library tests: `insert_rust_item_stages_file_scope_edit` read `structs.rs` of `fixture_nodes` while the edit tests changed it. It failed in 1 of 16 runs beside two of them, never in the whole suite. It now holds their lock, `FixtureRestoreGuard`. Of F22, `fixture_nodes` and `fixture_update_embed` are left: tests still edit and restore the tracked files.
+
+**F107. The database cache of `ploke-eval` did not notice the new tables and IDs.** An old cached database was opened, and then lookups and searches failed with an error. *Fixed 2026-12-29:* `STARTING_DB_CACHE_VERSION` is 5, before 4, so each task is indexed once more. Raise it with every change to the stored tables, the IDs or what gets indexed.
