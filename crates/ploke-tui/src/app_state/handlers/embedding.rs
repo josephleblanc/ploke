@@ -99,7 +99,7 @@ async fn embedding_search_similar(
     new_msg_id: Uuid,
     embeddings: Vec<f32>,
 ) -> color_eyre::Result<()> {
-    let ty_embed_data = search_similar(
+    let hits = search_similar(
         &state.db,
         embeddings,
         100,
@@ -108,11 +108,13 @@ async fn embedding_search_similar(
         NodeType::Function,
     )
     .emit_error()?;
-    tracing::info!("search_similar Success! with result {:?}", ty_embed_data);
+    tracing::info!("search_similar Success! with result {:?}", hits);
+    let ids = hits.iter().map(|hit| hit.id).collect();
+    let items = state.db.get_item_texts_ordered(ids)?;
 
     let snippets = state
         .io_handle
-        .get_snippets_batch(ty_embed_data.v)
+        .show_items(items)
         .await
         .unwrap_or_default()
         .into_iter()

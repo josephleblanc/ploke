@@ -1,36 +1,121 @@
-//! An item that a macro call made has no text in a file, so nothing may read or change one for it.
+//! An item that a macro call made has its text in the database, and no place in a file.
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
-use ploke_db::helpers::graph_resolve_exact;
-use ploke_db::{Database, DbError};
+use ploke_core::{EmbeddingData, ItemText, MadeItem};
+use ploke_db::helpers::{find_item_texts, graph_resolve_exact};
+use ploke_db::multi_embedding::{db_ext::EmbeddingExt, hnsw_ext::HnswExt};
+use ploke_db::{Database, DbError, NodeType};
 use syn_parser::try_run_phases_and_merge;
+use uuid::Uuid;
 
-#[test]
-fn an_item_without_a_text_is_no_place_in_a_file() {
-    let dir = tempfile::tempdir().expect("a folder");
+const SOURCE: &str = r#"
+macro_rules! lamp {
+    ($name:ident) => { pub fn $name() { glow(stringify!($name)) } };
+}
+macro_rules! lamps {
+    ($($name:ident)*) => { $( lamp!($name); )* };
+}
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+lamp!(desk);
+lamps!(floor wall);
+as_is! { pub fn written() {} }
+"#;
+
+/// A database with the package, and the file `src/lib.rs`.
+fn stored() -> (tempfile::TempDir, Database, PathBuf) {
+    let folder = tempfile::tempdir().expect("a folder");
     let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-    fs::create_dir(dir.path().join("src")).expect("src");
-    fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
-    let file = dir.path().join("src/lib.rs");
-    fs::write(&file, "pub fn written() {}\npub fn made() {}\n").expect("lib.rs");
-    let mut output = try_run_phases_and_merge(dir.path()).expect("parsed");
+    fs::create_dir(folder.path().join("src")).expect("src");
+    fs::write(folder.path().join("Cargo.toml"), manifest).expect("manifest");
+    let file = folder.path().join("src/lib.rs");
+    fs::write(&file, SOURCE).expect("lib.rs");
+    let mut output = try_run_phases_and_merge(folder.path()).expect("parsed");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
+    (folder, db, file)
+}
 
-    let as_made = r#"
-?[id, at, span] := *function{id, at, name}, name == "made", span = null
-:update function {id, at => span}
-"#;
-    db.raw_query_mut(as_made).expect("a row without a place");
+fn find(db: &Database, file: &Path, name: &str) -> ItemText {
+    let found = find_item_texts(db, "function", file, &["crate".to_string()], name);
+    let mut found = found.expect("the text");
+    assert_eq!(found.len(), 1, "{name}");
+    found.remove(0)
+}
 
-    let find = |name| graph_resolve_exact(&db, "function", &file, &["crate".to_string()], name);
-    let written = find("written").expect("the text is in the file");
-    assert_eq!((written[0].start_byte, written[0].end_byte), (0, 19));
-    match find("made") {
-        Err(DbError::MadeByMacro { name }) => assert_eq!(name, "made"),
+fn made(db: &Database, file: &Path, name: &str) -> MadeItem {
+    match find(db, file, name) {
+        ItemText::Made(item) => item,
+        ItemText::InFile(item) => panic!("no file has {item:?}"),
+    }
+}
+
+#[test]
+fn a_made_item_has_its_text_and_the_call_that_is_written() {
+    let (_folder, db, file) = stored();
+    for (name, call, written) in [
+        ("desk", "lamp", "lamp!(desk);"),
+        // `lamps!` made the call that made this one
+        ("floor", "lamps", "lamps!(floor wall);"),
+        ("wall", "lamps", "lamps!(floor wall);"),
+    ] {
+        let item = made(&db, &file, name);
+        assert_eq!(item.name, name);
+        let text: String = item.text.split_whitespace().collect();
+        assert_eq!(text, format!("pubfn{name}(){{glow(stringify!({name}))}}"));
+        assert_eq!(item.call.path, call);
+        assert_eq!(item.call.file_path, file);
+        assert_eq!(&SOURCE[item.call.start_byte..item.call.end_byte], written);
+    }
+}
+
+#[test]
+fn an_item_that_a_call_only_repeats_is_in_the_file() {
+    let (_folder, db, file) = stored();
+    let ItemText::InFile(EmbeddingData {
+        start_byte,
+        end_byte,
+        ..
+    }) = find(&db, &file, "written")
+    else {
+        panic!("the file has it");
+    };
+    assert_eq!(&SOURCE[start_byte..end_byte], "pub fn written() {}");
+}
+
+#[test]
+fn a_made_item_is_no_place_in_a_file() {
+    let (_folder, db, file) = stored();
+    match graph_resolve_exact(&db, "function", &file, &["crate".to_string()], "floor") {
+        Err(DbError::MadeByMacro {
+            name,
+            call,
+            file: at,
+        }) => assert_eq!((name.as_str(), call.as_str(), at), ("floor", "lamps", file)),
         other => panic!("expected the reason, got {other:?}"),
+    }
+}
+
+/// The indexer reads items in pages, and each page starts after the last ID of the one before.
+#[test]
+fn pages_have_made_and_written_items() {
+    let (_folder, db, _file) = stored();
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    for size in 1..=5 {
+        let (mut names, mut cursor) = (Vec::new(), Uuid::nil());
+        loop {
+            let page = db.get_rel_with_cursor(NodeType::Function, size, cursor);
+            let page = page.expect("a page");
+            assert!(page.len() <= size);
+            let Some(last) = page.last_id else { break };
+            cursor = last;
+            names.extend(page.into_items().map(|item| item.name().to_string()));
+        }
+        names.sort();
+        assert_eq!(names, ["desk", "floor", "wall", "written"], "{size}");
     }
 }

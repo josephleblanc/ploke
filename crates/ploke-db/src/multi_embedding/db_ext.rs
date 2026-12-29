@@ -16,9 +16,9 @@ use tracing::{debug, error, info, instrument};
 use uuid::Uuid;
 
 use crate::{
-    Database, DbError, EmbedDataVerbose, NodeType, QueryResult, TypedEmbedData,
-    create_index_for_set,
+    Database, DbError, NodeType, QueryResult, TypedEmbedData, create_index_for_set,
     database::HNSW_SUFFIX,
+    item_text::{items_in_files, items_of_type},
     multi_embedding::schema::{CozoEmbeddingSetExt, EmbeddingSetExt, EmbeddingVector},
     query::builder::EMBEDDABLE_NODES_NOW,
 };
@@ -550,7 +550,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         debug!(?query_headers);
         debug!(%query_count);
 
-        query_result.to_embedding_nodes()
+        Ok(items_in_files(self, &query_result)?)
     }
     // ANCHOR_END: get_nodes_ordered_for_set_primary_nodes
 
@@ -629,16 +629,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             rows = count_less_flat,
             cols = cols,
         );
-        let mut v = QueryResult::from(query_result).to_embedding_nodes()?;
-        v.truncate(limit.min(count_less_flat));
-        tracing::debug!(
-            target: "ploke-db::get_rel_with_cursor",
-            rel = %node_relation_name,
-            returned = v.len(),
-            limit,
-            cursor = %cursor
-        );
-        Ok(TypedEmbedData { v, ty: node_type })
+        Ok(items_of_type(self, &query_result.into(), node_type)?)
     }
     // ANCHOR_END: get_rel_with_cursor_primary_nodes
 
@@ -724,10 +715,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         let more_flat_row = query_result.rows.iter().flatten().next();
         let less_flat_row = query_result.rows.first();
         tracing::info!("== \nmore_flat: {more_flat_row:?}\nless_flat: {less_flat_row:?}\n ==");
-        let mut v = QueryResult::from(query_result).to_embedding_nodes()?;
-        v.truncate(limit.min(count_less_flat));
-        let ty_embed = TypedEmbedData { v, ty: node_type };
-        Ok(ty_embed)
+        Ok(items_of_type(self, &query_result.into(), node_type)?)
     }
 
     fn ensure_default_relation_set(&self) -> Result<(), PlokeError> {

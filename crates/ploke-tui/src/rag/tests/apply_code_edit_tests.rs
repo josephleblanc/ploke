@@ -5,7 +5,9 @@ use crate::rag::tools::{apply_code_edit_tool, apply_ns_code_edit_tool, resolve_c
 use crate::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
 use crate::test_utils::new_test_harness::AppHarness;
 use crate::tools::ToolErrorCode;
-use ploke_core::{PROJECT_NAMESPACE_UUID, file_hash::FileHash, rag_types::ApplyCodeEditResult};
+use ploke_core::{
+    ItemText, PROJECT_NAMESPACE_UUID, file_hash::FileHash, rag_types::ApplyCodeEditResult,
+};
 use ploke_db::NodeType;
 use ploke_db::helpers::graph_resolve_exact;
 use ploke_io::read::read_and_compute_filehash;
@@ -586,7 +588,7 @@ async fn every_shown_method_path_leads_back_to_its_method() {
     let db = &harness.state.db;
     let ids = db.get_all_snippet_nodes().expect("nodes");
     let shown = db
-        .get_snippet_context_nodes_ordered(ids.into_iter().map(|node| node.id).collect())
+        .get_snippet_context_nodes_ordered(ids.into_iter().map(|node| node.id()).collect())
         .expect("paths");
     let methods = db
         .raw_query("?[id] := *method{id @ 'NOW'}")
@@ -598,7 +600,13 @@ async fn every_shown_method_path_leads_back_to_its_method() {
         .collect();
 
     let mut checked = 0;
-    for (node, paths) in shown.iter().filter(|(node, _)| methods.contains(&node.id)) {
+    for (node, paths) in shown
+        .iter()
+        .filter(|(node, _)| methods.contains(&node.id()))
+    {
+        let ItemText::InFile(node) = node else {
+            panic!("{}: no macro makes items in this fixture", paths.canon);
+        };
         let code = edit_target(&harness, &paths.file, &paths.canon)
             .await
             .unwrap_or_else(|err| panic!("{}: {err}", paths.canon));

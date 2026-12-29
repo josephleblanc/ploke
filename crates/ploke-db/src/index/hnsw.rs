@@ -1,9 +1,10 @@
-use crate::{Database, DbError, NodeType, QueryResult, TypedEmbedData};
+use crate::{Database, DbError, NodeType, QueryResult};
 use std::collections::BTreeMap;
 
 use cozo::{DataValue, Num, ScriptMutability};
 use itertools::Itertools;
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::database::HNSW_SUFFIX;
 use crate::multi_embedding::hnsw_ext::HnswExt;
@@ -80,7 +81,7 @@ pub fn search_similar(
     ef: usize,
     scope: RetrievalScope,
     ty: NodeType,
-) -> Result<TypedEmbedData, ploke_error::Error> {
+) -> Result<Vec<SearchHit>, ploke_error::Error> {
     // TODO:active-embedding-set 2025-12-15
     // update the active embedding set functions to correctly use Arc<RwLock<>> within these
     // functions.
@@ -95,7 +96,6 @@ pub fn search_similar(
         100,
         None,
     )
-    .map(|res| res.typed_data)
 }
 
 #[derive(Clone)]
@@ -111,7 +111,7 @@ pub struct SimilarArgs<'a> {
 }
 
 #[instrument(skip_all, fields(query_result))]
-pub fn search_similar_args(args: SimilarArgs) -> Result<EmbedDataVerbose, ploke_error::Error> {
+pub fn search_similar_args(args: SimilarArgs) -> Result<Vec<SearchHit>, ploke_error::Error> {
     let SimilarArgs {
         db,
         vector_query,
@@ -141,10 +141,12 @@ pub fn search_similar_args(args: SimilarArgs) -> Result<EmbedDataVerbose, ploke_
     )
 }
 
-#[derive(Debug, Clone)]
-pub struct EmbedDataVerbose {
-    pub typed_data: TypedEmbedData,
-    pub dist: Vec<f64>,
+/// An item that a search by meaning found. A smaller distance is a better match.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+    pub id: Uuid,
+    pub namespace: Uuid,
+    pub distance: f64,
 }
 
 pub fn search_similar_test(

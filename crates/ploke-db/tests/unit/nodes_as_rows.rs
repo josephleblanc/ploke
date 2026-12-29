@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 23] = [
+const TABLES: [&str; 25] = [
     "function",
     "method",
     "assoc_const",
@@ -46,6 +46,8 @@ const TABLES: [&str; 23] = [
     "param",
     "attribute",
     "generic_type",
+    "macro_call",
+    "item_of_call",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
 
@@ -534,7 +536,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         statics,
         macros,
         use_statements,
-        macro_calls: _,   // not stored: what they expand to is not known
+        macro_calls,
         foreign_types: _, // not stored
     } = graph;
     let mut all = Expected::default();
@@ -742,6 +744,38 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         all.row("import", values);
         all.attributes(*id, attributes);
     }
+    for call in macro_calls {
+        let MacroCall {
+            id,
+            path,
+            owner,
+            span: place,
+            cfgs,
+            outer,
+            definition,
+            made_text,
+            outcome,
+        } = call;
+        let (outcome, gap) = match outcome {
+            CallOutcome::Expanded => ("Expanded", DataValue::Null),
+            CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", DataValue::Null),
+            CallOutcome::ExpandedUnsure => ("ExpandedUnsure", DataValue::Null),
+            CallOutcome::Gap(gap) => ("Gap", string(&gap.to_string())),
+        };
+        let values = vec![
+            ("id", node(*id)),
+            ("path", string(&path.join("::"))),
+            ("owner_id", node(*owner)),
+            ("outer_id", outer.map_or(DataValue::Null, node)),
+            ("macro_id", definition.map_or(DataValue::Null, node)),
+            ("span", span(*place)),
+            ("cfgs", strings(cfgs)),
+            ("outcome", string(outcome)),
+            ("gap", gap),
+            ("made_text", maybe(made_text)),
+        ];
+        all.row("macro_call", values);
+    }
     // Some links only the trees have, and some they share.
     let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());
     let relations: BTreeSet<_> = of_trees
@@ -757,6 +791,39 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("target_id", node(relation.target())),
         ];
         all.row("syntax_edge", values);
+    }
+    all.rows
+}
+
+/// Each item that came through a call. The parser tests check which one that is.
+fn items_of_calls(graph: &mut CodeGraph) -> Vec<String> {
+    let mut rows = BTreeSet::new();
+    let mut add = |item: Option<AnyNodeId>, place: &mut ItemSpan| {
+        let (call, made) = match *place {
+            ItemSpan::Written { call: None, .. } => return Ok(()),
+            ItemSpan::Written {
+                call: Some(call), ..
+            } => (call, DataValue::Null),
+            ItemSpan::Made { call, start, end } => {
+                let bytes = [start, end].map(|byte| int(byte as usize));
+                (call, DataValue::List(bytes.to_vec()))
+            }
+        };
+        let Some(item) = item.filter(|item| !matches!(item, AnyNodeId::MacroCall(_))) else {
+            return Ok(());
+        };
+        rows.insert((item, call, made));
+        Ok::<_, ()>(())
+    };
+    graph.try_for_each_span(&mut add).expect("no errors");
+    let mut all = Expected::default();
+    for (item, call, made) in rows {
+        let values = vec![
+            ("item_id", node(item)),
+            ("call_id", node(call)),
+            ("made_span", made),
+        ];
+        all.row("item_of_call", values);
     }
     all.rows
 }
@@ -819,9 +886,11 @@ fn assert_stored(root: &Path) -> Tables {
     let fixture = root.display();
     let mut output = syn_parser::try_run_phases_and_merge(root).expect("parsed");
     let trees = output.extract_module_trees();
-    let graph = output.extract_merged_graph().expect("a graph");
+    let mut graph = output.extract_merged_graph().expect("a graph");
+    let made = items_of_calls(&mut graph.graph);
     let mut expected = expected(&graph.graph, &trees, graph.crate_namespace);
     expected.extend(types_as_rows::expected(&graph.graph));
+    expected.extend(made);
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
     let tables = Tables::read(&db);
@@ -853,6 +922,52 @@ fn every_value_of_every_node_is_stored() {
     for package in packages {
         assert_stored(&package);
     }
+}
+
+#[test]
+fn a_call_and_its_items_are_stored() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let source = r#"
+macro_rules! lamp { ($name:ident) => { struct $name; impl $name { fn glow(&self) {} } }; }
+macro_rules! lamps { ($($name:ident)*) => { $( lamp!($name); )* }; }
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+#[cfg(unix)]
+lamps!(Desk Floor);
+as_is! { fn written() {} }
+absent!();
+"#;
+    for (path, text) in [("Cargo.toml", manifest), ("src/lib.rs", source)] {
+        std::fs::write(root.join(path), text).expect("write file");
+    }
+    let tables = assert_stored(&root);
+
+    let calls = tables.of("macro_call");
+    let id_of = |path: &str| {
+        let call = calls.iter().find(|call| call["path"] == string(path));
+        call.expect("the call")["id"].clone()
+    };
+    let paths = calls.iter().map(|call| call["path"].clone());
+    let expected = ["absent", "as_is", "lamp", "lamp", "lamps"];
+    assert_eq!(paths.sorted().collect_vec(), expected.map(string));
+    for call in calls.iter().filter(|call| call["path"] == string("lamp")) {
+        assert_eq!(call["outer_id"], id_of("lamps"));
+        assert_eq!(call["span"], DataValue::Null);
+        // A struct, an impl and a method
+        let items = tables.of("item_of_call").iter();
+        assert_eq!(items.filter(|row| row["call_id"] == call["id"]).count(), 3);
+    }
+    let written = tables.of("function").iter();
+    let written = written.map(|row| &row["id"]).next().expect("`written`");
+    let of_call = tables.of("item_of_call").iter();
+    let of_call = of_call
+        .filter(|row| row["item_id"] == *written)
+        .collect_vec();
+    assert_eq!(of_call.len(), 1);
+    assert_eq!(of_call[0]["call_id"], id_of("as_is"));
+    assert_eq!(of_call[0]["made_span"], DataValue::Null);
 }
 
 /// `crate::Lamp` in a file that the library and the program share is an item of each.

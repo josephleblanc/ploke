@@ -8,16 +8,17 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
+use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
     ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
-use crate::result::{get_pos, place_in_file};
+use crate::result::get_pos;
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
 use lazy_static::lazy_static;
-use ploke_core::{EmbeddingData, FileData, TrackingHash, file_hash::FileHash};
+use ploke_core::{EmbeddingData, FileData, ItemText, MadeItem, TrackingHash, file_hash::FileHash};
 use ploke_error::Error as PlokeError;
 use ploke_transform::error::TransformError;
 use ploke_transform::schema::crate_node::{CrateIds, WorkspaceMetadataSchema};
@@ -50,53 +51,23 @@ lazy_static! {
 pub const HNSW_SUFFIX: &str = ":hnsw_idx";
 pub const ACTIVE_EMBEDDING_SET_REL: &str = "active_embedding_set";
 
-fn snippet_context_nodes(
-    query_result: QueryResult,
-) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
-    let span_index = get_pos(&query_result.headers, "span").map_err(PlokeError::from)?;
-    let canon_index = get_pos(&query_result.headers, "canon_path").map_err(PlokeError::from)?;
-
-    query_result
+/// The paths in the columns `file_path`, `canon_path` and `name` of each row.
+fn node_paths(result: &QueryResult) -> Result<Vec<NodePaths>, DbError> {
+    let canon_column = get_pos(&result.headers, "canon_path")?;
+    result
         .row_refs()
         .map(|row| {
-            let id = row.get::<Uuid>("id").map_err(PlokeError::from)?;
-            let name = row.get::<String>("name").map_err(PlokeError::from)?;
-            let file_path_str = row.get::<String>("file_path").map_err(PlokeError::from)?;
-            let node_tracking_hash =
-                TrackingHash(row.get::<Uuid>("hash").map_err(PlokeError::from)?);
-            let file_hash = row.get::<FileHash>("file_hash").map_err(PlokeError::from)?;
-            let namespace = row.get::<Uuid>("namespace").map_err(PlokeError::from)?;
-            let span_value = row.data_value(span_index).map_err(PlokeError::from)?;
-            let (start_byte, end_byte) =
-                place_in_file(span_value, &name).map_err(PlokeError::from)?;
-
-            let canon_value = row.data_value(canon_index).map_err(PlokeError::from)?;
-            let canon_slice = canon_value.get_slice().ok_or_else(|| {
-                PlokeError::from(DbError::Cozo(format!(
-                    "Expected canon_path to be a list, found {canon_value:?}"
-                )))
+            let module = row.data_value(canon_column)?;
+            let module = module.get_slice().ok_or_else(|| {
+                DbError::Cozo(format!(
+                    "Expected canon_path to be a list, found {module:?}"
+                ))
             })?;
-            let mut canon = canon_slice.iter().filter_map(|p| p.get_str()).join("::");
-            canon.push_str("::");
-            canon.push_str(&name);
-
-            let file_path = std::path::PathBuf::from(&file_path_str);
-            Ok((
-                EmbeddingData {
-                    id,
-                    name,
-                    file_path,
-                    start_byte,
-                    end_byte,
-                    node_tracking_hash,
-                    file_hash,
-                    namespace,
-                },
-                NodePaths {
-                    file: file_path_str,
-                    canon,
-                },
-            ))
+            let module = module.iter().filter_map(|part| part.get_str()).join("::");
+            Ok(NodePaths {
+                file: row.get("file_path")?,
+                canon: format!("{module}::{}", row.get::<String>("name")?),
+            })
         })
         .collect()
 }
@@ -310,15 +281,29 @@ pub fn to_u64(val: &DataValue) -> Result<u64, DbError> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TypedEmbedData {
+    /// The items whose text is in a file.
     pub v: Vec<EmbeddingData>,
+    /// The items that macro calls made.
+    #[serde(default)]
+    pub made: Vec<MadeItem>,
+    /// The last item in the order of the query, where the next page starts.
+    #[serde(default)]
+    pub last_id: Option<Uuid>,
     pub ty: NodeType,
 }
 
-impl Deref for TypedEmbedData {
-    type Target = Vec<EmbeddingData>;
+impl TypedEmbedData {
+    pub fn len(&self) -> usize {
+        self.v.len() + self.made.len()
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.v
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn into_items(self) -> impl Iterator<Item = ItemText> {
+        let made = self.made.into_iter().map(ItemText::Made);
+        self.v.into_iter().map(ItemText::InFile).chain(made)
     }
 }
 
@@ -2667,6 +2652,24 @@ desc[id] := parent_of[id, parent], desc[parent]
             .get_nodes_ordered_for_set(nodes, &active_embedding_set)
     }
 
+    /// Those of `items` that have an embedding in the active set.
+    pub fn embedded_among(&self, items: &BTreeSet<Uuid>) -> Result<HashSet<Uuid>, DbError> {
+        let set = self.with_active_set(|set| set.clone())?;
+        let mut params = Self::ids_param(items);
+        params.insert(
+            "embedding_set_id".to_string(),
+            DataValue::from(set.hash_id().into_inner() as i64),
+        );
+        let script = format!(
+            "wanted[id] <- 
+             ?[id] := wanted[id], *{}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
+                set_id = ",
+            set.rel_name.as_ref().replace('-', "_")
+        );
+        let found = self.run_script(&script, params, ScriptMutability::Immutable)?;
+        found.rows.iter().map(|row| to_uuid(&row[0])).collect()
+    }
+
     /// Retrieves ordered node metadata suitable for snippet reads without requiring embeddings.
     ///
     /// Search backends already return node ids. Dense search proves those ids through the active
@@ -2677,15 +2680,21 @@ desc[id] := parent_of[id, parent], desc[parent]
         &self,
         nodes: Vec<Uuid>,
     ) -> Result<Vec<EmbeddingData>, PlokeError> {
+        let items = self.get_item_texts_ordered(nodes)?.into_iter();
+        Ok(items.map(place_in_file).collect::<Result<_, _>>()?)
+    }
+
+    /// Like [`Self::get_snippet_nodes_ordered`], and for an item that a macro made its text.
+    pub fn get_item_texts_ordered(&self, nodes: Vec<Uuid>) -> Result<Vec<ItemText>, PlokeError> {
         self.snippet_nodes_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
     /// Retrieves what is needed to read the code of every item that search covers, except whole files.
-    pub fn get_all_snippet_nodes(&self) -> Result<Vec<EmbeddingData>, PlokeError> {
+    pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
         let common = self.get_common_nodes()?;
         let ids = common.rows.iter().map(|row| to_uuid(&row[0]));
-        self.get_snippet_nodes_ordered(ids.collect::<Result<_, _>>()?)
+        self.get_item_texts_ordered(ids.collect::<Result<_, _>>()?)
     }
 
     /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
@@ -2693,7 +2702,7 @@ desc[id] := parent_of[id, parent], desc[parent]
     pub fn get_snippet_context_nodes_ordered(
         &self,
         nodes: Vec<Uuid>,
-    ) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
+    ) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
         let ids = nodes.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
         let params = BTreeMap::from([("ids".to_string(), DataValue::List(ids.collect()))]);
         let script = r#"
@@ -2709,10 +2718,10 @@ desc[id] := parent_of[id, parent], desc[parent]
 
         let mut found = self.snippet_nodes_in_modules(nodes)?;
         for (node, paths) in &mut found {
-            if associated.contains(&node.id) {
-                let owner = assoc_owner(self, node.id)?;
-                let module = &paths.canon[..paths.canon.len() - node.name.len()];
-                paths.canon = format!("{module}{owner}::{}", node.name);
+            if associated.contains(&node.id()) {
+                let owner = assoc_owner(self, node.id())?;
+                let module = &paths.canon[..paths.canon.len() - node.name().len()];
+                paths.canon = format!("{module}{owner}::{}", node.name());
             }
         }
         Ok(found)
@@ -2722,7 +2731,7 @@ desc[id] := parent_of[id, parent], desc[parent]
     fn snippet_nodes_in_modules(
         &self,
         nodes: Vec<Uuid>,
-    ) -> Result<Vec<(EmbeddingData, NodePaths)>, PlokeError> {
+    ) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
         if nodes.is_empty() {
             return Ok(Vec::new());
         }
@@ -2790,7 +2799,9 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
             .map_err(DbError::from)
             .map_err(PlokeError::from)?;
 
-        snippet_context_nodes(query_result)
+        let paths = node_paths(&query_result)?;
+        let items = items_with_texts(self, &query_result)?;
+        Ok(items.into_iter().zip(paths).collect())
     }
 
     // TODO:migrate-multi-embed-full
@@ -2860,10 +2871,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
         let more_flat_row = query_result.rows.iter().flatten().next();
         let less_flat_row = query_result.rows.first();
         tracing::info!("== \nmore_flat: {more_flat_row:?}\nless_flat: {less_flat_row:?}\n ==");
-        let mut v = QueryResult::from(query_result).to_embedding_nodes()?;
-        v.truncate(limit.min(count_less_flat));
-        let ty_embed = TypedEmbedData { v, ty: node_type };
-        Ok(ty_embed)
+        Ok(items_of_type(self, &query_result.into(), node_type)?)
     }
 
     // TODO:migrate-multi-embed-full
@@ -2979,18 +2987,7 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
                 rel_name
             );
         }
-        let mut v = QueryResult::from(query_result).to_embedding_nodes()?;
-        v.truncate(limit.min(count_less_flat));
-        if !v.is_empty() {
-            tracing::info!(
-                "\n== after truncated, {} remain: {:?} ==\n{:=^80}",
-                v.len(),
-                v.iter().map(|c| &c.name).join(" | "),
-                ""
-            );
-        }
-        let ty_embed = TypedEmbedData { v, ty: node_type };
-        Ok(ty_embed)
+        Ok(items_of_type(self, &query_result.into(), node_type)?)
     }
 
     pub fn count_unembedded_nonfiles(&self) -> Result<usize, DbError> {

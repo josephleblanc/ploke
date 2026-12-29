@@ -681,17 +681,9 @@ impl RagService {
             Some(100.0), // Configurable radius value
         )?;
 
-        for result in found {
-            // Convert distance to similarity score (lower distance = higher similarity)
-            all_results.extend(
-                result
-                    .typed_data
-                    .v
-                    .into_iter()
-                    .zip(result.dist.into_iter())
-                    .map(|(embed_data, distance)| (embed_data.id, 1.0 - distance as f32)),
-            );
-        }
+        // Convert distance to similarity score (lower distance = higher similarity)
+        let hits = found.into_iter().flatten();
+        all_results.extend(hits.map(|hit| (hit.id, 1.0 - hit.distance as f32)));
 
         // Sort by score (highest first) and take top_k
         all_results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -787,14 +779,11 @@ impl RagService {
         });
         expanded.truncate(cfg.max_expanded_hits);
 
-        let expanded_ids = expanded.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        let expanded_ids = expanded.iter().map(|(id, _)| *id).collect();
         let materialized_ids = self
             .db
-            .get_nodes_ordered(expanded_ids)
-            .map_err(|e| RagError::Embed(e.to_string()))?
-            .into_iter()
-            .map(|node| node.id)
-            .collect::<HashSet<_>>();
+            .embedded_among(&expanded_ids)
+            .map_err(|e| RagError::Embed(e.to_string()))?;
 
         let mut merged = Vec::with_capacity(hits.len() + materialized_ids.len());
         merged.extend_from_slice(hits);
@@ -873,26 +862,25 @@ impl RagService {
                 .clone();
 
             // Fetch texts for candidates
-            let ids: Vec<Uuid> = hits.iter().map(|(id, _)| *id).collect();
-            let nodes = self
+            let items = self
                 .db
-                .get_snippet_nodes_ordered(ids.clone())
+                .get_item_texts_ordered(hits.iter().map(|(id, _)| *id).collect())
                 .map_err(|e| RagError::Embed(e.to_string()))?;
-            let texts = io.get_snippets_batch(nodes).await.map_err(|e| {
-                RagError::Search(format!("get_snippets_batch failed for rerank: {:?}", e))
-            })?;
+            let ids: Vec<Uuid> = items.iter().map(|item| item.id()).collect();
+            let texts = io
+                .read_items(items)
+                .await
+                .map_err(|e| RagError::Search(format!("read_items failed for rerank: {:?}", e)))?;
             let mut cand: Vec<(Uuid, String)> = Vec::new();
-            for (i, res) in texts.into_iter().enumerate() {
-                if let Some(id) = ids.get(i) {
-                    match res {
-                        Ok(s) => cand.push((*id, s)),
-                        Err(e) => {
-                            if self.cfg.assembly_policy.strict_io {
-                                return Err(RagError::Search(format!(
-                                    "IO error during rerank snippet fetch: {:?}",
-                                    e
-                                )));
-                            }
+            for (id, res) in ids.into_iter().zip(texts) {
+                match res {
+                    Ok(s) => cand.push((id, s)),
+                    Err(e) => {
+                        if self.cfg.assembly_policy.strict_io {
+                            return Err(RagError::Search(format!(
+                                "IO error during rerank snippet fetch: {:?}",
+                                e
+                            )));
                         }
                     }
                 }

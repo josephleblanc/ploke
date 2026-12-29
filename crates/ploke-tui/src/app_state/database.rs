@@ -9,8 +9,8 @@ use cozo::DataValue;
 use itertools::Itertools;
 use ploke_core::{CrateId, CrateInfo, RetrievalScope, WorkspaceInfo};
 use ploke_db::{
-    CrateContextRow, EmbedDataVerbose, NamespaceImportConflictReport, NamespaceImportError,
-    NamespaceImportResult, NamespaceRemovalResult, NodeType, RestoredEmbeddingSet, SimilarArgs,
+    CrateContextRow, NamespaceImportConflictReport, NamespaceImportError, NamespaceImportResult,
+    NamespaceRemovalResult, NodeType, RestoredEmbeddingSet, SimilarArgs,
     multi_embedding::schema::EmbeddingSetExt, search_similar_args,
 };
 use ploke_embed::config::OpenRouterConfig;
@@ -2489,29 +2489,21 @@ pub(super) async fn batch_prompt_search(
                     max_hits,
                     radius,
                 };
-                let EmbedDataVerbose { typed_data, dist } = search_similar_args(args)?;
-                let snippets = typed_data.v.iter().map(|i| i.name.clone()).collect_vec();
-                let file_paths = typed_data
-                    .v
-                    .iter()
-                    .map(|f| f.file_path.clone())
-                    .collect_vec();
-
-                let code_snippets = state.io_handle.get_snippets_batch(typed_data.v).await?;
+                let hits = search_similar_args(args)?;
+                let dist: HashMap<Uuid, f64> =
+                    hits.iter().map(|hit| (hit.id, hit.distance)).collect();
+                let ids = hits.iter().map(|hit| hit.id).collect();
+                let items = state.db.get_item_texts_ordered(ids)?;
+                let code_snippets = state.io_handle.show_items(items.clone()).await?;
 
                 let mut ok_snippets: Vec<SnippetInfo> = Vec::new();
-                for (((snippet_result, name), dist), file_path) in code_snippets
-                    .into_iter()
-                    .zip(snippets)
-                    .zip(dist)
-                    .zip(file_paths)
-                {
+                for (snippet_result, item) in code_snippets.into_iter().zip(items) {
                     let unformatted = snippet_result?;
                     let snippet = unformatted.split("\\n").join("\n");
                     let snippet_info = SnippetInfo {
-                        name,
-                        dist,
-                        file_path: format!("{}", file_path.display()),
+                        name: item.name().to_string(),
+                        dist: dist[&item.id()],
+                        file_path: format!("{}", item.file_path().display()),
                         snippet,
                     };
                     ok_snippets.push(snippet_info);

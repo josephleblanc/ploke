@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use ploke_core::EmbeddingData;
+use ploke_core::ItemText;
 use ploke_core::tool_types::ToolName;
-use ploke_db::helpers::{graph_resolve_exact, keep_items_of, keep_modules_at};
+use ploke_db::helpers::{find_item_texts, keep_items_of, keep_modules_at};
 use ploke_db::{Database, DbError};
 
 use crate::rag::utils::NodeKind;
@@ -71,7 +71,7 @@ pub(super) fn module_path_error_message(received: &str) -> String {
 
 /// The items an exact lookup names, and the module they are in.
 pub(super) struct Found {
-    pub nodes: Vec<EmbeddingData>,
+    pub nodes: Vec<ItemText>,
     pub module_path: Vec<String>,
 }
 
@@ -84,9 +84,8 @@ pub(super) fn find_items(
     module_path: Vec<String>,
     item_name: &str,
 ) -> Result<Found, DbError> {
-    let find = |module: &[String]| {
-        graph_resolve_exact(db, kind.as_relation(), file_path, module, item_name)
-    };
+    let find =
+        |module: &[String]| find_item_texts(db, kind.as_relation(), file_path, module, item_name);
     let nodes = find(&module_path)?;
     if nodes.len() > 1 && is_module_path(kind, &module_path.join("::"), item_name) {
         return Ok(Found {

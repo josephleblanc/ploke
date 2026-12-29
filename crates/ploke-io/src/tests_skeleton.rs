@@ -239,7 +239,7 @@ async fn test_handle_read_snippet_batch() -> Result<(), ploke_error::Error> {
     // Add temporary tracing to inspect embedding data
     for data in &embedding_data {
         let ty = data.ty;
-        for tyemb in data.iter() {
+        for tyemb in data.v.iter() {
             tracing::trace!(target: "handle_data",
                 "EmbeddingData: ty={:?}, id={}, file={}, range={}..{}",
                 ty,

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -20,6 +20,60 @@ pub struct EmbeddingData {
 impl EmbeddingData {
     pub fn builder() -> EmbeddingDataBuilder {
         EmbeddingDataBuilder::default()
+    }
+}
+
+/// An item with where its text is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ItemText {
+    InFile(EmbeddingData),
+    Made(MadeItem),
+}
+
+/// An item that a macro call made. No file has its text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MadeItem {
+    pub id: Uuid,
+    pub name: String,
+    pub node_tracking_hash: TrackingHash,
+    pub text: String,
+    pub call: CallPlace,
+}
+
+/// The macro call that stands in a file for what it makes. If that made further calls, it is still this one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CallPlace {
+    pub id: Uuid,
+    /// The macro as written, such as `if_rt` or `a::if_rt`.
+    pub path: String,
+    pub file_path: PathBuf,
+    pub file_hash: FileHash,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub namespace: Uuid,
+}
+
+impl ItemText {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::InFile(item) => item.id,
+            Self::Made(item) => item.id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::InFile(item) => &item.name,
+            Self::Made(item) => &item.name,
+        }
+    }
+
+    /// The file with the item, or with the call that made it.
+    pub fn file_path(&self) -> &Path {
+        match self {
+            Self::InFile(item) => &item.file_path,
+            Self::Made(item) => &item.call.file_path,
+        }
     }
 }
 

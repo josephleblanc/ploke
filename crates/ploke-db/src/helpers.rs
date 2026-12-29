@@ -2,11 +2,12 @@ use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
+    item_text::{items_with_texts, place_in_file},
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE},
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
-use ploke_core::io_types::EmbeddingData;
+use ploke_core::{EmbeddingData, ItemText};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -51,7 +52,7 @@ fn find_items(
     file_path: Option<&Path>,
     module_path: &[String],
     item_name: &str,
-) -> Result<Vec<EmbeddingData>, DbError> {
+) -> Result<Vec<ItemText>, DbError> {
     let script = format!(
         r#"
 {}
@@ -61,7 +62,18 @@ fn find_items(
 "#,
         item_rules(relation, file_path, module_path, item_name)
     );
-    db.raw_query(&script)?.items_in_files()
+    items_with_texts(db, &db.raw_query(&script)?)
+}
+
+/// Like [`graph_resolve_exact`], and for an item that a macro made its text.
+pub fn find_item_texts(
+    db: &Database,
+    relation: &str,
+    file_path: &Path,
+    module_path: &[String],
+    item_name: &str,
+) -> Result<Vec<ItemText>, DbError> {
+    find_items(db, relation, Some(file_path), module_path, item_name)
 }
 
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.
@@ -78,7 +90,8 @@ pub fn graph_resolve_exact(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    find_items(db, relation, Some(file_path), module_path, item_name)
+    let items = find_items(db, relation, Some(file_path), module_path, item_name)?;
+    items.into_iter().map(place_in_file).collect()
 }
 
 /// The name of the trait or type that an associated item belongs to, as written between the module
@@ -107,16 +120,33 @@ pub(crate) fn owner_label(db: &Database, owner_id: Uuid) -> Result<String, DbErr
     }
 }
 
+/// Found items, with or without a place in a file.
+pub trait HasItemId {
+    fn item_id(&self) -> Uuid;
+}
+
+impl HasItemId for EmbeddingData {
+    fn item_id(&self) -> Uuid {
+        self.id
+    }
+}
+
+impl HasItemId for ItemText {
+    fn item_id(&self) -> Uuid {
+        self.id()
+    }
+}
+
 /// Keeps the associated items that belong to `owner`. Generic arguments in `owner` are ignored.
-pub fn keep_items_of(
+pub fn keep_items_of<T: HasItemId>(
     db: &Database,
-    items: Vec<EmbeddingData>,
+    items: Vec<T>,
     owner: &str,
-) -> Result<Vec<EmbeddingData>, DbError> {
+) -> Result<Vec<T>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
     let mut kept = Vec::new();
     for item in items {
-        if assoc_owner(db, item.id)? == owner {
+        if assoc_owner(db, item.item_id())? == owner {
             kept.push(item);
         }
     }
@@ -124,17 +154,17 @@ pub fn keep_items_of(
 }
 
 /// Keeps the modules whose own path is `path`, not those inside it.
-pub fn keep_modules_at(
+pub fn keep_modules_at<T: HasItemId>(
     db: &Database,
-    mut items: Vec<EmbeddingData>,
+    mut items: Vec<T>,
     path: &[String],
-) -> Result<Vec<EmbeddingData>, DbError> {
+) -> Result<Vec<T>, DbError> {
     let script =
         "wanted[id] <- $ids\n?[id] := wanted[id], *module{id, path @ 'NOW'}, path == $path";
     let path = path.iter().map(|name| DataValue::from(name.as_str()));
     let ids = items
         .iter()
-        .map(|item| DataValue::List(vec![DataValue::Uuid(UuidWrapper(item.id))]));
+        .map(|item| DataValue::List(vec![DataValue::Uuid(UuidWrapper(item.item_id()))]));
     let params = BTreeMap::from([
         ("path".to_string(), DataValue::List(path.collect())),
         ("ids".to_string(), DataValue::List(ids.collect())),
@@ -145,7 +175,7 @@ pub fn keep_modules_at(
         .rows;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
     let ids = ids.collect::<Result<Vec<_>, _>>()?;
-    items.retain(|item| ids.contains(&item.id));
+    items.retain(|item| ids.contains(&item.item_id()));
     Ok(items)
 }
 
@@ -445,7 +475,8 @@ pub fn resolve_nodes_by_canon(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    find_items(db, relation, None, module_path, item_name)
+    let items = find_items(db, relation, None, module_path, item_name)?;
+    items.into_iter().map(place_in_file).collect()
 }
 
 #[cfg(test)]
@@ -840,11 +871,14 @@ mod tests {
         let db = Database::new(cozo_db);
         let file_path = fixtures_crates_dir().join("fixture_nodes/src/impls.rs");
 
-        let ids = db.get_all_snippet_nodes()?.into_iter().map(|node| node.id);
+        let ids = db
+            .get_all_snippet_nodes()?
+            .into_iter()
+            .map(|node| node.id());
         let shown = db.get_snippet_context_nodes_ordered(ids.collect())?;
         let mut paths: Vec<String> = shown
             .into_iter()
-            .filter(|(node, _)| node.file_path == file_path && node.name.ends_with("_method"))
+            .filter(|(node, _)| node.file_path() == file_path && node.name().ends_with("_method"))
             .map(|(_, paths)| paths.canon)
             .collect();
         paths.sort();
@@ -888,7 +922,7 @@ mod tests {
         );
 
         let found = db.get_snippet_context_nodes_ordered(ids.clone())?;
-        let found: Vec<_> = found.into_iter().map(|(node, _)| node.id).collect();
+        let found: Vec<_> = found.into_iter().map(|(node, _)| node.id()).collect();
         assert_eq!(found, ids);
         Ok(())
     }

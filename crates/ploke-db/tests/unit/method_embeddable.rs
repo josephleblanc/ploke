@@ -701,7 +701,7 @@ fn search_similar_for_set_finds_method_node() {
 
     match &search_result {
         Ok(result) => {
-            let found_ids: Vec<_> = result.typed_data.v.iter().map(|node| node.id).collect();
+            let found_ids: Vec<_> = result.iter().map(|hit| hit.id).collect();
             eprintln!(
                 "Search returned {} results: {:?}",
                 found_ids.len(),

@@ -2124,7 +2124,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             None,
         )?;
 
-        let found_ids: Vec<Uuid> = result.typed_data.v.iter().map(|node| node.id).collect();
+        let found_ids: Vec<Uuid> = result.iter().map(|hit| hit.id).collect();
         eprintln!(
             "Search returned {} results: {:?}",
             found_ids.len(),
@@ -2272,7 +2272,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             None,
         )?;
 
-        let found_ids: Vec<Uuid> = result.typed_data.v.iter().map(|node| node.id).collect();
+        let found_ids: Vec<Uuid> = result.iter().map(|hit| hit.id).collect();
 
         assert!(
             found_ids.contains(&method_id),

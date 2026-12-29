@@ -13,7 +13,7 @@ use ploke_embed::cancel_token::CancellationToken;
 use ploke_embed::indexer::{EmbeddingProcessor, IndexerTask};
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
-use ploke_rag::{RagConfig, RagService, TokenBudget};
+use ploke_rag::{RagConfig, RagService, RetrievalStrategy, TokenBudget};
 use ploke_tui::app_state::events::SystemEvent;
 use ploke_tui::app_state::handlers::indexing::index_workspace;
 use ploke_tui::app_state::{
@@ -113,8 +113,8 @@ impl Indexed {
             .await
             .expect("keyword search");
         let ids = hits.into_iter().map(|(id, _)| id).collect();
-        let nodes = self.state.db.get_snippet_nodes_ordered(ids).expect("nodes");
-        nodes.into_iter().map(|node| node.name).collect()
+        let nodes = self.state.db.get_item_texts_ordered(ids).expect("nodes");
+        nodes.iter().map(|node| node.name().to_string()).collect()
     }
 
     fn has_embedding(&self, relation: &str, name: &str) -> bool {
@@ -311,6 +311,63 @@ async fn apply_code_edit_reports_ambiguous_method_targets_explicitly() {
     assert_eq!(field("owner_name").as_str(), Some("Lamp"));
     assert_eq!(field("candidate_count").as_u64(), Some(2));
     assert!(indexed.state.proposals.read().await.is_empty());
+}
+
+const MADE: &str = r#"
+macro_rules! lamps {
+    ($($name:ident $bulb:literal)*) => {
+        $(
+            pub struct $name;
+            impl $name {
+                pub fn glow(&self) -> &'static str { $bulb }
+            }
+        )*
+    };
+}
+
+lamps! {
+    Desk "tungsten"
+    Floor "zanzibar"
+}
+"#;
+
+/// Before, the items inside a macro call were not in the graph, so nothing could find them.
+#[tokio::test]
+async fn items_of_a_macro_call_are_found_and_shown() {
+    let indexed = Indexed::with_files(&[("lib.rs", MADE)]).await;
+    assert!(indexed.has_embedding("method", "glow"));
+    assert!(indexed.has_embedding("struct", "Floor"));
+    let everywhere = RetrievalScope::LoadedWorkspace;
+    assert_eq!(indexed.keyword_hits("zanzibar", everywhere).await, ["glow"]);
+
+    let rag = indexed.state.rag.as_ref().expect("rag service");
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let budget = TokenBudget::default();
+    let context = rag.get_context("zanzibar", 5, &budget, &strategy, everywhere);
+    let parts = context.await.expect("context").parts;
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].canon_path.as_ref(), "crate::Floor::glow");
+    let note = "// Made by `lamps!` in line 13 of this file.";
+    let text = &parts[0].text;
+    assert!(
+        text.starts_with(note) && text.contains("zanzibar"),
+        "{text}"
+    );
+    assert!(!text.contains("tungsten"), "{text}");
+}
+
+#[tokio::test]
+async fn an_edit_of_a_made_item_names_the_call() {
+    let indexed = Indexed::with_files(&[("lib.rs", MADE)]).await;
+    let error = indexed
+        .edit_target("crate::Floor::glow")
+        .await
+        .expect_err("no file has this method");
+    let reason = format!(
+        "The macro call `lamps!` in {} made `glow`, so no file has its text.",
+        indexed.source_file.display()
+    );
+    assert!(error.message.starts_with(&reason), "{}", error.message);
 }
 
 #[tokio::test]

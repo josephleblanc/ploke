@@ -9,6 +9,7 @@ mod error;
 pub mod get_by_id;
 pub mod helpers;
 mod index;
+mod item_text;
 pub mod neighbors;
 pub mod observability;
 mod query;
@@ -29,7 +30,7 @@ pub use database::{
 };
 pub use error::DbError;
 pub use index::hnsw::{
-    EmbedDataVerbose, SimilarArgs, create_index, create_index_for_set, create_index_primary,
+    SearchHit, SimilarArgs, create_index, create_index_for_set, create_index_primary,
     create_index_primary_with_index, create_index_warn, hnsw_all_types, hnsw_of_type,
     replace_index_warn, search_similar, search_similar_args,
 };

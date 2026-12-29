@@ -30,6 +30,7 @@ use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
 use imports::transform_imports;
+use macro_calls::{transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
 use replace_crate::{ParsedRows, compare_crate};
@@ -64,6 +65,7 @@ mod enums;
 mod functions;
 mod impls;
 mod imports;
+mod macro_calls;
 mod macros;
 mod module;
 mod parents;
@@ -187,7 +189,7 @@ fn write_graph(
     type_relations.sort_unstable();
     type_relations.dedup();
 
-    let code_graph = parsed_graph.graph;
+    let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.
     let mut links: BTreeSet<_> = trees
         .iter()
@@ -201,16 +203,24 @@ fn write_graph(
     let crate_context = parsed_graph
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
+    let gaps = code_graph.macro_calls.iter();
+    let gaps = gaps.filter(|call| matches!(call.outcome, CallOutcome::Gap(_)));
     tracing::info!(
         "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, imports and types without a link: {unlinked:?}",
         crate_context.name,
         type_relations.len(),
-        code_graph.macro_calls.len(),
+        gaps.count(),
         code_graph.foreign_types.len(),
     );
 
+    code_graph.try_for_each_span(|item, span| match item {
+        // A call that another one made has that in its own row
+        Some(AnyNodeId::MacroCall(_)) | None => Ok(()),
+        Some(item) => transform_item_of_call(db, item, *span),
+    })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph)?;
+    transform_macro_calls(db, code_graph.macro_calls)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());

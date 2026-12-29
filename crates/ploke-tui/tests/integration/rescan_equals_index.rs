@@ -29,6 +29,12 @@ impl Shape for Lamp {
 }
 pub const FREE: u8 = 1;
 macro_rules! local { () => {}; }
+macro_rules! lamps {
+    ($($name:ident)*) => {
+        $( pub struct $name; impl $name { pub fn watts(&self) -> u8 { 60 } } )*
+    };
+}
+lamps!(Desk Floor);
 pub mod inner {
     pub struct Deep<T: Clone>(pub Vec<T>);
     impl<T: Clone> Deep<T> { pub const LEVEL: u8 = 2; }
@@ -136,6 +142,19 @@ async fn nothing_changed() {
 async fn a_body_changed() {
     check("body", |root| {
         edit_lib(root, "fn glow(&self) {}", "fn glow(&self) { let _ = 1; }")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_macro_changed() {
+    check("macro", |root| edit_lib(root, "u8 { 60 }", "u8 { 40 }")).await;
+}
+
+#[tokio::test]
+async fn a_macro_call_changed() {
+    check("call", |root| {
+        edit_lib(root, "lamps!(Desk Floor);", "lamps!(Floor Wall);")
     })
     .await;
 }

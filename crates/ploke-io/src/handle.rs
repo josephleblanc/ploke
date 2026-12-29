@@ -1,7 +1,10 @@
 use crate::write::NsWriteResult;
 
 use super::*;
-use ploke_core::{CreateFileData, CreateFileResult, TrackingHash, WriteResult, WriteSnippetData};
+use ploke_core::{
+    CreateFileData, CreateFileResult, ItemText, MadeItem, TrackingHash, WriteResult,
+    WriteSnippetData,
+};
 use std::time::Instant;
 
 /**
@@ -171,6 +174,51 @@ impl IoManagerHandle {
             .await
             .map_err(|_| RecvError::SendError)?;
         response_rx.await.map_err(|_| RecvError::RecvError)
+    }
+
+    /// The text of each item, in order: read like [`Self::get_snippets_batch`], or what the macro made.
+    pub async fn read_items(
+        &self,
+        items: Vec<ItemText>,
+    ) -> Result<Vec<Result<String, PlokeError>>, errors::RecvError> {
+        let in_files = items.iter().filter_map(|item| match item {
+            ItemText::InFile(item) => Some(item.clone()),
+            ItemText::Made(_) => None,
+        });
+        let mut read = self
+            .get_snippets_batch(in_files.collect())
+            .await?
+            .into_iter();
+        let texts = items.into_iter().map(|item| match item {
+            ItemText::InFile(_) => read.next().ok_or(RecvError::RecvError),
+            ItemText::Made(item) => Ok(Ok(item.text)),
+        });
+        texts.collect()
+    }
+
+    /// Like [`Self::read_items`], for a reader: above a made item it says which call made it.
+    /// The file of the call is read for that, so a made item is refused too if its file changed.
+    pub async fn show_items(
+        &self,
+        items: Vec<ItemText>,
+    ) -> Result<Vec<Result<String, PlokeError>>, errors::RecvError> {
+        let requests = items.iter().map(|item| match item {
+            ItemText::InFile(item) => item.clone(),
+            ItemText::Made(item) => text_before_call(item),
+        });
+        let read = self.get_snippets_batch(requests.collect()).await?;
+        let shown = items.iter().zip(read).map(|(item, read)| match item {
+            ItemText::InFile(_) => read,
+            ItemText::Made(item) => read.map(|before| {
+                let line = before.matches('\n').count() + 1;
+                format!(
+                    "// Made by `{}!` in line {line} of this file. \
+                     To change it, edit that call or the macro.\n{}",
+                    item.call.path, item.text
+                )
+            }),
+        });
+        Ok(shown.collect())
     }
 
     /// Read and verify the entire file content against an expected FileHash.
@@ -400,5 +448,81 @@ impl IoManagerHandle {
     /// Sends a shutdown signal to the IoManager.
     pub async fn shutdown(&self) {
         let _ = self.request_sender.send(IoManagerMessage::Shutdown).await;
+    }
+}
+
+fn text_before_call(item: &MadeItem) -> EmbeddingData {
+    let call = &item.call;
+    EmbeddingData {
+        id: call.id,
+        name: call.path.clone(),
+        file_path: call.file_path.clone(),
+        file_hash: call.file_hash,
+        start_byte: 0,
+        end_byte: call.start_byte,
+        node_tracking_hash: item.node_tracking_hash,
+        namespace: call.namespace,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ploke_core::{CallPlace, PROJECT_NAMESPACE_UUID};
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_made_item_is_shown_with_its_call() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file_path = folder.path().join("lib.rs");
+        let source = "fn written() {}\n\nlamp!(desk);\n";
+        std::fs::write(&file_path, source).expect("lib.rs");
+        let file_hash = FileHash::from_bytes(source.as_bytes());
+        let written = ItemText::InFile(EmbeddingData {
+            id: Uuid::from_u128(1),
+            name: "written".to_string(),
+            file_path: file_path.clone(),
+            file_hash,
+            start_byte: 0,
+            end_byte: 15,
+            node_tracking_hash: TrackingHash(Uuid::nil()),
+            namespace: PROJECT_NAMESPACE_UUID,
+        });
+        let made = ItemText::Made(MadeItem {
+            id: Uuid::from_u128(2),
+            name: "desk".to_string(),
+            node_tracking_hash: TrackingHash(Uuid::nil()),
+            text: "fn desk() {}".to_string(),
+            call: CallPlace {
+                id: Uuid::from_u128(3),
+                path: "lamp".to_string(),
+                file_path: file_path.clone(),
+                file_hash,
+                start_byte: 17,
+                end_byte: 29,
+                namespace: PROJECT_NAMESPACE_UUID,
+            },
+        });
+        let items = vec![made.clone(), written.clone(), made];
+        let io = IoManagerHandle::new();
+        let texts = |read: Vec<Result<String, PlokeError>>| {
+            let read = read.into_iter().collect::<Result<Vec<_>, _>>();
+            read.expect("the texts")
+        };
+
+        let read = io.read_items(items.clone()).await.expect("an answer");
+        assert_eq!(
+            texts(read),
+            ["fn desk() {}", "fn written() {}", "fn desk() {}"]
+        );
+        let shown = io.show_items(items.clone()).await.expect("an answer");
+        let made = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n\
+                    fn desk() {}";
+        assert_eq!(texts(shown), [made, "fn written() {}", made]);
+
+        std::fs::write(&file_path, "\nlamp!(desk);\n").expect("lib.rs");
+        let shown = io.show_items(items).await.expect("an answer");
+        assert!(shown.iter().all(|item| item.is_err()), "{shown:?}");
+        io.shutdown().await;
     }
 }

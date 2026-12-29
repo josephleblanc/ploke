@@ -8,8 +8,9 @@ use uuid::Uuid;
 use crate::{
     Database, DbError, NodeType, QueryResult,
     database::{ImmutQuery, to_string, to_uuid},
+    item_text::two_numbers,
     multi_embedding::db_ext::METHOD_NODE_ANCESTOR_RULE,
-    result::{get_pos, place_in_file},
+    result::get_pos,
 };
 
 lazy_static! {
@@ -52,8 +53,7 @@ impl CommonFields {
                 let id = to_uuid(&row[id_index]).map_err(map_err)?;
                 let name = to_string(&row[name_index]).map_err(map_err)?;
                 let hash = TrackingHash(to_uuid(&row[node_th_index]).map_err(map_err)?);
-                let (start_byte, end_byte) =
-                    place_in_file(&row[span_index], &name).map_err(map_err)?;
+                let (start_byte, end_byte) = two_numbers(&row[span_index]).map_err(map_err)?;
 
                 Ok(Self {
                     id,

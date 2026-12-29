@@ -72,41 +72,6 @@ impl QueryResult {
         Ok(file_data)
     }
 
-    // TODO: Delete namespace and file_path, maybe also file_th
-    pub fn to_embedding_nodes(self) -> Result<Vec<EmbeddingData>, ploke_error::Error> {
-        self.items_in_files().map_err(|e| {
-            ploke_error::Error::Internal(ploke_error::InternalError::CompilerError(e.to_string()))
-        })
-    }
-
-    /// The items of the rows, or the reason why one has no text in a file.
-    pub(crate) fn items_in_files(self) -> Result<Vec<EmbeddingData>, DbError> {
-        let span_index = get_pos(&self.headers, "span")?;
-
-        self.row_refs()
-            .map(|row| {
-                let id = row.get::<Uuid>("id")?;
-                let name = row.get::<String>("name")?;
-                let file_path_str = row.get::<String>("file_path")?;
-                let node_tracking_hash = TrackingHash(row.get::<Uuid>("hash")?);
-                let file_hash = row.get::<FileHash>("file_hash")?;
-                let namespace = row.get::<Uuid>("namespace")?;
-                let (start_byte, end_byte) = place_in_file(row.data_value(span_index)?, &name)?;
-
-                Ok(EmbeddingData {
-                    id,
-                    name,
-                    file_path: PathBuf::from(file_path_str),
-                    start_byte,
-                    end_byte,
-                    node_tracking_hash,
-                    file_hash,
-                    namespace,
-                })
-            })
-            .collect()
-    }
-
     pub fn to_resolved_edges(self) -> Result<Vec<ResolvedEdgeData>, ploke_error::Error> {
         let map_err = |e: DbError| {
             ploke_error::Error::Internal(ploke_error::InternalError::CompilerError(e.to_string()))
@@ -221,20 +186,6 @@ impl QueryResult {
     }
 }
 
-/// The first and last byte of the item with this name, from the column `span`.
-pub(crate) fn place_in_file(span: &DataValue, name: &str) -> Result<(usize, usize), DbError> {
-    if *span == DataValue::Null {
-        return Err(DbError::MadeByMacro {
-            name: name.to_string(),
-        });
-    }
-    match span.get_slice() {
-        Some([start, end]) => start.get_int().zip(end.get_int()),
-        _ => None,
-    }
-    .map(|(start, end)| (start as usize, end as usize))
-    .ok_or_else(|| DbError::Cozo(format!("Expected span to be two numbers, found {span:?}")))
-}
 pub(crate) fn get_pos(v: &[String], field: &str) -> Result<usize, DbError> {
     v.iter()
         .position(|s| s == field)

@@ -259,11 +259,11 @@ for a more fuzzy search."#
                 )));
             }
         };
-        let resolved_item_id = found.nodes[0].id;
+        let resolved_item_id = found.nodes[0].id();
         let tool_results = ctx
             .state
             .io_handle
-            .get_snippets_batch(found.nodes)
+            .show_items(found.nodes)
             .await
             .map_err(|e| {
                 ploke_error::Error::Internal(InternalError::CompilerError(format!(
@@ -273,7 +273,7 @@ for a more fuzzy search."#
         let mut tool_results_iter = tool_results.into_iter();
         let snippet_result = tool_results_iter.next().ok_or_else(|| {
             ploke_error::Error::Internal(InternalError::CompilerError(
-                "get_snippets_batch returned no results".to_string(),
+                "show_items returned no results".to_string(),
             ))
         })?;
         let snippet = snippet_result.map_err(|e| {

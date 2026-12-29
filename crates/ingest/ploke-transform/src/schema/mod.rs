@@ -40,6 +40,7 @@ pub mod assoc_nodes {
 pub mod compilation_unit;
 pub mod crate_node;
 pub mod edges;
+pub mod macro_calls;
 pub mod meta;
 pub mod secondary_nodes;
 pub mod subnode_variants;
@@ -56,6 +57,7 @@ use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeImplSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
+use macro_calls::{ItemOfCallSchema, MacroCallSchema};
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
@@ -103,6 +105,8 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     ImplNodeSchema::create_and_insert_schema(db)?;
     ImportNodeSchema::create_and_insert_schema(db)?;
     MacroNodeSchema::create_and_insert_schema(db)?;
+    MacroCallSchema::create_and_insert_schema(db)?;
+    ItemOfCallSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;
     StructNodeSchema::create_and_insert_schema(db)?;

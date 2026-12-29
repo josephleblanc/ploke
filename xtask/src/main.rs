@@ -2000,14 +2000,14 @@ async fn embedding_regeneration_diagnostic(
 
     let mut residual_rows = Vec::new();
     for group in groups {
-        if group.v.is_empty() {
+        if group.is_empty() {
             continue;
         }
-        fetchable_total += group.v.len();
+        fetchable_total += group.len();
         lines.push(format!(
             "- {}: fetchable_remaining={}",
             group.ty.relation_str(),
-            group.v.len()
+            group.len()
         ));
         for row in group.v.iter().take(8) {
             lines.push(format!(

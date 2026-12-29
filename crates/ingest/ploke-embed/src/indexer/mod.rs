@@ -8,7 +8,7 @@ use crate::providers::openrouter::OpenRouterBackend;
 use crate::runtime::EmbeddingRuntime;
 use crate::{config::CozoConfig, error::truncate_string};
 use cozo::{CallbackOp, DataValue, NamedRows};
-use ploke_core::EmbeddingData;
+use ploke_core::ItemText;
 use ploke_core::embeddings::EmbeddingSet;
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
@@ -45,7 +45,7 @@ pub enum EmbeddingSource {
 }
 
 fn count_tyemb(tyemb_vec: &[TypedEmbedData]) -> usize {
-    tyemb_vec.iter().fold(0, |acc, i| acc + i.v.len())
+    tyemb_vec.iter().map(|items| items.len()).sum()
 }
 
 impl EmbeddingProcessor {
@@ -270,9 +270,9 @@ pub async fn read_all_snippets(
     io: &IoManagerHandle,
 ) -> Result<HashMap<Uuid, String>, EmbedError> {
     let nodes = db.get_all_snippet_nodes()?;
-    let ids: Vec<Uuid> = nodes.iter().map(|node| node.id).collect();
+    let ids: Vec<Uuid> = nodes.iter().map(|node| node.id()).collect();
     let read = io
-        .get_snippets_batch(nodes)
+        .read_items(nodes)
         .await
         .map_err(|e| EmbedError::SnippetFetch(ploke_io::IoError::Recv(e)))?;
 
@@ -581,7 +581,7 @@ impl IndexerTask {
         while let Some(batch) = self.next_batch(num_not_proc).await? {
             // time::sleep(Duration::from_millis(500)).await;
             // state.recent_processed = 0;
-            let node_count = batch.iter().fold(0, |acc, b| acc + b.v.len());
+            let node_count = count_tyemb(&batch);
             tracing::trace!("node_count after next_batch: {}", node_count);
 
             // Check for control commands
@@ -604,7 +604,8 @@ impl IndexerTask {
 
             state.current_file = batch
                 .iter()
-                .filter_map(|v| v.first().map(|i| i.clone().file_path))
+                .flat_map(|items| items.v.first())
+                .map(|item| item.file_path.clone())
                 .next();
 
             match self
@@ -800,7 +801,7 @@ impl IndexerTask {
                 cursor = %cursor,
             );
 
-            if !nodes.is_empty() {
+            if let Some(last_id) = nodes.last_id {
                 tracing::debug!(
                     "<<< Processing relation {rel_count} relations processed: {} | total_processed before: {:?} >>>",
                     node_type.relation_str(),
@@ -808,7 +809,7 @@ impl IndexerTask {
                 );
                 rel_count += 1;
                 let mut cursors_lock = self.cursors.lock().await;
-                cursors_lock.insert(node_type, nodes.last().unwrap().id);
+                cursors_lock.insert(node_type, last_id);
 
                 let node_count = nodes.len();
                 if node_count > 0 {
@@ -865,25 +866,28 @@ impl IndexerTask {
         nodes: Vec<TypedEmbedData>,
         report_progress: impl Fn(usize, usize) + Send + Sync,
     ) -> Result<(), EmbedError> {
-        let node_count = nodes.iter().fold(0, |acc, b| acc + b.v.len());
+        let node_count = count_tyemb(&nodes);
         let mut counter = 0;
         tracing::debug!(target: "embed-pipeline",
-            "process_batch with {} relations and {} nodes of EmbeddingData",
+            "process_batch with {} relations and {} nodes",
             nodes.len(),
             node_count
         );
 
         // TODO: Get rid of this `clone` somehow
 
-        let (ty_vec, emb_vec): (Vec<NodeType>, Vec<EmbeddingData>) = nodes
+        let (ty_vec, emb_vec): (Vec<NodeType>, Vec<ItemText>) = nodes
             .clone()
             .into_iter()
-            .flat_map(|n| n.v.into_iter().map(move |emb| (n.ty, emb)))
+            .flat_map(|n| {
+                let ty = n.ty;
+                n.into_items().map(move |item| (ty, item))
+            })
             .unzip();
         let num_to_embed = emb_vec.len();
         let snippet_results = self
             .io
-            .get_snippets_batch(emb_vec.clone())
+            .read_items(emb_vec.clone())
             .await
             .inspect_err(|e| {
                 tracing::error!(
@@ -981,7 +985,7 @@ impl IndexerTask {
             .into_iter()
             .zip(embeddings)
             .zip(valid_nodes.into_iter())
-            .map(|((embs, embedding), ty)| (embs.id, embedding))
+            .map(|((item, embedding), ty)| (item.id(), embedding))
             .collect();
 
         tracing::info!("Updating database... ");
@@ -1018,7 +1022,7 @@ fn record_embed_span_metadata(
 
 fn log_embedding_failure_context(
     error: &EmbedError,
-    valid_data: &[EmbeddingData],
+    valid_data: &[ItemText],
     valid_nodes: &[NodeType],
     valid_snippets: &[String],
 ) {
@@ -1053,11 +1057,13 @@ fn log_embedding_failure_context(
             target: "embed-pipeline",
             snippet_index = idx,
             node_type = ?node_type,
-            node_id = %data.id,
-            node_name = %data.name,
-            file_path = %data.file_path.display(),
-            start_byte = data.start_byte,
-            end_byte = data.end_byte,
+            node_id = %data.id(),
+            node_name = %data.name(),
+            file_path = %data.file_path().display(),
+            place = ?match data {
+                ItemText::InFile(item) => Some((item.start_byte, item.end_byte)),
+                ItemText::Made(_) => None,
+            },
             snippet_len = snippet.len(),
             snippet_chars = snippet.chars().count(),
             snippet = %snippet,

@@ -18,11 +18,6 @@ pub(crate) struct Builds {
 }
 
 impl Builds {
-    pub(super) const ALL: Self = Self {
-        normal: true,
-        test: true,
-    };
-
     pub(super) fn and(self, other: Self) -> Self {
         Self {
             normal: self.normal && other.normal,
@@ -188,6 +183,10 @@ mod tests {
     use super::*;
     use crate::parser::nodes::test_ids::TestIds as _;
 
+    const ALL: Builds = Builds {
+        normal: true,
+        test: true,
+    };
     const IN_TESTS: Builds = Builds {
         normal: false,
         test: true,
@@ -204,23 +203,23 @@ mod tests {
 
     #[test]
     fn a_name_means_the_last_definition_above() {
-        let (first, second) = (definition("m", Builds::ALL), definition("m", Builds::ALL));
-        let above = Scope::default().with(first.clone(), Builds::ALL);
+        let (first, second) = (definition("m", ALL), definition("m", ALL));
+        let above = Scope::default().with(first.clone(), ALL);
         let below = above
-            .with(second.clone(), Builds::ALL)
-            .with(definition("n", Builds::ALL), Builds::ALL);
-        assert!(is_same(above.find("m", Builds::ALL), &first));
-        assert!(is_same(below.find("m", Builds::ALL), &second));
-        assert!(above.find("n", Builds::ALL).is_none());
+            .with(second.clone(), ALL)
+            .with(definition("n", ALL), ALL);
+        assert!(is_same(above.find("m", ALL), &first));
+        assert!(is_same(below.find("m", ALL), &second));
+        assert!(above.find("n", ALL).is_none());
     }
 
     #[test]
     fn a_normal_build_does_not_see_the_definitions_of_a_test_build() {
-        let (normal, test) = (definition("m", Builds::ALL), definition("m", IN_TESTS));
+        let (normal, test) = (definition("m", ALL), definition("m", IN_TESTS));
         let scope = Scope::default()
-            .with(normal.clone(), Builds::ALL)
-            .with(test.clone(), Builds::ALL);
-        assert!(is_same(scope.find("m", Builds::ALL), &normal));
+            .with(normal.clone(), ALL)
+            .with(test.clone(), ALL);
+        assert!(is_same(scope.find("m", ALL), &normal));
         assert!(is_same(scope.find("m", IN_TESTS), &test));
     }
 
@@ -228,7 +227,7 @@ mod tests {
     fn a_long_scope_is_dropped_in_a_small_stack() {
         let mut scope = Scope::default();
         for _ in 0..200_000 {
-            scope = scope.with(definition("m", Builds::ALL), Builds::ALL);
+            scope = scope.with(definition("m", ALL), ALL);
         }
         drop(scope);
     }

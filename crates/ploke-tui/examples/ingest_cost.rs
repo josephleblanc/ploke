@@ -256,8 +256,8 @@ async fn main() {
         for kind in NodeType::primary_and_assoc_nodes() {
             let mut cursor = Uuid::nil();
             let page = |cursor| db.get_rel_with_cursor(kind, 100, cursor).expect("a page");
-            while let Some(last) = page(cursor).last() {
-                cursor = last.id;
+            while let Some(last) = page(cursor).last_id {
+                cursor = last;
             }
         }
     })

@@ -49,10 +49,15 @@ pub enum DbError {
     QueryConstruction(String),
 
     #[error(
-        "A macro call made `{name}`, so no file has its text. \
-         Read or change the call, or the definition of the macro."
+        "The macro call `{call}!` in {} made `{name}`, so no file has its text. \
+         Read or change the call, or the definition of the macro.",
+        file.display()
     )]
-    MadeByMacro { name: String },
+    MadeByMacro {
+        name: String,
+        call: String,
+        file: PathBuf,
+    },
 
     #[error("Item not found")]
     NotFound,

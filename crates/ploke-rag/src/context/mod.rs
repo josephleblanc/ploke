@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools;
 use ploke_core::{
-    EmbeddingData,
+    ItemText,
     rag_types::{
         AssembledContext, CanonPath, ContextPart, ContextPartKind, ContextStats, Modality,
         NodeFilepath, TypeContextInfo,
@@ -207,20 +207,14 @@ pub async fn assemble_context_with_type_context(
     let context_nodes = db
         .get_snippet_context_nodes_ordered(dedup_ids.clone())
         .map_err(|e| RagError::Embed(e.to_string()))?;
-    let (nodes, node_paths): (Vec<EmbeddingData>, Vec<NodePaths>) =
-        context_nodes.into_iter().unzip();
-    let node_ids: Vec<Uuid> = nodes.iter().map(|node| node.id).collect();
-
-    let file_paths = nodes
-        .iter()
-        .map(|ed| ed.file_path.to_string_lossy().to_string())
-        .collect_vec();
+    let (nodes, node_paths): (Vec<ItemText>, Vec<NodePaths>) = context_nodes.into_iter().unzip();
+    let node_ids: Vec<Uuid> = nodes.iter().map(|node| node.id()).collect();
 
     // Batch fetch snippets.
     let batch = io
-        .get_snippets_batch(nodes)
+        .show_items(nodes)
         .await
-        .map_err(|e| RagError::Search(format!("get_snippets_batch failed: {:?}", e)))?;
+        .map_err(|e| RagError::Search(format!("show_items failed: {:?}", e)))?;
 
     // Build preliminary parts (with placeholder file path and no ranges for now).
     let mut prelim_parts: Vec<ContextPart> = Vec::with_capacity(batch.len());
