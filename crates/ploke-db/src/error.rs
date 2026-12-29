@@ -36,6 +36,12 @@ pub enum DbError {
     )]
     BackupLayout { path: PathBuf, relation: String },
 
+    #[error(
+        "Saved database '{}' has no table '{relation}', which this version of ploke needs. \
+         Index the code again to replace it.", .path.display()
+    )]
+    BackupLacksTable { path: PathBuf, relation: String },
+
     #[error("Query execution error: {0}")]
     QueryExecution(String),
 

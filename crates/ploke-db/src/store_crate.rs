@@ -374,6 +374,73 @@ mod tests {
         }
     }
 
+    /// The tables that `crate_ids` lists for each ID of the crate.
+    fn listed(db: &Database, namespace: Uuid) -> BTreeSet<(Uuid, String)> {
+        let rows =
+            db.raw_query("?[namespace, relation, ids] := *crate_ids { namespace, relation, ids }");
+        let rows = rows.expect("lists").rows.into_iter();
+        rows.filter(|row| to_uuid(&row[0]).unwrap() == namespace)
+            .flat_map(|row| {
+                let table = row[1].get_str().unwrap().to_string();
+                let ids = row[2].get_slice().expect("a list").to_vec();
+                ids.into_iter()
+                    .map(move |id| (to_uuid(&id).unwrap(), table.clone()))
+            })
+            .collect()
+    }
+
+    /// Where the IDs really have rows, read from every table. Only one crate may be stored.
+    fn found_in_tables(db: &Database) -> BTreeSet<(Uuid, String)> {
+        let namespace = namespace(db);
+        let tables = rows_of_crate(db, namespace).expect("tables");
+        let mut found = BTreeSet::new();
+        for table in tables.iter().filter(|table| table.table != "crate_ids") {
+            let (key, name) = (&table.keys[0], &table.table);
+            let ids = db.raw_query(&format!("?[{key}] := *{name} {{ {key} @ 'NOW' }}"));
+            let ids = ids.expect("IDs").rows;
+            found.extend(
+                ids.iter()
+                    .map(|row| (to_uuid(&row[0]).unwrap(), name.clone())),
+            );
+        }
+        found
+    }
+
+    #[test]
+    fn a_crate_lists_where_its_items_have_rows() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        let with_attribute = OTHER.replace("pub fn lit", "#[inline]\npub fn lit");
+        for (step, source) in [
+            ("stored", with_attribute.as_str()),
+            ("an item leaves a table", OTHER),
+            ("items are gone", "pub fn alone() {}\n"),
+        ] {
+            write(package.path(), "src/other.rs", source);
+            store(&db, package.path()).expect(step);
+            let namespace = namespace(&db);
+            assert_eq!(listed(&db, namespace), found_in_tables(&db), "{step}");
+            let fresh = Database::init_with_schema().expect("database");
+            store(&fresh, package.path()).expect(step);
+            assert_eq!(
+                stored_rows(&db, namespace),
+                stored_rows(&fresh, namespace),
+                "{step}"
+            );
+        }
+        let again = store(&db, package.path()).expect("stored again");
+        assert_eq!(again.rows, 0, "nothing changed");
+        db.raw_query_mut("?[namespace, relation] := *crate_ids { namespace, relation } :rm crate_ids { namespace, relation }")
+            .expect("lists removed");
+        let error = store(&db, package.path()).expect_err("a stored crate without its list");
+        assert!(
+            error
+                .to_string()
+                .contains("`lamp` has no list of its items"),
+            "{error}"
+        );
+    }
+
     #[tokio::test]
     async fn a_crate_can_be_removed_and_imported_without_loss() {
         let package = package();
@@ -387,7 +454,7 @@ mod tests {
             .map(|table| table.table.as_str())
             .collect_vec();
         for table in [
-            "id_crate",
+            "crate_ids",
             "type_use",
             "method",
             "assoc_const",
@@ -406,7 +473,8 @@ mod tests {
                 .find(|rows| rows.table == *table)
                 .unwrap()
                 .keys[0];
-            let left = db.raw_query(&format!("?[{key}] := *{table} {{ {key} @ 'NOW' }}"));
+            let now = if *table == "crate_ids" { "" } else { "@ 'NOW'" };
+            let left = db.raw_query(&format!("?[{key}] := *{table} {{ {key} {now} }}"));
             assert_eq!(left.expect("rows").rows.len(), 0, "rows left in `{table}`");
         }
 

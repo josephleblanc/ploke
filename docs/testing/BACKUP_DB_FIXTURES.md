@@ -36,6 +36,8 @@ and validated before it is copied or staged.
   The four fixtures below were regenerated again.
 - Regenerated in this checkout with `recreate-backup-db`: `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`,
   `ws_fixture_01_canonical` and `ws_fixture_01_member_single`.
+- 2026-12-29: `id_crate` became `crate_ids`, and types got new IDs and tables. The same four, and the five `corpus_*_type_graph`,
+  were regenerated.
 - Not present on the machine that did this review, so not regenerated: `ploke_db_primary`, every `corpus_*` fixture and the
   legacy snapshot. The `corpus_*_openrouter_embeddings` fixtures need an OpenRouter key. Tests that load a missing fixture
   fail when they open it.

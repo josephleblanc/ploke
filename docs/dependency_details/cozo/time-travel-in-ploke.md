@@ -4,7 +4,7 @@ How `Validity` behaves in our tables, and the mistakes it invites. Checked on Co
 [`cozo_time_travel.rs`](../../active/agents/2026-12-27_project-survey/tools/cozo_time_travel.rs).
 Cozo's own description is in [`types/time-travel.md`](types/time-travel.md).
 
-Every table that `ploke-transform` creates, and every embedding table, ends its key with `at: Validity`. Nothing is
+Every table that `ploke-transform` creates, but for `crate_ids`, and every embedding table, ends its key with `at: Validity`. Nothing is
 overwritten: an update adds a row, and a deletion adds a `RETRACT` row. The old rows stay.
 
 ## Reading
@@ -18,7 +18,7 @@ overwritten: an update adds a row, and a deletion adds a `RETRACT` row. The old 
 - Write `@ 'NOW'` on every table in a query unless you want history. Each table needs its own.
 - `?[count(id)] := *t{id}` counts history rows, not items.
 - The time after `@` must be a constant, not a variable from the query.
-- `@` on a table without a `Validity` key is an error.
+- `@` on a table without a `Validity` key is an error. `crate_ids` is one: it lists the IDs that each crate has now.
 
 ## "Has no row": use a rule
 

@@ -55,11 +55,12 @@ fn graph_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
             .raw_query(&format!("::columns {relation}"))
             .expect("columns");
         let columns = columns.rows.iter().map(|row| row[0].get_str().unwrap());
-        let columns = columns
-            .filter(|name| *name != "at")
-            .collect::<Vec<_>>()
-            .join(", ");
-        let script = format!("?[{columns}] := *{relation} {{ {columns} @ 'NOW' }}");
+        let mut columns = columns.collect::<Vec<_>>();
+        let all = columns.len();
+        columns.retain(|name| *name != "at");
+        let now = if columns.len() < all { "@ 'NOW'" } else { "" };
+        let columns = columns.join(", ");
+        let script = format!("?[{columns}] := *{relation} {{ {columns} {now} }}");
         let found = db.raw_query(&script).expect("rows").rows;
         rows.insert(
             relation,

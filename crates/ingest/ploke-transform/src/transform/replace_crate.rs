@@ -16,13 +16,15 @@ use syn_parser::SkippedTarget;
 use uuid::Uuid;
 
 use crate::error::TransformError;
-use crate::schema::crate_node::{CrateContextSchema, IdCrateSchema, WorkspaceMetadataSchema};
+use crate::schema::crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use crate::schema::meta::Bm25MetaSchema;
 use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
 
-/// Tables that hold no rows of a parsed crate: keyword search and the workspace write these.
-const OTHER_TABLES: [&str; 2] = [
+/// Tables that hold no rows of the graph: keyword search and the workspace write two of them, and [`StoredCrates`]
+/// is made from the third.
+const OTHER_TABLES: [&str; 3] = [
+    CrateIds::RELATION,
     Bm25MetaSchema::SCHEMA.relation,
     WorkspaceMetadataSchema::SCHEMA.relation,
 ];
@@ -133,40 +135,121 @@ fn differences(
     replaced: BTreeSet<Uuid>,
 ) -> Result<CrateUpdate, TransformError> {
     let mut change = CrateChange::default();
-    let mut ids = BTreeSet::new();
     let mut writes = BTreeMap::new();
 
-    let mut tables = parsed.0.into_inner();
-    // Its rows come from the IDs in the other tables.
-    let id_crate = IdCrateSchema::SCHEMA.relation;
-    let (id_table, _) = tables.remove(id_crate).ok_or_else(|| no_table(id_crate))?;
-
-    for (table, new) in tables.into_values() {
-        for key in new.keys() {
-            ids.insert(first_id(key)?);
+    let stored = StoredCrates::read(db, &replaced)?;
+    let mut ids = BTreeSet::new();
+    let mut lists = Rows::new();
+    for (table, new) in parsed.0.into_inner().into_values() {
+        let ids_here: BTreeSet<_> = new.keys().map(|key| first_id(key)).try_collect()?;
+        if !ids_here.is_empty() {
+            let key = vec![uuid_value(namespace), table.name.as_str().into()];
+            let list = ids_here.iter().copied().map(uuid_value).collect();
+            lists.insert(key, vec![DataValue::List(list)]);
+            ids.extend(ids_here);
         }
-        let old = table.crate_rows(db, &replaced)?;
+        let old = stored.rows(db, &table)?;
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
         }
         change.rows += table.push_changes(old, new, &mut writes);
     }
-
-    let owner = DataValue::Uuid(UuidWrapper(namespace));
-    let new = ids
-        .iter()
-        .map(|id| (vec![DataValue::Uuid(UuidWrapper(*id))], vec![owner.clone()]))
-        .collect();
-    let old = id_table.crate_rows(db, &replaced)?;
-    for key in old.keys() {
-        let id = first_id(key)?;
-        if !ids.contains(&id) {
-            change.removed.insert(id);
-        }
-    }
-    change.rows += id_table.push_changes(old, new, &mut writes);
+    let stored_ids = stored.ids_in.values().flatten();
+    change.removed = stored_ids.filter(|id| !ids.contains(id)).copied().collect();
+    change.rows += stored.push_changes(lists, &mut writes);
 
     Ok(CrateUpdate { change, writes })
+}
+
+fn uuid_value(id: Uuid) -> DataValue {
+    DataValue::Uuid(UuidWrapper(id))
+}
+
+/// Which IDs some stored crates have, and in which tables.
+struct StoredCrates {
+    /// The rows of [`CrateIds`].
+    lists: Rows,
+    ids_in: BTreeMap<&'static str, BTreeSet<Uuid>>,
+}
+
+impl StoredCrates {
+    const KEYS: [&'static str; 2] = ["namespace", "relation"];
+    const VALS: [&'static str; 1] = ["ids"];
+
+    /// A crate that is not stored has no IDs. One that is stored without a list is an error: its rows would stay forever.
+    fn read(db: &Db<MemStorage>, crates: &BTreeSet<Uuid>) -> Result<Self, TransformError> {
+        let script = format!(
+            "wanted[namespace] <- $ids\n\
+             ?[namespace, relation, ids] := wanted[namespace], *{} {{ namespace, relation, ids }}",
+            CrateIds::RELATION
+        );
+        let mut lists = Rows::new();
+        let mut ids_in = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut found = BTreeSet::new();
+        for mut row in query(db, &script, ids_param(crates))? {
+            let (Some(name), Some(ids)) = (row[1].get_str(), row[2].get_slice()) else {
+                return Err(TransformError::Database(format!(
+                    "unexpected row in `{}`: {row:?}",
+                    CrateIds::RELATION
+                )));
+            };
+            let mut known = crate_tables()?.iter().map(|table| table.name.as_str());
+            let table = known.find(|known| *known == name);
+            let ids_here = ids_in.entry(table.ok_or_else(|| no_table(name))?);
+            let ids_here = ids_here.or_default();
+            for id in ids {
+                ids_here.insert(first_id(std::slice::from_ref(id))?);
+            }
+            found.insert(first_id(&row)?);
+            let vals = row.split_off(Self::KEYS.len());
+            lists.insert(row, vals);
+        }
+        let without_list: BTreeSet<_> = crates.difference(&found).copied().collect();
+        let name = CrateContextSchema::SCHEMA.relation;
+        let mut tables = crate_tables()?.iter();
+        let context = tables.find(|table| table.name == name);
+        let context = context.ok_or_else(|| no_table(name))?;
+        if let Some((_, crate_row)) = context
+            .rows_starting_with(db, &without_list)?
+            .first_key_value()
+        {
+            let name = context.text(crate_row, CrateContextSchema::SCHEMA.name())?;
+            return Err(TransformError::Database(format!(
+                "the stored crate `{name}` has no list of its items; index it into a new database"
+            )));
+        }
+        Ok(Self { lists, ids_in })
+    }
+
+    fn rows(&self, db: &Db<MemStorage>, table: &Table) -> Result<Rows, TransformError> {
+        match self.ids_in.get(table.name.as_str()) {
+            Some(ids) => table.rows_starting_with(db, ids),
+            None => Ok(Rows::new()),
+        }
+    }
+
+    /// Adds what turns the stored lists into `new` to `writes`, and returns how many rows that are.
+    fn push_changes(self, new: Rows, writes: &mut BTreeMap<String, NamedRows>) -> usize {
+        let gone = self.lists.keys().filter(|key| !new.contains_key(*key));
+        let gone = gone.cloned().collect_vec();
+        let written = new.into_iter();
+        let written = written.filter(|(key, ids)| self.lists.get(key) != Some(ids));
+        let written = written.map(|(key, ids)| [key, ids].concat()).collect_vec();
+        let count = gone.len() + written.len();
+        let keys = Self::KEYS.map(str::to_string).to_vec();
+        let columns = [keys.clone(), Self::VALS.map(str::to_string).to_vec()].concat();
+        // Cozo removes the rows that are given under the name with a `-`
+        let removed = format!("-{}", CrateIds::RELATION);
+        for (name, columns, rows) in [
+            (removed, keys, gone),
+            (CrateIds::RELATION.to_string(), columns, written),
+        ] {
+            if !rows.is_empty() {
+                writes.insert(name, NamedRows::new(columns, rows));
+            }
+        }
+        count
+    }
 }
 
 /// The current rows of one table that belong to a crate.
@@ -184,21 +267,24 @@ pub fn rows_of_crate(
     db: &Db<MemStorage>,
     namespace: Uuid,
 ) -> Result<Vec<CrateRows>, TransformError> {
-    crate_tables()?
-        .iter()
-        .map(|table| {
-            let rows = table.crate_rows(db, &BTreeSet::from([namespace]))?;
-            Ok(CrateRows {
-                rows: rows
-                    .into_iter()
-                    .map(|(key, vals)| [key, vals].concat())
-                    .collect(),
-                table: table.name.clone(),
-                keys: table.keys.clone(),
-                vals: table.vals.clone(),
-            })
-        })
-        .collect()
+    let stored = StoredCrates::read(db, &BTreeSet::from([namespace]))?;
+    let joined = |rows: Rows| rows.into_iter().map(|(key, vals)| [key, vals].concat());
+    let mut tables = Vec::new();
+    for table in crate_tables()? {
+        tables.push(CrateRows {
+            rows: joined(stored.rows(db, table)?).collect(),
+            table: table.name.clone(),
+            keys: table.keys.clone(),
+            vals: table.vals.clone(),
+        });
+    }
+    tables.push(CrateRows {
+        rows: joined(stored.lists).collect(),
+        table: CrateIds::RELATION.to_string(),
+        keys: StoredCrates::KEYS.map(str::to_string).to_vec(),
+        vals: StoredCrates::VALS.map(str::to_string).to_vec(),
+    });
+    Ok(tables)
 }
 
 /// Every table that holds rows of parsed crates, as the schema creates them. Cozo has to create the tables to
@@ -219,8 +305,8 @@ fn crate_tables() -> Result<&'static [Table], TransformError> {
     Ok(TABLES.get_or_init(|| tables))
 }
 
-/// The namespace of the parsed crate, and those of the stored crates it takes the place of: itself, and
-/// what was stored from the same folder before the package was renamed.
+/// The namespace of the parsed crate, and those of the stored crates it takes the place of: itself, if it is
+/// stored, and what was stored from the same folder before the package was renamed.
 ///
 /// Fails if a crate of that name is stored from another folder that still has a package. The two would
 /// have the same namespace, so storing one would remove the other.
@@ -239,18 +325,22 @@ fn replaced_crates(
         TransformError::Transformation(format!("expected one parsed crate, found {}", found.len()))
     })?;
     let new_root = root(vals)?;
-    let mut replaced = BTreeSet::from([first_id(key)?]);
+    let mut replaced = BTreeSet::new();
     for (stored_key, stored) in table.all_rows(db)? {
         let stored_root = root(&stored)?;
-        if stored_root == new_root {
-            replaced.insert(first_id(&stored_key)?);
-        } else if stored_key == *key && stored_root.join("Cargo.toml").exists() {
-            return Err(TransformError::CrateInTwoPlaces {
-                name: table.text(vals, CrateContextSchema::SCHEMA.name())?,
-                stored: stored_root,
-                parsed: new_root,
-            });
+        if stored_root != new_root {
+            if stored_key != *key {
+                continue;
+            }
+            if stored_root.join("Cargo.toml").exists() {
+                return Err(TransformError::CrateInTwoPlaces {
+                    name: table.text(vals, CrateContextSchema::SCHEMA.name())?,
+                    stored: stored_root,
+                    parsed: new_root,
+                });
+            }
         }
+        replaced.insert(first_id(&stored_key)?);
     }
     Ok((first_id(key)?, replaced))
 }
@@ -327,24 +417,23 @@ impl Table {
         Ok(self.split(query(db, &script, BTreeMap::new())?))
     }
 
-    /// The rows whose first key column is an ID of one of the crates. Reads the table once: a lookup for each ID
-    /// is much slower, as most IDs have no row in most tables.
-    fn crate_rows(
+    /// The rows whose first key column is one of the IDs, looked up by that key. `wanted` has to come first in the rule:
+    /// the other way round Cozo copies the whole table.
+    fn rows_starting_with(
         &self,
         db: &Db<MemStorage>,
-        crates: &BTreeSet<Uuid>,
+        ids: &BTreeSet<Uuid>,
     ) -> Result<Rows, TransformError> {
+        if ids.is_empty() {
+            return Ok(Rows::new());
+        }
         let columns = self.columns();
         let script = format!(
-            "owned[id] := *{ids} {{ id, namespace @ 'NOW' }}, is_in(namespace, $crates)\n\
-             ?[{columns}] := *{name} {{ {columns} @ 'NOW' }}, owned[{id}]",
-            ids = IdCrateSchema::SCHEMA.relation,
+            "wanted[{id}] <- $ids\n?[{columns}] := wanted[{id}], *{name} {{ {columns} @ 'NOW' }}",
             id = self.keys[0],
             name = self.name,
         );
-        let crates = crates.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
-        let params = BTreeMap::from([("crates".to_string(), DataValue::List(crates.collect()))]);
-        Ok(self.split(query(db, &script, params)?))
+        Ok(self.split(query(db, &script, ids_param(ids))?))
     }
 
     fn split(&self, rows: Vec<Vec<DataValue>>) -> Rows {
@@ -463,6 +552,12 @@ fn has_type(value: &DataValue, column_type: &str) -> bool {
         "Bytes" => matches!(value, DataValue::Bytes(_)),
         _ => false,
     }
+}
+
+/// `$ids` for a rule `wanted[id] <- $ids`.
+fn ids_param(ids: &BTreeSet<Uuid>) -> BTreeMap<String, DataValue> {
+    let rows = ids.iter().map(|id| DataValue::List(vec![uuid_value(*id)]));
+    BTreeMap::from([("ids".to_string(), DataValue::List(rows.collect()))])
 }
 
 fn first_id(key: &[DataValue]) -> Result<Uuid, TransformError> {

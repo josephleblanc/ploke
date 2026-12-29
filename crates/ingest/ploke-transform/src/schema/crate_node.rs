@@ -15,13 +15,25 @@ define_schema!(CrateContextSchema {
     inputs_hash: "Bytes?",
 });
 
-// Which crate each ID belongs to. The first key column of every table of the code graph is such an ID, so this
-// gives the rows of a crate.
-define_schema!(IdCrateSchema {
-    "id_crate",
-    id: "Uuid",
-    namespace: "Uuid",
-});
+/// Which IDs of a crate have rows in a table. The first key column of every table of the code graph is such an ID, so this
+/// gives the rows of a crate without reading those of others.
+///
+/// It says what is stored now, and is the only table of the graph without history: a list is replaced as a whole, so
+/// each edit would leave a copy behind. What an item was is in the history of its own rows.
+pub struct CrateIds;
+
+impl CrateIds {
+    pub const RELATION: &'static str = "crate_ids";
+
+    pub(crate) fn create(db: &Db<MemStorage>) -> Result<(), TransformError> {
+        let script = format!(
+            ":create {} {{ namespace: Uuid, relation: String => ids: [Uuid] }}",
+            Self::RELATION
+        );
+        db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)?;
+        Ok(())
+    }
+}
 
 define_schema!(WorkspaceMetadataSchema {
     "workspace_metadata",

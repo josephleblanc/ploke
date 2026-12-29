@@ -34,9 +34,12 @@ impl Tables {
                 .raw_query(&format!("::columns {table}"))
                 .expect("columns");
             let columns = described.rows.iter().map(|row| row[0].get_str().unwrap());
-            let columns: Vec<_> = columns.filter(|name| *name != "at").collect();
+            let mut columns: Vec<_> = columns.collect();
+            let all = columns.len();
+            columns.retain(|name| *name != "at");
+            let now = if columns.len() < all { "@ 'NOW'" } else { "" };
             let list = columns.join(", ");
-            let script = format!("?[{list}] := *{table} {{ {list} @ 'NOW' }}");
+            let script = format!("?[{list}] := *{table} {{ {list} {now} }}");
             let found = db.raw_query(&script).expect("rows").rows.into_iter();
             let names = || columns.iter().map(|name| name.to_string());
             let rows = found.map(|row| names().zip(row).collect()).collect();
@@ -70,7 +73,7 @@ impl Tables {
     fn label(&self, id: Uuid) -> String {
         for (table, rows) in &self.0 {
             let key = if is_type(table) { "type_id" } else { "id" };
-            if table == "id_crate" || !rows.first().is_some_and(|row| row.contains_key(key)) {
+            if table == "crate_ids" || !rows.first().is_some_and(|row| row.contains_key(key)) {
                 continue;
             }
             let Some(row) = self.with(table, key, id).next() else {
@@ -317,13 +320,11 @@ fn ends(file: &str, span: &DataValue) -> String {
 /// Each row as a line of text. Hashes are only checked to be there.
 fn lines(tables: &Tables) -> Vec<String> {
     let mut lines = Vec::new();
-    let owned = &tables.0["id_crate"];
-    let owned: BTreeSet<_> = owned
-        .iter()
-        .map(|row| to_uuid(&row["id"]).unwrap())
-        .collect();
+    let owned = tables.0["crate_ids"].iter();
+    let owned = owned.flat_map(|row| row["ids"].get_slice().unwrap());
+    let owned: BTreeSet<_> = owned.map(|id| to_uuid(id).unwrap()).collect();
     for (table, rows) in &tables.0 {
-        if table == "id_crate" || is_type(table) {
+        if table == "crate_ids" || is_type(table) {
             continue;
         }
         for row in rows {

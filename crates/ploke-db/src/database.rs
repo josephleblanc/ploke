@@ -20,7 +20,7 @@ use lazy_static::lazy_static;
 use ploke_core::{EmbeddingData, FileData, TrackingHash, file_hash::FileHash};
 use ploke_error::Error as PlokeError;
 use ploke_transform::error::TransformError;
-use ploke_transform::schema::crate_node::{IdCrateSchema, WorkspaceMetadataSchema};
+use ploke_transform::schema::crate_node::{CrateIds, WorkspaceMetadataSchema};
 use ploke_transform::schema::meta::Bm25MetaSchema;
 use ploke_transform::transform::{remove_crate, rows_of_crate};
 use serde::{Deserialize, Serialize};
@@ -1918,10 +1918,18 @@ impl Database {
     ) -> Result<(), DbError> {
         let backup = backup.as_ref();
         let saved = cozo::new_cozo_sqlite(backup)?;
+        let immutable = cozo::ScriptMutability::Immutable;
+        let saved_tables = saved.run_script("::relations", BTreeMap::new(), immutable)?;
         // Names with a colon are indices, which Cozo rejects itself.
         for relation in relations.iter().filter(|name| !name.contains(':')) {
+            let mut names = saved_tables.rows.iter().map(|row| row[0].get_str());
+            if !names.any(|name| name == Some(relation)) {
+                return Err(DbError::BackupLacksTable {
+                    path: backup.to_path_buf(),
+                    relation: relation.clone(),
+                });
+            }
             let script = format!("::columns {relation}");
-            let immutable = cozo::ScriptMutability::Immutable;
             let saved_columns = saved.run_script(&script, BTreeMap::new(), immutable)?;
             let columns = self.db.run_script(&script, BTreeMap::new(), immutable)?;
             if saved_columns.rows != columns.rows {
@@ -1955,9 +1963,8 @@ impl Database {
         // Attempt to import active_embedding_set metadata if present in the backup; ignore missing
         // relation errors for legacy backups.
         if let Err(e) = self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
-            let msg = e.to_string();
-            if msg.contains("Cannot find requested stored relation")
-                || msg.contains("No relations specified")
+            if matches!(e, DbError::BackupLacksTable { .. })
+                || e.to_string().contains("No relations specified")
             {
                 warn!(
                     "active_embedding_set relation not found in backup; continuing without metadata"
@@ -2362,10 +2369,15 @@ desc[id] := parent_of[id, parent], desc[parent]
             .collect_vec();
         let owned = relation_exports
             .iter()
-            .find(|export| export.relation == IdCrateSchema::SCHEMA.relation)
+            .find(|export| export.relation == CrateIds::RELATION)
             .into_iter()
             .flat_map(|export| &export.rows)
-            .map(|row| to_uuid(&row[0]))
+            .flat_map(|row| {
+                row[2]
+                    .get_slice()
+                    .expect("Cozo checks the type of the column")
+            })
+            .map(to_uuid)
             .collect::<Result<BTreeSet<_>, _>>()?;
         let search_exports = self.search_rows_of(&owned)?;
         let mut exported_embedding_rel_names = search_exports
@@ -3238,6 +3250,24 @@ mod tests {
             .import_backup_with_embeddings(&old)
             .unwrap_err();
         assert!(matches!(error, DbError::BackupLayout { .. }), "{error}");
+
+        // A database saved before the table `crate_ids` existed.
+        let source = Database::init_with_schema()?;
+        source.ensure_embedding_set_relation()?;
+        source.raw_query_mut("::remove crate_ids")?;
+        let older = dir.path().join("older.sqlite");
+        source.write_backup_to_path(&older)?;
+        let error = Database::init_with_schema()?
+            .import_backup_with_embeddings(&older)
+            .unwrap_err();
+        assert!(
+            matches!(&error, DbError::BackupLacksTable { relation, .. } if relation == "crate_ids"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.to_string().contains("Index the code again"),
+            "{error}"
+        );
         Ok(())
     }
 
