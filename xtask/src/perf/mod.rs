@@ -7,9 +7,13 @@
 //! Everything is built and run in `~/.cache/ploke-perf`, outside the checkout, because ploke looks
 //! for a workspace in all parent folders of a package.
 
+mod answers;
 mod build;
 mod compare;
+mod counts;
+mod growth;
 mod input;
+mod measure;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -127,7 +131,7 @@ impl fmt::Display for PerfError {
             ),
             Self::UnknownInput(name) => write!(
                 f,
-                "there is no input {name}. The inputs are: {}",
+                "there is no input {name}. The inputs are: {}, growth",
                 input::names().join(", ")
             ),
             Self::InputChanged { path, hash } => {

@@ -1,11 +1,12 @@
 //! The actions of a user, through the functions that the app calls. The only file that uses ploke.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cozo::ScriptMutability;
-use ploke_core::RetrievalScope;
+use ploke_core::{ArcStr, RetrievalScope};
 use ploke_db::Database;
 use ploke_db::bm25_index::bm25_service;
 use ploke_embed::cancel_token::CancellationToken;
@@ -21,10 +22,17 @@ use ploke_tui::app_state::{
 };
 use ploke_tui::chat_history::ChatHistory;
 use ploke_tui::event_bus::{EventBus, EventBusCaps};
+use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
+use ploke_tui::tools::get_code_edges::{CodeItemEdges, EdgesParams};
+use ploke_tui::tools::request_code_context::{RequestCodeContextGat, RequestCodeContextParams};
+use ploke_tui::tools::{Ctx, Tool, ToolResult};
 use ploke_tui::{AppEvent, EventPriority};
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::broadcast::{self, Receiver};
 use tokio::sync::{Mutex, RwLock, oneshot};
+use uuid::Uuid;
+
+use crate::Item;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -37,9 +45,9 @@ pub enum AppError {
     Reported(String),
     #[error("indexing ended as {0:?}")]
     Unfinished(Option<IndexStatus>),
-    #[error("the scan found {found:?}, but {edited} was edited")]
+    #[error("the scan found {found:?}, but {edited:?} were edited")]
     Scan {
-        edited: PathBuf,
+        edited: Vec<PathBuf>,
         found: Option<Vec<PathBuf>>,
     },
     #[error("the scan sent {0} `ReIndex` events, not one")]
@@ -50,17 +58,24 @@ pub enum AppError {
         wanted: String,
         found: Vec<String>,
     },
+    #[error("the answer to {question} does not hold {word}: {answer}")]
+    Answer {
+        question: &'static str,
+        word: String,
+        answer: String,
+    },
 }
 
 pub struct App {
     state: Arc<AppState>,
     event_bus: Arc<EventBus>,
-    package: PathBuf,
+    folder: PathBuf,
 }
 
 impl App {
     /// The services as the app wires them, with an empty database and made-up embeddings.
-    pub fn new(package: &Path) -> Result<Self, AppError> {
+    /// Without `search_index`, indexing ends when the crate is stored.
+    pub fn new(folder: &Path, search_index: bool) -> Result<Self, AppError> {
         let db = Arc::new(Database::init_with_schema().map_err(during("creating the database"))?);
         let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
             Arc::clone(&db.active_embedding_set),
@@ -92,7 +107,7 @@ impl App {
             config: ConfigState::new(RuntimeConfig::default()),
             system: SystemState::default(),
             indexing_state: RwLock::new(None),
-            indexer_task: Some(Arc::new(indexer_task)),
+            indexer_task: search_index.then(|| Arc::new(indexer_task)),
             indexing_control: Arc::new(Mutex::new(None)),
             db,
             embedder,
@@ -105,31 +120,36 @@ impl App {
         Ok(Self {
             state: Arc::new(state),
             event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
-            package: package.to_path_buf(),
+            folder: folder.to_path_buf(),
         })
     }
 
-    /// Indexes the package for the first time.
+    /// Indexes the package or workspace for the first time.
     pub async fn index(&self) -> Result<(), AppError> {
-        let target = Some(IndexTargetDir::new(self.package.clone()));
+        let target = Some(IndexTargetDir::new(self.folder.clone()));
         let reports = Reports::subscribe(&self.event_bus);
         index_workspace(&self.state, &self.event_bus, target, true).await;
-        reports.expect_completed()
+        match self.state.indexer_task {
+            Some(_) => reports.expect_completed(),
+            None => reports.expect_none(),
+        }
     }
 
     /// Finds what changed in `edited`, and returns what to index again.
-    pub async fn rescan(&self, edited: &Path) -> Result<IndexTarget, AppError> {
+    pub async fn rescan(&self, edited: &[PathBuf]) -> Result<IndexTarget, AppError> {
         let reports = Reports::subscribe(&self.event_bus);
         let mut events = self.event_bus.subscribe(EventPriority::Realtime);
         let (sender, receiver) = oneshot::channel();
-        let paths = vec![edited.to_path_buf()];
+        let paths = edited.to_vec();
         scan_paths_for_change_for_test(&self.state, &self.event_bus, paths, sender)
             .await
             .map_err(during("scanning"))?;
-        let found = receiver.await.map_err(during("scanning"))?;
+        let mut found = receiver.await.map_err(during("scanning"))?;
         reports.expect_none()?;
-        if found.as_deref() != Some(&[edited.to_path_buf()]) {
-            let edited = edited.to_path_buf();
+        let mut edited = edited.to_vec();
+        edited.sort_unstable();
+        found.iter_mut().for_each(|files| files.sort_unstable());
+        if found.as_ref() != Some(&edited) {
             return Err(AppError::Scan { edited, found });
         }
         let mut targets = Vec::new();
@@ -172,6 +192,55 @@ impl App {
         Ok(())
     }
 
+    /// Looks an item up, as the model does. Its code must hold `word`.
+    pub async fn lookup(&self, item: &Item, word: &str) -> Result<String, AppError> {
+        let params = LookupParams {
+            item_name: Cow::from(&item.name),
+            file_path: item.file.to_string_lossy(),
+            node_kind: Cow::from(&item.kind),
+            module_path: Cow::from(&item.module),
+        };
+        let answer = CodeItemLookup::execute(params, self.context()).await;
+        holds("the lookup", word, answer.map_err(during("looking up"))?)
+    }
+
+    /// Asks for the edges and the neighbours of an item. Its code must hold `word`.
+    pub async fn edges(&self, item: &Item, word: &str) -> Result<String, AppError> {
+        let params = EdgesParams {
+            item_name: Cow::from(&item.name),
+            file_path: item.file.to_string_lossy(),
+            node_kind: Cow::from(&item.kind),
+            module_path: Cow::from(&item.module),
+        };
+        let answer = CodeItemEdges::execute(params, self.context()).await;
+        holds("the edges", word, answer.map_err(during("reading edges"))?)
+    }
+
+    /// Searches for code, by words and by embeddings. Something must be found.
+    pub async fn search(&self, term: &str) -> Result<String, AppError> {
+        let params = RequestCodeContextParams {
+            token_budget_per_result: None,
+            token_budget_total: None,
+            search_term: Some(Cow::from(term)),
+        };
+        let answer = RequestCodeContextGat::execute(params, self.context()).await;
+        holds(
+            "the search",
+            "\"snippet\":",
+            answer.map_err(during("searching"))?,
+        )
+    }
+
+    fn context(&self) -> Ctx {
+        Ctx {
+            state: Arc::clone(&self.state),
+            event_bus: Arc::clone(&self.event_bus),
+            request_id: Uuid::nil(),
+            parent_id: Uuid::nil(),
+            call_id: ArcStr::from("perf"),
+        }
+    }
+
     /// The rows of each table, retracted ones included. Indices are left out.
     pub fn table_sizes(&self) -> Result<BTreeMap<String, u64>, AppError> {
         let doing = "counting the stored rows";
@@ -189,6 +258,19 @@ impl App {
             .map(|(name, table)| (name, table.rows.len() as u64))
             .collect())
     }
+}
+
+fn holds(question: &'static str, word: &str, answer: ToolResult) -> Result<String, AppError> {
+    let answer = answer.content;
+    if answer.contains(word) {
+        return Ok(answer);
+    }
+    let word = word.to_string();
+    Err(AppError::Answer {
+        question,
+        word,
+        answer,
+    })
 }
 
 /// The app's handlers return nothing on a failure. They report it on the event bus.
