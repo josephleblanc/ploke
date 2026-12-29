@@ -9,7 +9,8 @@ use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, PendingItem, READ_LINKS_ONCE,
+    ABOVE_FILES_RULES, ABOVE_WANTED_RULES, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE, PendingItem,
+    READ_LINKS_ONCE,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2827,6 +2828,7 @@ target_ids[id, ordering] <- $data
 
 wanted[id] := target_ids[id, ordering]
 {ABOVE_WANTED_RULES}
+{ABOVE_FILES_RULES}
 
 # The item around an associated item is its impl or trait
 in_module[id] := wanted[id], outer_of[id, outer], *module{{id: outer @ 'NOW'}}
@@ -2839,7 +2841,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
     target_ids[id, ordering],
     snippet_node[id, name, hash, span],
     above[id, mod_id],
-    *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW'}},
+    file_row[mod_id, file_path, file_hash, namespace],
     own_module[id, own_id],
     *module{{id: own_id, path: canon_path @ 'NOW'}}
 

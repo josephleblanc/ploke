@@ -73,4 +73,9 @@ For the other direction there is a second table with the same rows and another k
   Cozo no longer narrows them.
 - Bind an ID in the table itself: `found[id], *function{id, name @ 'NOW'}` looks each ID up.
   `found[n], *function{id, name @ 'NOW'}, id == n` reads the whole table for each one: 328 ms against 9 ms for 200 IDs.
+- Compare other columns after the row is found: `*type_relation{source_id, relation_kind: kind @ 'NOW'}, kind == "Ordinary"`.
+  With `relation_kind: "Ordinary"` in the row Cozo reads the whole table, since `target_id`, which is before it in the key, is
+  not given. The same with a column outside the key, as in `*reference_type{type_id, is_mutable: true @ 'NOW'}`.
+- The row of `file_mod` lists all items of the file. Joined to each item of the file, it is read again for each one, and the time
+  grows with the square of the file: `ABOVE_FILES_RULES` reads it once.
 - Measure in a release build. For these queries a debug build is six to seven times slower.

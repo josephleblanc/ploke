@@ -2,7 +2,9 @@ use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
-    multi_embedding::db_ext::{ABOVE_WANTED_RULES, FILE_CONTENTS_RULES, READ_LINKS_ONCE},
+    multi_embedding::db_ext::{
+        ABOVE_FILES_RULES, ABOVE_WANTED_RULES, FILE_CONTENTS_RULES, READ_LINKS_ONCE,
+    },
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
@@ -160,12 +162,13 @@ pub fn keep_modules_at(
 
 /// A type as text, without lifetimes, generic arguments or the path in front of its name.
 fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
+    // `is_mutable: true` in the row would make Cozo read the whole table.
     let script = r#"
 ?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: false, references_type: value @ 'NOW'}, kind = '&'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable: true, references_type: value @ 'NOW'}, kind = '&mut '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: false, points_to: value @ 'NOW'}, kind = '*const '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable: true, points_to: value @ 'NOW'}, kind = '*mut '
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
 ?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
 ?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
 ?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
@@ -255,13 +258,14 @@ link[id, name, other, relation_kind] := item[id, name, hash, span, file],
 
 wanted[other] := link[id, name, other, relation_kind]
 {ABOVE_WANTED_RULES}
+{ABOVE_FILES_RULES}
 {name_rules}
 
 node_with_context[id, name, canon_path, file_path] := name_of[id, name],
   outer_of[id, mod_id],
   *module{{ id: mod_id, path: canon_path @ 'NOW' }},
   above[id, file],
-  *file_mod{{ owner_id: file, file_path @ 'NOW' }}
+  file_row[file, file_path, _, _]
 
 # A module in its own file has no `Contains` parent. Its path is its own, as a lookup needs it.
 node_with_context[id, name, canon_path, file_path] := wanted[id],
