@@ -141,3 +141,13 @@ Problems in the macros themselves, read from the code on 2026-12-29 (under discu
 - Methods find their impl by byte offsets, so an edit higher up in the fixture breaks them
 - `ParanoidArgs` exists twice (`syn_parser/tests/common`, `test-utils`), and the macros use `$crate::common`, so other crates cannot call them
 - rustdoc accepts 23 of the 26 fixture packages tried. Not: `fixture_type_resolution_v2` (unstable feature), `fixture_path_resolution` alone (needs its workspace), `subdir` (no package)
+
+Direction from the owner (2026-12-29), for when this work starts:
+
+- Fix in the macros: fields ignored without a word, items without an expected entry, failures that don't name the field
+- Compare values, not counts. A count, or "is there one", is fine only where the value itself is already tested elsewhere for that kind of case. Today: fields, variants, methods, parameters, generics, supertraits, imports, exports, items, file attributes; return type, body, file docs, hash, `type_id`
+- Not a fault: rebuilding the ID with the project's own function. Tests of how IDs are derived are separate
+- Low priority, a convenience and not correctness: methods that find their impl by byte offsets. Only if there is a good fix
+- Move the tables and macros into a shared test utility crate. `ploke-test-utils` itself pulls in `ploke-db` and `ploke-transform`, so the parser's tests would have to build those: use a small crate beside it, or split it
+- Types as source text: proposed, "otherwise seems reasonable"
+- How rustc fits is still being discussed. rustdoc replaces private type aliases by their contents (`p: Point` shows as `(i32, i32)`), leaves out code that `cfg` switches off, and gives line and column instead of bytes
