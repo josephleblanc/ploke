@@ -193,6 +193,7 @@ fn write_graph(
     let crate_context = parsed_graph
         .crate_context
         .expect("Invariant: All Code Graphs must have a Crate Context");
+    let namespace = crate_context.namespace;
     tracing::info!(
         "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, {} items not read, imports and types without a link: {unlinked:?}",
         crate_context.name,
@@ -201,6 +202,10 @@ fn write_graph(
         code_graph.foreign_types.len(),
         code_graph.unread_items.len(),
     );
+
+    // First, so that an error about another row can name the package.
+    tracing::trace!("{}: Starting", "crate_context".log_step());
+    transform_crate_context(db, crate_context)?;
 
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph, &type_relations)?;
@@ -217,7 +222,7 @@ fn write_graph(
     tracing::trace!("{}: Starting", "impls".log_step());
     transform_impls(db, code_graph.impls)?;
     tracing::trace!("{}: Starting", "modules".log_step());
-    transform_modules(db, code_graph.modules, crate_context.namespace)?;
+    transform_modules(db, code_graph.modules, namespace)?;
     tracing::trace!("{}: Starting", "consts".log_step());
     transform_consts(db, code_graph.consts)?;
     tracing::trace!("{}: Starting", "statics".log_step());
@@ -231,9 +236,6 @@ fn write_graph(
     transform_relations(db, links)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
-
-    tracing::trace!("{}: Starting", "crate_context".log_step());
-    transform_crate_context(db, crate_context)?;
 
     Ok(())
 }
