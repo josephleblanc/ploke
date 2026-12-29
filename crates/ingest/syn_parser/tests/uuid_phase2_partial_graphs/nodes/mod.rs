@@ -87,6 +87,8 @@ mod macros;
 // Add other node types here later:
 //   const_alias
 
+mod hashes;
+
 /// A mark `checked_by` on a field of a node promises that another test checks the value. This names that test, or the
 /// function that all of its cases go through. A new kind of mark does not compile without an answer here.
 #[cfg(feature = "typed_type_graph")]
