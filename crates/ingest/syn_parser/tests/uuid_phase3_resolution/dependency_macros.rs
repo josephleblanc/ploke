@@ -1,0 +1,381 @@
+//! Macros of other packages. Each test writes `app` and the packages it depends on.
+
+use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
+use syn_parser::parser::nodes::CallGap;
+use syn_parser::try_run_phases_and_merge;
+
+use super::macro_calls::{functions, makes, names, outcomes};
+
+/// `files`: by their path. A manifest is written as `name edition` and the lines after the package.
+fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+    let dir = tempfile::tempdir().expect("a folder");
+    for (path, text) in files {
+        let place = dir.path().join(path);
+        std::fs::create_dir_all(place.parent().expect("a folder")).expect("folder");
+        let text = if path.ends_with("Cargo.toml") {
+            let (package, rest) = text.split_once('\n').unwrap_or((text, ""));
+            let (name, edition) = package.split_once(' ').expect("name and edition");
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{rest}"
+            )
+        } else {
+            text.to_string()
+        };
+        std::fs::write(place, text).expect("a file");
+    }
+    let mut output = try_run_phases_and_merge(&dir.path().join("app")).expect("parses");
+    output.extract_merged_graph().expect("a graph")
+}
+
+fn exported(name: &str, function: &str) -> String {
+    format!("#[macro_export]\n{}", makes(name, function))
+}
+
+/// The calls that are not expanded.
+fn gaps(graph: &ParsedCodeGraph) -> Vec<(String, CallGap)> {
+    let outcomes = outcomes(graph).into_iter();
+    outcomes
+        .filter_map(|(name, gap)| Some((name, gap?)))
+        .collect()
+}
+
+#[test]
+fn all_ways_to_name_a_macro_of_a_dependency() {
+    let tools = format!(
+        "{}{}mod inner {{ {} }}\npub use inner::*;\n",
+        exported("one", "one"),
+        exported("two", "two"),
+        exported("deep", "deep"),
+    );
+    let lib = "#[macro_use]\nextern crate old_tools;\n\
+        two! {}\nmod a { tools::one! {} }\nmod b { use tools::*; one! {} }\n\
+        mod c { use tools::deep as d; d! {} }\nmod e { ::tools::two! {} }\nmod f { old! {} }\n\
+        use tools::two;\n";
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nold-tools = { path = \"../old\" }\n",
+        ),
+        ("app/src/lib.rs", lib),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &tools),
+        ("old/Cargo.toml", "old-tools 2015"),
+        ("old/src/lib.rs", &exported("old", "old")),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = [
+        "lib.rs crate::a::one",
+        "lib.rs crate::b::one",
+        "lib.rs crate::c::deep",
+        "lib.rs crate::e::two",
+        "lib.rs crate::f::old",
+        "lib.rs crate::two",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+    let mut packages: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| (call.path.join("::"), call.package.clone()))
+        .collect();
+    packages.sort();
+    let expected = [
+        ("d", "tools 0.1.0"),
+        ("old", "old-tools 0.1.0"),
+        ("one", "tools 0.1.0"),
+        ("tools::one", "tools 0.1.0"),
+        ("tools::two", "tools 0.1.0"),
+        ("two", "tools 0.1.0"),
+    ];
+    // `::tools::two` has an empty first part
+    let expected = expected.map(|(path, package)| (path.to_string(), Some(package.to_string())));
+    let packages: Vec<_> = packages
+        .into_iter()
+        .map(|(path, package)| (path.trim_start_matches("::").to_string(), package))
+        .collect();
+    let mut sorted = packages.clone();
+    sorted.sort();
+    assert_eq!(sorted, expected);
+}
+
+/// `$crate` in a macro of `tools` is `tools`, also if the caller has a macro of that name.
+#[test]
+fn dollar_crate_means_the_package_of_the_macro() {
+    let tools = format!(
+        "#[macro_export]\nmacro_rules! outer {{ () => {{ $crate::inner! {{}} }} }}\n{}",
+        exported("inner", "from_tools"),
+    );
+    let lib = format!("{}tools::outer! {{}}\n", exported("inner", "from_app"));
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n",
+        ),
+        ("app/src/lib.rs", &lib),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &tools),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    assert_eq!(functions(&graph), names(&["lib.rs crate::from_tools"]));
+}
+
+/// The name in the text is the key in the manifest, or the name of the library.
+#[test]
+fn a_dependency_can_have_another_name() {
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nshort = { path = \"../tools\", package = \"long-tools\" }\nmd-5 = { path = \"../md\" }\n",
+        ),
+        ("app/src/lib.rs", "short::one! {}\nmd5::two! {}\n"),
+        ("tools/Cargo.toml", "long-tools 2021"),
+        ("tools/src/lib.rs", &exported("one", "one")),
+        ("md/Cargo.toml", "md-5 2021\n[lib]\nname = \"md5\"\n"),
+        ("md/src/lib.rs", &exported("two", "two")),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = ["lib.rs crate::one", "lib.rs crate::two"];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
+/// `facade` has no macro of its own: it passes on one of `base`, and one that a macro of `base` makes.
+#[test]
+fn a_macro_can_come_through_another_package() {
+    let base = format!(
+        "{}#[macro_export]\nmacro_rules! define {{ ($name:ident) => {{ #[macro_export] macro_rules! $name {{ () => {{ fn defined() {{}} }} }} }} }}\n",
+        exported("one", "one"),
+    );
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nfacade = { path = \"../facade\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "facade::one! {}\nmod a { facade::parts::one! {} }\nfacade::made! {}\n",
+        ),
+        (
+            "facade/Cargo.toml",
+            "facade 2021\n[dependencies]\nbase = { path = \"../base\" }\n",
+        ),
+        (
+            "facade/src/lib.rs",
+            "pub use base::one;\npub use base as parts;\nbase::define! { made }\n",
+        ),
+        ("base/Cargo.toml", "base 2021"),
+        ("base/src/lib.rs", &base),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = [
+        "lib.rs crate::a::one",
+        "lib.rs crate::defined",
+        "lib.rs crate::one",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
+/// The manifest decides which of two definitions there is.
+#[test]
+fn the_features_that_are_asked_for_decide() {
+    let tools = format!(
+        "#[cfg(feature = \"fast\")]\n{}#[cfg(not(feature = \"fast\"))]\n{}",
+        exported("one", "fast"),
+        exported("one", "slow"),
+    );
+    for (asks, expected) in [
+        ("", "lib.rs crate::slow"),
+        (", features = [\"fast\"]", "lib.rs crate::fast"),
+        (", features = [\"all\"]", "lib.rs crate::fast"),
+    ] {
+        let manifest =
+            format!("app 2021\n[dependencies]\ntools = {{ path = \"../tools\"{asks} }}\n");
+        let graph = parse(&[
+            ("app/Cargo.toml", &manifest),
+            ("app/src/lib.rs", "tools::one! {}\n"),
+            (
+                "tools/Cargo.toml",
+                "tools 2021\n[features]\nfast = []\nall = [\"fast\"]\n",
+            ),
+            ("tools/src/lib.rs", &tools),
+        ]);
+        assert_eq!(gaps(&graph), [], "{asks}");
+        assert_eq!(functions(&graph), names(&[expected]), "{asks}");
+    }
+}
+
+/// `gen` is a keyword in edition 2024 and a name in 2021. The rules are read as their package says, so
+/// `$name:ident` takes it only as a raw name or in the older edition.
+#[test]
+fn a_macro_keeps_the_edition_of_its_package() {
+    let tools = "#[macro_export]\nmacro_rules! either { ($e:expr) => { fn expression() {} }; ($($t:tt)*) => { fn other() {} } }\n";
+    for (edition, expected) in [
+        ("2021", "lib.rs crate::other"),
+        ("2024", "lib.rs crate::expression"),
+    ] {
+        let manifest = format!("tools {edition}");
+        let graph = parse(&[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n",
+            ),
+            // `$e:expr` takes `const { .. }` from edition 2024 on
+            ("app/src/lib.rs", "tools::either! { const { 1 } }\n"),
+            ("tools/Cargo.toml", &manifest),
+            ("tools/src/lib.rs", tools),
+        ]);
+        assert_eq!(gaps(&graph), [], "{edition}");
+        assert_eq!(functions(&graph), names(&[expected]), "{edition}");
+    }
+}
+
+#[test]
+fn a_call_that_cannot_be_expanded_says_why() {
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ngone = { path = \"../gone\" }\ntools = { path = \"../tools\" }\nderive = { path = \"../derive\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "gone::one! {}\ntools::absent! {}\ntools::private! {}\nderive::build! {}\nunlisted::m! {}\nstd::thread_local! {}\n",
+        ),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &makes("private", "private")),
+        (
+            "derive/Cargo.toml",
+            "derive 2021\n[lib]\nproc-macro = true\n",
+        ),
+        (
+            "derive/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn build(input: TokenStream) -> TokenStream { input }\n",
+        ),
+    ]);
+    let expected = [
+        (
+            "derive::build",
+            CallGap::Procedural {
+                package: "derive 0.1.0".to_string(),
+                name: "build".to_string(),
+            },
+        ),
+        ("gone::one", CallGap::NotOnDisk("gone".to_string())),
+        (
+            "std::thread_local",
+            CallGap::OtherPackage("std".to_string()),
+        ),
+        (
+            "tools::absent",
+            CallGap::NotInPackage("tools 0.1.0".to_string()),
+        ),
+        (
+            "tools::private",
+            CallGap::NotInPackage("tools 0.1.0".to_string()),
+        ),
+        ("unlisted::m", CallGap::NotFound),
+    ];
+    let expected = expected.map(|(path, gap)| (path.to_string(), gap));
+    assert_eq!(gaps(&graph), expected);
+    assert_eq!(functions(&graph), names(&[]));
+}
+
+/// Cargo refuses this if both are always there, but an optional dependency can lead back.
+#[test]
+fn packages_that_depend_on_each_other_end() {
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "tools::absent! {}\ntools::deeper::absent! {}\n",
+        ),
+        (
+            "tools/Cargo.toml",
+            "tools 2021\n[dependencies]\nother = { path = \"../other\" }\n",
+        ),
+        (
+            "tools/src/lib.rs",
+            "pub use other::*;\npub use other::deep as deeper;\ntools::absent! {}\n",
+        ),
+        (
+            "other/Cargo.toml",
+            "other 2021\n[dependencies]\ntools = { path = \"../tools\" }\n",
+        ),
+        (
+            "other/src/lib.rs",
+            "pub use tools::*;\npub use tools::deeper::deep;\ntools::absent! {}\ntools::deeper::absent! {}\n",
+        ),
+    ]);
+    let gap = || CallGap::NotInPackage("tools 0.1.0".to_string());
+    let expected = [
+        ("tools::absent".to_string(), gap()),
+        ("tools::deeper::absent".to_string(), gap()),
+    ];
+    assert_eq!(gaps(&graph), expected);
+}
+
+/// The name of the macro that makes `one` and `two` is only an argument, once to a macro of the same package and
+/// once to one of another package.
+#[test]
+fn a_macro_can_be_called_by_a_name_that_is_passed_on() {
+    let pass = "#[macro_export]\nmacro_rules! pass { (($($name:tt)*)) => { $($name)*! {} } }\n";
+    let makes_macro = |name: &str| {
+        format!(
+            "macro_rules! make_{name} {{ () => {{ #[macro_export] macro_rules! {name} \
+             {{ () => {{ fn {name}() {{}} }} }} }} }}\n"
+        )
+    };
+    let facade = format!(
+        "{pass}{}{}pass! {{ (make_one) }}\nbase::pass! {{ (make_two) }}\n",
+        makes_macro("one"),
+        makes_macro("two"),
+    );
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nfacade = { path = \"../facade\" }\n",
+        ),
+        ("app/src/lib.rs", "facade::one! {}\nfacade::two! {}\n"),
+        (
+            "facade/Cargo.toml",
+            "facade 2021\n[dependencies]\nbase = { path = \"../base\" }\n",
+        ),
+        ("facade/src/lib.rs", &facade),
+        ("base/Cargo.toml", "base 2021"),
+        ("base/src/lib.rs", pass),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = ["lib.rs crate::one", "lib.rs crate::two"];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
+/// As in rustc, `both!` never means an attribute or a derive, also if one of that name is nearer.
+#[test]
+fn a_call_does_not_mean_an_attribute() {
+    let derive = "use proc_macro::TokenStream;\n\
+        #[proc_macro_attribute]\npub fn both(_: TokenStream, item: TokenStream) -> TokenStream { item }\n\
+        #[proc_macro_derive(Other)]\npub fn other(_: TokenStream) -> TokenStream { TokenStream::new() }\n";
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nderive = { path = \"../derive\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "#[macro_use]\nextern crate tools;\nuse derive::{both, other};\nboth! {}\nother! {}\n",
+        ),
+        ("tools/Cargo.toml", "tools 2021"),
+        (
+            "tools/src/lib.rs",
+            &format!("{}{}", exported("both", "both"), exported("other", "other")),
+        ),
+        (
+            "derive/Cargo.toml",
+            "derive 2021\n[lib]\nproc-macro = true\n",
+        ),
+        ("derive/src/lib.rs", derive),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = ["lib.rs crate::both", "lib.rs crate::other"];
+    assert_eq!(functions(&graph), names(&expected));
+}

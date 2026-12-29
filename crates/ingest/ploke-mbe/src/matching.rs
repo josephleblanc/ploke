@@ -267,6 +267,7 @@ impl Run<'_, '_> {
         };
         let is_same_kind = match (expected, found) {
             (TokenKind::Punct { .. }, TokenKind::Punct { .. }) => true,
+            _ if rule.is_name(token) => call.is_name(self.at),
             (expected, found) => expected == found,
         };
         is_same_kind && rule.whole(token) == call.whole(self.at)

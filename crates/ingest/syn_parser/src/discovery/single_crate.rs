@@ -85,6 +85,8 @@ pub enum DependencySpec {
     Version(String),
     /// A more detailed dependency specification.
     Detailed {
+        /// The name of the package, if the manifest gives the dependency another one.
+        package: Option<String>,
         /// The version of the dependency.
         version: Option<String>,
         /// The path to the dependency.
@@ -104,7 +106,6 @@ pub enum DependencySpec {
         /// Whether to use the default features of the dependency.
         #[serde(rename = "default-features")]
         default_features: Option<bool>,
-        // Add other fields like 'package' if needed
     },
 }
 
@@ -144,7 +145,20 @@ impl DependencySpec {
         }
     }
 
+    /// What this asks for, in either form: `"1.0"` or `{ version = "1.0" }`.
+    pub(crate) fn requirement(&self) -> Option<&str> {
+        self.as_version().map(String::as_str).or(self.version())
+    }
+
     // --- Convenience Getters for Detailed variant ---
+
+    /// Returns the name of the package, if the manifest gives it another one here.
+    pub fn package(&self) -> Option<&str> {
+        match self {
+            DependencySpec::Detailed { package, .. } => package.as_deref(),
+            DependencySpec::Version(_) => None,
+        }
+    }
 
     /// Returns the version string if this is a detailed spec.
     pub fn version(&self) -> Option<&str> {
@@ -262,6 +276,7 @@ pub trait DependencyMap {
     /// let deps = Dependencies(HashMap::from([(
     ///     "serde".to_string(),
     ///     DependencySpec::Detailed {
+    ///         package: None,
     ///         version: Some("1.0".to_string()),
     ///         path: None,
     ///         git: Some("https://github.com/serde-rs/serde".to_string()),
@@ -294,6 +309,7 @@ pub trait DependencyMap {
     ///     (
     ///         "tokio".to_string(),
     ///         DependencySpec::Detailed {
+    ///             package: None,
     ///             version: Some("1.37".to_string()),
     ///             path: None,
     ///             git: None,
@@ -327,6 +343,7 @@ pub trait DependencyMap {
     ///     (
     ///         "serde".to_string(),
     ///         DependencySpec::Detailed {
+    ///             package: None,
     ///             version: Some("1.0".to_string()),
     ///             path: None,
     ///             git: Some("https://github.com/serde-rs/serde".to_string()),
@@ -341,6 +358,7 @@ pub trait DependencyMap {
     ///     (
     ///         "tokio".to_string(),
     ///         DependencySpec::Detailed {
+    ///             package: None,
     ///             version: Some("1.37".to_string()),
     ///             path: None,
     ///             git: None,
@@ -382,6 +400,7 @@ pub trait DependencyMap {
     ///         "local-crate".to_string(),
     ///         DependencySpec::Detailed {
     ///             version: None,
+    ///             package: None,
     ///             path: Some("../local-crate".to_string()),
     ///             git: None,
     ///             branch: None,
@@ -430,6 +449,7 @@ pub trait DependencyMap {
     ///         "workspace-helper".to_string(),
     ///         DependencySpec::Detailed {
     ///             version: None,
+    ///             package: None,
     ///             path: Some("../helper".to_string()),
     ///             git: None,
     ///             branch: None,
@@ -467,6 +487,7 @@ pub trait DependencyMap {
     ///     (
     ///         "serde".to_string(),
     ///         DependencySpec::Detailed {
+    ///             package: None,
     ///             version: Some("1.0".to_string()),
     ///             path: None,
     ///             git: Some("https://github.com/serde-rs/serde".to_string()),
@@ -687,6 +708,7 @@ fn dependency_spec_from_cargo(dep: &cargo_toml::Dependency) -> DependencySpec {
     match dep {
         cargo_toml::Dependency::Simple(version) => DependencySpec::Version(version.clone()),
         cargo_toml::Dependency::Detailed(d) => DependencySpec::Detailed {
+            package: d.package.clone(),
             version: d.version.clone(),
             path: d.path.clone(),
             git: d.git.clone(),
@@ -702,6 +724,7 @@ fn dependency_spec_from_cargo(dep: &cargo_toml::Dependency) -> DependencySpec {
             default_features: Some(d.default_features),
         },
         cargo_toml::Dependency::Inherited(i) => DependencySpec::Detailed {
+            package: None,
             version: None,
             path: None,
             git: None,

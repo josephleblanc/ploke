@@ -18,6 +18,7 @@ mod attribute_processing_syn1;
 mod cfg_attr;
 mod cfg_evaluator;
 #[cfg(feature = "cfg_eval")]
+pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
@@ -38,7 +39,7 @@ use crate::{
         diagnostics::TRACE_TARGET_INVARIANTS,
         expand,
         graph::UnparsedFile,
-        nodes::{CallOutcome, MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId},
+        nodes::{CallOutcome, MacroCallOwner, ModuleNodeInfo, PrimaryNodeId},
         relations::SyntacticRelation,
     },
     resolve::{module_files::declared_files, module_tree::PathNormalize},
@@ -825,11 +826,6 @@ impl OpenFile {
         &self.path
     }
 
-    pub(crate) fn module(&self, id: ModuleNodeId) -> Option<&ModuleNode> {
-        let mut modules = self.state.code_graph.modules.iter();
-        modules.find(|module| module.id == id)
-    }
-
     /// `#![name]` at the start of the file.
     fn attribute(&self, name: &str) -> Option<&super::nodes::Attribute> {
         use super::nodes::ModuleKind;
@@ -862,6 +858,16 @@ impl OpenFile {
 
     pub(in crate::parser) fn take_entries(&mut self) -> Vec<expand::Entry> {
         std::mem::take(&mut self.state.entries)
+    }
+
+    /// Those that are called as `name!`. An attribute or derive of the same name is never meant by that.
+    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = &str> {
+        use super::nodes::{MacroKind, ProcMacroKind};
+        let macros = self.state.code_graph.macros.iter();
+        let named = macros.filter(|node| {
+            matches!(&node.kind, MacroKind::ProcedureMacro { kind } if *kind == ProcMacroKind::Function)
+        });
+        named.map(|node| node.name.as_str())
     }
 
     pub(in crate::parser) fn outcome(&self, call: usize) -> &CallOutcome {
@@ -1544,10 +1550,20 @@ pub fn analyze_files_parallel(
             return vec![Err(SynParserError::InternalState(reason))];
         }
     };
-    let packages = &discovery_output.crate_contexts;
+    let contexts = &discovery_output.crate_contexts;
+    // The packages of one workspace have the same versions of others.
+    let packages: HashMap<_, _> = contexts
+        .values()
+        .map(expand::Packages::lock_file_of)
+        .map(|file| (file.clone(), expand::Packages::new(file)))
+        .collect();
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
-        let packages = packages.values().par_bridge();
-        packages.flat_map(parse_package).collect()
+        let contexts = contexts.values().par_bridge();
+        let parse = |context| {
+            let lock_file = expand::Packages::lock_file_of(context);
+            parse_package(context, &packages[&lock_file])
+        };
+        contexts.flat_map(parse).collect()
     });
 
     let crate_count = parsed_results
@@ -1571,34 +1587,91 @@ pub fn analyze_files_parallel(
     parsed_results
 }
 
-/// Parses the files of a package, then those that their `mod` lines name and that discovery did not list:
-/// it does not look outside `src`, `tests`, `examples` and `benches`. Files outside the package are not read.
-fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
-    let mut inputs = build_parse_inputs(crate_context);
+/// Parses the files of a package.
+fn parse_package(
+    crate_context: &CrateContext,
+    packages: &expand::Packages,
+) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
+    let inputs = build_parse_inputs(crate_context);
+    let mut expansion = cfg!(feature = "expand_macros")
+        .then(|| expand::Expansion::new(crate_context, packages, None));
+    let OpenPackage {
+        mut files,
+        found,
+        errors,
+    } = open_package(crate_context, inputs, expansion.as_mut());
+    if let Some(expansion) = expansion {
+        expansion.finish(&mut files);
+    }
+
+    let mut context = crate_context.clone();
+    context.files.extend(found);
+    context.files.sort();
+    let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
+    parsed.extend(files.into_iter().map(|file| Ok(file.close())));
+    let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
+    for file in parsed.iter_mut().flatten() {
+        if roots.contains(file.file_path.as_path()) {
+            file.crate_context = Some(context.clone());
+        }
+    }
+    parsed
+}
+
+/// The macros of a package that another one depends on. Only the files that its library leads to are read, and
+/// their nodes are not kept.
+pub(crate) fn read_macros(
+    package: &CrateContext,
+    packages: &expand::Packages,
+    as_dependency: expand::AsDependency,
+) -> expand::Names {
+    let roots = package.targets.iter().map(|target| ParseInput {
+        logical_path: guessed_module_path(&package.root_path, &target.root),
+        file_path: target.root.clone(),
+        is_optional: true,
+    });
+    let mut expansion = expand::Expansion::new(package, packages, Some(as_dependency));
+    let mut opened = open_package(package, roots.collect(), Some(&mut expansion));
+    expansion.finish(&mut opened.files)
+}
+
+struct OpenPackage {
+    files: Vec<OpenFile>,
+    /// Those that `mod` lines name and that were not in the inputs.
+    found: Vec<PathBuf>,
+    errors: Vec<SynParserError>,
+}
+
+/// Opens files of a package, then those that their `mod` lines name and that are not in `inputs`: discovery does
+/// not look outside `src`, `tests`, `examples` and `benches`. Files outside the package are not read. Without
+/// an `expansion`, macro calls stay as they are.
+fn open_package(
+    crate_context: &CrateContext,
+    mut inputs: Vec<ParseInput>,
+    mut expansion: Option<&mut expand::Expansion>,
+) -> OpenPackage {
     let paths = inputs.iter().map(|input| input.file_path.normalize());
     let mut known: HashSet<PathBuf> = paths.collect();
     let package = crate_context.root_path.normalize();
-    let mut context = crate_context.clone();
-    let mut parsed = Vec::new();
+    let mut found = Vec::new();
+    let mut errors = Vec::new();
     let mut open: Vec<OpenFile> = Vec::new();
-    #[cfg(feature = "expand_macros")]
-    let mut expansion = expand::Expansion::new(crate_context);
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
             .map(|input| with_texts(|| parse_input(crate_context, input)))
             .collect();
-        #[cfg(not(feature = "expand_macros"))]
         let first = open.len();
         for file in round {
             match file {
                 Ok(mut file) => {
                     file.release_text();
-                    #[cfg(not(feature = "expand_macros"))]
-                    file.take_entries();
+                    if expansion.is_none() {
+                        file.take_entries();
+                    }
                     open.push(file)
                 }
-                Err(error) => parsed.push(Err(error)),
+                Err(error) => errors.push(error),
             }
         }
         let mut named_by = |files: &[OpenFile]| {
@@ -1606,7 +1679,7 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
             for file in files {
                 match declared_files(&file.state.code_graph) {
                     Ok(files) => named.extend(files),
-                    Err(error) => parsed.push(Err(error.into())),
+                    Err(error) => errors.push(error.into()),
                 }
             }
             named.retain(|file| {
@@ -1614,13 +1687,13 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
             });
             named
         };
-        #[cfg(not(feature = "expand_macros"))]
-        let named = named_by(&open[first..]);
         // What a call makes can have a `mod` line too.
-        #[cfg(feature = "expand_macros")]
         let named = loop {
+            let Some(expansion) = expansion.as_mut() else {
+                break named_by(&open[first..]);
+            };
             if let Err(error) = expansion.advance(&mut open) {
-                parsed.push(Err(error.into()));
+                errors.push(error.into());
                 break BTreeSet::new();
             }
             let named = named_by(&open);
@@ -1631,13 +1704,13 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
                 Ok(true) => {}
                 Ok(false) => break named,
                 Err(error) => {
-                    parsed.push(Err(error.into()));
+                    errors.push(error.into());
                     break BTreeSet::new();
                 }
             }
         };
+        found.extend(named.iter().cloned());
         known.extend(named.iter().cloned());
-        context.files.extend(named.iter().cloned());
         inputs = named
             .into_iter()
             .map(|file_path| ParseInput {
@@ -1647,18 +1720,11 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
             })
             .collect();
     }
-    context.files.sort();
-    #[cfg(feature = "expand_macros")]
-    expansion.finish(&mut open);
-    parsed.extend(open.into_iter().map(|file| Ok(file.close())));
-
-    let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
-    for file in parsed.iter_mut().flatten() {
-        if roots.contains(file.file_path.as_path()) {
-            file.crate_context = Some(context.clone());
-        }
+    OpenPackage {
+        files: open,
+        found,
+        errors,
     }
-    parsed
 }
 
 fn parse_input(

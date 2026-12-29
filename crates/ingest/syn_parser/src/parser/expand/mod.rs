@@ -22,15 +22,15 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{Edition, PackageIndex, Tokens};
+use ploke_mbe::{Edition, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
     CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, ModuleNodeId, PrimaryNodeId,
+    ModuleNode, PrimaryNodeId,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -40,9 +40,15 @@ use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
 mod names;
+mod packages;
 mod scope;
+mod version;
+mod words;
 
-use names::{Meant, Module, Named, Names, Question, Target};
+use names::{Answer, Elsewhere, Meant, Module, Named, Question};
+pub(crate) use names::{Home, Names};
+use packages::Needed;
+pub(crate) use packages::{AsDependency, Packages};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
 
@@ -62,13 +68,19 @@ pub(crate) enum Source {
 
 impl MadeText {
     /// The crate that `$crate` means, if it starts at this byte.
-    pub(crate) fn crate_at(&self, byte: usize) -> Option<Target> {
-        let PackageIndex(target) = self.tokens.crate_at(byte)?;
-        Some(target as usize)
+    pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
+        self.tokens.crate_at(byte).map(Home::from)
     }
 }
 
 impl Source {
+    fn text(&self, bytes: Range<usize>) -> &str {
+        match self {
+            Self::File(text) => &text[bytes],
+            Self::Made(made) => &made.tokens.text()[bytes],
+        }
+    }
+
     /// What stands between the brackets of a call or a definition.
     fn tokens(&self, bytes: Range<usize>) -> Result<Tokens, proc_macro2::LexError> {
         match self {
@@ -83,8 +95,6 @@ impl Source {
 pub(crate) struct MadeText {
     pub(crate) call: MacroCallNodeId,
     tokens: Tokens,
-    /// The crate of the macro, if a call `name!` in it means `$crate::name!`.
-    own: Option<Target>,
     /// The text that has the call, and where in it, if another call made that.
     outer: Option<(Arc<MadeText>, Range<usize>)>,
     /// What stands in the brackets of the call in the file, if this call stands in one that another made.
@@ -109,7 +119,8 @@ pub(crate) enum Step {
     },
     /// `mod name;`
     File {
-        module: ModuleNodeId,
+        /// Its place in `CodeGraph::modules`.
+        module: usize,
         keeps_macros: bool,
         builds: Builds,
     },
@@ -119,20 +130,20 @@ pub(crate) enum Step {
     Made,
 }
 
-/// `mod name { .. }`, or a block with a number of its own in the file.
+/// `mod name { .. }` by its place in `CodeGraph::modules`, or a block with a number of its own in the file.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Entered {
-    Module(ModuleNodeId),
+    Module { module: usize, builds: Builds },
     Block(usize),
 }
 
-/// A `use`, or an `extern crate`.
+/// A `use`, or an `extern crate`. A `use {a, b}` is one for each part.
 #[derive(Debug, Clone)]
 pub(crate) struct Use {
     /// Where they are in `CodeGraph::use_statements`.
     pub(crate) imports: Range<usize>,
     /// The crate that `$crate` means, if the path starts with it.
-    pub(crate) home: Option<Target>,
+    pub(crate) home: Option<Home>,
     pub(crate) builds: Builds,
 }
 
@@ -164,7 +175,7 @@ pub(crate) struct Call {
     pub(crate) range: Range<usize>,
     pub(crate) argument: Range<usize>,
     /// The crate that `$crate` means, if the path starts with it.
-    pub(crate) home: Option<Target>,
+    pub(crate) home: Option<Home>,
     pub(crate) in_extern_block: bool,
     pub(crate) site: Site,
     pub(crate) builds: Builds,
@@ -184,8 +195,8 @@ pub(crate) struct Site {
 pub(crate) struct Lookup {
     call: usize,
     path: Vec<String>,
-    /// The crate that `$crate` means, if the path starts with it and that is not the crate of the file.
-    home: Option<Target>,
+    /// The crate that `$crate` means, if the path starts with it.
+    home: Option<Home>,
     builds: Builds,
     found: Definition,
 }
@@ -316,7 +327,13 @@ enum Wait {
     Walk(usize),
     /// A name that is not known, and how many were when it was looked up. `has_fallback`: it means something
     /// if it stays unknown.
-    Name { known: usize, has_fallback: bool },
+    Name {
+        name: String,
+        known: usize,
+        has_fallback: bool,
+    },
+    /// What is in packages that are not read yet.
+    Packages(Vec<Needed>),
 }
 
 /// The way through a file from one `mod` line that leads to it, or from the root of a target. The first walk
@@ -349,6 +366,8 @@ struct Walk {
     calls: Vec<bool>,
     /// How many tokens the current call in the file has made.
     made: usize,
+    /// The calls of a dependency that are not expanded, with their arguments.
+    outside: Vec<(Question, String)>,
 }
 
 /// What a call means for a further walk.
@@ -378,10 +397,11 @@ struct Mount {
 struct Gained {
     mounts: Vec<Mount>,
     names: Vec<Named>,
+    definitions: Vec<Definition>,
 }
 
-fn module_of(file: &OpenFile, id: ModuleNodeId) -> &ModuleNode {
-    file.module(id).expect("the visitor has made it")
+fn module_of(file: &OpenFile, index: usize) -> &ModuleNode {
+    &file.state.code_graph.modules[index]
 }
 
 /// The names that a step in this module gives to others, and whether a call makes each.
@@ -397,9 +417,17 @@ fn names_of(
             let name = Named::exported(module.target, definition, around, is_sure);
             vec![(name, definition.is_made())]
         }
-        Step::Enter(Entered::Module(id)) | Step::File { module: id, .. } => {
-            let node = module_of(file, *id);
-            let name = Named::module(module.child(&node.name));
+        Step::Enter(Entered::Module {
+            module: index,
+            builds,
+        })
+        | Step::File {
+            module: index,
+            builds,
+            ..
+        } => {
+            let node = module_of(file, *index);
+            let name = Named::module(node, module, around.and(*builds));
             vec![(name, node.span.call().is_some())]
         }
         Step::Use(line) => {
@@ -415,14 +443,20 @@ fn names_of(
     }
 }
 
-/// The lines `use m;` that mean a macro of the text above, by their place in `CodeGraph::use_statements`.
+/// The lines `use m;` that mean a macro of the text above, by their place in `CodeGraph::use_statements`. A name
+/// can mean one in the tests and another one without them.
 fn names_in_text(
     line: &Use,
     file: &OpenFile,
     scope: &Scope,
     module: &Module,
     around: Builds,
-) -> Vec<(usize, Named)> {
+    edition: Edition,
+) -> Vec<(usize, Vec<Named>)> {
+    // There the path of a `use` starts at the root, and no macro of the text is there.
+    if edition == Edition::E2015 {
+        return Vec::new();
+    }
     let builds = around.and(line.builds);
     let nodes = &file.state.code_graph.use_statements;
     let names = line.imports.clone().filter_map(|index| {
@@ -430,8 +464,11 @@ fn names_in_text(
         let ([name], ImportKind::UseStatement(_)) = (&node.source_path[..], &node.kind) else {
             return None;
         };
-        let found = scope.find(name, builds)?;
-        Some((index, Named::import_from_text(node, found, module, builds)))
+        let found = builds.each().filter_map(|builds| {
+            let found = scope.find(name, builds)?;
+            Some(Named::import_from_text(node, found, module, builds))
+        });
+        Some((index, found.collect()))
     });
     names.collect()
 }
@@ -439,7 +476,9 @@ fn names_in_text(
 /// The module after this step.
 fn enter(module: &mut Module, step: &Step, file: &OpenFile) {
     match step {
-        Step::Enter(Entered::Module(id)) => *module = module.child(&module_of(file, *id).name),
+        Step::Enter(Entered::Module { module: index, .. }) => {
+            *module = module.child(&module_of(file, *index).name)
+        }
         Step::Enter(Entered::Block(number)) => module.enter_block(*number),
         Step::Leave { .. } => {
             module.path.pop();
@@ -451,8 +490,19 @@ fn enter(module: &mut Module, step: &Step, file: &OpenFile) {
 /// The files that are open, with their number and whether they say `#![macro_use]`.
 type Files = HashMap<PathBuf, (usize, bool)>;
 
+fn edition_of(edition: cargo_toml::Edition) -> Edition {
+    match edition {
+        cargo_toml::Edition::E2015 => Edition::E2015,
+        cargo_toml::Edition::E2018 => Edition::E2018,
+        cargo_toml::Edition::E2021 => Edition::E2021,
+        _ => Edition::E2024,
+    }
+}
+
 /// What is the same for all calls of the package.
 struct Rules<'a> {
+    packages: &'a Packages,
+    as_dependency: Option<AsDependency>,
     edition: Edition,
     /// How many calls can be inside of each other.
     deepest: usize,
@@ -472,33 +522,43 @@ pub(crate) struct Expansion<'a> {
     walks: Vec<Walk>,
     /// `mod` lines whose file is not open.
     mounts: Vec<Mount>,
+    /// For [`Self::to_give_up`]: the files that waited for a name at some time, and which of them have a
+    /// word in their calls.
+    has_waited: HashSet<usize>,
+    words: HashMap<String, Vec<usize>>,
 }
 
 impl<'a> Expansion<'a> {
-    pub(crate) fn new(package: &'a CrateContext) -> Self {
+    /// `as_dependency`: only for the macros that others can call.
+    pub(crate) fn new(
+        package: &'a CrateContext,
+        packages: &'a Packages,
+        as_dependency: Option<AsDependency>,
+    ) -> Self {
+        let has_tests = as_dependency.is_none();
         let roots = package.targets.iter().map(|target| {
             // `cfg(test)` holds in the files of `tests/` too.
             let normal = target.kind != TargetKind::Test;
-            (target.root.normalize(), Builds { normal, test: true })
+            let test = has_tests;
+            (target.root.normalize(), Builds { normal, test })
         });
         Self {
             rules: Rules {
-                edition: match package.edition {
-                    cargo_toml::Edition::E2015 => Edition::E2015,
-                    cargo_toml::Edition::E2018 => Edition::E2018,
-                    cargo_toml::Edition::E2021 => Edition::E2021,
-                    _ => Edition::E2024,
-                },
+                edition: edition_of(package.edition),
+                packages,
                 deepest: DEEPEST,
                 package,
                 folder: package.root_path.normalize(),
+                as_dependency: as_dependency.clone(),
             },
             roots: roots.collect(),
             files: HashMap::new(),
-            names: Names::new(package),
+            names: Names::new(package, as_dependency),
             steps: Vec::new(),
             walks: Vec::new(),
             mounts: Vec::new(),
+            has_waited: HashSet::new(),
+            words: HashMap::new(),
         }
     }
 
@@ -544,15 +604,40 @@ impl<'a> Expansion<'a> {
             }
             let has_expanded = self.expand_files(open)?;
             let has_walked = self.walk_again(open)?;
-            if !has_expanded && !has_walked {
+            let has_read = self.read_packages();
+            if !has_expanded && !has_walked && !has_read {
                 return Ok(());
             }
         }
     }
 
+    /// Reads the packages that files wait for, each once. `false` if there are none.
+    fn read_packages(&mut self) -> bool {
+        let mut needed = Vec::new();
+        for walk in &mut self.walks {
+            if let Some(Wait::Packages(packages)) = &walk.wait {
+                needed.extend_from_slice(packages);
+                walk.wait = None;
+            }
+        }
+        self.read(needed)
+    }
+
+    fn read(&self, mut needed: Vec<Needed>) -> bool {
+        needed.sort_unstable();
+        needed.dedup();
+        let above = self.rules.as_dependency.as_ref();
+        let above = above.map_or(&[][..], |this| &this.above);
+        let packages = self.rules.packages;
+        needed
+            .par_iter()
+            .for_each(|needed| packages.read(*needed, above));
+        !needed.is_empty()
+    }
+
     /// Lets the files go on that wait for one that does not exist or does not parse. A file that waits for
-    /// one of these goes on later. If there are none, the files that wait for a name go on without it, one after
-    /// the other, since each can make the name that the next one waits for. `false` if no file is asked for.
+    /// one of these goes on later. If there are none, files that wait for a name go on without it, see
+    /// [`Self::to_give_up`]. `false` if no file is asked for.
     pub(crate) fn give_up_waiting(
         &mut self,
         open: &mut [OpenFile],
@@ -567,43 +652,77 @@ impl<'a> Expansion<'a> {
         }
         let asked_for = self.mounts.len();
         while self.mounts.len() == asked_for {
-            let waits_for_name = |has: bool| move |walk: &Walk| matches!(walk.wait, Some(Wait::Name { has_fallback, .. }) if has_fallback == has);
-            let first = self.walks.iter().position(waits_for_name(true));
-            let first = first.or_else(|| self.walks.iter().position(waits_for_name(false)));
-            let Some(first) = first else {
+            let given_up = self.to_give_up();
+            if given_up.is_empty() {
                 return Ok(false);
-            };
-            self.walks[first].wait = None;
-            self.walks[first].has_given_up = true;
-            if !self.goes_on_alone(first, open)? {
-                self.advance(open)?;
             }
+            for number in given_up {
+                self.walks[number].wait = None;
+                self.walks[number].has_given_up = true;
+            }
+            self.advance(open)?;
         }
         Ok(true)
     }
 
-    /// Lets one walk go on until it waits for a name again. `false` if something came of it that others can
-    /// wait for. A package can have thousands of calls of macros that are not known, so a round through all
-    /// files for each would take long.
-    fn goes_on_alone(
-        &mut self,
-        number: usize,
-        open: &mut [OpenFile],
-    ) -> Result<bool, ModuleTreeError> {
-        let walk = &mut self.walks[number];
-        if !walk.is_first {
-            return Ok(false);
+    /// Each file that waits for a name can make the one that another waits for. So the first to go on are those
+    /// whose name means something without a definition here. Then those whose name is in no call of another file
+    /// that waits. This way the names of the files do not matter, unless files wait for each other.
+    fn to_give_up(&mut self) -> Vec<usize> {
+        let waiting = self.walks.iter().enumerate();
+        let waiting = waiting.filter_map(|(number, walk)| match &walk.wait {
+            Some(Wait::Name {
+                name, has_fallback, ..
+            }) => Some((number, walk.file, name.clone(), *has_fallback)),
+            _ => None,
+        });
+        let waiting: Vec<_> = waiting.collect();
+        let numbers = |is_ready: &dyn Fn(usize, &str, bool) -> bool| -> Vec<usize> {
+            let ready = waiting.iter();
+            let ready = ready.filter(|(_, file, name, fallback)| is_ready(*file, name, *fallback));
+            ready.map(|(number, ..)| *number).collect()
+        };
+        let with_fallback = numbers(&|_, _, has_fallback| has_fallback);
+        if !with_fallback.is_empty() {
+            return with_fallback;
         }
-        let (file, steps) = (&mut open[walk.file], &mut self.steps[walk.file]);
-        let gained =
-            walk.expand_file(number, file, steps, &self.files, &self.rules, &self.names)?;
-        let is_alone = gained.mounts.is_empty() && gained.names.is_empty();
-        let waits = matches!(walk.wait, Some(Wait::Name { .. }));
-        self.mounts.extend(gained.mounts);
-        for name in gained.names {
-            self.names.add(name);
+        let files: HashSet<usize> = waiting.iter().map(|(_, file, ..)| *file).collect();
+        if files.len() > 1 {
+            self.read_words(&files);
         }
-        Ok(is_alone && waits)
+        let only_here = numbers(&|file, name, _| {
+            let mut others = self.words.get(name).into_iter().flatten();
+            !others.any(|other| *other != file && files.contains(other))
+        });
+        match only_here.is_empty() {
+            true => waiting
+                .first()
+                .map(|(number, ..)| *number)
+                .into_iter()
+                .collect(),
+            false => only_here,
+        }
+    }
+
+    /// Reads the words in the calls of these files, each file once.
+    fn read_words(&mut self, files: &HashSet<usize>) {
+        for file in files {
+            if !self.has_waited.insert(*file) {
+                continue;
+            }
+            for entry in &self.steps[*file].left {
+                let Entry::Call(call) = entry else {
+                    continue;
+                };
+                let words = words::words(call.source.text(call.argument.clone()));
+                for word in words.filter(|word| !word.is_called()) {
+                    let files = self.words.entry(word.text.to_string()).or_default();
+                    if files.last() != Some(file) {
+                        files.push(*file);
+                    }
+                }
+            }
+        }
     }
 
     /// Starts a walk through the file of a `mod` line. Gives the line back if its file is not open.
@@ -639,11 +758,14 @@ impl<'a> Expansion<'a> {
             Entry::Call(_) => None,
         });
         let mut module = mount.module.clone();
-        self.names.add(Named::module(module.clone()));
+        self.names.add(Named::root(module.clone()));
         let mut scope = mount.scope.clone();
         let mut around = Vec::new();
         let mut uses_in_text = HashSet::new();
         for step in steps.passed.iter().chain(left) {
+            if let Step::Define(definition) = step {
+                self.names.add_definition(definition);
+            }
             let names = names_of(step, &open[file], &module, mount.builds, true);
             for name in names.into_iter().filter(|(_, is_made)| !is_made) {
                 self.names.add(name.0);
@@ -668,10 +790,13 @@ impl<'a> Expansion<'a> {
                     scope = scope.with_unread(mount.builds.and(*builds));
                 }
                 Step::Use(line) => {
-                    let names = names_in_text(line, &open[file], &scope, &module, mount.builds);
-                    for (index, name) in names.into_iter().filter(|(_, name)| name.is_sure()) {
-                        uses_in_text.insert(index);
-                        self.names.add(name);
+                    let (file, edition) = (&open[file], self.rules.edition);
+                    let lines = names_in_text(line, file, &scope, &module, mount.builds, edition);
+                    for (index, names) in lines {
+                        if !names.is_empty() && names.iter().all(Named::is_sure) {
+                            uses_in_text.insert(index);
+                            names.into_iter().for_each(|name| self.names.add(name));
+                        }
                     }
                 }
                 _ => {}
@@ -694,6 +819,7 @@ impl<'a> Expansion<'a> {
             wait: None,
             calls: Vec::new(),
             made: 0,
+            outside: Vec::new(),
         });
         steps.has_walk = true;
         None
@@ -737,9 +863,7 @@ impl<'a> Expansion<'a> {
         for gained in work {
             let gained = gained?;
             self.mounts.extend(gained.mounts);
-            for name in gained.names {
-                self.names.add(name);
-            }
+            self.names.add_all(gained.names, &gained.definitions);
         }
         Ok(has_work)
     }
@@ -759,7 +883,8 @@ impl<'a> Expansion<'a> {
                 && let Some(step) = steps.passed.get(walk.next)
             {
                 if let Step::Called(lookup) = step {
-                    let Some(meaning) = walk.meaning_here(lookup, &self.names) else {
+                    let meaning = walk.meaning_here(lookup, &self.names, &self.rules);
+                    let Some(meaning) = meaning else {
                         break;
                     };
                     match meaning {
@@ -785,31 +910,35 @@ impl<'a> Expansion<'a> {
                     }
                 }
                 let mut gained = Gained::default();
-                walk.pass(
-                    number,
-                    step,
-                    file,
-                    &self.files,
-                    &self.rules.folder,
-                    &mut gained,
-                )?;
+                walk.pass(number, step, file, &self.files, &self.rules, &mut gained)?;
                 self.mounts.extend(gained.mounts);
-                for name in gained.names {
-                    self.names.add(name);
-                }
+                self.names.add_all(gained.names, &gained.definitions);
             }
         }
         Ok(has_work)
     }
 
-    /// Settles what can only be known once every file is read.
-    pub(crate) fn finish(self, open: &mut [OpenFile]) {
+    /// What a path means now that all is known.
+    fn meaning_at_end(&self, question: &Question) -> Option<Meant> {
+        loop {
+            match self.names.find(self.rules.packages, question) {
+                Answer::Found(found) => return Some(found),
+                Answer::Unknown => return None,
+                Answer::Needs(needed) => self.read(needed),
+            };
+        }
+    }
+
+    /// Settles what can only be known once every file is read. Gives what others can call.
+    pub(crate) fn finish(self, open: &mut [OpenFile]) -> Names {
         for walk in &self.walks {
             for (call, question, answer) in &walk.asked {
                 let file = &mut open[walk.file];
-                let found = self.names.find(question);
+                let found = self.meaning_at_end(question);
                 let outcome = match (answer, &found) {
-                    (None, Some(Meant::Macro { .. })) => CallOutcome::Gap(CallGap::Late),
+                    (None | Some(Meant::Elsewhere(_)), Some(Meant::Macro { .. })) => {
+                        CallOutcome::Gap(CallGap::Late)
+                    }
                     (
                         Some(Meant::Macro { definition, .. }),
                         Some(Meant::Macro {
@@ -838,6 +967,17 @@ impl<'a> Expansion<'a> {
                 }
             }
         }
+        let mut names = self.names;
+        for walk in self.walks {
+            names.add_outside(walk.outside);
+        }
+        names.open();
+        for file in open {
+            for name in file.procedural_macros() {
+                names.add_procedural(name);
+            }
+        }
+        names
     }
 }
 
@@ -851,31 +991,32 @@ impl Walk {
     }
 
     /// What a macro path at this place means.
-    fn look_up(&self, question: &Question, names: &Names) -> Option<Meant> {
+    fn look_up(&self, question: &Question, names: &Names, rules: &Rules) -> Answer<Meant> {
         if let Some(found) = self.in_text(question) {
-            return Some(Meant::Macro {
+            return Answer::Found(Meant::Macro {
                 definition: found.definition.clone(),
                 is_sure: found.is_sure,
-                home: self.module.target,
+                home: names.home(self.module.target),
             });
         }
-        names.find(question)
+        names.find(rules.packages, question)
     }
 
     /// Whether the name has to be done without. If not, this waits for it.
-    fn does_without(&mut self, question: &Question, names: &Names) -> bool {
+    fn does_without(&mut self, question: &Question, names: &Names, rules: &Rules) -> bool {
         if std::mem::take(&mut self.has_given_up) {
             return true;
         }
         self.wait = Some(Wait::Name {
+            name: question.path.last().cloned().unwrap_or_default(),
             known: names.version,
-            has_fallback: names.fallback(question).is_some(),
+            has_fallback: names.fallback(rules.packages, question).is_some(),
         });
         false
     }
 
     /// What a call that the first walk has expanded means for this one. `None` if this has to wait.
-    fn meaning_here(&mut self, lookup: &Lookup, names: &Names) -> Option<Meaning> {
+    fn meaning_here(&mut self, lookup: &Lookup, names: &Names, rules: &Rules) -> Option<Meaning> {
         let builds = self.builds.and(lookup.builds);
         if self.builds.has_any() && !builds.has_any() {
             return Some(Meaning::Absent);
@@ -886,16 +1027,20 @@ impl Walk {
             home: lookup.home,
             builds,
         };
-        match self.look_up(&question, names) {
-            Some(Meant::Macro {
+        match self.look_up(&question, names, rules) {
+            Answer::Found(Meant::Macro {
                 definition,
                 is_sure,
                 ..
             }) if definition == lookup.found => Some(Meaning::Same { is_sure }),
-            Some(_) => Some(Meaning::Other),
-            None => self
-                .does_without(&question, names)
+            Answer::Found(_) => Some(Meaning::Other),
+            Answer::Unknown => self
+                .does_without(&question, names, rules)
                 .then_some(Meaning::Other),
+            Answer::Needs(needed) => {
+                self.wait = Some(Wait::Packages(needed));
+                None
+            }
         }
     }
 
@@ -942,11 +1087,11 @@ impl Walk {
             let step = match entry {
                 Entry::Step(step) => Some(step),
                 Entry::Call(call) => {
-                    let Some((question, meant)) = self.meaning_of(&call, file, names) else {
+                    let Some((question, meant)) = self.meaning_of(&call, file, names, rules) else {
                         steps.left.push(Entry::Call(call));
                         break;
                     };
-                    let step = with_texts(|| self.call(call, question, meant, file, rules));
+                    let step = with_texts(|| self.call(call, question, meant, file, rules, names));
                     if step.is_some() {
                         steps.left.push(Entry::Step(Step::Made));
                     }
@@ -957,7 +1102,7 @@ impl Walk {
                 }
             };
             if let Some(step) = step {
-                self.pass(number, &step, file, files, &rules.folder, &mut gained)?;
+                self.pass(number, &step, file, files, rules, &mut gained)?;
                 steps.passed.push(step);
             }
         }
@@ -971,7 +1116,7 @@ impl Walk {
         step: &Step,
         file: &OpenFile,
         files: &Files,
-        folder: &Path,
+        rules: &Rules,
         gained: &mut Gained,
     ) -> Result<(), ModuleTreeError> {
         let line = self.next;
@@ -984,19 +1129,21 @@ impl Walk {
         enter(&mut self.module, step, file);
         match step {
             Step::Define(definition) => {
+                gained.definitions.push(definition.clone());
                 self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
             }
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
-                if let Entered::Module(id) = entered {
-                    self.place = self.place.of_inline(module_of(file, *id));
+                if let Entered::Module { module, .. } = entered {
+                    self.place = self.place.of_inline(module_of(file, *module));
                 }
             }
             Step::Use(line) => {
-                let names = names_in_text(line, file, &self.scope, &self.module, self.builds);
-                let names = names.into_iter();
-                let new = names.filter(|(index, _)| !self.uses_in_text.contains(index));
-                gained.names.extend(new.map(|(_, name)| name));
+                let (scope, module) = (&self.scope, &self.module);
+                let lines = names_in_text(line, file, scope, module, self.builds, rules.edition);
+                let lines = lines.into_iter();
+                let new = lines.filter(|(index, _)| !self.uses_in_text.contains(index));
+                gained.names.extend(new.flat_map(|(_, names)| names));
             }
             Step::Leave { keeps_macros } => {
                 let around = self.around.pop();
@@ -1024,13 +1171,16 @@ impl Walk {
                     above: Some((number, line)),
                 };
                 let mut paths = mount.files.iter().map(|(path, _)| path);
-                let is_open = paths.clone().any(|path| files.contains_key(path));
-                // Another file can say `#![macro_use]` itself.
-                let mut can_open = || paths.any(|path| path.starts_with(folder) && path.is_file());
-                if *keeps_macros || is_open || can_open() {
+                let open = paths.clone().find_map(|path| files.get(path));
+                // The other file can say `#![macro_use]` itself. That is only known once it is open.
+                let can_keep = match open {
+                    Some((_, says_macro_use)) => *says_macro_use,
+                    None => paths.any(|path| path.starts_with(&rules.folder) && path.is_file()),
+                };
+                if *keeps_macros || can_keep {
                     self.wait = Some(Wait::File(line));
                 }
-                if *keeps_macros && !is_open {
+                if *keeps_macros && open.is_none() {
                     // If the file does open, its macros replace this scope.
                     self.scope = self.scope.with_unread(mount.builds);
                 }
@@ -1050,6 +1200,7 @@ impl Walk {
         call: &Call,
         file: &OpenFile,
         names: &Names,
+        rules: &Rules,
     ) -> Option<(Question, Result<Meant, CallGap>)> {
         let mut question = Question {
             module: self.module.clone(),
@@ -1057,26 +1208,23 @@ impl Walk {
             home: call.home,
             builds: self.builds.and(call.builds),
         };
-        if let ([name], Source::Made(made)) = (&question.path[..], &call.source)
-            && let Some(own) = made.own
-        {
-            let own = Question {
-                path: vec!["crate".to_string(), name.clone()],
-                home: Some(own),
-                ..question.clone()
-            };
-            // The call can also be one from the argument.
-            if names.find(&own).is_some() {
-                question = own;
-            }
+        // `name!` that `#[macro_export(local_inner_macros)]` makes a call of its own crate.
+        if question.home.is_some() && question.path.len() == 1 {
+            question.path.insert(0, "$crate".to_string());
         }
         let is_in_text = self.in_text(&question).is_some();
-        let found = self.look_up(&question, names);
-        if found.is_none() && !self.does_without(&question, names) {
-            return None;
-        }
-        let meant = match found.clone().or_else(|| names.fallback(&question)) {
-            Some(Meant::OtherPackage(package)) => Err(CallGap::OtherPackage(package)),
+        let found = match self.look_up(&question, names, rules) {
+            Answer::Found(found) => Some(found),
+            Answer::Unknown if self.does_without(&question, names, rules) => None,
+            Answer::Unknown => return None,
+            Answer::Needs(needed) => {
+                self.wait = Some(Wait::Packages(needed));
+                return None;
+            }
+        };
+        let meant = found.clone();
+        let meant = match meant.or_else(|| names.fallback(rules.packages, &question)) {
+            Some(Meant::Elsewhere(elsewhere)) => Err(CallGap::from(elsewhere)),
             Some(found) => Ok(found),
             None => Err(CallGap::NotFound),
         };
@@ -1094,8 +1242,27 @@ impl Walk {
         meant: Result<Meant, CallGap>,
         file: &mut OpenFile,
         rules: &Rules,
+        names: &Names,
     ) -> Option<Step> {
         let Call { index, builds, .. } = call;
+        if rules.as_dependency.is_some() {
+            let argument = call.source.text(call.argument.clone());
+            match &meant {
+                Err(_) => self.outside.push((question.clone(), argument.to_string())),
+                Ok(Meant::Macro {
+                    definition, home, ..
+                }) => {
+                    let can_declare = match home {
+                        Home::Own(_) => names.can_declare(definition),
+                        Home::Package(number) => rules.packages.can_declare(*number, definition),
+                    };
+                    if !can_declare && !names.has_declaration(argument) {
+                        return None;
+                    }
+                }
+                Ok(Meant::Elsewhere(_)) => {}
+            }
+        }
         let expanded = meant.and_then(|meant| {
             let Meant::Macro {
                 definition,
@@ -1124,7 +1291,7 @@ impl Walk {
         Some(Step::Called(Lookup {
             call: index,
             path: question.path,
-            home: question.home.filter(|home| *home != self.module.target),
+            home: question.home,
             builds,
             found,
         }))
@@ -1134,18 +1301,27 @@ impl Walk {
         &mut self,
         call: Call,
         definition: &Definition,
-        home: Target,
+        home: Home,
         file: &mut OpenFile,
         rules: &Rules,
     ) -> Result<(), CallGap> {
         let recorded = &mut file.state.code_graph.macro_calls[call.index];
         let id = recorded.id;
-        recorded.definition = Some(definition.id());
-        let read = definition.rules(rules.edition);
+        let edition = match home {
+            Home::Own(_) => {
+                recorded.definition = Some(definition.id());
+                rules.edition
+            }
+            Home::Package(number) => {
+                recorded.package = Some(rules.packages.label(number));
+                edition_of(rules.packages.edition(number))
+            }
+        };
+        let read = definition.rules(edition);
         let read = read.map_err(|error| CallGap::Definition(error.clone()))?;
         let argument = call.source.tokens(call.argument);
         let argument = argument.map_err(|error| CallGap::Call(error.to_string()))?;
-        let made = read.expand(&argument, PackageIndex(home as u16));
+        let made = read.expand(&argument, home.into());
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
         let (outer, outermost, level) = match call.source {
             Source::File(_) => {
@@ -1167,7 +1343,6 @@ impl Walk {
         let text = Arc::new(MadeText {
             call: id,
             tokens: made,
-            own: definition.calls_own().then_some(home),
             outer,
             outermost,
             cfgs: call.site.own_cfgs,
@@ -1191,5 +1366,17 @@ impl Walk {
             file.state.code_graph.macro_calls[call.index].made_text = Some(made);
         }
         Ok(())
+    }
+}
+
+impl From<Elsewhere> for CallGap {
+    fn from(elsewhere: Elsewhere) -> Self {
+        match elsewhere {
+            Elsewhere::Standard(package) => Self::OtherPackage(package),
+            Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
+            Elsewhere::Procedural { package, name } => Self::Procedural { package, name },
+            Elsewhere::Missing(package) => Self::NotInPackage(package),
+            Elsewhere::NotAsked => Self::NotFound,
+        }
     }
 }

@@ -20,7 +20,7 @@ pub use workspace::{
     try_parse_manifest,
 };
 
-use crate::parser::visitor::ActiveCfg;
+use crate::parser::visitor::{ActiveCfg, AskedFeatures};
 use itertools::Itertools as _;
 use tracing::{Level, instrument};
 use walkdir::WalkDir;
@@ -96,24 +96,12 @@ pub fn run_discovery_phase_with_target(
         let crate_version = package.version().to_string();
 
         let namespace = derive_crate_namespace(&crate_name, &crate_version);
-        let build_script = match &package.build {
-            Some(cargo_toml::OptionalFile::Flag(false)) => false,
-            Some(cargo_toml::OptionalFile::Path(_)) => true,
-            _ => crate_root_path.join("build.rs").exists(),
-        };
-
-        let features = features_from_cargo_toml(manifest.features.clone());
-        // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
-        let (mut normal, mut dev) = (
-            manifest.dependencies.clone(),
-            manifest.dev_dependencies.clone(),
-        );
-        for target in manifest.target.values().cloned() {
-            normal.extend(target.dependencies);
-            dev.extend(target.dev_dependencies);
-        }
-        let dependencies = dependencies_from_cargo_toml(normal);
-        let dev_dependencies = dev_dependencies_from_cargo_toml(dev);
+        let Tables {
+            features,
+            dependencies,
+            dev_dependencies,
+            build_script,
+        } = Tables::of(&manifest, package, crate_root_path);
         let cfg = ActiveCfg::of_package(&features, &dependencies, build_script)?;
 
         let src_path = crate_root_path.join("src");
@@ -310,6 +298,90 @@ pub fn run_discovery_phase_with_target(
         // Removed: initial_module_map,
         warnings: non_fatal_errors, // Include collected warnings
     })
+}
+
+/// What a manifest says apart from its targets.
+struct Tables {
+    features: Features,
+    dependencies: Dependencies,
+    dev_dependencies: DevDependencies,
+    build_script: bool,
+}
+
+impl Tables {
+    fn of(manifest: &Manifest, package: &cargo_toml::Package, root: &Path) -> Self {
+        let build_script = match &package.build {
+            Some(cargo_toml::OptionalFile::Flag(false)) => false,
+            Some(cargo_toml::OptionalFile::Path(_)) => true,
+            _ => root.join("build.rs").exists(),
+        };
+        // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
+        let (mut normal, mut dev) = (
+            manifest.dependencies.clone(),
+            manifest.dev_dependencies.clone(),
+        );
+        for target in manifest.target.values().cloned() {
+            normal.extend(target.dependencies);
+            dev.extend(target.dev_dependencies);
+        }
+        Self {
+            features: features_from_cargo_toml(manifest.features.clone()),
+            dependencies: dependencies_from_cargo_toml(normal),
+            dev_dependencies: dev_dependencies_from_cargo_toml(dev),
+            build_script,
+        }
+    }
+}
+
+/// The library of a package that another one depends on, with the features that it is asked for. `files` has
+/// only the root of the library, and nothing says whether the package has changed. `None` if it has no library.
+pub(crate) fn library_context(
+    root: &Path,
+    asked: &AskedFeatures,
+) -> Result<Option<CrateContext>, DiscoveryError> {
+    let manifest_path = root.join("Cargo.toml");
+    let manifest = Manifest::from_path(&manifest_path).map_err(|error| {
+        let context = ManifestCtx {
+            kind: ManifestKind::Crate,
+            manifest_path: manifest_path.clone(),
+            crate_path: Some(root.to_path_buf()),
+            content: None,
+        };
+        discovery_error_from_cargo_toml(context, error)
+    })?;
+    let Some(package) = manifest.package.as_ref() else {
+        return Err(DiscoveryError::MissingPackageName {
+            path: manifest_path,
+        });
+    };
+    let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package.name());
+    targets.retain(|target| target.kind == TargetKind::Lib);
+    let Some(library) = targets.first() else {
+        return Ok(None);
+    };
+    let Tables {
+        features,
+        dependencies,
+        dev_dependencies,
+        build_script,
+    } = Tables::of(&manifest, package, root);
+    let cfg = ActiveCfg::of_dependency(&features, &dependencies, build_script, asked)?;
+    Ok(Some(CrateContext {
+        id: CrateId::from_root_path(root),
+        name: package.name().to_string(),
+        version: package.version().to_string(),
+        namespace: derive_crate_namespace(package.name(), package.version()),
+        root_path: root.to_path_buf(),
+        workspace_path: None,
+        files: vec![library.root.clone()],
+        targets,
+        features,
+        dependencies,
+        dev_dependencies,
+        edition: package.edition(),
+        cfg: Arc::new(cfg),
+        inputs_hash: None,
+    }))
 }
 
 pub fn discovery_phase(

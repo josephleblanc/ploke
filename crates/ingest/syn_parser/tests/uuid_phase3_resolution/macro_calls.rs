@@ -92,16 +92,17 @@ fn texts(graph: &CodeGraph, file: &str) -> BTreeSet<String> {
     texts
 }
 
-/// Each call by its path, with the reason if it is not expanded.
+/// Each call by its path, with the reason if it is not expanded. No other doubt may be in them.
 pub(super) fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)> {
     let mut outcomes: Vec<_> = graph
         .macro_calls()
         .iter()
         .map(|call| {
             let gap = match &call.outcome {
-                CallOutcome::Expanded
-                | CallOutcome::ExpandedForFirstMount
-                | CallOutcome::ExpandedUnsure => None,
+                CallOutcome::Expanded => None,
+                CallOutcome::ExpandedForFirstMount | CallOutcome::ExpandedUnsure => {
+                    panic!("{:?} is {:?}", call.path, call.outcome)
+                }
                 CallOutcome::Gap(gap) => Some(gap.clone()),
             };
             (call.path.join("::"), gap)
@@ -513,17 +514,20 @@ one! { a }
 "#;
     let other = "one! { a }\n";
     let graph = parse("2021", &[("lib.rs", lib), ("other.rs", other)]).expect("parses");
-    let mut gaps: Vec<_> = outcomes(&graph)
-        .into_iter()
-        .filter_map(|(name, gap)| {
-            let kind = match gap? {
-                CallGap::Definition(_) => "definition",
-                CallGap::Call(_) => "call",
-                CallGap::Items(_) => "items",
-                CallGap::Attribute => "attribute",
-                CallGap::TooDeep(128) => "too deep",
-                CallGap::TooLarge(_) => "too large",
-                other => panic!("{name}: {other}"),
+    let calls = graph.macro_calls().iter();
+    let mut gaps: Vec<_> = calls
+        .filter_map(|call| {
+            let name = call.path.join("::");
+            let kind = match &call.outcome {
+                CallOutcome::Expanded => return None,
+                CallOutcome::ExpandedUnsure => "not sure",
+                CallOutcome::Gap(CallGap::Definition(_)) => "definition",
+                CallOutcome::Gap(CallGap::Call(_)) => "call",
+                CallOutcome::Gap(CallGap::Items(_)) => "items",
+                CallOutcome::Gap(CallGap::Attribute) => "attribute",
+                CallOutcome::Gap(CallGap::TooDeep(128)) => "too deep",
+                CallOutcome::Gap(CallGap::TooLarge(_)) => "too large",
+                other => panic!("{name}: {other:?}"),
             };
             Some(format!("{name}: {kind}"))
         })
@@ -537,6 +541,7 @@ one! { a }
         "no_items: items",
         "no_items: items",
         "one: call",
+        "one: not sure",
         "wasm_bindgen: attribute",
     ];
     assert_eq!(gaps, expected);

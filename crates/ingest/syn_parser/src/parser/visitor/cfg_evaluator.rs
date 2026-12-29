@@ -7,7 +7,7 @@
 //! run it: those conditions count as unset, and [`ActiveCfg::undecided`] names them.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use cfg_expr::targets::{TargetInfo, get_builtin_target_by_triple};
@@ -87,10 +87,39 @@ impl ActiveCfg {
     ) -> Result<Self, UnknownTriple> {
         let triple = std::env::var("TARGET").unwrap_or_else(|_| DEFAULT_TRIPLE.to_string());
         Ok(Self {
-            features: default_features(features, dependencies),
+            features: enabled_features(features, dependencies, &AskedFeatures::default()),
             target: target_info(&triple)?,
             debug_assertions: true,
             build_script,
+        })
+    }
+
+    /// Those of a package that another one depends on, on the same platform.
+    pub(crate) fn of_dependency(
+        features: &Features,
+        dependencies: &Dependencies,
+        build_script: bool,
+        asked: &AskedFeatures,
+    ) -> Result<Self, UnknownTriple> {
+        let own = Self::of_package(features, dependencies, build_script)?;
+        let features = enabled_features(features, dependencies, asked);
+        Ok(Self { features, ..own })
+    }
+
+    /// The features that this package turns on in one that it depends on, by the entries `name/feature` of its
+    /// own features.
+    pub(crate) fn passed_on<'a>(
+        &self,
+        table: &'a Features,
+        dependency: &str,
+    ) -> impl Iterator<Item = &'a str> {
+        let enabled = table
+            .iter()
+            .filter(|(name, _)| self.features.contains(*name));
+        let entries = enabled.flat_map(|(_, entries)| entries);
+        entries.filter_map(move |entry| {
+            let (name, feature) = entry.split_once('/')?;
+            (name.trim_end_matches('?') == dependency).then_some(feature)
         })
     }
 
@@ -201,12 +230,48 @@ fn target_info(triple: &str) -> Result<&'static TargetInfo, UnknownTriple> {
     get_builtin_target_by_triple(triple).ok_or_else(|| UnknownTriple(triple.to_string()))
 }
 
-/// The features Cargo enables when none are requested: `default` and all that it leads to.
-fn default_features(table: &Features, dependencies: &Dependencies) -> HashSet<String> {
+/// The features that someone asks a package for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum AskedFeatures {
+    /// These, and `default` if it is not turned off.
+    These {
+        names: BTreeSet<String>,
+        default: bool,
+    },
+    All,
+}
+
+impl Default for AskedFeatures {
+    /// Nothing in particular, as when the package is built by itself.
+    fn default() -> Self {
+        let names = BTreeSet::new();
+        Self::These {
+            names,
+            default: true,
+        }
+    }
+}
+
+/// The features Cargo enables: those that are asked for and all that they lead to.
+fn enabled_features(
+    table: &Features,
+    dependencies: &Dependencies,
+    asked: &AskedFeatures,
+) -> HashSet<String> {
     let mut enabled = HashSet::new();
-    let mut queue = Vec::new();
-    if table.contains_key("default") {
-        queue.push("default");
+    let mut queue: Vec<&str> = Vec::new();
+    match asked {
+        AskedFeatures::These { names, default } => {
+            queue.extend(names.iter().map(String::as_str));
+            if *default && table.contains_key("default") {
+                queue.push("default");
+            }
+        }
+        AskedFeatures::All => {
+            let optional = dependencies.names().map(String::as_str);
+            let optional = optional.filter(|name| has_implicit_feature(table, dependencies, name));
+            queue.extend(table.keys().map(String::as_str).chain(optional));
+        }
     }
     while let Some(name) = queue.pop() {
         if !enabled.insert(name.to_string()) {

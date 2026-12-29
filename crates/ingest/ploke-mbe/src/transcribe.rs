@@ -58,6 +58,9 @@ impl<'a> Maker<'a> {
                     let definition = &self.rules.tokens;
                     self.made
                         .copy(definition, tokens.clone(), Some(Origin::MADE));
+                    if self.rules.calls_own {
+                        self.made.mark_own_calls(tokens.len(), self.package);
+                    }
                 }
                 Part::Crate => self.made.package(self.package),
                 Part::Name(name) => {

@@ -80,7 +80,7 @@ impl Fragment {
             TokenKind::Open(Bracket::Fragment { kind, .. }) => Some(kind),
             _ => None,
         };
-        let is_name = matches!(kind, TokenKind::Ident | TokenKind::Crate(_));
+        let is_name = tokens.is_name(at) || matches!(kind, TokenKind::Crate(_));
         let is_reserved = is_name && is_reserved(whole, edition);
         match self {
             Tt | Item | Stmt => true,

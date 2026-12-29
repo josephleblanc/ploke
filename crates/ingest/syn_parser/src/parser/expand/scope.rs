@@ -34,6 +34,21 @@ impl Builds {
         }
     }
 
+    /// Each of them alone. A file can be in none, which is one case too.
+    pub(super) fn each(self) -> impl Iterator<Item = Self> {
+        let normal = Self {
+            normal: true,
+            test: false,
+        };
+        let test = Self {
+            normal: false,
+            test: true,
+        };
+        let has_it = move |one: &Self| self.has_all_of(*one);
+        let none = (!self.has_any()).then_some(self);
+        [normal, test].into_iter().filter(has_it).chain(none)
+    }
+
     pub(super) fn has_any(self) -> bool {
         self.normal || self.test
     }
@@ -67,6 +82,8 @@ struct Inner {
     builds: Builds,
     marks: Marks,
     read: OnceLock<Result<Rules, String>>,
+    /// See [`super::names::Names::can_declare`].
+    declares: OnceLock<bool>,
 }
 
 impl Definition {
@@ -86,6 +103,7 @@ impl Definition {
             builds,
             marks,
             read: OnceLock::new(),
+            declares: OnceLock::new(),
         }))
     }
 
@@ -109,8 +127,12 @@ impl Definition {
         self.0.marks.is_exported
     }
 
-    pub(super) fn calls_own(&self) -> bool {
-        self.0.marks.calls_own
+    pub(super) fn text(&self) -> &str {
+        self.0.source.text(self.0.rules.clone())
+    }
+
+    pub(super) fn declares(&self) -> &OnceLock<bool> {
+        &self.0.declares
     }
 
     pub(super) fn is_made(&self) -> bool {
@@ -123,7 +145,11 @@ impl Definition {
             let tokens = self.0.source.tokens(self.0.rules.clone());
             let tokens = tokens.map_err(|error| error.to_string())?;
             let rules = Rules::new(tokens, edition);
-            rules.map_err(|error: DefinitionError| error.to_string())
+            let rules = rules.map_err(|error: DefinitionError| error.to_string())?;
+            Ok(match self.0.marks.calls_own {
+                true => rules.with_own_calls(),
+                false => rules,
+            })
         };
         self.0.read.get_or_init(read).as_ref()
     }

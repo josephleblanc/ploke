@@ -2693,6 +2693,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.log_push("current_module_path", &self.state.current_module_path); // Now uses trace!
 
         // Add the node to the graph
+        let module_index = self.state.code_graph.modules.len();
         self.state.code_graph.modules.push(module_node);
 
         // Add the Contains relation for the module itself
@@ -2714,9 +2715,12 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .iter()
             .any(|attr| attr.path.is_ident("macro_use"));
         self.state.entries.push(Entry::Step(match &module.content {
-            Some(_) => Step::Enter(Entered::Module(module_typed_id)),
+            Some(_) => Step::Enter(Entered::Module {
+                module: module_index,
+                builds: self.state.active_cfg.builds(&provisional_effective_cfgs),
+            }),
             None => Step::File {
-                module: module_typed_id,
+                module: module_index,
                 keeps_macros,
                 builds: self.state.active_cfg.builds(&provisional_effective_cfgs),
             },
@@ -2874,12 +2878,10 @@ use statement ident: {:?}
         }
         // Continue visiting
         visit::visit_item_use(self, use_item);
-        let path_start = match &use_item.tree {
-            syn1::UseTree::Path(path) => path.ident.span().byte_range().start,
-            _ => 0,
-        };
+        let mut parts = Vec::new();
+        parts_of_use(&use_item.tree, &mut parts);
         self.state
-            .record_use(first, path_start, &provisional_effective_cfgs);
+            .record_uses(first, &parts, &provisional_effective_cfgs);
     }
 
     /// Visit extern crate item, e.g. `extern crate serde;`
@@ -2975,7 +2977,8 @@ use statement ident: {:?}
         let first = self.state.code_graph.use_statements.len();
         self.state.code_graph.use_statements.push(import_node);
         // A macro cannot put `$crate` here.
-        self.state.record_use(first, 0, &provisional_effective_cfgs);
+        self.state
+            .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
 
         // Add Contains relation (Import is a PrimaryNode)
         let contains_relation = SyntacticRelation::Contains {
@@ -3417,4 +3420,22 @@ fn inside(brackets: &syn1::MacroDelimiter) -> Range<usize> {
     };
     let whole = whole.byte_range();
     whole.start + 1..whole.end - 1
+}
+
+/// The parts of a `use {a::b, c}` that have a path of their own: how many names each brings, and where it starts.
+fn parts_of_use(tree: &syn1::UseTree, parts: &mut Vec<(usize, usize)>) {
+    match tree {
+        syn1::UseTree::Path(path) => {
+            let mut names = Vec::new();
+            parts_of_use(&path.tree, &mut names);
+            let count = names.iter().map(|(count, _)| count).sum();
+            parts.push((count, path.ident.span().byte_range().start));
+        }
+        syn1::UseTree::Group(group) => {
+            for tree in &group.items {
+                parts_of_use(tree, parts);
+            }
+        }
+        tree => parts.push((1, tree.span().byte_range().start)),
+    }
 }

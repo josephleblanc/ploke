@@ -1,7 +1,7 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Entered, Entry, Marks, RestatedItems, Site, Source, Step, Use,
+    Call, CallKind, Definition, Entered, Entry, Home, Marks, RestatedItems, Site, Source, Step, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
@@ -168,7 +168,7 @@ impl VisitorState {
     /// part of the graph.
     pub(crate) fn record_macro_call(
         &mut self,
-        path: Vec<String>,
+        mut path: Vec<String>,
         own_cfgs: Vec<String>,
         range: Range<usize>,
         kind: CallKind,
@@ -185,15 +185,23 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
+        let home = match kind {
+            CallKind::Rules { path_start, .. } => self.crate_at(path_start),
+            CallKind::Attribute => None,
+        };
+        // The text has `crate` for it.
+        if home.is_some() && path.len() > 1 {
+            path[0] = "$crate".to_string();
+        }
         let id = self.macro_call_id(&path.join("::"), outer, &cfgs);
         let gap = match kind {
             CallKind::Rules { .. } => CallGap::TurnedOff,
             CallKind::Attribute => CallGap::Attribute,
         };
         if let CallKind::Rules {
-            path_start,
             argument,
             in_extern_block,
+            ..
         } = kind
         {
             self.entries.push(Entry::Call(Call {
@@ -201,7 +209,7 @@ impl VisitorState {
                 source: self.source.clone(),
                 range,
                 argument,
-                home: self.crate_at(path_start),
+                home,
                 in_extern_block,
                 site: Site {
                     owner,
@@ -221,6 +229,7 @@ impl VisitorState {
             cfgs,
             outer,
             definition: None,
+            package: None,
             made_text: None,
             outcome: CallOutcome::Gap(gap),
         });
@@ -273,18 +282,29 @@ impl VisitorState {
         ))));
     }
 
-    /// Records the last nodes of `use_statements`, from the number `first` on. `path_start`: where their path
-    /// starts in the text.
-    pub(crate) fn record_use(&mut self, first: usize, path_start: usize, cfgs: &[String]) {
-        self.entries.push(Entry::Step(Step::Use(Use {
-            imports: first..self.code_graph.use_statements.len(),
-            home: self.crate_at(path_start),
-            builds: self.active_cfg.builds(cfgs),
-        })));
+    /// Records the last nodes of `use_statements`, from the number `first` on. `parts`: how many of them share a
+    /// path, and where it starts in the text.
+    pub(crate) fn record_uses(
+        &mut self,
+        mut first: usize,
+        parts: &[(usize, usize)],
+        cfgs: &[String],
+    ) {
+        let builds = self.active_cfg.builds(cfgs);
+        for (count, path_start) in parts {
+            // A tree that could not be read has no nodes.
+            let last = (first + count).min(self.code_graph.use_statements.len());
+            self.entries.push(Entry::Step(Step::Use(Use {
+                imports: first..last,
+                home: self.crate_at(*path_start),
+                builds,
+            })));
+            first = last;
+        }
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the text.
-    fn crate_at(&self, byte: usize) -> Option<usize> {
+    fn crate_at(&self, byte: usize) -> Option<Home> {
         match &self.source {
             Source::File(_) => None,
             Source::Made(made) => made.crate_at(byte),

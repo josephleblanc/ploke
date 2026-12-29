@@ -60,13 +60,15 @@ pub enum TokenKind {
     },
     /// `$crate` of this package. The text has `crate`.
     Crate(PackageIndex),
+    /// A name that calls a macro of this package without `$crate`, see [`crate::Rules::with_own_calls`].
+    Own(PackageIndex),
     Open(Bracket),
     Close(Bracket),
 }
 
 /// A number that the caller gives to each crate whose macros it expands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PackageIndex(pub u16);
+pub struct PackageIndex(pub u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bracket {
@@ -376,7 +378,7 @@ impl Tokens {
         self.table.get(index)
     }
 
-    /// The crate that `$crate` means, if it starts at this byte.
+    /// The crate that `$crate` means, or that has the macro called here, if one of them starts at this byte.
     pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
         let first = self
             .table
@@ -384,13 +386,18 @@ impl Tokens {
         let here = self.table[first..].iter();
         let mut here = here.take_while(|token| token.at as usize == byte);
         here.find_map(|token| match token.kind {
-            TokenKind::Crate(package) => Some(package),
+            TokenKind::Crate(package) | TokenKind::Own(package) => Some(package),
             _ => None,
         })
     }
 
     pub(crate) fn kind(&self, index: usize) -> Option<TokenKind> {
         self.table.get(index).map(|token| token.kind)
+    }
+
+    /// A name or a keyword, but not `$crate`.
+    pub(crate) fn is_name(&self, index: usize) -> bool {
+        matches!(self.kind(index), Some(TokenKind::Ident | TokenKind::Own(_)))
     }
 
     fn text_end(&self, token: &Token) -> usize {
@@ -706,6 +713,16 @@ impl Writer {
         let is_before_close = matches!(next, TokenKind::Close(_));
         if !is_after_open && !is_before_close && !text.starts_with([',', ';']) {
             self.tokens.text.push(' ');
+        }
+    }
+
+    /// Marks the names of the calls `name!` among the last tokens as macros of this package.
+    pub(crate) fn mark_own_calls(&mut self, count: usize, package: PackageIndex) {
+        let tokens = &mut self.tokens;
+        for index in tokens.len() - count..tokens.len().saturating_sub(1) {
+            if tokens.kind(index) == Some(TokenKind::Ident) && tokens.whole(index + 1) == "!" {
+                tokens.table[index].kind = TokenKind::Own(package);
+            }
         }
     }
 

@@ -14,6 +14,7 @@ pub struct Rules {
     pub(crate) tokens: Tokens,
     pub(crate) edition: Edition,
     pub(crate) rules: Vec<Rule>,
+    pub(crate) calls_own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +120,17 @@ impl Rules {
             tokens,
             edition,
             rules,
+            calls_own: false,
         })
+    }
+
+    /// For `#[macro_export(local_inner_macros)]`: a call `name!` that stands in the definition means
+    /// `$crate::name!`. One in the argument of the call does not.
+    pub fn with_own_calls(self) -> Self {
+        Self {
+            calls_own: true,
+            ..self
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -159,7 +170,7 @@ impl Reader<'_> {
     }
 
     fn is_name(&self, at: usize, end: usize) -> bool {
-        at < end && self.tokens.kind(at) == Some(TokenKind::Ident)
+        at < end && self.tokens.is_name(at)
     }
 
     /// The tokens in the brackets that start here.

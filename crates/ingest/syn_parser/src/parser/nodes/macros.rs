@@ -38,8 +38,11 @@ pub struct MacroCall {
     pub cfgs: Vec<String>,
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
-    /// What the name means at this place.
+    /// What the name means at this place, if it is a macro of this package.
     pub definition: Option<MacroNodeId>,
+    /// The package that has the definition, if it is another one, with the version that was read:
+    /// `bitflags 2.9.1`.
+    pub package: Option<String>,
     /// What the call made, if some of it is not in the file.
     pub made_text: Option<String>,
     pub outcome: CallOutcome,
@@ -86,6 +89,12 @@ pub enum CallGap {
     NotFound,
     #[error("the macro is from the package `{0}`, which is not read")]
     OtherPackage(String),
+    #[error("the source of the package `{0}`, which can have the macro, is not on disk")]
+    NotOnDisk(String),
+    #[error("the package `{0}` has no macro with this name")]
+    NotInPackage(String),
+    #[error("`{name}` is a procedural macro of the package `{package}`")]
+    Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]
     Late,
     #[error("the definition of the macro cannot be read: {0}")]
