@@ -90,8 +90,8 @@ use syn_parser::parser::{
 use lazy_static::lazy_static;
 
 // macro-related
+use crate::common::paranoid_test_fields_and_values;
 use crate::common::rows::*;
-use crate::paranoid_test_fields_and_values;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::{Attribute, ExpectedImportNode};

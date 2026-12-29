@@ -1,0 +1,28 @@
+[package]
+name = "syn_parser_fixtures"
+version = "0.1.0"
+edition = "2024"
+description = "Parsed fixtures, and what tests of ploke check them with"
+
+[dependencies]
+syn_parser = { path = "../syn_parser", features = ["test_tables"] }
+ploke-common = { path = "../../common" }
+ploke-core = { path = "../../ploke-core" }
+ploke-error = { path = "../../ploke-error" }
+syn = { workspace = true }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+itertools = { workspace = true }
+lazy_static = { workspace = true }
+colored = { workspace = true }
+log = { workspace = true }
+env_logger = "0.11"
+
+[features]
+# As in `syn_parser`: whoever turns `typed_type_graph` on there turns it on here.
+default = ["type_bearing_ids"]
+type_bearing_ids = []
+typed_type_graph = ["syn_parser/typed_type_graph"]
+verbose_debug = []

@@ -2,7 +2,7 @@
 //! This avoids re-parsing the same fixtures repeatedly across multiple tests,
 //! significantly speeding up test execution.
 
-use crate::common::run_phases_and_collect;
+use crate::run_phases_and_collect;
 use lazy_static::lazy_static;
 use std::vec::Vec;
 use syn_parser::parser::ParsedCodeGraph; // Assuming run_phases_and_collect is in common::uuid_ids_utils or similar

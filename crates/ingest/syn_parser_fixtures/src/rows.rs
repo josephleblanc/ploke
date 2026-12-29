@@ -29,7 +29,7 @@ pub fn parsed_fixture(name: &str) -> &'static [ParsedCodeGraph] {
         "fixture_spp_edge_cases_no_cfg" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES_NO_CFG,
         "fixture_spp_edge_cases" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES,
         "fixture_types" => &PARSED_FIXTURE_CRATE_TYPES,
-        _ => panic!("`{name}` is not in tests/common/parsed_fixtures.rs"),
+        _ => panic!("`{name}` is not in syn_parser_fixtures/src/parsed_fixtures.rs"),
     }
 }
 

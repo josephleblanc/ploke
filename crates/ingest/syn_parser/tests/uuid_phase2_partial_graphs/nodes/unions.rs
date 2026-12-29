@@ -1,8 +1,8 @@
 use crate::common::ParanoidArgs;
 use crate::common::find_type_node;
+use crate::common::paranoid_test_fields_and_values;
 use crate::common::rows::*;
 use crate::common::run_phase1_phase2;
-use crate::paranoid_test_fields_and_values;
 use anyhow::Result;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;

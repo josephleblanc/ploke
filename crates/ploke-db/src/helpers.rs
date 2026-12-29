@@ -451,9 +451,10 @@ mod tests {
     use itertools::Itertools;
     use ploke_common::fixtures_crates_dir;
     use ploke_core::ItemKind;
-    use ploke_test_utils::{nodes::ParanoidArgs, test_run_phases_and_collect};
+    use ploke_test_utils::test_run_phases_and_collect;
     use std::collections::HashMap;
     use syn_parser::{parser::relations::SyntacticRelation, utils::LogStyle};
+    use syn_parser_fixtures::ParanoidArgs;
     use tracing::{Level, info, level_filters::LevelFilter};
     use tracing_subscriber::{layer::SubscriberExt as _, util::SubscriberInitExt};
 

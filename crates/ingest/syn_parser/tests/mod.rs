@@ -1,5 +1,5 @@
 // This module will include all tests
-pub mod common;
+pub use syn_parser_fixtures as common;
 
 pub mod cfg_handling;
 pub mod full;

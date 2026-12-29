@@ -65,6 +65,7 @@ tracing-subscriber = { workspace = true }
 tracing-appender = "0.2"                                                           # For file-based tracing output
 ploke-test-macros = { path = "../../../proc_macros/syn_parser/ploke-test-macros" } # Add dependency on the
 anyhow = "1.0"
+syn_parser_fixtures = { path = "../syn_parser_fixtures" }
 
 [[bench]]
 name = "parse_pipeline"
@@ -91,10 +92,12 @@ default = [
 feature_a = [] # Add feature_a used by fixture
 feature_b = [] # Add feature_b used by test
 verbose_debug = []
+# `ExpectedStructNode` and the other rows of test tables. Turned on by `syn_parser_fixtures`.
+test_tables = []
 temp_target = []
 not_wip_marker = []
 type_bearing_ids = []
-typed_type_graph = []
+typed_type_graph = ["syn_parser_fixtures/typed_type_graph"]
 ghost_data_graphs = []
 validate = []
 public_path = []

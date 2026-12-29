@@ -1,4 +1,6 @@
-#![cfg(test)]
+//! Parsed fixtures, and what tests of ploke check them with: IDs that are made again from a path and a kind, tables of
+//! rows, and relations. The tables themselves are with the tests of `syn_parser`, which see this crate as `common`.
+
 use itertools::Itertools;
 use ploke_core::{ItemKind, NodeId, PackagePath};
 #[cfg(not(feature = "typed_type_graph"))]

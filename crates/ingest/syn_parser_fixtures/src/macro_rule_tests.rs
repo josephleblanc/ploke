@@ -45,12 +45,12 @@ macro_rules! paranoid_test_name_check {
         #[test]
         fn $test_name() -> Result<(), syn_parser::error::SynParserError> {
             // 1. Run phases
-            // Assuming run_phases_and_collect is in scope, typically via crate::common::...
-            let successful_graphs = $crate::common::run_phases_and_collect($fixture_name);
+            // Assuming run_phases_and_collect is in scope, as syn_parser_fixtures::...
+            let successful_graphs = $crate::run_phases_and_collect($fixture_name);
 
             // 2. Define ParanoidArgs
-            // Assuming ParanoidArgs is in scope, typically via crate::common::...
-            let args = $crate::common::ParanoidArgs {
+            // Assuming ParanoidArgs is in scope, as syn_parser_fixtures::...
+            let args = $crate::ParanoidArgs {
                 fixture: $fixture_name,
                 relative_file_path: $rel_path,
                 ident: $item_ident,
@@ -87,7 +87,7 @@ macro_rules! paranoid_test_name_check {
 
 /// Makes a test that finds a node by an ID made again from its row in `$args_map`, and compares all its fields
 /// with its row in `$expected_data_map`, an `Expected..Node` of `derive(ExpectedData)`. The rows of both maps
-/// have the key `$data_key`. The work is in [`crate::common::rows::check_row`].
+/// have the key `$data_key`. The work is in [`crate::rows::check_row`].
 ///
 /// # Example
 /// ```ignore
@@ -124,7 +124,7 @@ macro_rules! paranoid_test_fields_and_values {
                 .get($data_key)
                 .unwrap_or_else(|| panic!("no row for `{}`", $data_key));
             log::debug!(target: $log_target, "{args:?}");
-            let found = $crate::common::rows::check_row(args, row, |node| node.$downcast_method());
+            let found = $crate::rows::check_row(args, row, |node| node.$downcast_method());
             let _: (&$node_type, _) = found?;
             Ok(())
         }
@@ -133,7 +133,7 @@ macro_rules! paranoid_test_fields_and_values {
 
 /// Like [`paranoid_test_fields_and_values!`], but for associated [`syn_parser::parser::nodes::MethodNode`] items.
 ///
-/// Uses [`crate::common::AssocParanoidArgs`] and [`crate::common::AssocParanoidArgs::generate_method_pid`] so
+/// Uses [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_method_pid`] so
 /// synthetic IDs match the owning `impl` / `trait` scope. Asserts
 /// [`syn_parser::parser::relations::SyntacticRelation::ImplAssociatedItem`] or
 /// [`syn_parser::parser::relations::SyntacticRelation::TraitAssociatedItem`] (not `Contains` from the parent module).
@@ -161,13 +161,13 @@ macro_rules! assoc_paranoid_test_fields_and_values {
                 .get($data_key)
                 .unwrap_or_else(|| panic!("no row for `{}`", $data_key));
             log::debug!(target: $log_target, "{args:?}");
-            $crate::common::rows::check_method_row(args, row)
+            $crate::rows::check_method_row(args, row)
         }
     };
 }
 
 /// Name-only check for an associated [`syn_parser::parser::nodes::MethodNode`], mirroring [`paranoid_test_name_check!`]
-/// but using [`crate::common::AssocParanoidArgs`] and [`crate::common::AssocParanoidArgs::generate_method_pid`].
+/// but using [`crate::AssocParanoidArgs`] and [`crate::AssocParanoidArgs::generate_method_pid`].
 #[macro_export]
 macro_rules! assoc_paranoid_test_name_check {
     (
@@ -181,9 +181,9 @@ macro_rules! assoc_paranoid_test_name_check {
     ) => {
         #[test]
         fn $test_name() -> Result<(), syn_parser::error::SynParserError> {
-            let successful_graphs = $crate::common::run_phases_and_collect($fixture_name);
+            let successful_graphs = $crate::run_phases_and_collect($fixture_name);
 
-            let args = $crate::common::AssocParanoidArgs {
+            let args = $crate::AssocParanoidArgs {
                 fixture: $fixture_name,
                 relative_file_path: $rel_path,
                 expected_path: $exp_path,
@@ -232,7 +232,7 @@ macro_rules! paranoid_test_setup {
                 .get($data_key)
                 .unwrap_or_else(|| panic!("no row for `{}`", $data_key));
             log::debug!(target: $log_target, "{args:?}");
-            let (node, graph) = $crate::common::rows::check_row(args, row, |node| node.$downcast_method())?;
+            let (node, graph) = $crate::rows::check_row(args, row, |node| node.$downcast_method())?;
             Ok((node.clone(), graph))
         }
     };
@@ -257,9 +257,7 @@ macro_rules! paranoid_tree_relation_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::relation_paranoid::assert_tree_relation_once(
-                $graph, $tree, &$expected,
-            )?;
+            $crate::relation_paranoid::assert_tree_relation_once($graph, $tree, &$expected)?;
 
             Ok(())
         }
@@ -282,7 +280,7 @@ macro_rules! paranoid_imported_by_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::relation_paranoid::assert_imported_by_sources_exact(
+            $crate::relation_paranoid::assert_imported_by_sources_exact(
                 $parsed_graphs,
                 $tree,
                 $target,
@@ -309,7 +307,7 @@ macro_rules! type_use_resolution_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::type_use_resolution::assert_type_use_resolution_once(
+            $crate::type_use_resolution::assert_type_use_resolution_once(
                 $graph, $report, &$expected,
             )?;
 
@@ -333,7 +331,7 @@ macro_rules! type_use_slot_resolution_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::type_use_resolution::assert_type_use_slot_resolutions_exact(
+            $crate::type_use_resolution::assert_type_use_slot_resolutions_exact(
                 $graph, $report, &$expected,
             )?;
 
@@ -357,7 +355,7 @@ macro_rules! type_relation_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::type_relation_resolution::TypeRelationView::new($graph, $report)
+            $crate::type_relation_resolution::TypeRelationView::new($graph, $report)
                 .assert_once($expected)?;
 
             Ok(())
@@ -402,7 +400,7 @@ macro_rules! type_relations_present_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::type_relation_resolution::TypeRelationView::new($graph, $report)
+            $crate::type_relation_resolution::TypeRelationView::new($graph, $report)
                 .assert_present(&[$($expected),*])?;
 
             Ok(())
@@ -425,7 +423,7 @@ macro_rules! type_relations_exact_sources_case {
                 .format_timestamp(None)
                 .try_init();
 
-            $crate::common::type_relation_resolution::TypeRelationView::new($graph, $report)
+            $crate::type_relation_resolution::TypeRelationView::new($graph, $report)
                 .assert_exact_sources(&[$($expected),*])?;
 
             Ok(())

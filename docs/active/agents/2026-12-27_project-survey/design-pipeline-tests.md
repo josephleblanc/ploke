@@ -24,8 +24,8 @@ From others: rustdoc's JSON tests check that every ID resolves; rust-analyzer pr
 ## Steps, each a commit
 
 1. **Done.** Trait, derive, failures with names. Fields that were ignored get a written skip. Counts stay, as `#[expected(fields_count: usize = Vec::len)]`. Not done: a test that a field without a rule does not compile; it was seen by hand.
-2. Move to the new crate; one `ParanoidArgs`.
-3. Real values instead of counts, spans and hashes, one kind at a time (178 rows).
+2. **Done.** Move to the new crate; one `ParanoidArgs`. The tables stay with the tests of `syn_parser`, which see the crate as `common`. The derive puts `#[cfg(feature = "test_tables")]` on what it makes; only the new crate turns that on.
+3. **Done**, but for `exports_count` and `items_count` of modules, `return_type_is_some` and `body_is_some`. Real values instead of counts, spans and hashes (178 rows).
 4. Entries for impls, macros, associated items, unions; the alias and union tests.
 5. The package in `source_to_rows.rs` becomes a fixture; then the check for items without an entry, file by file (130 to 160 new rows, estimated).
 6. Every enum variant occurs.

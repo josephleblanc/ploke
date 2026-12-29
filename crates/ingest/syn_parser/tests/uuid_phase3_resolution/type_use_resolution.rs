@@ -115,7 +115,7 @@ use crate::common::type_use_resolution::{
     ExpectedTypeUseResolution, ExpectedTypeUseSlot, FieldSelector, TypeUseSourceSlot, impl_block,
     impl_selector, item, method, slot_generic_param, slot_item, struct_field,
 };
-use crate::{type_use_resolution_case, type_use_slot_resolution_case};
+use crate::common::{type_use_resolution_case, type_use_slot_resolution_case};
 
 lazy_static! {
     static ref FIXTURE_TYPES: (ParsedCodeGraph, ModuleTree) = build_tree_for_tests("fixture_types");

@@ -9,7 +9,7 @@
 
 #![cfg(test)]
 
-use crate::assoc_paranoid_test_fields_and_values;
+use crate::common::assoc_paranoid_test_fields_and_values;
 use crate::common::rows::*;
 use crate::common::{AssocOwner, AssocParanoidArgs, PARSED_FIXTURE_CRATE_NODES};
 use lazy_static::lazy_static;
@@ -650,7 +650,8 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("fn trait_method(&self) -> i32 {", "\n    }").after("impl SimpleTrait for SimpleStruct {"),
+                text: text("fn trait_method(&self) -> i32 {", "\n    }")
+                    .after("impl SimpleTrait for SimpleStruct {"),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],
@@ -682,7 +683,8 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("fn trait_method(&self) -> i32 {", "\n    }").after("impl<T> SimpleTrait for GenericStruct<T>"),
+                text: text("fn trait_method(&self) -> i32 {", "\n    }")
+                    .after("impl<T> SimpleTrait for GenericStruct<T>"),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],
@@ -714,7 +716,8 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("fn trait_method(&self) -> i32 {", "\n    }").after("impl SimpleTrait for i32 {"),
+                text: text("fn trait_method(&self) -> i32 {", "\n    }")
+                    .after("impl SimpleTrait for i32 {"),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],
@@ -746,7 +749,8 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("fn trait_method(&self) -> i32 {", "\n    }").after("impl<'a> SimpleTrait for &'a SimpleStruct {"),
+                text: text("fn trait_method(&self) -> i32 {", "\n    }")
+                    .after("impl<'a> SimpleTrait for &'a SimpleStruct {"),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],
@@ -762,7 +766,10 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("pub(super) fn method_in_module(&self) -> i32 {", "\n        }"),
+                text: text(
+                    "pub(super) fn method_in_module(&self) -> i32 {",
+                    "\n        }",
+                ),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],
@@ -778,7 +785,8 @@ lazy_static! {
                 attributes: vec![],
                 docstring: None,
                 cfgs: vec![],
-                text: text("fn trait_method(&self) -> i32 {", "\n        }").after("impl SimpleTrait for InnerStruct {"),
+                text: text("fn trait_method(&self) -> i32 {", "\n        }")
+                    .after("impl SimpleTrait for InnerStruct {"),
                 parameters: vec![self_param()],
                 generic_params: vec![],
                 where_bounds: vec![],

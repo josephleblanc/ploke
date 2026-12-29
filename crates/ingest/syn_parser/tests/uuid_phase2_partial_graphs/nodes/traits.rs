@@ -79,8 +79,8 @@
 //! *   **Relation Checks:** The `paranoid_test_fields_and_values!` macro checks `Module Contains Trait`. If `Trait Contains Method` relations (or others) become important for Phase 2, they would need separate assertion.
 
 use crate::common::ParanoidArgs;
+use crate::common::paranoid_test_fields_and_values;
 use crate::common::rows::*;
-use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;

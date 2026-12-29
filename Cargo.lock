@@ -6872,6 +6872,7 @@ dependencies = [
  "serde",
  "serde_json",
  "syn_parser",
+ "syn_parser_fixtures",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -9410,6 +9411,7 @@ dependencies = [
  "serde_json",
  "syn 1.0.109",
  "syn 2.0.100",
+ "syn_parser_fixtures",
  "syn_parser_macros",
  "tempfile",
  "thiserror 2.0.18",
@@ -9420,6 +9422,26 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "walkdir",
+]
+
+[[package]]
+name = "syn_parser_fixtures"
+version = "0.1.0"
+dependencies = [
+ "colored 3.0.0",
+ "env_logger 0.11.8",
+ "itertools 0.14.0",
+ "lazy_static",
+ "log",
+ "ploke-common",
+ "ploke-core",
+ "ploke-error",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.100",
+ "syn_parser",
+ "thiserror 2.0.18",
+ "uuid",
 ]
 
 [[package]]

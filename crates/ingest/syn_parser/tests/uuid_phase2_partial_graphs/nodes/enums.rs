@@ -108,7 +108,7 @@ use syn_parser::parser::types::VisibilityKind;
 // For new_test on ID types
 
 // macro-related imports
-use crate::paranoid_test_fields_and_values;
+use crate::common::paranoid_test_fields_and_values;
 
 pub const LOG_TEST_ENUM: &str = "log_test_enum";
 //

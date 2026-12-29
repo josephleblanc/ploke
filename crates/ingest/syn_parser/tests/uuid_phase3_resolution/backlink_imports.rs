@@ -28,8 +28,8 @@ use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use crate::common::build_tree_for_tests;
+use crate::common::paranoid_tree_relation_case;
 use crate::common::relation_paranoid::{ExpectedTreeRelation, import, item};
-use crate::paranoid_tree_relation_case;
 
 const FIXTURE_NAME: &str = "fixture_nodes";
 const DEFAULT_IMPORTS_MODULE_PATH: &[&str] = &["crate", "imports"];

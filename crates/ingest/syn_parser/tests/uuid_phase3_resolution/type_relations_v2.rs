@@ -63,7 +63,7 @@ use crate::common::type_relation_resolution::{
     union_field,
 };
 use crate::common::{build_tree_for_tests, type_report};
-use crate::{type_relation_cases, type_relations_exact_sources_case};
+use crate::common::{type_relation_cases, type_relations_exact_sources_case};
 
 lazy_static! {
     static ref FIXTURE_TYPE_RESOLUTION_V2: (ParsedCodeGraph, ModuleTree) =

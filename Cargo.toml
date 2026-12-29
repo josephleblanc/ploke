@@ -33,6 +33,7 @@ exclude = [
 resolver = "2"
 members = [
     "crates/ingest/syn_parser",
+    "crates/ingest/syn_parser_fixtures",
     "crates/ingest/ploke-mbe",
     "crates/ingest/ploke-transform",
     "crates/ingest/ploke-embed",

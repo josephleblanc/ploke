@@ -2,7 +2,8 @@
 //!
 //! For `ConstNode` it makes `ExpectedConstNode`, with a field for each field of the node. How a field is
 //! compared follows from its type, through `syn_parser::parser::nodes::expected::HasExpected`; that module
-//! documents the exceptions that a field can carry.
+//! documents the exceptions that a field can carry. All of it is compiled only with the feature `test_tables` of
+//! `syn_parser`.
 
 extern crate proc_macro;
 
@@ -127,6 +128,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
     let in_file = span.map(|span| {
         quote! {
+            #[cfg(feature = "test_tables")]
             impl #rules::InFile for #node {
                 fn span(&self) -> (usize, usize) {
                     self.#span
@@ -144,6 +146,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     });
 
     Ok(quote! {
+        #[cfg(feature = "test_tables")]
         #[derive(Debug, Clone, PartialEq)]
         pub struct #row {
             #(#columns),*
@@ -151,6 +154,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
         #in_file
 
+        #[cfg(feature = "test_tables")]
         impl #rules::HasExpected for #node {
             type Expected = #row;
 
@@ -159,6 +163,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             }
         }
 
+        #[cfg(feature = "test_tables")]
         impl #row {
             /// What differs between this row and `node`.
             pub fn mismatches(&self, node: &#node) -> Vec<#rules::Mismatch> {
