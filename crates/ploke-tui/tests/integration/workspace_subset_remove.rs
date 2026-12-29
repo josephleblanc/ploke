@@ -30,14 +30,14 @@ use tui::user_config::{
     PLOKE_WORKSPACE_REGISTRY_PATH_ENV, WorkspaceRegistry, WorkspaceRegistryEntry,
 };
 
-struct XdgConfigHomeGuard {
+pub(crate) struct XdgConfigHomeGuard {
     old_xdg: Option<String>,
     old_snapshot_fixture_dir: Option<String>,
     old_registry_path: Option<String>,
 }
 
 impl XdgConfigHomeGuard {
-    fn set_to(path: &Path) -> Self {
+    pub(crate) fn set_to(path: &Path) -> Self {
         let old_xdg = std::env::var("XDG_CONFIG_HOME").ok();
         let old_snapshot_fixture_dir = std::env::var(PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV).ok();
         let old_registry_path = std::env::var(PLOKE_WORKSPACE_REGISTRY_PATH_ENV).ok();
