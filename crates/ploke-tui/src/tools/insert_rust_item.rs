@@ -19,6 +19,7 @@ use crate::{
 use ploke_core::{
     PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData, rag_types::ApplyCodeEditResult,
 };
+use ploke_io::read::with_parsed_file;
 
 use super::{Ctx, Tool};
 
@@ -202,16 +203,17 @@ async fn plan_insert_edit(
         InsertRustContainerKind::Module => {
             let canon = required_container_canon(params)?;
             let segments = normalize_canon_segments(canon)?;
-            let file = syn::parse_file(&content).map_err(|err| {
+            let failed = |err: syn::Error| {
                 ploke_error::Error::Domain(ploke_error::DomainError::Ui {
                     message: format!(
                         "failed to parse Rust file {}: {err}. If the file does not parse yet, use non_semantic_patch.",
                         abs_path.display()
                     ),
                 })
-            })?;
+            };
             let target_modules = segments.iter().skip(1).cloned().collect::<Vec<_>>();
-            let module =
+            let module = with_parsed_file(&content, |parsed| {
+                let file = parsed.map_err(failed)?;
                 find_inline_module_span(&file.items, &target_modules).ok_or_else(|| {
                     ploke_error::Error::Domain(ploke_error::DomainError::Ui {
                         message: format!(
@@ -220,38 +222,53 @@ async fn plan_insert_edit(
                             abs_path.display()
                         ),
                     })
-                })?;
+                })
+            })?;
             plan_braced_container_insert(&content, module, &params.code)?
         }
         InsertRustContainerKind::Trait => {
             let canon = required_container_canon(params)?;
             let segments = normalize_canon_segments(canon)?;
-            let file = syn::parse_file(&content).map_err(|err| {
+            let failed = |err: syn::Error| {
                 ploke_error::Error::Domain(ploke_error::DomainError::Ui {
                     message: format!(
                         "failed to parse Rust file {}: {err}. If the file does not parse yet, use non_semantic_patch.",
                         abs_path.display()
                     ),
                 })
-            })?;
+            };
             let (module_path, trait_name) = split_primary_canon_segments(&segments)?;
-            let matches = collect_trait_spans(&file.items, &module_path, trait_name);
+            let matches = with_parsed_file(&content, |parsed| {
+                let file = parsed.map_err(failed)?;
+                Ok::<_, ploke_error::Error>(collect_trait_spans(
+                    &file.items,
+                    &module_path,
+                    trait_name,
+                ))
+            })?;
             let span = single_container_match("trait", canon, abs_path, matches)?;
             plan_braced_container_insert(&content, span, &params.code)?
         }
         InsertRustContainerKind::Impl => {
             let canon = required_container_canon(params)?;
             let segments = normalize_canon_segments(canon)?;
-            let file = syn::parse_file(&content).map_err(|err| {
+            let failed = |err: syn::Error| {
                 ploke_error::Error::Domain(ploke_error::DomainError::Ui {
                     message: format!(
                         "failed to parse Rust file {}: {err}. If the file does not parse yet, use non_semantic_patch.",
                         abs_path.display()
                     ),
                 })
-            })?;
+            };
             let (module_path, owner_name) = split_primary_canon_segments(&segments)?;
-            let matches = collect_inherent_impl_spans(&file.items, &module_path, owner_name);
+            let matches = with_parsed_file(&content, |parsed| {
+                let file = parsed.map_err(failed)?;
+                Ok::<_, ploke_error::Error>(collect_inherent_impl_spans(
+                    &file.items,
+                    &module_path,
+                    owner_name,
+                ))
+            })?;
             let span = single_container_match("inherent impl", canon, abs_path, matches)?;
             plan_braced_container_insert(&content, span, &params.code)?
         }
@@ -670,6 +687,34 @@ mod tests {
     use crate::rag::tests::apply_code_edit_tests::FixtureRestoreGuard;
     use crate::{EventPriority, test_utils::new_test_harness::AppHarness};
     use uuid::Uuid;
+
+    /// The first text that a thread parses has the number 1.
+    #[tokio::test]
+    async fn no_text_stays_with_the_thread_that_plans() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let path = dir.path().join("lib.rs");
+        let source = "mod m {\n    trait T {}\n    struct S;\n    impl S {}\n}\n";
+        std::fs::write(&path, source).expect("a file");
+        for (kind, canon, before) in [
+            (InsertRustContainerKind::Module, "crate::m", "impl S {}\n"),
+            (InsertRustContainerKind::Trait, "crate::m::T", "trait T {"),
+            (InsertRustContainerKind::Impl, "crate::m::S", "impl S {"),
+        ] {
+            let params = InsertRustItemParamsOwned {
+                file: "lib.rs".to_string(),
+                container_kind: kind,
+                container_canon: Some(canon.to_string()),
+                item_kind: NodeKind::Function,
+                code: "fn f();".to_string(),
+                confidence: None,
+            };
+            let edit = plan_insert_edit(&path, &params).await.expect(canon);
+            let expected = source.find(before).expect(before) + before.len();
+            assert_eq!(edit.start_byte, expected, "{canon}");
+        }
+        let probe: syn::LitInt = syn::parse_str("0").expect("a digit");
+        assert_eq!(probe.span().file(), "<parsed string 1>");
+    }
 
     #[test]
     fn file_scope_insert_keeps_blank_line_before_new_item() {

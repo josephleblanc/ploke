@@ -35,15 +35,30 @@ pub(crate) async fn read_file_to_string_abs(path: &Path) -> Result<String, IoErr
     Ok(content)
 }
 
-pub(crate) fn parse_tokens_from_str(
+/// Runs `work` on the syntax tree of `content`, on a thread that then ends.
+///
+/// `proc_macro2` keeps the text of all that a thread parses for as long as the thread lives, and those of the
+/// runtime live as long as the process. To clear the text instead would quietly change the spans that a caller still
+/// holds. Spans cannot leave the thread, except in a `syn::Error`: `work` must make its own error of one.
+pub fn with_parsed_file<T: Send>(
     content: &str,
-    path: &Path,
-) -> Result<proc_macro2::TokenStream, IoError> {
-    let parsed = syn::parse_file(content).map_err(|e| IoError::ParseError {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })?;
-    Ok(parsed.into_token_stream())
+    work: impl FnOnce(syn::Result<syn::File>) -> T + Send,
+) -> T {
+    std::thread::scope(|scope| {
+        let parsing = scope.spawn(|| work(syn::parse_file(content)));
+        let done = parsing.join();
+        done.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+pub(crate) fn expect_rust(content: &str, path: &Path) -> Result<(), IoError> {
+    with_parsed_file(content, |parsed| match parsed {
+        Ok(_) => Ok(()),
+        Err(error) => Err(IoError::ParseError {
+            path: path.to_path_buf(),
+            message: error.to_string(),
+        }),
+    })
 }
 
 pub(crate) fn extract_snippet_str(
@@ -80,7 +95,7 @@ pub(crate) fn extract_snippet_str(
 
 pub async fn read_and_compute_filehash(abs_path: &Path) -> Result<FileHashData, IoError> {
     let contents = read_file_to_string_abs(abs_path).await?;
-    parse_tokens_from_str(&contents, abs_path)?;
+    expect_rust(&contents, abs_path)?;
     Ok(FileHashData::from(contents))
 }
 
@@ -133,6 +148,19 @@ pub(crate) mod tests {
 
         let file_path = PackagePath::new(file_path.parent().unwrap(), file_path).unwrap();
         TrackingHash::generate(namespace, &file_path, &tokens)
+    }
+
+    /// The first text that a thread parses has the number 1.
+    #[tokio::test]
+    async fn no_text_stays_with_the_thread_that_checks_a_file() {
+        let dir = tempdir().unwrap();
+        for (name, text, good) in [("good.rs", "fn a() {}", true), ("bad.rs", "fn a(", false)] {
+            let path = dir.path().join(name);
+            fs::write(&path, text).unwrap();
+            assert_eq!(read_and_compute_filehash(&path).await.is_ok(), good);
+        }
+        let probe: proc_macro2::Literal = "0".parse().unwrap();
+        assert_eq!(probe.span().file(), "<parsed string 1>");
     }
 
     // Tests to move here:
