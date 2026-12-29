@@ -74,6 +74,9 @@ and validated before it is copied or staged.
   `trait` got `is_unsafe` and `is_auto`, `generic_const` got `default`, `type_use_where_subject_slot` got `binder`, and
   `lifetime_predicate` is new. A backup made before does not import. The same ten fixtures were made again on the machine
   of that change.
+- 2026-12-29, with the default `typed_type_graph`: `generic_lifetime.kind` and `generic_const.kind` say `Lifetime` and
+  `Const`; both said `Type` before. No column changed, so a backup made before still imports and `verify-backup-dbs` does not
+  report it. No query reads the two columns. Older backups keep the wrong value until they are made again.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
@@ -92,6 +95,8 @@ recreation guidance:
 - `cargo xtask verify-backup-dbs`
   - validates active registered backup fixtures using their configured import
     mode and contract checks
+  - also compares the layout of every table with the current schema, because the
+    configured import of an active fixture leaves out the type tables
 - `cargo xtask verify-backup-dbs --fixture <id>`
   - scopes validation to one fixture
 - `cargo xtask recreate-backup-db --fixture <id>`
@@ -105,8 +110,8 @@ recreation guidance:
 - `cargo xtask fixtures ensure --snapshots`
   - ensures current active and typed graph fixtures are available without
     sharing checkout-local DB rows
-  - runs active fixture validation in the normal profile, then invokes a
-    typed-only xtask pass for typed graph fixtures
+  - validates the active fixtures, then the typed graph fixtures, in one run;
+    needs xtask's default feature `typed_type_graph`
   - creates or repairs checkout-local active fixtures under
     `tests/backup_dbs/local/`
   - stages committed seed artifacts from `tests/backup_dbs/` only when a
@@ -125,8 +130,8 @@ recreation guidance:
   - writes shared-snapshot fixtures under the shared DB snapshot fixture
     directory using the registered filenames
   - skips manual legacy/orphaned snapshots
-  - runs active fixtures in the normal profile, then invokes a typed-only xtask
-    pass for typed graph fixtures
+  - makes the active fixtures, then the typed graph fixtures, in one run; needs
+    xtask's default feature `typed_type_graph`
   - use `--active` or `--typed` instead of `--all` for narrower regeneration
 - `cargo xtask repair-backup-db-schema --fixture <id>`
   - repairs a stale legacy backup in place when it is missing the current
@@ -178,10 +183,9 @@ Registry status note:
   `cargo xtask recreate-backup-db --fixture <id>`, but they are not part of the
   default verification set until promoted to `Active`.
 - `TypedTypeGraph` fixtures are current-schema typed type graph backups. They
-  are intentionally excluded from default backup verification because the
-  default import path still exercises the legacy type-resolution schema. Verify
-  them with `cargo run -p xtask --features typed_type_graph --
-  verify-backup-dbs --fixture <id>`.
+  are not part of the default backup verification. Verify them with
+  `cargo xtask fixtures ensure --typed`, or one with
+  `cargo xtask verify-backup-dbs --fixture <id>`.
 - `Legacy` and `Orphaned` fixtures remain outside the default active validation
   set unless explicitly selected.
 
@@ -271,8 +275,8 @@ impl Drop for FixtureRestoreGuard {
 - Parsed target(s): `tests/fixture_crates/fixture_nodes`
 - Expected DB config:
   - plain backup import
-  - normal type-resolution profile fixture; under `typed_type_graph` workspace
-    builds, active fixture loaders import the same code graph while leaving
+  - not a typed graph fixture; with `typed_type_graph`, which is a default,
+    active fixture loaders import the same code graph while leaving
     typed graph relations empty rather than treating this as typed graph corpus
     coverage
   - primary HNSW index must be created after import by the caller
@@ -397,8 +401,7 @@ contracts. The checkout identity, backup stem, and test intent live in one
 registry-backed place instead of in local symlinks under
 `tests/fixture_github_clones/corpus`.
 
-Run `cargo run -p xtask --features typed_type_graph -- recreate-backup-db
---fixture <id>` to clone or reuse the pinned checkout, check out the recorded
+Run `cargo xtask recreate-backup-db --fixture <id>` to clone or reuse the pinned checkout, check out the recorded
 commit, parse and transform the crate with typed type graph relations enabled,
 write the dated backup under the fixture's configured shared-snapshot path, and
 verify that the generated backup imports with the current schema. Copy a

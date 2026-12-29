@@ -97,8 +97,8 @@ sharing checkout-local DB rows:
 cargo xtask fixtures ensure --snapshots
 ```
 
-This command runs active fixture validation in the normal profile and then
-invokes a typed-only xtask pass for typed graph fixtures. Checkout-local
+This command validates the active fixtures and then the typed graph fixtures.
+It needs xtask's default feature `typed_type_graph`. Checkout-local
 fixtures are created or repaired under `tests/backup_dbs/local/`; only
 shared-snapshot fixtures are staged into the shared DB snapshot directory.
 
@@ -113,8 +113,7 @@ Use `--active` or `--typed` instead of `--all` to regenerate only that subset.
 The command skips manual legacy/orphaned snapshots. Active checkout-local
 fixtures are written under `tests/backup_dbs/local/`; shared typed corpus
 fixtures are written under the shared DB snapshot directory. `--all` runs
-active fixtures in the normal profile and then invokes a typed-only xtask pass
-for the typed graph fixtures.
+the active fixtures and then the typed graph fixtures.
 
 GitHub corpus fixtures prepare their source checkouts through the shared
 fixture cache before generating the DB. Set `PLOKE_FIXTURE_HOME` to override
