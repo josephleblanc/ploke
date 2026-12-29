@@ -12,6 +12,7 @@ ploke-core = { path = "../ploke-core" } # Needed for Uuid types if test-utils us
 # common error types for workspace
 ploke-error = { path = "../ploke-error" }
 
+ploke-test-tables = { path = "../test-tables" }
 ploke-transform = { path = "../ingest/ploke-transform" }
 
 cozo = { workspace = true }

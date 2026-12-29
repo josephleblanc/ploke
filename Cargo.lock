@@ -6869,6 +6869,7 @@ dependencies = [
  "ploke-db-derive",
  "ploke-embed",
  "ploke-error",
+ "ploke-test-tables",
  "ploke-test-utils",
  "ploke-transform",
  "rayon",
@@ -7157,6 +7158,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ploke-test-tables"
+version = "0.1.0"
+dependencies = [
+ "env_logger 0.11.8",
+ "itertools 0.14.0",
+ "log",
+ "ploke-common",
+ "ploke-core",
+ "serde",
+ "serde_json",
+ "syn_parser",
+ "uuid",
+]
+
+[[package]]
 name = "ploke-test-utils"
 version = "0.1.0"
 dependencies = [
@@ -7168,6 +7184,7 @@ dependencies = [
  "ploke-core",
  "ploke-db",
  "ploke-error",
+ "ploke-test-tables",
  "ploke-transform",
  "proc-macro2",
  "serde",
@@ -7191,6 +7208,7 @@ dependencies = [
  "ploke-core",
  "ploke-db",
  "ploke-error",
+ "ploke-test-tables",
  "ploke-test-utils",
  "serde",
  "syn_parser",
@@ -9405,6 +9423,7 @@ dependencies = [
  "ploke-core",
  "ploke-error",
  "ploke-test-macros",
+ "ploke-test-tables",
  "proc-macro2",
  "quote",
  "rayon",

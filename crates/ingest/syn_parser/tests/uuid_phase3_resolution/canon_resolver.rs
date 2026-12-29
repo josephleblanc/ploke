@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use ploke_core::{CanonId, IdTrait};
 use syn_parser::{parser::nodes::ModuleNodeId, resolve::id_resolver::CanonIdResolver};
 
-use crate::common::build_tree_for_tests; // Helper to build graph and tree
+use crate::common::fixture_tree; // Helper to build graph and tree
 
 use syn_parser::{error::SynParserError, parser::nodes::AnyNodeId};
 
@@ -17,7 +17,7 @@ fn test_resolve_all_no_errors() {
         .format_timestamp(None) // Disable timestamps
         .try_init();
     let fixture_name = "file_dir_detection";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
     let resolver = CanonIdResolver::new(graph.crate_namespace, &tree, &graph);
 
     let results: Vec<_> = resolver.resolve_all().collect();
@@ -39,7 +39,7 @@ fn test_resolve_all_no_errors_nodes() {
         .format_timestamp(None) // Disable timestamps
         .try_init();
     let fixture_name = "fixture_nodes";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
     let resolver = CanonIdResolver::new(graph.crate_namespace, &tree, &graph);
 
     let results: Vec<_> = resolver.resolve_all().collect();
@@ -58,7 +58,7 @@ fn test_resolve_all_no_errors_nodes() {
 #[test]
 fn test_resolve_all_count() -> Result<(), SynParserError> {
     let fixture_name = "file_dir_detection";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
     let resolver = CanonIdResolver::new(graph.crate_namespace, &tree, &graph);
 
     // Collect successful results, panicking on error as per previous test
@@ -98,7 +98,7 @@ fn test_resolve_all_count() -> Result<(), SynParserError> {
 #[test]
 fn test_resolved_ids_are_resolved() {
     let fixture_name = "file_dir_detection";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
     let resolver = CanonIdResolver::new(graph.crate_namespace, &tree, &graph);
 
     // Collect successful results

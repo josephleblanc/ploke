@@ -8,7 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use syn_parser::parser::expect::{Expect, mismatches};
 
-use super::table_checks::FixtureFile;
+use crate::fixtures::FixtureFile;
 
 /// Fields that hold IDs of types, and of parts that have no row of their own. A table does not see a change in them;
 /// the marks on the node structs say what does.

@@ -17,11 +17,11 @@
 //! *   `inner_mod::INNER_MUT_STATIC: bool` (mutable, pub(super))
 //!
 //! **Coverage Status:**
-//! *   **Covered by `EXPECTED_STATICS_DATA` and `paranoid_test_fields_and_values!` macro:**
+//! *   **Covered by a row in `crates/test-tables/src/tables/statics.rs` and the `paranoid_test_fields_and_values!` macro:**
 //!     *   `TOP_LEVEL_COUNTER` (tested by `test_top_level_counter_fields_and_values`)
 //!     *   `DOC_ATTR_STATIC` (tested by `test_doc_attr_static_fields_and_values`)
 //!     *   `inner_mod::INNER_MUT_STATIC` (tested by `test_inner_mut_static_fields_and_values`)
-//! *   **Present in `EXPECTED_STATICS_ARGS` but NOT in `EXPECTED_STATICS_DATA` or tested by `paranoid_test_fields_and_values!`:**
+//! *   **In `MISSING` there, without a row:**
 //!     *   `crate::const_static::TOP_LEVEL_STR`
 //!     *   `crate::const_static::TOP_LEVEL_CRATE_STATIC`
 //!     *   `crate::const_static::TUPLE_STATIC`
@@ -29,7 +29,7 @@
 //! **Conclusion for Fixture Coverage:**
 //! Out of the 6 top-level or inner-module `static` items in the fixture:
 //! *   3 are fully tested with detailed field checks.
-//! *   3 have `ParanoidArgs` defined but lack detailed field check tests.
+//! *   3 have no row yet.
 //!
 //! ### 2. Coverage of `StaticNode` Property Variations:
 //!
@@ -89,121 +89,15 @@
 //! static variable declarations.
 
 #![cfg(test)]
-use crate::common::ParanoidArgs;
-use crate::common::run_phases_and_collect;
-use crate::common::table_checks::FixtureFile;
-use crate::paranoid_test_fields_and_values;
-use lazy_static::lazy_static;
-use ploke_core::ItemKind;
-use std::collections::HashMap;
+use ploke_test_tables::tables::STATICS;
+use ploke_test_tables::{FixtureFile, paranoid_test_fields_and_values, parsed_fixture, table::Row};
 use syn_parser::error::SynParserError;
 use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::Attribute;
-use syn_parser::parser::nodes::ExpectedStaticNode;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::StaticNode;
-use syn_parser::parser::types::VisibilityKind;
 
 const LOG_TEST_STATIC: &str = "log_statics_test";
-
-lazy_static! {
-    // Map from ident -> ExpectedStaticNode
-    static ref EXPECTED_STATICS_DATA: HashMap<&'static str, ExpectedStaticNode> = {
-        let mut m = HashMap::new();
-        m.insert("crate::const_static::TOP_LEVEL_COUNTER", ExpectedStaticNode {
-            name: "TOP_LEVEL_COUNTER",
-            visibility: VisibilityKind::Public,
-            is_mutable: true,
-            value: Some("0"),
-            attributes: vec![],
-            docstring: Some("A top-level public mutable static counter."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-         m.insert("crate::const_static::DOC_ATTR_STATIC", ExpectedStaticNode {
-            name: "DOC_ATTR_STATIC",
-            visibility: VisibilityKind::Inherited,
-            is_mutable: false,
-            value: Some("\"Linux specific\""), // Correct value from fixture
-            attributes: vec![], // cfg is handled separately
-            docstring: Some("This is a documented static variable."),
-            tracking_hash_is_some: true,
-            // Note: cfg string includes quotes as parsed by syn
-            cfgs: vec!["target_os = \"linux\""], // Store expected cfgs here
-        });
-        m.insert("crate::const_static::inner_mod::INNER_MUT_STATIC", ExpectedStaticNode {
-            name: "INNER_MUT_STATIC",
-            visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
-            is_mutable: true,
-            value: Some("false"),
-            attributes: vec![
-                 Attribute {name:"allow".to_string(),args:vec!["dead_code".to_string()],value:None },
-            ],
-            docstring: None,
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        // Add more static examples if needed
-        m
-    };
-}
-
-lazy_static! {
-    static ref EXPECTED_STATICS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
-        let mut m = HashMap::new();
-        m.insert("crate::const_static::TOP_LEVEL_STR", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_STR",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_COUNTER", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_COUNTER",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_CRATE_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_CRATE_STATIC", // pub(crate)
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-
-        m.insert("crate::const_static::TUPLE_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TUPLE_STATIC",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::DOC_ATTR_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "DOC_ATTR_STATIC",
-            expected_cfg: Some(&["target_os = \"linux\""]), // This one has a CFG
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::inner_mod::INNER_MUT_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs", // Defined in this file
-            ident: "INNER_MUT_STATIC",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static", "inner_mod"], // Path within the file
-            item_kind: ItemKind::Static,
-        });
-        m
-    };
-}
 
 #[test]
 fn test_static_nodes() -> Result<(), SynParserError> {
@@ -213,25 +107,26 @@ fn test_static_nodes() -> Result<(), SynParserError> {
         .try_init();
     // Original was Result<()> which is FixtureError
     // Collect successful graphs
-    let successful_graphs = run_phases_and_collect("fixture_nodes");
+    let successful_graphs = parsed_fixture("fixture_nodes");
 
     // Use ParanoidArgs to find the node
     let expected_key = "crate::const_static::TOP_LEVEL_COUNTER";
-    let args = EXPECTED_STATICS_ARGS.get(expected_key).unwrap_or_else(|| {
-        panic!("ParanoidArgs not found for key: {}", expected_key);
-    });
-    let exp_static = EXPECTED_STATICS_DATA.get(expected_key).unwrap();
+    let Row {
+        args,
+        want: exp_static,
+        ..
+    } = STATICS.row(expected_key);
 
     let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
-    let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
+    let test_info = args.generate_pid(successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_STATIC, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
         let target_graph = successful_graphs
             .iter()
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = file.with_values::<StaticNode>(exp_static, |node| node.as_static()).len();
+        let _found = file.with_values::<StaticNode>(exp_static).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -242,7 +137,7 @@ fn test_static_nodes() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = file.with_values::<StaticNode>(exp_static, |node| node.as_static()).len();
+            let count = file.with_values::<StaticNode>(exp_static).len();
             log::warn!(target: LOG_TEST_STATIC, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
@@ -256,12 +151,10 @@ fn test_static_nodes() -> Result<(), SynParserError> {
 
     let node = node.as_static().unwrap();
     assert_eq!(mismatches(exp_static, node, &file.source), []);
-    let expected_static_node = EXPECTED_STATICS_DATA
-        .get("crate::const_static::TOP_LEVEL_COUNTER")
-        .expect("The specified node was not found in they map of expected static nodes.");
+    let expected_static_node = &STATICS.row("crate::const_static::TOP_LEVEL_COUNTER").want;
 
     let mut node_matches_iter = file
-        .with_values::<StaticNode>(expected_static_node, |node| node.as_static())
+        .with_values::<StaticNode>(expected_static_node)
         .into_iter()
         .filter(|stat| stat.id.to_pid() == node.id.to_pid());
     let macro_found_node = node_matches_iter.next().unwrap();
@@ -294,32 +187,17 @@ fn test_static_nodes() -> Result<(), SynParserError> {
 paranoid_test_fields_and_values!(
     test_top_level_counter_fields_and_values,
     "crate::const_static::TOP_LEVEL_COUNTER",
-    EXPECTED_STATICS_ARGS,
-    EXPECTED_STATICS_DATA,
-    syn_parser::parser::nodes::StaticNode,
-    syn_parser::parser::nodes::ExpectedStaticNode,
-    as_static,
-    LOG_TEST_STATIC
+    STATICS
 );
 
 paranoid_test_fields_and_values!(
     test_doc_attr_static_fields_and_values,
     "crate::const_static::DOC_ATTR_STATIC",
-    EXPECTED_STATICS_ARGS,
-    EXPECTED_STATICS_DATA,
-    syn_parser::parser::nodes::StaticNode,
-    syn_parser::parser::nodes::ExpectedStaticNode,
-    as_static,
-    LOG_TEST_STATIC
+    STATICS
 );
 
 paranoid_test_fields_and_values!(
     test_inner_mut_static_fields_and_values,
     "crate::const_static::inner_mod::INNER_MUT_STATIC",
-    EXPECTED_STATICS_ARGS,
-    EXPECTED_STATICS_DATA,
-    syn_parser::parser::nodes::StaticNode,
-    syn_parser::parser::nodes::ExpectedStaticNode,
-    as_static,
-    LOG_TEST_STATIC
+    STATICS
 );

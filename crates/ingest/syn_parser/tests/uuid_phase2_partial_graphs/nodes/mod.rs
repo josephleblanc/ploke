@@ -88,6 +88,7 @@ mod macros;
 //   const_alias
 
 mod hashes;
+mod ledger;
 
 /// A mark `checked_by` on a field of a node promises that another test checks the value. This names that test, or the
 /// function that all of its cases go through. A new kind of mark does not compile without an answer here.
@@ -103,7 +104,7 @@ fn the_checks_behind_the_marks_exist() {
         match mark {
             CheckedBy::IdRegenerated => {
                 let _ = ParanoidArgs::generate_pid;
-                let _ = AssocParanoidArgs::generate_method_pid;
+                let _ = AssocParanoidArgs::generate_id;
             }
             CheckedBy::TypeSlots => {
                 let _ = TypeRelationView::assert_once;

@@ -34,7 +34,7 @@ use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::{RelationIndexer, TreeRelation};
 use syn_parser::utils::{LOG_TARGET_MOD_TREE_BUILD, LogStyle};
 
-use crate::common::build_tree_for_tests;
+use crate::common::fixture_tree;
 
 // NOTE:
 // This test is replaced by unit testing in `parsed_graph.rs`,
@@ -69,9 +69,9 @@ fn test_module_tree_path_index_correctness() {
         .try_init(); // Use try_init to avoid panic if already initialized
     let fixture_name = "file_dir_detection";
     // Avoid tuple deconstruction
-    let graph_and_tree = build_tree_for_tests(fixture_name);
-    let graph = graph_and_tree.0;
-    let tree = graph_and_tree.1;
+    let graph_and_tree = fixture_tree(fixture_name);
+    let graph = &graph_and_tree.0;
+    let tree = &graph_and_tree.1;
 
     #[cfg(feature = "validate")]
     graph.validate_unique_rels();
@@ -176,9 +176,9 @@ fn test_module_tree_resolves_to_definition_relation() {
     let fixture_name = "file_dir_detection";
     eprintln!("starting test with target dir: {fixture_name}");
     // Avoid tuple deconstruction
-    let graph_and_tree = build_tree_for_tests(fixture_name);
-    let graph = graph_and_tree.0;
-    let tree = graph_and_tree.1;
+    let graph_and_tree = fixture_tree(fixture_name);
+    let graph = &graph_and_tree.0;
+    let tree = &graph_and_tree.1;
 
     // --- Find Declaration and Definition Nodes ---
 
@@ -332,7 +332,7 @@ fn find_module_id_by_path(
 fn test_module_tree_import_export_segregation() {
     // Use the fixture_nodes crate, specifically focusing on imports.rs
     let fixture_name = "fixture_nodes";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
 
     // Collect paths from pending imports and exports
     let import_paths: HashSet<String> = tree
@@ -476,7 +476,7 @@ fn test_module_tree_import_export_segregation() {
 #[test]
 fn test_module_tree_imports_fixture_nodes() {
     let fixture_name = "fixture_nodes";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
 
     // --- Check Pending Exports ---
     // The fixture_nodes/imports.rs contains one `pub use` statement: `pub use crate::traits as TraitsMod;`
@@ -670,7 +670,7 @@ In Actual missing from Expected: {:#?}\n",
 #[ignore = "Backlink relation not yet implemented"]
 fn expect_backlink_from_definition_to_import_for_sample_struct() {
     let fixture_name = "fixture_nodes";
-    let (graph, tree) = build_tree_for_tests(fixture_name);
+    let (graph, tree) = fixture_tree(fixture_name);
 
     // Locate the defining StructNode for SampleStruct.
     let sample_struct_id = graph
@@ -731,9 +731,9 @@ fn test_module_tree_is_accessible() {
         .try_init(); // Use try_init to avoid panic if already initialized
 
     let fixture_name = "file_dir_detection";
-    let graph_and_tree = build_tree_for_tests(fixture_name);
-    let graph = graph_and_tree.0;
-    let tree = graph_and_tree.1;
+    let graph_and_tree = fixture_tree(fixture_name);
+    let graph = &graph_and_tree.0;
+    let tree = &graph_and_tree.1;
 
     // --- Get Module IDs ---
     let crate_root_id = tree.root(); // ID of main.rs

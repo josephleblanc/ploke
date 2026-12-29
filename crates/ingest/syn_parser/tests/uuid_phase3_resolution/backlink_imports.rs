@@ -27,7 +27,7 @@ use ploke_core::ItemKind;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::resolve::module_tree::ModuleTree;
 
-use crate::common::build_tree_for_tests;
+use crate::common::fixture_tree;
 use crate::common::relation_paranoid::{ExpectedTreeRelation, import, item};
 use crate::paranoid_tree_relation_case;
 
@@ -35,7 +35,8 @@ const FIXTURE_NAME: &str = "fixture_nodes";
 const DEFAULT_IMPORTS_MODULE_PATH: &[&str] = &["crate", "imports"];
 
 lazy_static! {
-    static ref BACKLINK_FIXTURE: (ParsedCodeGraph, ModuleTree) = build_tree_for_tests(FIXTURE_NAME);
+    static ref BACKLINK_FIXTURE: &'static (ParsedCodeGraph, ModuleTree) =
+        fixture_tree(FIXTURE_NAME);
 }
 
 macro_rules! backlink_case {

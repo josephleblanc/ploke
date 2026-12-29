@@ -32,7 +32,7 @@
 //!     *   `ALIASED_CONST`
 //!     *   `EXPR_CONST`
 //!     *   `FN_CALL_CONST`
-//! *   **Not Covered (lacking `EXPECTED_CONSTS_DATA` entries for detailed checks):**
+//! *   **Not Covered (in `MISSING` in `crates/test-tables/src/tables/assoc_consts.rs`):**
 //!     *   `Container::IMPL_CONST`
 //!     *   The `ConstNode` for `ExampleTrait::TRAIT_REQ_CONST` implemented for `Container`.
 //!
@@ -60,7 +60,7 @@
 //! Most `ConstNode` fields have good to excellent coverage.
 //! *   **Areas for potential expansion:**
 //!     *   `cfgs`: Add a fixture `const` item with a `#[cfg(...)]` attribute.
-//!     *   Associated `const` items: Add `EXPECTED_CONSTS_DATA` entries and tests for `Container::IMPL_CONST` and the trait `impl` const.
+//!     *   Associated `const` items: Add rows for `Container::IMPL_CONST` and the trait `impl` const.
 //!
 //! ## Differences in Testing `ConstNode` vs. Other Nodes
 //!
@@ -88,9 +88,8 @@
 //!     `const` items can be associated with `struct`s, `enum`s, `union`s (via `impl` blocks) and
 //!     `trait`s (both in trait definitions and implementations). The fixture `const_static.rs`
 //!     includes examples like `Container::IMPL_CONST` and the trait constant
-//!     `ExampleTrait::TRAIT_REQ_CONST`. While `ParanoidArgs` are defined for these, full
-//!     `paranoid_test_fields_and_values!` tests (requiring `EXPECTED_CONSTS_DATA` entries)
-//!     are not yet implemented for these associated consts. Testing these thoroughly would
+//!     `ExampleTrait::TRAIT_REQ_CONST`. They have no
+//!     rows yet in `crates/test-tables/src/tables/assoc_consts.rs`. Testing these thoroughly would
 //!     ensure `ConstNode` parsing is robust in these varied contexts, particularly regarding
 //!     name resolution and path determination within `impl` and `trait` scopes.
 //!
@@ -100,23 +99,16 @@
 //! association with other items.
 
 #![cfg(test)]
-use crate::common::ParanoidArgs;
-use crate::common::run_phases_and_collect;
-use crate::common::table_checks::FixtureFile;
-use crate::paranoid_test_fields_and_values; // Corrected macro name
 // Removed: use crate::paranoid_test_fields_and_values_const;
 use crate::paranoid_test_name_check;
-use lazy_static::lazy_static;
 use ploke_core::ItemKind;
-use std::collections::HashMap;
+use ploke_test_tables::tables::CONSTS;
+use ploke_test_tables::{FixtureFile, paranoid_test_fields_and_values, parsed_fixture, table::Row};
 use syn_parser::error::SynParserError;
 use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ConstNode;
-use syn_parser::parser::nodes::ExpectedConstNode;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
-use syn_parser::parser::types::VisibilityKind;
 
 // NOTE: Tests for associated types (`test_associated_type_found_in_impl`, `test_associated_type_found_in_trait`)
 // are omitted for now as the current `const_static.rs` fixture does not contain associated types.
@@ -128,228 +120,8 @@ pub const LOG_TEST_CONST: &str = "log_test_const";
 // The generated struct is in crate::parser::nodes::consts
 
 // --- Lazy Static Maps ---
-lazy_static! {
-    // Map from ident -> ExpectedConstData
-    static ref EXPECTED_CONSTS_DATA: HashMap<&'static str, ExpectedConstNode> = {
-        let mut m = HashMap::new();
-        m.insert("crate::const_static::TOP_LEVEL_INT", ExpectedConstNode {
-            name: "TOP_LEVEL_INT",
-            visibility: VisibilityKind::Inherited,
-            value: Some("10"),
-            attributes: vec![],
-            docstring: Some("A top-level private constant with a simple integer type."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::doc_attr_const", ExpectedConstNode {
-            name: "doc_attr_const",
-            visibility: VisibilityKind::Public,
-            value: Some("3.14"),
-            attributes: vec![
-                Attribute {name:"deprecated".to_string(),args:vec!["note = \"Use NEW_DOC_ATTR_CONST instead\"".to_string()],value:None },
-                // Corrected args for allow attribute
-                Attribute {name:"allow".to_string(),args:vec!["non_upper_case_globals".to_string(), "clippy :: approx_constant".to_string()],value:None },
-            ],
-            docstring: Some("This is a documented constant."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::TOP_LEVEL_BOOL", ExpectedConstNode {
-            name: "TOP_LEVEL_BOOL",
-            visibility: VisibilityKind::Public,
-            value: Some("true"),
-            attributes: vec![],
-            docstring: Some("A top-level public constant with a boolean type."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::inner_mod::INNER_CONST", ExpectedConstNode {
-            name: "INNER_CONST",
-            visibility: VisibilityKind::Crate, // pub(crate)
-            value: Some("1"),
-            attributes: vec![],
-            docstring: None, // No doc comment
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::ARRAY_CONST", ExpectedConstNode {
-            name: "ARRAY_CONST",
-            visibility: VisibilityKind::Inherited,
-            value: Some("[1 , 2 , 3]"), // Assuming minimal spacing
-            attributes: vec![],
-            docstring: None,
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::STRUCT_CONST", ExpectedConstNode {
-            name: "STRUCT_CONST",
-            visibility: VisibilityKind::Inherited,
-            value: Some("SimpleStruct { x : 99 , y : true }"), // Assuming syn spacing
-            attributes: vec![],
-            docstring: Some("Constant struct instance."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::ALIASED_CONST", ExpectedConstNode {
-            name: "ALIASED_CONST",
-            visibility: VisibilityKind::Inherited,
-            value: Some("- 5"),
-            attributes: vec![],
-            docstring: Some("Constant using a type alias."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::EXPR_CONST", ExpectedConstNode {
-            name: "EXPR_CONST",
-            visibility: VisibilityKind::Inherited,
-            value: Some("5 * 2 + 1"),
-            attributes: vec![],
-            docstring: None,
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        m.insert("crate::const_static::FN_CALL_CONST", ExpectedConstNode {
-            name: "FN_CALL_CONST",
-            visibility: VisibilityKind::Inherited,
-            value: Some("five ()"), // Assuming space before ()
-            attributes: vec![],
-            docstring: Some("Constant initialized with a call to a const function."),
-            tracking_hash_is_some: true,
-            cfgs: vec![],
-        });
-        // Add more const examples if needed
-        m
-    };
-}
 
 // Define the static array using ParanoidArgs
-lazy_static! {
-    static ref EXPECTED_CONSTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
-        let mut m = HashMap::new();
-        m.insert("crate::const_static::TOP_LEVEL_INT", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_INT",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_BOOL", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_BOOL",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_STR", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_STR",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_COUNTER", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_COUNTER",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::TOP_LEVEL_CRATE_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TOP_LEVEL_CRATE_STATIC", // pub(crate)
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::ARRAY_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "ARRAY_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::TUPLE_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "TUPLE_STATIC",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        m.insert("crate::const_static::STRUCT_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "STRUCT_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::ALIASED_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "ALIASED_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::EXPR_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "EXPR_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::FN_CALL_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "FN_CALL_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::doc_attr_const", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "doc_attr_const",
-            expected_cfg: None, // Attributes are not CFGs
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::DOC_ATTR_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs",
-            ident: "DOC_ATTR_STATIC",
-            expected_cfg: Some(&["target_os = \"linux\""]), // This one has a CFG
-            expected_path: &["crate", "const_static"],
-            item_kind: ItemKind::Static,
-        });
-        // --- Inner Mod Items ---
-        m.insert("crate::const_static::inner_mod::INNER_CONST", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs", // Defined in this file
-            ident: "INNER_CONST",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static", "inner_mod"], // Path within the file
-            item_kind: ItemKind::Const,
-        });
-        m.insert("crate::const_static::inner_mod::INNER_MUT_STATIC", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/const_static.rs", // Defined in this file
-            ident: "INNER_MUT_STATIC",
-            expected_cfg: None,
-            expected_path: &["crate", "const_static", "inner_mod"], // Path within the file
-            item_kind: ItemKind::Static,
-        });
-        m
-    };
-}
 
 // Replaced by macro invocation below
 #[test]
@@ -361,25 +133,26 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
         .try_init();
     // Original was Result<()> which is FixtureError
     // Collect successful graphs
-    let successful_graphs = run_phases_and_collect("fixture_nodes");
+    let successful_graphs = parsed_fixture("fixture_nodes");
 
     // Use ParanoidArgs to find the node
     let data_key = "crate::const_static::TOP_LEVEL_BOOL";
-    let args = EXPECTED_CONSTS_ARGS.get(data_key).unwrap_or_else(|| {
-        panic!("ParanoidArgs not found for key: {}", data_key);
-    });
-    let exp_const = EXPECTED_CONSTS_DATA.get(data_key).unwrap();
+    let Row {
+        args,
+        want: exp_const,
+        ..
+    } = CONSTS.row(data_key);
 
     let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
-    let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
+    let test_info = args.generate_pid(successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_CONST, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
         let target_graph = successful_graphs
             .iter()
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = file.with_values::<ConstNode>(exp_const, |node| node.as_const()).len();
+        let _found = file.with_values::<ConstNode>(exp_const).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -390,7 +163,7 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = file.with_values::<ConstNode>(exp_const, |node| node.as_const()).len();
+            let count = file.with_values::<ConstNode>(exp_const).len();
             log::warn!(target: LOG_TEST_CONST, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
@@ -404,12 +177,10 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
 
     let node = node.as_const().unwrap();
     assert_eq!(mismatches(exp_const, node, &file.source), []);
-    let expected_const_node = EXPECTED_CONSTS_DATA
-        .get("crate::const_static::TOP_LEVEL_BOOL")
-        .expect("The specified node was not found in they map of expected const nodes.");
+    let expected_const_node = &CONSTS.row("crate::const_static::TOP_LEVEL_BOOL").want;
 
     let macro_found_node = file
-        .with_values::<ConstNode>(expected_const_node, |node| node.as_const())
+        .with_values::<ConstNode>(expected_const_node)
         .into_iter()
         .next()
         .unwrap();
@@ -430,99 +201,54 @@ paranoid_test_name_check!(
 
 paranoid_test_fields_and_values!(
     test_top_level_bool_fields_and_values,
-    "crate::const_static::TOP_LEVEL_BOOL",        // args_key
-    EXPECTED_CONSTS_ARGS,                         // args_map
-    EXPECTED_CONSTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ConstNode,         // node_type
-    syn_parser::parser::nodes::ExpectedConstNode, // derived Expeced*Node
-    as_const,                                     // downcast_method
-    LOG_TEST_CONST                                // log_target
+    "crate::const_static::TOP_LEVEL_BOOL",
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_top_level_int_fields_and_values,
     "crate::const_static::TOP_LEVEL_INT",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_doc_attr_const_fields_and_values,
     "crate::const_static::doc_attr_const",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_inner_const_fields_and_values,
     "crate::const_static::inner_mod::INNER_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_array_const_fields_and_values,
     "crate::const_static::ARRAY_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_struct_const_fields_and_values,
     "crate::const_static::STRUCT_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_aliased_const_fields_and_values,
     "crate::const_static::ALIASED_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_expr_const_fields_and_values,
     "crate::const_static::EXPR_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
 
 paranoid_test_fields_and_values!(
     test_fn_call_const_fields_and_values,
     "crate::const_static::FN_CALL_CONST",
-    EXPECTED_CONSTS_ARGS,
-    EXPECTED_CONSTS_DATA,
-    syn_parser::parser::nodes::ConstNode,
-    syn_parser::parser::nodes::ExpectedConstNode, // Corrected path
-    as_const,
-    LOG_TEST_CONST
+    CONSTS
 );
