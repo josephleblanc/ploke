@@ -88,7 +88,7 @@ pub struct ArrayType { element: OrdinaryTypeUseId, length: ConstText }
 - `Iterator<Item: Debug>` no longer invents an `impl Debug` node.
 - Items change too: `Vec<Bound>` for parameters, predicates, supertraits and associated types; binder and lifetime predicates; `ImplNode.is_negative`; variadic functions; const defaults.
 - `syn` 2.0.100 returns `~const` as `Verbatim` (`generics.rs:810`). Strip it and parse the rest, as `known_foreign_item` does. Anything else it cannot classify becomes a located error in `supported_syntax`.
-- `for<T>` (nightly) would be refused. Today it is accepted and its binder dropped. Count it in the packages first.
+- `for<T>` (nightly) is refused today, by both versions of `syn`, and none was found in the packages (checked in step 5).
 
 ## 4. One source for hash and node
 
