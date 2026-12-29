@@ -1067,7 +1067,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             let docstring = extract_docstring(&func.attrs);
             let attributes = extract_attributes(&func.attrs);
-            let body = Some(func.block.to_token_stream().to_string());
+            let body = Some(self.state.source_text(&func.block));
 
             let macro_node = MacroNode {
                 id: macro_any_id.try_into().unwrap(), // temporary unwrap for testing refactor
@@ -1096,7 +1096,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 attrs: &func.attrs,
                 vis: &func.vis,
                 sig: &func.sig,
-                body: Some(func.block.to_token_stream().to_string()),
+                body: Some(self.state.source_text(&func.block)),
                 span: func.extract_span_bytes(),
                 tokens: func.to_token_stream(),
                 block: None,
@@ -1124,9 +1124,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             }
         }
         for item in &block.items {
-            let byte_range = item.span().byte_range();
-            let span = (byte_range.start, byte_range.end);
             let tokens = item.to_token_stream();
+            let (start, is_safe) = self.state.new_words.start_and_safety(&tokens);
+            let span = (start, item.span().byte_range().end);
             let Some(item) = super::supported_syntax::known_foreign_item_syn1(item) else {
                 // `supported_syntax` has refused the file.
                 continue;
@@ -1143,7 +1143,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         block: Some(ExternBlock {
                             cfgs: &block_cfgs,
                             abi: &abi,
-                            is_safe: false,
+                            is_safe,
                         }),
                     });
                 }
@@ -1896,7 +1896,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             let discriminant = variant
                 .discriminant
                 .as_ref()
-                .map(|(_, expr)| expr.to_token_stream().to_string());
+                .map(|(_, expr)| self.state.source_text(expr));
 
             let variant_node_id: VariantNodeId = variant_any_id.try_into().unwrap();
             // Create info struct and then the node
@@ -2138,7 +2138,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let attributes = extract_attributes(&method.attrs);
 
                 // Extract method body as a string
-                let body = Some(method.block.to_token_stream().to_string());
+                let body = Some(self.state.source_text(&method.block));
 
                 // Create info struct and then the node
                 let method_node_id = method_any_id.try_into().unwrap();
@@ -2171,7 +2171,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let visibility = convert_visibility_syn1(&item.vis);
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
-                let value = Some(item.expr.to_token_stream().to_string());
+                let value = Some(self.state.source_text(&item.expr));
                 assoc_consts.push(self.state.assoc_const(common, &ty, value));
             }
             if let syn1::ImplItem::Type(item) = item {
@@ -2353,7 +2353,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let body = method
                     .default
                     .as_ref()
-                    .map(|block| block.to_token_stream().to_string());
+                    .map(|block| self.state.source_text(block));
 
                 let method_node_id = method_any_id.try_into().unwrap();
                 // Construct MethodNode directly
@@ -2388,7 +2388,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
                 let value = item.default.as_ref().map(|(_, value)| value);
-                let value = value.map(|value| value.to_token_stream().to_string());
+                let value = value.map(|value| self.state.source_text(value));
                 assoc_consts.push(self.state.assoc_const(common, &ty, value));
             }
             if let syn1::TraitItem::Type(item) = item {
@@ -2893,7 +2893,7 @@ use statement ident: {:?}
         let type_id = get_or_create_type(self.state, &item_const.ty);
 
         // Extract the value expression as a string
-        let value = Some(item_const.expr.to_token_stream().to_string());
+        let value = Some(self.state.source_text(&item_const.expr));
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(&item_const.attrs);
@@ -2954,7 +2954,7 @@ use statement ident: {:?}
             name: &item_static.ident,
             ty: &item_static.ty,
             is_mutable: item_static.mutability.is_some(),
-            value: Some(item_static.expr.to_token_stream().to_string()),
+            value: Some(self.state.source_text(&item_static.expr)),
             span: item_static.extract_span_bytes(),
             tokens: item_static.to_token_stream(),
             block_cfgs: &[],

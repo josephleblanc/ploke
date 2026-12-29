@@ -18,38 +18,13 @@ use syn_parser::parser::analyze_files_parallel;
 use syn_parser::parser::relations::SyntacticRelation::ImportedBy;
 use syn_parser::{ModuleTree, ParsedCodeGraph};
 
-/// Words that `syn` 1 does not know. Both editions get the file with blanks in their place, so that the rest is compared.
-///
-/// `safe` is an error. For `unsafe`, see [`an_unsafe_extern_block_is_lost_in_edition_2015`].
-const UNKNOWN_WORDS: &[(&str, &str, &str)] = &[
-    (
-        "fixture_rare_items/src/bounds.rs",
-        "+ use<'a, T>",
-        "impl Sized + use<'a, T>",
-    ),
-    ("fixture_rare_items/src/functions.rs", "safe", "safe fn"),
-    (
-        "fixture_rare_items/src/functions.rs",
-        "unsafe",
-        "unsafe extern \"C\" {",
-    ),
-    (
-        "fixture_rare_items/src/macro_calls.rs",
-        "unsafe",
-        "unsafe extern \"C\" {",
-    ),
-    (
-        "fixture_rare_items/src/stray.rs",
-        "unsafe",
-        "unsafe extern \"C\" {",
-    ),
-    ("fixture_rare_items/src/values.rs", "safe", "safe static"),
-    (
-        "fixture_rare_items/src/values.rs",
-        "unsafe",
-        "unsafe extern \"C\" {",
-    ),
-];
+/// Words that `syn` 1 does not know, so that a file with them is an error. Both editions get the file with blanks in their
+/// place, so that the rest is compared.
+const UNKNOWN_WORDS: &[(&str, &str, &str)] = &[(
+    "fixture_rare_items/src/bounds.rs",
+    "+ use<'a, T>",
+    "impl Sized + use<'a, T>",
+)];
 
 /// Imports in inner modules whose path starts with no keyword. From 2018 on it starts in the module, and in 2015 in the root
 /// of the crate, where these names are not. So no link is right in 2015.
@@ -198,23 +173,4 @@ fn both_editions_link_the_same_modules_and_imports() {
         }
     }
     assert!(messages.is_empty(), "\n{messages}");
-}
-
-/// A known fault: Rust has `unsafe extern` in every edition, but `syn` 1 gives the block back as plain tokens. The visitor
-/// for 2015 leaves it out with everything in it, and nothing tells.
-#[test]
-fn an_unsafe_extern_block_is_lost_in_edition_2015() {
-    let functions = |edition: &str| {
-        let package = tempfile::tempdir().expect("a folder");
-        let manifest = format!(
-            "[package]\nname = \"foreign\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n"
-        );
-        std::fs::write(package.path().join("Cargo.toml"), manifest).expect("a manifest");
-        std::fs::create_dir(package.path().join("src")).expect("a folder");
-        let text = "unsafe extern \"C\" { fn length(); }";
-        std::fs::write(package.path().join("src/lib.rs"), text).expect("a file");
-        parse(package.path()).files[0].graph.functions.len()
-    };
-    assert_eq!(functions("2021"), 1);
-    assert_eq!(functions("2015"), 0, "the right number is 1");
 }

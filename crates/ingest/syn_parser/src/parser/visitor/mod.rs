@@ -21,6 +21,7 @@ mod code_visitor;
 mod code_visitor_syn1;
 #[cfg(test)]
 mod item_types;
+mod new_words;
 mod own_spans;
 mod signatures;
 mod state;
@@ -766,8 +767,9 @@ fn analyze_file_phase2_syn1(
             )
         })
     };
-    let mut file = parse(&file_content)?;
-    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
+    let (known_content, new_words) = new_words::NewWords::blank(&file_content);
+    let mut file = parse(&known_content)?;
+    if let Some(blanked) = blank_cut_prefix(&known_content, file.shebang.as_deref()) {
         file = parse(&blanked)?;
     }
     let active_cfg = active_configuration(crate_context)?;
@@ -777,6 +779,7 @@ fn analyze_file_phase2_syn1(
 
     // Create VisitorState
     let mut state = state::VisitorState::new(crate_namespace, package_path, active_cfg);
+    state.new_words = new_words;
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1

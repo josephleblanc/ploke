@@ -90,12 +90,64 @@ unsafe extern "C" {
     pub unsafe static HOOK: unsafe extern "C" fn(i32);
 }
 "#;
-    let output = parse("2024", text).expect("the package parses");
-    let graph = output.merged_graph.as_ref().expect("a graph");
-    let mut names: Vec<_> = graph.functions().iter().map(|node| node.name()).collect();
-    names.extend(graph.statics().iter().map(|node| node.name()));
-    names.sort();
-    assert_eq!(names, ["HOOK", "LIMIT", "abs", "free"]);
+    for edition in ["2015", "2024"] {
+        let output = parse(edition, text).expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let functions = graph.functions().iter();
+        let functions = functions.map(|node| (node.name(), node.header.is_unsafe, node.span));
+        let mut found: Vec<_> = functions.collect();
+        let statics = graph.statics().iter();
+        // Whether a static is safe is not stored.
+        found.extend(statics.map(|node| (node.name(), true, node.span)));
+        found.sort();
+        let expected = [
+            (
+                "HOOK",
+                true,
+                "pub unsafe static HOOK: unsafe extern \"C\" fn(i32);",
+            ),
+            ("LIMIT", true, "safe static LIMIT: i32;"),
+            ("abs", false, "pub safe fn abs(value: i32) -> i32;"),
+            ("free", true, "pub unsafe fn free(memory: *mut u8);"),
+        ];
+        let expected = expected.map(|(name, is_unsafe, code)| {
+            let start = text.find(code).expect("the item");
+            (name, is_unsafe, (start, start + code.len()))
+        });
+        assert_eq!(found, expected, "edition {edition}");
+    }
+}
+
+/// The words that `syn` 1 does not know are in the text of a body and of a value too.
+#[test]
+fn the_code_around_an_unsafe_extern_block_is_kept_as_written() {
+    let text = "\u{feff}#!/usr/bin/env run
+fn body() { unsafe extern \"C\" { safe fn inner(); } inner() }
+const VALUE: u8 = { unsafe extern \"C\" { safe static HIDDEN: u8; } 1 };
+macro_rules! later { () => { unsafe extern \"C\" { safe fn given(); } } }
+";
+    let read = |edition: &str| {
+        let mut output = parse(edition, text).expect("the package parses");
+        let graph = output.extract_merged_graph().expect("a graph");
+        let body = graph.functions().iter().find(|node| node.name() == "body");
+        let body = body.expect("the function").clone();
+        let value = graph.consts()[0].value.clone();
+        (body.body, body.span, value, graph.macros()[0].body.clone())
+    };
+    let (body, span, value, rules) = read("2015");
+    let whole = |code: &str| {
+        code.parse::<proc_macro2::TokenStream>()
+            .unwrap()
+            .to_string()
+    };
+    let block = "{ unsafe extern \"C\" { safe fn inner(); } inner() }";
+    assert_eq!(body, Some(whole(block)));
+    assert_eq!(&text[span.0..span.1], format!("fn body() {block}"));
+    let block = "{ unsafe extern \"C\" { safe static HIDDEN: u8; } 1 }";
+    assert_eq!(value, Some(whole(block)));
+    let macro_body = "() => { unsafe extern \"C\" { safe fn given(); } }";
+    assert_eq!(rules, Some(whole(macro_body)));
+    assert_eq!(read("2015"), read("2021"));
 }
 
 // Nightly Rust has them, and `wasm_bindgen` turns them into structs. The graph has no node for either.
