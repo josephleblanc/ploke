@@ -681,3 +681,12 @@ The rules walk from the module down through everything in it (`item_rules`, `ABO
 
 **F114. A package with a `[workspace]` section of its own is not indexed.** `resolve_index_target` (`ploke-tui/src/parser.rs`) and `parse_workspace` take only the packages listed in `members`. Cargo always counts the package of the same `Cargo.toml`
 as a member too. With no other members nothing is stored, without an error; with members the root package is missing. *Proved 2026-12-29* with `semver` and an empty `[workspace]`. First in the queue, since items are lost without a message.
+*Cause of F113, 2026-12-29:* `debug_mod_stack` runs for each `mod` line and makes a text of all modules so far, also when that log is off. The cost grows with the square of the `mod` lines in a file. Now it returns first unless the log is on.
+
+**F115. `Cargo.toml` is read again for each file.** `crate_effective_edition_inner` (`parser/visitor/mod.rs`) parses the manifest for the edition, once for each file, and `ActiveCfg` with its default features is built once for each file too.
+An unreadable manifest gives no edition, without an error. Discovery has the parsed manifest already. *Not fixed yet.*
+
+*F114, cause and scope, 2026-12-29:* the rule "only what `members` lists" has no reason in the history. It affects checkouts: published packages have the section removed. A path dependency inside the folder is a member too (`criterion` lists none and has `plot`), so adding only
+the root package would still lose one without a message.
+
+**F116. Workspace status with one loaded package does not look for new members.** `collect_workspace_status_report` compares with the manifest only if more than one package is loaded. *Read, not proved. Not fixed.*

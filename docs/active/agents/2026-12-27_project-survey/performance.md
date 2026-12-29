@@ -1,7 +1,7 @@
 # Performance: how it is measured, and where ploke stands
 
 `cargo xtask measure <base> [<head>]` builds `crates/ploke-tui/examples/ingest_cost.rs` at both commits (or the working tree) and runs it on three published crates and on generated crates of 25, 100 and 400
-files. Each run is a process of its own. It takes about 4 minutes, plus the builds. It uses the app's own functions for indexing and rescanning; embeddings are left out.
+files. Each run is a process of its own. It takes about 4 minutes, plus the builds. All versions are built in one source folder of their own with a build folder of their own: Cargo tells by file times what is up to date, and two source folders that share a build folder can get each other's code. It uses the app's own functions for indexing and rescanning; embeddings are left out.
 
 - **Allocations and bytes allocated** differ by less than 0.3% between equal runs for parsing, linking, storing and rescans, so they show a cost that times hide. Hardware instruction counts are not available on this machine.
 - **Times** are the least of three runs, base and head by turns. A change is shown only if the ranges do not overlap and it is over 10%.
@@ -28,4 +28,16 @@ Not the same work: ploke also hashes every item and links types, and does not ex
 
 ## Test suites
 
-See the log in [RUN.md](RUN.md) for the times of the last full run.
+Full run at `cf09db178`, 2026-12-29, debug build, 4 cores, up to two suites at a time, so the times are rough. Builds took 9 minutes from nothing, the tests 3.5 minutes.
+
+| Suite | Tests | Time |
+|---|---:|---:|
+| syn_parser lib, mod | 606 | 3.4 s |
+| ploke-transform | 39 | 4.6 s |
+| ploke-db lib | 109 | 56 s |
+| ploke-db mod | 105 | 11 s |
+| ploke-rag | 52 | 16 s |
+| ploke-tui lib | 316 | 107 s |
+| ploke-tui integration | 145 | 14 s |
+| xtask | 183 | 1.4 s |
+| ploke-eval lib | 1526 | 67 s |

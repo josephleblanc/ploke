@@ -20,10 +20,13 @@ From the owner:
 
 | # | Task | Done when |
 |---|---|---|
-| 1 | Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
-| 1a | Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
-| 2 | Tests along the pipeline (phase 8, with its coverage standard) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
+| 1 | **Done.** Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
+| 1a | **Done.** Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
+| 2 | Tests along the pipeline (phase 8, with its coverage standard; [design](design-pipeline-tests.md)) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
+| 3a | F115: edition and `cfg` once for each package, from the manifest that discovery read | No manifest is read while files are parsed; measured |
+| 3b | F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure` |
+| 3c | F116: status of a single loaded package shows new members | A failing test first |
 | 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
 | 5 | Dependencies as full packages: each locked version parsed once, read-only, links across packages | Size, time and memory are measured before it is on by default. An ADR replaces ADR-003 |
 | 6 | Trait resolution: which impls apply to a type, with the type inference that calls need | Design first, then checked against rustc |
@@ -82,3 +85,9 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 - 2026-12-29: **Task 1 done**, but for suite times (running). `cargo xtask measure`; design of a new sub-agent taken over mine, because it runs the app's own rescan and compares two real commits. Left out of its design: counting queries through a log message of Cozo.
   Found: F111 (a rescan costs more than a full index; parked, options written down), F112 (lookups grow with the crate), F113 (parsing grows faster than the crate), F114 (packages lost without a message; now task 1a).
   Task check for F114. Real: proved. Why so: not yet looked up. Fits: Cargo's rule for members. Flattens nothing. Depends on it: workspace rows, loaded crates, rescans, registry.
+- 2026-12-29: **Task 1a done** (F114). Members are counted by Cargo's rule, tests by hand and against `cargo metadata`; `clap`, `crossbeam`, `criterion`, `csv` checkouts agree. A new sub-agent came to the same rule and did three things better than my draft, which was taken: an unreadable member is an error, `.` is tidied, packages outside
+  that name the workspace count. Lost: asking `cargo metadata` in ploke (needs cargo; two sources for one package). Not taken from it: two types for a manifest with and without members, since every caller needs all members.
+  Before: `semver` with an empty `[workspace]` gave no items and no message. After: it is indexed. Unchanged: a package without the section, and a workspace that lists all its packages. Cost: one more read of each member's manifest. Stricter: one unreadable member stops the workspace, also when only some packages are chosen.
+  Suites: no new failures but `nested`, whose own workspace Cargo refuses; its folder name was corrected.
+- 2026-12-29: F113 fixed (a debug text for each `mod` line). Fault in my measuring tool found by the test agent: two source folders shared one build folder. Fixed; the acceptance test must be run again.
+- Tasks added after the check, before task 4: F115 (manifest read again for each file: real, by reading; no reason in the history; also an unreadable manifest gives no edition without a word), F112 (lookups grow with the crate: measured; task 4 and 5 make graphs larger), F116 (status of a single package misses new members: read only).
