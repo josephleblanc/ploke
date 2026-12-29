@@ -499,7 +499,10 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             let text = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
             sources.insert(file, text);
         }
-        let text = sources[file].get(node.span.0..node.span.1);
+        let text = node
+            .span
+            .written()
+            .and_then(|range| sources[file].get(range));
         let text = text.ok_or_else(|| failed(file.display(), "an impl outside the file"))?;
         let parsed: syn::ItemImpl = syn::parse_str(text).map_err(|e| failed(file.display(), e))?;
         let label = impl_label(&parsed);

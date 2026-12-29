@@ -4,6 +4,7 @@ use crate::rag::editing::approve_edits;
 use crate::rag::tools::{apply_code_edit_tool, apply_ns_code_edit_tool, resolve_code_edit_request};
 use crate::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
 use crate::test_utils::new_test_harness::AppHarness;
+use crate::tools::ToolErrorCode;
 use ploke_core::{PROJECT_NAMESPACE_UUID, file_hash::FileHash, rag_types::ApplyCodeEditResult};
 use ploke_db::NodeType;
 use ploke_db::helpers::graph_resolve_exact;
@@ -1316,6 +1317,32 @@ async fn ns_patch_approval_refreshes_file_hash_before_returning() {
     assert!(
         snippet.contains("refreshed_by_ns_patch"),
         "follow-up snippet read should see the ns_patch content"
+    );
+}
+
+/// The place of its macro call must not be taken for the text of the struct.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_an_item_that_a_macro_made_is_refused() {
+    let (_fixture_guard, harness) = spawn_fixture_harness().await;
+    let as_made = r#"
+?[id, at, span] := *struct{id, at, name}, name == "SampleStruct", span = null
+:update struct {id, at => span}
+"#;
+    let db = &harness.state.db;
+    db.raw_query_mut(as_made).expect("a row without a place");
+    let request = create_canonical_edit_request(
+        "src/structs.rs",
+        "crate::structs::SampleStruct",
+        NodeType::Struct,
+        "pub struct SampleStruct;",
+        None,
+    );
+    let refused = resolve_code_edit_request(&harness.state, &request).await;
+    let error = refused.expect_err("no file has the text");
+    assert_eq!(error.code, ToolErrorCode::WrongType);
+    assert_eq!(
+        error.message,
+        "A macro call made `SampleStruct`, so no file has its text. Read or change the call, or the definition of the macro."
     );
 }
 

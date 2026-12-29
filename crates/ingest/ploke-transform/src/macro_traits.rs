@@ -5,8 +5,8 @@ use itertools::Itertools;
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, Attribute, ConstNode, EnumNode,
-    FunctionNode, MacroNode, MethodNode, ModuleNode, StaticNode, StructNode, ToCozoUuid, TraitNode,
-    TypeAliasNode, UnionNode,
+    FunctionNode, ItemSpan, MacroNode, MethodNode, ModuleNode, StaticNode, StructNode, ToCozoUuid,
+    TraitNode, TypeAliasNode, UnionNode,
 };
 use syn_parser::parser::types::VisibilityKind;
 
@@ -62,6 +62,15 @@ where
     fn cozo_btree(&self) -> BTreeMap<String, DataValue>;
 }
 
+/// Null for an item that a macro made: no file has its text.
+pub(crate) fn cozo_span(span: ItemSpan) -> DataValue {
+    let byte = |at| DataValue::Num(Num::Int(at as i64));
+    let range = span.written();
+    range.map_or(DataValue::Null, |range| {
+        DataValue::List(vec![byte(range.start), byte(range.end)])
+    })
+}
+
 // NOTE: WIP, turn this into macro for, e.g. FunctionNodeId, StructNodeId, etc
 pub trait HasAnyNodeId {
     fn any_id(&self) -> AnyNodeId;
@@ -88,9 +97,7 @@ macro_rules! common_fields {
             }
 
             fn cozo_span(&self) -> DataValue {
-                let span_start = DataValue::Num(Num::Int(self.span.0 as i64));
-                let span_end = DataValue::Num(Num::Int(self.span.1 as i64));
-                DataValue::List(Vec::from([span_start, span_end]))
+                cozo_span(self.span)
             }
 
             fn cozo_tracking_hash(&self) -> DataValue {

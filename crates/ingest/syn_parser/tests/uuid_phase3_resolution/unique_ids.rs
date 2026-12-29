@@ -86,7 +86,10 @@ fn two_functions_with_one_id_are_an_error_that_names_both() {
         }) => {
             assert_eq!(module, "crate::inner");
             assert_eq!((first.name.as_str(), second.name.as_str()), ("act", "act"));
-            assert!(first.span.1 <= second.span.0, "{first:?} {second:?}");
+            assert!(
+                first.span.written().unwrap().end <= second.span.written().unwrap().start,
+                "{first:?} {second:?}"
+            );
         }
         other => panic!("expected a clash, got {other:?}"),
     }

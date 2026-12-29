@@ -18,7 +18,7 @@ pub struct ImplNode {
     #[expected(skip = "checked in type_relations_v2")]
     pub self_type: OrdinaryTypeUseId,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     #[expected(has_trait: bool = Option::is_some)]
     pub trait_type: Option<TraitTypeUseId>,
     /// `impl !Send for X`, which says that `X` never has the trait.
@@ -53,7 +53,7 @@ impl ImplNode {
         self.self_type
     }
 
-    pub fn span(&self) -> (usize, usize) {
+    pub fn span(&self) -> ItemSpan {
         self.span
     }
 

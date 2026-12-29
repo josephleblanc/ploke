@@ -126,8 +126,8 @@ pub enum SynParserError {
 
     /// Two items of one package have the same ID, so that the database could keep only one of them.
     #[error(
-        "{} (bytes {} to {}) and {} (bytes {} to {}) in module `{module}` have the same ID {id}",
-        first.name, first.span.0, first.span.1, second.name, second.span.0, second.span.1
+        "{} ({}) and {} ({}) in module `{module}` have the same ID {id}",
+        first.name, first.span, second.name, second.span
     )]
     SharedId {
         id: AnyNodeId,

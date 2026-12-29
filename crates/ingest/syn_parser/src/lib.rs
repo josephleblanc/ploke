@@ -631,7 +631,7 @@ edition = "2021"
                     .find(|f| f.name == "first")
                     .unwrap();
                 assert_eq!(
-                    source.get(first.span.0..first.span.1),
+                    first.span.written().and_then(|range| source.get(range)),
                     Some(item),
                     "edition {edition}, prefix {prefix:?}"
                 );

@@ -134,6 +134,8 @@ ploke-mbe today keeps names and literals as `String` without positions and joins
 
 ### The type that prevents a wrong edit
 
+> **As built (2026-12-29):** the type is called `ItemSpan`, the field is still `span`, and there is no `EditTarget`. `EmbeddingData` goes on meaning "the text of this item is in a file"; a row without a span cannot become one, and the error (`DbError::MadeByMacro`) says why. That is the same protection with one type less, and `ploke-eval` did not have to change. Made items get a type of their own in step 7.
+
 ```rust
 /// Bytes of a file that are the text of one item. No public constructor.
 pub struct SourceSpan { start: u32, end: u32 }
@@ -252,7 +254,7 @@ thiserror: `impl Error`, `impl Display` if there is `#[error]`, one `impl From<F
 |---|---|
 | `expr` in edition 2024 | also `_` and `const { }`. `expr_2021`: without them |
 | `pat` | from 2021 with `\|` at the top; before, and as `pat_param`, without |
-| `$x:ident` | not a keyword of its edition, raw names allowed |
+| `$x:ident` | any word but `_`, keywords too, raw names allowed (corrected: this row said "not a keyword", which rustc does not do) |
 | nested repetition | bindings are a tree. Two lists of different length in one repetition: an error |
 | `${count(..)}`, `macro` 2.0 | unstable: gap `UnsupportedSyntax` |
 | hygiene | names of items are not hygienic for `macro_rules!`, so nothing is needed for items. Locals, labels are: `Origin` says which side a name is from, which the call graph can use |

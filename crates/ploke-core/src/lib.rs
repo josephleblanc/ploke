@@ -621,7 +621,8 @@ mod ids {
                 | ItemKind::Static
                 | ItemKind::Macro
                 | ItemKind::Import
-                | ItemKind::ExternCrate => Ok(CanonId::Node(resolved_uuid)),
+                | ItemKind::ExternCrate
+                | ItemKind::MacroCall => Ok(CanonId::Node(resolved_uuid)),
                 ItemKind::TypeAlias => Ok(CanonId::Type(resolved_uuid)), // Type aliases represent types
             }
         }
@@ -711,7 +712,8 @@ mod ids {
                 | ItemKind::Static
                 | ItemKind::Macro
                 | ItemKind::Import
-                | ItemKind::ExternCrate => Ok(PubPathId::Node(resolved_uuid)),
+                | ItemKind::ExternCrate
+                | ItemKind::MacroCall => Ok(PubPathId::Node(resolved_uuid)),
                 ItemKind::TypeAlias => Ok(PubPathId::Type(resolved_uuid)),
             }
         }
@@ -808,4 +810,5 @@ pub enum ItemKind {
     Macro,       // Includes declarative (macro_rules!) and procedural macros
     Import, // Represents a specific item within a `use` statement (e.g., `HashMap` in `use std::collections::HashMap`)
     ExternCrate, // Represents an `extern crate` declaration
+    MacroCall, // A macro call in the place of an item
 }

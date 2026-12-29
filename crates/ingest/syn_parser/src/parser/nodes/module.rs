@@ -57,7 +57,7 @@ pub struct ModuleNode {
     pub exports: Vec<ImportNodeId>,
     /// The byte span (start, end) of the module definition or declaration in the source file.
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     /// A hash representing the content relevant for tracking changes (currently experimental).
     #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
@@ -178,7 +178,7 @@ impl ModuleNode {
 
     /// Returns the byte span of the inline module definition (`mod foo { ... }`)
     /// if this is an `Inline` module, `None` otherwise.
-    pub fn inline_span(&self) -> Option<(usize, usize)> {
+    pub fn inline_span(&self) -> Option<ItemSpan> {
         if let ModuleKind::Inline { span, .. } = &self.module_def {
             Some(*span)
         } else {
@@ -188,7 +188,7 @@ impl ModuleNode {
 
     /// Returns the byte span of the module declaration (`mod foo;`)
     /// if this is a `Declaration` module, `None` otherwise.
-    pub fn declaration_span(&self) -> Option<(usize, usize)> {
+    pub fn declaration_span(&self) -> Option<ItemSpan> {
         if let ModuleKind::Declaration {
             declaration_span, ..
         } = &self.module_def
@@ -250,13 +250,13 @@ pub enum ModuleKind {
         /// Note: May be temporary; `Relation::Contains` is the primary source.
         items: Vec<PrimaryNodeId>,
         /// The byte span (start, end) of the inline module block (`{ ... }`).
-        span: (usize, usize),
+        span: ItemSpan,
     },
     /// Represents only the declaration of a module (`mod foo;`) whose definition
     /// needs to be found elsewhere (either inline or file-based).
     Declaration {
         /// The byte span (start, end) of the `mod foo;` declaration statement.
-        declaration_span: (usize, usize),
+        declaration_span: ItemSpan,
         /// The `NodeId` of the corresponding `FileBased` or `Inline` `ModuleNode`
         /// after the module tree has been resolved. `None` before resolution.
         resolved_definition: Option<ModuleNodeId>,

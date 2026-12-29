@@ -17,6 +17,7 @@ use syn_parser::utils::LogStyle;
 // ---- local imports ----
 // -- error handling --
 use crate::error::TransformError;
+use crate::macro_traits::cozo_span;
 
 // -- script creations
 // use crate::schema::*;

@@ -58,13 +58,13 @@ fn repro_try_run_phases_and_resolve_accepts_bare_async_identifier_crate_under_fe
     assert_eq!(methods[0].name, "async");
     assert_eq!(methods[1].name, "sync");
 
-    let async_slice = &EDITION_2015_ASYNC_METHODS[methods[0].span.0..methods[0].span.1];
+    let async_slice = &EDITION_2015_ASYNC_METHODS[methods[0].span.written().expect("in the file")];
     assert!(
         async_slice.contains("fn async("),
         "async span should map to original source, got: {async_slice}"
     );
 
-    let sync_slice = &EDITION_2015_ASYNC_METHODS[methods[1].span.0..methods[1].span.1];
+    let sync_slice = &EDITION_2015_ASYNC_METHODS[methods[1].span.written().expect("in the file")];
     assert!(
         sync_slice.contains("fn sync("),
         "sync span should map to original source after rewrite compensation, got: {sync_slice}"

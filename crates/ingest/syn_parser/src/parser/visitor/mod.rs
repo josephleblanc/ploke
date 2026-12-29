@@ -393,11 +393,15 @@ const fn is_ascii_ident_continue(byte: u8) -> bool {
 }
 
 #[cfg(feature = "convert_keyword_2015")]
-fn remap_span_to_original(span: (usize, usize), insertion_points: &[usize]) -> (usize, usize) {
-    (
-        remap_offset_to_original(span.0, insertion_points),
-        remap_offset_to_original(span.1, insertion_points),
-    )
+fn remap_span_to_original(
+    span: crate::parser::nodes::ItemSpan,
+    insertion_points: &[usize],
+) -> crate::parser::nodes::ItemSpan {
+    let Some(range) = span.written() else {
+        return span;
+    };
+    let original = |at| remap_offset_to_original(at, insertion_points);
+    crate::parser::nodes::ItemSpan::in_file(original(range.start)..original(range.end))
 }
 
 #[cfg(feature = "convert_keyword_2015")]
@@ -768,7 +772,7 @@ fn analyze_file_phase2_syn1(
         imports: Vec::new(),
         exports: Vec::new(),
         path: logical_module_path.clone(),
-        span: (0, file_content.len()),
+        span: state.item_span(0..file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
@@ -921,7 +925,7 @@ pub fn analyze_file_phase2(
         imports: Vec::new(),
         exports: Vec::new(),
         path: logical_module_path.clone(), // Use derived path
-        span: (0, file_content.len()),
+        span: state.item_span(0..file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
@@ -1091,7 +1095,7 @@ pub fn analyze_file_phase2(
         imports: Vec::new(),
         exports: Vec::new(),
         path: logical_module_path.clone(), // Use derived path
-        span: (0, file_content.len()),
+        span: state.item_span(0..file_content.len()),
         tracking_hash: Some(state.generate_tracking_hash(&file.to_token_stream())),
         module_def: ModuleKind::FileBased {
             items: Vec::new(),

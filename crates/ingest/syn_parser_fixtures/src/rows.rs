@@ -151,7 +151,15 @@ fn assert_same<N: InFile>(
     let span = N::text(row)
         .find(&file)
         .unwrap_or_else(|error| panic!("{place}: text: {error}"));
-    differs("span", show(span), show(node.span()));
+    differs(
+        "span",
+        show(span),
+        node.span()
+            .written()
+            .map_or("made by a macro".to_string(), |range| {
+                show((range.start, range.end))
+            }),
+    );
     if let Some(hash) = node.hash() {
         let tokens = parsed(&file[span.0..span.1]);
         let root = fixtures_crates_dir().join(fixture);

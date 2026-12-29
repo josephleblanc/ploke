@@ -22,7 +22,7 @@ pub struct TypeAliasNode {
     pub id: TypeAliasNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
     pub type_id: OrdinaryTypeUseId, // The ID of the aliased type

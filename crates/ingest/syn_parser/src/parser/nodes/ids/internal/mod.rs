@@ -479,6 +479,7 @@ impl GeneratesAnyNodeId for VisitorState {
             // have a NodeId of some kind, and this will do for now, but we also want to
             // distinguish between an ExternCrate statement and something else... probably.
             ItemKind::ExternCrate => ImportNodeId(node_id).into(),
+            ItemKind::MacroCall => MacroCallNodeId(node_id).into(),
         }
     }
 
@@ -953,6 +954,12 @@ define_internal_node_id!(
         markers: [PrimaryNodeIdTrait],
     }
 );
+// A call in the place of an item. The items that it makes are nodes of their own.
+define_internal_node_id!(
+    struct MacroCallNodeId {
+        markers: [],
+    }
+);
 
 // For more explicit differntiation within Phase 3 module tree processing
 define_internal_node_id!(
@@ -1387,6 +1394,7 @@ pub enum AnyNodeId {
     GenericParam(GenericParamNodeId),
     // Other IDs
     Reexport(ReexportNodeId),
+    MacroCall(MacroCallNodeId),
     // Add any other specific ID types here as they are created
 }
 impl AnyTypedId for AnyNodeId {}
@@ -1427,6 +1435,7 @@ impl AnyNodeId {
             AnyNodeId::GenericParam(id) => id.base_id(),
             // Other IDs
             AnyNodeId::Reexport(id) => id.base_id(),
+            AnyNodeId::MacroCall(id) => id.base_id(),
         }
     }
 }
@@ -1458,6 +1467,7 @@ impl Display for AnyNodeId {
             AnyNodeId::GenericParam(id) => write!(f, "AnyNodeId::GenericParam({})", id),
             // Other IDs
             AnyNodeId::Reexport(id) => write!(f, "AnyNodeId::Reexport({})", id),
+            AnyNodeId::MacroCall(id) => write!(f, "AnyNodeId::MacroCall({})", id),
         }
     }
 }
@@ -1586,6 +1596,12 @@ impl From<ReexportNodeId> for AnyNodeId {
     #[inline]
     fn from(id: ReexportNodeId) -> Self {
         AnyNodeId::Reexport(id)
+    }
+}
+impl From<MacroCallNodeId> for AnyNodeId {
+    #[inline]
+    fn from(id: MacroCallNodeId) -> Self {
+        AnyNodeId::MacroCall(id)
     }
 }
 
@@ -1934,3 +1950,4 @@ impl_try_from_any_node_id!(ParamNodeId, Param);
 impl_try_from_any_node_id!(GenericParamNodeId, GenericParam);
 // Other IDs
 impl_try_from_any_node_id!(ReexportNodeId, Reexport);
+impl_try_from_any_node_id!(MacroCallNodeId, MacroCall);

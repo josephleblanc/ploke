@@ -13,7 +13,7 @@ use crate::multi_embedding::db_ext::{
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
-use crate::result::{get_byte_offsets, get_pos};
+use crate::result::{get_pos, place_in_file};
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
 use lazy_static::lazy_static;
@@ -67,12 +67,8 @@ fn snippet_context_nodes(
             let file_hash = row.get::<FileHash>("file_hash").map_err(PlokeError::from)?;
             let namespace = row.get::<Uuid>("namespace").map_err(PlokeError::from)?;
             let span_value = row.data_value(span_index).map_err(PlokeError::from)?;
-            let span_slice = span_value.get_slice().ok_or_else(|| {
-                PlokeError::from(DbError::Cozo(format!(
-                    "Expected span to be a list, found {span_value:?}"
-                )))
-            })?;
-            let (start_byte, end_byte) = get_byte_offsets(&span_slice);
+            let (start_byte, end_byte) =
+                place_in_file(span_value, &name).map_err(PlokeError::from)?;
 
             let canon_value = row.data_value(canon_index).map_err(PlokeError::from)?;
             let canon_slice = canon_value.get_slice().ok_or_else(|| {

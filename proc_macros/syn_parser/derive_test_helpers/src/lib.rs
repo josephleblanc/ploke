@@ -130,7 +130,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         quote! {
             #[cfg(feature = "test_tables")]
             impl #rules::InFile for #node {
-                fn span(&self) -> (usize, usize) {
+                fn span(&self) -> crate::parser::nodes::ItemSpan {
                     self.#span
                 }
 

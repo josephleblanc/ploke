@@ -88,7 +88,7 @@ pub struct ImportNode {
 
     /// Source code span (byte offsets) of the import statement
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
 
     /// Full path segments in original order (e.g. ["std", "collections", "HashMap"]) of the item
     /// being imported.

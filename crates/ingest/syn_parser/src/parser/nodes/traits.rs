@@ -22,7 +22,7 @@ pub struct TraitNode {
     pub id: TraitNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode

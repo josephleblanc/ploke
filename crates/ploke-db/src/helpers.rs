@@ -61,10 +61,7 @@ fn find_items(
 "#,
         item_rules(relation, file_path, module_path, item_name)
     );
-    // Map ploke_error::Error into DbError::Cozo for now; we can introduce a dedicated error variant later.
-    db.raw_query(&script)?
-        .to_embedding_nodes()
-        .map_err(|e| DbError::Cozo(e.to_string()))
+    db.raw_query(&script)?.items_in_files()
 }
 
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.

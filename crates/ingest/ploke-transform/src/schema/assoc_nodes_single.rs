@@ -11,7 +11,7 @@ define_schema!(MethodNodeSchema {
     "method",
     id: "Uuid",
     name: "String",
-    span: "[Int; 2]",
+    span: "[Int; 2]?",
     vis_kind: "String",
     vis_path: "[String]?",
     docstring: "String?",

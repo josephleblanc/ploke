@@ -753,6 +753,16 @@ pub async fn apply_code_edit_tool(tool_call_params: ToolCallParams) -> Option<Uu
     stage_semantic_edit_proposal(tool_call_params, edits).await
 }
 
+/// The error for an item that cannot be looked up. An item that a macro made is no fault of the database.
+fn resolve_failed(tool: ToolName, what: &str, error: ploke_db::DbError) -> ToolError {
+    match error {
+        ploke_db::DbError::MadeByMacro { .. } => {
+            ToolError::new(tool, ToolErrorCode::WrongType, error.to_string())
+        }
+        error => ToolError::new(tool, ToolErrorCode::Internal, format!("{what}: {error}")),
+    }
+}
+
 /// Resolve `apply_code_edit` semantic/splice requests into concrete byte-span
 /// writes without staging proposals, emitting events, or applying edits.
 pub async fn resolve_code_edit_request(
@@ -856,8 +866,7 @@ pub async fn resolve_code_edit_request(
                 ) {
                     Ok(v) => v,
                     Err(e) => {
-                        let err = format!("DB resolve failed: {}", e);
-                        return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
+                        return Err(resolve_failed(tool, "DB resolve failed", e));
                     }
                 };
                 nodes = keep_named_owner(state, &semantic_target, nodes)?;
@@ -871,8 +880,7 @@ pub async fn resolve_code_edit_request(
                     ) {
                         Ok(v) => v,
                         Err(e) => {
-                            let err = format!("DB relaxed resolve failed: {}", e);
-                            return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
+                            return Err(resolve_failed(tool, "DB relaxed resolve failed", e));
                         }
                     };
                     let same_name: Vec<EmbeddingData> = cands
@@ -910,9 +918,8 @@ pub async fn resolve_code_edit_request(
                             ) {
                                 Ok(v) => v,
                                 Err(e) => {
-                                    let err =
-                                        format!("DB probe for associated items failed: {}", e);
-                                    return Err(ToolError::new(tool, ToolErrorCode::Internal, err));
+                                    let what = "DB probe for associated items failed";
+                                    return Err(resolve_failed(tool, what, e));
                                 }
                             };
                             let method_nodes =

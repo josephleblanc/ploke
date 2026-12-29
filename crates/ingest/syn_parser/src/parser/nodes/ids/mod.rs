@@ -29,8 +29,8 @@ pub use internal::{
 pub use internal::{
     AssocConstNodeId, AssocTypeNodeId, ConstGenericParamNodeId, ConstNodeId, EnumNodeId,
     FieldNodeId, FunctionNodeId, GenericParamNodeId, ImplNodeId, ImportNodeId,
-    LifetimeGenericParamNodeId, MacroNodeId, MethodNodeId, ModuleNodeId, ParamNodeId,
-    ReexportNodeId, StaticNodeId, StructNodeId, TraitNodeId, TypeAliasNodeId,
+    LifetimeGenericParamNodeId, MacroCallNodeId, MacroNodeId, MethodNodeId, ModuleNodeId,
+    ParamNodeId, ReexportNodeId, StaticNodeId, StructNodeId, TraitNodeId, TypeAliasNodeId,
     TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
 };
 // --- traits ---

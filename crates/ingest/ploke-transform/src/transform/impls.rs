@@ -56,9 +56,7 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
     let cozo_id = imple.id.as_any().to_cozo_uuid();
     let cozo_self_ty = imple.self_type.to_cozo_uuid();
 
-    let span_start = DataValue::Num(Num::Int(imple.span.0 as i64));
-    let span_end = DataValue::Num(Num::Int(imple.span.1 as i64));
-    let cozo_span = DataValue::List(Vec::from([span_start, span_end]));
+    let cozo_span = cozo_span(imple.span);
 
     let cozo_trait_id_ty = imple
         .trait_type

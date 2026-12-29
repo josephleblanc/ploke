@@ -680,7 +680,12 @@ pub fn print_for_cozo(node: &FunctionNode) -> String {
     writeln!(output, ":put function {{").unwrap();
     writeln!(output, "  id: '{:?}',", node.id.base_tid().uuid()).unwrap();
     writeln!(output, "  name: '{}',", escape_str(&node.name)).unwrap();
-    writeln!(output, "  span: [{}, {}],", node.span.0, node.span.1).unwrap();
+    writeln!(
+        output,
+        "  span: {:?},",
+        node.span.written().map(|range| [range.start, range.end])
+    )
+    .unwrap();
     writeln!(output, "  visibility: '{}',", node.visibility).unwrap();
     if let Some(rt) = &node.return_type {
         writeln!(output, "  return_type: '{}',", rt).unwrap();
@@ -811,9 +816,8 @@ attributes, docstring, span, body, tracking_hash, cfgs] <- [\n",
 
         write!(
             output,
-            "\n    [{}, {}],\n    {},\n    {},\n    []\n  ]",
-            func.span.0,
-            func.span.1,
+            "\n    {:?},\n    {},\n    {},\n    []\n  ]",
+            func.span.written().map(|range| [range.start, range.end]),
             func.body
                 .as_ref()
                 .map_or("null".into(), |b| format!("'{}'", escape_str(b))),

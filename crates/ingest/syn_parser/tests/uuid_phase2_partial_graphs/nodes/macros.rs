@@ -632,15 +632,16 @@ fn test_macro_node_field_span() {
     let node = find_macro_node_basic(graph, &module_path, macro_name);
 
     // Basic check: span start and end should not be zero
+    let span = node.span.written().expect("in the file");
     assert_ne!(
-        node.span,
-        (0, 0),
+        span,
+        0..0,
         "Node '{}': Span should not be (0, 0). Actual: {:?}",
         macro_name,
         node.span
     );
     assert!(
-        node.span.1 > node.span.0,
+        span.end > span.start,
         "Node '{}': Span end should be greater than start. Actual: {:?}",
         macro_name,
         node.span
@@ -781,7 +782,11 @@ fn test_macro_node_paranoid_declarative() {
 
     // 2. Assert all fields
     assert_eq!(node.name, macro_name, "Name mismatch");
-    assert_ne!(node.span, (0, 0), "Span should not be default");
+    assert_ne!(
+        node.span.written(),
+        Some(0..0),
+        "Span should not be default"
+    );
     assert_eq!(
         node.visibility,
         VisibilityKind::Public,
@@ -871,7 +876,11 @@ fn test_macro_node_paranoid_procedural() {
 
     // 2. Assert all fields
     assert_eq!(node.name, macro_name, "Name mismatch");
-    assert_ne!(node.span, (0, 0), "Span should not be default");
+    assert_ne!(
+        node.span.written(),
+        Some(0..0),
+        "Span should not be default"
+    );
     assert_eq!(
         node.visibility,
         VisibilityKind::Public, // Proc macros are effectively public

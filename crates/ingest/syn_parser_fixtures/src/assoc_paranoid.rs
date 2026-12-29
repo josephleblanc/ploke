@@ -85,7 +85,7 @@ fn find_impl_by_span_checked<'a, G: GraphAccess + ?Sized>(
     let matches: Vec<&ImplNode> = graph
         .impls()
         .iter()
-        .filter(|imp| imp.span == span)
+        .filter(|imp| imp.span.written() == Some(span.0..span.1))
         .collect();
     match matches.as_slice() {
         [] => Err(SynParserError::InternalState(format!(

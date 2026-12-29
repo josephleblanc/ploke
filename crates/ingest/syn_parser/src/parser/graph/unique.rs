@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{GraphAccess, GraphNode};
 use crate::error::SynParserError;
 use crate::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, MethodNode, TypeDefNode,
+    AnyNodeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, ItemSpan, MethodNode, TypeDefNode,
 };
 use crate::parser::types::{GenericParamKind, GenericParamNode};
 
@@ -17,8 +17,8 @@ use crate::parser::types::{GenericParamKind, GenericParamNode};
 pub struct ClashingItem {
     /// The name of the item. A field, variant or parameter follows the name of its item: `Item::part`.
     pub name: String,
-    /// The bytes of the item in its file.
-    pub span: (usize, usize),
+    /// Where the item is.
+    pub span: ItemSpan,
 }
 
 /// Something with an ID: an item, or a part of one.
@@ -26,7 +26,7 @@ struct Part<'a> {
     id: AnyNodeId,
     item: &'a str,
     names: [Option<&'a str>; 2],
-    span: (usize, usize),
+    span: ItemSpan,
 }
 
 impl From<&Part<'_>> for ClashingItem {
@@ -162,7 +162,7 @@ fn parts<'a>(graph: &'a impl GraphAccess) -> Vec<Part<'a>> {
     parts
 }
 
-type Place<'a> = (&'a str, (usize, usize));
+type Place<'a> = (&'a str, ItemSpan);
 
 fn part<'a>(id: AnyNodeId, (item, span): Place<'a>, names: [Option<&'a str>; 2]) -> Part<'a> {
     Part {

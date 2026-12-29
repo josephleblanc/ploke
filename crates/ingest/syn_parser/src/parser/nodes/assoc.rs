@@ -15,7 +15,7 @@ pub struct AssocConstNode {
     pub id: AssocConstNodeId,
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     #[expected(skip = "checked in type_relations_v2")]
     pub type_id: OrdinaryTypeUseId,
@@ -35,7 +35,7 @@ pub struct AssocTypeNode {
     pub id: AssocTypeNodeId,
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     /// `None` in a trait that gives no default.
     #[expected(has_type: bool = Option::is_some)]

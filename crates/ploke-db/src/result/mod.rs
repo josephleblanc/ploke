@@ -74,30 +74,24 @@ impl QueryResult {
 
     // TODO: Delete namespace and file_path, maybe also file_th
     pub fn to_embedding_nodes(self) -> Result<Vec<EmbeddingData>, ploke_error::Error> {
-        let map_err = |e: DbError| {
+        self.items_in_files().map_err(|e| {
             ploke_error::Error::Internal(ploke_error::InternalError::CompilerError(e.to_string()))
-        };
+        })
+    }
 
+    /// The items of the rows, or the reason why one has no text in a file.
+    pub(crate) fn items_in_files(self) -> Result<Vec<EmbeddingData>, DbError> {
         let span_index = get_pos(&self.headers, "span")?;
 
-        let embeddings = self
-            .row_refs()
+        self.row_refs()
             .map(|row| {
-                let id = row.get::<Uuid>("id").map_err(map_err)?;
-                let name = row.get::<String>("name").map_err(map_err)?;
-                let file_path_str = row.get::<String>("file_path").map_err(map_err)?;
-                let node_tracking_hash = TrackingHash(row.get::<Uuid>("hash").map_err(map_err)?);
-                let file_hash = row.get::<FileHash>("file_hash").map_err(map_err)?;
-                let namespace = row.get::<Uuid>("namespace").map_err(map_err)?;
-                let span_value = row.data_value(span_index).map_err(map_err)?;
-                let span_slice = span_value
-                    .get_slice()
-                    .ok_or_else(|| {
-                        DbError::Cozo(format!("Expected span to be a list, found {span_value:?}"))
-                    })
-                    .map_err(map_err)?;
-
-                let (start_byte, end_byte) = get_byte_offsets(&span_slice);
+                let id = row.get::<Uuid>("id")?;
+                let name = row.get::<String>("name")?;
+                let file_path_str = row.get::<String>("file_path")?;
+                let node_tracking_hash = TrackingHash(row.get::<Uuid>("hash")?);
+                let file_hash = row.get::<FileHash>("file_hash")?;
+                let namespace = row.get::<Uuid>("namespace")?;
+                let (start_byte, end_byte) = place_in_file(row.data_value(span_index)?, &name)?;
 
                 Ok(EmbeddingData {
                     id,
@@ -110,9 +104,7 @@ impl QueryResult {
                     namespace,
                 })
             })
-            .collect::<Result<Vec<_>, ploke_error::Error>>()?;
-
-        Ok(embeddings)
+            .collect()
     }
 
     pub fn to_resolved_edges(self) -> Result<Vec<ResolvedEdgeData>, ploke_error::Error> {
@@ -229,11 +221,19 @@ impl QueryResult {
     }
 }
 
-pub(crate) fn get_byte_offsets(span: &&[DataValue]) -> (usize, usize) {
-    let error_msg = "Invariant Violated: All Nodes must have a start/end byte";
-    let start_byte = span.first().expect(error_msg).get_int().expect(error_msg) as usize;
-    let end_byte = span.last().expect(error_msg).get_int().expect(error_msg) as usize;
-    (start_byte, end_byte)
+/// The first and last byte of the item with this name, from the column `span`.
+pub(crate) fn place_in_file(span: &DataValue, name: &str) -> Result<(usize, usize), DbError> {
+    if *span == DataValue::Null {
+        return Err(DbError::MadeByMacro {
+            name: name.to_string(),
+        });
+    }
+    match span.get_slice() {
+        Some([start, end]) => start.get_int().zip(end.get_int()),
+        _ => None,
+    }
+    .map(|(start, end)| (start as usize, end as usize))
+    .ok_or_else(|| DbError::Cozo(format!("Expected span to be two numbers, found {span:?}")))
 }
 pub(crate) fn get_pos(v: &[String], field: &str) -> Result<usize, DbError> {
     v.iter()

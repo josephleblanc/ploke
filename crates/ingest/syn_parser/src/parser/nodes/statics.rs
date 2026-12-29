@@ -16,7 +16,7 @@ pub struct StaticNode {
     pub id: StaticNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
     pub type_id: OrdinaryTypeUseId,
@@ -35,7 +35,7 @@ impl StaticNode {
         self.id
     }
 
-    pub fn span(&self) -> (usize, usize) {
+    pub fn span(&self) -> ItemSpan {
         self.span
     }
 

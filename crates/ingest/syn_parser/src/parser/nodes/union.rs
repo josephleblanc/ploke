@@ -21,7 +21,7 @@ pub struct UnionNode {
     pub id: UnionNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     pub fields: Vec<FieldNode>,
     pub generic_params: Vec<GenericParamNode>,

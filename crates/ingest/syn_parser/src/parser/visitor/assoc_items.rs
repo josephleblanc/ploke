@@ -6,14 +6,15 @@ use super::calculate_cfg_hash_bytes;
 use super::state::VisitorState;
 use super::type_processing::get_or_create_type;
 use crate::parser::nodes::{
-    AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, Attribute, GeneratesAnyNodeId,
+    AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, Attribute,
+    GeneratesAnyNodeId, ItemSpan,
 };
 use crate::parser::types::VisibilityKind;
 
 /// What an associated const and an associated type have in common.
 pub(super) struct AssocItem {
     pub name: String,
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,

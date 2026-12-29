@@ -8,6 +8,6 @@ use super::*;
 pub struct ForeignType {
     pub name: String,
     pub owner: ModuleNodeId,
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub cfgs: Vec<String>,
 }

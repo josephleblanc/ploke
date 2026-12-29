@@ -73,8 +73,11 @@ pub fn int(number: usize) -> DataValue {
     DataValue::from(number as i64)
 }
 
-fn span((start, end): (usize, usize)) -> DataValue {
-    DataValue::List(vec![int(start), int(end)])
+fn span(span: ItemSpan) -> DataValue {
+    let range = span.written();
+    range.map_or(DataValue::Null, |range| {
+        DataValue::List(vec![int(range.start), int(range.end)])
+    })
 }
 
 pub type Values = Vec<(&'static str, DataValue)>;

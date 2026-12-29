@@ -85,9 +85,7 @@ impl CommonFieldsImport for ImportNode {
     }
 
     fn cozo_span(&self) -> DataValue {
-        let span_start = DataValue::Num(Num::Int(self.span.0 as i64));
-        let span_end = DataValue::Num(Num::Int(self.span.1 as i64));
-        DataValue::List(Vec::from([span_start, span_end]))
+        cozo_span(self.span)
     }
 
     fn process_vis(&self) -> (DataValue, Option<DataValue>) {

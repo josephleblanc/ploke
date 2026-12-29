@@ -626,6 +626,7 @@ fn diagnose_phantom_prune_ids_serde_github_clone() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
+            AnyNodeId::MacroCall(_) => "MacroCall",
         };
         *by_variant.entry(key).or_default() += 1;
     }
@@ -1569,6 +1570,7 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
+            AnyNodeId::MacroCall(_) => "MacroCall",
         };
         *by_variant.entry(key).or_default() += 1;
     }
@@ -1626,6 +1628,7 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
+            AnyNodeId::MacroCall(_) => "MacroCall",
         };
         *pruned_by_variant.entry(key).or_default() += 1;
     }
@@ -1701,6 +1704,7 @@ fn diagnose_prune_count_mismatch_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
+            AnyNodeId::MacroCall(_) => "MacroCall",
         };
         *phantom_by_variant.entry(key).or_default() += 1;
     }
@@ -2772,6 +2776,7 @@ fn analyze_pruned_module_vs_item_ids_serde() {
             AnyNodeId::Param(_) => "Param",
             AnyNodeId::GenericParam(_) => "GenericParam",
             AnyNodeId::Reexport(_) => "Reexport",
+            AnyNodeId::MacroCall(_) => "MacroCall",
         };
         *by_type.entry(type_name).or_default() += 1;
     }

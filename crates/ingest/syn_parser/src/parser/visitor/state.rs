@@ -5,7 +5,7 @@ use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId,
+    AnyTypeId, AssociatedItemNodeId, ItemSpan, MacroCall, MacroCallOwner, PrimaryNodeId,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -123,13 +123,18 @@ impl VisitorState {
         }
     }
 
+    /// Where the text of an item is, from its place in the text that is being visited.
+    pub(crate) fn item_span(&self, range: std::ops::Range<usize>) -> ItemSpan {
+        ItemSpan::in_file(range)
+    }
+
     /// Records a macro call in the place of an item. In a function body it is a statement, which is not
     /// part of the graph.
     pub(crate) fn record_macro_call(
         &mut self,
         path: Vec<String>,
         own_cfgs: Vec<String>,
-        span: (usize, usize),
+        span: ItemSpan,
     ) {
         let scope = self.current_primary_defn_scope.last().copied();
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {

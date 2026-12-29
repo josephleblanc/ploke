@@ -2,6 +2,7 @@ pub mod database_tests;
 pub mod debug_cozo;
 pub mod index_test;
 mod links_of_items;
+mod made_items;
 pub mod method_embeddable;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;

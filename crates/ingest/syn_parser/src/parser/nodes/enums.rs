@@ -19,7 +19,7 @@ pub struct EnumNode {
     pub id: EnumNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     pub variants: Vec<VariantNode>,
     pub generic_params: Vec<GenericParamNode>,

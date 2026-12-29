@@ -57,7 +57,7 @@ fn the_items_of_an_extern_block_are_items_of_its_module() {
         assert!(strlen.return_type.is_some());
         assert_eq!(strlen.docstring.as_deref().map(str::trim), Some("Counts."));
         assert_eq!(strlen.cfgs, ["unix"]);
-        let text = &BLOCKS[strlen.span.0..strlen.span.1];
+        let text = &BLOCKS[strlen.span.written().expect("in the file")];
         assert!(
             text.ends_with("pub fn strlen(text: *const u8) -> usize;"),
             "{text}"

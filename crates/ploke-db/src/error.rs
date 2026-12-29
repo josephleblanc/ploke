@@ -48,6 +48,12 @@ pub enum DbError {
     #[error("Invalid query construction: {0}")]
     QueryConstruction(String),
 
+    #[error(
+        "A macro call made `{name}`, so no file has its text. \
+         Read or change the call, or the definition of the macro."
+    )]
+    MadeByMacro { name: String },
+
     #[error("Item not found")]
     NotFound,
 

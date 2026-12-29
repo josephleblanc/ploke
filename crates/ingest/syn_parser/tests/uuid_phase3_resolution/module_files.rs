@@ -190,7 +190,10 @@ impl S {
         assert_eq!(names, ["cfg_attr", "cfg_attr", "inline"], "{edition}");
         assert_eq!(kept.cfgs, ["unix"], "{edition}");
         // The text of the item still starts at its first attribute.
-        assert!(lib[kept.span.0..kept.span.1].starts_with("#[cfg_attr(unix, cfg_attr(not"));
+        assert!(
+            lib[kept.span.written().expect("in the file")]
+                .starts_with("#[cfg_attr(unix, cfg_attr(not")
+        );
 
         assert_eq!(graph.impls().len(), 1, "{edition}");
         let plain = &graph.impls()[0].methods[0];

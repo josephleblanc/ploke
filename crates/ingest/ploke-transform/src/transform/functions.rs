@@ -1,4 +1,3 @@
-use cozo::Num;
 use tracing::instrument;
 // crate-local imports
 use crate::schema::primary_nodes_multi::FunctionNodeSchema;
@@ -83,9 +82,7 @@ fn process_func(
             panic!("Invariant Violated: FunctionNode must have TrackingHash upon database insertion")
         }).0));
 
-    let span_start = DataValue::Num(Num::Int(function.span.0 as i64));
-    let span_end = DataValue::Num(Num::Int(function.span.1 as i64));
-    let span = DataValue::List(Vec::from([span_start, span_end]));
+    let span = cozo_span(function.span);
 
     let cfgs: Vec<DataValue> = function
         .cfgs

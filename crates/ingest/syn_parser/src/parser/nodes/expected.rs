@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use ploke_core::TrackingHash;
 
 use super::{
-    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, MacroKind, MethodNode,
-    ModuleKind,
+    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, ItemSpan, MacroKind,
+    MethodNode, ModuleKind,
 };
 use crate::parser::types::{
     AssociatedTypeBound, GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate,
@@ -99,7 +99,7 @@ impl ItemText {
 
 /// A node that stands for a piece of its file.
 pub trait InFile: HasExpected {
-    fn span(&self) -> (usize, usize);
+    fn span(&self) -> ItemSpan;
     /// `None` for a kind of node without a field for it.
     fn hash(&self) -> Option<&Option<TrackingHash>>;
     fn text(row: &Self::Expected) -> ItemText;

@@ -30,11 +30,10 @@ use crate::parser::nodes::{
     VariantNode,
 };
 // Kinds of nodes
-use crate::parser::nodes::{ImportKind, MacroKind, ModuleKind, ProcMacroKind};
+use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacroKind};
 // Imported Kinds from ploke-core
 use ploke_core::ItemKind;
 
-use crate::parser::ExtractSpan;
 use crate::parser::relations::*;
 use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -66,7 +65,7 @@ struct FunctionItem<'a> {
     vis: &'a syn::Visibility,
     sig: &'a syn::Signature,
     body: Option<String>,
-    span: (usize, usize),
+    span: ItemSpan,
     tokens: proc_macro2::TokenStream,
     /// The conditions on the `extern` block.
     block_cfgs: &'a [String],
@@ -86,7 +85,7 @@ struct StaticItem<'a> {
     ty: &'a syn::Type,
     is_mutable: bool,
     value: Option<String>,
-    span: (usize, usize),
+    span: ItemSpan,
     tokens: proc_macro2::TokenStream,
     /// The conditions on the `extern` block.
     block_cfgs: &'a [String],
@@ -302,10 +301,9 @@ impl<'a> CodeVisitor<'a> {
         visibility: VisibilityKind,
         item: &(impl ToTokens + syn::spanned::Spanned),
     ) -> AssocItem {
-        let bytes = item.span().byte_range();
         AssocItem {
             name: name.to_string(),
-            span: (bytes.start, bytes.end),
+            span: self.state.item_span(item.span().byte_range()),
             visibility,
             attributes: extract_attributes(attrs),
             docstring: extract_docstring(attrs),
@@ -343,7 +341,7 @@ impl<'a> CodeVisitor<'a> {
                 let use_name = name.ident.to_string();
                 let mut is_self_import = false;
 
-                let span = name.extract_span_bytes();
+                let span = self.state.item_span(name.span().byte_range());
 
                 let checked_name = if use_name == "self" {
                     is_self_import = true;
@@ -413,7 +411,7 @@ impl<'a> CodeVisitor<'a> {
                 let original_name = rename.ident.to_string();
                 let visible_name = rename.rename.to_string(); // The 'as' name
 
-                let span = rename.extract_span_bytes();
+                let span = self.state.item_span(rename.span().byte_range());
 
                 let mut source_path = base_path; // Take ownership
                 source_path.push(original_name.clone());
@@ -521,7 +519,7 @@ impl<'a> CodeVisitor<'a> {
                     visible_name: full_path_string, // Glob imports use "*" as the visible name placeholder
                     original_name: None,
                     is_glob: true,
-                    span: glob.extract_span_bytes(),
+                    span: self.state.item_span(glob.span().byte_range()),
                     is_self_import: false,
                     attributes: Vec::new(), // set at the ItemUse level, as the next two
                     docstring: None,
@@ -647,12 +645,7 @@ impl<'a> CodeVisitor<'a> {
             stack
         );
     }
-    fn record_macro_call(
-        &mut self,
-        attrs: &[syn::Attribute],
-        call: &syn::Macro,
-        span: (usize, usize),
-    ) {
+    fn record_macro_call(&mut self, attrs: &[syn::Attribute], call: &syn::Macro, span: ItemSpan) {
         if !super::attribute_processing::should_include_item(attrs, &self.state.active_cfg) {
             return;
         }
@@ -887,7 +880,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             ).unwrap_or_else(|| todo!("Implement proper error handling. We can't return a result inside the visitor implementation but we can log the error."));
             let (macro_any_id, parent_mod_id) = registration_result;
             self.debug_new_id(&macro_name, macro_any_id);
-            let span = func.extract_span_bytes();
+            let span = self.state.item_span(func.span().byte_range());
             let proc_macro_kind = if func
                 .attrs
                 .iter()
@@ -935,7 +928,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 vis: &func.vis,
                 sig: &func.sig,
                 body: Some(func.block.to_token_stream().to_string()),
-                span: func.extract_span_bytes(),
+                span: self.state.item_span(func.span().byte_range()),
                 tokens: func.to_token_stream(),
                 block_cfgs: &[],
             });
@@ -955,14 +948,12 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             let path = attribute.path().segments.iter();
             let path: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
             if !super::attribute_processing::is_built_in(&path) {
-                let byte_range = block.span().byte_range();
-                let span = (byte_range.start, byte_range.end);
+                let span = self.state.item_span(block.span().byte_range());
                 return self.state.record_macro_call(path, block_cfgs, span);
             }
         }
         for item in &block.items {
-            let byte_range = item.span().byte_range();
-            let span = (byte_range.start, byte_range.end);
+            let span = self.state.item_span(item.span().byte_range());
             let tokens = item.to_token_stream();
             let Some(item) = super::supported_syntax::known_foreign_item(item) else {
                 // `supported_syntax` has refused the file.
@@ -1037,8 +1028,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&struct_name, struct_any_id); // Now uses trace!
 
-        let byte_range = item_struct.span().byte_range();
-        let span = (byte_range.start, byte_range.end);
+        let span = self.state.item_span(item_struct.span().byte_range());
 
         // Push the struct's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1189,8 +1179,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&struct_name, struct_any_id); // Now uses trace!
 
-        let byte_range = item_struct.span().byte_range();
-        let span = (byte_range.start, byte_range.end);
+        let span = self.state.item_span(item_struct.span().byte_range());
 
         // Push the struct's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1342,7 +1331,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&type_alias_name, type_alias_any_id); // Now uses trace!
 
-        let span = item_type.extract_span_bytes();
+        let span = self.state.item_span(item_type.span().byte_range());
 
         // Push the type alias's base ID onto the scope stack BEFORE processing type/generics
         // Type aliases don't introduce a new CFG scope, so pass current scope cfgs
@@ -1438,7 +1427,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&union_name, union_any_id); // Now uses trace!
 
-        let span = item_union.extract_span_bytes();
+        let span = self.state.item_span(item_union.span().byte_range());
 
         // Push the union's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1587,7 +1576,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&enum_name, enum_any_id); // Now uses trace!
 
-        let span = item_enum.extract_span_bytes();
+        let span = self.state.item_span(item_enum.span().byte_range());
 
         let enum_node_id: EnumNodeId = enum_any_id.try_into().unwrap();
         // Push the enum's base ID onto the scope stack BEFORE processing its generics
@@ -1831,7 +1820,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
     // Visit impl blocks
     fn visit_item_impl(&mut self, item_impl: &'ast ItemImpl) {
-        let impl_span = item_impl.extract_span_bytes();
+        let impl_span = self.state.item_span(item_impl.span().byte_range());
         let impl_name = name_impl(item_impl); // Use helper to generate a name for the impl block
         #[cfg(feature = "cfg_eval")]
         {
@@ -1994,7 +1983,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     let method_node = MethodNode {
                         id: method_node_id,
                         name: method_name.clone(),
-                        span: method.extract_span_bytes(),
+                        span: self.state.item_span(method.span().byte_range()),
                         visibility: self.state.convert_visibility(&method.vis),
                         parameters,
                         return_type,
@@ -2027,7 +2016,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     );
                 }
                 syn::ImplItem::Macro(call) => {
-                    self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
+                    self.record_macro_call(
+                        &call.attrs,
+                        &call.mac,
+                        self.state.item_span(call.span().byte_range()),
+                    );
                 }
                 _ => {}
             }
@@ -2233,7 +2226,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     let method_node = MethodNode {
                         id: method_node_id, // Use typed ID (assuming method_typed_id is defined earlier)
                         name: method_name,
-                        span: method.extract_span_bytes(),
+                        span: self.state.item_span(method.span().byte_range()),
                         visibility: self.state.convert_visibility(&item_trait.vis), // Trait items inherit trait visibility
                         parameters,
                         return_type,
@@ -2270,7 +2263,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     ));
                 }
                 syn::TraitItem::Macro(call) => {
-                    self.record_macro_call(&call.attrs, &call.mac, call.extract_span_bytes());
+                    self.record_macro_call(
+                        &call.attrs,
+                        &call.mac,
+                        self.state.item_span(call.span().byte_range()),
+                    );
                 }
                 _ => {}
             }
@@ -2324,7 +2321,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let trait_node = TraitNode {
             id: trait_typed_id, // Use typed ID
             name: trait_name.clone(),
-            span: item_trait.extract_span_bytes(),
+            span: self.state.item_span(item_trait.span().byte_range()),
             visibility: self.state.convert_visibility(&item_trait.vis),
             methods, // Use collected methods
             assoc_consts,
@@ -2416,7 +2413,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_mod_stack(); // Now uses trace!
 
-        let span = module.extract_span_bytes();
+        let span = self.state.item_span(module.span().byte_range());
 
         self.debug_new_id(&module_name, module_any_id); // Now uses trace!
 
@@ -2686,7 +2683,7 @@ use statement ident: {:?}
         self.debug_new_id(&visible_name, import_any_id); // Log with visible name, now uses trace!
 
         let crate_name = extern_crate.ident.to_string();
-        let span = extern_crate.extract_span_bytes();
+        let span = self.state.item_span(extern_crate.span().byte_range());
 
         // Convert import ID
         let typed_import_id: ImportNodeId = import_any_id.try_into().unwrap();
@@ -2800,7 +2797,7 @@ use statement ident: {:?}
 
         self.debug_new_id(&const_name, const_any_id); // Now uses trace!
 
-        let span = item_const.extract_span_bytes();
+        let span = self.state.item_span(item_const.span().byte_range());
 
         // Process the type
         let type_id = get_or_create_type(self.state, &item_const.ty);
@@ -2872,7 +2869,7 @@ use statement ident: {:?}
             ty: &item_static.ty,
             is_mutable: matches!(item_static.mutability, syn::StaticMutability::Mut(_)),
             value: Some(item_static.expr.to_token_stream().to_string()),
-            span: item_static.extract_span_bytes(),
+            span: self.state.item_span(item_static.span().byte_range()),
             tokens: item_static.to_token_stream(),
             block_cfgs: &[],
         });
@@ -2893,7 +2890,7 @@ use statement ident: {:?}
             self.record_macro_call(
                 &item_macro.attrs,
                 &item_macro.mac,
-                item_macro.extract_span_bytes(),
+                self.state.item_span(item_macro.span().byte_range()),
             );
             return;
         }
@@ -2954,7 +2951,7 @@ use statement ident: {:?}
 
         self.debug_new_id(&macro_name, macro_any_id); // Now uses trace!
 
-        let span = item_macro.extract_span_bytes();
+        let span = self.state.item_span(item_macro.span().byte_range());
 
         let body = Some(item_macro.mac.tokens.to_string());
         let docstring = extract_docstring(&item_macro.attrs);

@@ -16,7 +16,7 @@ pub struct MacroNode {
     pub id: MacroNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     pub kind: MacroKind,
     pub attributes: Vec<Attribute>,
@@ -33,7 +33,7 @@ pub struct MacroCall {
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub owner: MacroCallOwner,
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub cfgs: Vec<String>,
 }
 

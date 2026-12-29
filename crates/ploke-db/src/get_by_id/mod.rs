@@ -9,7 +9,7 @@ use crate::{
     Database, DbError, NodeType, QueryResult,
     database::{ImmutQuery, to_string, to_uuid},
     multi_embedding::db_ext::METHOD_NODE_ANCESTOR_RULE,
-    result::{get_byte_offsets, get_pos},
+    result::{get_pos, place_in_file},
 };
 
 lazy_static! {
@@ -52,9 +52,8 @@ impl CommonFields {
                 let id = to_uuid(&row[id_index]).map_err(map_err)?;
                 let name = to_string(&row[name_index]).map_err(map_err)?;
                 let hash = TrackingHash(to_uuid(&row[node_th_index]).map_err(map_err)?);
-                let span = &row[span_index].get_slice().unwrap();
-
-                let (start_byte, end_byte) = get_byte_offsets(span);
+                let (start_byte, end_byte) =
+                    place_in_file(&row[span_index], &name).map_err(map_err)?;
 
                 Ok(Self {
                     id,

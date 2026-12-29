@@ -19,7 +19,7 @@ pub struct ConstNode {
     pub id: ConstNodeId, // Use typed ID
     pub name: String,
     #[expected(text)]
-    pub span: (usize, usize),
+    pub span: ItemSpan,
     pub visibility: VisibilityKind,
     #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
     pub type_id: OrdinaryTypeUseId,
@@ -37,7 +37,7 @@ impl ConstNode {
         self.id
     }
 
-    pub fn span(&self) -> (usize, usize) {
+    pub fn span(&self) -> ItemSpan {
         self.span
     }
 
