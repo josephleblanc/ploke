@@ -18,7 +18,7 @@ pub struct Token(pub(crate) Form);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Form {
     Written(TokenKind, Origin),
-    /// Made by a macro from no one token: `$crate`, and what `${..}` gives.
+    /// Made by a macro from no one token: `$crate`, what `${..}` gives, and all that a derive adds.
     Made(TokenKind),
     /// The start of a group without a visible delimiter, which a transcriber puts around a fragment such as
     /// `$e:expr`. It stands in no file, so it has no origin.
@@ -143,7 +143,8 @@ impl Token {
         }
     }
 
-    /// `None` if it is written nowhere: `$crate`, what `${..}` gives, and the ends of an invisible group.
+    /// `None` if it is written nowhere: `$crate`, what `${..}` gives, what a derive adds, and the ends of an invisible
+    /// group.
     pub fn origin(&self) -> Option<Origin> {
         match &self.0 {
             Form::Written(_, origin) => Some(*origin),
@@ -216,6 +217,17 @@ impl fmt::Display for TokenKind {
     }
 }
 
+/// As [`show`]. Lexed again, it gives the same tokens, except that `= =` becomes `==`.
+pub(crate) fn text(tokens: &[Token]) -> String {
+    struct Shown<'t>(&'t [Token]);
+    impl fmt::Display for Shown<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            show(self.0, f)
+        }
+    }
+    Shown(tokens).to_string()
+}
+
 /// The text of some tokens, to show them. Invisible groups are left out.
 pub(crate) fn show(tokens: &[Token], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     let mut after_word = false;
@@ -248,12 +260,19 @@ pub(crate) fn group_len<'t>(tokens: impl Iterator<Item = &'t Token>) -> Option<u
 /// Whether this punctuation and the next token were written as one, like the parts of `=>`.
 ///
 /// `Joint` alone does not say so: in `=$x` the `=` is joint with the `$`, and a transcriber puts another token there.
+/// Only a derive makes punctuation, and there it does.
 pub(crate) fn is_joined(token: &Token, next: Option<&Token>) -> bool {
-    let (Form::Written(TokenKind::Punct(_, Spacing::Joint), origin), Some(next)) = (&token.0, next)
-    else {
-        return false;
-    };
-    matches!(&next.0, Form::Written(TokenKind::Punct(..), after) if origin.is_before(*after))
+    match (&token.0, next.map(|next| &next.0)) {
+        (
+            Form::Written(TokenKind::Punct(_, Spacing::Joint), origin),
+            Some(Form::Written(TokenKind::Punct(..), after)),
+        ) => origin.is_before(*after),
+        (
+            Form::Made(TokenKind::Punct(_, Spacing::Joint)),
+            Some(Form::Made(TokenKind::Punct(..))),
+        ) => true,
+        _ => false,
+    }
 }
 
 /// What rustc's lexer makes one token of. Every one with three characters starts with one that has two.

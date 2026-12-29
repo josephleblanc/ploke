@@ -1,7 +1,8 @@
-//! Declarative macros without rustc: tokens that know where they were written, the rules of `macro_rules!`, their
-//! expansion, and the way to `syn` and back.
+//! Declarative macros and built-in derives without rustc: tokens that know where they were written, the rules of
+//! `macro_rules!`, their expansion, the impls of derives, and the way to `syn` and back.
 
 mod bridge;
+mod derive;
 mod error;
 mod expand;
 mod follow;
@@ -17,8 +18,12 @@ mod structural;
 mod token;
 mod transcribe;
 
-pub use bridge::{BridgeError, parse_tokens, token_range};
-pub use error::{ExpandError, ExpandFault, MbeError, Miss, OutputFault, RuleError, RuleFault};
+pub use bridge::{BridgeError, parse_tokens, part_tokens, token_range};
+pub use derive::{BuiltinDerive, DeriveItem, DeriveOutcome, DerivePath, Derived, DerivedImpl};
+pub use error::{
+    DeriveError, DeriveFault, ExpandError, ExpandFault, MbeError, Miss, OutputFault, RuleError,
+    RuleFault,
+};
 pub use expand::{Depth, Expansion};
 pub use in_call::{AddedAttribute, InCall, NotInCall};
 pub use ir::{

@@ -58,6 +58,45 @@ pub fn token_range(part: &impl quote::ToTokens) -> Option<Range<usize>> {
     Some(span_range(first)?.start..span_range(last)?.end)
 }
 
+/// The tokens of a part, ready to be read or copied on their own: where [`token_range`] has only one end of an invisible
+/// group, the other end comes with it.
+///
+/// `tokens` are those that [`parse_tokens`] read, and `None` means the same as for [`token_range`].
+pub fn part_tokens<'t>(part: &impl quote::ToTokens, tokens: &'t [Token]) -> Option<&'t [Token]> {
+    with_both_ends(token_range(part)?, tokens)
+}
+
+/// A missing end is right beside the range, with at most ends of other invisible groups between them.
+pub(crate) fn with_both_ends(range: Range<usize>, tokens: &[Token]) -> Option<&[Token]> {
+    let (mut starts, mut ends) = (0, 0);
+    for token in &tokens[range.clone()] {
+        match token.0 {
+            Form::FragmentStart(_) => ends += 1,
+            Form::FragmentEnd(_) if ends > 0 => ends -= 1,
+            Form::FragmentEnd(_) => starts += 1,
+            Form::Written(..) | Form::Made(_) => {}
+        }
+    }
+    let Range { mut start, mut end } = range;
+    while starts > 0 {
+        start = start.checked_sub(1)?;
+        match tokens[start].0 {
+            Form::FragmentStart(_) => starts -= 1,
+            Form::FragmentEnd(_) => starts += 1,
+            Form::Written(..) | Form::Made(_) => return None,
+        }
+    }
+    while ends > 0 {
+        match tokens.get(end)?.0 {
+            Form::FragmentStart(_) => ends += 1,
+            Form::FragmentEnd(_) => ends -= 1,
+            Form::Written(..) | Form::Made(_) => return None,
+        }
+        end += 1;
+    }
+    Some(&tokens[start..end])
+}
+
 /// Every place in the filler has at least one character. A span without a place has none.
 pub(crate) fn span_range(span: Span) -> Option<Range<usize>> {
     let range = span.byte_range();

@@ -6,7 +6,8 @@
 //! ```
 //!
 //! The first form takes calls that stand where an item can, of a macro that the same file defines before. It prints
-//! a line for each failure, then the totals and the slowest calls.
+//! a line for each failure, then the totals and the slowest calls. It also makes the impls of the built-in derives, on
+//! types in files and in expansions.
 //!
 //! The second form also finds macros of other files by name, if the package has only one of that name. It prints each
 //! item that a macro makes, named as in `tests/rustc_items`. `cfg` is not evaluated, so there are too many.
@@ -19,8 +20,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ploke_mbe::{
-    BridgeError, CrateName, DeclarativeMacro, Depth, Edition, ExpandFault, Piece, Token, TokenKind,
-    parse_tokens, token_range,
+    BridgeError, BuiltinDerive, CrateName, DeclarativeMacro, Depth, DeriveError, DeriveItem,
+    DeriveOutcome, Edition, ExpandFault, Piece, Token, TokenKind, parse_tokens, part_tokens,
+    token_range,
 };
 use syn::parse::{Parse, ParseStream};
 
@@ -59,6 +61,12 @@ enum Node {
         kind: &'static str,
         name: String,
     },
+    /// A struct, enum or union, with its attributes.
+    Type {
+        kind: &'static str,
+        name: String,
+        whole: Vec<Token>,
+    },
 }
 
 fn all<T: Parse>(input: ParseStream) -> syn::Result<Vec<T>> {
@@ -72,7 +80,7 @@ fn all<T: Parse>(input: ParseStream) -> syn::Result<Vec<T>> {
 fn nodes_of(tokens: &[Token], place: Place) -> Result<Vec<Node>, BridgeError> {
     parse_tokens(tokens, |input| {
         Ok(match place {
-            Place::Module => items(&input.parse::<syn::File>()?.items),
+            Place::Module => items(&input.parse::<syn::File>()?.items, tokens),
             Place::Impl => impl_items(&all(input)?),
             Place::Trait => trait_items(&all(input)?),
             Place::Foreign => foreign_items(&all(input)?),
@@ -103,7 +111,21 @@ fn item(kind: &'static str, name: &syn::Ident) -> Option<Node> {
     Some(Node::Item { kind, name })
 }
 
-fn items(items: &[syn::Item]) -> Vec<Node> {
+/// `whole` is the item of this name.
+fn type_item(
+    kind: &'static str,
+    name: &syn::Ident,
+    whole: &syn::Item,
+    tokens: &[Token],
+) -> Option<Node> {
+    Some(Node::Type {
+        kind,
+        name: name.to_string(),
+        whole: part_tokens(whole, tokens)?.to_vec(),
+    })
+}
+
+fn items(items: &[syn::Item], tokens: &[Token]) -> Vec<Node> {
     let node = |found: &syn::Item| match found {
         syn::Item::Macro(found) => match &found.ident {
             Some(name) => Some(Node::Rules {
@@ -117,7 +139,7 @@ fn items(items: &[syn::Item]) -> Vec<Node> {
             let nodes = found
                 .content
                 .as_ref()
-                .map_or(Vec::new(), |it| self::items(&it.1));
+                .map_or(Vec::new(), |it| self::items(&it.1, tokens));
             Some(Node::Module {
                 name: found.ident.to_string(),
                 is_open,
@@ -140,13 +162,13 @@ fn items(items: &[syn::Item]) -> Vec<Node> {
             nodes: foreign_items(&found.items),
         }),
         syn::Item::Const(found) => item("const", &found.ident),
-        syn::Item::Enum(found) => item("enum", &found.ident),
+        syn::Item::Enum(it) => type_item("enum", &it.ident, found, tokens),
         syn::Item::Fn(found) => item("fn", &found.sig.ident),
         syn::Item::Static(found) => item("static", &found.ident),
-        syn::Item::Struct(found) => item("struct", &found.ident),
+        syn::Item::Struct(it) => type_item("struct", &it.ident, found, tokens),
         syn::Item::TraitAlias(found) => item("trait alias", &found.ident),
         syn::Item::Type(found) => item("type alias", &found.ident),
-        syn::Item::Union(found) => item("union", &found.ident),
+        syn::Item::Union(it) => type_item("union", &it.ident, found, tokens),
         _ => None,
     };
     items.iter().filter_map(node).collect()
@@ -256,7 +278,21 @@ struct Totals {
     failed: BTreeMap<String, usize>,
     expanding: Duration,
     parsing: Duration,
+    derives: Derives,
     slowest: Vec<(Duration, usize, String)>,
+}
+
+/// What the derives on structs, enums and unions make.
+#[derive(Default)]
+struct Derives {
+    /// Types with a derive.
+    types: usize,
+    /// Entries of the lists that are built in, and the others.
+    entries: [usize; 2],
+    impls: usize,
+    tokens: usize,
+    refused: BTreeMap<String, usize>,
+    time: Duration,
 }
 
 /// A macro with the tokens of its rules, which tell it from others of the same name.
@@ -336,6 +372,10 @@ impl Walk<'_> {
                     None => self.nodes(nodes, tokens, path, depth),
                 },
                 Node::Item { kind, name } => self.item(kind, name, path, depth),
+                Node::Type { kind, name, whole } => {
+                    self.item(kind, name, path, depth);
+                    self.derives(whole, name);
+                }
             }
         }
     }
@@ -347,6 +387,49 @@ impl Walk<'_> {
                 println!("{kind} {path}::{name}");
             }
         }
+    }
+
+    /// Takes every `cfg` as true, and every name for that of `std`.
+    fn derives(&mut self, tokens: &[Token], name: &str) {
+        let totals = &mut self.totals.derives;
+        let start = Instant::now();
+        let item = DeriveItem::read(tokens, |_| Ok(true));
+        let derived = item.map(|item| {
+            let item = item.expect("every `cfg` is true");
+            item.expand(&CrateName::home(), |path| {
+                let text = path.to_string();
+                BuiltinDerive::from_name(text.rsplit("::").next()?)
+            })
+        });
+        totals.time += start.elapsed();
+        let mut refuse = |error: DeriveError| {
+            println!("REFUSED {} {name}: {error}", self.file);
+            *totals.refused.entry(error.fault.to_string()).or_default() += 1;
+        };
+        let derived = match derived {
+            Ok(derived) => derived,
+            Err(error) => return refuse(error),
+        };
+        let is_derived = !derived.is_empty();
+        for one in derived {
+            let is_other = one.outcome == DeriveOutcome::NotBuiltIn;
+            totals.entries[usize::from(is_other)] += 1;
+            match one.outcome {
+                DeriveOutcome::NotBuiltIn => {}
+                DeriveOutcome::Refused(error) => refuse(error),
+                DeriveOutcome::Made(impls) => {
+                    for one in impls {
+                        totals.impls += 1;
+                        totals.tokens += one.tokens().len();
+                        // The reader must be able to take it.
+                        if let Err(error) = nodes_of(one.tokens(), Place::Module) {
+                            println!("NO IMPL {} {name}: {error}", self.file);
+                        }
+                    }
+                }
+            }
+        }
+        totals.types += usize::from(is_derived);
     }
 
     fn candidates(&self, name: &str) -> Vec<Rc<DeclarativeMacro>> {
@@ -530,6 +613,7 @@ fn run() -> Result<(), String> {
         failed,
         expanding,
         parsing,
+        derives,
         slowest,
     } = totals;
     println!("TOTAL {files} files, {skipped} skipped");
@@ -537,6 +621,16 @@ fn run() -> Result<(), String> {
     println!("TOTAL {elsewhere} calls of other macros, {other} by another macro of that name");
     println!("TOTAL failed: {failed:?}");
     println!("TOTAL expanding {expanding:?}, parsing {parsing:?}");
+    let Derives {
+        types,
+        entries: [built_in, others],
+        impls,
+        tokens,
+        refused,
+        time,
+    } = derives;
+    println!("TOTAL {types} types with {built_in} built-in derives and {others} others");
+    println!("TOTAL {impls} impls of {tokens} tokens in {time:?}, refused: {refused:?}");
     for (time, tokens, call) in slowest {
         println!("SLOW {time:?} {tokens} tokens {call}");
     }

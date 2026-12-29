@@ -41,3 +41,11 @@ awk '
         }
     }
 ' starts.txt > starts.table && mv starts.table starts.txt
+
+# The impls of derives, with their bodies.
+{
+    rustc --version
+    echo "RUSTC_BOOTSTRAP=1 rustc --edition 2024 -Zunpretty=expanded derives.rs"
+    rustc --edition 2024 -Zunpretty=expanded derives.rs 2>/dev/null
+} > derives.txt
+save derives_rejected 2024 --error-format=short

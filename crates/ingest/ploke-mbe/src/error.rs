@@ -149,6 +149,66 @@ pub enum OutputFault {
     ConcatName { text: String },
 }
 
+/// Why an item cannot be read, or why a derive on it makes no impl. `at` is `None` at the end of the item.
+///
+/// rustc refuses it too, except where [`DeriveFault`] says otherwise. It checks more later, once it knows the types: that
+/// all fields of a `Copy` type are `Copy`, for example, or that no trait is implemented twice.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[error("{fault}, at {}", Place(at))]
+pub struct DeriveError {
+    pub at: Option<Token>,
+    pub fault: DeriveFault,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum DeriveFault {
+    #[error("only a struct, an enum or a union can have a derive")]
+    NotAType,
+    #[error("a group has only one end")]
+    Unbalanced,
+    /// `syn` cannot read the item. rustc may, if the syntax is older or newer than `syn` knows.
+    #[error("cannot parse the item: {message}")]
+    Syntax { message: String },
+    /// The caller could not tell whether a `cfg` holds.
+    #[error("cannot tell whether a `cfg` holds: {message}")]
+    Condition { message: String },
+    /// `syn` read a part from no tokens. No item is known for which it does so.
+    #[error("a part of the item has no place")]
+    NoPlace,
+    #[error("a derive needs a list in ()")]
+    NoList,
+    #[error("a derive must be the path of a trait")]
+    NoPath,
+    #[error("the entries of a derive take no arguments")]
+    Arguments,
+    /// Unstable, and not built.
+    #[error("`derive_const` is not supported")]
+    Const,
+    #[error("this trait cannot be derived for a union")]
+    Union,
+    #[error("an enum cannot be `packed`")]
+    PackedEnum,
+    #[error("no derive can be on an item with type parameters and a macro in the type of a field")]
+    MacroInField,
+    /// rustc would remove what the `cfg` excludes, such as a statement in the length of an array. Not built.
+    #[error("a `cfg` inside the type of a field is not supported")]
+    ConditionInField,
+    #[error("no variant is marked with `#[default]`")]
+    NoDefault,
+    #[error("a second variant is marked with `#[default]`")]
+    TwoDefaults,
+    #[error("the variant with `#[default]` must have no fields, and no brackets")]
+    DefaultFields,
+    #[error("the variant with `#[default]` must not be `#[non_exhaustive]`")]
+    DefaultOpen,
+    #[error("a variant has `#[default]` twice")]
+    DefaultRepeated,
+    #[error("`#[default]` takes no arguments")]
+    DefaultArguments,
+    #[error("only a variant of an enum can have `#[default]`")]
+    DefaultPlace,
+}
+
 struct Place<'t>(&'t Option<Token>);
 
 impl fmt::Display for Place<'_> {
