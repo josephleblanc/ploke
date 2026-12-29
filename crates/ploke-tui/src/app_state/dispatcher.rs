@@ -363,6 +363,14 @@ pub async fn state_manager(
             }
 
             // NEW: Grouped workspace commands with validation
+            StateCommand::Workspace(cmd) => match validate_workspace_cmd(&cmd, &state).await {
+                Ok(()) => handle_workspace_cmd(&state, &event_bus, cmd).await,
+                Err(error) => {
+                    warn!("Workspace command validation failed: {error}");
+                    emit_validation_error(&event_bus, error);
+                }
+            },
+
             StateCommand::Bm25Rebuild => rag::search::bm25_rebuild(&state, &event_bus).await,
             StateCommand::Bm25Search { query, top_k } => {
                 rag::search::bm25_search(&state, &event_bus, query, top_k).await
@@ -602,7 +610,18 @@ pub async fn state_manager(
                 }
             }
 
-            _ => {}
+            // Nothing handles these yet. Named one by one, so that a command whose arm goes missing does not compile.
+            StateCommand::ClearHistory { .. }
+            | StateCommand::NewSession
+            | StateCommand::SwitchSession { .. }
+            | StateCommand::LoadState
+            | StateCommand::GenerateLlmResponse { .. }
+            | StateCommand::CancelGeneration { .. }
+            | StateCommand::NavigateBranch { .. }
+            | StateCommand::RagAssembleContext { .. }
+            | StateCommand::ProcessWithRag { .. } => {}
+            #[cfg(test)]
+            StateCommand::TestTodo { .. } => {}
         };
     }
 }
@@ -762,43 +781,23 @@ async fn emit_index_resolve_error(
 ///
 /// This function assumes validation has already been performed by the caller.
 /// Each command variant is dispatched to the appropriate handler module.
-async fn handle_workspace_cmd(
-    state: &Arc<AppState>,
-    event_bus: &Arc<EventBus>,
-    cmd: WorkspaceCmd,
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn handle_workspace_cmd(state: &Arc<AppState>, event_bus: &Arc<EventBus>, cmd: WorkspaceCmd) {
     match cmd {
-        WorkspaceCmd::SaveDb => {
-            let _ = database::save_db(state, event_bus).await;
-            Ok(())
-        }
+        WorkspaceCmd::SaveDb => database::save_db(state, event_bus).await,
         WorkspaceCmd::LoadDb { workspace_ref } => {
-            let _ = database::load_db(state, event_bus, workspace_ref).await;
-            Ok(())
+            handlers::db::load_db(state, event_bus, workspace_ref).await
         }
         WorkspaceCmd::LoadWorkspaceCrates {
             workspace_ref,
             crate_ref,
-        } => {
-            let _ =
-                database::load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await;
-            Ok(())
-        }
-        WorkspaceCmd::WorkspaceStatus => {
-            let _ = database::workspace_status(state, event_bus).await;
-            Ok(())
-        }
-        WorkspaceCmd::WorkspaceUpdate => {
-            let _ = database::workspace_update(state, event_bus).await;
-            Ok(())
-        }
+        } => handlers::db::load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await,
+        WorkspaceCmd::WorkspaceStatus => handlers::db::workspace_status(state, event_bus).await,
+        WorkspaceCmd::WorkspaceUpdate => handlers::db::workspace_update(state, event_bus).await,
         WorkspaceCmd::WorkspaceRemove { crate_ref } => {
-            let _ = database::workspace_remove(state, event_bus, crate_ref).await;
-            Ok(())
+            handlers::db::workspace_remove(state, event_bus, crate_ref).await
         }
         WorkspaceCmd::ScanForChange { scan_tx } => {
-            let _ = database::scan_for_change(state, event_bus, scan_tx).await;
-            Ok(())
+            handlers::db::scan_for_change(state, event_bus, scan_tx).await
         }
         WorkspaceCmd::SetPwd { new_pwd } => {
             let outcome = state
@@ -815,7 +814,6 @@ async fn handle_workspace_cmd(
                     }
                 }
             }
-            Ok(())
         }
     }
 }
