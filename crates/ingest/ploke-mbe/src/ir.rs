@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::error::RuleError;
+use crate::matcher::Matcher;
 use crate::token::{Origin, Token, show};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +18,7 @@ pub enum Rule {
     Readable {
         kind: RuleKind,
         /// What is inside the outer delimiters, which match any others.
-        matcher: Vec<MatchOp>,
+        matcher: Matcher,
         /// What is inside the outer delimiters, which do not appear in the output.
         transcriber: Vec<TemplateOp>,
     },
@@ -31,42 +32,36 @@ pub enum RuleKind {
     /// `name!(..)`
     Bang,
     /// `#[name(..)]`, written `attr(..) (..) => {..}`. The first matcher is for the arguments.
-    Attribute { arguments: Vec<MatchOp> },
+    Attribute { arguments: Matcher },
     /// `#[derive(name)]`, written `derive() (..) => {..}`
     Derive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MatchOp {
+    /// Also `$crate`.
     Token(Lexeme),
-    /// `$crate`, which matches the `$crate` of the same package.
-    Crate {
-        at: Origin,
-    },
     Group(Group<MatchOp>),
     Repeat(Repeat<MatchOp>),
     /// `$name:kind`
     Fragment {
         name: Arc<str>,
         kind: FragmentKind,
-        at: Origin,
+        dollar: Token,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TemplateOp {
-    /// Also the second `$` of `$$`.
+    /// Also `$crate`, and the second `$` of `$$`.
     Token(Token),
-    /// `$crate`
-    Crate {
-        at: Origin,
-    },
     Group(Group<TemplateOp>),
     Repeat(Repeat<TemplateOp>),
     /// `$name`. If the matcher has no such name, `written` is the output, for a macro that defines another.
     Variable {
         name: Arc<str>,
         written: [Token; 2],
+        at: Origin,
     },
     /// `${..}`
     Expression {
@@ -136,8 +131,8 @@ pub enum MetaExpression {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConcatPart {
-    /// An identifier or a literal.
-    Token(Token),
+    /// An identifier, or what is between the quotes of a string.
+    Text(Arc<str>),
     Variable(Arc<str>),
 }
 
@@ -176,6 +171,28 @@ pub enum FragmentKind {
 }
 
 impl FragmentKind {
+    /// As it is written, where `expr` and `pat` stand for what they mean since editions 2024 and 2021.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Expr => "expr",
+            Self::Expr2021 => "expr_2021",
+            Self::Guard => "guard",
+            Self::Ident => "ident",
+            Self::Item => "item",
+            Self::Lifetime => "lifetime",
+            Self::Literal => "literal",
+            Self::Meta => "meta",
+            Self::Pat => "pat",
+            Self::PatParam => "pat_param",
+            Self::Path => "path",
+            Self::Stmt => "stmt",
+            Self::Tt => "tt",
+            Self::Ty => "ty",
+            Self::Vis => "vis",
+        }
+    }
+
     pub(crate) fn from_name(name: &str, edition: Edition) -> Option<Self> {
         Some(match name {
             "block" => Self::Block,

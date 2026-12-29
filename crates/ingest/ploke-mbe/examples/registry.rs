@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ploke_mbe::{
-    DeclarativeMacro, Edition, Piece, Rule, Token, TokenKind, parse_tokens, token_range,
+    CrateName, DeclarativeMacro, Edition, Piece, Rule, Token, TokenKind, parse_tokens, token_range,
 };
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -191,7 +191,7 @@ fn read_file(shown: &str, file: &str, totals: &mut Totals) {
             .kind()
             .map_or(String::new(), ToString::to_string);
         let start = Instant::now();
-        let read = DeclarativeMacro::read(&name, body, Edition::E2021);
+        let read = DeclarativeMacro::read(&name, body, Edition::E2021, &CrateName::home());
         totals.reading += start.elapsed();
         totals.macros += 1;
         let rules = match read {

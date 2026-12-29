@@ -1,7 +1,10 @@
 //! Which items of an expansion are written in the call. The expansions are put together by hand, as a transcriber
 //! would: tokens of the macro and of the call, copied with their origin, and fragments in invisible groups.
 
-use ploke_mbe::{BridgeError, InCall, NotInCall, Piece, Token, parse_tokens, token_range};
+use ploke_mbe::{
+    BridgeError, CrateName, DeclarativeMacro, Depth, Edition, FragmentKind, InCall, NotInCall,
+    Piece, Token, parse_tokens, token_range,
+};
 
 /// A call in its file, and the rules of its macro.
 struct Expansion {
@@ -55,7 +58,8 @@ impl Expansion {
     /// `$x:item` and most others
     fn fragment(mut self, text: &str) -> Self {
         let inside = part(&self.call, text);
-        self.tokens.extend(Token::fragment(&inside));
+        self.tokens
+            .extend(Token::fragment(FragmentKind::Item, &inside));
         self
     }
 
@@ -339,4 +343,53 @@ fn a_group_must_close_as_it_opened() {
         input.parse::<proc_macro2::TokenStream>().map(|_| ())
     });
     assert_eq!(read, Err(BridgeError::Unbalanced { token: 2 }));
+}
+
+/// Reads the output of one call as items, and shows them as `syn` has them.
+fn expanded(rules: &str, call: &str) -> String {
+    let rules = Piece::lex(rules, 0).expect("tokens");
+    let called = DeclarativeMacro::read("m", rules.tokens(), Edition::E2021, &CrateName::home());
+    let call = Piece::lex(call, 0).expect("tokens");
+    let expansion = called
+        .expect("rules")
+        .expand(call.tokens(), Depth::default());
+    let expansion = expansion.expect("an expansion");
+    let read = parse_tokens(expansion.tokens(), |input| {
+        let file: syn::File = input.parse()?;
+        Ok(quote::ToTokens::to_token_stream(&file).to_string())
+    });
+    read.expect("items")
+}
+
+#[test]
+fn statements_and_blocks_need_no_semicolon_behind_them() {
+    // As in the benchmarks of itertools, and in icu_normalizer.
+    let shown = expanded(
+        "({ $($s:stmt;)* } $b:block) => { fn f() { $($s)* $b let c = $b; $b } }",
+        "{ let a = S { b: 1 }; a.b(); struct S;; } { 2 }",
+    );
+    assert_eq!(
+        shown,
+        "fn f () { let a = S { b : 1 } ; a . b () ; struct S ; { 2 } let c = { 2 } ; { 2 } }"
+    );
+}
+
+#[test]
+fn a_fragment_is_not_wrapped_twice_as_its_own_kind() {
+    let give = |kind: &str| {
+        let rules = Piece::lex(&format!("($x:{kind}) => {{ $x }}"), 0).expect("tokens");
+        DeclarativeMacro::read("m", rules.tokens(), Edition::E2021, &CrateName::home())
+            .expect("rules")
+    };
+    let call = Piece::lex("3", 0).expect("tokens");
+    let expand = |called: DeclarativeMacro, tokens: &[Token]| {
+        let expansion = called.expand(tokens, Depth::default());
+        expansion.expect("an expansion").tokens().to_vec()
+    };
+    // The number, and the two ends of the group.
+    let once = expand(give("literal"), call.tokens());
+    assert_eq!(once.len(), 3);
+    assert_eq!(expand(give("literal"), &once), once);
+    // As an expression it is another kind.
+    assert_eq!(expand(give("expr"), &once).len(), 5);
 }
