@@ -47,17 +47,15 @@ pub struct ModuleNode {
     pub docstring: Option<String>,
     /// Import statements (`use ...;`, `extern crate ...;`) found directly within this module.
     /// Populated during the visitor phase.
-    #[expected(todo = outline)]
+    #[expected(checked_by = OwnRow)]
     pub imports: Vec<ImportNode>,
     /// List ofImportNodeIds that are re-exported (`pub use`) from this module.
     /// Populated during the resolution phase (ModuleTree processing).
     #[expected(checked_by = NeverFilled)]
     pub exports: Vec<ImportNodeId>,
     /// The byte span (start, end) of the module definition or declaration in the source file.
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     /// A hash representing the content relevant for tracking changes (currently experimental).
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     /// Specifies whether this node represents a file-based module, inline module, or declaration.
     pub module_def: ModuleKind,
@@ -247,13 +245,13 @@ pub enum ModuleKind {
         /// PrimaryNodeIds of items directly contained within the inline module block.
         /// Note: May be temporary; `Relation::Contains` is the primary source.
         items: Vec<PrimaryNodeId>,
-        /// The byte span (start, end) of the inline module block (`{ ... }`).
+        /// The byte span (start, end) of the whole item, as in the node.
         span: (usize, usize),
     },
     /// Represents only the declaration of a module (`mod foo;`) whose definition
     /// needs to be found elsewhere (either inline or file-based).
     Declaration {
-        /// The byte span (start, end) of the `mod foo;` declaration statement.
+        /// The byte span (start, end) of the `mod foo;` declaration statement, as in the node.
         declaration_span: (usize, usize),
         /// The `NodeId` of the corresponding `FileBased` or `Inline` `ModuleNode`
         /// after the module tree has been resolved. `None` before resolution.

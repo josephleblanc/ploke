@@ -15,7 +15,6 @@ pub struct ConstNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: ConstNodeId, // Use typed ID
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     #[expected(checked_by = TypeSlots)]
@@ -23,7 +22,6 @@ pub struct ConstNode {
     pub value: Option<String>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

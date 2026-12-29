@@ -10,6 +10,8 @@ use syn_parser::parser::expect::SourceFile;
 use syn_parser::parser::{ParsedCodeGraph, analyze_files_parallel};
 use syn_parser::resolve::module_tree::ModuleTree;
 
+use crate::ledger::names;
+
 /// One value for each fixture, made when a test first asks for it and kept until the program ends.
 ///
 /// A test that writes to the value needs one of its own.
@@ -98,10 +100,12 @@ impl FixtureFile {
         let path = &graph.file_path;
         let file = path.strip_prefix(&package).expect("a file of the fixture");
         let source = SourceFile::read(&package, path, graph.crate_namespace);
+        let mut source = source.unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        source.names = names(graph, &source.text);
         Self {
             path: Path::new("tests/fixture_crates").join(fixture).join(file),
             graph,
-            source: source.unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+            source,
         }
     }
 }

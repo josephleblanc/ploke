@@ -377,7 +377,7 @@ impl<N: TableNode> Table<N> {
     }
 
     /// Changes every value of every node with a row in turn. The row has to report exactly that one. For a table whose
-    /// nodes have no `#[expected(todo = ..)]` left.
+    /// nodes have no `#[expected(todo = ..)]`.
     pub fn assert_changes_are_reported(&self) {
         let rows = self.rows.iter();
         let rows = rows.map(|row| (row, self.check(row.key)));

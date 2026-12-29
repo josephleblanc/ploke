@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | none | the value | the normal case |
 //! | `#[expected(checked_by = TypeSlots)]` | the outline | another test checks the value: a variant of `CheckedBy` |
-//! | `#[expected(checked_by = OwnRow)]` | the names | for the items in an impl or a trait, which have rows of their own |
+//! | `#[expected(checked_by = OwnRow)]` | the names | for the items in an impl or a trait and the imports of a module, which have rows of their own |
 //! | `#[expected(rule = BodyOf)]` | what that `Rule` says | the type of the field does not say how to compare it |
 //! | `#[expected(part = Field)]` | nothing | the `id` of a field or variant, which is made again from the row around it |
 //! | `#[expected(todo = outline)]` | the outline | not compared by value **yet** |

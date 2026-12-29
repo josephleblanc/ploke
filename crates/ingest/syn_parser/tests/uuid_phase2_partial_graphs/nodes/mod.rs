@@ -1,62 +1,10 @@
-//! # Node Test Coverage Gaps and Future Work
+//! Tests of the nodes that one file gives, before files are merged.
 //!
-//! This document summarizes areas where the node-specific tests within this module
-//! (using the `paranoid_test_fields_and_values!` macro) have known coverage gaps
-//! or areas for future improvement, based on the analysis in individual test files
-//! (`consts.rs`, `statics.rs`, `functions.rs`, `imports.rs`, `modules.rs`).
+//! The expected values are in the tables of `ploke-test-tables`, one file for each kind of node. `ledger.rs` finds
+//! items without a row, `changes.rs` shows that a row notices every wrong value, and `macro_calls.rs` has what is no
+//! node and so has no table. The other files name single rows, and say what a node leaves out.
 //!
-//! ## Common Gaps Across Node Types:
-//!
-//! *   **`#[cfg]` Attributes:** Consistently poor coverage. Fixtures and tests are needed for
-//!     items declared with various `#[cfg(...)]` attributes to ensure correct parsing
-//!     and ID generation based on CFG context.
-//! *   **Attributes:** Coverage is often limited to empty attribute lists or simple examples.
-//!     Tests for items with more complex attributes (multiple attributes, varied arguments)
-//!     are needed.
-//! *   **Docstrings:** Coverage often limited to `None`. Tests for items with actual docstrings
-//!     are needed for `FunctionNode`, etc.
-//! *   **Fields without a value check:** `grep -rn 'expected(todo' src` lists them. The tables in
-//!     `changes.rs` compare everything, also spans and the parts of a node.
-//! *   **Relation Checks:** The macro currently only checks for `SyntacticRelation::Contains`.
-//!     Checks for other potentially relevant relations (like `ModuleImports` for `ImportNode`,
-//!     or relations specific to associated items) are not included.
-//!
-//! ## Specific Node Type Gaps:
-//!
-//! *   **`FunctionNode`:**
-//!     *   Detailed type checking: Verification of specific `TypeId`s or `TypeKind`s for
-//!         parameters and return types is missing.
-//!     *   Parameter/Generic details: Checks for specific parameter names or generic parameter
-//!         details (names, bounds) are missing.
-//!     *   Function kinds: Tests for functions without bodies (trait/extern), `async`, `const`,
-//!         and `unsafe` functions are needed.
-//! *   **`ImportNode`:**
-//!     *   Visibility: Tests for `use` statements with explicit visibility (`pub`, `pub(crate)`,
-//!         `pub(in path)`) are missing.
-//! *   **`StaticNode`:**
-//!     *   Missing detailed tests: Several `static` items from the fixture lack detailed field checks.
-//!     *   Visibility: `VisibilityKind::Crate` is not covered by detailed tests.
-//!     *   Associated statics: Not currently tested (and may not be applicable).
-//! *   **`ModuleNode`:**
-//!     *   Visibility: `VisibilityKind::Restricted` (e.g., `pub(in path)`) is not explicitly tested.
-//!     *   `exports` field: Population of re-exported items is a Phase 3 concern and not tested in Phase 2.
-//!     *   `ModuleKind::Declaration.resolved_definition`: This link to a definition is established in Phase 3 and not tested in Phase 2.
-//!     *   `RelationKind::ModuleDeclarationResolvesToDefinition`: This relation is established in Phase 3.
-//!     *   `extern crate` items: Ensuring `extern crate` statements are correctly reflected in `items_count` and lead to `ImportNode` creation.
-//!     *   `#[cfg_attr(..., path = "...")]`: Modules declared with conditional path attributes.
-//! *   **`TraitNode`:**
-//!     *   Detailed method checks: Verification of specific method names, parameter details (count, `is_self`, type via `TypeId` lookup), return type details (presence, `TypeId` lookup), and docstrings for individual methods is missing (currently only `methods_count` is checked).
-//!     *   Detailed supertrait checks: Verification of specific `TypeId`s of supertraits and their resolved names/paths (e.g., knowing a trait inherits from `SimpleTrait` specifically) is missing (currently only `super_traits_count` is checked).
-//!     *   Generic parameter details: Checks for specific generic parameter names, kinds (type, lifetime, const), or bounds for trait generics are missing (currently only `generic_params_count` is checked).
-//!     *   `cfgs`: Coverage is poor; all tested traits currently have no `cfg` attributes.
-//!     *   Associated types/consts: These are not direct fields on `TraitNode`. Methods related to them are part of `methods_count`.
-//!     *   `unsafe` flag: `TraitNode` does not currently have an `is_unsafe` field; if added, tests would be needed.
-//!
-//! ## General Notes:
-//!
-//! This list focuses on gaps identified in the refactored tests using the macro framework.
-//! Other node types not yet refactored (e.g., `StructNode`, `TraitNode`) will
-//! require similar analysis once updated.
+//! Types are not compared here: `uuid_phase3_resolution/type_relations_v2.rs` checks what is in each place for a type.
 
 // -- Files that have been updated for the new typed id system are here:
 mod consts;
@@ -83,6 +31,7 @@ mod macros;
 mod changes;
 mod hashes;
 mod ledger;
+mod macro_calls;
 
 /// A mark `checked_by` on a field of a node promises that another test checks the value. This names that test, or the
 /// function that all of its cases go through. A new kind of mark does not compile without an answer here.
@@ -105,6 +54,7 @@ fn the_checks_behind_the_marks_exist() {
             }
             CheckedBy::OwnRow => {
                 let _ = ledger::assert_complete;
+                modules::the_imports_of_a_module_are_those_of_the_graph();
             }
             CheckedBy::NeverFilled => modules::no_module_has_exports(),
         }

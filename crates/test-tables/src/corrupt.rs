@@ -21,7 +21,10 @@ const TYPES: [&str; 8] = [
 ];
 
 /// Lists of items that have rows of their own. This row only has their names.
-const ITEMS: [&str; 3] = ["methods", "assoc_consts", "assoc_types"];
+const ITEMS: [&str; 4] = ["methods", "assoc_consts", "assoc_types", "imports"];
+
+/// Fields that hold IDs of other nodes. This row has the names of those nodes, or says that there is none.
+const NODES: [&str; 3] = ["items", "owner", "resolved_definition"];
 
 /// One change, in the place `pointer` of the JSON of a node.
 struct Change {
@@ -120,12 +123,15 @@ impl Changes {
             self.add(pointer, vec![here(Value::Null)]);
             self.found.last_mut().expect("just added").is_null = true;
         }
-        // These three are compared as one value.
+        // These are compared as one value.
         match field {
-            "span" => {
+            "span" | "declaration_span" => {
                 let end = |index: usize| value[index].as_u64().expect("a number");
                 self.add(pointer, vec![here(json!([end(0) + 1, end(1)]))]);
-                self.add(pointer, vec![here(json!([end(0), end(1) - 1]))]);
+                self.add(
+                    pointer,
+                    vec![here(json!([end(0), end(1).checked_sub(1).unwrap_or(1)]))],
+                );
                 return;
             }
             "visibility" => {
@@ -133,13 +139,25 @@ impl Changes {
                 return self.add(pointer, tries);
             }
             "tracking_hash" => return self.add(pointer, vec![here(other_id(value))]),
+            "file_hash" => return self.add(pointer, vec![here(json!([0; 32].to_vec()))]),
+            // Not that of a generic parameter, which has a `kind` for its values.
+            "kind" if path == "kind" => {
+                let tries = [
+                    json!("ExternCrate"),
+                    json!({"UseStatement": "Public"}),
+                    json!("DeclarativeMacro"),
+                    json!({"ProcedureMacro": {"kind": "Derive"}}),
+                ];
+                return self.add(pointer, tries.map(here).into());
+            }
             _ => {}
         }
         if is_id(value) {
             // The ID of the node itself is not in its row: the node is looked up with it.
-            let path = (field == "id" && path != "id").then(|| path.to_string());
+            let is_in_row = NODES.contains(&field) || (field == "id" && path != "id");
+            let path = is_in_row.then(|| path.to_string());
             assert!(
-                field == "id" || TYPES.contains(&field),
+                field == "id" || NODES.contains(&field) || TYPES.contains(&field),
                 "`{field}` holds an ID. Who checks it?"
             );
             return self.add(pointer, vec![(path, other_id(value))]);
@@ -150,6 +168,9 @@ impl Changes {
                 if TYPES.contains(&field) {
                     // Some kinds never have one, such as a default of a generic parameter of a method.
                     examples.extend(TYPES.iter().flat_map(|field| self.examples_of(field)));
+                }
+                if NODES.contains(&field) {
+                    examples.extend(self.examples_of("id"));
                 }
                 let tries = examples.into_iter().chain([json!("other")]).map(here);
                 self.add(pointer, tries.collect());
@@ -164,8 +185,9 @@ impl Changes {
                     // parameter.
                     let is_variant = name.starts_with(|first: char| first.is_ascii_uppercase());
                     let path = match path {
-                        _ if is_variant || name == "kind" => path.to_string(),
+                        _ if is_variant => path.to_string(),
                         "" => name.clone(),
+                        _ if name == "kind" => path.to_string(),
                         _ => format!("{path}.{name}"),
                     };
                     let field = if is_variant { field } else { name };
@@ -176,10 +198,10 @@ impl Changes {
     }
 
     fn collect_list(&mut self, list: &[Value], path: &str, pointer: &str, field: &str) {
-        // Of a list of types a table only has the number, so a report names the list.
+        // Of a list of types a table only has the number, so a report names the list. That of `exports` is always 0.
         let at = |index: usize, value: &Value| match is_id(value) || is_type_bound(value) {
-            true => Some(path.to_string()),
-            false => Some(format!("{path}[{index}]")),
+            true if !NODES.contains(&field) => Some(path.to_string()),
+            _ => Some(format!("{path}[{index}]")),
         };
         if let [rest @ .., last] = list {
             self.add(pointer, vec![(at(rest.len(), last), json!(rest))]);
@@ -187,6 +209,9 @@ impl Changes {
         let mut more = list.to_vec();
         for example in self.examples_of(field) {
             more.extend(example.as_array().into_iter().flatten().cloned());
+        }
+        if field == "exports" {
+            more.extend(self.examples_of("id"));
         }
         more.push(json!("other"));
         let longer = more.iter().map(|extra| {
@@ -202,9 +227,14 @@ impl Changes {
                 continue;
             }
             // An attribute is compared as one value, and of an item that has a row only the name.
-            if field == "attributes" || ITEMS.contains(&field) {
+            if ["attributes", "file_attrs"].contains(&field) || ITEMS.contains(&field) {
                 let mut other = value.clone();
-                other["name"] = json!("other");
+                let name = if field == "imports" {
+                    "visible_name"
+                } else {
+                    "name"
+                };
+                other[name] = json!("other");
                 self.add(&pointer, vec![(Some(path), other)]);
             } else {
                 self.collect(value, &path, &pointer, field);
