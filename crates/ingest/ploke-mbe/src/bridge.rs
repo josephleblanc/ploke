@@ -1,0 +1,164 @@
+//! Reading tokens with `syn`, and finding the way back from what it read to the tokens.
+//!
+//! `syn` reads the tokens of `proc_macro2`, whose spans are places in a text. Tokens of a macro and of its call have
+//! no text in common, so token `i` gets the place of character `i` in a filler. The bytes of a span are then a range
+//! of token numbers. `tests/filler_positions.rs` shows that this holds.
+
+use std::mem::{replace, take};
+use std::ops::Range;
+
+use proc_macro2::{
+    Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree, token_stream,
+};
+use syn::parse::{ParseStream, Parser};
+use thiserror::Error;
+
+use crate::spans::with_own_spans;
+use crate::token::{Bracket, Form, Token, TokenKind, is_joined};
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum BridgeError {
+    #[error("token {token} opens or closes a group that has no other end")]
+    Unbalanced { token: usize },
+    /// `token` is `None` at the end of the tokens.
+    #[error("cannot parse the tokens at {token:?}: {message}")]
+    Syntax {
+        token: Option<usize>,
+        message: String,
+    },
+}
+
+/// Reads tokens with `syn`. `read` must take all of them.
+///
+/// Nothing that `syn` makes can leave `read`, as its positions end with it. Inside, [`token_range`] gives them.
+pub fn parse_tokens<R: Send>(
+    tokens: &[Token],
+    read: impl FnOnce(ParseStream) -> syn::Result<R> + Send,
+) -> Result<R, BridgeError> {
+    with_own_spans(|| {
+        let stream = to_stream(tokens)?;
+        read.parse2(stream).map_err(|error| BridgeError::Syntax {
+            token: span_range(error.span()).map(|range| range.start),
+            message: error.to_string(),
+        })
+    })
+}
+
+/// Which tokens a part of the syntax tree was read from. Ends of invisible groups at its two ends are left out, so a
+/// range may hold only one end of such a group.
+///
+/// `None` if the part has no tokens, such as absent generics, or if its first or last was not read but made by `syn`.
+/// Only for parts that [`parse_tokens`] read, and only inside its `read`.
+pub fn token_range(part: &impl quote::ToTokens) -> Option<Range<usize>> {
+    // Not `part.span()`: that gives the first token alone if the last one has no position.
+    let mut trees = part.to_token_stream().into_iter();
+    let first = trees.next()?.span();
+    let last = trees.last().map_or(first, |tree| tree.span());
+    Some(span_range(first)?.start..span_range(last)?.end)
+}
+
+/// Every place in the filler has at least one character. A span without a place has none.
+fn span_range(span: Span) -> Option<Range<usize>> {
+    let range = span.byte_range();
+    (!range.is_empty()).then_some(range)
+}
+
+/// Places for the tokens, and the literals among them, lexed as one text: each lexing adds a text to the list.
+struct Filler {
+    places: Literal,
+    literals: token_stream::IntoIter,
+}
+
+impl Filler {
+    fn new(tokens: &[Token]) -> Self {
+        let mut text = "1".repeat(tokens.len().max(1));
+        for token in tokens {
+            if let Some(TokenKind::Literal(literal)) = token.kind() {
+                text.push(' ');
+                text.push_str(literal);
+            }
+        }
+        let lexed: TokenStream = text.parse().expect("literals can be lexed again");
+        let mut literals = lexed.into_iter();
+        let Some(TokenTree::Literal(places)) = literals.next() else {
+            unreachable!("the text starts with a number");
+        };
+        Self { places, literals }
+    }
+
+    fn place(&self, index: usize) -> Span {
+        let place = self.places.subspan(index..index + 1);
+        place.expect("a digit for each token")
+    }
+}
+
+fn to_stream(tokens: &[Token]) -> Result<TokenStream, BridgeError> {
+    let mut filler = Filler::new(tokens);
+    let mut trees = Vec::new();
+    // For each open group: what came before it, its delimiter, and the number of its opening one.
+    let mut outer = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        let place = filler.place(index);
+        match &token.0 {
+            Form::FragmentStart => outer.push((take(&mut trees), Delimiter::None, index)),
+            Form::Written(TokenKind::Open(bracket), _) => {
+                outer.push((take(&mut trees), delimiter(*bracket), index));
+            }
+            Form::FragmentEnd | Form::Written(TokenKind::Close(_), _) => {
+                let wanted = match token.kind() {
+                    Some(TokenKind::Close(bracket)) => delimiter(*bracket),
+                    _ => Delimiter::None,
+                };
+                let matching = outer.pop().filter(|(_, opened, _)| *opened == wanted);
+                let (before, _, open) = matching.ok_or(BridgeError::Unbalanced { token: index })?;
+                let inside = replace(&mut trees, before).into_iter().collect();
+                let ends = filler.place(open).join(place);
+                let mut group = Group::new(wanted, inside);
+                group.set_span(ends.expect("one filler holds both"));
+                trees.push(TokenTree::Group(group));
+            }
+            Form::Written(TokenKind::Ident(text), _) => trees.push(word(text, place).into()),
+            Form::Written(TokenKind::Lifetime(text), _) => {
+                trees.push(punct('\'', Spacing::Joint, place));
+                trees.push(word(&text[1..], place).into());
+            }
+            Form::Written(TokenKind::Punct(char, _), _) => {
+                let spacing = match is_joined(token, tokens.get(index + 1)) {
+                    true => Spacing::Joint,
+                    false => Spacing::Alone,
+                };
+                trees.push(punct(*char, spacing, place));
+            }
+            Form::Written(TokenKind::Literal(_), _) => {
+                let mut literal = filler.literals.next().expect("one for each literal");
+                literal.set_span(place);
+                trees.push(literal);
+            }
+        }
+    }
+    match outer.pop() {
+        Some((_, _, open)) => Err(BridgeError::Unbalanced { token: open }),
+        None => Ok(trees.into_iter().collect()),
+    }
+}
+
+fn delimiter(bracket: Bracket) -> Delimiter {
+    match bracket {
+        Bracket::Round => Delimiter::Parenthesis,
+        Bracket::Square => Delimiter::Bracket,
+        Bracket::Curly => Delimiter::Brace,
+    }
+}
+
+fn punct(char: char, spacing: Spacing, place: Span) -> TokenTree {
+    let mut punct = Punct::new(char, spacing);
+    punct.set_span(place);
+    punct.into()
+}
+
+fn word(text: &str, place: Span) -> Ident {
+    match text.strip_prefix("r#") {
+        Some(name) => Ident::new_raw(name, place),
+        None => Ident::new(text, place),
+    }
+}

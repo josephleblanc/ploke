@@ -1,14 +1,18 @@
 # `ploke-mbe`
 
 `ploke-mbe` is a ploke-local declarative macro crate intended to support
-restricted `macro_rules!` parsing and later structural expansion for
-`syn_parser`.
+`macro_rules!` parsing and later structural expansion for `syn_parser`.
 
-The initial implementation is intentionally narrow:
+- `Piece` lexes a part of a file into flat tokens. Each token knows its bytes,
+  and all of it is `Send`.
+- `DeclarativeMacro` reads the rules of a `macro_rules!` as rustc does. A rule
+  that cannot be read stays in its place, with the reason.
+- `parse_tokens` reads tokens of any origin with `syn`, and `token_range` tells
+  which tokens an item was read from.
+- `InCall` tells whether an item of an expansion was written in the call, and
+  which attributes the macro added.
 
-- parse `macro_rules!` definitions into a ploke-local IR
-- preserve enough structure for future matching/transcription
-- expose helpers for identifying top-level structural items
+It does not yet perform macro expansion: the matcher and the transcriber are
+missing.
 
-It does not yet perform macro expansion.
-
+`examples/registry.rs` tries all of this on every Rust file of a folder.
