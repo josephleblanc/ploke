@@ -333,6 +333,37 @@ The same two files hold 5 more tests behind `not(type_bearing_ids)`, which is a 
 
 ---
 
+## 7. State after steps 1 to 7 (2026-12-29)
+
+TM is `syn_parser/tests/uuid_phase3_resolution/type_meaning.rs`, TF is `ploke-db/tests/unit/type_facts.rs`, `ROWS` is `ploke-db/tests/unit/source_to_rows.txt`, and "round trip" is `syn_parser/src/parser/visitor/type_round_trip.rs`, which prints each node and compares it with the source.
+
+| Finding | State | Proof, or what is left |
+|---|---|---|
+| 3.1 two types, one ID | repaired in the parser; **open in the store** | TM `one_id`, all; TF `fn_pointer_alone`, `fn_pointer_second`, `path_arguments`. Two contents for one ID fail the file (`an_id_with_two_contents_fails_the_file`). The store still replaces a row silently: section 9 of `design-type-ids-wren.md` |
+| 3.2 no endpoint types | repaired in step 7 | The compiler: `TypeUseRecord` takes one kind of owner and one family of types for each role, and `TypeContainsSchema::insert_relation` takes a parent and a `ChildTypeId`. `ROWS` did not change |
+| 3.3 `Self` | repaired | TM `self_type`, all |
+| 3.4 bounds of an associated type | repaired | TM `names::assoc_bound`, `one_id::assoc_bound_ids`; TF `assoc_bound_owner` |
+| 3.5 defaults, types of const parameters | repaired | TF `default_use`, `const_use`, `declaration_roles` |
+| 3.6 `is_fully_qualified` | repaired | TM `names::global_type`, `global_bound`, `global_qualifier`, `library_bound` |
+| 3.7 where-bound on the impl's parameter | repaired | TF `impl_parameter`, `self_parameter`, `trait_parameter`, `own_parameter`, `other_subject` |
+| 3.8 arguments of a projection twice | repaired | TM `parts::projection_arguments`; TF `projection_rows` |
+| 3.9 indices of bounds | repaired | TF `bound_index`, `lifetime_bounds`, `predicates` |
+| 3.10 raw `TypeId` | repaired | The compiler: only `SyntaxNode::new` makes an ID. `trait_source_from_ordinary` still has a `panic!`; both callers pass a plain path, so it cannot be reached |
+| 3.11 `extern crate` | repaired | TM `parts::extern_crate`; TF `extern_crate` |
+| 3.12 base ID is public | repaired in step 7 | The compiler: `base_id` of the target families is visible only beside the IDs, and a raw `TypeId` can no longer be written to the database |
+| 3.13 roles in two lists | repaired | One list, `type_use_roles!`, that `ploke-db` reads |
+| 3.14 conversions | in part | `TypeSourceId` to `TraitTypeSourceId` is a `From` since step 7. **Open:** `TypeSourceId`, `OrdinaryTypeDefId`, `TypeUseOwnerId`, `GenericRelation`, `AnyGenericParamId`, `ConstGenericParamNodeId` and `LifetimeGenericParamNodeId` are used by nothing. They are the owner's design of 2026-05-04 (`271a9ce4c`), so removing them is a question |
+| 3.15 `kind` of lifetimes and consts | repaired in step 7 | `ROWS`, seen to fail before |
+| 3.15 array length | repaired | TM `parts::array_lengths`; TF `literal_sizes`, `expression_sizes` |
+| 3.15 shared roles | **open** | A free and an associated const share `ConstType`, an alias and an associated type `TypeAliasTarget`; only the owner tells them apart. New role names would change stored rows and queries |
+| 3.15 limits of the resolver | **open** | 128 pending items and 4096 steps, with an error. No downloaded package reaches them. Raising them accepts more, so it is a question |
+| 4 lost by the parser | repaired, but for one | Round trip; TM `parts`, `names::primitive_name`, `primitive_order`; TF `bound_rows`, `words_before_fn`, `words_before_impl_and_trait`, `default_of_const`, `pointer_parts`, `predicates`. **Open:** foreign, impl and trait items that `syn` keeps as verbatim are skipped (`code_visitor.rs`, three `_ => {}`). An error would refuse packages that parse today, so it is a question |
+| 4 `where A = B` | repaired | `no_edition_reads_a_predicate_of_equality` |
+| 4 lost after the parser | in part | **Open:** no stored row for an unresolved type; no link for the lifetimes of `'a: 'b`; `N` in `A<N>` is stored as a type (TM `names::const_argument`, ignored) |
+| 5.3 tests that run only without the feature | repaired | TM `resolver_cases::math_operation_return`, `trait_argument`; `visitor/item_types.rs` for aliases and unions |
+
+---
+
 ## Not read, or only in part
 - `DB/src/type_graph.rs` from about 460 on and `fixed_rules.rs`: only function names and matches.
 - `tests/common/type_use_resolution.rs`, and the bodies in `common/type_relation_resolution.rs`: only signatures.

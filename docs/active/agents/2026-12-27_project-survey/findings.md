@@ -658,12 +658,12 @@ The same fault in the library tests: `insert_rust_item_stages_file_scope_edit` r
 
 **F107. The database cache of `ploke-eval` did not notice the new tables and IDs.** An old cached database was opened, and then lookups and searches failed with an error. *Fixed 2026-12-29:* `STARTING_DB_CACHE_VERSION` is 5, before 4, so each task is indexed once more. Raise it with every change to the stored tables, the IDs or what gets indexed.
 
-**F108. Values that are stored wrongly or not at all.** Found 2026-12-29 by printing every table for a small package (`source_to_rows.rs` in `ploke-db`) and reading the rows against the source. *Proved. Not fixed.*
+**F108. Values that are stored wrongly or not at all.** Found 2026-12-29 by printing every table for a small package (`source_to_rows.rs` in `ploke-db`) and reading the rows against the source. *Proved. Fixed, except `import.vis_kind`: the types in steps 1 to 6 of `design-type-ids-wren.md`, `kind` in step 7.*
 - `generic_lifetime.kind` and `generic_const.kind` are always `"Type"` (`transform/secondary_nodes.rs`). No query in the workspace reads them.
 - `import.vis_kind` of `extern crate` is always `"public"` (`transform/imports.rs`). The parser treats the same import as private, and `ImportKind::ExternCrate` has no place for a `pub`.
 - `array_type.size` is a number only for a literal. For `[T; N]` it is empty, although the parser has the text.
 - Of `Trait<Name = u8, SIDES = 1>` only `u8` is kept: neither the name nor the constant (`visitor/type_processing.rs`). Lifetime arguments and the default of a const parameter are left out too.
-The first two are left out of the expected rows of the test, so it does not call them right. Rows that methods lack are F40.
+`import.vis_kind` is left out of the expected rows of the test, so it does not call it right. Rows that methods lack are F40.
 
 **F109. `use a::b::{self}` also links to a function named `b`.** `self` in braces imports only the module. In `rayon-core`, `use crate::broadcast::{self, …}` links to the module and to the function `broadcast`. Found 2026-12-29 by comparing links with rustdoc's output for 9 crates. *Proved. Not fixed.*
 
