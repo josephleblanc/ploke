@@ -173,7 +173,9 @@ Goal: every node kind and every one of its values, every edge kind and its endpo
 
 Limit: this covers every kind, value and known edge case, not every combination that Rust allows.
 
-## Phase 9: typed type IDs (owner, 2026-12-29; wait for the go-ahead)
+## Phase 9: typed type IDs (owner, 2026-12-29)
+
+**Done 2026-12-29** but for removing the flag, which comes later. See F126, [design-type-ids.md](design-type-ids.md) and the log in [RUN.md](RUN.md).
 
 - [ ] 9.1 Review `type_ids.rs`, `type_families.rs`, `type_nodes`, `type_processing.rs`, `type_resolution_v2.rs` and `transform/type_graph.rs` against the standard of `ids/internal/mod.rs`. A first reading found:
   - Good: private inner ID, `From` for widening and `TryFrom` for narrowing, relation endpoints typed as for nodes. The broad `AnyNodeId` in the resolver, criticised in the May review, is now `TypeResolutionScopeOwnerId`

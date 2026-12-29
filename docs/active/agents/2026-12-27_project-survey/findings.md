@@ -660,7 +660,7 @@ Now: `extern crate` keeps its visibility, `array_type.length` is the text, and `
 
 **F109. `use a::b::{self}` also links to a function named `b`.** `self` in braces imports only the module. In `rayon-core`, `use crate::broadcast::{self, …}` links to the module and to the function `broadcast`. Found 2026-12-29 by comparing links with rustdoc's output for 9 crates. *Proved. Not fixed.*
 
-**F110. The tests of `syn_parser` do not compile with its default features.** `tests/common/type_use_resolution.rs` and others import `resolve::type_resolution`, removed in `2bda59c9b` (2026-06-07). They compile only with `typed_type_graph`, which switches off the tests of type aliases and unions, so those run in neither setting. *Proved with `cargo check`. Not fixed; see phase 8 in TASKS.md.*
+**F110. The tests of `syn_parser` do not compile with its default features.** `tests/common/type_use_resolution.rs` and others import `resolve::type_resolution`, removed in `2bda59c9b` (2026-06-07). They compile only with `typed_type_graph`, which switches off the tests of type aliases and unions, so those run in neither setting. *Proved with `cargo check`. Fixed 2026-12-29: `typed_type_graph` is a default feature.*
 
 **F111. A rescan costs more than indexing the whole crate again.** Found 2026-12-29 with the measuring program, release build, one comment added to `src/lib.rs`:
 
