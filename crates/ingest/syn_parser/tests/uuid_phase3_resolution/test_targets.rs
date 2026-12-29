@@ -748,3 +748,75 @@ pub use tool::*;
         .collect();
     assert_eq!(of_tool, ["use crate::Tool -> crate::tool::Tool (Struct)"]);
 }
+
+/// The traits that the paths in a package lead to, as `path -> name`.
+fn linked_traits(output: &ParserOutput) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types resolve");
+    let links = reports[0].relations.iter().filter_map(|link| match link {
+        TypeRelation::Trait { source, target } => {
+            let mut types = graph.type_graph().iter();
+            let node = types.find(|node| node.id().uuid() == source.uuid());
+            let Some(TypeNode::TraitRef(node)) = node else {
+                panic!("a trait link that starts at {node:?}");
+            };
+            let target = graph.find_node_unique(target.as_any()).expect("the trait");
+            Some(format!("{} -> {}", node.path.join("::"), target.name()))
+        }
+        _ => None,
+    });
+    let mut links: Vec<_> = links.collect();
+    links.sort();
+    links
+}
+
+#[test]
+fn a_trait_path_that_starts_with_two_colons_is_linked_everywhere() {
+    let manifest = |edition: &str| {
+        format!("[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n")
+    };
+    for (edition, path) in [("2015", "::shapes::Lit"), ("2021", "::lamps::shapes::Lit")] {
+        let source = format!(
+            "pub mod shapes {{ pub trait Lit {{ type T; }} }}
+pub struct Lamp;
+pub fn bound<L: {path}>(_: L) {{}}
+pub fn clause<L>(_: L) where L: {path} {{}}
+pub fn object(_: &{path}<T = u8>) {{}}
+pub fn some(_: Lamp) -> <Lamp as {path}>::T {{}}
+impl {path} for Lamp {{ type T = (); }}
+"
+        );
+        let source = source.replace("&::", "&dyn ::");
+        // Only this line lets a library use its own name.
+        let source = format!("extern crate self as lamps;\n{source}");
+        let files = [("src/lib.rs", &*source)];
+        let output = parse_with(&manifest(edition), &files).expect("the package parses");
+        assert_eq!(
+            linked_traits(&output),
+            vec![format!("{path} -> Lit"); 5],
+            "{edition}"
+        );
+    }
+}
+
+#[test]
+fn a_name_behind_a_qualifier_is_not_looked_up_in_scope() {
+    let source = "pub trait Of { type T; }\npub fn f<T, S: Of>(t: <S as Of>::T) {}\n";
+    let output = parse(&[("src/lib.rs", source)]).expect("the package parses");
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types resolve");
+    let ordinary = reports[0].relations.iter().filter_map(|link| match link {
+        TypeRelation::Ordinary { source, .. } => {
+            let mut types = graph.type_graph().iter();
+            types.find(|node| node.id().uuid() == source.uuid())
+        }
+        _ => None,
+    });
+    let names: Vec<_> = ordinary
+        .map(|node| match node {
+            TypeNode::Named(node) => node.path.join("::"),
+            other => panic!("a link that starts at {other:?}"),
+        })
+        .collect();
+    assert_eq!(names, ["S"]);
+}

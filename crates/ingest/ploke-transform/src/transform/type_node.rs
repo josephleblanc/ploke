@@ -1,4 +1,3 @@
-use syn_parser::parser::type_nodes::types_in;
 use tracing::instrument;
 
 use crate::schema::types::*;
@@ -23,10 +22,6 @@ pub(super) fn transform_types(
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (schema.path().to_string(), cozo_path),
-                    (
-                        schema.is_fully_qualified().to_string(),
-                        DataValue::Bool(node.is_fully_qualified),
-                    ),
                 ]);
                 (schema.relation, params)
             }
@@ -159,8 +154,8 @@ pub(super) fn transform_types(
                 ]);
                 (schema.relation, params)
             }
-            TypeNode::TraitBound(node) => {
-                let schema = TraitBoundTypeSchema::SCHEMA;
+            TypeNode::TraitRef(node) => {
+                let schema = TraitRefTypeSchema::SCHEMA;
                 let cozo_path = DataValue::List(
                     node.path
                         .iter()
@@ -170,14 +165,6 @@ pub(super) fn transform_types(
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (schema.path().to_string(), cozo_path),
-                    (
-                        schema.is_fully_qualified().to_string(),
-                        DataValue::Bool(node.is_fully_qualified),
-                    ),
-                    (
-                        schema.related_types().to_string(),
-                        cozo_type_list(types_in(&node.args)),
-                    ),
                 ]);
                 (schema.relation, params)
             }

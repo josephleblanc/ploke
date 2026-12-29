@@ -16,7 +16,7 @@ pub fn create_and_insert_types(db: &Db<MemStorage>) -> Result<(), TransformError
     RawPointerTypeSchema::SCHEMA.create_and_insert(db)?;
     TraitObjectTypeSchema::SCHEMA.create_and_insert(db)?;
     ImplTraitTypeSchema::SCHEMA.create_and_insert(db)?;
-    TraitBoundTypeSchema::SCHEMA.create_and_insert(db)?;
+    TraitRefTypeSchema::SCHEMA.create_and_insert(db)?;
     ParenTypeSchema::SCHEMA.create_and_insert(db)?;
     MacroTypeSchema::SCHEMA.create_and_insert(db)?;
     TypeArgumentSchema::SCHEMA.create_and_insert(db)?;
@@ -28,7 +28,6 @@ define_schema!(NamedTypeSchema {
     "named_type",
     type_id: "Uuid",
     path: "[String]",
-    is_fully_qualified: "Bool",
 });
 
 define_schema!(ReferenceTypeSchema {
@@ -100,12 +99,10 @@ define_schema!(ImplTraitTypeSchema {
     trait_bounds: "[Uuid]?",
 });
 
-define_schema!(TraitBoundTypeSchema {
-    "trait_bound_type",
+define_schema!(TraitRefTypeSchema {
+    "trait_ref_type",
     type_id: "Uuid",
     path: "[String]",
-    is_fully_qualified: "Bool",
-    related_types: "[Uuid]?"
 });
 
 define_schema!(ParenTypeSchema {

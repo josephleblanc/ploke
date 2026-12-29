@@ -1,6 +1,6 @@
 use super::state::VisitorState;
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
-use crate::parser::utils::convert_type_syn1_to_syn2;
+use crate::parser::utils::{convert_path_syn1_to_syn2, convert_type_syn1_to_syn2};
 use quote::ToTokens;
 
 /// Gets or creates a TypeId for a given syn1::Type.
@@ -30,10 +30,9 @@ pub(crate) fn get_or_create_trait_bound_type(
 }
 
 /// The trait of an `impl`.
-pub(crate) fn get_or_create_trait_type(
+pub(crate) fn get_or_create_trait_ref(
     state: &mut VisitorState,
-    ty: &syn1::Type,
+    path: &syn1::Path,
 ) -> TraitTypeUseId {
-    let syn2_ty = convert_type_syn1_to_syn2(ty);
-    super::type_processing::get_or_create_trait_type(state, &syn2_ty)
+    super::type_processing::get_or_create_trait_ref(state, &convert_path_syn1_to_syn2(path))
 }

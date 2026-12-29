@@ -255,7 +255,7 @@ fn check_generic_params(
             let bound_type_id = bounds[0];
             let bound_type_node = find_type_node(&graph_data.graph, bound_type_id);
             assert!(
-                matches!(bound_type_node, TypeNode::TraitBound(node) if node.path == ["std", "fmt", "Display"]),
+                matches!(bound_type_node, TypeNode::TraitRef(node) if node.path == ["std", "fmt", "Display"]),
                 "Expected bound type 'Display', found {:?}",
                 bound_type_node
             );

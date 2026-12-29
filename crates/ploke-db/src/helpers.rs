@@ -171,7 +171,7 @@ fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
 ?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
 ?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
 ?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
-?[kind, value] := type_id = $id, *trait_bound_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[kind, value] := type_id = $id, *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
 ?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
 ?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
 ?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'

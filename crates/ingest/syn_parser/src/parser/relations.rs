@@ -4,8 +4,7 @@ use crate::parser::nodes::{
     AnyGenericParamId, AssociatedItemNodeId, ConstGenericParamNodeId, EnumNodeId, FieldNodeId,
     GenericParamOwnerId, ImplNodeId, ImportNodeId, InitializerId, ModuleNodeId,
     OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StructNodeId,
-    TraitNodeId, TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId,
-    VariantNodeId,
+    TraitNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -25,7 +24,7 @@ pub enum RelationConversionError {
 ///
 /// ```text
 /// Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-/// Trait    ⊆ TraitTypeSourceId    × TraitTypeTargetId
+/// Trait    ⊆ TraitRefId    × TraitTypeTargetId
 /// ```
 ///
 /// The relation is constructed only after the resolver has proven both endpoint
@@ -43,7 +42,7 @@ pub enum TypeRelation {
     /// Trait-position resolution, such as `impl Display for T`,
     /// `trait T: Display`, or a bound `U: Display`.
     Trait {
-        source: TraitTypeSourceId,
+        source: TraitRefId,
         target: TraitTypeTargetId,
     },
 }
@@ -80,11 +79,11 @@ pub enum GenericRelation {
     /// `T: Display`.
     ///
     /// ```text
-    /// TypeBound ⊆ TypeGenericParamNodeId × TraitTypeSourceId
+    /// TypeBound ⊆ TypeGenericParamNodeId × TraitRefId
     /// ```
     TypeBound {
         source: TypeGenericParamNodeId,
-        target: TraitTypeSourceId,
+        target: TraitRefId,
     },
     /// A type generic parameter has a default type occurrence, such as
     /// `T = Vec<u8>`.

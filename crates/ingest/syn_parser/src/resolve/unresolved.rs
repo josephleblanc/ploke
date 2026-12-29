@@ -15,8 +15,7 @@ use crate::parser::{
     nodes::{
         AnyTypeId, AsAnyNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
         ImportKind, ImportNode, ImportNodeId, InitializerId, MacroCallOwner, MacroTypeId,
-        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId,
-        TypeDefNode,
+        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -44,7 +43,7 @@ pub struct UnresolvedType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum UnresolvedTypeSource {
     Ordinary(OrdinaryTypeSourceId),
-    Trait(TraitTypeSourceId),
+    Trait(TraitRefId),
     Macro(MacroTypeId),
 }
 

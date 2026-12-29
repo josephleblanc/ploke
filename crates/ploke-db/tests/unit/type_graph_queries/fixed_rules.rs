@@ -28,9 +28,6 @@ fn target_paths_recursive_query(owner_id: uuid::Uuid) -> String {
         ordinary_target[target_id] := *type_alias {{ id: target_id @ 'NOW' }}
         ordinary_target[target_id] := *generic_type {{ id: target_id @ 'NOW' }}
 
-        trait_source[source_id] := *named_type {{ type_id: source_id @ 'NOW' }}
-        trait_source[source_id] := *trait_bound_type {{ type_id: source_id @ 'NOW' }}
-
         valid_type_relation[source_id, target_id, relation_kind] :=
             *type_relation {{ source_id, target_id, relation_kind @ 'NOW' }},
             relation_kind = "Ordinary",
@@ -40,7 +37,7 @@ fn target_paths_recursive_query(owner_id: uuid::Uuid) -> String {
         valid_type_relation[source_id, target_id, relation_kind] :=
             *type_relation {{ source_id, target_id, relation_kind @ 'NOW' }},
             relation_kind = "Trait",
-            trait_source[source_id],
+            *trait_ref_type {{ type_id: source_id @ 'NOW' }},
             *trait {{ id: target_id @ 'NOW' }}
 
         roots[type_use_id, owner_id, root_type_id] :=
@@ -87,9 +84,6 @@ fn target_paths_fixed_rule_query(owner_id: uuid::Uuid) -> String {
         ordinary_target[target_id] := *type_alias {{ id: target_id @ 'NOW' }}
         ordinary_target[target_id] := *generic_type {{ id: target_id @ 'NOW' }}
 
-        trait_source[source_id] := *named_type {{ type_id: source_id @ 'NOW' }}
-        trait_source[source_id] := *trait_bound_type {{ type_id: source_id @ 'NOW' }}
-
         valid_type_relation[source_id, target_id, relation_kind] :=
             *type_relation {{ source_id, target_id, relation_kind @ 'NOW' }},
             relation_kind = "Ordinary",
@@ -99,7 +93,7 @@ fn target_paths_fixed_rule_query(owner_id: uuid::Uuid) -> String {
         valid_type_relation[source_id, target_id, relation_kind] :=
             *type_relation {{ source_id, target_id, relation_kind @ 'NOW' }},
             relation_kind = "Trait",
-            trait_source[source_id],
+            *trait_ref_type {{ type_id: source_id @ 'NOW' }},
             *trait {{ id: target_id @ 'NOW' }}
 
         roots[type_use_id, owner_id, root_type_id] :=

@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! Trait    ⊆ TraitTypeSourceId    × TraitTypeTargetId
+//! Trait    ⊆ TraitRefId           × TraitTypeTargetId
 //! ```
 //!
 //! Test cases name a source slot, optionally select a named terminal inside a
@@ -21,8 +21,8 @@ use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNode, AssocTypeNodeId, FieldNode,
-    OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitTypeSourceId,
-    TraitTypeTargetId, TypeDefNode, TypeGenericParamNodeId,
+    OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitRefId, TraitTypeTargetId,
+    TypeDefNode, TypeGenericParamNodeId,
 };
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::types::{GenericParamNode, TypeNode, TypeWherePredicate};
@@ -33,7 +33,7 @@ use super::resolution::find_item_id_by_path_name_kind_checked;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TypeRelationSource {
     Ordinary(OrdinaryTypeSourceId),
-    Trait(TraitTypeSourceId),
+    Trait(TraitRefId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,7 +173,7 @@ pub enum ExpectedTypeRelation<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceSlotRoot {
     Ordinary(OrdinaryTypeUseId),
-    Trait(TraitTypeSourceId),
+    Trait(TraitRefId),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -534,10 +534,7 @@ impl<'a> FixtureGraphView<'a> {
         }
     }
 
-    fn trait_source(
-        self,
-        selector: TraitSourceSelector<'_>,
-    ) -> Result<TraitTypeSourceId, SynParserError> {
+    fn trait_source(self, selector: TraitSourceSelector<'_>) -> Result<TraitRefId, SynParserError> {
         let owner = self.owner(selector.owner)?;
         let root = self.source_slot_root(owner, selector.slot)?;
 
@@ -1291,13 +1288,12 @@ impl<'a> FixtureGraphView<'a> {
         self,
         root: AnyTypeId,
         path: &[&str],
-    ) -> Result<TraitTypeSourceId, SynParserError> {
+    ) -> Result<TraitRefId, SynParserError> {
         Ok(exactly_one_or_panic(
             self.type_tree_vertices(root)
                 .into_iter()
                 .filter_map(|id| match id {
-                    AnyTypeId::Named(id) => Some(TraitTypeSourceId::from(id)),
-                    AnyTypeId::TraitBound(id) => Some(TraitTypeSourceId::from(id)),
+                    AnyTypeId::TraitRef(id) => Some(id),
                     _ => None,
                 })
                 .filter(|source| self.source_path_matches(AnyTypeId::from(*source), path)),
@@ -1325,7 +1321,7 @@ impl<'a> FixtureGraphView<'a> {
     fn source_path_matches(self, source: AnyTypeId, expected_path: &[&str]) -> bool {
         self.type_node(source).is_some_and(|node| match node {
             TypeNode::Named(node) => path_matches(&node.path, expected_path),
-            TypeNode::TraitBound(node) => path_matches(&node.path, expected_path),
+            TypeNode::TraitRef(node) => path_matches(&node.path, expected_path),
             _ => false,
         })
     }
@@ -1338,7 +1334,7 @@ impl<'a> FixtureGraphView<'a> {
         self.source_path_matches(AnyTypeId::from(type_id), expected_path)
     }
 
-    fn trait_root_path_matches(self, type_id: TraitTypeSourceId, expected_path: &[&str]) -> bool {
+    fn trait_root_path_matches(self, type_id: TraitRefId, expected_path: &[&str]) -> bool {
         self.source_path_matches(AnyTypeId::from(type_id), expected_path)
     }
 

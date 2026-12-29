@@ -168,7 +168,7 @@
 //! StructField   ⊆ StructNodeId            × FieldNodeId
 //! UnionField    ⊆ UnionNodeId             × FieldNodeId
 //! DeclaresParam ⊆ GenericParamOwnerId     × AnyGenericParamId
-//! TypeBound     ⊆ TypeGenericParamNodeId  × TraitTypeSourceId
+//! TypeBound     ⊆ TypeGenericParamNodeId  × TraitRefId
 //! TypeDefault   ⊆ TypeGenericParamNodeId  × OrdinaryTypeUseId
 //! ConstParamType ⊆ ConstGenericParamNodeId × OrdinaryTypeUseId
 //! ```
@@ -195,7 +195,7 @@
 //!
 //! ```text
 //! OrdinaryTypeRelation ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! TraitTypeRelation    ⊆ TraitTypeSourceId    × TraitTypeTargetId
+//! TraitTypeRelation    ⊆ TraitRefId           × TraitTypeTargetId
 //! ```
 //!
 //! This is the foundation for correct-by-construction graph primitives:
@@ -224,15 +224,15 @@ use std::fmt::Display;
 
 pub use type_families::{
     AnyTypeId, OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-    TraitTypeSourceId, TraitTypeTargetId, TryFromAnyTypeError, TryFromOrdinaryTypeDefError,
+    TraitTypeTargetId, TryFromAnyTypeError, TryFromOrdinaryTypeDefError,
     TryFromOrdinaryTypeSourceError, TryFromOrdinaryTypeTargetError, TryFromOrdinaryTypeUseError,
-    TryFromTraitTypeSourceError, TryFromTraitTypeTargetError, TryFromTypeSourceError, TypeSourceId,
+    TryFromTraitTypeTargetError, TryFromTypeSourceError, TypeSourceId,
 };
 pub(in crate::parser) use type_ids::StructuralTypeId;
 pub use type_ids::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
-    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId,
+    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitObjectTypeId,
+    TraitRefId, TupleTypeId,
 };
 pub use type_shapes::{TypeNodeOf, TypeShape};
 pub(in crate::parser) use type_shapes::{TypePlace, WritePart};

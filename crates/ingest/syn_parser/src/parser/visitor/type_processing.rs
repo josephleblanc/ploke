@@ -1,15 +1,15 @@
 use super::state::VisitorState;
-use crate::parser::nodes::{NamedTypeId, TraitTypeSourceId};
+use crate::parser::nodes::NamedTypeId;
 use crate::parser::type_nodes::{
     ArrayType, AssocValue, FunctionType, GenericArg, GenericArgs, ImplTraitType, InferredType,
-    MacroType, NamedType, NeverType, ParenType, RawPointerType, ReferenceType, SegmentArgs,
-    SliceType, TraitBoundType, TraitObjectType, TupleType,
+    MacroType, NamedType, NeverType, ParenType, Qualifier, RawPointerType, ReferenceType,
+    SegmentArgs, SliceType, TraitObjectType, TraitRef, TupleType,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::{
-    GenericArgument, PathArguments, PathSegment, ReturnType, Token, TraitBound, Type,
+    GenericArgument, Path, PathArguments, PathSegment, ReturnType, Token, TraitBound, Type,
     TypeParamBound, TypePath,
 };
 
@@ -82,24 +82,18 @@ fn generic_arg(state: &mut VisitorState, arg: &GenericArgument) -> GenericArg {
     }
 }
 
-pub(crate) fn get_or_create_trait_type(state: &mut VisitorState, ty: &Type) -> TraitTypeUseId {
-    match get_or_create_type(state, ty) {
-        OrdinaryTypeUseId::Named(id) => id.into(),
-        id => panic!("type id {id} is not admissible in trait position"),
-    }
+/// The trait that `path` names, in a bound or in the header of an `impl`.
+pub(crate) fn get_or_create_trait_ref(state: &mut VisitorState, path: &Path) -> TraitTypeUseId {
+    let is_global = path.leading_colon.is_some();
+    let (path, args) = names_and_args(state, is_global, path.segments.iter());
+    state.intern(TraitRef { path, args })
 }
 
 pub(crate) fn get_or_create_trait_bound_type(
     state: &mut VisitorState,
     bound: &TraitBound,
 ) -> TraitTypeUseId {
-    let (path, args) = names_and_args(state, false, bound.path.segments.iter());
-    let id = state.intern(TraitBoundType {
-        path,
-        is_fully_qualified: bound.path.leading_colon.is_some(),
-        args,
-    });
-    TraitTypeSourceId::from(id)
+    get_or_create_trait_ref(state, &bound.path)
 }
 
 /// Lifetimes in `bounds` have no type of their own.
@@ -117,28 +111,33 @@ fn trait_bounds(
 }
 
 fn named_type(state: &mut VisitorState, TypePath { path, qself }: &TypePath) -> NamedTypeId {
-    let is_global = qself.is_none() && path.leading_colon.is_some();
-    let (names, args) = names_and_args(state, is_global, path.segments.iter());
-    let qualified_self = qself.as_ref().map(|of| get_or_create_type(state, &of.ty));
-    let of_trait = qself.as_ref().filter(|of| of.position > 0);
-    let qualified_trait = of_trait.map(|of| {
-        let (path_of_trait, args) =
-            names_and_args(state, false, path.segments.iter().take(of.position));
-        let named = NamedType {
-            path: path_of_trait,
-            is_fully_qualified: path.leading_colon.is_some(),
-            qualified_self: None,
-            qualified_trait: None,
+    let is_global = path.leading_colon.is_some();
+    let mut segments = path.segments.iter();
+    let Some(qself) = qself else {
+        let (path, args) = names_and_args(state, is_global, segments);
+        let qualifier = None;
+        return state.intern(NamedType {
+            path,
             args,
-        };
-        state.intern(named).into()
+            qualifier,
+        });
+    };
+    // In `<S as a::Trait>::X`, `syn` counts the names of the trait and has them in the same path.
+    let self_type = get_or_create_type(state, &qself.ty);
+    let of_trait = (qself.position > 0).then(|| {
+        let names = segments.by_ref().take(qself.position);
+        let (path, args) = names_and_args(state, is_global, names);
+        state.intern(TraitRef { path, args })
+    });
+    let (path, args) = names_and_args(state, false, segments);
+    let qualifier = Some(Qualifier {
+        self_type,
+        of_trait,
     });
     state.intern(NamedType {
-        path: names,
-        is_fully_qualified: qself.is_some(),
-        qualified_self,
-        qualified_trait,
+        path,
         args,
+        qualifier,
     })
 }
 
@@ -227,7 +226,7 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
 mod typed_tests {
     use super::*;
     use crate::discovery::{CrateContext, Dependencies, DevDependencies, Features};
-    use crate::parser::nodes::AnyTypeId;
+    use crate::parser::nodes::{AnyTypeId, TraitRefId};
     use crate::parser::nodes::{GeneratesAnyNodeId as _, ModuleNodeId};
     use crate::parser::type_nodes::{TypeNode, types_in};
     use crate::parser::visitor::ActiveCfg;
@@ -271,6 +270,9 @@ mod typed_tests {
             ("A<'a>", "A<'b>"),
             ("dyn Fn(u8, u16)", "dyn Fn(u8) -> u16"),
             ("dyn I<X: B>", "dyn I<X = impl B>"),
+            ("<S as T<A>>::X", "<S as T>::X"),
+            ("<S as T>::X", "<S>::T::X"),
+            ("::a::B", "a::B"),
         ];
         for (one, other) in pairs {
             let mut state = test_state();
@@ -359,38 +361,26 @@ mod typed_tests {
         // The trait object stores the two bounds in the narrow trait-position
         // family. These are not ordinary type-use roots, even though the
         // containing `dyn ...` expression is an ordinary type use.
-        assert!(
-            trait_object
-                .bounds
-                .iter()
-                .all(|bound| matches!(bound, TraitTypeSourceId::TraitBound(_)))
-        );
+        let _: &[TraitRefId] = &trait_object.bounds;
 
         // Find the `Iterator<Item = Vec<Foo>>` bound so we can inspect the
         // nested associated type value. This checks the distinction between
         // the trait-position bound itself and the ordinary type syntax inside
         // its generic/associated arguments.
-        let iterator_bound =
-            trait_object
-                .bounds
-                .iter()
-                .copied()
-                .find_map(|bound| match bound {
-                    TraitTypeSourceId::TraitBound(id) => state
-                        .code_graph
-                        .type_graph
-                        .iter()
-                        .find_map(|node| match node {
-                            TypeNode::TraitBound(node)
-                                if node.id() == id && node.path == ["Iterator"] =>
-                            {
-                                Some(node)
-                            }
-                            _ => None,
-                        }),
+        let iterator_bound = trait_object
+            .bounds
+            .iter()
+            .copied()
+            .find_map(|bound| {
+                let mut nodes = state.code_graph.type_graph.iter();
+                nodes.find_map(|node| match node {
+                    TypeNode::TraitRef(node) if node.id() == bound && node.path == ["Iterator"] => {
+                        Some(node)
+                    }
                     _ => None,
                 })
-                .expect("Iterator trait bound node");
+            })
+            .expect("Iterator trait bound node");
 
         let GenericArgs::Angle(args) = &iterator_bound.args[0].args else {
             panic!("expected `<..>`");
@@ -411,13 +401,13 @@ mod typed_tests {
 
         // Traversal is the first point where these narrow child families are
         // widened into `AnyTypeId`. For the root trait-object node, that means
-        // its two stored `TraitTypeSourceId` bounds project to
-        // `AnyTypeId::TraitBound(_)` children.
+        // its two stored `TraitRefId` bounds project to
+        // `AnyTypeId::TraitRef(_)` children.
         let widened_children = root.child_type_ids();
         assert!(
             widened_children
                 .iter()
-                .all(|child| matches!(child, AnyTypeId::TraitBound(_)))
+                .all(|child| matches!(child, AnyTypeId::TraitRef(_)))
         );
     }
 }

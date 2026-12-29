@@ -12,7 +12,7 @@ use super::assoc_items::AssocItem;
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::state::VisitorState;
 use super::type_processing::{
-    get_or_create_trait_bound_type, get_or_create_trait_type, get_or_create_type,
+    get_or_create_trait_bound_type, get_or_create_trait_ref, get_or_create_type,
 };
 use crate::parser::graph::GraphAccess;
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
@@ -1875,15 +1875,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let self_type_id = get_or_create_type(self.state, &item_impl.self_ty);
 
         // Process trait type if it's a trait impl
-        let trait_type_id = item_impl.trait_.as_ref().map(|(_, path, _)| {
-            let ty = Type::Path(TypePath {
-                qself: None,
-                path: path.clone(),
-            });
-
-            // Return TraitId
-            get_or_create_trait_type(self.state, &ty)
-        });
+        let trait_type_id = item_impl
+            .trait_
+            .as_ref()
+            .map(|(_, path, _)| get_or_create_trait_ref(self.state, path));
 
         // Process associated items
         let mut methods = Vec::new();

@@ -32,16 +32,15 @@
 //!   ∪ RawPointerTypeId
 //!   ∪ TraitObjectTypeId
 //!   ∪ ImplTraitTypeId
-//!   ∪ TraitBoundTypeId
+//!   ∪ TraitRefId
 //!   ∪ ParenTypeId
 //!   ∪ MacroTypeId
 //!
 //! OrdinaryTypeUseId =
-//!     AnyTypeId ∖ TraitBoundTypeId
+//!     AnyTypeId ∖ TraitRefId
 //!
-//! TypeSourceId         = NamedTypeId ∪ TraitBoundTypeId
+//! TypeSourceId         = NamedTypeId ∪ TraitRefId
 //! OrdinaryTypeSourceId = NamedTypeId
-//! TraitTypeSourceId    = NamedTypeId ∪ TraitBoundTypeId
 //! ```
 //!
 //! `OrdinaryTypeUseId` is intentionally broader than "things that directly
@@ -78,7 +77,7 @@
 //!
 //! ```text
 //! Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! Trait    ⊆ TraitTypeSourceId    × TraitTypeTargetId
+//! Trait    ⊆ TraitRefId           × TraitTypeTargetId
 //! ```
 //!
 //! Some useful subset consequences are encoded directly in conversion APIs:
@@ -86,7 +85,6 @@
 //! ```text
 //! OrdinaryTypeSourceId ⊂ OrdinaryTypeUseId ⊂ AnyTypeId
 //! OrdinaryTypeSourceId ⊂ TypeSourceId
-//! TraitTypeSourceId    = TypeSourceId
 //!
 //! OrdinaryTypeDefId    ⊂ OrdinaryTypeTargetId
 //! OrdinaryTypeTargetId ⊆ AnyNodeId
@@ -100,7 +98,6 @@
 //! OrdinaryTypeUseId    → AnyTypeId
 //! OrdinaryTypeSourceId → OrdinaryTypeUseId
 //! OrdinaryTypeSourceId → TypeSourceId
-//! TraitTypeSourceId    → TypeSourceId
 //! OrdinaryTypeTargetId → AnyNodeId
 //! TraitTypeTargetId    → AnyNodeId
 //! ```
@@ -112,7 +109,6 @@
 //! ```text
 //! AnyTypeId    ⇀ OrdinaryTypeUseId
 //! TypeSourceId ⇀ OrdinaryTypeSourceId
-//! TypeSourceId ⇀ TraitTypeSourceId
 //! ```
 //!
 //! By contrast, no general `TryFrom<AnyNodeId>` should be added here for target
@@ -129,8 +125,8 @@
 use super::{
     AnyNodeId, AnyTypedId, ArrayTypeId, CategoricalTypedId, EnumNodeId, FunctionTypeId,
     ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId, NeverTypeId, ParenTypeId,
-    RawPointerTypeId, ReferenceTypeId, SliceTypeId, StructNodeId, TraitBoundTypeId, TraitNodeId,
-    TraitObjectTypeId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId,
+    RawPointerTypeId, ReferenceTypeId, SliceTypeId, StructNodeId, TraitNodeId, TraitObjectTypeId,
+    TraitRefId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId,
 };
 use crate::parser::nodes::ids::StructuralTypeId;
 use ploke_core::{IdTrait, ItemKind, TypeId};
@@ -159,17 +155,6 @@ impl Display for TryFromOrdinaryTypeSourceError {
 }
 
 impl Error for TryFromOrdinaryTypeSourceError {}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct TryFromTraitTypeSourceError;
-
-impl Display for TryFromTraitTypeSourceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "TraitTypeSourceId variant mismatch")
-    }
-}
-
-impl Error for TryFromTraitTypeSourceError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct TryFromOrdinaryTypeUseError;
@@ -634,7 +619,7 @@ define_structural_type_family!(
         (RawPointer, RawPointerTypeId),
         (TraitObject, TraitObjectTypeId),
         (ImplTrait, ImplTraitTypeId),
-        (TraitBound, TraitBoundTypeId),
+        (TraitRef, TraitRefId),
         (Paren, ParenTypeId),
         (Macro, MacroTypeId),
     ]
@@ -646,13 +631,13 @@ define_structural_type_family!(
     /// Set-theoretically:
     ///
     /// ```text
-    /// OrdinaryTypeUseId = AnyTypeId ∖ TraitBoundTypeId
+    /// OrdinaryTypeUseId = AnyTypeId ∖ TraitRefId
     /// ```
     ///
     /// This is the family used by parser node payloads for ordinary type
     /// positions: function parameters and returns, fields, type aliases, impl
     /// self types, type defaults, and const-generic type declarations. It
-    /// intentionally excludes `TraitBoundTypeId`, which is produced from
+    /// intentionally excludes `TraitRefId`, which is produced from
     /// `TypeParamBound::Trait` and belongs to trait-position syntax rather than
     /// ordinary `syn::Type` syntax.
     ///
@@ -717,7 +702,7 @@ impl TryFrom<AnyTypeId> for OrdinaryTypeUseId {
             AnyTypeId::RawPointer(id) => Ok(Self::RawPointer(id)),
             AnyTypeId::TraitObject(id) => Ok(Self::TraitObject(id)),
             AnyTypeId::ImplTrait(id) => Ok(Self::ImplTrait(id)),
-            AnyTypeId::TraitBound(_) => Err(TryFromOrdinaryTypeUseError),
+            AnyTypeId::TraitRef(_) => Err(TryFromOrdinaryTypeUseError),
             AnyTypeId::Paren(id) => Ok(Self::Paren(id)),
             AnyTypeId::Macro(id) => Ok(Self::Macro(id)),
         }
@@ -732,7 +717,7 @@ define_structural_type_family!(
     /// are traversed through their nested children instead of resolving directly.
     TypeSourceId,
     TryFromTypeSourceError,
-    [(Named, NamedTypeId), (TraitBound, TraitBoundTypeId)]
+    [(Named, NamedTypeId), (TraitRef, TraitRefId)]
 );
 
 define_structural_type_family!(
@@ -810,55 +795,7 @@ impl TryFrom<TypeSourceId> for OrdinaryTypeSourceId {
     fn try_from(value: TypeSourceId) -> Result<Self, Self::Error> {
         match value {
             TypeSourceId::Named(id) => Ok(Self::Named(id)),
-            TypeSourceId::TraitBound(_) => Err(TryFromOrdinaryTypeSourceError),
-        }
-    }
-}
-
-define_structural_type_family!(
-    /// Type-source family for trait-position resolution.
-    ///
-    /// Set-theoretically:
-    ///
-    /// ```text
-    /// TraitTypeSourceId = NamedTypeId ∪ TraitBoundTypeId
-    /// ```
-    ///
-    /// `NamedTypeId` covers trait paths in positions such as `impl Display for T`
-    /// or supertrait paths. `TraitBoundTypeId` covers bounds such as `T: Display`.
-    TraitTypeSourceId,
-    TryFromTraitTypeSourceError,
-    [(Named, NamedTypeId), (TraitBound, TraitBoundTypeId)]
-);
-
-impl From<TraitTypeSourceId> for TypeSourceId {
-    #[inline]
-    fn from(id: TraitTypeSourceId) -> Self {
-        match id {
-            TraitTypeSourceId::Named(id) => TypeSourceId::Named(id),
-            TraitTypeSourceId::TraitBound(id) => TypeSourceId::TraitBound(id),
-        }
-    }
-}
-
-impl From<TraitTypeSourceId> for AnyTypeId {
-    #[inline]
-    fn from(id: TraitTypeSourceId) -> Self {
-        match id {
-            TraitTypeSourceId::Named(id) => AnyTypeId::Named(id),
-            TraitTypeSourceId::TraitBound(id) => AnyTypeId::TraitBound(id),
-        }
-    }
-}
-
-impl TryFrom<TypeSourceId> for TraitTypeSourceId {
-    type Error = TryFromTraitTypeSourceError;
-
-    #[inline]
-    fn try_from(value: TypeSourceId) -> Result<Self, Self::Error> {
-        match value {
-            TypeSourceId::Named(id) => Ok(Self::Named(id)),
-            TypeSourceId::TraitBound(id) => Ok(Self::TraitBound(id)),
+            TypeSourceId::TraitRef(_) => Err(TryFromOrdinaryTypeSourceError),
         }
     }
 }
@@ -921,16 +858,13 @@ mod tests {
     #[test]
     fn type_source_round_trips_named_and_trait_bound_ids() {
         let named: NamedTypeId = FromTypeId::from_type_id(type_id());
-        let bound: TraitBoundTypeId = FromTypeId::from_type_id(type_id());
+        let bound: TraitRefId = FromTypeId::from_type_id(type_id());
 
         let named_src = TypeSourceId::from(named);
         let bound_src = TypeSourceId::from(bound);
 
         assert_eq!(NamedTypeId::try_from(named_src).expect("named"), named);
-        assert_eq!(
-            TraitBoundTypeId::try_from(bound_src).expect("trait bound"),
-            bound
-        );
+        assert_eq!(TraitRefId::try_from(bound_src).expect("trait bound"), bound);
     }
 
     #[test]
@@ -949,7 +883,7 @@ mod tests {
     #[test]
     fn ordinary_type_use_excludes_trait_bound_syntax() {
         let named: NamedTypeId = FromTypeId::from_type_id(type_id());
-        let bound: TraitBoundTypeId = FromTypeId::from_type_id(type_id());
+        let bound: TraitRefId = FromTypeId::from_type_id(type_id());
 
         let ordinary = OrdinaryTypeUseId::from(named);
 

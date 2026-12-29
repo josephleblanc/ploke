@@ -272,7 +272,7 @@ pub fn takes<T: ::std::fmt::Display>(items: impl Iterator<Item: Missing + Clone>
         ("Clone", "other crate"),
         ("Iterator", "other crate"),
         ("Missing", "glob?"),
-        ("std::fmt::Display", "other crate"),
+        ("::std::fmt::Display", "other crate"),
         ("ty_macro!", "macro"),
         ("use ::other_crate::First", "other crate"),
         ("use ::std::fmt::Write", "other crate"),
@@ -290,13 +290,11 @@ fn a_leading_colon_means_another_crate_except_in_edition_2015() {
     let lib = "pub mod inner { pub struct Own; pub trait Act {} }\n\
                pub mod user { pub struct Uses<T: ::inner::Act>(::inner::Own, T); }\n";
     let (graph, tree) = parse("2015", &[("lib.rs", lib)]);
-    // The bound is not linked, which is a fault, and says so.
-    let expected = BTreeMap::from([("inner::Act".to_string(), "missed")]);
-    assert_eq!(causes(&graph, &tree), expected);
+    assert_eq!(causes(&graph, &tree), BTreeMap::new());
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
     let expected = [
         ("::inner::Own", "other crate"),
-        ("inner::Act", "other crate"),
+        ("::inner::Act", "other crate"),
     ];
     let expected = expected.map(|(path, cause)| (path.to_string(), cause));
     assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));

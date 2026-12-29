@@ -803,10 +803,8 @@ fn direct_type_param_subject<'a>(
 
     let subject_node = named.get(&subject_id)?;
 
-    if subject_node.is_fully_qualified
+    if subject_node.qualifier.is_some()
         || !subject_node.args.is_empty()
-        || subject_node.qualified_self.is_some()
-        || subject_node.qualified_trait.is_some()
         || subject_node.path.len() != 1
     {
         return None;
@@ -973,23 +971,23 @@ fn transform_type_contains(
     for type_node in type_nodes {
         match type_node {
             TypeNode::Named(node) => {
-                if let Some(qualified_self) = node.qualified_self {
+                if let Some(qualifier) = &node.qualifier {
                     insert_type_contains(
                         db,
                         node.id(),
-                        qualified_self,
+                        qualifier.self_type,
                         TypeContainmentKind::QualifiedSelf,
                         None,
                     )?;
-                }
-                if let Some(qualified_trait) = node.qualified_trait {
-                    insert_type_contains(
-                        db,
-                        node.id(),
-                        qualified_trait,
-                        TypeContainmentKind::QualifiedTrait,
-                        None,
-                    )?;
+                    if let Some(of_trait) = qualifier.of_trait {
+                        insert_type_contains(
+                            db,
+                            node.id(),
+                            of_trait,
+                            TypeContainmentKind::QualifiedTrait,
+                            None,
+                        )?;
+                    }
                 }
                 insert_arguments(db, node.id().into(), &node.args)?;
             }
@@ -1083,7 +1081,7 @@ fn transform_type_contains(
                     )?;
                 }
             }
-            TypeNode::TraitBound(node) => {
+            TypeNode::TraitRef(node) => {
                 insert_arguments(db, node.id().into(), &node.args)?;
             }
             TypeNode::Paren(node) => {

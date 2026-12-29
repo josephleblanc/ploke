@@ -100,6 +100,6 @@ define_structural_type_id!(InferredTypeId, Inferred);
 define_structural_type_id!(RawPointerTypeId, RawPointer);
 define_structural_type_id!(TraitObjectTypeId, TraitObject);
 define_structural_type_id!(ImplTraitTypeId, ImplTrait);
-define_structural_type_id!(TraitBoundTypeId, TraitBound);
+define_structural_type_id!(TraitRefId, TraitRef);
 define_structural_type_id!(ParenTypeId, Paren);
 define_structural_type_id!(MacroTypeId, Macro);

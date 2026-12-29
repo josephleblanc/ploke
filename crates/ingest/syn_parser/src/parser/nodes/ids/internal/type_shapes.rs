@@ -116,4 +116,4 @@ macro_rules! write_type_ids {
     };
 }
 
-write_type_ids!(super::OrdinaryTypeUseId, super::TraitTypeSourceId);
+write_type_ids!(super::OrdinaryTypeUseId, super::TraitRefId);

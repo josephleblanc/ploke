@@ -6,7 +6,7 @@
 //! slots use [`TraitTypeUseId`].
 
 pub type OrdinaryTypeUseId = crate::parser::nodes::OrdinaryTypeUseId;
-pub type TraitTypeUseId = crate::parser::nodes::TraitTypeSourceId;
+pub type TraitTypeUseId = crate::parser::nodes::TraitRefId;
 
 #[inline]
 pub(in crate::parser) fn ordinary_type_use_base_id(id: OrdinaryTypeUseId) -> ploke_core::TypeId {

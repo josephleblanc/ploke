@@ -56,7 +56,7 @@ variants!(types: TypeNode {
     RawPointer,
     TraitObject,
     ImplTrait,
-    TraitBound,
+    TraitRef,
     Paren,
     Macro,
 });

@@ -17,14 +17,14 @@ use super::*;
 pub(in crate::parser) use internal::StructuralTypeId;
 pub use internal::{
     AnyTypeId, OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-    TraitTypeSourceId, TraitTypeTargetId, TryFromAnyTypeError, TryFromOrdinaryTypeDefError,
+    TraitTypeTargetId, TryFromAnyTypeError, TryFromOrdinaryTypeDefError,
     TryFromOrdinaryTypeSourceError, TryFromOrdinaryTypeTargetError, TryFromOrdinaryTypeUseError,
-    TryFromTraitTypeSourceError, TryFromTraitTypeTargetError, TryFromTypeSourceError, TypeSourceId,
+    TryFromTraitTypeTargetError, TryFromTypeSourceError, TypeSourceId,
 };
 pub use internal::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
-    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeNodeOf, TypeShape,
+    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitObjectTypeId,
+    TraitRefId, TupleTypeId, TypeNodeOf, TypeShape,
 };
 pub use internal::{
     AssocConstNodeId, AssocTypeNodeId, ConstGenericParamNodeId, ConstNodeId, EnumNodeId,

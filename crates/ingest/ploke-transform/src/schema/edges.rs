@@ -447,7 +447,7 @@ impl TypeRelationSchema {
                 ),
                 (
                     schema.source_kind().to_string(),
-                    cozo::DataValue::from(source.kind_name()),
+                    cozo::DataValue::from(syn_parser::parser::nodes::TraitRefId::kind_name()),
                 ),
                 (
                     schema.target_kind().to_string(),

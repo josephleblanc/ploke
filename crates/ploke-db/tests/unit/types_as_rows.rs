@@ -25,7 +25,7 @@ const TYPES: [&str; 14] = [
     "raw_pointer_type",
     "trait_object_type",
     "impl_trait_type",
-    "trait_bound_type",
+    "trait_ref_type",
     "paren_type",
     "macro_type",
 ];
@@ -154,21 +154,19 @@ impl Types {
                 let id = node.id();
                 let NamedType {
                     path,
-                    is_fully_qualified,
-                    qualified_self,
-                    qualified_trait,
                     args,
+                    qualifier,
                 } = node.shape();
-                let values = vec![
-                    ("path", strings(path)),
-                    ("is_fully_qualified", flag(*is_fully_qualified)),
-                ];
-                self.type_row("named_type", id, values);
-                if let Some(of) = qualified_self {
-                    self.child(id, "QualifiedSelf", None, *of);
-                }
-                if let Some(of) = qualified_trait {
-                    self.child(id, "QualifiedTrait", None, *of);
+                self.type_row("named_type", id, vec![("path", strings(path))]);
+                if let Some(Qualifier {
+                    self_type,
+                    of_trait,
+                }) = qualifier
+                {
+                    self.child(id, "QualifiedSelf", None, *self_type);
+                    if let Some(of_trait) = of_trait {
+                        self.child(id, "QualifiedTrait", None, *of_trait);
+                    }
                 }
                 self.arguments(id, args);
             }
@@ -272,19 +270,10 @@ impl Types {
                 self.type_row("impl_trait_type", id, vec![("trait_bounds", list(bounds))]);
                 self.children(id, "TraitBound", bounds);
             }
-            TypeNode::TraitBound(node) => {
+            TypeNode::TraitRef(node) => {
                 let id = node.id();
-                let TraitBoundType {
-                    path,
-                    is_fully_qualified,
-                    args,
-                } = node.shape();
-                let values = vec![
-                    ("path", strings(path)),
-                    ("is_fully_qualified", flag(*is_fully_qualified)),
-                    ("related_types", list(&types_in(args).collect::<Vec<_>>())),
-                ];
-                self.type_row("trait_bound_type", id, values);
+                let TraitRef { path, args } = node.shape();
+                self.type_row("trait_ref_type", id, vec![("path", strings(path))]);
                 self.arguments(id, args);
             }
             TypeNode::Paren(node) => {
@@ -351,7 +340,7 @@ impl Types {
                 else {
                     return false;
                 };
-                let plain = written.args.is_empty() && written.qualified_self.is_none();
+                let plain = written.args.is_empty() && written.qualifier.is_none();
                 plain && written.path == [name.clone()]
             });
             for (at, bound) in bounds.iter().enumerate() {

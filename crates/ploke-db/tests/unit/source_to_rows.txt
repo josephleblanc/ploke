@@ -218,8 +218,8 @@ type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId"
 type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=T source_kind="NamedTypeId" target_id=Lamp@lib:9.T target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=super::super::Lamp<'static, 'static> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
-type_relation: relation_kind="Trait" source_id=Form source_kind="NamedTypeId" target_id=Shape@shapes:1 target_kind="Trait"
-type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitBoundTypeId" target_id=Shape@shapes:1 target_kind="Trait"
+type_relation: relation_kind="Trait" source_id=Form source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
+type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_use: id=AssociatedTypeBound of Shape@shapes:1 owner_id=Shape@shapes:1 role="AssociatedTypeBound" root_type_id=Copy
 type_use: id=ConstType of COUNT@lib:33 owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
 type_use: id=ConstType of DARK@lib:50 owner_id=DARK@lib:50 role="ConstType" root_type_id=bool

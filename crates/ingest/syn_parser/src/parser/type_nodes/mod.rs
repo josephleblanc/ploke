@@ -10,11 +10,29 @@ pub use arguments::{AssocValue, GenericArg, GenericArgs, SegmentArgs, types_in};
 use crate::parser::nodes::{
     AnyTypeId, ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId,
     NamedTypeId, NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId,
-    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId, TypeNodeOf, TypeShape, WritePart,
+    TraitObjectTypeId, TraitRefId, TupleTypeId, TypeNodeOf, TypeShape, WritePart,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use ploke_core::TypeIdInput;
 use serde::{Deserialize, Serialize};
+
+/// `<T>` or `<T as Trait>` in front of a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Qualifier {
+    pub self_type: OrdinaryTypeUseId,
+    pub of_trait: Option<TraitTypeUseId>,
+}
+
+impl WritePart for Qualifier {
+    fn write_part(&self, out: &mut TypeIdInput) {
+        let Self {
+            self_type,
+            of_trait,
+        } = self;
+        self_type.write_part(out);
+        of_trait.write_part(out);
+    }
+}
 
 /// Defines the content of each kind of type and [`TypeNode`], the sum of them.
 ///
@@ -79,11 +97,11 @@ type_shapes! {
     /// `Foo`, `crate::m::Foo`, or `<T as Trait>::Assoc`.
     Named = 1, NamedTypeNode, NamedTypeId,
     struct NamedType {
+        /// Starts with an empty name for `::Foo`, as the path of an import does.
         path: Vec<String>,
-        is_fully_qualified: bool,
-        qualified_self: Option<OrdinaryTypeUseId>,
-        qualified_trait: Option<TraitTypeUseId>,
         args: Vec<SegmentArgs>,
+        /// `<T as Trait>`, whose names are not in `path`.
+        qualifier: Option<Qualifier>,
     }
 
     /// `&T` or `&'a mut T`.
@@ -152,11 +170,11 @@ type_shapes! {
         bounds: Vec<TraitTypeUseId>,
     }
 
-    /// `Display` in `T: Display`.
-    TraitBound = 12, TraitBoundTypeNode, TraitBoundTypeId,
-    struct TraitBoundType {
+    /// A trait, wherever it is written: `T: Display`, `impl Display for X`, `<T as Display>` or `dyn Display`.
+    TraitRef = 12, TraitRefNode, TraitRefId,
+    struct TraitRef {
+        /// Starts with an empty name for `::Display`.
         path: Vec<String>,
-        is_fully_qualified: bool,
         args: Vec<SegmentArgs>,
     }
 
@@ -182,9 +200,9 @@ impl TypeNode {
         }
         match self {
             Self::Named(node) => {
-                let of_self = node.qualified_self.map(AnyTypeId::from);
-                let of_trait = node.qualified_trait.map(AnyTypeId::from);
-                let qualifier = of_self.into_iter().chain(of_trait);
+                let of_self = node.qualifier.iter().map(|of| of.self_type.into());
+                let of_trait = node.qualifier.iter().filter_map(|of| of.of_trait);
+                let qualifier = of_self.chain(of_trait.map(AnyTypeId::from));
                 qualifier
                     .chain(arguments::any_types_in(&node.args))
                     .collect()
@@ -202,7 +220,7 @@ impl TypeNode {
             Self::RawPointer(node) => vec![node.pointee.into()],
             Self::TraitObject(node) => all(&node.bounds),
             Self::ImplTrait(node) => all(&node.bounds),
-            Self::TraitBound(node) => arguments::any_types_in(&node.args).collect(),
+            Self::TraitRef(node) => arguments::any_types_in(&node.args).collect(),
             Self::Paren(node) => vec![node.inner.into()],
         }
     }
@@ -229,10 +247,8 @@ mod tests {
     fn erased_type_node_projects_refined_id() {
         let named = node(NamedType {
             path: vec!["Example".into()],
-            is_fully_qualified: false,
-            qualified_self: None,
-            qualified_trait: None,
             args: Vec::new(),
+            qualifier: None,
         });
         let id = named.id();
 

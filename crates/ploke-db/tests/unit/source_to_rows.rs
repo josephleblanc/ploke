@@ -139,12 +139,12 @@ impl Tables {
                 .collect::<Vec<_>>()
                 .join(separator)
         };
+        let one = |kind: &str| {
+            let mut parts = self.with("type_contains", "parent_type_id", id);
+            let part = parts.find(|part| text(&part["kind"]) == kind)?;
+            Some(self.show(&part["child_type_id"]))
+        };
         let path = || {
-            let global = if row["is_fully_qualified"] == DataValue::from(true) {
-                "::"
-            } else {
-                ""
-            };
             let path = row["path"]
                 .get_slice()
                 .unwrap()
@@ -152,7 +152,13 @@ impl Tables {
                 .enumerate()
                 .map(|(segment, name)| format!("{}{}", text(name), self.arguments(id, segment)))
                 .collect::<Vec<_>>();
-            format!("{global}{}", path.join("::"))
+            {
+                let of_self = one("QualifiedSelf");
+                let of_trait =
+                    one("QualifiedTrait").map_or(String::new(), |name| format!(" as {name}"));
+                let qualifier = of_self.map(|name| format!("<{name}{of_trait}>::"));
+                format!("{}{}", qualifier.unwrap_or_default(), path.join("::"))
+            }
         };
         let parts = |kind: &str| {
             let parts = self.with("type_contains", "parent_type_id", id);
@@ -172,7 +178,7 @@ impl Tables {
             false => other,
         };
         match table {
-            "named_type" | "trait_bound_type" => path(),
+            "named_type" | "trait_ref_type" => path(),
             "reference_type" => {
                 let life = row["lifetime"]
                     .get_str()
