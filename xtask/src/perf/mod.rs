@@ -14,6 +14,7 @@ mod counts;
 mod growth;
 mod input;
 mod measure;
+mod time;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

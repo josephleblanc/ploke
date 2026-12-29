@@ -114,7 +114,7 @@ fn rounds(
     workshop: &Workshop,
 ) -> Result<Option<Vec<(Quantity, Vec<Round>)>>, PerfError> {
     let run = |driver: &Driver| -> Result<Vec<(Quantity, f64)>, PerfError> {
-        Ok(quantities(&driver.measure::<Times>(input, workshop)?))
+        Ok(quantities(&driver.measure::<Times>(input, workshop, 0)?))
     };
     // Fills the caches.
     (run(a)?, run(b)?);

@@ -56,29 +56,69 @@ pub fn differences(a: &Runs, b: &Runs) -> Vec<String> {
 fn compare(act: Act, a: &[String], b: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     for (name, answers) in [("A", a), ("B", b)] {
-        if answers.len() > 1 {
+        if let [first, .., last] = answers {
             let count = answers.len();
             lines.push(format!(
                 "{act}: {name} itself gave {count} different answers"
             ));
+            lines.extend(places(first, last));
         }
     }
-    if a.iter().any(|answer| b.contains(answer)) {
+    if common(a, b) {
         return lines;
     }
-    let parse = |text: &String| serde_json::from_str(text).unwrap_or(Value::from(text.as_str()));
-    let (a, b) = (parse(&a[0]), parse(&b[0]));
+    let sorted = |answers: &[String]| answers.iter().map(|a| unordered(&parse(a))).collect_vec();
+    if common(&sorted(a), &sorted(b)) {
+        lines.push(format!("{act}: A and B answer the same in another order"));
+        return lines;
+    }
+    lines.push(format!("{act}: A AND B ANSWER DIFFERENTLY"));
+    lines.extend(places(&a[0], &b[0]));
+    lines
+}
+
+fn common<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+    a.iter().any(|answer| b.contains(answer))
+}
+
+fn parse(answer: &str) -> Value {
+    serde_json::from_str(answer).unwrap_or(Value::from(answer))
+}
+
+/// The same without the order of lists, which is by chance in some answers.
+fn unordered(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let fields = fields.iter();
+            Value::Object(fields.map(|(n, v)| (n.clone(), unordered(v))).collect())
+        }
+        Value::Array(entries) => {
+            let mut entries = entries.iter().map(unordered).collect_vec();
+            entries.sort_by_cached_key(Value::to_string);
+            Value::Array(entries)
+        }
+        other => other.clone(),
+    }
+}
+
+/// How two answers differ, in lines.
+fn places(a: &str, b: &str) -> Vec<String> {
+    let (a, b) = (parse(a), parse(b));
+    let (sorted_a, sorted_b) = (unordered(&a), unordered(&b));
+    if sorted_a == sorted_b {
+        return vec!["  only in the order of lists".to_string()];
+    }
     let mut found = Vec::new();
-    list(&a, &b, "", &mut found);
-    lines.push(format!(
-        "{act}: A and B answer differently, in {} places",
-        found.len()
-    ));
+    list(&sorted_a, &sorted_b, "", &mut found);
+    let count = found.len();
+    let mut lines = vec![format!(
+        "  in {count} places once lists are sorted, such as"
+    )];
     lines.extend(
         found
             .into_iter()
             .take(EXAMPLES)
-            .map(|line| format!("  {line}")),
+            .map(|line| format!("    {line}")),
     );
     lines
 }
@@ -134,21 +174,26 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "Look up an item: A and B answer differently, in 3 places",
-                "  .x[1]: 2 -> 4",
-                "  .y: 3 -> null",
-                "  .z: null -> 3",
+                "Look up an item: A AND B ANSWER DIFFERENTLY",
+                "  in 3 places once lists are sorted, such as",
+                "    .x[1]: 2 -> 4",
+                "    .y: 3 -> null",
+                "    .z: null -> 3",
             ]
         );
+    }
+
+    fn differ(lines: &[String]) -> bool {
+        lines.iter().any(|line| line.contains("DIFFERENTLY"))
     }
 
     #[test]
     fn answers_that_vary_differ_only_if_none_is_common() {
         let (a, b) = (answers(&["1", "2"]), answers(&["2"]));
-        assert_eq!(
-            compare(Act::Search, &a, &b),
-            ["Search: A itself gave 2 different answers"]
-        );
-        assert_eq!(compare(Act::Search, &a, &answers(&["3"])).len(), 3);
+        assert!(!differ(&compare(Act::Search, &a, &b)));
+        assert!(differ(&compare(Act::Search, &a, &answers(&["3"]))));
+        let (a, b) = (answers(&["[1, 2]"]), answers(&["[2, 1]"]));
+        assert!(!differ(&compare(Act::Search, &a, &b)));
+        assert_eq!(compare(Act::Search, &a, &b).len(), 1);
     }
 }
