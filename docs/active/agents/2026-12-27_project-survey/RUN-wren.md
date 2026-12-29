@@ -41,7 +41,7 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 | 0 Test data on the base machine, baseline of the suites | main databases made; clean cache built, 8.7 GB; type graph databases being made |
 | 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
 | 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
-| 3 Typed type IDs | [review](review-type-ids.md) done, by reading. Failing tests being written; an independent design for the IDs being made |
+| 3 Typed type IDs | [review](review-type-ids.md) done; failing tests being written; [design](design-type-ids-wren.md) chosen, 7 steps. Step 1 alone, then 2, 3, 4 in order, then 5 and 6 side by side, then 7; the default flag last |
 
 ## Log
 
@@ -62,3 +62,7 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
   - The nodes gain what they lack: arguments per path segment as lifetime, type, const or named associated item; parenthesized arguments with their return; bounds with `?`, `for<..>` and lifetimes; variadics.
   - An ID that exists with a different payload is then an internal error, since only a fault in the encoding can cause it.
   - Losing alternative: an ID for each written place (owner, slot, path inside the type). It cannot collide at all, but makes a row for every occurrence, and an inserted parameter would move the IDs of those after it.
+- 2026-12-29: All five type graph databases made on the base machine. Baseline of the suites with data started.
+- Decision, task 3: the independent design for type IDs. Same core as mine (content of the node, labelled, plus scope; one constructor; no derived `Hash`). Better than mine: only the scope besides the content, since it already holds namespace and file;
+  a typed scope, which also fixes a collision that the review missed (`U` of two associated types in one trait); a derived encoder without a way to skip a field; the conflict error at the file's border;
+  and a test that prints each node back to tokens and compares with the source. It lost to neither an ID per written place (an inserted parameter moves all later IDs, and lost parts stay hidden) nor a hash of the text (hashes one thing, stores another).
