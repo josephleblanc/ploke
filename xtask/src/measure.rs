@@ -43,8 +43,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
     }
     let (base, head) = match commits.as_slice() {
-        [base] => (build_commit(base)?, build_working_tree()?),
-        [base, head] => (build_commit(base)?, build_commit(head)?),
+        [base] => (build(&short_hash(base)?, None)?, build_working_tree()?),
+        [base, head] => (
+            build(&short_hash(base)?, None)?,
+            build(&short_hash(head)?, None)?,
+        ),
         _ => return Err(usage("commits")),
     };
 
@@ -102,60 +105,71 @@ fn git(folder: &Path, args: &[&str]) -> Result<String, XtaskError> {
     Ok(printed.trim().to_string())
 }
 
-/// Builds the measuring program in `tree` and keeps it as `name`, since the next build overwrites it.
-fn build(tree: &Path, name: &str) -> Result<PathBuf, XtaskError> {
-    let target = workspace_root().join("target");
-    eprintln!("building {name}");
-    let args = "build --release --locked -p ploke-tui --example ingest_cost";
-    output(
-        Command::new("cargo")
-            .current_dir(tree)
-            .env("CARGO_TARGET_DIR", &target)
-            .args(args.split(' ')),
-    )?;
-    let kept = target.join("measure").join(name);
-    std::fs::create_dir_all(target.join("measure")).map_err(|e| failed(kept.display(), e))?;
-    std::fs::copy(target.join("release/examples/ingest_cost"), &kept)
-        .map_err(|e| failed(kept.display(), e))?;
-    Ok(kept)
+fn short_hash(commit: &str) -> Result<String, XtaskError> {
+    let commit = format!("{commit}^{{commit}}");
+    git(&workspace_root(), &["rev-parse", "--short", &commit])
 }
 
+/// Builds a commit that has the files of the working tree, new ones too. It is on no branch, and the index of
+/// the user is not touched.
 fn build_working_tree() -> Result<Version, XtaskError> {
-    Ok(Version {
-        label: "working tree".to_string(),
-        program: build(&workspace_root(), "working-tree")?,
-    })
+    let root = workspace_root();
+    let index = git(&root, &["rev-parse", "--git-path", "measure-index"])?;
+    let with_index = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command.current_dir(&root).env("GIT_INDEX_FILE", &index);
+        output(command.args(args)).map(|printed| printed.trim().to_string())
+    };
+    with_index(&["read-tree", "HEAD"])?;
+    with_index(&["add", "--all"])?;
+    let files = with_index(&["write-tree"])?;
+    let commit = git(
+        &root,
+        &["commit-tree", &files, "-p", "HEAD", "-m", "measured"],
+    )?;
+    build(&commit, Some("working tree"))
 }
 
-/// Builds a commit in a worktree of its own, with the measuring program as it is now.
-fn build_commit(commit: &str) -> Result<Version, XtaskError> {
+/// Builds a commit, with the measuring program as it is now. All versions are built in the same folder, and
+/// nothing else is built there: Cargo tells by the times of files what is up to date, so with a second source
+/// folder it can take the code of one for that of the other.
+fn build(commit: &str, label: Option<&str>) -> Result<Version, XtaskError> {
     let root = workspace_root();
-    let hash = git(
-        &root,
-        &["rev-parse", "--short", &format!("{commit}^{{commit}}")],
-    )?;
-    let tree = root.join("target/measure/tree");
-    if tree.exists() {
-        git(
-            &tree,
-            &["checkout", "--quiet", "--force", "--detach", &hash],
-        )?;
+    let folder = root.join("target/measure");
+    let source = folder.join("source");
+    if source.exists() {
+        let checkout = ["checkout", "--quiet", "--force", "--detach", commit];
+        git(&source, &checkout)?;
     } else {
-        let path = tree.display().to_string();
+        let path = source.display().to_string();
         git(&root, &["worktree", "prune"])?;
         git(
             &root,
-            &["worktree", "add", "--quiet", "--detach", &path, &hash],
+            &["worktree", "add", "--quiet", "--detach", &path, commit],
         )?;
     }
-    let program = tree.join(PROGRAM);
+    let program = source.join(PROGRAM);
     std::fs::create_dir_all(program.parent().expect("a file in a folder"))
         .and_then(|()| std::fs::copy(root.join(PROGRAM), &program))
         .map_err(|e| failed(program.display(), e))?;
-    let program = build(&tree, &hash)?;
+
+    let label = label.unwrap_or(commit).to_string();
+    eprintln!("building {label}");
+    let target = folder.join("build");
+    let args = "build --release --locked -p ploke-tui --example ingest_cost";
+    output(
+        Command::new("cargo")
+            .current_dir(&source)
+            .env("CARGO_TARGET_DIR", &target)
+            .args(args.split(' ')),
+    )?;
+    // The next build overwrites it.
+    let kept = folder.join(label.replace(' ', "-"));
+    std::fs::copy(target.join("release/examples/ingest_cost"), &kept)
+        .map_err(|e| failed(kept.display(), e))?;
     Ok(Version {
-        label: hash,
-        program,
+        label,
+        program: kept,
     })
 }
 
