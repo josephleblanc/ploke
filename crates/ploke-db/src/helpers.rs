@@ -1,8 +1,9 @@
+pub use crate::item_text::place_in_file;
 use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_uuid},
     get_by_id::COMMON_FIELDS_EMBEDDED,
-    item_text::{items_with_texts, place_in_file},
+    item_text::items_with_texts,
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE},
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
@@ -45,8 +46,9 @@ item[id, name, hash, span, file] := inside[id, file],
     )
 }
 
-/// The [`item_rules`] with what is needed to read the items from their files.
-fn find_items(
+/// Like [`graph_resolve_exact`], and for an item that a macro made its text. Without a file, items at this path
+/// in any file.
+pub fn find_item_texts(
     db: &Database,
     relation: &str,
     file_path: Option<&Path>,
@@ -65,17 +67,6 @@ fn find_items(
     items_with_texts(db, &db.raw_query(&script)?)
 }
 
-/// Like [`graph_resolve_exact`], and for an item that a macro made its text.
-pub fn find_item_texts(
-    db: &Database,
-    relation: &str,
-    file_path: &Path,
-    module_path: &[String],
-    item_name: &str,
-) -> Result<Vec<ItemText>, DbError> {
-    find_items(db, relation, Some(file_path), module_path, item_name)
-}
-
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.
 /// Returns EmbeddingData rows suitable for IO/snippet operations.
 ///
@@ -90,7 +81,7 @@ pub fn graph_resolve_exact(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let items = find_items(db, relation, Some(file_path), module_path, item_name)?;
+    let items = find_item_texts(db, relation, Some(file_path), module_path, item_name)?;
     items.into_iter().map(place_in_file).collect()
 }
 
@@ -475,7 +466,7 @@ pub fn resolve_nodes_by_canon(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let items = find_items(db, relation, None, module_path, item_name)?;
+    let items = find_item_texts(db, relation, None, module_path, item_name)?;
     items.into_iter().map(place_in_file).collect()
 }
 

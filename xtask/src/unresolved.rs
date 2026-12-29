@@ -5,6 +5,7 @@ use std::path::Path;
 
 use itertools::Itertools;
 use syn_parser::GraphAccess;
+use syn_parser::parser::nodes::CallOutcome;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::resolve::unresolved::Cause;
 
@@ -91,11 +92,22 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
             gaps.push(gap("type", &unresolved.cause, &unresolved.path));
         }
     }
-    gaps.extend(graph.macro_calls().iter().map(|call| Gap {
-        kind: "macro",
-        cause: "not expanded",
-        text: format!("{}!", call.path.join("::")),
-    }));
+    let calls = graph.macro_calls().iter();
+    let unclear: Vec<_> = calls
+        .filter_map(|call| {
+            let cause = match call.outcome {
+                CallOutcome::Expanded => return None,
+                CallOutcome::ExpandedUnsure => "expanded, not sure",
+                CallOutcome::ExpandedForFirstMount => "expanded, differs between targets",
+                CallOutcome::Gap(_) => "not expanded",
+            };
+            let text = format!("{}!", call.path.join("::"));
+            let kind = "macro";
+            Some(Gap { kind, cause, text })
+        })
+        .collect();
+    let expanded = graph.macro_calls().len() - unclear.len();
+    gaps.extend(unclear);
     gaps.extend(graph.foreign_types().iter().map(|node| Gap {
         kind: "extern",
         cause: "type not stored",
@@ -105,7 +117,7 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
         ("target", targets),
         ("import", imports),
         ("type", types),
-        ("macro", 0),
+        ("macro", expanded),
         ("extern", 0),
     ];
     Ok((gaps, linked))
@@ -116,5 +128,25 @@ fn gap(kind: &'static str, cause: &Cause, path: &[String]) -> Gap {
         kind,
         cause: cause.label(),
         text: path.join("::"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_calls_that_are_not_expanded_are_gaps() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |name: &str, text: &str| std::fs::write(folder.path().join(name), text);
+        std::fs::create_dir(folder.path().join("src")).expect("a folder");
+        let manifest = "[package]\nname = \"calls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        write("Cargo.toml", manifest).expect("a file");
+        let lib = "macro_rules! m { () => { fn made() {} } }\nm! {}\nabsent! {}\n";
+        write("src/lib.rs", lib).expect("a file");
+        let (gaps, linked) = gaps(folder.path()).expect("parses");
+        let gaps: Vec<_> = gaps.iter().map(|gap| (gap.cause, &*gap.text)).collect();
+        assert_eq!(gaps, [("not expanded", "absent!")]);
+        assert!(linked.contains(&("macro", 1)));
     }
 }

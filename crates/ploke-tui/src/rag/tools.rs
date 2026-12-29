@@ -9,7 +9,8 @@ use ploke_core::rag_types::{
     ApplyCodeEditResult, GetFileMetadataResult, RequestCodeContextArgs, RequestCodeContextResult,
 };
 use ploke_core::{
-    ArcStr, EmbeddingData, FileData, PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData,
+    ArcStr, EmbeddingData, FileData, ItemText, PROJECT_NAMESPACE_UUID, TrackingHash,
+    WriteSnippetData,
 };
 use ploke_db::NodeType;
 use ploke_error::{DomainError, InternalError};
@@ -481,10 +482,10 @@ fn owner_error(err: ploke_db::DbError) -> ToolError {
     ToolError::new(ToolName::ApplyCodeEdit, ToolErrorCode::Internal, err)
 }
 
-fn owner_names(state: &AppState, items: &[EmbeddingData]) -> Result<String, ToolError> {
+fn owner_names(state: &AppState, items: &[ItemText]) -> Result<String, ToolError> {
     let owners = items
         .iter()
-        .map(|item| ploke_db::helpers::assoc_owner(&state.db, item.id));
+        .map(|item| ploke_db::helpers::assoc_owner(&state.db, item.id()));
     let owners: BTreeSet<String> = owners.collect::<Result<_, _>>().map_err(owner_error)?;
     Ok(owners.into_iter().collect::<Vec<_>>().join(", "))
 }
@@ -493,8 +494,8 @@ fn owner_names(state: &AppState, items: &[EmbeddingData]) -> Result<String, Tool
 fn keep_named_owner(
     state: &AppState,
     target: &SemanticCanonTarget,
-    nodes: Vec<EmbeddingData>,
-) -> Result<Vec<EmbeddingData>, ToolError> {
+    nodes: Vec<ItemText>,
+) -> Result<Vec<ItemText>, ToolError> {
     let Some(owner) = target.owner_name() else {
         return Ok(nodes);
     };
@@ -857,10 +858,11 @@ pub async fn resolve_code_edit_request(
                     .map_err(|msg| ToolError::new(tool, ToolErrorCode::InvalidFormat, msg))?;
                 let mod_path_owned = semantic_target.module_path().to_vec();
                 let item_name = semantic_target.item_name();
-                let mut nodes = match ploke_db::helpers::graph_resolve_exact(
+                // One that a macro made is only an error if it is the one that `canon` means.
+                let mut nodes = match ploke_db::helpers::find_item_texts(
                     &state.db,
                     node_type.relation_str(),
-                    &abs_path,
+                    Some(&abs_path),
                     &mod_path_owned,
                     item_name,
                 ) {
@@ -872,9 +874,10 @@ pub async fn resolve_code_edit_request(
                 nodes = keep_named_owner(state, &semantic_target, nodes)?;
                 if nodes.is_empty() {
                     // Fallback: relaxed resolver (module-only) with post-filtering by normalized file path
-                    let cands = match ploke_db::helpers::resolve_nodes_by_canon(
+                    let cands = match ploke_db::helpers::find_item_texts(
                         &state.db,
                         node_type.relation_str(),
+                        None,
                         &mod_path_owned,
                         item_name,
                     ) {
@@ -883,13 +886,13 @@ pub async fn resolve_code_edit_request(
                             return Err(resolve_failed(tool, "DB relaxed resolve failed", e));
                         }
                     };
-                    let same_name: Vec<EmbeddingData> = cands
+                    let same_name: Vec<ItemText> = cands
                         .into_iter()
                         .filter(|ed| {
-                            if ed.file_path == abs_path {
+                            if ed.file_path() == abs_path {
                                 true
                             } else if file_was_relative {
-                                ed.file_path.to_string_lossy().ends_with(file)
+                                ed.file_path().to_string_lossy().ends_with(file)
                             } else {
                                 false
                             }
@@ -909,10 +912,10 @@ pub async fn resolve_code_edit_request(
                                         ));
                                     }
                                 };
-                            let method_nodes = match ploke_db::helpers::graph_resolve_exact(
+                            let method_nodes = match ploke_db::helpers::find_item_texts(
                                 &state.db,
                                 assoc.relation_str(),
-                                &abs_path,
+                                Some(&abs_path),
                                 method_target.module_path(),
                                 method_target.item_name(),
                             ) {
@@ -964,7 +967,7 @@ pub async fn resolve_code_edit_request(
                     if filtered.len() > 1 {
                         let cfiles: Vec<String> = filtered
                             .iter()
-                            .map(|ed| ed.file_path.display().to_string())
+                            .map(|ed| ed.file_path().display().to_string())
                             .collect();
                         let err = format!(
                             "Ambiguous node resolution ({} candidates after fallback) for canon={} in file={}; candidates files={:?}",
@@ -989,7 +992,8 @@ pub async fn resolve_code_edit_request(
                         nodes.len(),
                     ));
                 }
-                let ed = nodes.remove(0);
+                let ed = ploke_db::helpers::place_in_file(nodes.remove(0))
+                    .map_err(|e| resolve_failed(tool, "DB resolve failed", e))?;
                 let ws = WriteSnippetData {
                     id: uuid::Uuid::new_v4(),
                     name: canon.clone(),

@@ -143,7 +143,8 @@ impl Indexed {
         let request = self.method_edit(canon);
         let edits = resolve_code_edit_request(&self.state, &request).await?;
         assert_eq!(edits.len(), 1);
-        Ok(SOURCE[edits[0].start_byte..edits[0].end_byte].to_string())
+        let text = std::fs::read_to_string(&edits[0].file_path).expect("the file");
+        Ok(text[edits[0].start_byte..edits[0].end_byte].to_string())
     }
 
     fn crate_scope(&self) -> RetrievalScope {
@@ -369,6 +370,21 @@ async fn an_edit_of_a_made_item_names_the_call() {
         indexed.source_file.display()
     );
     assert!(error.message.starts_with(&reason), "{}", error.message);
+}
+
+/// `Written::glow` stands in the file, and a macro made two other methods of that name in the module.
+#[tokio::test]
+async fn a_written_method_beside_made_ones_can_be_edited() {
+    let written = "pub fn glow(&self) -> u8 { 1 }";
+    let source = format!("{MADE}\npub struct Written;\nimpl Written {{ {written} }}\n");
+    let indexed = Indexed::with_files(&[("lib.rs", &source)]).await;
+    let target = indexed.edit_target("crate::Written::glow").await;
+    assert_eq!(target.expect("its text is in the file"), written);
+    let error = indexed.edit_target("crate::Desk::glow").await;
+    assert_eq!(
+        error.expect_err("a macro made it").code,
+        ToolErrorCode::WrongType
+    );
 }
 
 #[tokio::test]

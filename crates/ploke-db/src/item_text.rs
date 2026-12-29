@@ -45,7 +45,7 @@ pub(crate) fn items_in_files(
 }
 
 /// The place of the text in its file, or the reason why there is none.
-pub(crate) fn place_in_file(item: ItemText) -> Result<EmbeddingData, DbError> {
+pub fn place_in_file(item: ItemText) -> Result<EmbeddingData, DbError> {
     match item {
         ItemText::InFile(item) => Ok(item),
         ItemText::Made(item) => Err(DbError::MadeByMacro {

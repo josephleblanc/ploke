@@ -40,7 +40,7 @@ fn stored() -> (tempfile::TempDir, Database, PathBuf) {
 }
 
 fn find(db: &Database, file: &Path, name: &str) -> ItemText {
-    let found = find_item_texts(db, "function", file, &["crate".to_string()], name);
+    let found = find_item_texts(db, "function", Some(file), &["crate".to_string()], name);
     let mut found = found.expect("the text");
     assert_eq!(found.len(), 1, "{name}");
     found.remove(0)

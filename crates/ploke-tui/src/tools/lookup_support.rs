@@ -84,8 +84,9 @@ pub(super) fn find_items(
     module_path: Vec<String>,
     item_name: &str,
 ) -> Result<Found, DbError> {
-    let find =
-        |module: &[String]| find_item_texts(db, kind.as_relation(), file_path, module, item_name);
+    let find = |module: &[String]| {
+        find_item_texts(db, kind.as_relation(), Some(file_path), module, item_name)
+    };
     let nodes = find(&module_path)?;
     if nodes.len() > 1 && is_module_path(kind, &module_path.join("::"), item_name) {
         return Ok(Found {
