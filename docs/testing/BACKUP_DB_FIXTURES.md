@@ -1,7 +1,7 @@
 # Backup DB Fixtures
 
 Last reviewed: 2026-12-28
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 This document is the current inventory for backup database fixtures under
 the shared DB snapshot fixture directory. It records which source targets
@@ -47,6 +47,12 @@ and validated before it is copied or staged.
     does not apply (question 5 in the survey's test-targets.md).
   - `memchr_iter_return_reaches_iterator_struct` parses `tests/fixture_github_clones/corpus/BurntSushi__memchr`, but `xtask`
     puts its checkouts in the shared source cache.
+- 2026-12-29, later: the types got new IDs and new rows (`named_type` and `trait_bound_type` lost `is_fully_qualified` and
+  `related_types` and gained `global`; `type_contains.position` became `place`; `path_argument` is new; the bounds of an
+  associated type have it as owner). A backup made before does not import. Regenerated with `recreate-backup-db`: the five
+  `corpus_*_type_graph` fixtures, `fixture_nodes_canonical`, `fixture_nodes_local_embeddings`, `ploke_db_primary`,
+  `ws_fixture_01_canonical` and `ws_fixture_01_member_single`. Not regenerated, as they need a key: the
+  `corpus_*_openrouter_embeddings` fixtures. The registry is unchanged.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
