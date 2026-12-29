@@ -103,7 +103,7 @@ pub struct ArrayType { element: OrdinaryTypeUseId, length: ConstText }
 ## 5. Existing ID, different payload
 
 - **Parser:** equal payload reuses the node. A different one can only be a hash collision or a bug. The visitor cannot return errors, so `VisitorState` keeps the first one and `analyze_file_phase2`, which already returns `Result`, fails that file. Valid Rust does not reach this.
-- **Store:** `ParsedRows::put_row` silently replaces a row with the same key (`replace_crate.rs:104`). For type tables, make different values an error. Leave node tables alone.
+- **Store:** `ParsedRows::put_row` silently replaces a row with the same key (`replace_crate.rs:104`). For type tables, make different values an error. Leave node tables alone. *Section 9 has the design, for all tables.*
 
 ## 6. What follows
 
@@ -147,6 +147,77 @@ Each is one commit with its failing test and updates `ROWS`.
 | 7. Store conflict error, all packages, regenerate databases, docs | same key with other values | `replace_crate.rs`, `xtask`, docs |
 
 **Order:** 1 alone, then 2, 3, 4: they share V2, TG or `TP`. After 4, steps 5 and 6 can run side by side if one owner merges `PT/schema` and `ROWS`. The token round-trip test can be written beside 2 and 3, and passes only after 5.
+
+## 9. The store: one key, two contents
+
+Written 2026-12-29. Not built, because `replace_crate.rs` was being changed for rescans at the time.
+
+**Today.** `ParsedRows::put_row` calls `rows.insert(key, vals)`. A second row with the same key takes the place of the first without a word. The parser refuses two contents for one type ID within a file (section 5), so this is left for a fault in a `transform_*` function, two items with one ID, or equal IDs from two files.
+
+**Measured.** I logged each key that was written twice while storing 23 packages (`tokio`, `syn`, `serde`, `rayon`, `regex-automata`, `clap_builder`, `itertools`, `hashbrown`, `bytes`, `futures-util` and others, and `ploke-tui`, `ploke-db`, `syn_parser`) and in the tests of `ploke-transform`. No table got other values for a key. Only `type_contains_by_child` got equal rows again, 767 times, because its key has no `place`.
+
+**Proposal.** An error in every table, not only in type tables as section 5 says. The measurement shows no table that needs the exception, and a lost function is as bad as a lost type.
+
+```rust
+// TransformError
+#[error("two rows of `{table}` have the key {key:?} and differ in `{column}`")]
+TwoContents { table: String, key: Vec<DataValue>, column: String },
+```
+
+- `put_row` uses `rows.entry(key)`: a new key is inserted, equal values are accepted, others are the error with the first column that differs. That is one lookup, as now, and a comparison only for a repeated key.
+- The crate is then not stored at all, and what the database holds of it stays, as with every other error before `CrateUpdate::write`.
+- The comment of `PutRow` says that a row takes the place of an earlier one. That stays true only for `Db<MemStorage>`, which writes at once and which tests use.
+- Before merging, run it on all pinned packages. One that fails has shown a fault that is silent today.
+
+**Other ways.** Only in type tables: weaker, and needs a list of tables that somebody has to keep. When the graphs of the files are merged: sees two nodes with one ID, but not what a `transform_*` function does wrong.
+
+**The failing test**, for the tests in `replace_crate.rs`. It was run on 2026-12-29 and fails at `expect_err`:
+
+```rust
+#[test]
+fn a_type_with_two_contents_is_refused() {
+    let rows = ParsedRows::new().expect("the tables of the schema");
+    let id = DataValue::Uuid(UuidWrapper(Uuid::nil()));
+    let row = |is_mutable: bool| {
+        BTreeMap::from([
+            ("type_id".to_string(), id.clone()),
+            ("lifetime".to_string(), DataValue::Null),
+            ("is_mutable".to_string(), DataValue::from(is_mutable)),
+            ("references_type".to_string(), id.clone()),
+        ])
+    };
+    let table = "reference_type";
+    rows.put_row(table, row(false)).expect("a new row");
+    rows.put_row(table, row(false)).expect("the same row again");
+    let error = rows.put_row(table, row(true)).expect_err("another content");
+    let error = error.to_string();
+    assert!(error.contains(table) && error.contains("is_mutable"), "{error}");
+}
+```
+
+## 10. A database saved by an older ploke
+
+Written 2026-12-29. Not built. Each line of the table was seen with a temporary test that saved a database, changed it, and loaded it with `load_db`.
+
+| What is old in the file | `/load workspace` | What the user sees |
+|---|---|---|
+| The columns of a table, such as `array_type.size` | refused before the open database is touched | "Saved database … stores 'array_type' in a different layout than this version of ploke. Index the code again to replace it." |
+| A table is missing, such as `type_part` | refused before the open database is touched | "Cannot find requested stored relation 'type_part'", without what to do |
+| Only the meaning: type IDs made another way, `kind` of a lifetime | **loaded as if it were new** | that it was loaded |
+
+- Any database from before step 5 is refused, since `array_type` changed there. The third line is what a later change without a new column would do, and what the change of `kind` in step 7 does now.
+- `/load crates` reads the same way, but `handle_workspace_cmd` (`dispatcher.rs`) drops the error with `let _ =`, so the user sees nothing after "Attempting to load". *Read, not run through the command.*
+- A database that loads is not usable either: F117.
+
+**Proposal.** A number for the meaning of the stored rows.
+
+- `DATA_FORMAT` in `ploke-transform/src/schema`, and a table `data_format` with one row that `create_schema_all` writes. Raise it when IDs or values change their meaning and no column shows it.
+- `Database::import_from_backup` reads it first. Another number, or no such table, gives `DbError::BackupLayout` with the advice to index again. This also gives the second line of the table a message that helps.
+- A test pins the number together with a hash of `source_to_rows.txt`. Whoever changes the expected rows then has to decide about the number.
+- `/load crates` shows its error, as `/load workspace` does.
+- Cost: all test databases are made again once, and saved workspaces are indexed again once. `STARTING_DB_CACHE_VERSION` of `ploke-eval` could later be this number.
+
+**Other ways.** Turn only a missing table into `BackupLayout`: smaller, needs no new databases, and leaves the silent case. Convert old databases: code for each change, while indexing again takes seconds.
 
 ## Not read, or in part
 
