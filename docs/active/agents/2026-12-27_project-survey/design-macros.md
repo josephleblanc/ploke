@@ -283,12 +283,14 @@ A definition is compiled when it is first called. A faulty macro that nobody cal
 > - `Entry` has no index into a list; the entries are a stack, so what a call makes comes next without a second rule.
 > - The gap `SharedFile` is an outcome of its own, `ExpandedForFirstMount`: the items are there, and only another target, or a second `mod` line for the same file, would have others. It does not occur in the 1,237 packages.
 > - Each `mod` line that leads to a file has its own `Walk` through it, with its own macros in scope. The first one expands the calls. A further one passes the same steps again without expanding, gives its own macros on to the files below, and says where a call would mean something else.
-> - "No undetermined state" was wrong while some calls are not expanded: `include!`, a macro of a dependency or a `#[macro_use]` file outside the package can define a macro. Each leaves a mark in the scope. A definition found above the mark is used, and the outcome is `ExpandedUnsure`. Attribute macros leave no mark: one that defines a `macro_rules!` with a name that is already in use is possible, but I have not seen one.
+> - "No undetermined state" holds with one exception. A `#[macro_use]` file that ploke does not find can define a macro of a name that also has a definition above. That one is used, and the outcome is `ExpandedUnsure` (0 calls in all packages). A call that is not expanded cannot do this, nor can an attribute macro: if a definition that a macro makes hides one from above, rustc refuses the call as ambiguous (E0659).
+> - If a call differs for another `mod` line, so do the calls of the macros that it defines. That is settled at the end (`mark_what_follows`).
+> - Two files that wait for the macros of each other, which is valid if each target takes one of the `mod` lines out, end with the gap `Circular`.
 > - `Builds` is there as designed. In between, one flag "only in tests" stood for it, which cannot say `#[cfg(not(test))]`.
 > - An item is `Written` only if it is whole: if the macro cut off docs, an attribute or `pub` in front, it is `Made`. Two items with shared bytes are both `Made`; a part of an item, such as a method of an impl, does not count as a second item.
 > - The recursion limit is the largest one of all targets of the package, since a file of two targets is expanded once.
 > - What a call in an impl, a trait, an `extern` block or the block of a const makes is put into an empty item of that kind before it is checked, because all checks take a file. The visitor has one function for the items of an impl and one for those of a trait, for written and made ones.
-> - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known. This holds for every item with a name.
+> - `#[rename_item::rename(..)] mod foo` in a macro of `atspi-common` makes the same module twice. The second one is recorded as a call of that attribute macro, with the gap that its output is not known. This holds for every item with a name, also in an impl, a trait or an `extern` block. An attribute macro on a call is recorded in place of the call.
 
 ## 10. Order of work
 

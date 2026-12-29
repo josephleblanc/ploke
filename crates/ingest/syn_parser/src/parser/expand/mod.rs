@@ -16,7 +16,7 @@
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -26,8 +26,8 @@ use ploke_mbe::{Edition, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ItemSpan, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
-    PrimaryNodeId,
+    CallGap, CallOutcome, FileSpan, ItemSpan, MacroCall, MacroCallNodeId, MacroCallOwner,
+    ModuleNodeId, PrimaryNodeId,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items};
 use crate::discovery::{CrateContext, TargetKind};
@@ -98,10 +98,8 @@ pub(crate) enum Step {
         keeps_macros: bool,
         builds: Builds,
     },
-    /// A call that is expanded with a definition from another file.
+    /// A call that is expanded.
     Called(Lookup),
-    /// A call that is not expanded. It can define macros.
-    Unread(Builds),
 }
 
 /// What the visitor finds in a text, in the order of the text.
@@ -273,8 +271,8 @@ struct Steps {
 
 /// What a walk needs to go on.
 enum Wait {
-    /// The file of a `mod` line.
-    File,
+    /// The file of the `mod` line that is this step.
+    File(usize),
     /// The macros at the end of that file.
     Walk(usize),
 }
@@ -290,8 +288,6 @@ struct Walk {
     /// The builds that have the file.
     builds: Builds,
     scope: Scope,
-    /// The macros in scope at the start of the file.
-    outside: Scope,
     /// Where the files of the modules declared here are.
     place: Place,
     /// The scopes and places around this one.
@@ -309,7 +305,8 @@ struct Mount {
     scope: Scope,
     builds: Builds,
     keeps_macros: bool,
-    above: Option<usize>,
+    /// The walk that has passed the line, and which of its steps that was.
+    above: Option<(usize, usize)>,
 }
 
 /// The files that are open, with their number and whether they say `#![macro_use]`.
@@ -405,7 +402,7 @@ impl<'a> Expansion<'a> {
     /// one of these goes on later. `false` if none waits.
     pub(crate) fn give_up_waiting(&mut self) -> bool {
         let mut waiting: Vec<_> = self.walks.iter_mut().collect();
-        waiting.retain(|walk| matches!(walk.wait, Some(Wait::File)));
+        waiting.retain(|walk| matches!(walk.wait, Some(Wait::File(_))));
         for walk in &mut waiting {
             walk.wait = None;
         }
@@ -421,7 +418,7 @@ impl<'a> Expansion<'a> {
         let (path, place) = mount.files.swap_remove(found);
         let (file, says_macro_use) = self.files[&path];
         // A module that contains itself is an error in Rust.
-        let mut above = mount.above;
+        let mut above = mount.above.map(|(walk, _)| walk);
         let is_around = std::iter::from_fn(|| {
             let walk = &self.walks[above?];
             above = walk.above;
@@ -429,10 +426,10 @@ impl<'a> Expansion<'a> {
         })
         .any(|around| around == file);
         let number = self.walks.len();
-        if let Some(above) = mount.above {
+        if let Some((above, line)) = mount.above {
             let keeps_macros = (mount.keeps_macros || says_macro_use) && !is_around;
             let waiting = &mut self.walks[above];
-            if matches!(waiting.wait, Some(Wait::File)) {
+            if matches!(waiting.wait, Some(Wait::File(awaited)) if awaited == line) {
                 waiting.wait = keeps_macros.then_some(Wait::Walk(number));
             }
         }
@@ -445,11 +442,10 @@ impl<'a> Expansion<'a> {
             next: 0,
             is_first: !steps.has_walk,
             builds: mount.builds,
-            outside: mount.scope.clone(),
             scope: mount.scope,
             place,
             around: Vec::new(),
-            above: mount.above,
+            above: mount.above.map(|(walk, _)| walk),
             wait: None,
             made: 0,
         });
@@ -512,13 +508,10 @@ impl<'a> Expansion<'a> {
             while walk.wait.is_none()
                 && let Some(step) = steps.passed.get(walk.next)
             {
-                if let Step::Called(lookup) = step {
-                    let found = walk
-                        .scope
-                        .find(&lookup.name, walk.builds.and(lookup.builds));
-                    if found.is_none_or(|found| *found.definition != lookup.found) {
-                        file.set_outcome(lookup.call, CallOutcome::ExpandedForFirstMount);
-                    }
+                if let Step::Called(lookup) = step
+                    && let Some(outcome) = walk.outcome_here(lookup)
+                {
+                    file.set_outcome(lookup.call, outcome);
                 }
                 let mount = walk.pass(number, step, file, &self.files, self.rules.package)?;
                 self.mounts.extend(mount);
@@ -529,11 +522,43 @@ impl<'a> Expansion<'a> {
 
     /// Settles what can only be known once every file is read.
     pub(crate) fn finish(self, open: &mut [OpenFile]) {
+        self.mark_what_follows(open);
         for (file, steps) in open.iter_mut().zip(self.steps) {
             file.settle_places();
+            let gap = match steps.has_walk {
+                true => CallGap::Circular,
+                false => CallGap::NotReached,
+            };
             for entry in steps.left {
                 if let Entry::Call(call) = entry {
-                    file.set_outcome(call.index, CallOutcome::Gap(CallGap::NotReached));
+                    file.set_outcome(call.index, CallOutcome::Gap(gap.clone()));
+                }
+            }
+        }
+    }
+
+    /// If a call would mean something else for another `mod` line, so would a call that it makes, and one of a
+    /// macro that it defines.
+    fn mark_what_follows(&self, open: &mut [OpenFile]) {
+        let differs = |call: &MacroCall| matches!(call.outcome, CallOutcome::ExpandedForFirstMount);
+        let calls = open.iter().flat_map(|file| file.macro_calls());
+        let mut differing: HashSet<_> = calls
+            .filter(|call| differs(call))
+            .map(|call| call.id)
+            .collect();
+        let mut known = 0;
+        while differing.len() > known {
+            known = differing.len();
+            for (file, steps) in open.iter_mut().zip(&self.steps) {
+                for step in &steps.passed {
+                    let Step::Called(lookup) = step else { continue };
+                    let call = &file.macro_calls()[lookup.call];
+                    let (id, outer) = (call.id, call.outer);
+                    let mut from = [outer, lookup.found.made_by()].into_iter().flatten();
+                    if !differing.contains(&id) && from.any(|call| differing.contains(&call)) {
+                        differing.insert(id);
+                        file.set_outcome(lookup.call, CallOutcome::ExpandedForFirstMount);
+                    }
                 }
             }
         }
@@ -541,6 +566,21 @@ impl<'a> Expansion<'a> {
 }
 
 impl Walk {
+    /// What is to be said of a call that the first walk has expanded, if this one finds another macro.
+    fn outcome_here(&self, lookup: &Lookup) -> Option<CallOutcome> {
+        let builds = self.builds.and(lookup.builds);
+        if self.builds.has_any() && !builds.has_any() {
+            // The build that has the file does not have the call.
+            return None;
+        }
+        match self.scope.find(&lookup.name, builds) {
+            Some(found) if *found.definition == lookup.found => {
+                (!found.is_sure).then_some(CallOutcome::ExpandedUnsure)
+            }
+            _ => Some(CallOutcome::ExpandedForFirstMount),
+        }
+    }
+
     /// Takes the steps up to the end of the file, or to one that has to wait.
     fn expand_file(
         &mut self,
@@ -586,6 +626,7 @@ impl Walk {
         files: &Files,
         package: &CrateContext,
     ) -> Result<Option<Mount>, ModuleTreeError> {
+        let line = self.next;
         self.next += 1;
         match step {
             Step::Define(definition) => {
@@ -616,15 +657,15 @@ impl Walk {
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
                     keeps_macros: *keeps_macros,
-                    above: Some(number),
+                    above: Some((number, line)),
                 };
                 let mut paths = mount.files.iter().map(|(path, _)| path);
                 let is_open = paths.clone().any(|path| files.contains_key(path));
                 // Another file can say `#![macro_use]` itself.
-                let mut can_open =
-                    || paths.any(|path| path.starts_with(&package.root_path) && path.is_file());
+                let root = package.root_path.normalize();
+                let mut can_open = || paths.any(|path| path.starts_with(&root) && path.is_file());
                 if *keeps_macros || is_open || can_open() {
-                    self.wait = Some(Wait::File);
+                    self.wait = Some(Wait::File(line));
                 }
                 if *keeps_macros && !is_open {
                     // If the file does open, its macros replace this scope.
@@ -633,7 +674,6 @@ impl Walk {
                 return Ok(Some(mount));
             }
             Step::Called(_) => {}
-            Step::Unread(builds) => self.scope = self.scope.with_unread(self.builds.and(*builds)),
         }
         Ok(None)
     }
@@ -641,49 +681,40 @@ impl Walk {
     /// Expands a call, and gives the step that a further walk has to take for it.
     fn call(&mut self, call: Call, file: &mut OpenFile, rules: &Rules) -> Option<Step> {
         let Call { index, builds, .. } = call;
-        let can_define = !call.in_extern_block
-            && matches!(
-                call.site.owner,
-                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_)
-            );
         let path = &file.state.code_graph.macro_calls[index].path;
         let found = match &path[..] {
             [name] => self.scope.find(name, self.builds.and(builds)),
             _ => None,
         };
-        let (outcome, step) = match found {
-            None => (CallOutcome::Gap(CallGap::NotFound), None),
+        let outcome = match found {
+            // It may define a macro, but no call can mean that if the name has a definition above: rustc
+            // refuses it as ambiguous (E0659).
+            None => CallOutcome::Gap(CallGap::NotFound),
             Some(Found {
                 definition,
                 is_sure,
             }) => {
                 let definition = definition.clone();
                 let name = path[0].clone();
-                let outside = self.outside.find(&name, self.builds.and(builds));
-                let is_outside = outside.is_some_and(|found| *found.definition == definition);
-                match self.expand(call, &definition, file, rules) {
-                    Err(gap) => (CallOutcome::Gap(gap), None),
-                    Ok(()) => (
-                        match is_sure {
-                            true => CallOutcome::Expanded,
-                            false => CallOutcome::ExpandedUnsure,
-                        },
-                        is_outside.then_some(Step::Called(Lookup {
-                            call: index,
-                            name,
-                            builds,
-                            found: definition,
-                        })),
-                    ),
+                if let Err(gap) = self.expand(call, &definition, file, rules) {
+                    file.set_outcome(index, CallOutcome::Gap(gap));
+                    return None;
                 }
+                let outcome = match is_sure {
+                    true => CallOutcome::Expanded,
+                    false => CallOutcome::ExpandedUnsure,
+                };
+                file.set_outcome(index, outcome);
+                return Some(Step::Called(Lookup {
+                    call: index,
+                    name,
+                    builds,
+                    found: definition,
+                }));
             }
         };
-        let is_gap = matches!(outcome, CallOutcome::Gap(_));
         file.set_outcome(index, outcome);
-        match is_gap && can_define {
-            true => Some(Step::Unread(builds)),
-            false => step,
-        }
+        None
     }
 
     fn expand(

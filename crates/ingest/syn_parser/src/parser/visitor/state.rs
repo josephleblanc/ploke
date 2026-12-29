@@ -65,8 +65,9 @@ pub struct VisitorState {
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
 
-    /// The named items under an attribute macro. See [`Self::is_named_again`].
-    named: HashSet<(Option<PrimaryNodeId>, ItemKind, String, Vec<String>)>,
+    /// The targets of the first links in `code_graph`, and how many links that is. See
+    /// [`Self::is_named_again`].
+    linked: (HashSet<AnyNodeId>, usize),
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
@@ -134,7 +135,7 @@ impl VisitorState {
             source: Source::File(text),
             entries: Vec::new(),
             restated: RestatedItems::default(),
-            named: HashSet::new(),
+            linked: Default::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
         }
@@ -221,11 +222,18 @@ impl VisitorState {
     /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
     /// `#[rename_item::rename(..)] mod foo { .. }` stands in some macros. The attribute macro, which is not
     /// expanded, would give each its real name.
-    pub(crate) fn is_named_again(&mut self, kind: ItemKind, name: String, cfgs: &[String]) -> bool {
-        let scope = self.current_primary_defn_scope.last().copied();
+    pub(crate) fn is_named_again(&mut self, kind: ItemKind, name: &str, cfgs: &[String]) -> bool {
+        if matches!(self.source, Source::File(_)) {
+            return false;
+        }
         let cfgs = [&self.current_scope_cfgs, cfgs].concat();
-        let is_new = self.named.insert((scope, kind, name, cfgs));
-        !is_new && matches!(self.source, Source::Made(_))
+        let cfg_bytes = calculate_cfg_hash_bytes(&cfgs);
+        let id = self.generate_synthetic_node_id(name, kind, cfg_bytes.as_deref());
+        let (targets, count) = &mut self.linked;
+        let relations = &self.code_graph.relations;
+        targets.extend(relations[*count..].iter().map(|relation| relation.target()));
+        *count = relations.len();
+        !targets.insert(id)
     }
 
     pub(crate) fn enter_block(&mut self) {

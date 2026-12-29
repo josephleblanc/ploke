@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use ploke_mbe::{DefinitionError, Edition, PackageIndex, Rules};
 
 use super::Source;
-use crate::parser::nodes::MacroNodeId;
+use crate::parser::nodes::{MacroCallNodeId, MacroNodeId};
 
 /// Builds of the package that can have different definitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +32,10 @@ impl Builds {
             normal: self.normal,
             test: self.test && !self.normal,
         }
+    }
+
+    pub(super) fn has_any(self) -> bool {
+        self.normal || self.test
     }
 
     fn has_all_of(self, other: Self) -> bool {
@@ -75,6 +79,14 @@ impl Definition {
         self.0.id
     }
 
+    /// The call that made it.
+    pub(super) fn made_by(&self) -> Option<MacroCallNodeId> {
+        match &self.0.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(made.call),
+        }
+    }
+
     /// The rules, or why they cannot be read.
     pub(super) fn rules(&self, edition: Edition) -> Result<&Rules, &String> {
         let read = || {
@@ -94,7 +106,7 @@ impl Definition {
 pub(crate) struct Scope(Option<Arc<Link>>);
 
 struct Link {
-    /// `None` for a text that is not read and that can define macros.
+    /// `None` for a `#[macro_use]` file that is not read.
     definition: Option<Definition>,
     builds: Builds,
     above: Scope,

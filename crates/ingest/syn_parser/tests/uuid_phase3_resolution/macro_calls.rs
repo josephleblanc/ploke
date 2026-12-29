@@ -9,6 +9,15 @@ use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, ItemSpan};
 use syn_parser::try_run_phases_and_merge;
 
 fn parse(edition: &str, files: &[(&str, &str)]) -> Result<ParsedCodeGraph, SynParserError> {
+    parse_at("", edition, files)
+}
+
+/// `below`: a way from the folder of the package to itself.
+fn parse_at(
+    below: &str,
+    edition: &str,
+    files: &[(&str, &str)],
+) -> Result<ParsedCodeGraph, SynParserError> {
     let dir = tempfile::tempdir().expect("a folder");
     let manifest =
         format!("[package]\nname = \"calls\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
@@ -19,7 +28,7 @@ fn parse(edition: &str, files: &[(&str, &str)]) -> Result<ParsedCodeGraph, SynPa
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
         std::fs::write(path, text).expect("a file");
     }
-    let mut output = try_run_phases_and_merge(dir.path())?;
+    let mut output = try_run_phases_and_merge(&dir.path().join(below))?;
     Ok(output.extract_merged_graph().expect("a graph"))
 }
 
@@ -691,14 +700,160 @@ fn a_file_above_an_absent_one_waits_for_the_file_between() {
     assert!(unsure.is_empty(), "{unsure:?}");
 }
 
-/// A name from above a text that ploke does not read can have got another meaning there.
+/// The rest of `x.rs` is the same for both `mod` lines, but only one of them has its `cfg(test)` macro.
 #[test]
-fn a_call_below_something_unread_is_not_sure() {
-    for unread in [
-        "#[macro_use] #[path = \"../../outside.rs\"] mod macros;",
-        "include!(\"defs.in\");",
-        "other_crate::define! {}",
+fn a_definition_in_the_file_can_differ_between_two_mounts() {
+    let file = format!(
+        "{}#[cfg(test)] {}make! {{}}\n",
+        makes("make", "real"),
+        makes("make", "fake")
+    );
+    let lib = "#[cfg(test)] #[path = \"x.rs\"] mod x_test;\nmod x;\n";
+    let files = [("lib.rs", lib), ("x.rs", &file)];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["make"]);
+}
+
+#[test]
+fn what_follows_from_a_call_that_differs_differs_too() {
+    let def = |name: &str| {
+        format!(
+            "macro_rules! def {{ () => {{ {} }} }}\n",
+            makes("make", name)
+        )
+    };
+    let lib = format!("{}mod a;\n", def("from_lib"));
+    let main = format!("{}mod a;\nfn main() {{}}\n", def("from_main"));
+    let a = format!(
+        "def! {{}}\nmake! {{}}\nmod b;\n{}own! {{}}\n",
+        makes("own", "own")
+    );
+    let files = [
+        ("lib.rs", &*lib),
+        ("main.rs", &main),
+        ("a.rs", &a),
+        ("a/b.rs", "make! {}\n"),
+    ];
+    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(differs, ["def", "make", "make"]);
+}
+
+#[test]
+fn a_target_with_an_unread_file_is_not_sure() {
+    let same = "#[macro_use] mod macros;\n";
+    let files = [
+        ("lib.rs", &*format!("{same}mod a;\n")),
+        (
+            "main.rs",
+            &format!("{same}#[macro_use] mod gone;\nmod a;\nfn main() {{}}\n"),
+        ),
+        ("macros.rs", &makes("make", "made")),
+        ("a.rs", "make! {}\n"),
+    ];
+    let (_, unsure) = made_with(&files, CallOutcome::ExpandedUnsure);
+    assert_eq!(unsure, ["make"]);
+}
+
+/// `cfg(test)` holds in the files of `tests/`, so they do not have this call.
+#[test]
+fn a_call_that_a_target_does_not_have_is_the_same_for_it() {
+    let shared = "#[cfg(not(test))] make! {}\n";
+    let files = [
+        (
+            "lib.rs",
+            &*format!("{}mod shared;\n", makes("make", "made")),
+        ),
+        (
+            "../tests/a.rs",
+            "#[path = \"../src/shared.rs\"] mod shared;\n",
+        ),
+        ("shared.rs", shared),
+    ];
+    let (functions, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
+    assert_eq!(functions, names(&["shared.rs crate::shared::made"]));
+    assert!(differs.is_empty(), "{differs:?}");
+}
+
+#[test]
+fn files_outside_src_open_whatever_the_path_of_the_package_looks_like() {
+    let lib = "#[path = \"../extra/e.rs\"] mod e;\nmake! {}\n#[macro_use] #[path = \"../extra/f.rs\"] mod f;\nmake2! {}\n";
+    let e = format!("#![macro_use]\n{}", makes("make", "one"));
+    let files = [
+        ("lib.rs", lib),
+        ("../extra/e.rs", &e),
+        ("../extra/f.rs", &makes("make2", "two")),
+    ];
+    for below in ["", "src/.."] {
+        let graph = parse_at(below, "2021", &files).expect("parses");
+        let expected = ["lib.rs crate::one", "lib.rs crate::two"];
+        assert_eq!(functions(&graph), names(&expected), "{below}");
+    }
+}
+
+/// `rustversion` stands on calls like this. Only one of the two is there, and ploke does not know which.
+#[test]
+fn a_call_under_an_attribute_macro_is_a_gap() {
+    let lib = format!(
+        "{}#[rustversion::before(1.61)] make! {{}}\n#[rustversion::since(1.61)] make! {{}}\n#[rustfmt::skip] own! {{}}\n",
+        makes("own", "own") + makes("make", "made").as_str()
+    );
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+        assert_eq!(
+            functions(&graph),
+            names(&["lib.rs crate::own"]),
+            "{edition}"
+        );
+        let gap = |name: &str| (format!("rustversion::{name}"), Some(CallGap::Attribute));
+        let expected = [("own".to_string(), None), gap("before"), gap("since")];
+        assert_eq!(outcomes(&graph), expected, "{edition}");
+    }
+}
+
+/// Like [`an_item_that_an_attribute_macro_renames_can_be_made_twice`], wherever an item can stand.
+#[test]
+fn a_renamed_item_can_be_made_after_a_written_one() {
+    for (before, item) in [
+        ("impl S {", "fn foo() {}"),
+        ("impl S {", "const FOO: u8 = 1;"),
+        ("trait T {", "fn foo();"),
+        ("trait T {", "type Foo;"),
+        ("extern \"C\" {", "fn foo();"),
+        ("extern \"C\" {", "static FOO: u8;"),
+        ("mod m {", "fn foo() {}"),
+        ("mod m {", "struct Foo;"),
     ] {
+        let lib = format!(
+            "struct S;\nmacro_rules! m {{ ($n:ident) => {{ #[rename::with($n)] {item} }} }}\n\
+             {before} {item} m! {{ a }} m! {{ b }} }}\n"
+        );
+        for edition in ["2015", "2021"] {
+            let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
+            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let expected = [
+                ("m".to_string(), None),
+                ("m".to_string(), None),
+                renamed.clone(),
+                renamed,
+            ];
+            assert_eq!(outcomes(&graph), expected, "{edition} {item}");
+        }
+    }
+}
+
+/// A `#[macro_use]` file that ploke does not find can give a name from above it another meaning. A call that is
+/// not expanded cannot: rustc refuses that as ambiguous (E0659).
+#[test]
+fn a_call_below_an_unread_file_is_not_sure() {
+    let cases: [(&str, &[&str]); 3] = [
+        (
+            "#[macro_use] #[path = \"../../outside.rs\"] mod macros;",
+            &["make"],
+        ),
+        ("include!(\"defs.in\");", &[]),
+        ("other_crate::define! {}", &[]),
+    ];
+    for (unread, not_sure) in cases {
         let lib = [
             makes("make", "old"),
             "mod above { make! {} }\nmod inside { ".to_string(),
@@ -718,7 +873,7 @@ fn a_call_below_something_unread_is_not_sure() {
         ];
         assert_eq!(functions, names(&expected), "{unread}");
         // `mod inside` with `#[macro_use]` keeps nothing, since the `mod` around it has none.
-        assert_eq!(unsure, ["make"], "{unread}");
+        assert_eq!(unsure, not_sure, "{unread}");
     }
 }
 
@@ -775,4 +930,32 @@ struct Lamp;
         "whole: fn whole(&self) {}",
     ];
     assert_eq!(texts(&graph.graph, lib), names(&expected));
+}
+
+/// Rust accepts this, since each target takes one of the two `mod` lines out. The graph has both, so each file
+/// waits for the other one.
+#[test]
+fn files_that_wait_for_each_other_say_so() {
+    let choice = |on: &str, off: &str| {
+        format!(
+            "macro_rules! {on} {{ ($($t:tt)*) => {{ $($t)* }} }}\nmacro_rules! {off} {{ ($($t:tt)*) => {{}} }}\n"
+        )
+    };
+    let lib = choice("in_f", "in_g") + "#[macro_use] mod f;\n";
+    let main = choice("in_g", "in_f") + "#[macro_use] mod g;\nfn main() {}\n";
+    let f = "in_f! { #[macro_use] #[path = \"g.rs\"] mod g; }\nmacro_rules! ff { () => { fn ff() {} } }\nff! {}\n";
+    let g = "in_g! { #[macro_use] #[path = \"f.rs\"] mod f; }\nmacro_rules! gg { () => { fn gg() {} } }\ngg! {}\n";
+    let files = [
+        ("lib.rs", &*lib),
+        ("main.rs", &main),
+        ("f.rs", f),
+        ("g.rs", g),
+    ];
+    let graph = parse("2021", &files).expect("parses");
+    let gap = |name: &str| (name.to_string(), Some(CallGap::Circular));
+    let gaps: Vec<_> = outcomes(&graph)
+        .into_iter()
+        .filter(|(_, gap)| gap.is_some())
+        .collect();
+    assert_eq!(gaps, [gap("ff"), gap("gg")]);
 }

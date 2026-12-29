@@ -55,8 +55,8 @@ pub enum CallOutcome {
     /// target or for tests only, the name means another macro or none. The graph has one set of nodes for a
     /// file.
     ExpandedForFirstMount,
-    /// Between the call and the definition above it is a call that is not expanded, or a `#[macro_use]` file
-    /// that is not read. If that defines a macro of the same name, the items are not the right ones.
+    /// Between the call and the definition above it is a `#[macro_use]` file that is not read. If that defines
+    /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
 }
 
@@ -78,6 +78,8 @@ pub enum CallGap {
     TurnedOff,
     #[error("no target of the package leads to the file")]
     NotReached,
+    #[error("files of the package wait for the macros of each other")]
+    Circular,
     #[error("the output of attribute macros is not known")]
     Attribute,
     #[error("no `macro_rules!` with this name is in scope")]

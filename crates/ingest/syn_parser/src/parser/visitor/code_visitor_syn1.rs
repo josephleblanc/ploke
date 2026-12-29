@@ -616,6 +616,12 @@ impl<'a> CodeVisitor<'a> {
             items.iter(),
             super::attribute_processing_syn1::impl_item_attributes,
         ) {
+            if let Some((kind, name)) = named_impl_item(item) {
+                let attributes = super::attribute_processing_syn1::impl_item_attributes(item);
+                if self.is_renamed(kind, name, attributes, &[], item) {
+                    continue;
+                }
+            }
             // for (item, i) in item_impl.items.iter().zip(u8::MIN..u8::MAX) {
             //     // NOTE: There are NO other match arms or if-let chains here
             //     //       to handle syn1::ImplItem::Const or syn1::ImplItem::Type
@@ -771,6 +777,12 @@ impl<'a> CodeVisitor<'a> {
             items.iter(),
             super::attribute_processing_syn1::trait_item_attributes,
         ) {
+            if let Some((kind, name)) = named_trait_item(item) {
+                let attributes = super::attribute_processing_syn1::trait_item_attributes(item);
+                if self.is_renamed(kind, name, attributes, &[], item) {
+                    continue;
+                }
+            }
             if let syn1::TraitItem::Method(method) = item {
                 let method_name = method.sig.ident.to_string();
 
@@ -1102,6 +1114,34 @@ impl<'a> CodeVisitor<'a> {
     }
 
     /// `block`: the conditions on the `extern` block around it.
+    /// Whether a macro call makes a second item with this name, under an attribute macro. That is not expanded,
+    /// and would give each its real name. So the item is recorded as a call of the attribute macro.
+    fn is_renamed(
+        &mut self,
+        kind: ItemKind,
+        name: &syn1::Ident,
+        attributes: &[syn1::Attribute],
+        block_cfgs: &[String],
+        item: &impl syn1::spanned::Spanned,
+    ) -> bool {
+        let Some(path) = attribute_macro(attributes) else {
+            return false;
+        };
+        let own = [
+            block_cfgs,
+            &super::attribute_processing_syn1::extract_cfg_strings(attributes),
+        ]
+        .concat();
+        let cfgs = self.state.with_call_cfgs(own.clone());
+        if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
+            return false;
+        }
+        let range = item.span().byte_range();
+        let kind = CallKind::Attribute;
+        self.state.record_macro_call(path, own, range, kind);
+        true
+    }
+
     fn record_macro_call(
         &mut self,
         attrs: &[syn1::Attribute],
@@ -1120,6 +1160,11 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
+        // An attribute macro gets the call, not what it makes.
+        let (path, kind) = match attribute_macro(attrs) {
+            Some(attribute) => (attribute, CallKind::Attribute),
+            None => (path, kind),
+        };
         self.state.record_macro_call(path, cfgs, range, kind);
     }
 
@@ -1318,18 +1363,14 @@ impl<'a> CodeVisitor<'a> {
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn1::Item) {
         if let Some((kind, name, attributes)) = named_item(item)
-            && let Some(path) = attribute_macro(attributes)
+            && attribute_macro(attributes).is_some()
             && super::attribute_processing_syn1::should_include_item(
                 attributes,
                 &self.state.active_cfg,
             )
         {
-            let own = super::attribute_processing_syn1::extract_cfg_strings(attributes);
-            let cfgs = self.state.with_call_cfgs(own.clone());
-            if self.state.is_named_again(kind, name.to_string(), &cfgs) {
-                let range = item.span().byte_range();
-                let kind = CallKind::Attribute;
-                return self.state.record_macro_call(path, own, range, kind);
+            if self.is_renamed(kind, name, attributes, &[], item) {
+                return;
             }
         }
         visit::visit_item(self, item);
@@ -1454,6 +1495,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             match &item {
                 ForeignItem::Fn(item) if self.is_active(&item.attrs) => {
+                    let (kind, name) = (ItemKind::Function, &item.sig.ident);
+                    if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
+                        continue;
+                    }
                     let span = self.state.item_span(range);
                     self.add_function(FunctionItem {
                         attrs: &item.attrs,
@@ -1466,6 +1511,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Static(item) if self.is_active(&item.attrs) => {
+                    let (kind, name) = (ItemKind::Static, &item.ident);
+                    if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
+                        continue;
+                    }
                     let span = self.state.item_span(range);
                     self.add_static(StaticItem {
                         attrs: &item.attrs,
@@ -3306,6 +3355,24 @@ fn named_item(item: &syn1::Item) -> Option<(ItemKind, &syn1::Ident, &[syn1::Attr
         syn1::Item::Trait(item) => (ItemKind::Trait, &item.ident, &item.attrs),
         syn1::Item::Type(item) => (ItemKind::TypeAlias, &item.ident, &item.attrs),
         syn1::Item::Union(item) => (ItemKind::Union, &item.ident, &item.attrs),
+        _ => return None,
+    })
+}
+
+fn named_impl_item(item: &syn1::ImplItem) -> Option<(ItemKind, &syn1::Ident)> {
+    Some(match item {
+        syn1::ImplItem::Const(item) => (ItemKind::AssocConst, &item.ident),
+        syn1::ImplItem::Method(item) => (ItemKind::Method, &item.sig.ident),
+        syn1::ImplItem::Type(item) => (ItemKind::AssocType, &item.ident),
+        _ => return None,
+    })
+}
+
+fn named_trait_item(item: &syn1::TraitItem) -> Option<(ItemKind, &syn1::Ident)> {
+    Some(match item {
+        syn1::TraitItem::Const(item) => (ItemKind::AssocConst, &item.ident),
+        syn1::TraitItem::Method(item) => (ItemKind::Method, &item.sig.ident),
+        syn1::TraitItem::Type(item) => (ItemKind::AssocType, &item.ident),
         _ => return None,
     })
 }
