@@ -4,7 +4,9 @@ use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
-use crate::parser::nodes::{AnyTypeId, AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
+use crate::parser::nodes::{
+    AnyTypeId, AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId,
+};
 use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
@@ -20,7 +22,9 @@ use super::calculate_cfg_hash_bytes;
 use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
 
 use {
-    crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::{HashMap, HashSet},
+    crate::parser::nodes::ParamData,
+    ploke_core::TrackingHash,
+    std::collections::{HashMap, HashSet},
     uuid::Uuid,
 };
 

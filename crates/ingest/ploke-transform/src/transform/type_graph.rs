@@ -1,12 +1,18 @@
 use cozo::{DataValue, UuidWrapper};
-use ploke_core::PROJECT_NAMESPACE_UUID;
+use ploke_core::{IdTrait, PROJECT_NAMESPACE_UUID};
+use std::collections::HashMap;
 use syn_parser::parser::{
     graph::CodeGraph,
-    nodes::{AnyNodeId, AsAnyNodeId, NamedTypeId, ToCozoUuid, TypeDefNode},
+    nodes::{
+        AnyTypeId, AsAnyNodeId, AssocConstNodeId, AssocTypeNodeId, ConstNodeId, FieldNodeId,
+        FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNodeId, MethodNodeId,
+        NamedTypeId, StaticNodeId, ToCozoUuid, TraitNodeId, TypeAliasNodeId, TypeDefNode,
+        TypeUseOwnerId,
+    },
     type_nodes::{NamedTypeNode, TypeNode},
+    type_slots::{OrdinaryTypeUseId, TraitTypeUseId},
     types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
 };
-use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::{
@@ -149,8 +155,8 @@ enum TypeUseCoordinateRecord {
 
 impl TypeUseRecord {
     fn function_param(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: FunctionNodeId,
+        root_type_id: OrdinaryTypeUseId,
         param_index: usize,
     ) -> Self {
         Self::new(
@@ -161,7 +167,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn function_return(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn function_return(owner_id: FunctionNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -171,8 +177,8 @@ impl TypeUseRecord {
     }
 
     fn method_param(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: MethodNodeId,
+        root_type_id: OrdinaryTypeUseId,
         param_index: usize,
     ) -> Self {
         Self::new(
@@ -183,7 +189,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn method_return(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn method_return(owner_id: MethodNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -193,8 +199,8 @@ impl TypeUseRecord {
     }
 
     fn field_type(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: FieldNodeId,
+        root_type_id: OrdinaryTypeUseId,
         field_index: usize,
     ) -> Self {
         Self::new(
@@ -205,7 +211,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn type_alias_target(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn type_alias_target(owner_id: TypeAliasNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -214,7 +220,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn impl_self(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn impl_self(owner_id: ImplNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -223,7 +229,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn impl_trait(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn impl_trait(owner_id: ImplNodeId, root_type_id: TraitTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -233,8 +239,8 @@ impl TypeUseRecord {
     }
 
     fn trait_super(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: TraitNodeId,
+        root_type_id: TraitTypeUseId,
         supertrait_index: usize,
     ) -> Self {
         Self::new(
@@ -246,8 +252,8 @@ impl TypeUseRecord {
     }
 
     fn associated_type_bound(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: TraitNodeId,
+        root_type_id: TraitTypeUseId,
         associated_type_index: usize,
         associated_type_name: impl Into<String>,
         bound_index: usize,
@@ -264,7 +270,7 @@ impl TypeUseRecord {
         )
     }
 
-    fn const_type(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn const_type(owner_id: ConstNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -273,7 +279,25 @@ impl TypeUseRecord {
         )
     }
 
-    fn static_type(owner_id: impl Into<AnyNodeId>, root_type_id: impl ToCozoUuid) -> Self {
+    fn assoc_const_type(owner_id: AssocConstNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
+        Self::new(
+            owner_id,
+            root_type_id,
+            TypeUseRole::ConstType,
+            TypeUseCoordinateRecord::None,
+        )
+    }
+
+    fn assoc_type_value(owner_id: AssocTypeNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
+        Self::new(
+            owner_id,
+            root_type_id,
+            TypeUseRole::TypeAliasTarget,
+            TypeUseCoordinateRecord::None,
+        )
+    }
+
+    fn static_type(owner_id: StaticNodeId, root_type_id: OrdinaryTypeUseId) -> Self {
         Self::new(
             owner_id,
             root_type_id,
@@ -283,8 +307,8 @@ impl TypeUseRecord {
     }
 
     fn generic_bound(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: GenericParamOwnerId,
+        root_type_id: TraitTypeUseId,
         generic_param_index: usize,
         bound_index: usize,
     ) -> Self {
@@ -300,13 +324,13 @@ impl TypeUseRecord {
     }
 
     fn generic_param_bound(
-        generic_param_id: impl Into<AnyNodeId>,
-        containing_owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        generic_param_id: GenericParamNodeId,
+        containing_owner_id: GenericParamOwnerId,
+        root_type_id: TraitTypeUseId,
         generic_param_index: usize,
         bound_index: usize,
     ) -> Self {
-        let containing_owner_id = any_node_uuid(containing_owner_id.into());
+        let containing_owner_id = containing_owner_id.as_any().uuid();
         Self::new(
             generic_param_id,
             root_type_id,
@@ -320,8 +344,8 @@ impl TypeUseRecord {
     }
 
     fn where_predicate_subject(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: GenericParamOwnerId,
+        root_type_id: OrdinaryTypeUseId,
         predicate_index: usize,
     ) -> Self {
         Self::new(
@@ -333,8 +357,8 @@ impl TypeUseRecord {
     }
 
     fn where_predicate_bound(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: GenericParamOwnerId,
+        root_type_id: TraitTypeUseId,
         predicate_index: usize,
         bound_index: usize,
     ) -> Self {
@@ -350,13 +374,13 @@ impl TypeUseRecord {
     }
 
     fn where_generic_param_bound(
-        generic_param_id: impl Into<AnyNodeId>,
-        containing_owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        generic_param_id: GenericParamNodeId,
+        containing_owner_id: GenericParamOwnerId,
+        root_type_id: TraitTypeUseId,
         predicate_index: usize,
         bound_index: usize,
     ) -> Self {
-        let containing_owner_id = any_node_uuid(containing_owner_id.into());
+        let containing_owner_id = containing_owner_id.as_any().uuid();
         Self::new(
             generic_param_id,
             root_type_id,
@@ -370,13 +394,13 @@ impl TypeUseRecord {
     }
 
     fn new(
-        owner_id: impl Into<AnyNodeId>,
-        root_type_id: impl ToCozoUuid,
+        owner_id: impl Into<TypeUseOwnerId>,
+        root_type_id: impl Into<AnyTypeId>,
         role: TypeUseRole,
         coordinate: TypeUseCoordinateRecord,
     ) -> Self {
-        let owner_id = any_node_uuid(owner_id.into());
-        let root_type_id = cozo_uuid(root_type_id.to_cozo_uuid());
+        let owner_id = owner_id.into().as_any().uuid();
+        let root_type_id = root_type_id.into().uuid();
         let id = deterministic_type_use_id(owner_id, root_type_id, role, &coordinate);
         Self {
             id,
@@ -406,10 +430,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
     });
     let named: NamedTypes<'_> = named.collect();
     for function in &graph.functions {
-        transform_generic_bound_type_uses(db, function.id.as_any(), &function.generic_params)?;
+        transform_generic_bound_type_uses(db, function.id.into(), &function.generic_params)?;
         transform_where_predicate_type_uses(
             db,
-            function.id.as_any(),
+            function.id.into(),
             &function.generic_params,
             &function.where_predicates,
             &named,
@@ -428,10 +452,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
     for defined_type in &graph.defined_types {
         match defined_type {
             TypeDefNode::Struct(node) => {
-                transform_generic_bound_type_uses(db, node.id.as_any(), &node.generic_params)?;
+                transform_generic_bound_type_uses(db, node.id.into(), &node.generic_params)?;
                 transform_where_predicate_type_uses(
                     db,
-                    node.id.as_any(),
+                    node.id.into(),
                     &node.generic_params,
                     &node.where_predicates,
                     &named,
@@ -441,10 +465,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 }
             }
             TypeDefNode::Enum(node) => {
-                transform_generic_bound_type_uses(db, node.id.as_any(), &node.generic_params)?;
+                transform_generic_bound_type_uses(db, node.id.into(), &node.generic_params)?;
                 transform_where_predicate_type_uses(
                     db,
-                    node.id.as_any(),
+                    node.id.into(),
                     &node.generic_params,
                     &node.where_predicates,
                     &named,
@@ -459,10 +483,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 }
             }
             TypeDefNode::TypeAlias(node) => {
-                transform_generic_bound_type_uses(db, node.id.as_any(), &node.generic_params)?;
+                transform_generic_bound_type_uses(db, node.id.into(), &node.generic_params)?;
                 transform_where_predicate_type_uses(
                     db,
-                    node.id.as_any(),
+                    node.id.into(),
                     &node.generic_params,
                     &node.where_predicates,
                     &named,
@@ -470,10 +494,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
                 insert_type_use(db, TypeUseRecord::type_alias_target(node.id, node.type_id))?;
             }
             TypeDefNode::Union(node) => {
-                transform_generic_bound_type_uses(db, node.id.as_any(), &node.generic_params)?;
+                transform_generic_bound_type_uses(db, node.id.into(), &node.generic_params)?;
                 transform_where_predicate_type_uses(
                     db,
-                    node.id.as_any(),
+                    node.id.into(),
                     &node.generic_params,
                     &node.where_predicates,
                     &named,
@@ -486,10 +510,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
     }
 
     for trait_node in &graph.traits {
-        transform_generic_bound_type_uses(db, trait_node.id.as_any(), &trait_node.generic_params)?;
+        transform_generic_bound_type_uses(db, trait_node.id.into(), &trait_node.generic_params)?;
         transform_where_predicate_type_uses(
             db,
-            trait_node.id.as_any(),
+            trait_node.id.into(),
             &trait_node.generic_params,
             &trait_node.where_predicates,
             &named,
@@ -520,10 +544,10 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
     }
 
     for impl_node in &graph.impls {
-        transform_generic_bound_type_uses(db, impl_node.id.as_any(), &impl_node.generic_params)?;
+        transform_generic_bound_type_uses(db, impl_node.id.into(), &impl_node.generic_params)?;
         transform_where_predicate_type_uses(
             db,
-            impl_node.id.as_any(),
+            impl_node.id.into(),
             &impl_node.generic_params,
             &impl_node.where_predicates,
             &named,
@@ -564,10 +588,10 @@ fn transform_method_type_uses(
     method: &syn_parser::parser::nodes::MethodNode,
     named: &NamedTypes<'_>,
 ) -> Result<(), TransformError> {
-    transform_generic_bound_type_uses(db, method.id.as_any(), &method.generic_params)?;
+    transform_generic_bound_type_uses(db, method.id.into(), &method.generic_params)?;
     transform_where_predicate_type_uses(
         db,
-        method.id.as_any(),
+        method.id.into(),
         &method.generic_params,
         &method.where_predicates,
         named,
@@ -589,7 +613,7 @@ fn transform_assoc_const_type_uses(
     consts: &[syn_parser::parser::nodes::AssocConstNode],
 ) -> Result<(), TransformError> {
     for node in consts {
-        insert_type_use(db, TypeUseRecord::const_type(node.id, node.type_id))?;
+        insert_type_use(db, TypeUseRecord::assoc_const_type(node.id, node.type_id))?;
     }
     Ok(())
 }
@@ -600,7 +624,7 @@ fn transform_assoc_type_type_uses(
     named: &NamedTypes<'_>,
 ) -> Result<(), TransformError> {
     for node in types {
-        let owner = node.id.as_any();
+        let owner = GenericParamOwnerId::from(node.id);
         transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
         transform_where_predicate_type_uses(
             db,
@@ -610,7 +634,7 @@ fn transform_assoc_type_type_uses(
             named,
         )?;
         if let Some(type_id) = node.type_id {
-            insert_type_use(db, TypeUseRecord::type_alias_target(node.id, type_id))?;
+            insert_type_use(db, TypeUseRecord::assoc_type_value(node.id, type_id))?;
         }
     }
     Ok(())
@@ -618,7 +642,7 @@ fn transform_assoc_type_type_uses(
 
 fn transform_generic_bound_type_uses(
     db: &impl PutRow,
-    owner_id: AnyNodeId,
+    owner_id: GenericParamOwnerId,
     generic_params: &[GenericParamNode],
 ) -> Result<(), TransformError> {
     for (generic_param_index, generic_param) in generic_params.iter().enumerate() {
@@ -648,7 +672,7 @@ fn transform_generic_bound_type_uses(
 
 fn transform_where_predicate_type_uses(
     db: &impl PutRow,
-    owner_id: AnyNodeId,
+    owner_id: GenericParamOwnerId,
     generic_params: &[GenericParamNode],
     where_predicates: &[TypeWherePredicate],
     named: &NamedTypes<'_>,
@@ -795,17 +819,6 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
     }
 
     Ok(())
-}
-
-fn any_node_uuid(id: AnyNodeId) -> Uuid {
-    cozo_uuid(id.to_cozo_uuid())
-}
-
-fn cozo_uuid(value: DataValue) -> Uuid {
-    let DataValue::Uuid(UuidWrapper(uuid)) = value else {
-        panic!("type-use IDs must lower to Cozo UUIDs, got {value:?}");
-    };
-    uuid
 }
 
 fn deterministic_type_use_id(
@@ -1015,15 +1028,15 @@ fn transform_type_contains(
 
 fn insert_type_contains(
     db: &impl PutRow,
-    parent_type_id: impl ToCozoUuid,
-    child_type_id: impl ToCozoUuid,
+    parent_type_id: impl Into<AnyTypeId>,
+    child_type_id: impl Into<AnyTypeId>,
     kind: TypeContainmentKind,
     position: Option<usize>,
 ) -> Result<(), TransformError> {
     TypeContainsSchema::insert_relation(
         db,
-        parent_type_id.to_cozo_uuid(),
-        child_type_id.to_cozo_uuid(),
+        parent_type_id.into().to_cozo_uuid(),
+        child_type_id.into().to_cozo_uuid(),
         kind.as_str(),
         position,
     )

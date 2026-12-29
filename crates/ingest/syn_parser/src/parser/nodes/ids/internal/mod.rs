@@ -1282,6 +1282,9 @@ define_category_enum!(
     TryFromTypeUseOwnerError,
     ItemKind,
     [
+        (Struct, StructNodeId, ItemKind::Struct),
+        (Enum, EnumNodeId, ItemKind::Enum),
+        (Union, UnionNodeId, ItemKind::Union),
         (Function, FunctionNodeId, ItemKind::Function),
         (Method, MethodNodeId, ItemKind::Method),
         (Field, FieldNodeId, ItemKind::Field),
@@ -1295,6 +1298,22 @@ define_category_enum!(
         (GenericParam, GenericParamNodeId, ItemKind::GenericParam),
     ]
 );
+
+impl From<GenericParamOwnerId> for TypeUseOwnerId {
+    fn from(id: GenericParamOwnerId) -> Self {
+        match id {
+            GenericParamOwnerId::Function(id) => id.into(),
+            GenericParamOwnerId::Struct(id) => id.into(),
+            GenericParamOwnerId::Enum(id) => id.into(),
+            GenericParamOwnerId::Union(id) => id.into(),
+            GenericParamOwnerId::Trait(id) => id.into(),
+            GenericParamOwnerId::Impl(id) => id.into(),
+            GenericParamOwnerId::Method(id) => id.into(),
+            GenericParamOwnerId::TypeAlias(id) => id.into(),
+            GenericParamOwnerId::AssocType(id) => id.into(),
+        }
+    }
+}
 
 define_category_enum!(
     #[doc = "Represents node IDs that introduce a Rust `Self` type scope."]
