@@ -151,7 +151,7 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref EXPECTED_STATICS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_STATICS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert("crate::const_static::TOP_LEVEL_STR", ParanoidArgs {
             fixture: "fixture_nodes",

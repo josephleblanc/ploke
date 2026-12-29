@@ -450,3 +450,30 @@ macro_rules! run_paranoid_test {
         }
     };
 }
+
+/// Rows of one kind of node, each with the arguments its ID is made from and what is expected of it. Makes a test for
+/// each row, and the list of all arguments for `every_item`.
+///
+/// # Example
+/// ```ignore
+/// item_rows! {
+///     ALIASES: TypeAliasNode, as_type_alias;
+///     internal_counter: alias("InternalCounter") => ExpectedTypeAliasNode { .. },
+/// }
+/// ```
+#[macro_export]
+macro_rules! item_rows {
+    (
+        $list:ident: $node:path, $downcast:ident;
+        $($test:ident: $args:expr => $row:expr),* $(,)?
+    ) => {
+        pub static $list: &[$crate::ParanoidArgs<'static>] = &[$($args),*];
+        $(
+            #[test]
+            fn $test() -> Result<(), syn_parser::error::SynParserError> {
+                static ARGS: $crate::ParanoidArgs<'static> = $args;
+                $crate::rows::check_row::<$node>(&ARGS, &$row, |node| node.$downcast()).map(|_| ())
+            }
+        )*
+    };
+}

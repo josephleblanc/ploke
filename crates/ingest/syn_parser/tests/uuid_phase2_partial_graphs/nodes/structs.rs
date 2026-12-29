@@ -115,7 +115,7 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref EXPECTED_STRUCTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_STRUCTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert(
             "crate::structs::SampleStruct",

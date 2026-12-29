@@ -23,7 +23,7 @@ pub const LOG_TEST_ASSOC_METHOD: &str = "log_test_assoc_method";
 const FIXTURE: &str = "fixture_nodes";
 
 lazy_static! {
-    static ref EXPECTED_METHOD_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = {
+    pub static ref EXPECTED_METHOD_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert(
             "crate::impls::inherent_SimpleStruct::new",

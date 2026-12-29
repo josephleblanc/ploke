@@ -52,70 +52,72 @@ fn of_trait(first: &'static str, methods: Vec<&'static str>) -> ExpectedImplNode
 }
 
 lazy_static! {
-    static ref EXPECTED_IMPL_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = HashMap::from([
-        ("SimpleStruct", header(IMPLS, "impl SimpleStruct")),
-        ("PrivateStruct", header(IMPLS, "impl PrivateStruct")),
-        (
-            "GenericStruct<T>",
-            header(IMPLS, "impl <T> GenericStruct < T >")
-        ),
-        (
-            "GenericStruct<T: Debug>",
-            header(IMPLS, "impl <T : Debug> GenericStruct < T >")
-        ),
-        (
-            "GenericStruct<&str>",
-            header(IMPLS, "impl <'a> GenericStruct < & 'a str >")
-        ),
-        (
-            "SimpleTrait for SimpleStruct",
-            header(IMPLS, "impl SimpleTrait for SimpleStruct")
-        ),
-        (
-            "PrivateTrait for SimpleStruct",
-            header(IMPLS, "impl PrivateTrait for SimpleStruct")
-        ),
-        (
-            "SimpleTrait for GenericStruct<T>",
-            header(
-                IMPLS,
-                "impl <T> where T : Default + Copy + Into < i32 > , SimpleTrait for GenericStruct < T >",
+    pub static ref EXPECTED_IMPL_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = HashMap::from(
+        [
+            ("SimpleStruct", header(IMPLS, "impl SimpleStruct")),
+            ("PrivateStruct", header(IMPLS, "impl PrivateStruct")),
+            (
+                "GenericStruct<T>",
+                header(IMPLS, "impl <T> GenericStruct < T >")
             ),
-        ),
-        (
-            "GenericTrait<T> for GenericStruct<T>",
-            header(
-                IMPLS,
-                "impl <T : Clone> GenericTrait < T > for GenericStruct < T >"
+            (
+                "GenericStruct<T: Debug>",
+                header(IMPLS, "impl <T : Debug> GenericStruct < T >")
             ),
-        ),
-        (
-            "SimpleTrait for i32",
-            header(IMPLS, "impl SimpleTrait for i32")
-        ),
-        (
-            "AssocTrait for SimpleStruct",
-            header(IMPLS, "impl AssocTrait for SimpleStruct")
-        ),
-        (
-            "SimpleTrait for &SimpleStruct",
-            header(IMPLS, "impl <'a> SimpleTrait for & 'a SimpleStruct")
-        ),
-        ("inner::SimpleStruct", header(INNER, "impl SimpleStruct")),
-        (
-            "inner::SimpleTrait for InnerStruct",
-            header(INNER, "impl SimpleTrait for InnerStruct")
-        ),
-        ("Container", header(CONSTS, "impl Container")),
-        (
-            "ExampleTrait for Container",
-            header(CONSTS, "impl ExampleTrait for Container")
-        ),
-        (
-            "dyn InnerPublicTrait",
-            header(TRAITS, "impl dyn inner :: InnerPublicTrait")
-        ),
-    ]);
+            (
+                "GenericStruct<&str>",
+                header(IMPLS, "impl <'a> GenericStruct < & 'a str >")
+            ),
+            (
+                "SimpleTrait for SimpleStruct",
+                header(IMPLS, "impl SimpleTrait for SimpleStruct")
+            ),
+            (
+                "PrivateTrait for SimpleStruct",
+                header(IMPLS, "impl PrivateTrait for SimpleStruct")
+            ),
+            (
+                "SimpleTrait for GenericStruct<T>",
+                header(
+                    IMPLS,
+                    "impl <T> where T : Default + Copy + Into < i32 > , SimpleTrait for GenericStruct < T >",
+                ),
+            ),
+            (
+                "GenericTrait<T> for GenericStruct<T>",
+                header(
+                    IMPLS,
+                    "impl <T : Clone> GenericTrait < T > for GenericStruct < T >"
+                ),
+            ),
+            (
+                "SimpleTrait for i32",
+                header(IMPLS, "impl SimpleTrait for i32")
+            ),
+            (
+                "AssocTrait for SimpleStruct",
+                header(IMPLS, "impl AssocTrait for SimpleStruct")
+            ),
+            (
+                "SimpleTrait for &SimpleStruct",
+                header(IMPLS, "impl <'a> SimpleTrait for & 'a SimpleStruct")
+            ),
+            ("inner::SimpleStruct", header(INNER, "impl SimpleStruct")),
+            (
+                "inner::SimpleTrait for InnerStruct",
+                header(INNER, "impl SimpleTrait for InnerStruct")
+            ),
+            ("Container", header(CONSTS, "impl Container")),
+            (
+                "ExampleTrait for Container",
+                header(CONSTS, "impl ExampleTrait for Container")
+            ),
+            (
+                "dyn InnerPublicTrait",
+                header(TRAITS, "impl dyn inner :: InnerPublicTrait")
+            ),
+        ]
+    );
     static ref EXPECTED_IMPL_DATA: HashMap<&'static str, ExpectedImplNode> = HashMap::from([
         (
             "SimpleStruct",

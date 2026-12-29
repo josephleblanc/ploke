@@ -42,7 +42,7 @@ fn attribute(name: &str, args: &[&str]) -> Attribute {
 }
 
 lazy_static! {
-    static ref EXPECTED_MACRO_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = HashMap::from([
+    pub static ref EXPECTED_MACRO_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = HashMap::from([
         ("exported_macro", rules("exported_macro")),
         ("local_macro", rules("local_macro")),
         ("documented_macro", rules("documented_macro")),

@@ -66,18 +66,19 @@
 //! require similar analysis once updated.
 
 // -- Files that have been updated for the new typed id system are here:
-mod consts;
-mod enums;
-mod functions;
-mod impls;
-mod imports;
-mod macro_defs;
-mod modules;
-mod statics;
-mod structs;
-mod traits;
-mod type_alias;
-mod unions;
+pub mod consts;
+pub mod enums;
+pub mod fixture_items;
+pub mod functions;
+pub mod impls;
+pub mod imports;
+pub mod macro_defs;
+pub mod modules;
+pub mod statics;
+pub mod structs;
+pub mod traits;
+pub mod type_alias;
+pub mod unions;
 
 // -- Files that have yet to be updated are gated behind the cfgs below:
 #[cfg(not(feature = "type_bearing_ids"))]

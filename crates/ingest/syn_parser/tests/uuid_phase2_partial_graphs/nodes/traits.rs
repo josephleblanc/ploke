@@ -90,7 +90,7 @@ use syn_parser::parser::types::VisibilityKind;
 pub const LOG_TEST_TRAIT: &str = "log_test_trait";
 
 lazy_static! {
-    static ref EXPECTED_TRAITS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_TRAITS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         let fixture_name = "fixture_nodes";
         let rel_path = "src/traits.rs";

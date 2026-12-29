@@ -27,7 +27,7 @@ use ploke_core::{TypeId, TypeKind};
 pub const LOG_TEST_TYPE_ALIAS: &str = "log_test_type_alias";
 
 lazy_static! {
-    static ref EXPECTED_TYPE_ALIASES_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_TYPE_ALIASES_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         let fixture_name = "fixture_nodes";
         let rel_path = "src/type_alias.rs";

@@ -71,7 +71,7 @@ fn type_row(name: &'static str, first: &'static str, has_type: bool) -> Expected
 }
 
 lazy_static! {
-    static ref EXPECTED_CONST_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = HashMap::from([
+    pub static ref EXPECTED_CONST_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = HashMap::from([
         ("Container::IMPL_CONST", item(CONSTS, CONTAINER, "IMPL_CONST")),
         ("ExampleTrait::TRAIT_REQ_CONST", item(CONSTS, in_trait("ExampleTrait"), "TRAIT_REQ_CONST")),
         ("<Container as ExampleTrait>::TRAIT_REQ_CONST", item(CONSTS, EXAMPLE_FOR_CONTAINER, "TRAIT_REQ_CONST")),
@@ -118,7 +118,7 @@ lazy_static! {
         ("<SimpleStruct as AssocTrait>::ID", constant("ID", "const ID: u32 = 123;", Some("123"))),
         ("AssocConstTrait::ID", ExpectedAssocConstNode { visibility: VisibilityKind::Public, ..constant("ID", "const ID: u32;", None) }),
     ]);
-    static ref EXPECTED_TYPE_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = HashMap::from([
+    pub static ref EXPECTED_TYPE_ARGS: HashMap<&'static str, AssocParanoidArgs<'static>> = HashMap::from([
         ("impls::AssocTrait::Output", item(IMPLS, in_trait("AssocTrait"), "Output")),
         ("<SimpleStruct as AssocTrait>::Output", item(IMPLS, ASSOC_FOR_SIMPLE, "Output")),
         ("AssocTypeTrait::Output", item(TRAITS, in_trait("AssocTypeTrait"), "Output")),

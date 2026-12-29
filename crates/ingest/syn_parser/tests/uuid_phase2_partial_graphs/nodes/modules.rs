@@ -366,7 +366,7 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref EXPECTED_MODULES_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_MODULES_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
 
         m.insert("decl::main_rs::top_pub_mod", ParanoidArgs {

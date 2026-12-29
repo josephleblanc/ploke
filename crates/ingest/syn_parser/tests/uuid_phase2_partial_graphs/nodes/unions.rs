@@ -21,7 +21,7 @@ use syn_parser::parser::types::VisibilityKind;
 pub const LOG_TEST_UNION: &str = "log_test_union";
 
 lazy_static! {
-    static ref EXPECTED_UNION_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_UNION_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         let fixture_name = "fixture_nodes";
         let rel_path = "src/unions.rs";

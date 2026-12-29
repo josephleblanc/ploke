@@ -6,5 +6,5 @@
 //! visitor (see `fixture_assoc_method_node_total_matches_graph`). Impl blocks are keyed by span;
 //! module paths and [`AssocParanoidArgs`](crate::common::AssocParanoidArgs) are fixture-coupled.
 
-mod consts_and_types;
-mod methods;
+pub mod consts_and_types;
+pub mod methods;

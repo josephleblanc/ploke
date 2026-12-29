@@ -230,7 +230,7 @@ lazy_static! {
 
 // Define the static array using ParanoidArgs
 lazy_static! {
-    static ref EXPECTED_CONSTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_CONSTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert("crate::const_static::TOP_LEVEL_INT", ParanoidArgs {
             fixture: "fixture_nodes",

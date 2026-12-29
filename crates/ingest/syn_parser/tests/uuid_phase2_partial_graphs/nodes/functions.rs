@@ -381,7 +381,7 @@ lazy_static! {
         m
     };
 
-    static ref EXPECTED_FUNCTIONS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_FUNCTIONS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert("crate::process_tuple", ParanoidArgs {
             fixture: "fixture_types",

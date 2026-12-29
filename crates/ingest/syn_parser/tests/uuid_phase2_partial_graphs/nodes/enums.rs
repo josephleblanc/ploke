@@ -479,7 +479,7 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref EXPECTED_ENUMS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_ENUMS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
         m.insert(
             "crate::enums::SampleEnum",

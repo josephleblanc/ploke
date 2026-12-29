@@ -517,7 +517,7 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref EXPECTED_IMPORTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
+    pub static ref EXPECTED_IMPORTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
         let mut m = HashMap::new();
 
         // --- Module Path: ["crate", "imports"] ---
