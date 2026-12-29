@@ -157,3 +157,39 @@ Direction from the owner (2026-12-29), for when this work starts:
 - [ ] 8.7 With the ingestion tests (owner, 2026-12-29): `semver_backup_version_req_matches_method_param_reaches_version` should look its method up by module too, since `tests/` holds a second `VersionReq::matches`. `memchr_iter_return_reaches_iterator_struct` looks for a checkout where `xtask` no longer puts one. See [BACKUP_DB_FIXTURES.md](../../../testing/BACKUP_DB_FIXTURES.md)
 
 Condition on a whole file (question 5 in [test-targets.md](test-targets.md), open): ploke reads `#![cfg(...)]`, uses it for the IDs and stores it on the module, but does not evaluate it, and the items in the file do not carry it. The same condition on an item or a `mod` line is evaluated.
+
+### Coverage standard for phase 8 (owner, 2026-12-29: tests along the whole pipeline, really complete coverage, but no needless repetition)
+
+Goal: every node kind and every one of its values, every edge kind and its endpoints, and the known edge cases. How, as proposed:
+
+- **Each fact is checked in full once, at the stage that makes it.** Parser: exact values against hand-checked tables (the macros). Later stages check only what they can break
+- **Merging:** items are the same before and after, except for a listed set (pruned modules, links)
+- **Storing:** every row equals its parsed node, and every edge has exactly one row and no row is extra. Generic, over the whole fixture, so no second set of tables. Extends `source_to_rows.rs`
+- **Lookups:** each query against stored fixtures, with its own edge cases
+- **The compiler asks for completeness:** a new field without a rule does not compile. A test fails if a variant of the node, edge, `TypeNode` or `TypeUseRole` enums occurs in no fixture
+- **Speed:** each fixture is parsed and stored once and shared read-only. No embeddings are made per test
+- **Proof that the tests notice faults:** the switchable faults used on 2026-12-29 (77 in storing and queries; none in the parser yet), run on demand and not with the suites
+- **Unknown cases:** the comparison with rustc on real crates; each difference becomes a small fixture
+
+Limit: this covers every kind, value and known edge case, not every combination that Rust allows.
+
+## Phase 9: typed type IDs (owner, 2026-12-29; wait for the go-ahead)
+
+- [ ] 9.1 Review `type_ids.rs`, `type_families.rs`, `type_nodes`, `type_processing.rs`, `type_resolution_v2.rs` and `transform/type_graph.rs` against the standard of `ids/internal/mod.rs`. A first reading found:
+  - Good: private inner ID, `From` for widening and `TryFrom` for narrowing, relation endpoints typed as for nodes. The broad `AnyNodeId` in the resolver, criticised in the May review, is now `TypeResolutionScopeOwnerId`
+  - `transform/type_graph.rs` takes `owner_id: impl Into<AnyNodeId>` and `root_type_id: impl ToCozoUuid`, so any node can own any type use. `TypeUseOwnerId` exists for this and nothing uses it
+  - A type ID hashes `TypeKind` with its derived `Hash`. Rust does not promise that output stays the same between compiler versions. Node IDs write their bytes out
+  - Each node is built from a `TypeKind`, a refined ID and the typed node with the same values again, 14 times, with a runtime check (`try_refine(..).expect(..)`) for something known when the code is written
+  - Skipped without a word (`_ => {}`, `_ => None`): lifetimes, const arguments, `?` on a bound. See F32 and F108
+- [ ] 9.2 Make `typed_type_graph` a default feature of `syn_parser`, `ploke-transform`, `ploke-db`, `ploke-rag` and `xtask`. It already is one in `ploke-tui`. The parser and transform code always build the type graph; only tests are gated there. The flag matters in `ploke-db` (loading backups), `ploke-rag` (type context) and `ploke-eval`
+  - First port the six tests of type aliases and unions (8.1), or they stay off for good. Decide what of the other 23 the v2 tests already cover
+  - `prior_rels_for_plain_backup_import` leaves the type tables empty on purpose when the flag is on. With one setting there should be one way to load
+  - `ploke-eval` has its own flag, off by default, while the `ploke-db` it is built with has it on. So its check of the starting database is compiled out, and its cache records `typed_type_graph: false`. Needs the owner, as that crate is off limits
+- [ ] 9.3 Later: remove the flag and the code only used without it
+
+## Phase 10: test times and performance (proposed 2026-12-29)
+
+- [ ] 10.1 `cargo xtask` command that measures ingestion in a release build on fixed inputs of different size (the fixtures and the five pinned crates): parse, link, store, a rescan after one edit, and the main queries. It should report counts (files read, rows written, queries run, databases opened) next to times, since counts do not vary between runs
+- [ ] 10.2 Save the result per commit and show before and after. Growth with size matters most: the rescan of 2026-12-28 did work for the whole crate for one changed file
+- [ ] 10.3 Time of each test suite, saved the same way. Per-test times need a tool or an unstable flag; ask first
+- [ ] Rule for every task: report before and after, and the cost of a change as well as what it fixes
