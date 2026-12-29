@@ -1,6 +1,7 @@
 mod assoc_nodes;
 mod basic;
 mod determinism;
+mod file_relations;
 mod ids;
 mod import_id_disambiguation;
 mod nodes;
