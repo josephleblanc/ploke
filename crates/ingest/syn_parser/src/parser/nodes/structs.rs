@@ -1,6 +1,3 @@
-#![allow(unused_must_use)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
-
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
@@ -17,6 +14,7 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive ExpectedData
 pub struct StructNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: StructNodeId, // Use typed ID
     pub name: String,
     pub span: (usize, usize),
@@ -42,10 +40,12 @@ impl StructNode {
 
 // Removed the macro invocation for FieldNodeInfo
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct FieldNode {
+    #[expected(todo = ignored)]
     pub id: FieldNodeId, // Use typed ID
     pub name: Option<String>,
+    #[expected(checked_by = TypeSlots)]
     pub type_id: OrdinaryTypeUseId,
     pub visibility: VisibilityKind,
     pub attributes: Vec<Attribute>,

@@ -50,3 +50,27 @@ lazy_static! {
     pub static ref PARSED_FIXTURE_CRATE_SPP_EDGE_CASES: Vec<ParsedCodeGraph> =
         run_phases_and_collect("fixture_spp_edge_cases");
 }
+
+lazy_static! {
+    /// Attributes on structs, fields, functions and enums.
+    pub static ref PARSED_FIXTURE_CRATE_ATTRIBUTES: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_attributes");
+}
+
+lazy_static! {
+    /// Items and fields behind a `cfg`, with `feature_a` on.
+    pub static ref PARSED_FIXTURE_CRATE_CONFLATION: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_conflation");
+}
+
+lazy_static! {
+    /// Type, lifetime and const parameters.
+    pub static ref PARSED_FIXTURE_CRATE_GENERICS: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_generics");
+}
+
+lazy_static! {
+    /// `where` predicates and parameter defaults.
+    pub static ref PARSED_FIXTURE_CRATE_TYPE_RESOLUTION: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_type_resolution_v2");
+}

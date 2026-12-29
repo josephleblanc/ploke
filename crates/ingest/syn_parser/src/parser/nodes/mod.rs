@@ -56,7 +56,7 @@ pub use function::ExpectedFunctionNode;
 pub use import::ExpectedImportNode;
 pub use module::ExpectedModuleNode;
 pub use statics::ExpectedStaticNode;
-pub use structs::ExpectedStructNode;
+pub use structs::{ExpectedFieldNode, ExpectedStructNode};
 pub use traits::ExpectedTraitNode;
 pub use type_alias::ExpectedTypeAliasNode;
 pub use union::ExpectedUnionNode;

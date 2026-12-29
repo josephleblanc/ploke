@@ -15,8 +15,8 @@
 //!     are needed.
 //! *   **Docstrings:** Coverage often limited to `None`. Tests for items with actual docstrings
 //!     are needed for `FunctionNode`, etc.
-//! *   **Span Checks:** Explicit checks for span values (beyond non-zero) are not performed
-//!     by the current macro framework.
+//! *   **Fields without a value check:** `grep -rn 'expected(todo' src` lists them. `structs.rs` shows a table
+//!     that compares everything, also spans.
 //! *   **Relation Checks:** The macro currently only checks for `SyntacticRelation::Contains`.
 //!     Checks for other potentially relevant relations (like `ModuleImports` for `ImportNode`,
 //!     or relations specific to associated items) are not included.
@@ -86,3 +86,30 @@ mod impls;
 mod macros;
 // Add other node types here later:
 //   const_alias
+
+/// A mark `checked_by` on a field of a node promises that another test checks the value. This names that test, or the
+/// function that all of its cases go through. A new kind of mark does not compile without an answer here.
+#[cfg(feature = "typed_type_graph")]
+#[test]
+fn the_checks_behind_the_marks_exist() {
+    use crate::common::{
+        AssocParanoidArgs, ParanoidArgs, type_relation_resolution::TypeRelationView,
+    };
+    use syn_parser::parser::expect::CheckedBy;
+
+    fn check(mark: CheckedBy) {
+        match mark {
+            CheckedBy::IdRegenerated => {
+                let _ = ParanoidArgs::generate_pid;
+                let _ = AssocParanoidArgs::generate_method_pid;
+            }
+            CheckedBy::TypeSlots => {
+                let _ = TypeRelationView::assert_once;
+            }
+            CheckedBy::NeverFilled => modules::no_module_has_exports(),
+        }
+    }
+    check(CheckedBy::IdRegenerated);
+    check(CheckedBy::TypeSlots);
+    check(CheckedBy::NeverFilled);
+}

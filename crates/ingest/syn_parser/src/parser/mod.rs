@@ -1,5 +1,6 @@
 pub mod channel;
 pub mod diagnostics;
+pub mod expect;
 pub mod graph; // Make these public
 pub mod nodes;
 pub mod relations;

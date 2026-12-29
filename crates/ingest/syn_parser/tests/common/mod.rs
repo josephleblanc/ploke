@@ -27,6 +27,7 @@ pub mod macro_rule_tests;
 pub mod paranoid;
 pub mod parsed_fixtures;
 pub mod relation_paranoid;
+pub mod table_checks;
 #[cfg(feature = "typed_type_graph")]
 pub mod type_relation_resolution;
 #[cfg(not(feature = "typed_type_graph"))]

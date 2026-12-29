@@ -102,6 +102,7 @@
 #![cfg(test)]
 use crate::common::ParanoidArgs;
 use crate::common::run_phases_and_collect;
+use crate::common::table_checks::FixtureFile;
 use crate::paranoid_test_fields_and_values; // Corrected macro name
 // Removed: use crate::paranoid_test_fields_and_values_const;
 use crate::paranoid_test_name_check;
@@ -109,8 +110,10 @@ use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
+use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::Attribute;
+use syn_parser::parser::nodes::ConstNode;
 use syn_parser::parser::nodes::ExpectedConstNode;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::types::VisibilityKind;
@@ -132,17 +135,15 @@ lazy_static! {
         m.insert("crate::const_static::TOP_LEVEL_INT", ExpectedConstNode {
             name: "TOP_LEVEL_INT",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("10"),
             attributes: vec![],
             docstring: Some("A top-level private constant with a simple integer type."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::doc_attr_const", ExpectedConstNode {
             name: "doc_attr_const",
             visibility: VisibilityKind::Public,
-            type_id_check: true,
             value: Some("3.14"),
             attributes: vec![
                 Attribute {name:"deprecated".to_string(),args:vec!["note = \"Use NEW_DOC_ATTR_CONST instead\"".to_string()],value:None },
@@ -150,77 +151,70 @@ lazy_static! {
                 Attribute {name:"allow".to_string(),args:vec!["non_upper_case_globals".to_string(), "clippy :: approx_constant".to_string()],value:None },
             ],
             docstring: Some("This is a documented constant."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::TOP_LEVEL_BOOL", ExpectedConstNode {
             name: "TOP_LEVEL_BOOL",
             visibility: VisibilityKind::Public,
-            type_id_check: true,
             value: Some("true"),
             attributes: vec![],
             docstring: Some("A top-level public constant with a boolean type."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::inner_mod::INNER_CONST", ExpectedConstNode {
             name: "INNER_CONST",
             visibility: VisibilityKind::Crate, // pub(crate)
-            type_id_check: true,
             value: Some("1"),
             attributes: vec![],
             docstring: None, // No doc comment
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::ARRAY_CONST", ExpectedConstNode {
             name: "ARRAY_CONST",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("[1 , 2 , 3]"), // Assuming minimal spacing
             attributes: vec![],
             docstring: None,
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::STRUCT_CONST", ExpectedConstNode {
             name: "STRUCT_CONST",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("SimpleStruct { x : 99 , y : true }"), // Assuming syn spacing
             attributes: vec![],
             docstring: Some("Constant struct instance."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::ALIASED_CONST", ExpectedConstNode {
             name: "ALIASED_CONST",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("- 5"),
             attributes: vec![],
             docstring: Some("Constant using a type alias."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::EXPR_CONST", ExpectedConstNode {
             name: "EXPR_CONST",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("5 * 2 + 1"),
             attributes: vec![],
             docstring: None,
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         m.insert("crate::const_static::FN_CALL_CONST", ExpectedConstNode {
             name: "FN_CALL_CONST",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             value: Some("five ()"), // Assuming space before ()
             attributes: vec![],
             docstring: Some("Constant initialized with a call to a const function."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         // Add more const examples if needed
@@ -376,6 +370,7 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
     });
     let exp_const = EXPECTED_CONSTS_DATA.get(data_key).unwrap();
 
+    let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
     let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_CONST, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
@@ -384,7 +379,7 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_const.find_node_by_values(target_graph).count();
+        let _found = file.with_values::<ConstNode>(exp_const, |node| node.as_const()).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -395,8 +390,8 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_const.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_CONST, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            let count = file.with_values::<ConstNode>(exp_const, |node| node.as_const()).len();
+            log::warn!(target: LOG_TEST_CONST, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
     assert_eq!(
@@ -408,25 +403,14 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
     );
 
     let node = node.as_const().unwrap();
-    assert!({
-        ![
-            exp_const.is_name_match_debug(node),
-            exp_const.is_visibility_match_debug(node),
-            exp_const.is_attributes_match_debug(node),
-            exp_const.is_type_id_match_debug(node),
-            exp_const.is_value_match_debug(node),
-            exp_const.is_docstring_match_debug(node),
-            exp_const.is_tracking_hash_match_debug(node),
-            exp_const.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
+    assert_eq!(mismatches(exp_const, node, &file.source), []);
     let expected_const_node = EXPECTED_CONSTS_DATA
         .get("crate::const_static::TOP_LEVEL_BOOL")
         .expect("The specified node was not found in they map of expected const nodes.");
 
-    let macro_found_node = expected_const_node
-        .find_node_by_values(test_info.target_data())
+    let macro_found_node = file
+        .with_values::<ConstNode>(expected_const_node, |node| node.as_const())
+        .into_iter()
         .next()
         .unwrap();
     assert!(macro_found_node.id.to_pid() == node.id.to_pid());

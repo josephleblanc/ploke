@@ -25,17 +25,17 @@
 //! *   `name: String`: Excellent coverage (various unique names, including duplicates in different modules).
 //! *   `span: (usize, usize)`: Not directly asserted by value in the new tests.
 //! *   `visibility: VisibilityKind`: Excellent coverage (`Public`, `Inherited` (private), `Crate`).
-//! *   `parameters: Vec<ParamData>`: Tested via `parameter_count`. Detailed `ParamData` (name, type_id, mutability, self) checks are not part of `ExpectedFunctionNode` but are implicitly part of `TypeId` generation for function signatures.
+//! *   `parameters: Vec<ParamData>`: Tested via `parameters_count`. Detailed `ParamData` (name, type_id, mutability, self) checks are not part of `ExpectedFunctionNode` but are implicitly part of `TypeId` generation for function signatures.
 //! *   `return_type: Option<TypeId>`: Tested via `return_type_is_some`. The actual `TypeId` is not directly compared, but its presence/absence is.
-//! *   `generic_params: Vec<GenericParamNode>`: Tested via `generic_param_count`. Detailed `GenericParamNode` checks are not part of `ExpectedFunctionNode`.
+//! *   `generic_params: Vec<GenericParamNode>`: Tested via `generic_params_count`. Detailed `GenericParamNode` checks are not part of `ExpectedFunctionNode`.
 //! *   `attributes: Vec<Attribute>`: Good coverage (all tested functions currently have no attributes, so `vec![]` is consistently checked).
 //! *   `docstring: Option<String>`: Good coverage (all tested functions currently have no docstrings, so `None` is consistently checked).
 //! *   `body: Option<String>`: Tested via `body_is_some`. All tested functions have bodies.
-//! *   `tracking_hash: Option<TrackingHash>`: Tested via `tracking_hash_check: true`, ensuring presence.
+//! *   `tracking_hash: Option<TrackingHash>`: Tested via `tracking_hash_is_some: true`, ensuring presence.
 //! *   `cfgs: Vec<String>`: Poor coverage (all tested functions currently have no `cfg` attributes, so `vec![]` is consistently checked).
 //!
 //! **Conclusion for Property Variation Coverage:**
-//! *   **Excellent:** `name`, `visibility`, `parameter_count`, `generic_param_count`, `return_type_is_some`, `body_is_some`, `tracking_hash_check`.
+//! *   **Excellent:** `name`, `visibility`, `parameters_count`, `generic_params_count`, `return_type_is_some`, `body_is_some`, `tracking_hash_is_some`.
 //! *   **Good (but limited variety):** `attributes` (only empty), `docstring` (only `None`).
 //! *   **Poor:** `cfgs` (only empty).
 //! *   **Not Directly Tested by `ExpectedFunctionNode`:** Specific details of `parameters` (like `ParamData` fields) and `generic_params` (like `GenericParamNode` fields), and the actual `TypeId` of `return_type`. These are indirectly involved in ID generation and type resolution but not asserted field-by-field in these tests.
@@ -72,6 +72,7 @@
 
 use crate::common::ParanoidArgs;
 use crate::common::run_phases_and_collect;
+use crate::common::table_checks::FixtureFile;
 use crate::paranoid_test_fields_and_values; // For EXPECTED_FUNCTIONS_ARGS
 use lazy_static::lazy_static;
 use ploke_core::IdTrait;
@@ -79,6 +80,7 @@ use ploke_core::ItemKind;
 use std::collections::HashMap;
 use syn_parser::TestIds;
 use syn_parser::error::SynParserError; // Import ItemKind and TypeKind from ploke_core
+use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::ExpectedFunctionNode; // For ExpectedFunctionNode and Attribute
 use syn_parser::parser::nodes::FunctionNode;
@@ -103,8 +105,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -115,8 +117,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -127,8 +129,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -139,8 +141,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -151,8 +153,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
@@ -163,8 +165,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 3,
+            tracking_hash_is_some: true,
+            parameters_count: 3,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -175,8 +177,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -187,8 +189,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
@@ -199,8 +201,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
@@ -211,8 +213,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
@@ -223,8 +225,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 0,
+            tracking_hash_is_some: true,
+            parameters_count: 0,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -235,8 +237,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 0,
+            tracking_hash_is_some: true,
+            parameters_count: 0,
             generic_params_count: 0,
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
@@ -248,8 +250,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true, // returns bool
             body_is_some: true,
@@ -261,8 +263,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 2,
+            tracking_hash_is_some: true,
+            parameters_count: 2,
             generic_params_count: 2,
             return_type_is_some: true, // returns T
             body_is_some: true,
@@ -274,8 +276,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 3,
+            tracking_hash_is_some: true,
+            parameters_count: 3,
             generic_params_count: 0,
             return_type_is_some: true, // returns i32
             body_is_some: true,
@@ -287,8 +289,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 0,
+            tracking_hash_is_some: true,
+            parameters_count: 0,
             generic_params_count: 0,
             return_type_is_some: true, // returns MathOperation
             body_is_some: true,
@@ -300,8 +302,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true, // returns bool
             body_is_some: true,
@@ -313,8 +315,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 2,
+            tracking_hash_is_some: true,
+            parameters_count: 2,
             generic_params_count: 2,
             return_type_is_some: true, // returns T
             body_is_some: true,
@@ -326,8 +328,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -339,8 +341,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -352,8 +354,8 @@ lazy_static! {
             attributes: vec![],
             docstring: None,
             cfgs: vec![],
-            tracking_hash_check: true,
-            parameter_count: 1,
+            tracking_hash_is_some: true,
+            parameters_count: 1,
             generic_params_count: 0,
             return_type_is_some: true,
             body_is_some: true,
@@ -558,6 +560,7 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
     });
     let exp_func = EXPECTED_FUNCTIONS_DATA.get(data_key).unwrap();
 
+    let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
     let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_FUNCTION, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
@@ -566,7 +569,7 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_func.find_node_by_values(target_graph).count();
+        let _found = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -577,8 +580,8 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_func.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            let count = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+            log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
     assert_eq!(
@@ -590,24 +593,14 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
     );
 
     let node = node.as_function().unwrap();
-    assert!({
-        ![
-            exp_func.is_name_match_debug(node),
-            exp_func.is_visibility_match_debug(node),
-            exp_func.is_attributes_match_debug(node),
-            exp_func.is_body_match_debug(node),
-            exp_func.is_docstring_match_debug(node),
-            exp_func.is_tracking_hash_match_debug(node),
-            exp_func.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
+    assert_eq!(mismatches(exp_func, node, &file.source), []);
     let expected_func_node = EXPECTED_FUNCTIONS_DATA
         .get("crate::duplicate_names::process_tuple")
         .expect("The specified node was not found in they map of expected function nodes.");
 
-    let mut value_matches_iter: HashMap<_, _> = expected_func_node
-        .find_node_by_values(test_info.target_data())
+    let mut value_matches_iter: HashMap<_, _> = file
+        .with_values::<FunctionNode>(expected_func_node, |node| node.as_function())
+        .into_iter()
         .map(|n| (n.id, n))
         .collect();
     let macro_found_node = value_matches_iter.remove(&node.id).unwrap();
@@ -650,6 +643,7 @@ fn test_function_node_all() -> Result<(), SynParserError> {
     // Use ParanoidArgs to find the node
     for (data_key, args) in EXPECTED_FUNCTIONS_ARGS.iter() {
         if let Some(exp_func) = EXPECTED_FUNCTIONS_DATA.get(data_key) {
+            let file = FixtureFile::open(args.fixture, args.relative_file_path);
             // Generate the expected PrimaryNodeId using the method on ParanoidArgs
             let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
                 log::warn!(target: LOG_TEST_FUNCTION, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
@@ -658,7 +652,7 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                     .find(|pg| pg.file_path.ends_with(args.relative_file_path))
                     .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-                let _found = exp_func.find_node_by_values(target_graph).count();
+                let _found = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
                 let _ = args.check_graph(target_graph);
             })?;
 
@@ -669,8 +663,8 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                 .inspect_err(|e| {
                     let target_graph = test_info.target_data();
                     let _ = args.check_graph(target_graph);
-                    let count = exp_func.find_node_by_values(target_graph).count();
-                    log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+                    let count = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+                    log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
             })?;
 
             assert_eq!(
@@ -685,24 +679,14 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                 node.log_node_error();
                 panic!()
             });
-            assert!({
-                ![
-                    exp_func.is_name_match_debug(node),
-                    exp_func.is_visibility_match_debug(node),
-                    exp_func.is_attributes_match_debug(node),
-                    exp_func.is_body_match_debug(node),
-                    exp_func.is_docstring_match_debug(node),
-                    exp_func.is_tracking_hash_match_debug(node),
-                    exp_func.is_cfgs_match_debug(node),
-                ]
-                .contains(&false)
-            });
+            assert_eq!(mismatches(exp_func, node, &file.source), []);
             let expected_func_node = EXPECTED_FUNCTIONS_DATA
                 .get(data_key)
                 .expect("The specified node was not found in they map of expected function nodes.");
 
-            let mut value_matches_iter: HashMap<_, _> = expected_func_node
-                .find_node_by_values(test_info.target_data())
+            let mut value_matches_iter: HashMap<_, _> = file
+                .with_values::<FunctionNode>(expected_func_node, |node| node.as_function())
+                .into_iter()
                 .map(|n| (n.id, n))
                 .collect();
             let macro_found_node = value_matches_iter.remove(&node.id).unwrap_or_else(|| {

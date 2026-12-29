@@ -65,8 +65,7 @@
 //!     `StaticNode` must explicitly verify the correctness of this boolean flag, ensuring
 //!     that `static` items are correctly identified as mutable (`static mut`) or immutable.
 //!     The `ExpectedStaticNode` data structure includes an `is_mutable` field, and the
-//!     `derive(ExpectedData)` macro generates the corresponding `is_is_mutable_match_debug`
-//!     check.
+//!     `derive(ExpectedData)` macro generates its check.
 //!
 //! 2.  **`value: Option<String>` Field:**
 //!     While `ConstNode` also has a `value` field, the nature of expressions allowed for
@@ -92,15 +91,18 @@
 #![cfg(test)]
 use crate::common::ParanoidArgs;
 use crate::common::run_phases_and_collect;
+use crate::common::table_checks::FixtureFile;
 use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
+use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ExpectedStaticNode;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
+use syn_parser::parser::nodes::StaticNode;
 use syn_parser::parser::types::VisibilityKind;
 
 const LOG_TEST_STATIC: &str = "log_statics_test";
@@ -112,37 +114,34 @@ lazy_static! {
         m.insert("crate::const_static::TOP_LEVEL_COUNTER", ExpectedStaticNode {
             name: "TOP_LEVEL_COUNTER",
             visibility: VisibilityKind::Public,
-            type_id_check: true,
             is_mutable: true,
             value: Some("0"),
             attributes: vec![],
             docstring: Some("A top-level public mutable static counter."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
          m.insert("crate::const_static::DOC_ATTR_STATIC", ExpectedStaticNode {
             name: "DOC_ATTR_STATIC",
             visibility: VisibilityKind::Inherited,
-            type_id_check: true,
             is_mutable: false,
             value: Some("\"Linux specific\""), // Correct value from fixture
             attributes: vec![], // cfg is handled separately
             docstring: Some("This is a documented static variable."),
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             // Note: cfg string includes quotes as parsed by syn
-            cfgs: vec!["target_os = \"linux\"".to_string()], // Store expected cfgs here
+            cfgs: vec!["target_os = \"linux\""], // Store expected cfgs here
         });
         m.insert("crate::const_static::inner_mod::INNER_MUT_STATIC", ExpectedStaticNode {
             name: "INNER_MUT_STATIC",
             visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
-            type_id_check: true,
             is_mutable: true,
             value: Some("false"),
             attributes: vec![
                  Attribute {name:"allow".to_string(),args:vec!["dead_code".to_string()],value:None },
             ],
             docstring: None,
-            tracking_hash_check: true,
+            tracking_hash_is_some: true,
             cfgs: vec![],
         });
         // Add more static examples if needed
@@ -223,6 +222,7 @@ fn test_static_nodes() -> Result<(), SynParserError> {
     });
     let exp_static = EXPECTED_STATICS_DATA.get(expected_key).unwrap();
 
+    let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
     let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_STATIC, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
@@ -231,7 +231,7 @@ fn test_static_nodes() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_static.find_node_by_values(target_graph).count();
+        let _found = file.with_values::<StaticNode>(exp_static, |node| node.as_static()).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -242,8 +242,8 @@ fn test_static_nodes() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_static.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_STATIC, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            let count = file.with_values::<StaticNode>(exp_static, |node| node.as_static()).len();
+            log::warn!(target: LOG_TEST_STATIC, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
     assert_eq!(
@@ -255,25 +255,14 @@ fn test_static_nodes() -> Result<(), SynParserError> {
     );
 
     let node = node.as_static().unwrap();
-    assert!({
-        ![
-            exp_static.is_name_match_debug(node),
-            exp_static.is_visibility_match_debug(node),
-            exp_static.is_attributes_match_debug(node),
-            exp_static.is_type_id_match_debug(node),
-            exp_static.is_value_match_debug(node),
-            exp_static.is_docstring_match_debug(node),
-            exp_static.is_tracking_hash_match_debug(node),
-            exp_static.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
+    assert_eq!(mismatches(exp_static, node, &file.source), []);
     let expected_static_node = EXPECTED_STATICS_DATA
         .get("crate::const_static::TOP_LEVEL_COUNTER")
         .expect("The specified node was not found in they map of expected static nodes.");
 
-    let mut node_matches_iter = expected_static_node
-        .find_node_by_values(test_info.target_data())
+    let mut node_matches_iter = file
+        .with_values::<StaticNode>(expected_static_node, |node| node.as_static())
+        .into_iter()
         .filter(|stat| stat.id.to_pid() == node.id.to_pid());
     let macro_found_node = node_matches_iter.next().unwrap();
     println!(

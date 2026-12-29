@@ -1,6 +1,3 @@
-#![allow(unused_must_use)]
-// Needed to get rid of proc-macro induced warning for `ExpectedData`
-
 use crate::parser::types::{GenericParamNode, TypeWherePredicate};
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
@@ -17,16 +14,22 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // unsafe.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct UnionNode {
+    #[expected(checked_by = IdRegenerated)]
     pub id: UnionNodeId, // Use typed ID
     pub name: String,
+    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(todo = outline)]
     pub fields: Vec<FieldNode>,
+    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

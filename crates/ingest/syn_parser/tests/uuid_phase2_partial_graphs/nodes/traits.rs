@@ -36,11 +36,11 @@
 //! *   `super_traits: Vec<TypeId>`: Covered by `super_traits_count`. Tests cover 0, 1, and 3 supertraits.
 //! *   `attributes: Vec<Attribute>`: Good coverage (mostly empty, one with `#[must_use]`).
 //! *   `docstring: Option<String>`: Good coverage (mostly `None`, one with a docstring).
-//! *   `tracking_hash: Option<TrackingHash>`: Covered by `tracking_hash_check: true` for all.
+//! *   `tracking_hash: Option<TrackingHash>`: Covered by `tracking_hash_is_some: true` for all.
 //! *   `cfgs: Vec<String>`: Poor coverage (all tested traits have no `cfg` attributes, so `vec![]` is consistently checked).
 //!
 //! **Conclusion for Property Variation Coverage (with `ExpectedTraitNode`):**
-//! *   **Excellent:** `name`, `visibility`, `methods_count`, `generic_params_count`, `super_traits_count`, `tracking_hash_check`.
+//! *   **Excellent:** `name`, `visibility`, `methods_count`, `generic_params_count`, `super_traits_count`, `tracking_hash_is_some`.
 //! *   **Good (but limited variety):** `attributes`, `docstring`.
 //! *   **Poor:** `cfgs`.
 //! *   **Not Directly Tested by `ExpectedTraitNode`:** Specific details of `methods` (like `MethodNode` fields: name, parameters, return type, docs), `generic_params` (like `GenericParamNode` fields: name, kind, bounds), and `super_traits` (the actual `TypeId`s and their resolved paths).
@@ -83,8 +83,7 @@ use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
-use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode, PrimaryNodeIdTrait};
+use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode};
 use syn_parser::parser::types::VisibilityKind;
 
 pub const LOG_TEST_TRAIT: &str = "log_test_trait";
@@ -330,7 +329,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -344,7 +343,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -358,7 +357,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -372,7 +371,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: Some("Documented public trait"),
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -386,7 +385,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -400,7 +399,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -414,7 +413,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -428,7 +427,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -442,7 +441,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -456,7 +455,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -470,7 +469,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -484,7 +483,7 @@ lazy_static! {
                 super_traits_count: 3,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -498,7 +497,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -516,7 +515,7 @@ lazy_static! {
                     value: Some("Trait results should be used".to_string()),
                 }],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -530,7 +529,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -544,7 +543,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -558,7 +557,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -572,7 +571,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -586,7 +585,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
@@ -600,7 +599,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                tracking_hash_is_some: true,
                 cfgs: vec![],
             },
         );
