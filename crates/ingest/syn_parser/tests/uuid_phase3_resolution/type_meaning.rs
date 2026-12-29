@@ -595,17 +595,15 @@ mod names {
             ("fn u8() {}", "builtin"),
             ("use std::fmt::*;", "builtin"),
             ("", "builtin"),
-            ("trait u8 {}", "other kind"),
         ];
         for (items, expected) in cases {
             let lib = format!("{items}\npub fn f(_: u8) {{}}\n");
-            let found = both(&lib, |p| {
-                let mut found = p.links(&["u8"]);
-                found.extend(p.causes(&["u8"]).iter().map(|cause| cause.to_string()));
-                found
-            });
+            let found = both(&lib, |p| links_or_causes(p, &["u8"]));
             assert_eq!(found, [[expected]; 2], "{items}");
         }
+        let lib = "trait u8 {}\npub fn f(_: &u8) {}\n";
+        let found = both(lib, |p| links_or_causes(p, &["u8"]));
+        assert_eq!(found, [["Trait u8"], ["other kind"]]);
         let lib = "pub struct u8;\npub fn f<u8>(_: u8) {}\n";
         assert_eq!(both(lib, |p| p.links(&["u8"])), [["parameter u8 of f"]; 2]);
     }
@@ -684,6 +682,95 @@ mod names {
         let lib = "pub trait T {}\npub fn f<T, U: T>() {}\n";
         let found = both(lib, |p| links_or_causes(p, &["T"]));
         assert_eq!(found, [["needs types"]; 2]);
+    }
+
+    const BARE: &str = "pub trait Tr<X = u8> {}\npub trait Of {}\npub struct S;\n";
+
+    /// Before edition 2021 a trait stands for its trait object without `dyn`, and has the link that `dyn Tr` has.
+    #[test]
+    fn bare_trait_object() {
+        let uses = [
+            "pub fn f(_: &Tr) {}",
+            "pub fn f(_: Box<Tr>) {}",
+            "pub fn f(_: Box<Tr<S>>) {}",
+            "pub fn f(_: &(Tr)) {}",
+            "pub fn f() -> Option<*const Tr> { None }",
+            "pub struct Has { pub a: Box<Tr> }",
+            "pub type Alias = Tr;",
+            "impl Tr { pub fn m(&self) {} }",
+            "impl Of for Tr {}",
+            "impl Of for Vec<Box<Tr>> {}",
+        ];
+        for text in uses {
+            let lib = format!("{BARE}{text}\n");
+            let found = ["2015", "2018", "2021", "2024"].map(|edition| {
+                let package = Package::parse(edition, &[("src/lib.rs", &lib)]);
+                links_or_causes(&package, &["Tr"])
+            });
+            // rustc from 2021 on: "expected a type, found a trait".
+            let expected = [["Trait Tr"], ["Trait Tr"], ["other kind"], ["other kind"]];
+            assert_eq!(found, expected, "{text}");
+        }
+    }
+
+    /// The node says what the source says, a path without `dyn`, so its ID is that of any other path.
+    #[test]
+    fn bare_trait_node() {
+        let lib = format!("{BARE}pub fn f(_: &Tr, _: &dyn Tr) {{}}\n");
+        let package = Package::parse("2018", &[("src/lib.rs", &lib)]);
+        let kinds = package.params("f").into_iter().map(|id| {
+            let TypeNode::Reference(node) = package.node(id.into()) else {
+                panic!("not a reference");
+            };
+            match package.node(node.referenced.into()) {
+                TypeNode::Named(_) => "path",
+                TypeNode::TraitObject(_) => "trait object",
+                other => panic!("{other:?}"),
+            }
+        });
+        assert_eq!(kinds.collect::<Vec<_>>(), ["path", "trait object"]);
+        assert_eq!(package.links(&["Tr"]), ["Trait Tr"; 2]);
+    }
+
+    /// `Self` in `impl Tr` is that trait object, and has the link of the header.
+    #[test]
+    fn bare_trait_self() {
+        let lib = format!("{BARE}impl Tr {{ pub fn m(&self) -> &Self {{ self }} }}\n");
+        let found = both(&lib, |p| links_or_causes(p, &["Self"]));
+        assert_eq!(found, [["Trait Tr"], ["other kind"]]);
+    }
+
+    /// The other rules for names hold for these traits too.
+    #[test]
+    fn bare_trait_lookup() {
+        let cases: [(&str, &[&str], &str); 5] = [
+            (
+                "pub mod m { pub trait In {} }\nuse m::In as Other;\npub fn f(_: &Other) {}",
+                &["Other"],
+                "Trait In",
+            ),
+            (
+                "pub mod m { pub trait In {} }\npub fn f(_: &m::In) {}",
+                &["m", "In"],
+                "Trait In",
+            ),
+            (
+                "pub trait In {}\npub fn f<In>(_: &In) {}",
+                &["In"],
+                "parameter In of f",
+            ),
+            ("pub fn In() {}\npub fn f(_: &In) {}", &["In"], "other kind"),
+            // As in `gimli`: the import hides the trait, though its own item is not known.
+            (
+                "pub mod m { pub trait In {} }\nuse m::*;\nuse outside::In;\npub fn f(_: &In) {}",
+                &["In"],
+                "glob?",
+            ),
+        ];
+        for (text, path, expected) in cases {
+            let package = Package::parse("2018", &[("src/lib.rs", text)]);
+            assert_eq!(links_or_causes(&package, path), [expected], "{text}");
+        }
     }
 
     /// `<T>::Out` is the associated type of `T`, whatever else is named `Out`.

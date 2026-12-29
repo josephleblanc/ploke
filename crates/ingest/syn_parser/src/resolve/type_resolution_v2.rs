@@ -215,15 +215,43 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[&str],
         is_projection: bool,
     ) -> Result<Option<TypeRelation>, SynParserError> {
-        let target = if is_projection {
+        if is_projection {
             // `<T>::Item` has the path `Item`, but does not name an item `Item`.
-            None
+            Ok(None)
         } else if is_self(path) {
-            self.resolve_self_target(context)?
+            self.resolve_self(context, source)
         } else {
-            self.resolve_ordinary_target(context, path)?
+            self.resolve_named(context, source, path)
+        }
+    }
+
+    /// The link of a type written as `path`, other than `Self`.
+    ///
+    /// Before edition 2021 a trait may stand for its trait object without `dyn`: `Box<Tr>` is `Box<dyn Tr>`. From then
+    /// on that is an error in rustc, "expected a type, found a trait", and there is no link: the cause names the trait.
+    fn resolve_named(
+        &self,
+        context: ResolutionContext,
+        source: OrdinaryTypeSourceId,
+        path: &[&str],
+    ) -> Result<Option<TypeRelation>, SynParserError> {
+        if let Some(target) = self.resolve_ordinary_target(context, path)? {
+            return Ok(Some(TypeRelation::Ordinary { source, target }));
+        }
+        if !self.tree.has_bare_traits() {
+            return Ok(None);
+        }
+        let Some((place, name, user)) = self.end_of_path(context, path)? else {
+            return Ok(None);
         };
-        Ok(target.map(|target| TypeRelation::Ordinary { source, target }))
+        // `use other::Section; use super::*;`: the import has no items, so it may bring in the type. The trait
+        // `Section` that the glob import offers says nothing then.
+        let found = place.lookup(name, Namespace::Type, user, None)?;
+        if found.iter().any(|binding| binding.items.is_empty()) {
+            return Ok(None);
+        }
+        let OrdinaryTypeSourceId::Named(id) = source;
+        self.resolve_trait_source(context, id.into(), path)
     }
 
     /// What a path other than `Self` stands for.
@@ -336,7 +364,10 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Cause::Builtin);
         }
         Ok(self.names.explain(module, path, None, |id| match source {
-            UnresolvedTypeSource::Ordinary(_) => self.prove_ordinary_target(id.as_any()).is_some(),
+            UnresolvedTypeSource::Ordinary(_) => {
+                self.prove_ordinary_target(id.as_any()).is_some()
+                    || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
+            }
             UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
             UnresolvedTypeSource::Macro(_) => false,
         }))
@@ -344,17 +375,28 @@ impl<'a> TypeRelationResolver<'a> {
 
     /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
     /// union that item. In a trait it is a parameter of the trait, for which the graph has no node.
-    fn resolve_self_target(
+    fn resolve_self(
         &self,
         context: ResolutionContext,
-    ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        let id = match self.self_scope(context.resolution_context_owner) {
-            Some(SelfScopeOwnerId::Struct(id)) => return Ok(Some(id.into())),
-            Some(SelfScopeOwnerId::Enum(id)) => return Ok(Some(id.into())),
-            Some(SelfScopeOwnerId::Union(id)) => return Ok(Some(id.into())),
+        source: OrdinaryTypeSourceId,
+    ) -> Result<Option<TypeRelation>, SynParserError> {
+        let target = match self.self_scope(context.resolution_context_owner) {
+            Some(SelfScopeOwnerId::Struct(id)) => id.into(),
+            Some(SelfScopeOwnerId::Enum(id)) => id.into(),
+            Some(SelfScopeOwnerId::Union(id)) => id.into(),
             Some(SelfScopeOwnerId::Trait(_)) | None => return Ok(None),
-            Some(SelfScopeOwnerId::Impl(id)) => id,
+            Some(SelfScopeOwnerId::Impl(id)) => return self.resolve_header(context, id, source),
         };
+        Ok(Some(TypeRelation::Ordinary { source, target }))
+    }
+
+    /// The link of `Self`, written as `source` in `context`, to what the type in the header of the impl `id` names.
+    fn resolve_header(
+        &self,
+        context: ResolutionContext,
+        id: ImplNodeId,
+        source: OrdinaryTypeSourceId,
+    ) -> Result<Option<TypeRelation>, SynParserError> {
         // The header is read in the scope of the impl: a method may have a parameter with the same name.
         let header = ResolutionContext {
             resolution_context_owner: GenericParamOwnerId::from(id).into(),
@@ -363,7 +405,7 @@ impl<'a> TypeRelationResolver<'a> {
         match self.type_node(self.impl_node(id)?.self_type)? {
             TypeNode::Named(node) if node.qualified.is_none() => match &node.path.names()[..] {
                 ["Self"] => Ok(None),
-                path => self.resolve_ordinary_target(header, path),
+                path => self.resolve_named(header, source, path),
             },
             _ => Ok(None),
         }
@@ -390,6 +432,18 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[&str],
         mut prove_target: impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
+        match self.end_of_path(context, path)? {
+            Some((place, name, user)) => self.resolve_target(place, name, user, &mut prove_target),
+            None => Ok(None),
+        }
+    }
+
+    /// The place where the last name of `path` is to be looked up, that name, and the place that names it.
+    fn end_of_path<'n>(
+        &'n self,
+        context: ResolutionContext,
+        path: &'n [&'n str],
+    ) -> Result<Option<(Place<'n>, &'n str, Place<'n>)>, SynParserError> {
         if path.is_empty() {
             return Ok(None);
         }
@@ -420,7 +474,7 @@ impl<'a> TypeRelationResolver<'a> {
                 None => return Ok(None),
             };
         }
-        self.resolve_target(place, name, user, &mut prove_target)
+        Ok(Some((place, name, user)))
     }
 
     /// The place in `module` from which the types of `context` name things.
