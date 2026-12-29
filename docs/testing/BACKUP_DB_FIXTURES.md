@@ -54,6 +54,8 @@ and validated before it is copied or staged.
 - 2026-12-29, later: task 3 of the unattended run changed the tables of types (`type_argument`, `trait_ref_type` in place of `trait_bound_type`,
   `array_type.length`, columns on `type_use` and `type_contains`), added `lifetime_bound`, and `docstring` on `field`, `variant`, `impl` and `import`.
   The same nine fixtures were made again. A backup made before does not import.
+- 2026-12-29, later: calls of macros and the items that they make are stored (tables `macro_call` and `item_of_call`), and `span` may be empty.
+  The same nine fixtures were made again. A backup made before does not import.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

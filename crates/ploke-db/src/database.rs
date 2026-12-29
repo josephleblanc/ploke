@@ -2661,9 +2661,9 @@ desc[id] := parent_of[id, parent], desc[parent]
             DataValue::from(set.hash_id().into_inner() as i64),
         );
         let script = format!(
-            "wanted[id] <- 
+            "wanted[id] <- $ids
              ?[id] := wanted[id], *{}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
-                set_id = ",
+                set_id = $embedding_set_id",
             set.rel_name.as_ref().replace('-', "_")
         );
         let found = self.run_script(&script, params, ScriptMutability::Immutable)?;

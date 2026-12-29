@@ -83,6 +83,7 @@ harness = false
 # Feature flags
 [features]
 default = [
+    "expand_macros",
     "type_bearing_ids",
     "typed_type_graph",
     "reexport",
