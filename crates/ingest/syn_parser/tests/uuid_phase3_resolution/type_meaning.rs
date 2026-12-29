@@ -436,7 +436,6 @@ mod self_type {
     }
 
     #[test]
-    #[ignore = "3.3: `Self` in `impl<T> Tr for T` is linked to a struct named `T`"]
     fn impl_parameter() {
         let lib = "pub struct T;\npub trait Tr { fn f(self) -> Self; }\n\
                    impl<T> Tr for T { fn f(self) -> Self { self } }\n";
@@ -446,7 +445,6 @@ mod self_type {
     }
 
     #[test]
-    #[ignore = "3.3: `Self` in `impl<T> Tr for T` has no link"]
     fn plain_parameter() {
         let lib = "pub trait Tr { fn f(self) -> Self; }\n\
                    impl<T> Tr for T { fn f(self) -> Self { self } }\n";
@@ -455,24 +453,28 @@ mod self_type {
     }
 
     #[test]
-    #[ignore = "3.3: `Self` in a struct has no link"]
     fn in_struct() {
         let lib = "pub struct Node { pub next: Option<Box<Self>> }\n";
         assert_eq!(both(lib, |p| p.links(&["Self"])), [["Struct Node"]; 2]);
     }
 
     #[test]
-    #[ignore = "3.3: `Self` in an enum has no link"]
     fn in_enum() {
         let lib = "pub enum List { End, More(Box<Self>) }\n";
         assert_eq!(both(lib, |p| p.links(&["Self"])), [["Enum List"]; 2]);
     }
 
     #[test]
-    #[ignore = "3.3: `Self` in a union has no link"]
     fn in_union() {
         let lib = "pub union Bits { pub whole: u8, pub next: *const Self }\n";
         assert_eq!(both(lib, |p| p.links(&["Self"])), [["Union Bits"]; 2]);
+    }
+
+    /// A parameter of the method does not change what the header of the impl means.
+    #[test]
+    fn method_parameter() {
+        let lib = "pub struct T;\nimpl T { pub fn f<T>(_: T) -> Self { loop {} } }\n";
+        assert_eq!(both(lib, |p| p.links(&["Self"])), [["Struct T"]; 2]);
     }
 
     /// The graph has no node for the parameter `Self` of a trait. It says so, with the cause.
@@ -485,7 +487,7 @@ mod self_type {
                 package.causes(&["Self"]).join(","),
             )
         });
-        assert_eq!(found, EDITIONS.map(|_| (0, "needs types".to_string())));
+        assert_eq!(found, EDITIONS.map(|_| (0, "trait `Self`".to_string())));
     }
 }
 

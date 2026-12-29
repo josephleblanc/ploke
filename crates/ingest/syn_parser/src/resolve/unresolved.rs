@@ -15,8 +15,8 @@ use crate::parser::{
     nodes::{
         AnyTypeId, AsAnyNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
         ImportKind, ImportNode, ImportNodeId, InitializerId, MacroCallOwner, MacroTypeId,
-        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitTypeSourceId,
-        TypeDefNode,
+        ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId,
+        TraitTypeSourceId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -54,8 +54,10 @@ pub enum Cause {
     Builtin,
     /// Defined in another crate, which is not parsed. Names of the standard prelude are in `std`.
     OtherCrate(String),
-    /// Depends on the type of something: `T::Item`, `<T as Trait>::Out`, or `Self` in a trait.
+    /// Depends on the type of something: `T::Item` or `<T as Trait>::Out`.
     NeedsTypes,
+    /// `Self` in this trait: a type parameter that every trait has, and that the graph has no node for.
+    TraitSelf(TraitNodeId),
     /// A macro call in place of a type. What it expands to is not known.
     Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -81,6 +83,7 @@ impl Cause {
             Cause::Builtin => "builtin",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
+            Cause::TraitSelf(_) => "trait `Self`",
             Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",

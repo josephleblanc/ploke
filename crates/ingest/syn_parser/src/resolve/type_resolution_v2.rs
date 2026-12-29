@@ -36,9 +36,10 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
             AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamOwnerId,
-            ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId, OrdinaryTypeSourceId,
-            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StaticNodeId,
-            TraitTypeSourceId, TraitTypeTargetId, TypeGenericParamNodeId,
+            ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId,
+            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId,
+            SelfScopeOwnerId, StaticNodeId, TraitTypeSourceId, TraitTypeTargetId,
+            TypeGenericParamNodeId,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
@@ -216,23 +217,27 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[String],
         is_fully_qualified: bool,
     ) -> Result<Option<TypeRelation>, SynParserError> {
-        if path.len() == 1 && path[0] == "Self" {
-            return self
-                .resolve_self_target(context)
-                .map(|target| target.map(|target| TypeRelation::Ordinary { source, target }));
-        }
+        let target = if is_self(path) {
+            self.resolve_self_target(context)?
+        } else {
+            self.resolve_ordinary_target(context, path, is_fully_qualified)?
+        };
+        Ok(target.map(|target| TypeRelation::Ordinary { source, target }))
+    }
 
+    /// What a path other than `Self` stands for.
+    fn resolve_ordinary_target(
+        &self,
+        context: ResolutionContext,
+        path: &[String],
+        is_fully_qualified: bool,
+    ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
         if let Some(type_param_id) = self.resolve_type_generic_param(context, path) {
-            return Ok(Some(TypeRelation::Ordinary {
-                source,
-                target: OrdinaryTypeTargetId::from(type_param_id),
-            }));
+            return Ok(Some(type_param_id.into()));
         }
-
         self.resolve_path_target(context, path, is_fully_qualified, |candidate| {
             self.prove_ordinary_target(candidate)
         })
-        .map(|target| target.map(|target| TypeRelation::Ordinary { source, target }))
     }
 
     fn ordinary_type_use(
@@ -315,9 +320,15 @@ impl<'a> TypeRelationResolver<'a> {
             });
         }
         if path.first().is_some_and(|name| name == "Self") {
-            // `Self` alone fails only for a type that is itself without a target, or has no name.
-            let named = match self.impl_for_self_context(context.resolution_context_owner) {
-                Some(found) if path.len() == 1 => self.type_node(found.self_type)?,
+            let scope = self.self_scope(context.resolution_context_owner);
+            let named = match scope {
+                Some(SelfScopeOwnerId::Trait(id)) if is_self(path) => {
+                    return Ok(Cause::TraitSelf(id));
+                }
+                // Fails only for a type that is itself without a target, or has no name.
+                Some(SelfScopeOwnerId::Impl(id)) if is_self(path) => {
+                    self.type_node(self.impl_node(id)?.self_type)?
+                }
                 _ => return Ok(Cause::NeedsTypes),
             };
             return match named {
@@ -339,31 +350,30 @@ impl<'a> TypeRelationResolver<'a> {
         }))
     }
 
+    /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
+    /// union that item. In a trait it is a parameter of the trait, for which the graph has no node.
     fn resolve_self_target(
         &self,
         context: ResolutionContext,
     ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        let Some(impl_node) = self.impl_for_self_context(context.resolution_context_owner) else {
-            return Ok(None);
+        let id = match self.self_scope(context.resolution_context_owner) {
+            Some(SelfScopeOwnerId::Struct(id)) => return Ok(Some(id.into())),
+            Some(SelfScopeOwnerId::Enum(id)) => return Ok(Some(id.into())),
+            Some(SelfScopeOwnerId::Union(id)) => return Ok(Some(id.into())),
+            Some(SelfScopeOwnerId::Trait(_)) | None => return Ok(None),
+            Some(SelfScopeOwnerId::Impl(id)) => id,
         };
-
-        let self_context = ResolutionContext {
-            resolution_context_owner: GenericParamOwnerId::from(impl_node.id).into(),
-            containing_module: context
-                .containing_module
-                .or_else(|| self.containing_module(impl_node.id.as_any())),
+        // The header is read in the scope of the impl: a method may have a parameter with the same name.
+        let header = ResolutionContext {
+            resolution_context_owner: GenericParamOwnerId::from(id).into(),
+            ..context
         };
-
-        let TypeNode::Named(node) = self.type_node(impl_node.self_type)? else {
-            return Ok(None);
-        };
-
-        self.resolve_path_target(
-            self_context,
-            &node.path,
-            node.is_fully_qualified,
-            |candidate| self.prove_ordinary_target(candidate),
-        )
+        match self.type_node(self.impl_node(id)?.self_type)? {
+            TypeNode::Named(node) if !is_self(&node.path) => {
+                self.resolve_ordinary_target(header, &node.path, node.is_fully_qualified)
+            }
+            _ => Ok(None),
+        }
     }
 
     fn resolve_trait_source(
@@ -391,10 +401,6 @@ impl<'a> TypeRelationResolver<'a> {
         }
 
         if self.is_builtin_path(path) {
-            return Ok(None);
-        }
-
-        if path.len() == 1 && path[0] == "Self" {
             return Ok(None);
         }
 
@@ -819,18 +825,21 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    fn impl_for_self_context(
-        &self,
-        owner: TypeResolutionScopeOwnerId,
-    ) -> Option<&'a crate::parser::nodes::ImplNode> {
-        let id = match owner {
-            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Impl(id)) => id,
-            _ => match self.associated_owner_for_scope_owner(owner)? {
-                AssociatedItemOwnerId::Impl(id) => id,
-                AssociatedItemOwnerId::Trait(_) => return None,
-            },
-        };
-        self.index.impls.get(&id).copied()
+    /// The item that gives `Self` its meaning in `owner`.
+    fn self_scope(&self, owner: TypeResolutionScopeOwnerId) -> Option<SelfScopeOwnerId> {
+        match self.associated_owner_for_scope_owner(owner) {
+            Some(AssociatedItemOwnerId::Trait(id)) => Some(id.into()),
+            Some(AssociatedItemOwnerId::Impl(id)) => Some(id.into()),
+            None => SelfScopeOwnerId::try_from(owner.as_any()).ok(),
+        }
+    }
+
+    fn impl_node(&self, id: ImplNodeId) -> Result<&'a ImplNode, SynParserError> {
+        self.index
+            .impls
+            .get(&id)
+            .copied()
+            .ok_or_else(|| SynParserError::InternalState(format!("impl {id} is not in the graph")))
     }
 
     fn generic_owner_for_associated_owner(
@@ -1589,6 +1598,11 @@ fn trait_type_use_site(
         },
         source: TypeWorkItem::Trait(source),
     }
+}
+
+/// Whether `path` is `Self` alone, and not `Self::Item`.
+fn is_self(path: &[String]) -> bool {
+    matches!(path, [name] if name == "Self")
 }
 
 struct TypeTreeRelationIter<'a, 'resolver> {
