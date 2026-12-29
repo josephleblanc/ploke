@@ -23,7 +23,9 @@ From the owner:
 | 1 | Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
-| 4 | Macro expansion ([design](design-macro-expansion.md)) | Set by the owner's answers |
+| 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. Details wait for the owner |
+| 5 | Trait resolution: which impls apply to a type | Proposed. Design first |
+| 6 | Call graph from scratch ([design](design-call-graph.md)) | Proposed. Needs 4 and 5 |
 
 Tasks found on the way are added below, worst first. They come after task 3, unless they lose data or block a planned task.
 

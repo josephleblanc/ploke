@@ -94,3 +94,28 @@ Not solved by macros at all: `rustix` misses about 400 items because of `cfg`s t
 2. **Macros of dependencies.** May ploke read the source that Cargo has already downloaded, to expand `cfg_if!` and others? It would be the first time that one package's graph depends on another package's files.
 3. **Search.** Should expanded items be embedded and shown as results? They are real, but their text is not in any file. Recommended: in the graph and in lookups, and not in the search index at first.
 4. **`Origin` changes every item table.** Is that acceptable in one step, with test databases made again?
+
+## Higher target, 2026-12-29 (the owner: "you are aiming too low"; the points below are proposed, not agreed)
+
+**Done means:** on the 12 pinned crates every item that rustc sees is in the graph, or is named with its cause, and that list holds no `macro_rules!`. In the first comparison rustc had 13,595 items and ploke 7,701; 1,380 were derived
+and 4,578 missing. Then the same for all downloaded packages.
+
+Counted on 1,174 packages (without the generated `windows*`, `winapi*`, `web-sys`, `js-sys`), calls outside function bodies, matched by name only:
+
+| Macro | Calls |
+|---|---:|
+| `macro_rules!` of the package itself | 30,803 |
+| `macro_rules!` of another package that is on disk | 19,339 |
+| Built into Rust | 895 |
+| No `macro_rules!` found | 559 (1.1%) |
+
+Derives that are not built in: 2,913 with 48 names. `Serialize`, `Deserialize` and `Error` are 2,331 of them (80%).
+
+1. **Dependencies are parsed as packages of their own**, once for each locked version, marked as dependency and not editable. Their macros come with that, and links can cross packages. Limits on low-level calls such as spawning a process need
+   this too. It ends the deferral in ADR-003, so it needs the owner's yes.
+2. **A `macro_rules!` call that is not expanded is a fault in ploke**, with a failing test, and not an accepted gap.
+3. **Items made by a macro can be found**, grouped by their call so that they do not crowd the results. An edit shows every item that a change of the macro would touch.
+4. **Procedural macros are never run, but the common derives are modelled:** a rule for each says which impl it makes. The derive's path must lead to the real package first, and tests compare the rule with rustc's output. All others are named as gaps.
+   Built-in derives are part of the first version.
+5. **Macros in function bodies are expanded too**, as the call graph needs them.
+6. **Build scripts are never run, but their last result is read** if Cargo has left it on disk (`rustix`, `anyhow`, `thiserror`). Open: how to tell that it is current.
