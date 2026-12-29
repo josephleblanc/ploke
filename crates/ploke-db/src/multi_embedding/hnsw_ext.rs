@@ -1222,6 +1222,64 @@ mod tests {
         Ok(())
     }
 
+    /// Cozo links equal vectors to each other only, 64 at most for each. A larger group is an island:
+    /// what is added near it gets no link that leads to it. `ash` has six such groups.
+    #[test]
+    #[ignore = "known gap: more than 64 equal vectors hide other items (vector-index-wren.md)"]
+    fn equal_vectors_do_not_hide_other_items() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.create_embedding_index(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let own_vector = |place: usize| {
+            let mut vector = vec![0.1; dims];
+            vector[place] = 1.0;
+            vector
+        };
+        let equal = (0..70).map(|_| (Uuid::new_v4(), vec![0.1; dims]));
+        db.update_embeddings_batch(equal.collect())?;
+        let others: Vec<_> = (0..5).map(|at| (Uuid::new_v4(), own_vector(at))).collect();
+        db.update_embeddings_batch(others.clone())?;
+
+        let script = format!(
+            "?[id] := ~{}{HNSW_SUFFIX}{{node_id: id | query: vec($query), k: 160, ef: 160, radius: 0.01}}",
+            embedding_set.rel_name()
+        );
+        let lost = others.iter().filter(|(id, vector)| {
+            let query = <Database as HnswExt>::vec_to_param(vector.clone());
+            let params = BTreeMap::from([("query".to_string(), query)]);
+            let found = db.run_script(&script, params, ScriptMutability::Immutable);
+            let rows = found.expect("the index is searched").rows;
+            !rows.contains(&vec![DataValue::Uuid(UuidWrapper(*id))])
+        });
+        assert_eq!(lost.count(), 0, "items not found by their own vector");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "known gap: replaced vectors stay in the index (vector-index-wren.md)"]
+    fn an_item_is_not_found_by_a_vector_that_was_replaced() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.create_embedding_index(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let rows = db
+            .raw_query("?[id] := *function{ id @ 'NOW' } :limit 1")?
+            .rows;
+        let id = to_uuid(&rows[0][0])?;
+        db.update_embeddings_batch(vec![(id, vec![0.1; dims])])?;
+        db.update_embeddings_batch(vec![(id, vec![0.9; dims])])?;
+
+        let search = |query: f32| {
+            let scope = RetrievalScope::LoadedWorkspace;
+            let (function, query) = (NodeType::Function, vec![query; dims]);
+            db.search_similar_for_set(&embedding_set, function, scope, query, 3, 10, 3, Some(0.5))
+        };
+        assert_eq!(search(0.9)?.typed_data.v.len(), 1);
+        assert_eq!(search(0.1)?.typed_data.v.len(), 0);
+        Ok(())
+    }
+
     #[test]
     fn search_similar_for_set_specific_crate_scope_filters_before_limit() -> Result<(), Error> {
         let db = load_workspace_fixture_db()?;

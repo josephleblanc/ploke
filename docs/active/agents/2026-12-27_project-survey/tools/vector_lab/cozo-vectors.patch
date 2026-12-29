@@ -1,0 +1,145 @@
+--- a/src/counts.rs
++++ b/src/counts.rs
+@@ -14,6 +14,22 @@
+ /// Rows put into or removed from the `mem` storage.
+ pub static WRITTEN: Count = Count(AtomicU64::new(0));
+ 
++/// Vector index: distances taken while searching, choosing neighbours, and shrinking lists.
++pub static DIST: [Count; 3] = [const { Count(AtomicU64::new(0)) }; 3];
++/// Vector index: vectors read from the base table and decoded.
++pub static LOADS: Count = Count(AtomicU64::new(0));
++/// Vector index: nodes expanded by searches.
++pub static EXPANDED: Count = Count(AtomicU64::new(0));
++/// Vector index: links read that are in use.
++pub static LINKS: Count = Count(AtomicU64::new(0));
++/// Vector index: links read that were marked as removed.
++pub static DEAD: Count = Count(AtomicU64::new(0));
++/// Vector index: lists shrunk.
++pub static SHRUNK: Count = Count(AtomicU64::new(0));
++/// 1: a link that is dropped is deleted, not marked.
++pub static DELETE: AtomicU64 = AtomicU64::new(0);
++pub static PHASE: AtomicU64 = AtomicU64::new(0);
++
+ pub struct Count(AtomicU64);
+ 
+ impl Count {
+@@ -21,6 +37,10 @@
+         self.0.fetch_add(amount as u64, Relaxed);
+     }
+ 
++    pub fn reset(&self) {
++        self.0.store(0, Relaxed);
++    }
++
+     pub fn get(&self) -> u64 {
+         self.0.load(Relaxed)
+     }
+--- a/src/runtime/hnsw.rs
++++ b/src/runtime/hnsw.rs
+@@ -23,6 +23,8 @@
+ use rustc_hash::{FxHashMap, FxHashSet};
+ use smartstring::{LazyCompact, SmartString};
+ use std::cmp::{max, Reverse};
++use crate::counts::*;
++use std::sync::atomic::Ordering::Relaxed;
+ 
+ #[derive(Debug, Clone, PartialEq, serde_derive::Serialize, serde_derive::Deserialize)]
+ pub(crate) struct HnswIndexManifest {
+@@ -64,6 +66,7 @@
+         self.cache.insert(k, v);
+     }
+     fn dist(&self, v1: &Vector, v2: &Vector) -> f64 {
++        DIST[PHASE.load(Relaxed) as usize].add(1);
+         match self.distance {
+             HnswDistance::L2 => match (v1, v2) {
+                 (Vector::F32(a), Vector::F32(b)) => {
+@@ -126,6 +129,7 @@
+         tx: &SessionTx<'_>,
+     ) -> Result<()> {
+         if !self.cache.contains_key(key) {
++            LOADS.add(1);
+             match handle.get(tx, &key.0)? {
+                 Some(tuple) => {
+                     let mut field = &tuple[key.1];
+@@ -254,6 +258,7 @@
+                     &mut found_nn,
+                     vec_cache,
+                 )?;
++                PHASE.store(1, Relaxed);
+                 // add bidirectional links to the nearest neighbors
+                 let neighbours = self.hnsw_select_neighbours_heuristic(
+                     q,
+@@ -276,6 +281,7 @@
+                 self.store_tx
+                     .put(&self_tuple_key_bytes, &self_tuple_val_bytes)?;
+ 
++                PHASE.store(2, Relaxed);
+                 // add bidirectional links
+                 for (neighbour, Reverse(OrderedFloat(dist))) in neighbours.iter() {
+                     let mut out_key = Vec::with_capacity(orig_table.metadata.keys.len() * 2 + 5);
+@@ -383,6 +389,7 @@
+         orig_table: &RelationHandle,
+         vec_cache: &mut VectorCache,
+     ) -> Result<usize> {
++        SHRUNK.add(1);
+         vec_cache.ensure_key(target_key, orig_table, self)?;
+         let vec = vec_cache.get_key(target_key).clone();
+         let mut candidates = PriorityQueue::new();
+@@ -450,7 +457,7 @@
+                 };
+                 let old_existing_val: Vec<DataValue> =
+                     rmp_serde::from_slice(&old_existing_val[ENCODED_KEY_MIN_LEN..]).unwrap();
+-                if old_existing_val[2].get_bool().unwrap() {
++                if DELETE.load(Relaxed) >= 1 || old_existing_val[2].get_bool().unwrap() {
+                     self.store_tx.del(&old_key_bytes)?;
+                 } else {
+                     let old_val = vec![
+@@ -546,6 +553,7 @@
+         found_nn: &mut PriorityQueue<CompoundKey, OrderedFloat<f64>>,
+         vec_cache: &mut VectorCache,
+     ) -> Result<()> {
++        PHASE.store(0, Relaxed);
+         let mut visited: FxHashSet<CompoundKey> = FxHashSet::default();
+         // min queue
+         let mut candidates: PriorityQueue<CompoundKey, Reverse<OrderedFloat<f64>>> =
+@@ -562,6 +570,7 @@
+             if candidate_dist > furtherest_dist {
+                 break;
+             }
++            EXPANDED.add(1);
+             // loop over each of the candidate's neighbors
+             for (neighbour_key, _) in
+                 self.hnsw_get_neighbours(&candidate, cur_level, idx_table, false)?
+@@ -617,8 +626,10 @@
+                     }
+                     let is_deleted = tuple[2 * key_len + 7].get_bool().unwrap();
+                     if is_deleted {
++                        DEAD.add(1);
+                         None
+                     } else {
++                        LINKS.add(1);
+                         Some((
+                             (key_tup, key_idx, key_subidx),
+                             tuple[2 * key_len + 5].get_float().unwrap(),
+@@ -707,8 +718,10 @@
+         if extracted_vectors.is_empty() {
+             return Ok(false);
+         }
++        static KEPT: std::sync::Mutex<Option<FxHashMap<CompoundKey, Vector>>> = std::sync::Mutex::new(None);
++        let kept = DELETE.load(Relaxed) == 2;
+         let mut vec_cache = VectorCache {
+-            cache: FxHashMap::default(),
++            cache: if kept { KEPT.lock().unwrap().take().unwrap_or_default() } else { FxHashMap::default() },
+             distance: manifest.distance,
+         };
+         for (vec, idx, sub) in extracted_vectors {
+@@ -723,6 +736,9 @@
+                 &mut vec_cache,
+             )?;
+         }
++        if kept {
++            *KEPT.lock().unwrap() = Some(vec_cache.cache);
++        }
+         Ok(true)
+     }
+     pub(crate) fn hnsw_remove(
