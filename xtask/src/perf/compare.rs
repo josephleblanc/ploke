@@ -8,7 +8,7 @@ use itertools::Itertools;
 use super::PerfError;
 use super::answers::differences;
 use super::build::{Purpose, Source, Workshop};
-use super::counts::{Span, repeats, spans};
+use super::counts::{LEAST_STEPS, Span, repeats, spans};
 use super::growth;
 use super::input::{self, Input};
 use super::measure::{ACTS, Counts, Driver, Measured};
@@ -37,6 +37,9 @@ pub struct Compare {
 const RUNS: usize = 4;
 
 const GROWTH: &str = "growth";
+
+/// Counts show that a part grows, not what makes it grow.
+const OPEN: &str = "Measured by counting. What causes it is open: these counts do not tell.\n";
 
 type Runs = Vec<Measured<Counts>>;
 
@@ -96,7 +99,13 @@ impl Compare {
             if lines.is_empty() {
                 println!("\nNothing grows faster than the input.");
             } else {
-                println!("\nGROWS FASTER THAN THE INPUT\n{}", lines.join("\n"));
+                let lines = lines.join("\n");
+                println!("\nGROWS FASTER THAN THE INPUT\n{OPEN}\n{lines}");
+            }
+            let lines = growth::extras(a, b);
+            if !lines.is_empty() {
+                let lines = lines.join("\n");
+                println!("\nWHAT B TAKES MORE THAN A GROWS FASTER THAN THE INPUT\n{OPEN}\n{lines}");
             }
         }
         for (name, a, b) in &counted {
@@ -119,6 +128,8 @@ fn title(source: &Source) -> String {
 
 fn show(name: &str, a: &Runs, b: &Runs) {
     println!("\n{name}, {RUNS} processes for each");
+    let least = LEAST_STEPS * 100.0;
+    println!("Steps vary by up to {least} % by chance, rarely more: less is not called a change.");
     println!("{:<38} {:>23} {:>23}  change", "", "A", "B");
     let row = |name: &str, a: String, b: String, change: &str| {
         println!("  {name:<36} {a:>23} {b:>23}  {change}");
@@ -134,7 +145,7 @@ fn show(name: &str, a: &Runs, b: &Runs) {
                 found.map(|(_, span)| *span)
             };
             match (of(&counts_a), of(&counts_b)) {
-                (Some(a), Some(b)) => match a.describe_change(b) {
+                (Some(a), Some(b)) => match a.describe_change(b, name) {
                     Some(change) => row(name, a.to_string(), b.to_string(), &change),
                     None => same.push(name.as_str()),
                 },

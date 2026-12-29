@@ -31,6 +31,9 @@ const COUNTS: [(&str, fn(&Counts) -> u64); 13] = [
     (HEAP[1], |c| c.live_bytes),
 ];
 
+/// The part of the steps by which they must differ to count as changed.
+pub const LEAST_STEPS: f64 = 0.01;
+
 /// Not shown for questions, which keep nothing: the heap in use is that of the action before.
 pub const HEAP: [&str; 2] = ["most heap in use, bytes", "heap in use after it, bytes"];
 
@@ -76,8 +79,14 @@ impl Span {
         (up.max(down) > width).then(|| after.middle() - self.middle())
     }
 
-    pub fn describe_change(self, after: Self) -> Option<String> {
+    /// Steps jump between a few values, and the runs of one commit can all miss one that the
+    /// runs of the other had: those of storing are about 1 % apart. With this limit, 1 of 40
+    /// comparisons of a commit with itself still showed a change, of 1.1 % in storing.
+    pub fn describe_change(self, after: Self, name: &str) -> Option<String> {
         let change = self.change(after)?;
+        if name.starts_with("steps") && change.abs() < self.middle() * LEAST_STEPS {
+            return None;
+        }
         let varies = self.low != self.high || after.low != after.high;
         let about = if varies { "varies, about " } else { "" };
         let percent = match self.middle() {
@@ -117,6 +126,15 @@ mod tests {
 
     fn span(low: u64, high: u64) -> Span {
         Span { low, high }
+    }
+
+    #[test]
+    fn steps_must_differ_by_more_than_they_jump() {
+        let (before, after) = (span(612_748, 612_794), span(612_914, 612_914));
+        assert_eq!(before.describe_change(after, "steps, merge"), None);
+        assert!(before.describe_change(after, "rows visited").is_some());
+        let more = span(619_195, 619_435);
+        assert!(before.describe_change(more, "steps, merge").is_some());
     }
 
     #[test]
