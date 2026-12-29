@@ -30,6 +30,6 @@ rust-analyzer has no crate in focus: each request names a file. Cargo takes the 
 
 - The scan before a message reads each file of each loaded crate, no longer of one. For ploke's own 30 crates that is 48 ms in a release build; one crate alone takes 7 to 15 ms.
 - One member that does not parse blocks search and edits for the whole workspace, and is parsed again before each message. That was so before for the crate in focus; now it holds for all of them. For the owner.
-- What failed to parse is kept for each crate, and goes away when that crate parses.
+- What failed to parse is kept for each crate, and goes away when that crate parses or is no longer loaded.
 - `ploke-eval` compiles as it is. In a repository with several crates and no package at its root, its calls to `cargo` without `package` now fail with the message, where they ran in the first member before. For the owner: this can change scores.
 - No command only chooses a crate: `/index crate b` replaces the workspace by `b`. For the owner.

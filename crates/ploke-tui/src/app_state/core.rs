@@ -744,6 +744,10 @@ impl SystemStatus {
 
         self.workspace_freshness
             .retain(|crate_id, _| member_ids.contains(crate_id));
+        // A crate that is no longer loaded cannot hold up search and edits
+        let members = &loaded_workspace.members;
+        self.parse_failures
+            .retain(|root, _| members.find_by_root_path(root).is_some());
         self.loaded_crates.clear();
         for info in &loaded_workspace.members.crates {
             self.crate_versions.entry(info.id).or_insert(0);
@@ -1378,6 +1382,22 @@ mod tests {
     ///     async { some_async_fn().await }.await; // ERROR: await not allowed in sync closure
     /// })
     /// ```
+    #[test]
+    fn a_crate_that_is_no_longer_loaded_holds_nothing_up() {
+        let root = PathBuf::from("/workspace");
+        let [good, broken] = ["good", "broken"].map(|name| root.join(name));
+        let mut status = SystemStatus::default();
+        status.set_loaded_workspace(root.clone(), vec![good.clone(), broken.clone()], None);
+        status.record_parse_failure(broken.clone(), "does not parse".into());
+
+        status.record_crate_current(&good);
+        assert!(status.last_parse_failure().is_some(), "it is still loaded");
+        status.set_loaded_workspace(root.clone(), vec![good, broken.clone()], None);
+        assert!(status.last_parse_failure().is_some(), "it is still loaded");
+        status.set_loaded_workspace(root.clone(), vec![root.join("good")], None);
+        assert!(status.last_parse_failure().is_none());
+    }
+
     #[test]
     fn system_txn_pattern_prevents_await_in_closure() {
         use super::SystemTxn;
