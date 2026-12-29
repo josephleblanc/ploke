@@ -5,6 +5,7 @@ assoc_type: docstring="Of the area." id=Unit@shapes:4 name="Unit" owner_id=Shape
 assoc_type: id=Unit@lib:25 name="Unit" owner_id=impl@lib:23 span="type Unit = (u8, u16);" tracking_hash=some ty_id=(u8, u16) vis_kind="inherited"
 attribute: args=["Clone", "Debug"] index=0 name="derive" owner_id=Lamp@lib:9
 attribute: args=["always"] index=0 name="inline" owner_id=sell@lib:38
+attribute: args=["warnings"] index=0 name="allow" owner_id=impl@lib:23
 attribute: index=0 name="macro_export" owner_id=lamp@lib:35
 attribute: index=0 name="path" owner_id=placed@lib:4 value="odd/place.rs"
 const: docstring="How many." id=COUNT@lib:32 name="COUNT" span="/// How many.\npu" to "= 1 + 1;" tracking_hash=some ty_id=usize value="1 + 1" vis_kind="public"
@@ -34,8 +35,8 @@ generic_lifetime: id=impl@lib:18.a kind="Lifetime" name="a" owner_id=impl@lib:18
 generic_lifetime: id=impl@lib:18.b kind="Lifetime" name="b" owner_id=impl@lib:18 param_index=1
 generic_type: bounds=[Clone, Send] default=u8 id=Lamp@lib:9.T kind="Type" name="T" owner_id=Lamp@lib:9 param_index=2
 generic_type: bounds=[Fn(u8) -> u8] id=sell@lib:38.F kind="Type" name="F" owner_id=sell@lib:38 param_index=0
+impl: docstring="Lit up, it has a shape." id=impl@lib:23 is_negative=false is_unsafe=false methods=[area@lib:26] self_type=Lamp<'_, '_> span="#[doc = \"Lit up," to ", 0) }\n}" trait_type=Form
 impl: id=impl@lib:18 is_negative=false is_unsafe=false methods=[glow@lib:20] self_type=Lamp<'a, 'b> span="impl<'a, 'b> Lam" to " > 0 }\n}"
-impl: id=impl@lib:23 is_negative=false is_unsafe=false methods=[area@lib:26] self_type=Lamp<'_, '_> span="impl Form for La" to ", 0) }\n}" trait_type=Form
 import: id=Form@lib:6 import_kind="UseStatement" is_glob=false is_self_import=false name="Form" original_name="Shape" source_path=["shapes", "Shape"] span="Shape as Form" vis_kind="crate" visible_name="Form"
 import: id=Nothing@lib:42 import_kind="UseStatement" is_glob=false is_self_import=false name="Nothing" original_name="Unit" source_path=["shapes", "inner", "Unit"] span="Unit as Nothing" vis_kind="inherited" visible_name="Nothing"
 import: id=base@lib:43 import_kind="ExternCrate" is_glob=false is_self_import=false name="base" original_name="std" source_path=["std"] span="extern crate std as base;" visible_name="base"

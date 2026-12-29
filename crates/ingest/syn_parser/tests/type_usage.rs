@@ -166,7 +166,7 @@ names_types! {
     } without { id, name, span, visibility, is_unsafe, is_auto, attributes, docstring, tracking_hash, cfgs }
     ImplNode {
         self_type, trait_type, methods, assoc_consts, assoc_types, generic_params, where_predicates
-    } without { id, span, is_negative, is_unsafe, cfgs }
+    } without { id, span, is_negative, is_unsafe, attributes, docstring, cfgs }
     AssocConstNode { type_id }
         without { id, name, span, visibility, value, attributes, docstring, tracking_hash, cfgs }
     AssocTypeNode { bounds, type_id, generic_params, where_predicates }

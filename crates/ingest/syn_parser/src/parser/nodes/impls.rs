@@ -33,6 +33,8 @@ pub struct ImplNode {
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     pub where_predicates: Vec<WherePredicate>,
+    pub attributes: Vec<Attribute>,
+    pub docstring: Option<String>,
     pub cfgs: Vec<String>,
 }
 

@@ -31,16 +31,12 @@ pub(super) fn transform_impls(
         // Add generic parameters
         transform_generics(db, imple_any_id, imple.generic_params)?;
 
-        // TODO: Add attributes
-        //
-        // let attr_schema = AttributeNodeSchema::SCHEMA;
-        // for (i, attr) in imple.attributes.iter().enumerate() {
-        //     let attr_params = process_attributes(imple.id.as_any(), i, attr);
-        //
-        //     let script = attr_schema.script_put(&attr_params);
-        //     tracing::trace!("  {} {} {:?}", "attr put:".log_step(), script, attr_params);
-        //     db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
-        // }
+        // Add attributes
+        let attr_schema = AttributeNodeSchema::SCHEMA;
+        for (i, attr) in imple.attributes.iter().enumerate() {
+            let attr_params = process_attributes(imple_any_id, i, attr);
+            db.put_row(attr_schema.relation, attr_params)?;
+        }
     }
     Ok(())
     // ANCHOR_END: transform_impls_methods
@@ -63,6 +59,8 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
         .map(|s| DataValue::from(s.as_str()))
         .collect();
     let cozo_cfgs = DataValue::List(cfgs_vec);
+    let docstring = imple.docstring.as_deref();
+    let docstring = docstring.map_or(DataValue::Null, DataValue::from);
 
     let schema = ImplNodeSchema::SCHEMA;
     BTreeMap::from([
@@ -72,6 +70,7 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
         (schema.trait_type().to_string(), cozo_trait_id_ty),
         (schema.is_negative().to_string(), imple.is_negative.into()),
         (schema.is_unsafe().to_string(), imple.is_unsafe.into()),
+        (schema.docstring().to_string(), docstring),
         (schema.cfgs().to_string(), cozo_cfgs),
     ])
 }

@@ -37,3 +37,10 @@ extern fn default_abi() {}
 
 #[cfg(test)]
 unsafe extern "C" fn named_rest(first: u8, rest: ...) {}
+
+/// May be moved.
+///
+/// The address stays.
+#[allow(unused_qualifications)]
+#[cfg(not(feature = "absent"))]
+impl Unpin for Pointer {}

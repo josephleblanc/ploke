@@ -70,8 +70,8 @@ define_schema!(EnumNodeSchema {
 //  - methods
 //  - self_type (trait or struct)
 //  - generic_params
+//  - attributes
 // TODO: add new field for type of impl (trait/struct)
-// NOTE: Should this have attributes?
 define_schema!(ImplNodeSchema {
     "impl",
     id: "Uuid",
@@ -81,6 +81,7 @@ define_schema!(ImplNodeSchema {
     is_negative: "Bool",
     is_unsafe: "Bool",
     methods: "[Uuid]?",
+    docstring: "String?",
     cfgs: "[String]",
 }); // needs methods, trait_type, generic_params linked by uuids
 

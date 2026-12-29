@@ -2040,8 +2040,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Without `..`, so that a new field of `syn` does not compile until it is stored.
         let ItemImpl {
-            // Only the conditions are stored.
-            attrs: _,
+            attrs,
             // `default impl`, which no version of Rust has yet in full. It is not stored.
             defaultness: _,
             unsafety,
@@ -2201,6 +2200,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             assoc_types,
             generic_params,
             where_predicates,
+            attributes: extract_attributes(attrs),
+            docstring: extract_docstring(attrs),
             cfgs: item_cfgs,
         };
         let typed_impl_id = impl_node.impl_id();
