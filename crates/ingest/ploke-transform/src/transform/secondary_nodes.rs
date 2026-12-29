@@ -5,7 +5,7 @@ use crate::schema::secondary_nodes::{
     FieldNodeSchema, GenericConstNodeSchema, GenericLifetimeNodeSchema, GenericTypeNodeSchema,
     ParamNodeSchema,
 };
-use syn_parser::parser::type_nodes::Bound;
+use syn_parser::parser::type_nodes::{Bound, ConstText};
 
 pub(super) fn process_attributes(
     owner_id: AnyNodeId,
@@ -170,8 +170,13 @@ fn process_generic_params(
             ]);
             (schema.relation, params)
         }
-        GenericParamKind::Const { name: _, type_id } => {
+        GenericParamKind::Const {
+            name: _,
+            type_id,
+            default,
+        } => {
             let schema = GenericConstNodeSchema::SCHEMA;
+            let default = default.map_or(DataValue::Null, |ConstText(value)| value.into());
             let params = BTreeMap::from([
                 (schema.id().to_string(), cozo_id),
                 (schema.owner_id().to_string(), any_id.to_cozo_uuid()),
@@ -182,6 +187,7 @@ fn process_generic_params(
                 (schema.kind().to_string(), DataValue::Str("Type".into())),
                 (schema.name().to_string(), name),
                 (schema.type_id().to_string(), type_id.to_cozo_uuid()),
+                (schema.default().to_string(), default),
             ]);
             (schema.relation, params)
         }

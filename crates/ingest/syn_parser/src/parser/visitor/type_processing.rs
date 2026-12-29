@@ -212,11 +212,11 @@ fn return_type(state: &mut VisitorState, output: &ReturnType) -> Option<Ordinary
     }
 }
 
-fn lifetime_name(lifetime: &syn::Lifetime) -> LifetimeName {
+pub(super) fn lifetime_name(lifetime: &syn::Lifetime) -> LifetimeName {
     LifetimeName(lifetime.ident.to_string())
 }
 
-fn binder_names(binder: &Option<syn::BoundLifetimes>) -> Vec<LifetimeName> {
+pub(super) fn binder_names(binder: &Option<syn::BoundLifetimes>) -> Vec<LifetimeName> {
     let params = binder.iter().flat_map(|binder| &binder.lifetimes);
     let names = params.map(|param| match param {
         syn::GenericParam::Lifetime(param) => lifetime_name(&param.lifetime),
@@ -225,7 +225,7 @@ fn binder_names(binder: &Option<syn::BoundLifetimes>) -> Vec<LifetimeName> {
     names.collect()
 }
 
-fn const_text(value: &syn::Expr) -> ConstText {
+pub(super) fn const_text(value: &syn::Expr) -> ConstText {
     ConstText(token_text(value.to_token_stream()))
 }
 

@@ -46,7 +46,7 @@ use crate::{
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, ChildTypeId},
         type_slots::TraitTypeUseId,
-        types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
+        types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
     },
 };
 
@@ -1418,7 +1418,7 @@ fn next_callable_type_use(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
     generic_params: &[GenericParamNode],
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     parameters: &[crate::parser::nodes::ParamData],
     return_type: Option<OrdinaryTypeUseId>,
     state: &mut MethodIterState,
@@ -1526,11 +1526,15 @@ fn next_trait(bounds: &[Bound], index: &mut usize) -> Option<TraitTypeUseId> {
 fn next_where_predicate_type_use(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     state: &mut WherePredicateIterState,
 ) -> Option<TypeUseSite> {
     loop {
         let predicate = where_predicates.get(state.predicate_idx)?;
+        let Some(predicate) = predicate.as_type() else {
+            state.predicate_idx += 1;
+            continue;
+        };
         if !state.yielded_subject {
             state.yielded_subject = true;
             return Some(ordinary_type_use_site(

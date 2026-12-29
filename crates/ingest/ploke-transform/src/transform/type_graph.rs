@@ -11,7 +11,7 @@ use syn_parser::parser::{
     relations::TypeRelation,
     type_nodes::{Bound, LifetimeName},
     type_slots::TraitTypeUseId,
-    types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
+    types::{GenericParamKind, GenericParamNode, LifetimeWherePredicate, WherePredicate},
 };
 use uuid::Uuid;
 
@@ -19,9 +19,9 @@ use crate::{
     error::TransformError,
     schema::{
         edges::{TypeUseRole, TypeUseSchema, int_list},
-        secondary_nodes::LifetimeBoundSchema,
+        secondary_nodes::{LifetimeBoundSchema, LifetimePredicateSchema},
     },
-    transform::PutRow,
+    transform::{PutRow, type_node::cozo_binder},
 };
 
 // Cross-pipeline coverage note:
@@ -63,6 +63,7 @@ enum TypeUseCoordinateRecord {
     },
     WhereSubjectSlot {
         predicate_index: usize,
+        binder: Vec<LifetimeName>,
     },
     WhereBoundSlot {
         predicate_index: usize,
@@ -274,12 +275,16 @@ impl TypeUseRecord {
         owner_id: impl Into<AnyNodeId>,
         root_type_id: impl ToCozoUuid,
         predicate_index: usize,
+        binder: Vec<LifetimeName>,
     ) -> Self {
         Self::new(
             owner_id,
             root_type_id,
             TypeUseRole::WherePredicateSubject,
-            TypeUseCoordinateRecord::WhereSubjectSlot { predicate_index },
+            TypeUseCoordinateRecord::WhereSubjectSlot {
+                predicate_index,
+                binder,
+            },
         )
     }
 
@@ -607,13 +612,25 @@ fn transform_generic_bound_type_uses(
 fn transform_where_predicate_type_uses(
     db: &impl PutRow,
     owner_id: AnyNodeId,
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     links: &ParamLinks,
 ) -> Result<(), TransformError> {
     for (predicate_idx, predicate) in where_predicates.iter().enumerate() {
+        let predicate = match predicate {
+            WherePredicate::Type(predicate) => predicate,
+            WherePredicate::Lifetime(predicate) => {
+                put_lifetime_predicate(db, owner_id, predicate_idx, predicate)?;
+                continue;
+            }
+        };
         insert_type_use(
             db,
-            TypeUseRecord::where_predicate_subject(owner_id, predicate.subject, predicate_idx),
+            TypeUseRecord::where_predicate_subject(
+                owner_id,
+                predicate.subject,
+                predicate_idx,
+                predicate.binder.clone(),
+            ),
         )?;
 
         // The parameter can belong to the impl or trait around a method.
@@ -642,6 +659,26 @@ fn transform_where_predicate_type_uses(
     }
     Ok(())
 }
+
+fn put_lifetime_predicate(
+    db: &impl PutRow,
+    owner_id: AnyNodeId,
+    predicate_index: usize,
+    LifetimeWherePredicate { lifetime, bounds }: &LifetimeWherePredicate,
+) -> Result<(), TransformError> {
+    let schema = LifetimePredicateSchema::SCHEMA;
+    let row = BTreeMap::from([
+        (schema.owner_id().to_string(), owner_id.to_cozo_uuid()),
+        (
+            schema.predicate_index().to_string(),
+            DataValue::from(predicate_index as i64),
+        ),
+        (schema.lifetime().to_string(), lifetime.0.as_str().into()),
+        (schema.bounds().to_string(), cozo_binder(bounds)),
+    ]);
+    db.put_row(schema.relation, row)
+}
+
 
 /// The traits in `bounds`, each with its place among all of them.
 fn traits(bounds: &[Bound]) -> impl Iterator<Item = (usize, TraitTypeUseId)> {
@@ -725,8 +762,12 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
                 bound_index,
             )?;
         }
-        TypeUseCoordinateRecord::WhereSubjectSlot { predicate_index } => {
-            TypeUseSchema::insert_where_subject_slot(db, type_use_id, predicate_index)?;
+        TypeUseCoordinateRecord::WhereSubjectSlot {
+            predicate_index,
+            binder,
+        } => {
+            let binder = cozo_binder(&binder);
+            TypeUseSchema::insert_where_subject_slot(db, type_use_id, predicate_index, binder)?;
         }
         TypeUseCoordinateRecord::WhereBoundSlot {
             predicate_index,
@@ -802,7 +843,10 @@ impl TypeUseCoordinateRecord {
                     "generic-param-bound:{containing_owner_id}:{generic_param_index}:{bound_index}"
                 )
             }
-            Self::WhereSubjectSlot { predicate_index } => {
+            // One item cannot have two predicates with the same number.
+            Self::WhereSubjectSlot {
+                predicate_index, ..
+            } => {
                 format!("where-subject:{predicate_index}")
             }
             Self::WhereBoundSlot {

@@ -25,7 +25,7 @@ pub struct Lamp<'a, 'b: 'a, T: Clone + Send = u8, const N: usize = 2> {
     parts: [T; N],
     other: Option<&'b mut Lamp<'a, 'b>>,
 }
-impl<'a, 'b> Lamp<'a, 'b> {
+impl<'a, 'b> Lamp<'a, 'b> where 'b: 'a {
     pub const WATTS: u32 = 60;
     /// Lights up.
     pub(in crate::shapes) fn glow(&mut self, mut level: u8) -> bool { level += 1; level > 0 }
@@ -47,7 +47,7 @@ static mut TOTAL: *const u8 = std::ptr::null();
 macro_rules! lamp { () => {}; }
 /// Sells them.
 #[inline(always)]
-pub fn sell<F: Fn(u8) -> u8>(price: F, _: &dyn Form<Unit = u8, SIDES = 1>) -> impl Iterator<Item = u8> + use<F> where F: 'static + Send { std::iter::once(price(1)) }
+pub fn sell<F: Fn(u8) -> u8>(price: F, _: &dyn Form<Unit = u8, SIDES = 1>) -> impl Iterator<Item = u8> + use<F> where for<'x> F: 'static + Send { std::iter::once(price(1)) }
 const _: () = { fn hidden() -> ! { loop {} } };
 use shapes::inner::{self, Unit as Nothing};
 extern crate std as base;

@@ -233,7 +233,7 @@ impl<'a> CodeVisitor<'a> {
     fn process_where_predicates_syn1(
         &mut self,
         generics: &syn1::Generics,
-    ) -> Vec<TypeWherePredicate> {
+    ) -> Vec<WherePredicate> {
         let generics = convert_generics_syn1_to_syn2(generics);
         self.state.process_where_predicates(&generics)
     }

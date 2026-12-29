@@ -153,6 +153,15 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
         }
     }
 
+    fn visit_where_predicate(&mut self, predicate: &'ast syn::WherePredicate) {
+        match predicate {
+            syn::WherePredicate::Type(_) | syn::WherePredicate::Lifetime(_) => {
+                syn::visit::visit_where_predicate(self, predicate)
+            }
+            _ => self.reject(predicate, "unsupported predicate"),
+        }
+    }
+
     fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
         self.reject_captures(&item.supertraits);
         syn::visit::visit_item_trait(self, item);
@@ -228,6 +237,13 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
             self.require::<syn::Expr>(expr.to_token_stream(), "unsupported const argument");
         }
         syn1::visit::visit_generic_argument(self, argument);
+    }
+
+    fn visit_const_param(&mut self, param: &'ast syn1::ConstParam) {
+        if let Some(default) = &param.default {
+            self.require::<syn::Expr>(default.to_token_stream(), "unsupported default of a const");
+        }
+        syn1::visit::visit_const_param(self, param);
     }
 
     fn visit_trait_bound(&mut self, bound: &'ast syn1::TraitBound) {
@@ -320,6 +336,13 @@ mod tests {
         let file = syn1::parse_file("fn f<T: ~const Tr>() {}\n").unwrap();
         let error = check_file_syn1(&file).unwrap_err();
         assert_eq!(error.to_string(), "unsupported type: `~ const Tr`");
+    }
+
+    #[test]
+    fn no_edition_reads_a_predicate_of_equality() {
+        let source = "fn f<T: Tr>() where T::Out = u8 {}\n";
+        assert!(syn::parse_file(source).is_err());
+        assert!(syn1::parse_file(source).is_err());
     }
 
     #[test]

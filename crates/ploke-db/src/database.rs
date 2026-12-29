@@ -64,6 +64,7 @@ fn is_typed_type_graph_relation(relation: &str) -> bool {
             | "type_contains"
             | "type_part"
             | "lifetime_bound"
+            | "lifetime_predicate"
             | "type_use_by_root"
             | "type_contains_by_child"
             | "type_relation_by_target"

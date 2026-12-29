@@ -8,7 +8,8 @@ use syn_parser::parser::nodes::{ExpectedTraitNode, TraitNode};
 use syn_parser::parser::types::VisibilityKind::{self, *};
 
 use super::parts::{
-    attribute, const_param, lifetime_param, type_param, value_attribute, where_predicate,
+    attribute, default_const, lifetime_param, outlives, type_param, value_attribute,
+    where_predicate,
 };
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
@@ -574,7 +575,6 @@ fn rows() -> Vec<Row<TraitNode>> {
                 methods: vec!["first", "second"],
                 assoc_consts: vec!["FIRST", "SECOND"],
                 assoc_types: vec!["One", "Two"],
-                // That `N` has a default is not in the node.
                 generic_params: vec![
                     lifetime_param("a", vec![]),
                     lifetime_param("b", vec!["a"]),
@@ -584,10 +584,14 @@ fn rows() -> Vec<Row<TraitNode>> {
                         bounds_count: 2,
                         default_is_some: true,
                     },
-                    const_param("N"),
+                    default_const("N", "2"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
-                where_predicates: vec![where_predicate(2), where_predicate(1)],
+                // `T: Debug + Display`, `Option<T>: Clone` and `'b: 'a`.
+                where_predicates: vec![
+                    where_predicate(2),
+                    where_predicate(1),
+                    outlives("b", vec!["a"]),
+                ],
                 // `Debug + Send + 'a`.
                 super_traits_count: 3,
                 attributes: vec![attribute("must_use", &[]), attribute("allow", &["unused"])],

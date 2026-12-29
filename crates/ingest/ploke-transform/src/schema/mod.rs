@@ -338,6 +338,7 @@ pub(crate) fn create_and_insert_generic_schema(db: &Db<MemStorage>) -> Result<()
     GenericConstNodeSchema::create_and_insert_schema(db)?;
     GenericLifetimeNodeSchema::create_and_insert_schema(db)?;
     LifetimeBoundSchema::create_and_insert_schema(db)?;
+    LifetimePredicateSchema::create_and_insert_schema(db)?;
     Ok(())
 }
 

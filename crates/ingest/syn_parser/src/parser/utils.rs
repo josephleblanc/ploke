@@ -350,7 +350,7 @@ fn convert_bound_lifetimes_syn1_to_syn2(bl: &syn1::BoundLifetimes) -> syn::Bound
     }
 }
 
-/// Converts syn1::Generics to syn::Generics. The default of a const is left out.
+/// Converts syn1::Generics to syn::Generics.
 pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::Generics {
     let lifetime = |lifetime: &syn1::Lifetime| {
         syn::Lifetime::new(
@@ -383,36 +383,35 @@ pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::G
             ident: param.ident.clone(),
             colon_token: Default::default(),
             ty: convert_type_syn1_to_syn2(&param.ty),
-            eq_token: None,
-            default: None,
+            eq_token: param.eq_token.map(|_| syn::token::Eq::default()),
+            default: param.default.as_ref().map(|value| {
+                syn::parse2(value.to_token_stream()).expect("checked by `supported_syntax`")
+            }),
         }),
     });
     let conditions = generics.where_clause.iter().flat_map(|w| &w.predicates);
-    let conditions = conditions.filter_map(|predicate| match predicate {
-        syn1::WherePredicate::Type(predicate) => {
-            Some(syn::WherePredicate::Type(syn::PredicateType {
-                lifetimes: predicate
-                    .lifetimes
-                    .as_ref()
-                    .map(convert_bound_lifetimes_syn1_to_syn2),
-                bounded_ty: convert_type_syn1_to_syn2(&predicate.bounded_ty),
-                colon_token: Default::default(),
-                bounds: predicate
-                    .bounds
-                    .iter()
-                    .map(convert_type_param_bound_syn1_to_syn2)
-                    .collect(),
-            }))
-        }
+    let conditions = conditions.map(|predicate| match predicate {
+        syn1::WherePredicate::Type(predicate) => syn::WherePredicate::Type(syn::PredicateType {
+            lifetimes: predicate
+                .lifetimes
+                .as_ref()
+                .map(convert_bound_lifetimes_syn1_to_syn2),
+            bounded_ty: convert_type_syn1_to_syn2(&predicate.bounded_ty),
+            colon_token: Default::default(),
+            bounds: predicate
+                .bounds
+                .iter()
+                .map(convert_type_param_bound_syn1_to_syn2)
+                .collect(),
+        }),
         syn1::WherePredicate::Lifetime(predicate) => {
-            Some(syn::WherePredicate::Lifetime(syn::PredicateLifetime {
+            syn::WherePredicate::Lifetime(syn::PredicateLifetime {
                 lifetime: lifetime(&predicate.lifetime),
                 colon_token: Default::default(),
                 bounds: predicate.bounds.iter().map(lifetime).collect(),
-            }))
+            })
         }
-        // `where A = B` is not Rust yet, and syn 2 cannot hold it.
-        syn1::WherePredicate::Eq(_) => None,
+        syn1::WherePredicate::Eq(_) => unreachable!("`syn` 1 does not read `where A = B`"),
     });
     syn::Generics {
         params: params.collect(),

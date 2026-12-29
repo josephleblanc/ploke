@@ -14,6 +14,7 @@ mod modules;
 mod mounted;
 mod nested_blocks;
 mod parts;
+mod qualifiers;
 mod traits;
 mod type_arguments;
 mod types;

@@ -5,8 +5,12 @@ use std::sync::LazyLock;
 use ploke_core::ItemKind;
 use syn_parser::parser::expect::{ExpectedGenericParam, HashOf, Src};
 use syn_parser::parser::nodes::{Attribute, ExpectedFieldNode, ExpectedStructNode, StructNode};
-use syn_parser::parser::types::{ExpectedTypeWherePredicate, VisibilityKind};
+use syn_parser::parser::types::VisibilityKind;
 
+use super::parts::{
+    bound_predicate, const_param, default_const, lifetime_param, outlives, type_param,
+    where_predicate,
+};
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
 
@@ -14,6 +18,15 @@ use crate::table::{Row, Table, row};
 const MISSING: [&str; 0] = [];
 
 pub static STRUCTS: LazyLock<Table<StructNode>> = LazyLock::new(|| Table::new(&MISSING, rows()));
+
+const QUALIFIERS: ParanoidArgs = ParanoidArgs {
+    fixture: "fixture_rare_items",
+    relative_file_path: "src/qualifiers.rs",
+    ident: "",
+    expected_path: &["crate", "qualifiers"],
+    item_kind: ItemKind::Struct,
+    expected_cfg: None,
+};
 
 /// A field without attributes and conditions.
 fn plain_field(name: Option<&'static str>, visibility: VisibilityKind) -> ExpectedFieldNode {
@@ -507,7 +520,7 @@ fn rows() -> Vec<Row<StructNode>> {
                         bounds_count: 2,
                         default_is_some: false,
                     },
-                    ExpectedGenericParam::Const { name: "N" },
+                    const_param("N"),
                 ],
                 where_predicates: vec![],
                 attributes: vec![],
@@ -566,7 +579,7 @@ fn rows() -> Vec<Row<StructNode>> {
                     bounds_count: 0,
                     default_is_some: false,
                 }],
-                where_predicates: vec![ExpectedTypeWherePredicate { bounds_count: 2 }],
+                where_predicates: vec![where_predicate(2)],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash: Some(HashOf::Source),
@@ -606,10 +619,7 @@ fn rows() -> Vec<Row<StructNode>> {
                         default_is_some: false,
                     },
                 ],
-                where_predicates: vec![
-                    ExpectedTypeWherePredicate { bounds_count: 1 },
-                    ExpectedTypeWherePredicate { bounds_count: 1 },
-                ],
+                where_predicates: vec![where_predicate(1), where_predicate(1)],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash: Some(HashOf::Source),
@@ -670,6 +680,59 @@ fn rows() -> Vec<Row<StructNode>> {
                     cfgs: vec!["feature = \"feature_a\""],
                 }],
                 generic_params: vec![],
+                where_predicates: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash: Some(HashOf::Source),
+                cfgs: vec![],
+            },
+        ),
+        row(
+            "fixture_rare_items::Borrowed",
+            ParanoidArgs {
+                ident: "Borrowed",
+                ..QUALIFIERS
+            },
+            ExpectedStructNode {
+                name: "Borrowed",
+                span: Src::Ends {
+                    first: "/// Every kind of predicate.",
+                    last: "F: 'c;",
+                    lines: 8,
+                },
+                visibility: VisibilityKind::Public,
+                fields: vec![plain_field(None, VisibilityKind::Inherited); 4],
+                generic_params: vec![
+                    lifetime_param("a", vec![]),
+                    lifetime_param("b", vec![]),
+                    lifetime_param("c", vec![]),
+                    type_param("F", 0),
+                ],
+                where_predicates: vec![
+                    outlives("a", vec!["b", "c"]),
+                    bound_predicate(vec!["x", "y"], 1),
+                    where_predicate(1),
+                    outlives("b", vec![]),
+                    where_predicate(1),
+                ],
+                attributes: vec![],
+                docstring: Some("Every kind of predicate."),
+                tracking_hash: Some(HashOf::Source),
+                cfgs: vec![],
+            },
+        ),
+        row(
+            "fixture_rare_items::Computed",
+            ParanoidArgs {
+                ident: "Computed",
+                ..QUALIFIERS
+            },
+            ExpectedStructNode {
+                name: "Computed",
+                span: Src::Whole("pub struct Computed<const N: usize = { 1 + 2 }>([u8; N]);"),
+                visibility: VisibilityKind::Public,
+                fields: vec![plain_field(None, VisibilityKind::Inherited)],
+                generic_params: vec![default_const("N", "{ 1 + 2 }")],
                 where_predicates: vec![],
                 attributes: vec![],
                 docstring: None,

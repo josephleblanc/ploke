@@ -1,4 +1,4 @@
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData; // Import ExpectedData
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ pub struct EnumNode {
     pub variants: Vec<VariantNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,

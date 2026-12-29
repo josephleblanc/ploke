@@ -239,6 +239,7 @@ impl TypeUseSchema {
         db: &impl PutRow,
         type_use_id: cozo::DataValue,
         predicate_index: usize,
+        binder: cozo::DataValue,
     ) -> Result<(), TransformError> {
         insert_coordinate_relation(
             db,
@@ -246,6 +247,7 @@ impl TypeUseSchema {
             &[
                 ("type_use_id", type_use_id),
                 ("predicate_index", int(predicate_index)),
+                ("binder", binder),
             ],
         )
     }
@@ -332,10 +334,12 @@ fn create_type_use_coordinate_schema(db: &Db<MemStorage>) -> Result<(), Transfor
             generic_param_index: Int,
             bound_index: Int
         }"#,
+        // The binder has the names of `for<'a>` in front of the predicate.
         r#":create type_use_where_subject_slot {
             type_use_id: Uuid,
             at: Validity =>
-            predicate_index: Int
+            predicate_index: Int,
+            binder: [String]
         }"#,
         r#":create type_use_where_bound_slot {
             type_use_id: Uuid,

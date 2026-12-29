@@ -15,7 +15,9 @@ use syn_parser::parser::nodes::{
     TraitTypeSourceId, TypeAliasNode, TypeDefNode, UnionNode, VariantNode,
 };
 use syn_parser::parser::type_nodes::Bound;
-use syn_parser::parser::types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate};
+use syn_parser::parser::types::{
+    GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate, WherePredicate,
+};
 use syn_parser::{GraphAccess, ParsedCodeGraph};
 use uuid::Uuid;
 
@@ -109,7 +111,20 @@ impl NamesTypes for GenericParamNode {
                 default,
             } => types_in![bounds, default],
             GenericParamKind::Lifetime { name: _, bounds: _ } => Vec::new(),
-            GenericParamKind::Const { name: _, type_id } => type_id.named_types(),
+            GenericParamKind::Const {
+                name: _,
+                type_id,
+                default: _,
+            } => type_id.named_types(),
+        }
+    }
+}
+
+impl NamesTypes for WherePredicate {
+    fn named_types(&self) -> Vec<AnyTypeId> {
+        match self {
+            Self::Type(predicate) => predicate.named_types(),
+            Self::Lifetime(_) => Vec::new(),
         }
     }
 }
@@ -158,7 +173,7 @@ names_types! {
         without {
             id, name, span, visibility, is_mutable, value, attributes, docstring, tracking_hash, cfgs
         }
-    TypeWherePredicate { subject, bounds } without {}
+    TypeWherePredicate { subject, bounds } without { binder }
 }
 
 /// Every UUID written in `value`.

@@ -4,11 +4,13 @@
 //! None of them has a type: `type_relations_v2.rs` in the tests of `syn_parser` checks types. The IDs of fields,
 //! variants and generic parameters are made again from the row around them.
 
-use syn_parser::parser::expect::ExpectedGenericParam;
+use syn_parser::parser::expect::{ExpectedGenericParam, ExpectedWherePredicate};
 use syn_parser::parser::nodes::{
     Attribute, ExpectedFieldNode, ExpectedParamData, ExpectedVariantNode,
 };
-use syn_parser::parser::types::{ExpectedTypeWherePredicate, VisibilityKind};
+use syn_parser::parser::types::{
+    ExpectedLifetimeWherePredicate, ExpectedTypeWherePredicate, VisibilityKind,
+};
 
 /// A field with a name, without attributes. In a variant the visibility is `Inherited`: the source cannot give one.
 pub fn field(name: &'static str, visibility: VisibilityKind) -> ExpectedFieldNode {
@@ -79,12 +81,36 @@ pub fn lifetime_param(name: &'static str, bounds: Vec<&'static str>) -> Expected
 }
 
 pub fn const_param(name: &'static str) -> ExpectedGenericParam {
-    ExpectedGenericParam::Const { name }
+    ExpectedGenericParam::Const {
+        name,
+        default: None,
+    }
+}
+
+/// `const N: usize = 2`. The parser writes a space between any two tokens.
+pub fn default_const(name: &'static str, default: &'static str) -> ExpectedGenericParam {
+    ExpectedGenericParam::Const {
+        name,
+        default: Some(default),
+    }
 }
 
 /// `where Subject: A + 'a`, with the number of bounds.
-pub fn where_predicate(bounds_count: usize) -> ExpectedTypeWherePredicate {
-    ExpectedTypeWherePredicate { bounds_count }
+pub fn where_predicate(bounds_count: usize) -> ExpectedWherePredicate {
+    bound_predicate(vec![], bounds_count)
+}
+
+/// `where for<'a> Subject: A + 'b`. The names are without the `'`.
+pub fn bound_predicate(binder: Vec<&'static str>, bounds_count: usize) -> ExpectedWherePredicate {
+    ExpectedWherePredicate::Type(ExpectedTypeWherePredicate {
+        binder,
+        bounds_count,
+    })
+}
+
+/// `where 'a: 'b`
+pub fn outlives(lifetime: &'static str, bounds: Vec<&'static str>) -> ExpectedWherePredicate {
+    ExpectedWherePredicate::Lifetime(ExpectedLifetimeWherePredicate { lifetime, bounds })
 }
 
 /// `#[name]` and `#[name(args)]`. The parser writes a space between any two tokens of an argument.

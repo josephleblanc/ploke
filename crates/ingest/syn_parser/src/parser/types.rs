@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::nodes::GenericParamNodeId;
-use super::type_nodes::Bound;
+use super::type_nodes::{Bound, ConstText, LifetimeName};
 use super::type_slots::{OrdinaryTypeUseId, ordinary_type_use_base_id};
 
 // ANCHOR: TypeNode
@@ -24,10 +24,35 @@ pub struct GenericParamNode {
     pub kind: GenericParamKind,
 }
 
+/// One predicate of a `where`. rustc: `WherePredicateKind`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub enum WherePredicate {
+    Type(TypeWherePredicate),
+    Lifetime(LifetimeWherePredicate),
+}
+
+impl WherePredicate {
+    pub fn as_type(&self) -> Option<&TypeWherePredicate> {
+        match self {
+            Self::Type(predicate) => Some(predicate),
+            Self::Lifetime(_) => None,
+        }
+    }
+}
+
+/// `where 'a: 'b + 'c`
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
+pub struct LifetimeWherePredicate {
+    pub lifetime: LifetimeName,
+    pub bounds: Vec<LifetimeName>,
+}
+
 /// A type predicate from a `where` clause, such as `where T: Clone` or
 /// `where Vec<T>: LocalTrait`.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct TypeWherePredicate {
+    /// `'a` in `for<'a> &'a T: Tr`. An empty `for<>` is left out.
+    pub binder: Vec<LifetimeName>,
     #[expected(checked_by = TypeSlots)]
     pub subject: OrdinaryTypeUseId,
     #[expected(checked_by = TypeSlots)]
@@ -49,7 +74,7 @@ impl GenericParamNode {
                 }
             }
             GenericParamKind::Lifetime { .. } => None,
-            GenericParamKind::Const { name, type_id } => {
+            GenericParamKind::Const { name, type_id, .. } => {
                 if ordinary_type_use_base_id(*type_id) == ty_id {
                     Some(name)
                 } else {
@@ -76,6 +101,8 @@ pub enum GenericParamKind {
     Const {
         name: String,
         type_id: OrdinaryTypeUseId,
+        /// `3` in `const N: usize = 3`
+        default: Option<ConstText>,
     },
 }
 

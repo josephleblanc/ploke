@@ -20,7 +20,11 @@ use uuid::Uuid;
 use super::nodes::{
     AnyNodeId, Attribute, GraphNode, ImportKind, MacroKind, ModuleKind, PrimaryNodeId,
 };
-use super::types::{GenericParamKind, GenericParamNode, VisibilityKind};
+use super::type_nodes::LifetimeName;
+use super::types::{
+    ExpectedLifetimeWherePredicate, ExpectedTypeWherePredicate, GenericParamKind, GenericParamNode,
+    LifetimeWherePredicate, TypeWherePredicate, VisibilityKind, WherePredicate,
+};
 use super::visitor::calculate_cfg_hash_bytes;
 
 /// A type that the node tables can compare.
@@ -277,6 +281,15 @@ impl Expect for String {
 
     fn diff(want: &&'static str, got: &Self, _: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
         equal(want, &got.as_str(), at, out);
+    }
+}
+
+/// Without the `'`, as the parser stores it.
+impl Expect for LifetimeName {
+    type Want = &'static str;
+
+    fn diff(want: &&'static str, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
+        String::diff(want, &got.0, cx, at, out);
     }
 }
 
@@ -584,6 +597,7 @@ pub enum ExpectedGenericParam {
     },
     Const {
         name: &'static str,
+        default: Option<&'static str>,
     },
 }
 
@@ -598,7 +612,7 @@ impl Expect for GenericParamNode {
             // The number counts parameters that a `cfg` switches off too. No fixture has one before a type.
             Row::Type { name, .. } => format!("generic_type_{name}_{}", cx.index),
             Row::Lifetime { name, .. } => format!("generic_lifetime_{name}"),
-            Row::Const { name } => format!("generic_const_{name}"),
+            Row::Const { name, .. } => format!("generic_const_{name}"),
         };
         cx.check_part_id(ItemKind::GenericParam, &key, &[], (*id).into(), at, out);
         let mut check_name = |want: &&'static str, got: &String| {
@@ -632,14 +646,49 @@ impl Expect for GenericParamNode {
                 check_name(name, got);
                 Vec::diff(bounds, b, cx, &field(at, "bounds"), out);
             }
-            (Row::Const { name }, Node::Const { name: got, type_id }) => {
+            (
+                Row::Const { name, default },
+                Node::Const {
+                    name: got,
+                    type_id,
+                    default: value,
+                },
+            ) => {
                 check_name(name, got);
                 synthetic(type_id, &field(at, "type_id"), out);
+                let value = value.as_ref().map(|value| value.0.as_str());
+                equal(default, &value, &field(at, "default"), out);
             }
             _ => out.push(Mismatch {
                 path: at.to_string(),
                 expected: format!("{want:?}"),
                 found: format!("{kind:?}"),
+            }),
+        }
+    }
+}
+
+/// A row for a [`WherePredicate`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExpectedWherePredicate {
+    Type(ExpectedTypeWherePredicate),
+    Lifetime(ExpectedLifetimeWherePredicate),
+}
+
+impl Expect for WherePredicate {
+    type Want = ExpectedWherePredicate;
+
+    fn diff(want: &Self::Want, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
+        use ExpectedWherePredicate as Row;
+        match (want, got) {
+            (Row::Type(want), Self::Type(got)) => TypeWherePredicate::diff(want, got, cx, at, out),
+            (Row::Lifetime(want), Self::Lifetime(got)) => {
+                LifetimeWherePredicate::diff(want, got, cx, at, out);
+            }
+            _ => out.push(Mismatch {
+                path: at.to_string(),
+                expected: format!("{want:?}"),
+                found: format!("{got:?}"),
             }),
         }
     }

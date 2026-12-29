@@ -229,7 +229,7 @@ where
     DataValue::List(ids.into_iter().map(ToCozoUuid::to_cozo_uuid).collect())
 }
 
-fn cozo_binder(names: &[LifetimeName]) -> DataValue {
+pub(super) fn cozo_binder(names: &[LifetimeName]) -> DataValue {
     let names = names.iter();
     let names = names.map(|LifetimeName(name)| DataValue::from(name.as_str()));
     DataValue::List(names.collect())

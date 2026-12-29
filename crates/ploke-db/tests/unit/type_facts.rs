@@ -394,6 +394,46 @@ fn lifetime_bounds() {
     assert_eq!(rows(lib, script), [expected; 2]);
 }
 
+/// The place of a predicate counts those of lifetimes and of types.
+#[test]
+fn predicates() {
+    let lib = "pub trait Tr<'a, 'b, F> where F: Clone, 'a: 'b + 'static, for<'x, 'y> F: Fn(&'x u8, &'y u8), 'b: {\n\
+               type Out<'c> where 'c: 'a, F: 'c;\n}\n";
+    let script = r#"
+        owner[id, name] := *trait{id, name @ 'NOW'}
+        owner[id, name] := *assoc_type{id, name @ 'NOW'}
+        found[id, place, lifetime, bounds] :=
+            *lifetime_predicate{owner_id: id, predicate_index: place, lifetime, bounds @ 'NOW'}
+        found[id, place, subject, binder] := *type_use{id: use_id, owner_id: id @ 'NOW'},
+            *type_use_where_subject_slot{type_use_id: use_id, predicate_index: place, binder @ 'NOW'},
+            subject = "a type for"
+        ?[owner, place, subject, names] := found[id, place, subject, names], owner[id, owner]
+        :order owner, place"#;
+    let expected = [
+        r#"Out 0 c ["a"]"#,
+        "Out 1 a type for []",
+        "Tr 0 a type for []",
+        r#"Tr 1 a ["b", "static"]"#,
+        r#"Tr 2 a type for ["x", "y"]"#,
+        "Tr 3 b []",
+    ];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+#[test]
+fn default_of_const() {
+    let lib = "pub struct S<const N: usize = 3, const M: usize = { 1 + 2 }>;\npub struct R<const N: usize>;\n";
+    let script = r#"
+        ?[owner, name, default] := *struct{id, name: owner @ 'NOW'}, *generic_const{owner_id: id, name, default @ 'NOW'}"#;
+    let expected = ["R N null", "S M { 1 + 2 }", "S N 3"];
+    assert_eq!(rows(lib, script), [expected; 2]);
+
+    // The spaces between the tokens of a macro do not count.
+    let lib = "pub struct S<const N: usize = { m!(1,-1) }>;\npub struct R<const N: usize = { m!(1, - 1) }>;\n";
+    let expected = ["R N { m ! (1 , - 1) }", "S N { m ! (1 , - 1) }"];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
 /// `?Sized` is not the bound `Sized`, and `for<'c>` and the lifetimes are there.
 #[test]
 fn bound_rows() {

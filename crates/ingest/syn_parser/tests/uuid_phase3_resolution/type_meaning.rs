@@ -696,7 +696,6 @@ mod parts {
     }
 
     #[test]
-    #[ignore = "section 4: the default of a const parameter is dropped"]
     fn const_default() {
         let shapes = ["const N: usize = 3", "const N: usize"].map(|written| {
             let lib = format!("pub trait Tr<{written}> {{}}\n");

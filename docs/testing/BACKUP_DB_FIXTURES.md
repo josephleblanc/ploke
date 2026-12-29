@@ -69,6 +69,9 @@ and validated before it is copied or staged.
 - 2026-12-29, after that: arrays and function pointers are stored in full. `array_type.size`, a number or null, became
   `length`, the text of any length; `function_type` got `binder`; and `type_part` also has the names of the parameters of a
   function pointer and its `...`. A backup made before does not import. The same ten fixtures have to be made again.
+- 2026-12-29, last: the schema gained what items say besides their types. `generic_const` got `default`,
+  `type_use_where_subject_slot` got `binder`, and `lifetime_predicate` is new. A backup made before does not import. The
+  same ten fixtures were made again on the machine of that change.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

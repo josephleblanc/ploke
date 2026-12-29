@@ -2,7 +2,7 @@
 
 use crate::parser::type_nodes::Bound;
 use crate::parser::type_slots::OrdinaryTypeUseId;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -42,7 +42,7 @@ pub struct AssocTypeNode {
     #[expected(checked_by = TypeSlots)]
     pub type_id: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,

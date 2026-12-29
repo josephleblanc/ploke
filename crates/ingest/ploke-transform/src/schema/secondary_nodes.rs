@@ -97,6 +97,7 @@ define_schema!(GenericConstNodeSchema {
     param_index: "Int",
     kind: "String",
     type_id: "Uuid",
+    default: "String?",
 });
 
 // `'a` in the bounds of an item: `T: 'a`, `trait Tr: 'a`, `type Out: 'a;` and `where T: 'a`. The bounds of a lifetime are
@@ -107,4 +108,14 @@ define_schema!(LifetimeBoundSchema {
     owner_id: "Uuid",
     place: "[Int]",
     name: "String",
+});
+
+// `where 'a: 'b + 'c`. The index counts every predicate of the item, those of types too. Those are in the tables of
+// `type_use`.
+define_schema!(LifetimePredicateSchema {
+    "lifetime_predicate" keyed_by [predicate_index],
+    owner_id: "Uuid",
+    predicate_index: "Int",
+    lifetime: "String",
+    bounds: "[String]",
 });

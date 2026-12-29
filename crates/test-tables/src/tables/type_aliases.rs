@@ -7,7 +7,9 @@ use syn_parser::parser::expect::{ExpectedGenericParam, HashOf, Src};
 use syn_parser::parser::nodes::{ExpectedTypeAliasNode, TypeAliasNode};
 use syn_parser::parser::types::VisibilityKind::{self, *};
 
-use super::parts::{attribute, const_param, lifetime_param, type_param, where_predicate};
+use super::parts::{
+    attribute, default_const, lifetime_param, outlives, type_param, where_predicate,
+};
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
 
@@ -498,7 +500,6 @@ fn rows() -> Vec<Row<TypeAliasNode>> {
                 ..ALIASES
             },
             ExpectedTypeAliasNode {
-                // That `N` has a default is not in the node.
                 generic_params: vec![
                     lifetime_param("a", vec![]),
                     lifetime_param("b", vec!["a"]),
@@ -508,10 +509,14 @@ fn rows() -> Vec<Row<TypeAliasNode>> {
                         bounds_count: 2,
                         default_is_some: true,
                     },
-                    const_param("N"),
+                    default_const("N", "2"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
-                where_predicates: vec![where_predicate(2), where_predicate(1)],
+                // `T: Debug + Display`, `Option<T>: Clone` and `'b: 'a`.
+                where_predicates: vec![
+                    where_predicate(2),
+                    where_predicate(1),
+                    outlives("b", vec!["a"]),
+                ],
                 attributes: vec![attribute("deprecated", &[])],
                 docstring: Some("Every kind of generic parameter, an attribute and a condition."),
                 cfgs: vec!["not (feature = \"absent\")"],

@@ -26,7 +26,7 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
-use syn_parser::parser::types::{GenericParamNode, TypeNode, TypeWherePredicate};
+use syn_parser::parser::types::{GenericParamNode, TypeNode, TypeWherePredicate, WherePredicate};
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
 
 use super::resolution::find_item_id_by_path_name_kind_checked;
@@ -897,27 +897,14 @@ impl<'a> FixtureGraphView<'a> {
                 Ok(trait_bound(&node.bounds, index))
             }
             TypeUseSourceSlot::WherePredicateSubject(index) => {
-                let predicates = self.where_predicates_for_owner(owner);
-                Ok(SourceSlotRoot::Ordinary(
-                    predicates.get(index).unwrap_or_else(|| {
-                        panic!(
-                            "where predicate index {index} out of bounds for owner {owner:?}; predicate count {}",
-                            predicates.len()
-                        )
-                    }).subject,
-                ))
+                let predicate = self.type_predicate(owner, index);
+                Ok(SourceSlotRoot::Ordinary(predicate.subject))
             }
             TypeUseSourceSlot::WherePredicateBound {
                 predicate_index,
                 bound_index,
             } => {
-                let predicates = self.where_predicates_for_owner(owner);
-                let predicate = predicates.get(predicate_index).unwrap_or_else(|| {
-                    panic!(
-                        "where predicate index {predicate_index} out of bounds for owner {owner:?}; predicate count {}",
-                        predicates.len()
-                    )
-                });
+                let predicate = self.type_predicate(owner, predicate_index);
                 Ok(trait_bound(&predicate.bounds, bound_index))
             }
             TypeUseSourceSlot::ConstType => {
@@ -1167,7 +1154,19 @@ impl<'a> FixtureGraphView<'a> {
             .expect("associated type owner should exist")
     }
 
-    fn where_predicates_for_owner(self, owner: AnyNodeId) -> Vec<&'a TypeWherePredicate> {
+    fn type_predicate(self, owner: AnyNodeId, index: usize) -> &'a TypeWherePredicate {
+        let predicates = self.where_predicates_for_owner(owner);
+        let predicate = predicates.get(index).unwrap_or_else(|| {
+            panic!(
+                "where predicate index {index} out of bounds for owner {owner:?}; predicate count {}",
+                predicates.len()
+            )
+        });
+        let predicate = predicate.as_type();
+        predicate.unwrap_or_else(|| panic!("predicate {index} of {owner:?} has no type"))
+    }
+
+    fn where_predicates_for_owner(self, owner: AnyNodeId) -> Vec<&'a WherePredicate> {
         match owner {
             AnyNodeId::AssocType(id) => self.assoc_type(id).where_predicates.iter().collect(),
             AnyNodeId::Function(id) => self

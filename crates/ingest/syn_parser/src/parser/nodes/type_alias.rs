@@ -1,5 +1,5 @@
 use crate::parser::type_slots::OrdinaryTypeUseId;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
 use ploke_core::TrackingHash;
@@ -24,7 +24,7 @@ pub struct TypeAliasNode {
     pub type_id: OrdinaryTypeUseId, // The ID of the aliased type
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     pub tracking_hash: Option<TrackingHash>,

@@ -2,7 +2,7 @@
 
 use crate::parser::graph::GraphAccess;
 use crate::parser::type_slots::OrdinaryTypeUseId;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate}; // Removed define_node_info_struct import
+use crate::parser::types::{GenericParamNode, WherePredicate}; // Removed define_node_info_struct import
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ pub struct FunctionNode {
     pub return_type: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     #[expected(rule = BodyOf)]

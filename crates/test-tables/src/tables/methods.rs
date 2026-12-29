@@ -7,7 +7,8 @@ use syn_parser::parser::nodes::{Attribute, ExpectedMethodNode, ExpectedParamData
 use syn_parser::parser::types::VisibilityKind::*;
 
 use super::parts::{
-    const_param, lifetime_param, param, pattern_param, self_param, type_param, where_predicate,
+    const_param, lifetime_param, outlives, param, pattern_param, self_param, type_param,
+    where_predicate,
 };
 use crate::assoc_args::{AssocOwner, AssocParanoidArgs};
 use crate::table::{Row, Table, row};
@@ -1488,7 +1489,11 @@ fn rows() -> Vec<Row<MethodNode>> {
                     type_param("U", 2),
                     const_param("M"),
                 ],
-                where_predicates: vec![where_predicate(1), where_predicate(1)],
+                where_predicates: vec![
+                    where_predicate(1),
+                    where_predicate(1),
+                    outlives("b", vec!["a"]),
+                ],
                 return_type_is_some: true,
                 body: Some(BodyOf::Source),
             },

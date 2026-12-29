@@ -8,8 +8,8 @@ use syn_parser::parser::nodes::{ExpectedFunctionNode, ExpectedParamData, Functio
 use syn_parser::parser::types::VisibilityKind::{self, *};
 
 use super::parts::{
-    attribute, const_param, lifetime_param, param, pattern_param, type_param, value_attribute,
-    where_predicate,
+    attribute, const_param, lifetime_param, outlives, param, pattern_param, type_param,
+    value_attribute, where_predicate,
 };
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
@@ -891,8 +891,12 @@ fn rows() -> Vec<Row<FunctionNode>> {
                     type_param("T", 2),
                     const_param("N"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
-                where_predicates: vec![where_predicate(2), where_predicate(1)],
+                // `T: Debug + Display`, `Option<T>: Clone` and `'b: 'a`.
+                where_predicates: vec![
+                    where_predicate(2),
+                    where_predicate(1),
+                    outlives("b", vec!["a"]),
+                ],
                 attributes: vec![
                     attribute("inline", &[]),
                     value_attribute("must_use", "it is a count"),

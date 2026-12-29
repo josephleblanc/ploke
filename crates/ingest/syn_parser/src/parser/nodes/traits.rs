@@ -1,5 +1,5 @@
 use crate::parser::type_nodes::Bound;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
 use ploke_core::TrackingHash;
@@ -28,7 +28,7 @@ pub struct TraitNode {
     pub assoc_types: Vec<AssocTypeNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(checked_by = TypeSlots)]
     pub super_traits: Vec<Bound>,

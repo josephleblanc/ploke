@@ -10,7 +10,8 @@ use syn_parser::parser::nodes::{
 use syn_parser::parser::types::VisibilityKind::*;
 
 use super::parts::{
-    const_param, field, lifetime_param, type_param, unnamed_field, variant, where_predicate,
+    const_param, default_const, field, lifetime_param, outlives, type_param, unnamed_field,
+    variant, where_predicate,
 };
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
@@ -642,7 +643,7 @@ fn rows() -> Vec<Row<EnumNode>> {
                     ),
                     variant("Third", vec![]),
                 ],
-                // `T: Clone + 'a` has one trait. That `N` has a default is not in the node.
+                // `T: Clone + 'a` has one trait.
                 generic_params: vec![
                     lifetime_param("a", vec![]),
                     lifetime_param("b", vec!["a"]),
@@ -652,10 +653,14 @@ fn rows() -> Vec<Row<EnumNode>> {
                         bounds_count: 2,
                         default_is_some: true,
                     },
-                    const_param("N"),
+                    default_const("N", "2"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
-                where_predicates: vec![where_predicate(2), where_predicate(1)],
+                // `T: Debug + Display`, `Option<T>: Clone` and `'b: 'a`.
+                where_predicates: vec![
+                    where_predicate(2),
+                    where_predicate(1),
+                    outlives("b", vec!["a"]),
+                ],
                 attributes: vec![
                     Attribute {
                         name: "derive".to_string(),

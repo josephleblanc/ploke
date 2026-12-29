@@ -9,17 +9,20 @@ use crate::parser::nodes::{
 };
 use crate::parser::type_nodes::TypeConflict;
 use crate::parser::types::{
-    GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
+    GenericParamKind, GenericParamNode, LifetimeWherePredicate, TypeWherePredicate, VisibilityKind,
+    WherePredicate,
 };
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
-use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
+use syn::{FnArg, Generics, Pat, PatIdent, Visibility};
 
 use super::calculate_cfg_hash_bytes;
-use super::type_processing::{TypeNodes, get_or_create_type, type_bounds};
+use super::type_processing::{
+    TypeNodes, binder_names, const_text, get_or_create_type, lifetime_name, type_bounds,
+};
 
 use {
     crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
@@ -237,7 +240,12 @@ impl VisitorState {
     /// An `Option<ParamData>` containing parameter name, TypeId, mutability, and self status.
     pub(crate) fn process_fn_arg(&mut self, arg: &FnArg) -> Option<ParamData> {
         match arg {
-            FnArg::Typed(PatType { pat, ty, .. }) => {
+            FnArg::Typed(syn::PatType {
+                attrs: _,
+                pat,
+                colon_token: _,
+                ty,
+            }) => {
                 // Get the TypeId for the parameter's type
                 let type_id = get_or_create_type(self, ty);
 
@@ -256,16 +264,22 @@ impl VisitorState {
                     is_self: false,
                 })
             }
-            FnArg::Receiver(receiver) => {
+            // `&'a mut self` has the type `&'a mut Self`.
+            FnArg::Receiver(syn::Receiver {
+                attrs: _,
+                reference: _,
+                mutability,
+                self_token: _,
+                colon_token: _,
+                ty,
+            }) => {
                 // The receiver's type (`Self`, `Box<Self>`, etc.)
-                let receiver_type = &receiver.ty;
-                // Get the TypeId for the receiver's type
-                let type_id = get_or_create_type(self, receiver_type);
+                let type_id = get_or_create_type(self, ty);
 
                 Some(ParamData {
                     name: Some("self".to_string()),
                     type_id,
-                    is_mutable: receiver.mutability.is_some(),
+                    is_mutable: mutability.is_some(),
                     is_self: true,
                 })
             }
@@ -275,18 +289,28 @@ impl VisitorState {
     pub(crate) fn process_generics(&mut self, generics: &Generics) -> Vec<GenericParamNode> {
         let mut params = Vec::new();
 
-        for (i, param) in generics.params.iter().enumerate() {
+        let Generics {
+            lt_token: _,
+            params: written,
+            gt_token: _,
+            // See `process_where_predicates`.
+            where_clause: _,
+        } = generics;
+
+        for (i, param) in written.iter().enumerate() {
             let attributes = super::attribute_processing::generic_param_attributes(param);
             #[cfg(feature = "cfg_eval")]
             if !super::attribute_processing::should_include_item(attributes, &self.active_cfg) {
                 continue;
             }
             match param {
-                syn::GenericParam::Type(TypeParam {
+                syn::GenericParam::Type(syn::TypeParam {
+                    attrs: _,
                     ident,
+                    colon_token: _,
                     bounds,
+                    eq_token: _,
                     default,
-                    ..
                 }) => {
                     let bounds = type_bounds(self, bounds);
 
@@ -324,19 +348,21 @@ impl VisitorState {
                         },
                     });
                 }
-                syn::GenericParam::Lifetime(lifetime_def) => {
-                    let bounds: Vec<String> = lifetime_def
-                        .bounds
-                        .iter()
-                        .map(|bound| self.process_lifetime_bound(bound))
-                        .collect();
+                syn::GenericParam::Lifetime(syn::LifetimeParam {
+                    attrs: _,
+                    lifetime,
+                    colon_token: _,
+                    bounds,
+                }) => {
+                    let bounds = bounds.iter().map(|bound| bound.ident.to_string());
+                    let bounds: Vec<String> = bounds.collect();
 
                     // Calculate CFG hash based on the *current scope*
                     let generic_cfg_bytes = calculate_cfg_hash_bytes(&self.current_scope_cfgs);
 
                     // Generate ID for the generic parameter node, pass ItemKind::GenericParam and cfg_bytes
                     let generated_any_id = self.generate_synthetic_node_id(
-                        &format!("generic_lifetime_{}", lifetime_def.lifetime.ident), // Use a distinct name format
+                        &format!("generic_lifetime_{}", lifetime.ident), // Use a distinct name format
                         ItemKind::GenericParam,
                         generic_cfg_bytes.as_deref(), // Pass calculated bytes
                     );
@@ -344,7 +370,7 @@ impl VisitorState {
                         .try_into()
                         .inspect_err(|e: &AnyNodeIdConversionError| {
                             self.log_generic_param_id_conversion_error(
-                                &lifetime_def.lifetime.ident.to_string(),
+                                &lifetime.ident.to_string(),
                                 ItemKind::GenericParam,
                                 *e,
                             );
@@ -354,20 +380,28 @@ impl VisitorState {
                     params.push(GenericParamNode {
                         id: param_node_id, // Now correctly typed
                         kind: GenericParamKind::Lifetime {
-                            name: lifetime_def.lifetime.ident.to_string(),
+                            name: lifetime.ident.to_string(),
                             bounds,
                         },
                     });
                 }
-                syn::GenericParam::Const(const_param) => {
-                    let type_id = super::type_processing::get_or_create_type(self, &const_param.ty);
+                syn::GenericParam::Const(syn::ConstParam {
+                    attrs: _,
+                    const_token: _,
+                    ident,
+                    colon_token: _,
+                    ty,
+                    eq_token: _,
+                    default,
+                }) => {
+                    let type_id = super::type_processing::get_or_create_type(self, ty);
 
                     // Calculate CFG hash based on the *current scope*
                     let generic_cfg_bytes = calculate_cfg_hash_bytes(&self.current_scope_cfgs);
 
                     // Generate ID for the generic parameter node, pass ItemKind::GenericParam and cfg_bytes
                     let generated_any_id = self.generate_synthetic_node_id(
-                        &format!("generic_const_{}", const_param.ident), // Use a distinct name format
+                        &format!("generic_const_{}", ident), // Use a distinct name format
                         ItemKind::GenericParam,
                         generic_cfg_bytes.as_deref(), // Pass calculated bytes
                     );
@@ -375,7 +409,7 @@ impl VisitorState {
                         .try_into()
                         .inspect_err(|e: &AnyNodeIdConversionError| {
                             self.log_generic_param_id_conversion_error(
-                                &const_param.ident.to_string(),
+                                &ident.to_string(),
                                 ItemKind::GenericParam,
                                 *e,
                             );
@@ -385,8 +419,9 @@ impl VisitorState {
                     params.push(GenericParamNode {
                         id: param_node_id, // Now correctly typed
                         kind: GenericParamKind::Const {
-                            name: const_param.ident.to_string(),
+                            name: ident.to_string(),
                             type_id,
+                            default: default.as_ref().map(const_text),
                         },
                     });
                 }
@@ -396,35 +431,36 @@ impl VisitorState {
         params
     }
 
-    pub(crate) fn process_where_predicates(
-        &mut self,
-        generics: &Generics,
-    ) -> Vec<TypeWherePredicate> {
+    pub(crate) fn process_where_predicates(&mut self, generics: &Generics) -> Vec<WherePredicate> {
         let Some(where_clause) = &generics.where_clause else {
             return Vec::new();
         };
-
-        where_clause
-            .predicates
-            .iter()
-            .filter_map(|predicate| match predicate {
-                syn::WherePredicate::Type(predicate) => {
-                    let bounds = type_bounds(self, &predicate.bounds);
-                    Some(TypeWherePredicate {
-                        subject: get_or_create_type(self, &predicate.bounded_ty),
-                        bounds,
-                    })
-                }
-                // Lifetime predicates do not currently participate in typed
-                // type graph traversal.
-                syn::WherePredicate::Lifetime(_) => None,
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn process_lifetime_bound(&mut self, bound: &syn::Lifetime) -> String {
-        bound.ident.to_string()
+        let predicates = where_clause.predicates.iter();
+        let predicates = predicates.map(|predicate| match predicate {
+            syn::WherePredicate::Type(syn::PredicateType {
+                lifetimes,
+                bounded_ty,
+                colon_token: _,
+                bounds,
+            }) => {
+                let bounds = type_bounds(self, bounds);
+                WherePredicate::Type(TypeWherePredicate {
+                    binder: binder_names(lifetimes),
+                    subject: get_or_create_type(self, bounded_ty),
+                    bounds,
+                })
+            }
+            syn::WherePredicate::Lifetime(syn::PredicateLifetime {
+                lifetime,
+                colon_token: _,
+                bounds,
+            }) => WherePredicate::Lifetime(LifetimeWherePredicate {
+                lifetime: lifetime_name(lifetime),
+                bounds: bounds.iter().map(lifetime_name).collect(),
+            }),
+            _ => unreachable!("`supported_syntax` rejects other predicates"),
+        });
+        predicates.collect()
     }
     // Move extract_docstring and extract_attributes to attribute_processing.rs
 }

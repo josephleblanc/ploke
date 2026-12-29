@@ -13,7 +13,7 @@ use syn_parser::parser::graph::{GraphAccess, GraphNode};
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::{Bound, Captured, MacroBrackets, TypeNode};
-use syn_parser::parser::types::{GenericParamNode, VisibilityKind};
+use syn_parser::parser::types::{GenericParamNode, VisibilityKind, WherePredicate};
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 variants!(NodeIds: AnyNodeId {
@@ -25,6 +25,7 @@ variants!(TypeNodes: TypeNode {
     Paren, Macro,
 });
 variants!(Bounds: Bound { Trait, Lifetime, Captures });
+variants!(Predicates: WherePredicate { Type, Lifetime });
 variants!(CapturedNames: Captured { Lifetime, Param });
 variants!(Brackets: MacroBrackets { Paren, Brace, Bracket });
 variants!(MacroKinds: MacroKind { DeclarativeMacro, ProcedureMacro });
@@ -188,6 +189,16 @@ fn every_kind_of_type_node_occurs() {
         }
     });
     seen.assert_all(TypeNodes::ALL, &[]);
+}
+
+#[test]
+fn every_kind_of_predicate_occurs() {
+    let seen = seen_in_files(|graph, add| {
+        for predicate in graph.functions().iter().flat_map(|f| &f.where_predicates) {
+            add(Predicates::name(predicate));
+        }
+    });
+    seen.assert_all(Predicates::ALL, &[]);
 }
 
 #[test]
