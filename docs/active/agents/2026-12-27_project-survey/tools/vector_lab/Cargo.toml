@@ -1,0 +1,19 @@
+# Measures the vector index of Cozo apart from ploke: see ../../vector-index-wren.md. To run it, copy this folder
+# to `vector-lab` in the checkout, copy cozo 0.7.6 from cargo's registry to `vector-lab/cozo` and the root
+# `Cargo.lock` to `vector-lab`, apply `xtask/perf/cozo-counts.patch` and then `cozo-vectors.patch` in `cozo`, and
+# run `cargo run --release --offline -- growth cluster:24:0.25 16000`. The commands are listed in `main.rs`.
+[package]
+name = "vector-lab"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+cozo = { version = "0.7.6", default-features = false, features = ["minimal", "graph-algo"] }
+uuid = "1"
+
+[patch.crates-io]
+cozo = { path = "cozo" }
+graph_builder = { git = "https://github.com/josephleblanc/graph", package = "graph_builder" }
