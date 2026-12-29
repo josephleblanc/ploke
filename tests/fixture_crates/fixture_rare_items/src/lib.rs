@@ -9,6 +9,7 @@ mod functions;
 mod imports;
 mod macro_calls;
 mod modules;
+mod nested_blocks;
 mod parts;
 mod traits;
 mod type_arguments;

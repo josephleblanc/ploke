@@ -67,7 +67,7 @@ pub fn items(fixture: &str) -> Vec<Item> {
     all
 }
 
-fn span(node: &dyn GraphNode) -> (usize, usize) {
+pub(crate) fn span(node: &dyn GraphNode) -> (usize, usize) {
     macro_rules! span_of {
         ($($cast:ident),+) => { None$(.or_else(|| node.$cast().map(TableNode::span)))+ };
     }

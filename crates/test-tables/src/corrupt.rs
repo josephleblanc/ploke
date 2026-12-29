@@ -6,7 +6,12 @@
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::expect::Mismatch;
+use syn_parser::parser::graph::GraphAccess;
+use syn_parser::parser::relations::SyntacticRelation;
+
+use crate::relations::{Miscount, miscounts};
 
 /// Fields that hold IDs of types. A table does not see a change in them; the marks on the node structs say what does.
 const TYPES: [&str; 8] = [
@@ -76,6 +81,64 @@ where
         count += 1;
     }
     count
+}
+
+/// Takes each relation of `file` away, doubles it, and gives it another end, one change at a time. The comparison has to
+/// name just the relations concerned. Returns the number of changes.
+pub fn assert_each_relation_is_reported(file: &ParsedCodeGraph) -> usize {
+    let original = file.relations();
+    let miscount = |relation, expected, found| Miscount {
+        relation,
+        expected,
+        found,
+    };
+    let assert_reported = |changed: &[SyntacticRelation], mut expected: Vec<Miscount>| {
+        expected.sort_by_key(|miscount| miscount.relation);
+        assert_eq!(miscounts(file, changed), expected);
+    };
+    let mut count = 0;
+    for (index, relation) in original.iter().enumerate() {
+        let mut changed = original.to_vec();
+        changed.remove(index);
+        assert_reported(&changed, vec![miscount(*relation, 1, 0)]);
+        changed.extend([*relation; 2]);
+        assert_reported(&changed, vec![miscount(*relation, 1, 2)]);
+        count += 2;
+        for end in ["source", "target"] {
+            let other = with_other_end(*relation, end, original);
+            let mut changed = original.to_vec();
+            changed[index] = other;
+            let expected = vec![miscount(*relation, 1, 0), miscount(other, 0, 1)];
+            assert_reported(&changed, expected);
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The same kind of relation, where `end` is that of the next relation in the file that makes a new one. If there is none
+/// it is an ID that no node has.
+fn with_other_end(
+    relation: SyntacticRelation,
+    end: &str,
+    all: &[SyntacticRelation],
+) -> SyntacticRelation {
+    let write = |relation: &SyntacticRelation| {
+        let value = serde_json::to_value(relation).expect("a relation can be written");
+        value[relation.kind_str()].clone()
+    };
+    let (kind, original) = (relation.kind_str(), write(&relation));
+    let place = all.iter().position(|other| *other == relation);
+    let (before, after) = all.split_at(place.expect("a relation of the file"));
+    let others = after.iter().chain(before);
+    let others = others.map(|other| write(other)[end].clone());
+    let mut tries = others.chain([other_id(&original[end])]).map(|id| {
+        let mut changed = original.clone();
+        changed[end] = id;
+        serde_json::from_value(json!({ kind: changed })).ok()
+    });
+    let new = tries.find_map(|other| other.filter(|other| !all.contains(other)));
+    new.expect("the last ID is new")
 }
 
 /// An ID is a UUID inside of newtypes and enum variants.
