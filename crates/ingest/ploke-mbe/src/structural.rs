@@ -57,3 +57,40 @@ fn item_kind_name(item: &syn::Item) -> &'static str {
         _ => "other",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use quote::quote;
+
+    use super::*;
+
+    #[test]
+    fn extracts_structural_items_from_file_body() {
+        let items = parse_expanded_items(quote! {
+            mod inner;
+            pub use crate::inner::Thing;
+            extern crate alloc;
+            struct NotStructural;
+        })
+        .expect("file body should parse");
+
+        let structural = collect_structural_items(&items);
+        assert_eq!(
+            structural,
+            vec![
+                StructuralItem::Module {
+                    name: "inner".into()
+                },
+                StructuralItem::Use {
+                    path: "crate :: inner :: Thing".into()
+                },
+                StructuralItem::ExternCrate {
+                    name: "alloc".into()
+                },
+                StructuralItem::Other {
+                    kind: "struct".into()
+                },
+            ]
+        );
+    }
+}

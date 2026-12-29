@@ -1,65 +1,172 @@
-use proc_macro2::{Delimiter, TokenStream};
+//! The rules of a `macro_rules!`.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::error::RuleError;
+use crate::token::{Origin, Token, show};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclarativeMacro {
-    pub name: String,
+    pub name: Arc<str>,
     pub rules: Vec<Rule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rule {
-    pub matcher: MetaTemplate,
-    pub transcriber: MetaTemplate,
+pub enum Rule {
+    Readable {
+        kind: RuleKind,
+        /// What is inside the outer delimiters, which match any others.
+        matcher: Vec<MatchOp>,
+        /// What is inside the outer delimiters, which do not appear in the output.
+        transcriber: Vec<TemplateOp>,
+    },
+    /// Matching must stop here with this error: to go on could choose a later rule that rustc would not reach.
+    Unreadable(RuleError),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct MetaTemplate {
+/// How a rule is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleKind {
+    /// `name!(..)`
+    Bang,
+    /// `#[name(..)]`, written `attr(..) (..) => {..}`. The first matcher is for the arguments.
+    Attribute { arguments: Vec<MatchOp> },
+    /// `#[derive(name)]`, written `derive() (..) => {..}`
+    Derive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MatchOp {
+    Token(Lexeme),
+    /// `$crate`, which matches the `$crate` of the same package.
+    Crate {
+        at: Origin,
+    },
+    Group(Group<MatchOp>),
+    Repeat(Repeat<MatchOp>),
+    /// `$name:kind`
+    Fragment {
+        name: Arc<str>,
+        kind: FragmentKind,
+        at: Origin,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemplateOp {
+    /// Also the second `$` of `$$`.
+    Token(Token),
+    /// `$crate`
+    Crate {
+        at: Origin,
+    },
+    Group(Group<TemplateOp>),
+    Repeat(Repeat<TemplateOp>),
+    /// `$name`. If the matcher has no such name, `written` is the output, for a macro that defines another.
+    Variable {
+        name: Arc<str>,
+        written: [Token; 2],
+    },
+    /// `${..}`
+    Expression {
+        value: MetaExpression,
+        at: Origin,
+    },
+}
+
+/// What rustc's lexer makes one token of. That is several of ours for `=>` and other operators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lexeme(pub(crate) Vec<Token>);
+
+impl Lexeme {
+    pub fn tokens(&self) -> &[Token] {
+        &self.0
+    }
+}
+
+impl fmt::Display for Lexeme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        show(&self.0, f)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group<Op> {
+    pub open: Token,
     pub ops: Vec<Op>,
+    pub close: Token,
 }
 
+/// `$( ops ) separator count`
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Op {
-    Var {
-        name: String,
-        kind: Option<MetaVarKind>,
-    },
-    Repeat {
-        tokens: MetaTemplate,
-        separator: Option<Separator>,
-        kind: RepeatKind,
-    },
-    Subtree {
-        delimiter: Delimiter,
-        tokens: MetaTemplate,
-    },
-    Literal(String),
-    Punct(char),
-    Ident(String),
+pub struct Repeat<Op> {
+    pub ops: Vec<Op>,
+    pub separator: Option<Lexeme>,
+    pub count: RepeatCount,
+    pub at: Origin,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RepeatKind {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatCount {
     ZeroOrMore,
     OneOrMore,
     ZeroOrOne,
 }
 
+/// The value of a `${..}`. A depth counts repetitions outwards from the innermost one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Separator {
-    pub text: String,
+pub enum MetaExpression {
+    Count {
+        name: Arc<str>,
+        depth: usize,
+    },
+    Ignore {
+        name: Arc<str>,
+    },
+    Index {
+        depth: usize,
+    },
+    Len {
+        depth: usize,
+    },
+    /// One identifier made of these.
+    Concat(Vec<ConcatPart>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MetaVarKind {
+pub enum ConcatPart {
+    /// An identifier or a literal.
+    Token(Token),
+    Variable(Arc<str>),
+}
+
+/// The edition of the package that defines the macro. It decides what `expr` and `pat` match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Edition {
+    E2015,
+    E2018,
+    E2021,
+    E2024,
+}
+
+/// What a `$name:kind` matches, with the edition already taken into account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FragmentKind {
     Block,
+    /// `expr` since edition 2024: also `_` and `const { .. }`.
     Expr,
+    /// `expr_2021`, and `expr` before edition 2024.
     Expr2021,
+    Guard,
     Ident,
     Item,
     Lifetime,
     Literal,
     Meta,
+    /// `pat` since edition 2021: also `A | B`.
     Pat,
+    /// `pat_param`, and `pat` before edition 2021.
     PatParam,
     Path,
     Stmt,
@@ -68,31 +175,26 @@ pub enum MetaVarKind {
     Vis,
 }
 
-impl MetaVarKind {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "block" => Some(Self::Block),
-            "expr" => Some(Self::Expr),
-            "expr_2021" => Some(Self::Expr2021),
-            "ident" => Some(Self::Ident),
-            "item" => Some(Self::Item),
-            "lifetime" => Some(Self::Lifetime),
-            "literal" => Some(Self::Literal),
-            "meta" => Some(Self::Meta),
-            "pat" => Some(Self::Pat),
-            "pat_param" => Some(Self::PatParam),
-            "path" => Some(Self::Path),
-            "stmt" => Some(Self::Stmt),
-            "tt" => Some(Self::Tt),
-            "ty" => Some(Self::Ty),
-            "vis" => Some(Self::Vis),
-            _ => None,
-        }
+impl FragmentKind {
+    pub(crate) fn from_name(name: &str, edition: Edition) -> Option<Self> {
+        Some(match name {
+            "block" => Self::Block,
+            "expr" if edition >= Edition::E2024 => Self::Expr,
+            "expr" | "expr_2021" => Self::Expr2021,
+            "guard" => Self::Guard,
+            "ident" => Self::Ident,
+            "item" => Self::Item,
+            "lifetime" => Self::Lifetime,
+            "literal" => Self::Literal,
+            "meta" => Self::Meta,
+            "pat" if edition >= Edition::E2021 => Self::Pat,
+            "pat" | "pat_param" => Self::PatParam,
+            "path" => Self::Path,
+            "stmt" => Self::Stmt,
+            "tt" => Self::Tt,
+            "ty" => Self::Ty,
+            "vis" => Self::Vis,
+            _ => return None,
+        })
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct MacroInvocation {
-    pub path: String,
-    pub tokens: TokenStream,
 }
