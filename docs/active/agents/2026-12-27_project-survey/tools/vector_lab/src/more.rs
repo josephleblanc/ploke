@@ -10,7 +10,7 @@ use crate::{create_index, id, list, put, recall, run, search, sizes};
 const CREATE: &str =
     ":create v { node_id: Uuid, at: Validity => vector: <F32; 384>, embedding_set_id: Int }";
 
-fn fresh(dim: usize) -> Db<MemStorage> {
+pub fn fresh(dim: usize) -> Db<MemStorage> {
     let db = Db::new(MemStorage::default()).unwrap();
     db.initialize().unwrap();
     run(
