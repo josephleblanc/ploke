@@ -15,38 +15,65 @@ use std::{
 };
 use uuid::Uuid;
 
+type Params = BTreeMap<String, DataValue>;
+
+/// The two ways to write a name. `r#match` and `match` are one name for Rust, and the tables have it as the source does.
+fn spellings(name: &str) -> DataValue {
+    let bare = name.strip_prefix("r#").unwrap_or(name);
+    match bare.contains('#') {
+        // No name in Rust.
+        true => DataValue::List(vec![name.into()]),
+        false => DataValue::List(vec![bare.into(), format!("r#{bare}").into()]),
+    }
+}
+
+/// The condition that `path` is this module path, however its names are written.
+fn path_is(module_path: &[String], params: &mut Params) -> String {
+    let mut condition = format!("length(path) == {}", module_path.len());
+    for (index, name) in module_path.iter().enumerate() {
+        params.insert(format!("segment_{index}"), spellings(name));
+        condition += &format!(", is_in(maybe_get(path, {index}), $segment_{index})");
+    }
+    condition
+}
+
 /// `item[id, name, hash, span, file]`: the items with this name inside the module with this path. `file` is
 /// the module of the file. Looks in one file, or in all if there is none given.
+///
+/// What the user gives is in the parameters. In the text of a query, Cozo takes a `#` for the start of a comment, even
+/// inside quotes.
 fn item_rules(
     relation: &str,
     file_path: Option<&Path>,
     module_path: &[String],
     item_name: &str,
-) -> String {
-    // JSON literals escape the values
-    let name = serde_json::json!(item_name);
-    let path = serde_json::json!(module_path);
+) -> (String, Params) {
+    let mut params = Params::from([("names".to_string(), spellings(item_name))]);
+    let path_is_wanted = path_is(module_path, &mut params);
     let module_file = match file_path {
         Some(file) => {
-            let file = serde_json::json!(file.to_string_lossy());
+            params.insert(
+                "file_path".to_string(),
+                file.to_string_lossy().as_ref().into(),
+            );
             format!(
                 r#"
-wanted_file[file] := *file_mod{{ owner_id: file, file_path @ 'NOW' }}, file_path == {file}
+wanted_file[file] := *file_mod{{ owner_id: file, file_path @ 'NOW' }}, file_path == $file_path
 {FILE_CONTENTS_RULES}
-module_file[id, file] := in_file[id, file], *module{{ id, path @ 'NOW' }}, path == {path}
+module_file[id, file] := in_file[id, file], *module{{ id, path @ 'NOW' }}, {path_is_wanted}
 "#
             )
         }
         None => format!(
             r#"
-wanted[id] := *module{{ id, path @ 'NOW' }}, path == {path}
+wanted[id] := *module{{ id, path @ 'NOW' }}, {path_is_wanted}
 {ABOVE_WANTED_RULES}
 module_file[id, file] := wanted[id], *file_mod{{ owner_id: id @ 'NOW' }}, file = id
 module_file[id, file] := above[id, file], *file_mod{{ owner_id: file @ 'NOW' }}
 "#
         ),
     };
-    format!(
+    let rules = format!(
         r#"
 {module_file}
 inside[id, file] := module_file[id, file]
@@ -54,9 +81,10 @@ inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name in $names
 "#
-    )
+    );
+    (rules, params)
 }
 
 /// The [`item_rules`] with what is needed to read the items from their files.
@@ -67,17 +95,17 @@ fn find_items(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
+    let (item_rules, params) = item_rules(relation, file_path, module_path, item_name);
     let script = format!(
         r#"
-{}
+{item_rules}
 ?[id, name, file_path, file_hash, hash, span, namespace] := item[id, name, hash, span, file],
   *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
 {READ_LINKS_ONCE}
-"#,
-        item_rules(relation, file_path, module_path, item_name)
+"#
     );
     // Map ploke_error::Error into DbError::Cozo for now; we can introduce a dedicated error variant later.
-    db.raw_query(&script)?
+    db.raw_query_params(&script, params)?
         .to_embedding_nodes()
         .map_err(|e| DbError::Cozo(e.to_string()))
 }
@@ -89,6 +117,8 @@ fn find_items(
 /// - file_path: absolute file path (string-equal match)
 /// - module_path: canonical module path segments, including leading "crate", e.g. ["crate","mod","submod"]
 /// - item_name: simple item name at the tail of the canonical path
+///
+/// The names may be written with or without `r#`.
 pub fn graph_resolve_exact(
     db: &Database,
     relation: &str,
@@ -132,9 +162,10 @@ pub fn keep_items_of(
     owner: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
+    let owner = owner.replace("r#", "");
     let mut kept = Vec::new();
     for item in items {
-        if assoc_owner(db, item.id)? == owner {
+        if assoc_owner(db, item.id)?.replace("r#", "") == owner {
             kept.push(item);
         }
     }
@@ -147,11 +178,11 @@ pub fn keep_modules_at(
     mut items: Vec<EmbeddingData>,
     path: &[String],
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let script = "?[id] := *module{id, path @ 'NOW'}, path == $path";
-    let path = path.iter().map(|name| DataValue::from(name.as_str()));
-    let params = BTreeMap::from([("path".to_string(), DataValue::List(path.collect()))]);
+    let mut params = Params::new();
+    let path_is_wanted = path_is(path, &mut params);
+    let script = format!("?[id] := *module{{id, path @ 'NOW'}}, {path_is_wanted}");
     let rows = db
-        .run_script(script, params, ScriptMutability::Immutable)
+        .run_script(&script, params, ScriptMutability::Immutable)
         .map_err(|e| DbError::Cozo(e.to_string()))?
         .rows;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
@@ -239,7 +270,7 @@ pub fn graph_resolve_edges(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
-    let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
+    let (item_rules, params) = item_rules(relation, Some(file_path), module_path, item_name);
     let name_rules = NodeType::primary_and_assoc_nodes()
         .map(|kind| {
             let table = kind.relation_str();
@@ -279,7 +310,7 @@ node_with_context[id, name, canon_path, file_path] := wanted[id],
 "#
     );
 
-    let qr = db.raw_query(&script)?;
+    let qr = db.raw_query_params(&script, params)?;
     tracing::debug!(
         headers = ?qr.headers,
         rows_len = qr.rows.len(),

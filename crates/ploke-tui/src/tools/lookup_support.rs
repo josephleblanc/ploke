@@ -107,7 +107,9 @@ pub(super) fn find_items(
 
 /// Whether the path given for a module is its own, and not that of the module around it.
 fn is_module_path(kind: NodeKind, module_path: &str, item_name: &str) -> bool {
-    matches!(kind, NodeKind::Module) && module_path.rsplit("::").next() == Some(item_name)
+    let bare = |name: &str| name.trim_start_matches("r#").to_string();
+    let last = module_path.rsplit("::").next();
+    matches!(kind, NodeKind::Module) && last.map(bare) == Some(bare(item_name))
 }
 
 pub(super) fn item_canon_path(kind: NodeKind, module_path: &str, item_name: &str) -> String {
