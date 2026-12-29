@@ -20,6 +20,7 @@ use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, Visibility};
 
 use super::calculate_cfg_hash_bytes;
+use super::new_words::NewWords;
 use super::type_processing::{
     TypeNodes, binder_names, const_text, get_or_create_type, lifetime_name, type_bounds,
 };
@@ -62,6 +63,8 @@ pub struct VisitorState {
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
     pub(crate) repeats: HashMap<AnyNodeId, usize>,
+    /// What the parsed text of the file is missing. Only `code_visitor_syn1.rs` has such words.
+    pub(super) new_words: NewWords,
 }
 
 impl VisitorState {
@@ -122,6 +125,7 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             repeats: HashMap::new(),
+            new_words: NewWords::default(),
         }
     }
 
@@ -186,7 +190,13 @@ impl VisitorState {
         item_tokens: &proc_macro2::TokenStream,
     ) -> TrackingHash {
         // Directly call the core generation function using state context
-        TrackingHash::generate(self.crate_namespace, &self.current_file_path, item_tokens)
+        let item_tokens = self.new_words.restore(item_tokens.clone());
+        TrackingHash::generate(self.crate_namespace, &self.current_file_path, &item_tokens)
+    }
+
+    /// The code of a body or value.
+    pub(super) fn source_text(&self, code: impl ToTokens) -> String {
+        self.new_words.restore(code.to_token_stream()).to_string()
     }
 
     // --- End Conditional Methods ---
