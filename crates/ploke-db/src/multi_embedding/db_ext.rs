@@ -564,36 +564,38 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         let node_relation_name = node_type.relation_str();
         let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
 
+        // Two steps in one transaction: only the items of this page are looked up in the other tables
         let script = format!(
             r#"
+{{
     has_embedding[id] := *{embed_rel} {{
             node_id: id,
             embedding_set_id: set_id @ 'NOW'
         }},
         set_id = $embedding_set_id
 
-    needs_embedding[id, name, hash, span] := *{node_relation_name} {{
+    ?[id, name, hash, span, string_id] := *{node_relation_name} {{
             id,
             name,
             tracking_hash: hash,
             span @ 'NOW'
         }},
-        to_string(id) > to_string($cursor),
+        string_id = to_string(id),
+        string_id > to_string($cursor),
         not has_embedding[id]
-
-    wanted[id] := needs_embedding[id, name, hash, span]
-{ABOVE_WANTED_RULES}
-    batch[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
-        needs_embedding[id, name, hash, span],
-        above[id, mod_id],
-        *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW' }},
-        string_id = to_string(id)
-
-    ?[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
-        batch[id, name, file_path, file_hash, hash, span, namespace, string_id]
         :sort string_id
         :limit $limit
+}} as _page
+{{
+    wanted[id] := *_page{{ id }}
+{ABOVE_WANTED_RULES}
+    ?[id, name, file_path, file_hash, hash, span, namespace, string_id] :=
+        *_page{{ id, name, hash, span, string_id }},
+        above[id, mod_id],
+        *file_mod {{ owner_id: mod_id, file_path, file_hash, namespace @ 'NOW' }}
+        :sort string_id
         {COMPUTE_ONCE}
+}}
      "#,
             node_relation_name = node_relation_name,
             embed_rel = embed_rel,
