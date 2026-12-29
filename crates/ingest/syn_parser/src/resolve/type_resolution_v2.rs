@@ -232,8 +232,9 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         path: &[&str],
     ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        if let Some(type_param_id) = self.resolve_type_generic_param(context, path) {
-            return Ok(Some(type_param_id.into()));
+        if let Some(param) = self.param_at_start(context, path) {
+            // What `T::Out` stands for depends on the type of `T`.
+            return Ok((path.len() == 1).then(|| param.into()));
         }
         self.resolve_path_target(context, path, |candidate| {
             self.prove_ordinary_target(candidate)
@@ -328,9 +329,7 @@ impl<'a> TypeRelationResolver<'a> {
                 _ => Ok(Cause::NeedsTypes),
             };
         }
-        if let Some(name) = path.get(..1)
-            && self.resolve_type_generic_param(context, name).is_some()
-        {
+        if self.param_at_start(context, path).is_some() {
             return Ok(Cause::NeedsTypes);
         }
         if self.is_primitive(path, self.user(context, module))? {
@@ -376,6 +375,9 @@ impl<'a> TypeRelationResolver<'a> {
         source: TraitTypeSourceId,
         path: &[&str],
     ) -> Result<Option<TypeRelation>, SynParserError> {
+        if self.param_at_start(context, path).is_some() {
+            return Ok(None);
+        }
         self.resolve_path_target(context, path, |candidate| {
             self.prove_trait_target(candidate)
         })
@@ -772,14 +774,14 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    fn resolve_type_generic_param(
+    /// The type parameter that `path` starts with. As in rustc, a parameter hides the modules, types and traits
+    /// of its name. A path that starts with `crate`, `self`, `super` or `::` does not start with a name.
+    fn param_at_start(
         &self,
         context: ResolutionContext,
         path: &[&str],
     ) -> Option<TypeGenericParamNodeId> {
-        let [name] = *path else {
-            return None;
-        };
+        let name = path.first()?;
 
         context
             .resolution_context_owner
