@@ -78,7 +78,7 @@ item_rows! {
         => alias_row("IdAlias", Public, "pub type IdAlias = SimpleId;"),
     alias_with_where_clause: alias(ALIASES, "ComplexGeneric") => ExpectedTypeAliasNode {
         generic_params: vec![type_param("T", 0)],
-        // `'static` is a bound too, but the parser keeps only the traits.
+        // Two traits and `'static`
         where_bounds: vec![3],
         ..alias_row(
             "ComplexGeneric",

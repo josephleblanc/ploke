@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::ModelId;
 use crate::app::commands::parser::LoadKind;
+use crate::app_state::core::FocusError;
 use crate::app_state::database::{IndexTarget, IndexTargetDir};
 use crate::chat_history::{ContextTokens, MessageKind};
 use crate::llm::{ChatHistoryTarget, LLMParameters, ProviderKey};
@@ -256,6 +257,8 @@ pub enum IndexResolveError {
     MissingWorkspaceContext,
     #[error("Cannot resolve `/index crate` without focused crate context")]
     MissingCrateContext,
+    #[error("Cannot resolve `/index crate`: {0}")]
+    CrateNotChosen(FocusError),
     #[error("{0}")]
     TargetResolution(String),
 }
@@ -266,16 +269,17 @@ impl IndexCmd {
         &self,
         state: &super::AppState,
     ) -> Result<IndexResolution, IndexResolveError> {
-        let (pwd, loaded_workspace_root, loaded_member_roots, focused_crate_root) = state
+        let (pwd, loaded_workspace_root, loaded_member_roots, focused) = state
             .with_system_read(|sys| {
                 (
                     sys.pwd().to_path_buf(),
                     sys.loaded_workspace_root(),
                     sys.loaded_workspace_member_roots(),
-                    sys.focused_crate_root(),
+                    sys.focused_crate().map(|info| info.root_path.clone()),
                 )
             })
             .await;
+        let focused_crate_root = focused.as_ref().ok().cloned();
 
         let has_loaded_context = !loaded_member_roots.is_empty();
         let pwd_is_loaded_member = loaded_member_roots.iter().any(|root| root == &pwd);
@@ -284,50 +288,48 @@ impl IndexCmd {
             .is_some_and(|root| root == &pwd);
         let standalone_loaded_workspace =
             loaded_member_roots.len() == 1 && loaded_workspace_root == focused_crate_root;
-        let base_dir = match self.mode {
-            IndexMode::Auto => {
-                if pwd_is_loaded_member {
-                    pwd.clone()
-                } else if pwd_is_workspace_root {
-                    if loaded_member_roots.len() == 1 {
-                        focused_crate_root
-                            .clone()
-                            .ok_or(IndexResolveError::MissingCrateContext)?
+        let base_dir = || {
+            Ok(match self.mode {
+                IndexMode::Auto => {
+                    if pwd_is_loaded_member {
+                        pwd.clone()
+                    } else if pwd_is_workspace_root {
+                        if loaded_member_roots.len() == 1 {
+                            focused_crate_root
+                                .clone()
+                                .ok_or(IndexResolveError::MissingCrateContext)?
+                        } else {
+                            loaded_workspace_root
+                                .clone()
+                                .ok_or(IndexResolveError::MissingWorkspaceContext)?
+                        }
+                    } else if has_loaded_context {
+                        return Err(IndexResolveError::CurrentDirectoryNotLoadedCrate);
                     } else {
+                        pwd.clone()
+                    }
+                }
+                IndexMode::Workspace => {
+                    if standalone_loaded_workspace {
+                        return Err(IndexResolveError::CurrentDirectoryNotWorkspaceMember);
+                    }
+
+                    if pwd_is_loaded_member || pwd_is_workspace_root {
                         loaded_workspace_root
                             .clone()
                             .ok_or(IndexResolveError::MissingWorkspaceContext)?
+                    } else if has_loaded_context {
+                        return Err(IndexResolveError::CurrentDirectoryNotWorkspaceMember);
+                    } else {
+                        pwd.clone()
                     }
-                } else if has_loaded_context {
-                    return Err(IndexResolveError::CurrentDirectoryNotLoadedCrate);
-                } else {
-                    pwd.clone()
                 }
-            }
-            IndexMode::Workspace => {
-                if standalone_loaded_workspace {
-                    return Err(IndexResolveError::CurrentDirectoryNotWorkspaceMember);
-                }
-
-                if pwd_is_loaded_member || pwd_is_workspace_root {
-                    loaded_workspace_root
-                        .clone()
-                        .ok_or(IndexResolveError::MissingWorkspaceContext)?
-                } else if has_loaded_context {
-                    return Err(IndexResolveError::CurrentDirectoryNotWorkspaceMember);
-                } else {
-                    pwd.clone()
-                }
-            }
-            IndexMode::Crate => {
-                if let Some(root) = focused_crate_root.clone() {
-                    root
-                } else if has_loaded_context {
-                    return Err(IndexResolveError::MissingCrateContext);
-                } else {
-                    pwd.clone()
-                }
-            }
+                IndexMode::Crate => match focused.clone() {
+                    Ok(root) => root,
+                    Err(FocusError::NothingLoaded) => pwd.clone(),
+                    Err(error) => return Err(IndexResolveError::CrateNotChosen(error)),
+                },
+            })
         };
 
         let mut focus_root = None;
@@ -358,10 +360,10 @@ impl IndexCmd {
                 } else if target_path.is_absolute() {
                     target_path
                 } else {
-                    base_dir.join(target_path)
+                    base_dir()?.join(target_path)
                 }
             }
-            None => base_dir,
+            None => base_dir()?,
         };
 
         let resolved = resolve_index_target(Some(resolved_path), &pwd)
@@ -634,6 +636,9 @@ impl IndexResolveError {
             }
             IndexResolveError::MissingCrateContext => {
                 "Open or load a crate first, then run `/index` again.".to_string()
+            }
+            IndexResolveError::CrateNotChosen(_) => {
+                "Name one of the loaded crates: `/index crate <name>`.".to_string()
             }
             IndexResolveError::TargetResolution(err) => {
                 format!("Check the target path and try again. ({err})")
@@ -1164,5 +1169,31 @@ mod tests {
         let error = command.resolve(&state).await.expect_err("cannot be read");
         let manifest = root.join("broken/Cargo.toml").display().to_string();
         assert!(error.to_string().contains(&manifest), "{error}");
+    }
+
+    #[tokio::test]
+    async fn index_crate_without_a_choice_lists_the_crates() {
+        let root = PathBuf::from("/ploke_test_index_choice");
+        let members = ["a", "b"].map(|name| root.join(name));
+        let state = create_mock_app_state();
+        state
+            .with_system_txn(|system| {
+                system.set_loaded_workspace(root.clone(), members.to_vec(), None);
+                system.set_pwd(root.clone());
+            })
+            .await;
+        let command = IndexCmd {
+            mode: IndexMode::Crate,
+            target: None,
+        };
+
+        let error = command
+            .resolve(&state)
+            .await
+            .expect_err("no crate is chosen");
+        let IndexResolveError::CrateNotChosen(FocusError::NotChosen { roots }) = error else {
+            panic!("another error: {error}");
+        };
+        assert_eq!(roots, members);
     }
 }

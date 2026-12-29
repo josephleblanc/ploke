@@ -285,5 +285,70 @@ mod tests {
             array.id().uuid().to_string(),
             "eb2eeb12-c8d2-5aa5-bd7e-de9e7ca1338c"
         );
+
+        // `dyn ?B + for<'x> I<'a, u8, { N + 1 }, X = u8, Y: B> + 's`
+        let u8_type = node(NamedType {
+            path: vec!["u8".into()],
+            args: Vec::new(),
+            qualifier: None,
+        })
+        .id();
+        let bound_trait = node(TraitRef {
+            path: vec!["B".into()],
+            args: Vec::new(),
+        })
+        .id();
+        let bound = |polarity, for_lifetimes, trait_ref: TraitRefId| Bound {
+            polarity,
+            for_lifetimes,
+            trait_ref: trait_ref.into(),
+        };
+        let impl_bound = node(ImplTraitType {
+            bounds: vec![bound(Polarity::Positive, Vec::new(), bound_trait)],
+            lifetimes: Vec::new(),
+            captures: None,
+        })
+        .id();
+        let assoc = |name: &str, value| GenericArg::Assoc {
+            name: name.into(),
+            own_args: None,
+            value,
+        };
+        let args = vec![
+            GenericArg::Lifetime("a".into()),
+            GenericArg::Type(u8_type.into()),
+            GenericArg::Const("{ N + 1 }".into()),
+            assoc("X", AssocValue::Type(u8_type.into())),
+            assoc("Y", AssocValue::Bounds(impl_bound)),
+        ];
+        let with_args = node(TraitRef {
+            path: vec!["I".into()],
+            args: vec![SegmentArgs {
+                segment: 0,
+                args: GenericArgs::Angle(args),
+            }],
+        })
+        .id();
+        let object = node(TraitObjectType {
+            dyn_token: true,
+            bounds: vec![
+                bound(Polarity::Maybe, Vec::new(), bound_trait),
+                bound(Polarity::Positive, vec!["x".into()], with_args),
+            ],
+            lifetimes: vec!["s".into()],
+        });
+        // Worked out by a script that shares no code with ploke
+        for (id, expected) in [
+            (
+                AnyTypeId::from(u8_type),
+                "8e0e4600-40d7-5749-8ec0-1be725812659",
+            ),
+            (bound_trait.into(), "c4bf5e34-386e-5a82-88cf-ec64f7f00d12"),
+            (impl_bound.into(), "d868cb34-fd28-5968-b2d1-2ed9995494c5"),
+            (with_args.into(), "f5c4cdd9-abda-5cee-be3b-0663a040116a"),
+            (object.id().into(), "5317f5f2-a7bf-5427-9e59-42e9979ca974"),
+        ] {
+            assert_eq!(id.uuid().to_string(), expected);
+        }
     }
 }

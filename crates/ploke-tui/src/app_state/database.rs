@@ -68,7 +68,8 @@ struct WorkspaceStatusReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RestoredWorkspaceSnapshot {
     workspace: WorkspaceInfo,
-    focused_root: PathBuf,
+    /// The chosen crate, if one was.
+    focused_root: Option<PathBuf>,
     member_roots: Vec<PathBuf>,
 }
 
@@ -281,14 +282,7 @@ fn restored_workspace_snapshot_from_db(
 
         let focused_root = preferred_focus
             .map(|path| path.to_path_buf())
-            .filter(|root| member_roots.iter().any(|member| member == root))
-            .or_else(|| member_roots.first().cloned())
-            .ok_or_else(|| {
-                ploke_error::Error::Domain(DomainError::Ui {
-                    message: "Restored workspace metadata did not contain any member roots."
-                        .to_string(),
-                })
-            })?;
+            .filter(|root| member_roots.contains(root));
 
         return Ok(RestoredWorkspaceSnapshot {
             workspace: WorkspaceInfo::from_root_path(workspace_root),
@@ -306,7 +300,7 @@ fn restored_workspace_snapshot_from_db(
     let root_path = crate_rows[0].1.clone();
     Ok(RestoredWorkspaceSnapshot {
         workspace: WorkspaceInfo::from_root_path(root_path.clone()),
-        focused_root: root_path.clone(),
+        focused_root: Some(root_path.clone()),
         member_roots: vec![root_path],
     })
 }
@@ -340,6 +334,17 @@ fn workspace_registry_entry_matches_snapshot(
         .iter()
         .cloned()
         .collect::<BTreeSet<_>>();
+    if let Some(focused) = &entry.focused_root
+        && !registry_members.contains(focused)
+    {
+        return Err(ploke_error::Error::Domain(DomainError::Ui {
+            message: format!(
+                "Workspace registry mismatch: entry '{}' names '{}' as the chosen crate, which is not a member.",
+                entry.workspace_name,
+                focused.display()
+            ),
+        }));
+    }
     if registry_members != snapshot_members {
         return Err(ploke_error::Error::Domain(DomainError::Ui {
             message: format!(
@@ -483,32 +488,6 @@ async fn loaded_crate_targets(
     }
 
     Ok((workspace_root, targets))
-}
-
-/// Build a scan target from the first loaded crate.
-/// For single-crate setups this is unambiguous; for workspaces it picks the
-/// first loaded member (by CrateId ordering). Callers that need to scan a
-/// specific crate should build the `LoadedCrateScanTarget` directly.
-async fn primary_scan_target(
-    state: &Arc<AppState>,
-) -> Result<LoadedCrateScanTarget, ploke_error::Error> {
-    let root_path = state
-        .with_system_read(|sys| {
-            sys.focused_crate_root().ok_or_else(|| {
-                let e = ploke_error::Error::from(StateError::MissingCrateFocus {
-                    msg: "No crate is loaded; cannot scan unspecified target crate",
-                });
-                e.emit_warning();
-                e
-            })
-        })
-        .await?;
-    let crate_name = crate_name_for_root_path(state, &root_path)?;
-    Ok(LoadedCrateScanTarget {
-        crate_id: CrateInfo::from_root_path(root_path.clone()).id,
-        crate_name,
-        root_path,
-    })
 }
 
 fn owning_loaded_target_for_path<'a>(
@@ -822,7 +801,7 @@ async fn publish_loaded_workspace_snapshot(
             txn.set_loaded_workspace(
                 snapshot.workspace.root_path.clone(),
                 snapshot.member_roots.clone(),
-                Some(snapshot.focused_root.clone()),
+                snapshot.focused_root.clone(),
             );
             txn.derive_path_policy(&[])
         })
@@ -1212,13 +1191,13 @@ pub(super) async fn load_db(
     // get count for sanity and user feedback
     match state.db.count_relations().await {
         Ok(count) if count > 0 => {
-            let root_path = restored_snapshot.focused_root.clone();
+            let root_path = restored_snapshot.workspace.root_path.clone();
             let policy = state
                 .with_system_txn(|txn| {
                     txn.set_loaded_workspace(
-                        restored_snapshot.workspace.root_path.clone(),
+                        root_path.clone(),
                         restored_snapshot.member_roots.clone(),
-                        Some(root_path.clone()),
+                        restored_snapshot.focused_root.clone(),
                     );
                     // Also update IoManager roots for IO-level enforcement
                     debug!(load_db_crate_focus = ?root_path);
@@ -1283,12 +1262,7 @@ pub async fn test_set_crate_focus_from_db(
     let policy = state
         .with_system_txn(|txn| {
             if let Some((workspace_root, member_roots)) = restored_members {
-                let focused_root = if member_roots.iter().any(|member| member == &root_path) {
-                    Some(root_path.clone())
-                } else {
-                    member_roots.first().cloned()
-                };
-                txn.set_loaded_workspace(workspace_root, member_roots, focused_root);
+                txn.set_loaded_workspace(workspace_root, member_roots, Some(root_path.clone()));
             } else {
                 txn.set_focus_from_root(root_path.clone());
             }
@@ -1320,6 +1294,15 @@ pub async fn workspace_update_for_test(
     event_bus: &Arc<EventBus>,
 ) -> Result<(), ploke_error::Error> {
     workspace_update(state, event_bus).await
+}
+
+#[cfg(feature = "test_harness")]
+pub async fn scan_for_change_for_test(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    scan_tx: oneshot::Sender<Option<Vec<PathBuf>>>,
+) -> Result<(), ploke_error::Error> {
+    scan_for_change(state, event_bus, scan_tx).await
 }
 
 #[cfg(feature = "test_harness")]
@@ -1356,7 +1339,6 @@ async fn scan_for_change_target(
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
-    emit_reindex: bool,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
     let crate_name = target.crate_name.clone();
@@ -1367,10 +1349,18 @@ async fn scan_for_change_target(
         target: "ploke_tui::post_apply_refresh",
         crate_name = %crate_name,
         crate_path = %crate_path.display(),
-        emit_reindex,
         "scan_for_change_target_start"
     );
-    if is_crate_current(&state.db, &crate_path)? {
+    let is_current = is_crate_current(&state.db, &crate_path).inspect_err(|err| {
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: format!("Failed to look for changes in {crate_name}: {err}"),
+            severity: crate::error::ErrorSeverity::Error,
+        }));
+    })?;
+    if is_current {
+        state
+            .with_system_txn(|txn| txn.record_crate_current(&crate_path))
+            .await;
         info!(
             target: "ploke_tui::post_apply_refresh",
             crate_name = %crate_name,
@@ -1411,7 +1401,7 @@ async fn scan_for_change_target(
                 );
                 state
                     .with_system_txn(|txn| {
-                        txn.record_parse_success();
+                        txn.record_crate_parsed(&crate_path);
                     })
                     .await;
                 change
@@ -1458,18 +1448,6 @@ async fn scan_for_change_target(
             "scan_for_change_target_store_done"
         );
 
-        if emit_reindex {
-            trace!("Finishing scanning, sending message to reindex workspace");
-            info!(
-                target: "ploke_tui::post_apply_refresh",
-                crate_name = %crate_name,
-                crate_id = ?target.crate_id,
-                "scan_for_change_target_reindex_emit"
-            );
-            event_bus.send(AppEvent::System(SystemEvent::ReIndex {
-                target: IndexTarget::LoadedCrate(target.crate_id),
-            }));
-        }
         info!(
             target: "ploke_tui::post_apply_refresh",
             crate_name = %crate_name,
@@ -1490,8 +1468,67 @@ pub(super) async fn scan_for_change(
     event_bus: &Arc<EventBus>,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
-    let target = primary_scan_target(state).await?;
-    scan_for_change_target(state, event_bus, &target, scan_tx, true).await
+    let (_, targets) = loaded_crate_targets(state).await?;
+    if targets.is_empty() {
+        let e = ploke_error::Error::from(StateError::MissingCrateFocus {
+            msg: "No crate is loaded; there is nothing to scan",
+        });
+        e.emit_warning();
+        return Err(e);
+    }
+    let changed_paths = scan_targets(state, event_bus, targets).await?;
+    let _ = scan_tx.send(changed_paths);
+    Ok(())
+}
+
+/// Scans each of `targets` and returns the changed files, or `None` if there are none.
+/// What changed is embedded again, once for all of them. If one cannot be scanned, the others are still, and the first
+/// error is returned; each is sent as an event.
+async fn scan_targets(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    targets: Vec<LoadedCrateScanTarget>,
+) -> Result<Option<Vec<PathBuf>>, ploke_error::Error> {
+    let mut changed_paths = Vec::new();
+    let mut changed_crates = Vec::new();
+    let mut failed = None;
+    for target in targets {
+        let (target_tx, target_rx) = oneshot::channel();
+        if let Err(error) = scan_for_change_target(state, event_bus, &target, target_tx).await {
+            failed.get_or_insert(error);
+            continue;
+        }
+        match target_rx.await {
+            Ok(Some(paths)) => {
+                changed_crates.push(target.crate_id);
+                for path in paths {
+                    if !changed_paths.contains(&path) {
+                        changed_paths.push(path);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(source) => {
+                return Err(ploke_error::Error::Domain(DomainError::Ui {
+                    message: format!("Targeted scan barrier failed: {source}"),
+                }));
+            }
+        }
+    }
+    // Each target goes through the whole workspace, so one is enough
+    let changed = match changed_crates.as_slice() {
+        [] => None,
+        [one] => Some(IndexTarget::LoadedCrate(*one)),
+        _ => Some(IndexTarget::LoadedWorkspace),
+    };
+    if let Some(target) = changed {
+        info!(target: "ploke_tui::post_apply_refresh", ?target, "scan_reindex_emit");
+        event_bus.send(AppEvent::System(SystemEvent::ReIndex { target }));
+    }
+    match failed {
+        Some(error) => Err(error),
+        None => Ok((!changed_paths.is_empty()).then_some(changed_paths)),
+    }
 }
 
 pub(super) async fn scan_paths_for_change(
@@ -1508,33 +1545,7 @@ pub(super) async fn scan_paths_for_change(
         target_count = targets.len(),
         "scan_paths_for_change_start"
     );
-    let mut changed_paths = Vec::new();
-
-    for target in targets {
-        let (target_tx, target_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, &target, target_tx, true).await?;
-        match target_rx.await {
-            Ok(Some(paths)) => {
-                for path in paths {
-                    if !changed_paths.contains(&path) {
-                        changed_paths.push(path);
-                    }
-                }
-            }
-            Ok(None) => {}
-            Err(source) => {
-                return Err(ploke_error::Error::Domain(DomainError::Ui {
-                    message: format!("Targeted scan barrier failed: {source}"),
-                }));
-            }
-        }
-    }
-
-    let result = if changed_paths.is_empty() {
-        None
-    } else {
-        Some(changed_paths)
-    };
+    let result = scan_targets(state, event_bus, targets).await?;
     info!(
         target: "ploke_tui::post_apply_refresh",
         changed_path_count = result.as_ref().map(|paths| paths.len()).unwrap_or(0),
@@ -1606,7 +1617,7 @@ pub(super) async fn workspace_update(
 
     for target in &stale_targets {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, target, scan_tx, false).await?;
+        scan_for_change_target(state, event_bus, target, scan_tx).await?;
         let _ = scan_rx.await;
     }
 
@@ -1672,8 +1683,6 @@ pub(super) async fn load_workspace_crates(
     let artifact = staging_db
         .export_namespace(source_target.namespace)
         .map_err(ploke_error::Error::from)?;
-    let imported_root = PathBuf::from(&artifact.crate_context.root_path);
-    let preferred_focus = focused_root.clone().or(Some(imported_root.clone()));
 
     let NamespaceImportResult {
         imported_namespace,
@@ -1688,7 +1697,7 @@ pub(super) async fn load_workspace_crates(
         .map_err(|err| namespace_import_error_to_ui(&workspace_ref, &crate_ref, err))?;
 
     let restored_snapshot =
-        restored_workspace_snapshot_from_db(&state.db, preferred_focus.as_deref())?;
+        restored_workspace_snapshot_from_db(&state.db, focused_root.as_deref())?;
     publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
     let registry_entry = persist_current_workspace_snapshot(state).await?;
 

@@ -682,8 +682,8 @@ The rules walk from the module down through everything in it (`item_rules`, `ABO
 **F114. A package with a `[workspace]` section of its own is not indexed.** `resolve_index_target` (`ploke-tui/src/parser.rs`) and `parse_workspace` take only the packages listed in `members`. Cargo always counts the package of the same `Cargo.toml`
 as a member too. With no other members nothing is stored, without an error; with members the root package is missing. *Proved 2026-12-29* with `semver` and an empty `[workspace]`. First in the queue, since items are lost without a message.
 
-**F115. `Cargo.toml` is read again for each file.** `crate_effective_edition_inner` (`parser/visitor/mod.rs`) parses the manifest for the edition, once for each file, and `ActiveCfg` with its default features is built once for each file too.
-An unreadable manifest gives no edition, without an error. Discovery has the parsed manifest already. *Not fixed yet.*
+**F115. `Cargo.toml` is read again for each file.** `crate_effective_edition_inner` (`parser/visitor/mod.rs`) parses the manifest for the edition, once for each file, and `ActiveCfg` with its default features is built once for each file too. *Fixed 2026-12-29 (task 3a): discovery reads both once, into `CrateContext`; linking, which read the manifest for each target, takes them from there too.*
+An unreadable manifest gave no edition, without an error.
 
 *F114, cause and scope, 2026-12-29:* the rule "only what `members` lists" has no reason in the history. It affects checkouts: published packages have the section removed. A path dependency inside the folder is a member too (`criterion` lists none and has `plot`), so adding only
 the root package would still lose one without a message.
@@ -692,7 +692,7 @@ the root package would still lose one without a message.
 
 *F114, limits found by the review of 2026-12-29:* `members` with `crates/*/*` or `crates/**` is not expanded (one `*`, last part only), and since F114 this also stops the parsing of selected packages and the status. `workspace_root_from_pwd` and `resolve_loaded_crate_target` drop the error of an unreadable member (`.ok()`), so the user hears that the target is missing. Path dependencies under the old spelling `[dev_dependencies]` may be missed: not checked. *Task 1b.*
 
-**F117. With several crates loaded, the crate in focus depends on where the project lies on disk.** `SystemStatus::focused_crate` returns the first entry of a map sorted by crate ID, a hash of the absolute path. `set_loaded_workspace` works out the crate that was asked for, and only returns it. The `cargo` tool, saving and the prompt use it. *Proved: `workspace_load_crates_restores_removed_member_and_snapshot_metadata` passes in one folder and fails in another.* Task 3d.
+**F117. With several crates loaded, the crate in focus depends on where the project lies on disk.** `SystemStatus::focused_crate` returns the first entry of a map sorted by crate ID, a hash of the absolute path. `set_loaded_workspace` works out the crate that was asked for, and only returns it. The `cargo` tool, saving and the prompt use it. *Proved: `workspace_load_crates_restores_removed_member_and_snapshot_metadata` passes in one folder and fails in another.* *Fixed 2026-12-29 (task 3d), see [design-crate-focus.md](design-crate-focus.md).*
 
 **F118. A TUI test edits a tracked fixture in place** (`fixture_update_embed/src/main.rs`) and puts it back at the end. If it is stopped in between, the change stays. *Seen while it ran. Not fixed.*
 
@@ -711,7 +711,13 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F125. A plain `cargo check --workspace` did not compile** from `89e613eaa` to the commit of this entry. My fault: the helpers of the tests became a library, which without `typed_type_graph` contains a module that needs the removed `type_resolution` (F110). The suites always turn the feature on, so they could not show it. *Fixed: the feature is a default of that library.*
 
-**F126. Types: what the review for task 3 found.** Letters as in [design-type-ids.md](design-type-ids.md), section 1. *Each has a test that failed before the fix, or a pair in `different_types_have_different_ids`.*
+**F127. An edit made outside ploke was noticed in one of the loaded crates only.** Before each message ploke scans for changed files, but only in "the" crate in focus (F117). Edits in the other members stayed out of the graph without a word, until the workspace was indexed again. Edits that ploke makes itself were always scanned in the right crate. Found 2026-12-29 by the design for F117. *Fixed with it: all loaded crates are scanned, and what changed is embedded again once, not once for each crate.* Two faults of the first version, found by the review and fixed: a crate that parsed cleared the recorded failure of another one, and embedding again without parsing took new members of the manifest for loaded, after which every scan stopped.
+
+**F128. `[lib] edition` is ignored without a word.** Cargo lets a target have an edition of its own (deprecated). ploke uses that of the package. It matters only if one of the two is 2015. *Read only; seen by the design for F115. An ignored test shows it (`processing/edition.rs`). Not fixed: none of the 1,240 downloaded packages has the key, and it is deprecated.*
+
+**F129. Storing a crate costs as much as the whole database, not as the crate.** Found 2026-12-29 on ploke's own workspace of 30 crates, release build: parsing and linking takes 2.1 s, storing 94.8 s. With all of it stored, a comment added to the smallest crate takes 3 ms to parse and 3.5 s to store, for 3 rows. `Table::crate_rows` (`ploke-transform/src/transform/replace_crate.rs`) runs once for each table, and each time reads all IDs of all crates and then the whole table, to keep the rows of one crate. The first storing of a workspace does that for each member, though there is nothing to compare with. *My fault: `859bac6bd`, 2026-12-28. It was measured on single crates only, and `xtask measure` has no workspace either, so nothing showed it. Not fixed yet: task 3f.*
+
+**F126. Types: what the review for task 3 found.** Letters as in [design-type-ids.md](design-type-ids.md), section 1. *Each has a test. Most pairs in `different_types_have_different_ids` had one ID before; those for D and E are told apart by the path and were so before, so E has a test of its own, `arguments_of_a_trait_are_not_those_of_its_item`.*
 
 | | Before | Now |
 |---|---|---|

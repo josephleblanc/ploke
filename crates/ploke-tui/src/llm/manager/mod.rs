@@ -28,6 +28,7 @@ use crate::{
 };
 // pub(crate) use events::LlmEvent;
 use fxhash::FxHashMap as HashMap;
+use itertools::Itertools as _;
 use ploke_core::ArcStr;
 
 use ploke_llm::{
@@ -58,7 +59,7 @@ use ploke_llm::manager::TokenCounter;
 
 use crate::{
     AppEvent, EventBus,
-    app_state::{AppState, StateCommand},
+    app_state::{AppState, StateCommand, SystemStatus},
     chat_history::{ContextTokens, MessageKind, TokenKind},
     tools::{
         self, Tool as _, ToolDefinition, cargo::CargoTool, code_edit::GatCodeEdit,
@@ -465,19 +466,7 @@ pub async fn process_llm_request(
         }
     };
 
-    if let Some(focus_hint) = llm_request_args
-        .state
-        .with_system_read(|sys| {
-            sys.focused_crate().map(|info| {
-                format!(
-                    "Focused crate: {} at {}. Workspace-wide graph is not loaded; tools operate on the focused crate. Cargo runs against the focused manifest unless a workspace package is specified.",
-                    info.name.as_str(),
-                    info.root_path.display()
-                )
-            })
-        })
-        .await
-    {
+    if let Some(focus_hint) = llm_request_args.state.with_system_read(focus_hint).await {
         messages.insert(0, RequestMessage::new_system(focus_hint.clone()));
         let tokenizer = ploke_llm::manager::ApproxCharTokenizer::default();
         context_tokens = context_tokens.saturating_add(tokenizer.count(&focus_hint));
@@ -646,6 +635,32 @@ pub async fn run_chat_debug_messages(args: ChatDebugRunArgs) -> ChatDebugRunRepo
         attempts: report.attempts,
         final_messages: report.final_messages,
     }
+}
+
+/// Tells the model which crates are loaded, and which one `cargo` runs in if the call names none.
+fn focus_hint(status: &SystemStatus) -> Option<String> {
+    let roots = status.loaded_workspace_member_roots();
+    let focused = status.focused_crate();
+    if roots.len() <= 1 {
+        return focused.ok().map(|info| {
+            format!(
+                "Focused crate: {} at {}. Workspace-wide graph is not loaded; tools operate on the focused crate. Cargo runs against the focused manifest unless a workspace package is specified.",
+                info.name.as_str(),
+                info.root_path.display()
+            )
+        });
+    }
+    let cargo = match focused {
+        Ok(info) => format!(
+            "Cargo runs in {} unless a package is specified.",
+            info.root_path.display()
+        ),
+        Err(_) => "None of them is chosen, so cargo needs a package.".to_string(),
+    };
+    let roots = roots.iter().map(|root| root.display()).join(", ");
+    Some(format!(
+        "Loaded crates: {roots}. Code search covers all of them. {cargo}"
+    ))
 }
 
 #[instrument(skip_all)]

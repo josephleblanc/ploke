@@ -1,10 +1,11 @@
 use chrono::Utc;
+use itertools::Itertools as _;
 use ploke_core::file_hash::LargeFilePolicy;
 use ploke_core::{ArcStr, CrateId, CrateInfo, TrackingHash, WorkspaceInfo, WorkspaceRoots};
 use ploke_error::DomainError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -559,6 +560,18 @@ impl AppState {
 pub struct LoadedWorkspaceState {
     pub(crate) workspace: WorkspaceInfo,
     pub(crate) members: WorkspaceRoots,
+    /// The member that somebody named, or that was the only one loaded when others were added.
+    /// Never set to stand for a choice nobody made.
+    chosen: Option<CrateId>,
+}
+
+/// Why no crate is in focus.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FocusError {
+    #[error("no crate is loaded")]
+    NothingLoaded,
+    #[error("several crates are loaded and none is chosen: {}", roots.iter().map(|root| root.display()).join(", "))]
+    NotChosen { roots: Vec<PathBuf> },
 }
 
 impl LoadedWorkspaceState {
@@ -570,6 +583,7 @@ impl LoadedWorkspaceState {
         Self {
             workspace: WorkspaceInfo::from_root_path(workspace_root),
             members,
+            chosen: None,
         }
     }
 
@@ -602,7 +616,8 @@ pub struct SystemStatus {
     pub(crate) invalidated_crates: HashSet<CrateId>,
     pub(crate) workspace_freshness: HashMap<CrateId, WorkspaceFreshness>,
     pub(crate) no_workspace_tip_shown: bool,
-    pub(crate) last_parse_failure: Option<ParseFailure>,
+    /// What does not parse, by the folder that was to be read. Search and edits are refused until it does.
+    parse_failures: BTreeMap<PathBuf, ParseFailure>,
     pub(crate) last_parse_success_ms: Option<i64>,
     pub(crate) pwd: PathBuf,
     pub(crate) extra_read_roots: Vec<PathBuf>,
@@ -660,21 +675,31 @@ impl SystemStatus {
         !self.loaded_crates.is_empty()
     }
 
-    /// Backward-compatible accessor: returns the first loaded crate's context.
-    /// Callers that need a specific crate should use `loaded_crate(id)`.
-    pub fn focused_crate(&self) -> Option<&CrateInfo> {
-        self.loaded_crates.values().next().map(|lc| &lc.info)
+    /// The crate that a command without a crate's name is about: the chosen one, or the only one.
+    ///
+    /// Search and file paths do not depend on it (ADR-023).
+    pub fn focused_crate(&self) -> Result<&CrateInfo, FocusError> {
+        let chosen = self
+            .loaded_workspace
+            .as_ref()
+            .and_then(|loaded| loaded.chosen);
+        if let Some(chosen) = chosen.and_then(|id| self.loaded_crates.get(&id)) {
+            return Ok(&chosen.info);
+        }
+        let mut loaded = self.loaded_crates.values();
+        match (loaded.next(), loaded.next()) {
+            (None, _) => Err(FocusError::NothingLoaded),
+            (Some(only), None) => Ok(&only.info),
+            (Some(_), Some(_)) => Err(FocusError::NotChosen {
+                roots: self.loaded_workspace_member_roots(),
+            }),
+        }
     }
 
-    /// Backward-compatible accessor: returns the first loaded crate's root path.
-    /// Callers that need a specific crate root should use `loaded_crate(id)`.
+    /// The root of [`Self::focused_crate`], if there is one.
     pub fn focused_crate_root(&self) -> Option<PathBuf> {
-        self.focused_crate().map(|info| info.root_path.clone())
-    }
-
-    /// Backward-compatible accessor: returns the first loaded crate's name.
-    pub fn focused_crate_name(&self) -> Option<&str> {
-        self.focused_crate().map(|info| info.name.as_str())
+        let focused = self.focused_crate().ok();
+        focused.map(|info| info.root_path.clone())
     }
 
     /// Set initial pwd at application start
@@ -696,13 +721,15 @@ impl SystemStatus {
         }
     }
 
+    /// Replaces what is loaded. `focused_root` is the crate that was chosen. If it is not the root of a member,
+    /// such as the root of a workspace that is no package itself, none is.
     pub fn set_loaded_workspace(
         &mut self,
         workspace_root: PathBuf,
         member_roots: Vec<PathBuf>,
         focused_root: Option<PathBuf>,
     ) -> Option<CrateId> {
-        let loaded_workspace =
+        let mut loaded_workspace =
             LoadedWorkspaceState::from_member_roots(workspace_root, member_roots);
         let member_ids: HashSet<_> = loaded_workspace
             .members
@@ -726,6 +753,7 @@ impl SystemStatus {
                 .insert(info.id, LoadedCrateState { info: info.clone() });
         }
 
+        loaded_workspace.chosen = focus_id;
         self.loaded_workspace = Some(loaded_workspace);
         focus_id
     }
@@ -739,14 +767,14 @@ impl SystemStatus {
         self.write_denials.clear();
     }
 
-    /// Registers a crate root into loaded state. If the root is already a member
-    /// of the loaded workspace, adds it to `loaded_crates`. Otherwise, creates a
-    /// standalone single-member workspace and replaces existing loaded state.
+    /// Chooses the crate at `root`. If it is a member of the loaded workspace, the others stay
+    /// loaded. Otherwise, creates a standalone single-member workspace and replaces existing loaded state.
     pub fn set_focus_from_root(&mut self, root: PathBuf) -> CrateId {
-        if let Some(loaded_workspace) = self.loaded_workspace.as_ref()
+        if let Some(loaded_workspace) = self.loaded_workspace.as_mut()
             && let Some(info) = loaded_workspace.members.find_by_root_path(&root)
         {
             let id = info.id;
+            loaded_workspace.chosen = Some(id);
             self.crate_versions.entry(id).or_insert(0);
             self.loaded_crates
                 .insert(id, LoadedCrateState { info: info.clone() });
@@ -865,21 +893,39 @@ impl SystemStatus {
         message: String,
         diagnostics: Vec<FlattenedParserDiagnostic>,
     ) {
-        self.last_parse_failure = Some(ParseFailure {
-            target_dir,
+        let failure = ParseFailure {
+            target_dir: target_dir.clone(),
             message,
             occurred_at_ms: Utc::now().timestamp_millis(),
             diagnostics,
-        });
+        };
+        self.parse_failures.insert(target_dir, failure);
     }
 
+    /// All that is loaded was parsed.
     pub fn record_parse_success(&mut self) {
-        self.last_parse_failure = None;
+        self.parse_failures.clear();
         self.last_parse_success_ms = Some(Utc::now().timestamp_millis());
     }
 
+    /// The loaded crate at `root` was parsed again. Failures of other loaded crates stay.
+    pub fn record_crate_parsed(&mut self, root: &Path) {
+        self.record_crate_current(root);
+        let loaded = self.loaded_workspace_member_roots();
+        self.parse_failures
+            .retain(|failed, _| loaded.contains(failed));
+        self.last_parse_success_ms = Some(Utc::now().timestamp_millis());
+    }
+
+    /// The graph has the crate at `root` as it is on disk.
+    pub fn record_crate_current(&mut self, root: &Path) {
+        self.parse_failures.remove(root);
+        self.set_workspace_freshness(CrateId::from_root_path(root), WorkspaceFreshness::Fresh);
+    }
+
     pub fn last_parse_failure(&self) -> Option<&ParseFailure> {
-        self.last_parse_failure.as_ref()
+        let failures = self.parse_failures.values();
+        failures.max_by_key(|failure| failure.occurred_at_ms)
     }
 
     fn dependents_of(&self, changed: CrateId) -> Vec<CrateId> {
@@ -1094,6 +1140,16 @@ impl<'a> SystemTxn<'a> {
         self.state.record_parse_success();
     }
 
+    /// See [`SystemStatus::record_crate_parsed`].
+    pub fn record_crate_parsed(&mut self, root: &Path) {
+        self.state.record_crate_parsed(root);
+    }
+
+    /// See [`SystemStatus::record_crate_current`].
+    pub fn record_crate_current(&mut self, root: &Path) {
+        self.state.record_crate_current(root);
+    }
+
     /// Record a parse failure.
     pub fn record_parse_failure(&mut self, target_dir: PathBuf, message: String) {
         self.state.record_parse_failure(target_dir, message);
@@ -1151,7 +1207,7 @@ impl<'a> SystemTxn<'a> {
         self.state.derive_path_policy(extra_read_roots)
     }
 
-    /// Get the focused crate's root path, if any.
+    /// See [`SystemStatus::focused_crate_root`].
     pub fn focused_crate_root(&self) -> Option<PathBuf> {
         self.state.focused_crate_root()
     }
@@ -1172,7 +1228,7 @@ impl<'a> SystemTxn<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::SystemStatus;
+    use super::{FocusError, SystemStatus};
     use std::path::PathBuf;
 
     #[test]
@@ -1263,7 +1319,8 @@ mod tests {
         );
         let focused_id = status.set_focus_from_root(member_b.clone());
 
-        assert!(status.loaded_crates.contains_key(&focused_id));
+        let focused = status.focused_crate().expect("a crate was chosen");
+        assert_eq!((focused.id, &focused.root_path), (focused_id, &member_b));
         assert!(
             status
                 .loaded_workspace_member_roots()
@@ -1276,6 +1333,39 @@ mod tests {
                 .iter()
                 .any(|root| root == &member_b)
         );
+    }
+
+    #[test]
+    fn the_crate_in_focus_is_the_chosen_one() {
+        let mut status = SystemStatus::default();
+        assert_eq!(status.focused_crate(), Err(FocusError::NothingLoaded));
+
+        let root = std::env::temp_dir().join("ploke_test_workspace_choice");
+        let members = ["crate_a", "crate_b"].map(|name| root.join(name));
+        // Whatever the order of their IDs, one of the two is not the first.
+        for member in &members {
+            status.set_loaded_workspace(root.clone(), members.to_vec(), Some(member.clone()));
+            assert_eq!(status.focused_crate_root().as_ref(), Some(member));
+        }
+        for member in &members {
+            status.set_focus_from_root(member.clone());
+            assert_eq!(status.focused_crate_root().as_ref(), Some(member));
+        }
+    }
+
+    #[test]
+    fn no_crate_is_in_focus_until_one_of_several_is_chosen() {
+        let mut status = SystemStatus::default();
+        let root = std::env::temp_dir().join("ploke_test_workspace_no_choice");
+        let members = ["crate_a", "crate_b"].map(|name| root.join(name));
+        for not_a_member in [None, Some(root.clone())] {
+            status.set_loaded_workspace(root.clone(), members.to_vec(), not_a_member);
+            let roots = members.to_vec();
+            assert_eq!(status.focused_crate(), Err(FocusError::NotChosen { roots }));
+        }
+
+        status.set_loaded_workspace(root.clone(), vec![members[1].clone()], None);
+        assert_eq!(status.focused_crate_root().as_ref(), Some(&members[1]));
     }
 
     /// Compile-time demonstration that the transaction pattern prevents

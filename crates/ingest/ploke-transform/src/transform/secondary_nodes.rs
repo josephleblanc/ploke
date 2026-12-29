@@ -36,11 +36,11 @@ pub(super) fn process_attributes(
     attr_params
 }
 
-/// A row for each attribute of an item, a part of an item, or a file.
 pub(super) fn text_or_null(text: &Option<String>) -> DataValue {
     text.as_deref().map_or(DataValue::Null, DataValue::from)
 }
 
+/// A row for each attribute of an item, a part of an item, or a file.
 pub(super) fn put_attributes(
     db: &impl PutRow,
     owner_id: AnyNodeId,

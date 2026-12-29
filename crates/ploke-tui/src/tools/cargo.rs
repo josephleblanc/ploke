@@ -33,6 +33,7 @@ use std::{
 };
 
 use cargo_metadata::Message;
+use itertools::Itertools as _;
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
@@ -44,6 +45,7 @@ use super::{
     Tool, ToolDescription, ToolError, ToolErrorCode, ToolInvocationError, ToolName, ToolResult,
     ToolUiPayload, ToolVerbosity, tool_io_error, tool_ui_error,
 };
+use crate::app_state::FocusError;
 use crate::tracing_setup::TOOL_CALL_TARGET;
 
 const MAX_DIAGNOSTICS: usize = 50;
@@ -455,17 +457,28 @@ impl Tool for CargoTool {
     ) -> Result<ToolResult, ploke_error::Error> {
         let started = Instant::now();
 
-        let crate_root = ctx
+        let focused = ctx
             .state
-            .with_system_read(|sys| sys.focused_crate_root())
-            .await
-            .ok_or_else(|| {
-                tool_ui_error("No crate is currently focused; load a workspace first.")
-            })?;
+            .with_system_read(|sys| sys.focused_crate().map(|info| info.root_path.clone()))
+            .await;
+        let current_workspace = loaded_workspace_root(&ctx).await?;
+        // The crates to choose from, if the call has to name one.
+        let mut candidates = Vec::new();
+        let crate_root = match focused {
+            Ok(root) => root,
+            Err(FocusError::NothingLoaded) => {
+                return Err(tool_ui_error(
+                    "No crate is currently focused; load a workspace first.",
+                ));
+            }
+            Err(FocusError::NotChosen { roots }) => {
+                candidates = roots;
+                current_workspace.clone()
+            }
+        };
         let crate_root = tokio::fs::canonicalize(crate_root)
             .await
             .map_err(|err| tool_io_error(format!("Failed to resolve crate root: {err}")))?;
-        let current_workspace = loaded_workspace_root(&ctx).await?;
         if !crate_root.starts_with(&current_workspace) {
             return Err(tool_ui_error(format!(
                 "Focused crate path is outside the current workspace; database may be from another clone. focused={}, workspace={}",
@@ -501,6 +514,22 @@ impl Tool for CargoTool {
                     "Package '{package}' not found in workspace."
                 )));
             }
+        }
+
+        let names_none = params.package.is_none() && matches!(params.scope, CargoScope::Focused);
+        if names_none && !candidates.is_empty() {
+            let is_candidate = |package: &&cargo_metadata::Package| {
+                let root = package.manifest_path.parent();
+                root.is_some_and(|root| candidates.iter().any(|candidate| candidate == root))
+            };
+            let packages = metadata.packages.iter().filter(is_candidate);
+            return Err(tool_ui_error(format!(
+                "Several crates are loaded and none is chosen, so cargo was not run. Repeat the call with \"package\" set to one of: {}.",
+                packages
+                    .map(|package| package.name.as_str())
+                    .sorted()
+                    .join(", ")
+            )));
         }
 
         let scope = resolve_scope(&params, &crate_root, &workspace_root);
@@ -1407,5 +1436,56 @@ mod tests {
             .await
             .expect("canonicalize");
         assert_eq!(loaded, expected);
+    }
+
+    #[tokio::test]
+    async fn without_a_choice_cargo_needs_a_package() {
+        let dir = tempdir().expect("workspace tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+            std::fs::write(path, text).expect("write file");
+        };
+        write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        );
+        for name in ["a", "b"] {
+            let manifest = format!("[package]\nname = \"pkg_{name}\"\nedition = \"2021\"\n");
+            write(&format!("{name}/Cargo.toml"), &manifest);
+            write(&format!("{name}/src/lib.rs"), "");
+        }
+        let members = ["a", "b"].map(|name| root.join(name)).to_vec();
+        let state = Arc::new(create_mock_app_state());
+        state
+            .with_system_raw(|sys| {
+                sys.set_loaded_workspace(root.clone(), members, None);
+            })
+            .await;
+        let run = |params: &'static str| {
+            let ctx = crate::tools::Ctx {
+                state: Arc::clone(&state),
+                event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+                request_id: Uuid::new_v4(),
+                parent_id: Uuid::new_v4(),
+                call_id: ArcStr::from("functions.cargo:0"),
+            };
+            CargoTool::execute(CargoTool::deserialize_params(params).expect("params"), ctx)
+        };
+
+        let error = run(r#"{"command":"check"}"#)
+            .await
+            .expect_err("no crate is chosen");
+        assert!(
+            error.to_string().contains("one of: pkg_a, pkg_b."),
+            "{error}"
+        );
+        for params in [
+            r#"{"command":"check","package":"pkg_b"}"#,
+            r#"{"command":"check","scope":"workspace"}"#,
+        ] {
+            run(params).await.expect("cargo runs");
+        }
     }
 }

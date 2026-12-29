@@ -153,7 +153,6 @@ item_rows! {
                 lifetime_param("a"),
                 ExpectedGenericParam::Lifetime { name: "b", bounds: vec!["a"] },
                 ExpectedGenericParam::Type { name: "T", bounds_count: 2, lifetimes: vec![], has_default: true },
-                // Its default is lost (F119).
                 ExpectedGenericParam::Const { name: "N", default: Some("2") },
             ],
             attributes: vec![attribute("derive", &["Debug", "PartialEq"])],

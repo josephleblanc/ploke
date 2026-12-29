@@ -316,7 +316,6 @@ lazy_static! {
                     ExpectedVariantNode { discriminant: Some("10"), ..variant("Left", vec![]) },
                     ExpectedVariantNode { docstring: Some("Doc comment on a variant with an implicit discriminant."), ..variant("Right", vec![]) },
                 ],
-                // NOTE: `VariantNode` has no doc comment, so that of `Right` is lost.
                 generic_params: vec![],
                 where_bounds: vec![],
                 attributes: vec![Attribute {
@@ -348,7 +347,6 @@ lazy_static! {
                     ]),
                     ExpectedVariantNode { docstring: Some("Doc on a unit variant within a mixed enum."), ..variant("UnitWithDoc", vec![]) },
                 ],
-                // NOTE: `VariantNode` has no doc comment, so that of `UnitWithDoc` is lost.
                 generic_params: vec![],
                 where_bounds: vec![],
                 attributes: vec![],

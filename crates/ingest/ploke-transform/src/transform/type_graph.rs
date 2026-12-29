@@ -1187,7 +1187,13 @@ fn insert_arguments(
             let kind = match row.kind {
                 ArgumentKind::FunctionParam => TypeContainmentKind::FunctionParam,
                 ArgumentKind::FunctionReturn => TypeContainmentKind::FunctionReturn,
-                _ => TypeContainmentKind::Argument,
+                ArgumentKind::Type
+                | ArgumentKind::AssocType
+                | ArgumentKind::AssocBounds
+                // These two have no type inside
+                | ArgumentKind::Lifetime
+                | ArgumentKind::Const
+                | ArgumentKind::AssocConst => TypeContainmentKind::Argument,
             };
             insert_type_contains(db, type_id, child, kind, Some(position))?;
         }

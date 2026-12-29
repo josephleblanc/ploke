@@ -251,8 +251,8 @@ impl ContextPlanOverlayState {
             self.rows = rows;
             self.sections = sections;
             self.clamp_selection();
-            let focus_root = state
-                .try_system_read(|sys| sys.focused_crate_root())
+            let workspace_root = state
+                .try_system_read(|sys| sys.loaded_workspace_root())
                 .flatten();
             let message_previews = self.build_message_previews(state, detail_width);
             let items = build_display_items(
@@ -260,7 +260,7 @@ impl ContextPlanOverlayState {
                 &self.rows,
                 &self.expanded,
                 &self.snippet_visible,
-                focus_root.as_deref(),
+                workspace_root.as_deref(),
                 list_area.width,
                 detail_width,
                 &message_previews,
@@ -823,7 +823,7 @@ fn build_display_items(
     rows: &[ContextPlanRow],
     expanded: &HashSet<ContextPlanItemKey>,
     snippet_visible: &HashSet<Uuid>,
-    focus_root: Option<&Path>,
+    workspace_root: Option<&Path>,
     title_width: u16,
     detail_width: u16,
     message_previews: &HashMap<Uuid, String>,
@@ -929,7 +929,7 @@ fn build_display_items(
             ContextPlanRow::RagPart { key, part } => {
                 let expanded = expanded.contains(key) || snippet_visible.contains(&part.part_id);
                 let show_snippet_gutter = snippet_visible.contains(&part.part_id);
-                let display_path = display_relative_path(&part.file_path, focus_root);
+                let display_path = display_relative_path(&part.file_path, workspace_root);
                 let suffix = format!(
                     " ({}, score {:.3}{}) — ~{} tok",
                     part.kind.to_static_str(),
@@ -1136,8 +1136,8 @@ fn highlight_snippet_lines(
     prefix_snippet_lines(lines, indent, show_gutter, theme)
 }
 
-fn display_relative_path(path: &str, focus_root: Option<&Path>) -> String {
-    if let Some(root) = focus_root {
+fn display_relative_path(path: &str, workspace_root: Option<&Path>) -> String {
+    if let Some(root) = workspace_root {
         let path = Path::new(path);
         if let Ok(relative) = path.strip_prefix(root) {
             return relative.display().to_string();

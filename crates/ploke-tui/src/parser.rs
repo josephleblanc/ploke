@@ -11,7 +11,9 @@ use syn_parser::{
     ManifestKind, SkippedTarget,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
-    discovery::workspace::{locate_workspace_manifest, try_parse_manifest},
+    discovery::workspace::{
+        WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
+    },
     error::SynParserError,
     parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
 };
@@ -26,6 +28,7 @@ pub enum IndexTargetKind {
 #[derive(Debug, Clone)]
 pub struct ResolvedIndexTarget {
     pub requested_path: PathBuf,
+    /// The member that `requested_path` is in, or the root of the workspace if it is in none.
     pub focused_root: PathBuf,
     pub workspace_root: PathBuf,
     pub member_roots: Vec<PathBuf>,
@@ -53,6 +56,14 @@ impl fmt::Display for IndexTargetResolveError {
     }
 }
 
+/// The innermost member that has `path` in it, or else the root of the workspace.
+fn member_at(path: &Path, workspace: &WorkspaceMetadataSection) -> PathBuf {
+    let members = workspace.members.iter();
+    let around = members.filter(|member| path.starts_with(member));
+    let innermost = around.max_by_key(|member| member.components().count());
+    innermost.unwrap_or(&workspace.path).clone()
+}
+
 pub fn resolve_index_target(
     user_dir: Option<PathBuf>,
     pwd: &std::path::Path,
@@ -71,11 +82,7 @@ pub fn resolve_index_target(
         })?;
 
         if let Some(workspace) = manifest.workspace {
-            let focused_root = workspace
-                .members
-                .first()
-                .cloned()
-                .unwrap_or_else(|| workspace.path.clone());
+            let focused_root = member_at(&requested_path, &workspace);
             return Ok(ResolvedIndexTarget {
                 requested_path,
                 focused_root,
@@ -102,11 +109,7 @@ pub fn resolve_index_target(
                     requested_path.display()
                 ))
             })?;
-            let focused_root = workspace
-                .members
-                .first()
-                .cloned()
-                .unwrap_or_else(|| workspace.path.clone());
+            let focused_root = member_at(&requested_path, &workspace);
             Ok(ResolvedIndexTarget {
                 requested_path,
                 focused_root,
@@ -345,6 +348,21 @@ mod tests {
                 fixture_workspace_root.join("nested/member_nested"),
             ]
         );
+    }
+
+    #[test]
+    fn a_path_in_no_member_names_no_member() {
+        let root = workspace_root().join("tests/fixture_workspace/ws_fixture_01");
+        let pwd = env::current_dir().unwrap();
+        let focused = |path: PathBuf| {
+            let resolved = resolve_index_target(Some(path), &pwd).expect("resolve target");
+            assert_eq!(resolved.member_roots.len(), 2);
+            resolved.focused_root
+        };
+
+        assert_eq!(focused(root.clone()), root);
+        let nested = root.join("nested/member_nested");
+        assert_eq!(focused(nested.join("src")), nested);
     }
 
     #[test]

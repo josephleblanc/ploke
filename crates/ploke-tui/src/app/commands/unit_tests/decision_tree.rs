@@ -458,7 +458,7 @@ async fn setup_load_registry() -> LoadRegistrySandbox {
 
     let fixture_crate = WorkspaceInfo::from_root_path(fixture_crate_root.clone());
     let registry = WorkspaceRegistry {
-        version: 1,
+        version: WorkspaceRegistry::VERSION,
         entries: vec![WorkspaceRegistryEntry {
             workspace_id: fixture_crate.id.uuid().to_string(),
             workspace_name: fixture_crate.name.clone(),

@@ -17,8 +17,8 @@ pub use commands::{
     IndexCmd, IndexMode, IndexResolution, ListNavigation, StateCommand, StateError,
 };
 pub use core::{
-    AppState, ChatState, ConfigState, IndexingState, LoadedCrateState, PostCommit, RuntimeConfig,
-    SystemState, SystemStatus, SystemTxn, TxnOutcome,
+    AppState, ChatState, ConfigState, FocusError, IndexingState, LoadedCrateState, PostCommit,
+    RuntimeConfig, SystemState, SystemStatus, SystemTxn, TxnOutcome,
 };
 pub use dispatcher::state_manager;
 pub use events::MessageUpdatedEvent;
@@ -29,8 +29,8 @@ pub use events::SystemMutation;
 pub use database::test_set_crate_focus_from_db;
 #[cfg(feature = "test_harness")]
 pub use database::{
-    load_workspace_crates_for_test, scan_paths_for_change_for_test, workspace_remove_for_test,
-    workspace_status_for_test, workspace_update_for_test,
+    load_workspace_crates_for_test, scan_for_change_for_test, scan_paths_for_change_for_test,
+    workspace_remove_for_test, workspace_status_for_test, workspace_update_for_test,
 };
 #[cfg(feature = "test_harness")]
 pub use handlers::indexing::set_indexing_test_delay_ms;

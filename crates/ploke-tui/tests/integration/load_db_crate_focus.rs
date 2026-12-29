@@ -117,6 +117,11 @@ async fn workspace_restore_assigns_loaded_workspace_membership_from_db() {
         .await
         .expect("loaded workspace root");
     assert_eq!(loaded_workspace_root, fixture_workspace_root);
+    assert_eq!(
+        state.system.crate_focus_for_test().await,
+        Some(fixture_workspace_root.join("member_root")),
+        "the crate that was named is in focus"
+    );
 
     let loaded_member_roots = state.system.loaded_workspace_member_roots_for_test().await;
     assert_eq!(loaded_member_roots, expected_member_roots);

@@ -118,7 +118,7 @@ fn write_workspace_registry_entry(
 ) {
     let workspace = WorkspaceInfo::from_root_path(workspace_root.to_path_buf());
     let registry = WorkspaceRegistry {
-        version: 1,
+        version: WorkspaceRegistry::VERSION,
         entries: vec![WorkspaceRegistryEntry {
             workspace_id: workspace.id.uuid().to_string(),
             workspace_name: workspace.name,
@@ -226,6 +226,8 @@ async fn workspace_remove_updates_runtime_membership_focus_and_snapshot_metadata
     workspace_remove_for_test(&state, &event_bus, member_root.display().to_string())
         .await
         .expect("workspace remove should succeed");
+    let focus = state.system.crate_focus_for_test().await;
+    assert_eq!(focus, Some(nested_root.clone()));
 
     assert_eq!(
         state.system.loaded_workspace_member_roots_for_test().await,
@@ -388,6 +390,8 @@ async fn workspace_load_crates_restores_removed_member_and_snapshot_metadata() {
     workspace_remove_for_test(&state, &event_bus, member_root.display().to_string())
         .await
         .expect("workspace remove should succeed");
+    let focus = state.system.crate_focus_for_test().await;
+    assert_eq!(focus, Some(nested_root.clone()));
 
     write_current_schema_workspace_snapshot(&registry_snapshot);
     write_workspace_registry_entry(
@@ -418,6 +422,11 @@ async fn workspace_load_crates_restores_removed_member_and_snapshot_metadata() {
     .await
     .expect("subset import should succeed");
 
+    assert_eq!(
+        state.system.crate_focus_for_test().await,
+        Some(nested_root.clone()),
+        "importing a member does not choose it"
+    );
     let loaded_roots = state.system.loaded_workspace_member_roots_for_test().await;
     assert_eq!(
         loaded_roots

@@ -793,9 +793,8 @@ impl From<DiscoveryError> for ploke_error::Error {
                 source: None,
             }
             .into(),
-            ref err @ DiscoveryError::UnknownTriple(_) => ploke_error::FatalError::PathResolution {
-                path: "TARGET".to_string(),
-                source: Some(Arc::new(err.clone())),
+            DiscoveryError::UnknownTriple(unknown) => ploke_error::DomainError::Ingest {
+                message: format!("{unknown}, set in the environment as `TARGET`"),
             }
             .into(),
             ref err @ DiscoveryError::ParentNotFound { ref workspace_path } => {

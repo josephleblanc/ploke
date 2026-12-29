@@ -13,7 +13,8 @@ use syn::{
     Token, TraitBound, TraitBoundModifier, Type, TypeParamBound, TypePath,
 };
 
-/// Tokens with a space between them. A test holds the ID of such a text, in case `proc-macro2` changes how it prints.
+/// Tokens with a space between them. The IDs of types with constants depend on it, so a test holds such a text, in case
+/// `proc-macro2` changes how it prints.
 pub(crate) fn as_written(tokens: &impl ToTokens) -> String {
     tokens.to_token_stream().to_string()
 }
@@ -297,7 +298,33 @@ mod typed_tests {
         state
     }
 
-    /// Each pair once had one ID, so the type that came second was stored as the first.
+    #[test]
+    fn constants_are_printed_as_before() {
+        let printed = |text: &str| as_written(&syn::parse_str::<syn::Expr>(text).expect(text));
+        assert_eq!(printed("{N+1}"), "{ N + 1 }");
+        assert_eq!(printed("-  1"), "- 1");
+        assert_eq!(printed("f::<3>(a,b)"), "f :: < 3 > (a , b)");
+    }
+
+    #[test]
+    fn arguments_of_a_trait_are_not_those_of_its_item() {
+        let mut state = test_state();
+        let ty: Type = syn::parse_str("<S as T<A>>::X").expect("type syntax");
+        get_or_create_type(&mut state, &ty);
+        let nodes = &state.code_graph.type_graph;
+        let args_of = |wanted: &str| {
+            let args = nodes.iter().find_map(|node| match node {
+                TypeNode::Named(node) if node.path == [wanted] => Some(&node.args),
+                TypeNode::TraitRef(node) if node.path == [wanted] => Some(&node.args),
+                _ => None,
+            });
+            types_in(args.expect(wanted)).count()
+        };
+        assert_eq!((args_of("X"), args_of("T")), (0, 1));
+    }
+
+    /// Most of these pairs once had one ID, so the type that came second was stored as the first. Those with `::X` and
+    /// `::a` were told apart before too.
     #[test]
     fn different_types_have_different_ids() {
         let pairs = [

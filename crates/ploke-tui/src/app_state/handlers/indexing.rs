@@ -145,12 +145,22 @@ pub async fn index_workspace(
 
     let outcome = state
         .with_system_txn(|txn| {
-            txn.set_loaded_workspace(
-                resolved.workspace_root.clone(),
-                resolved.member_roots.clone(),
-                Some(resolved.focused_root.clone()),
-            );
-            txn.record_parse_success();
+            // If nothing is parsed, the graph has the crates that it had, whatever the manifest lists by now.
+            let is_loaded = txn.loaded_workspace_root().as_ref() == Some(&resolved.workspace_root);
+            if needs_parse || !is_loaded {
+                // To index the workspace again names no other crate.
+                let is_workspace = resolved.requested_path == resolved.workspace_root;
+                let kept = txn.focused_crate_root().filter(|_| is_workspace);
+                let kept = kept.filter(|root| resolved.member_roots.contains(root));
+                txn.set_loaded_workspace(
+                    resolved.workspace_root.clone(),
+                    resolved.member_roots.clone(),
+                    kept.or_else(|| Some(resolved.focused_root.clone())),
+                );
+            }
+            if needs_parse {
+                txn.record_parse_success();
+            }
             txn.derive_path_policy(&[])
         })
         .await;

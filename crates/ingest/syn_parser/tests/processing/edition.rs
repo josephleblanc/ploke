@@ -19,10 +19,14 @@ pub mod s {
 
 /// The number of functions and of imports without a link, if `change` happens to the package after discovery.
 fn functions_and_gaps(change: impl Fn(&std::path::Path)) -> (usize, usize) {
+    functions_and_gaps_of(&format!("{MANIFEST}edition = \"2015\"\n"), change)
+}
+
+fn functions_and_gaps_of(text: &str, change: impl Fn(&std::path::Path)) -> (usize, usize) {
     let package = tempfile::tempdir().unwrap();
     let manifest = package.path().join("Cargo.toml");
     fs::create_dir(package.path().join("src")).unwrap();
-    fs::write(&manifest, format!("{MANIFEST}edition = \"2015\"\n")).unwrap();
+    fs::write(&manifest, text).unwrap();
     fs::write(package.path().join("src/lib.rs"), LIBRARY).unwrap();
     let found = run_discovery_phase(None, &[package.path().to_path_buf()]).unwrap();
     change(&manifest);
@@ -41,4 +45,12 @@ fn a_manifest_that_changes_after_discovery_does_not_mix_editions() {
     let newer = format!("{MANIFEST}edition = \"2021\"\n");
     let rewrite = |manifest: &std::path::Path| fs::write(manifest, &newer).unwrap();
     assert_eq!(functions_and_gaps(rewrite), (1, 0));
+}
+
+/// Cargo reads the library with the edition in `[lib]`; ploke takes that of the package (F128).
+#[test]
+#[ignore = "F128: `[lib] edition` is not used"]
+fn a_library_can_have_an_edition_of_its_own() {
+    let own = format!("{MANIFEST}edition = \"2021\"\n[lib]\nedition = \"2015\"\n");
+    assert_eq!(functions_and_gaps_of(&own, |_| ()), (1, 0));
 }

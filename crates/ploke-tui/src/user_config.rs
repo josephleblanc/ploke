@@ -431,7 +431,7 @@ impl UserConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct WorkspaceRegistry {
     #[serde(default = "default_workspace_registry_version")]
     pub version: u32,
@@ -445,6 +445,7 @@ pub struct WorkspaceRegistryEntry {
     pub workspace_name: String,
     pub workspace_root: std::path::PathBuf,
     pub snapshot_file: std::path::PathBuf,
+    /// The crate that was chosen, if one was.
     pub focused_root: Option<std::path::PathBuf>,
     pub member_roots: Vec<std::path::PathBuf>,
     pub active_embedding_set_rel: Option<String>,
@@ -454,13 +455,32 @@ fn default_workspace_registry_version() -> u32 {
     1
 }
 
+impl Default for WorkspaceRegistry {
+    fn default() -> Self {
+        Self {
+            version: Self::VERSION,
+            entries: Vec::new(),
+        }
+    }
+}
+
 impl WorkspaceRegistry {
+    /// Before 2, `focused_root` of a workspace with several members was the first by hash of its path.
+    pub const VERSION: u32 = 2;
+
     pub fn load_from_path(path: &std::path::Path) -> color_eyre::Result<Self> {
         if !path.exists() {
             return Ok(Self::default());
         }
         let content = std::fs::read_to_string(path)?;
-        let registry: Self = toml::from_str(&content)?;
+        let mut registry: Self = toml::from_str(&content)?;
+        if registry.version < Self::VERSION {
+            let several = |entry: &&mut WorkspaceRegistryEntry| entry.member_roots.len() > 1;
+            for entry in registry.entries.iter_mut().filter(several) {
+                entry.focused_root = None;
+            }
+            registry.version = Self::VERSION;
+        }
         Ok(registry)
     }
 
@@ -1003,6 +1023,43 @@ fn default_llm_timeout_secs() -> u64 {
 mod tests {
     use super::*;
     use crate::app_state::core::RuntimeConfig;
+
+    /// A registry with a workspace of two members and one of a single member, each with a focus.
+    fn registry_text(version: u32) -> String {
+        let entry = |name: &str, members: &str| {
+            format!(
+                r#"
+                [[entries]]
+                workspace_id = "{name}"
+                workspace_name = "{name}"
+                workspace_root = "/{name}"
+                snapshot_file = "/{name}.sqlite"
+                focused_root = "/{name}/a"
+                member_roots = [{members}]
+                "#
+            )
+        };
+        let two = entry("two", r#""/two/a", "/two/b""#);
+        let one = entry("one", r#""/one/a""#);
+        format!("version = {version}\n{two}{one}")
+    }
+
+    #[test]
+    fn a_focus_nobody_chose_is_dropped_from_an_old_registry() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("registry.toml");
+        let focus_after_load = |version| {
+            std::fs::write(&path, registry_text(version)).expect("write registry");
+            let registry = WorkspaceRegistry::load_from_path(&path).expect("load registry");
+            assert_eq!(registry.version, WorkspaceRegistry::VERSION);
+            let entries = registry.entries.into_iter();
+            entries.map(|entry| entry.focused_root).collect::<Vec<_>>()
+        };
+        let [two, one] = ["/two/a", "/one/a"].map(|root| Some(std::path::PathBuf::from(root)));
+
+        assert_eq!(focus_after_load(1), [None, one.clone()]);
+        assert_eq!(focus_after_load(2), [two, one]);
+    }
 
     #[test]
     fn toml_round_trip_defaults() {

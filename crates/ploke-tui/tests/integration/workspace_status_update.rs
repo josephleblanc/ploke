@@ -11,13 +11,15 @@ use ploke_io::IoManagerHandle;
 use ploke_rag::TokenBudget;
 use ploke_test_utils::workspace_root;
 use ploke_tui as tui;
-use ploke_tui::app_state::IndexTargetDir;
+use ploke_tui::AppEvent;
+use ploke_tui::app_state::{IndexTarget, IndexTargetDir};
 use tokio::sync::{Mutex, RwLock};
 
+use tui::app_state::events::SystemEvent;
 use tui::app_state::handlers::indexing::index_workspace;
 use tui::app_state::{
-    AppState, ChatState, ConfigState, RuntimeConfig, SystemState, scan_paths_for_change_for_test,
-    workspace_status_for_test, workspace_update_for_test,
+    AppState, ChatState, ConfigState, RuntimeConfig, SystemState, scan_for_change_for_test,
+    scan_paths_for_change_for_test, workspace_status_for_test, workspace_update_for_test,
 };
 use tui::chat_history::ChatHistory;
 use tui::event_bus::{EventBus, EventBusCaps};
@@ -264,6 +266,136 @@ async fn targeted_scan_refreshes_changed_member_independent_of_focus() {
         function_exists(&state.db, "nested_value_after_targeted_scan"),
         "renamed nested member function should be indexed after targeted scan"
     );
+}
+
+/// The scan before each message looks at every loaded crate, whichever one is chosen.
+#[tokio::test]
+async fn scan_notices_edits_in_every_loaded_crate() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target), true).await;
+
+    let edits = [
+        ("member_root/src/lib.rs", "added_to_root"),
+        ("nested/member_nested/src/lib.rs", "added_to_nested"),
+    ];
+    let mut edited = Vec::new();
+    for (file, name) in edits {
+        let path = workspace_root.join(file);
+        let text = std::fs::read_to_string(&path).expect("read member file");
+        std::fs::write(&path, format!("{text}\npub fn {name}() {{}}\n"))
+            .expect("write member file");
+        edited.push(path);
+    }
+
+    let mut events = event_bus.realtime_tx.subscribe();
+    let (scan_tx, scan_rx) = tokio::sync::oneshot::channel();
+    scan_for_change_for_test(&state, &event_bus, scan_tx)
+        .await
+        .expect("scan");
+    let mut embedded_again = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let AppEvent::System(SystemEvent::ReIndex { target }) = event {
+            embedded_again.push(target);
+        }
+    }
+    // Each would go through the whole workspace
+    assert_eq!(embedded_again, [IndexTarget::LoadedWorkspace]);
+    let mut changed = scan_rx.await.expect("scan result").expect("changed files");
+    changed.sort();
+    assert_eq!(changed, edited);
+    for (_, name) in edits {
+        assert!(function_exists(&state.db, name), "{name} is not indexed");
+    }
+}
+
+/// A crate that does not parse is reported, and does not hide edits in the crates after it.
+#[tokio::test]
+async fn a_broken_crate_does_not_stop_the_scan() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target), true).await;
+
+    let members = ["member_root/src/lib.rs", "nested/member_nested/src/lib.rs"];
+    let [broken, edited] = members.map(|file| workspace_root.join(file));
+    std::fs::write(&broken, "pub fn {").expect("break the first member");
+    std::fs::write(&edited, "pub fn added_to_nested() {}").expect("edit the second member");
+
+    let (scan_tx, _scan_rx) = tokio::sync::oneshot::channel();
+    let scanned = scan_for_change_for_test(&state, &event_bus, scan_tx).await;
+    let error = scanned.expect_err("one member does not parse").to_string();
+    assert!(error.contains("member_root"), "{error}");
+    assert!(function_exists(&state.db, "added_to_nested"));
+    // The second member was stored after the first had failed. Search and edits stay blocked all the same.
+    let failure = || state.with_system_read(|sys| sys.last_parse_failure().cloned());
+    let failed = failure().await.expect("the first member is still broken");
+    assert_eq!(failed.target_dir, workspace_root.join("member_root"));
+
+    std::fs::write(&broken, "pub fn repaired() {}").expect("repair the first member");
+    let (scan_tx, _scan_rx) = tokio::sync::oneshot::channel();
+    scan_for_change_for_test(&state, &event_bus, scan_tx)
+        .await
+        .expect("both members parse");
+    assert!(failure().await.is_none());
+}
+
+/// Only changed embeddings are made again after an edit. A package that was added to the manifest since is not in the
+/// graph, so it does not count as loaded, or every later scan would stop at it.
+#[tokio::test]
+async fn embedding_again_loads_no_new_member() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = || Some(IndexTargetDir::new(workspace_root.clone()));
+    index_workspace(&state, &event_bus, target(), true).await;
+    let loaded = state.system.loaded_workspace_member_roots_for_test().await;
+
+    std::fs::create_dir_all(workspace_root.join("added/src")).expect("folder of the new member");
+    let package = "[package]\nname = \"added\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(workspace_root.join("added/Cargo.toml"), package).expect("new manifest");
+    std::fs::write(workspace_root.join("added/src/lib.rs"), "").expect("new library");
+    let manifest = workspace_root.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("workspace manifest");
+    let with_member = text.replacen("members = [", "members = [\"added\", ", 1);
+    assert_ne!(text, with_member);
+    std::fs::write(&manifest, with_member).expect("add the member");
+
+    index_workspace(&state, &event_bus, target(), false).await;
+    let still_loaded = state.system.loaded_workspace_member_roots_for_test().await;
+    assert_eq!(still_loaded, loaded);
+
+    let edited = workspace_root.join("member_root/src/lib.rs");
+    std::fs::write(&edited, "pub fn added_to_root() {}").expect("edit a loaded member");
+    let (scan_tx, _scan_rx) = tokio::sync::oneshot::channel();
+    scan_for_change_for_test(&state, &event_bus, scan_tx)
+        .await
+        .expect("scan");
+    assert!(function_exists(&state.db, "added_to_root"));
+}
+
+/// Indexing a workspace again, as after an edit, does not change which crate is chosen.
+#[tokio::test]
+async fn indexing_the_workspace_again_keeps_the_choice() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let index = || {
+        let target = IndexTargetDir::new(workspace_root.clone());
+        index_workspace(&state, &event_bus, Some(target), true)
+    };
+    index().await;
+    assert_eq!(state.system.crate_focus_for_test().await, None);
+
+    for member in ["member_root", "nested/member_nested"] {
+        let member = workspace_root.join(member);
+        state.system.set_crate_focus_for_test(member.clone()).await;
+        index().await;
+        assert_eq!(state.system.crate_focus_for_test().await, Some(member));
+    }
 }
 
 /// Indexing keeps a package's library and its binary, and a rescan refreshes files of either one.
