@@ -40,9 +40,9 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 |---|---|
 | 0 Test data on the base machine, baseline of the suites | done: [baseline](test-baseline-wren.md), 1,426 passed, 27 failed, all with a known cause |
 | 1 Measure | [design](design-measuring-wren.md) chosen: a driver outside the measured commits, counts at the borders to Cozo and the file system. Steps 1 and 2 next |
-| 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
+| 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. P0a merged (structs in full, corruption test, hash rule). P0b under way: shared crate, items without an entry, variants that never occur. Then the tables in parallel |
 | 3 Typed type IDs | [review](review-type-ids.md) proved by tests (`type_meaning.rs`, `type_facts.rs`); [design](design-type-ids-wren.md) chosen, 7 steps. Step 1 being built, and beside it 3.3, 3.5, 3.7, 3.11 and names like `f16`; then 2, 3, 4 in order, then 5 and 6 side by side, then 7; the default flag last |
-| 4 Macro expansion | [plan](design-macros-wren.md) made, corrects the design of 2026-12-28. Steps M1 to M3 (`ploke-mbe` only) and S2 (`compare-rustc`) started beside task 3; the rest waits for task 3 |
+| 4 Macro expansion | [plan](design-macros-wren.md) made, corrects the design of 2026-12-28. M1 to M3 (`ploke-mbe` only) and S2 (`compare-rustc`) under way beside task 3; the rest waits for task 3 |
 
 ## Log
 
@@ -76,3 +76,6 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
   Decision: ploke's own flat tokens, stored as text and lexed again when expanded. `proc_macro2` tokens cannot leave their thread, and expanding to text loses the grouping around fragments. The bridge to `syn` by filler positions is unproved; its first test must prove it.
 - Questions for the owner, collected and not blocking the steps under way (background and recommendation in section 10 of the plan): running `cargo metadata --offline --locked` while indexing; one version with two feature sets; macros of the standard library;
   numbers for repeated items made by calls; compiler-internal impls; a call that may hide a module; when a build script's result counts as current.
+- 2026-12-29: P0a merged after reading it. `syn_parser`: 602 to 621 passed, the same 20 failures. The derive went from about 1,200 lines to 190. A field without a rule does not compile; `grep -rn 'expected(todo' crates/ingest/syn_parser/src` lists what is not compared by value yet.
+  Kept in mind: `checked_by = TypeSlots` names the test that checks types, and does not prove that it has a case for each row. An item with an active `cfg_attr` is hashed with the attributes it stands for.
+- Orchestration: starting several sub-agents in one step can fail, because the hook that gives each a worktree changes the call after the permission check. `isolation: worktree` written into the call avoids it.
