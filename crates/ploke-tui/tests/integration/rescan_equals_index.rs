@@ -32,6 +32,11 @@ macro_rules! local { () => {}; }
 pub mod inner {
     pub struct Deep<T: Clone>(pub Vec<T>);
     impl<T: Clone> Deep<T> { pub const LEVEL: u8 = 2; }
+    pub trait Hold<'a, T: Clone> {
+        type Held<const N: usize>;
+        fn hold<U: Clone>(&self, other: U);
+    }
+    pub type Many<T> = Vec<T>;
 }
 "#;
 const OTHER: &str = "use crate::Lamp;\npub fn other(lamp: &Lamp) -> Option<&Lamp> { Some(lamp) }\n";
@@ -159,6 +164,25 @@ async fn an_item_was_deleted() {
 async fn an_associated_item_was_deleted() {
     check("deleted const", |root| {
         edit_lib(root, "pub const WATTS: u32 = 60;", "")
+    })
+    .await;
+}
+
+/// Of a trait, a method, an associated type and an alias.
+#[tokio::test]
+async fn parameters_changed() {
+    check("parameters", |root| {
+        let changes = [
+            ("Hold<'a, T: Clone>", "Hold<'a, 'b, T>"),
+            ("hold<U: Clone>(&self, other: U)", "hold(&self)"),
+            ("Held<const N: usize>", "Held<const M: u8, N>"),
+            ("Many<T> = Vec<T>", "Many<S> = Vec<S>"),
+        ];
+        let lib = changes.iter().fold(LIB.to_string(), |lib, (from, to)| {
+            assert!(lib.contains(from));
+            lib.replace(from, to)
+        });
+        write(root, "src/lib.rs", &lib);
     })
     .await;
 }
