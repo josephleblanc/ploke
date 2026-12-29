@@ -7,6 +7,7 @@ use proc_macro::TokenStream;
 mod blocks;
 mod functions;
 mod parts;
+mod traits;
 mod types;
 
 #[proc_macro]
