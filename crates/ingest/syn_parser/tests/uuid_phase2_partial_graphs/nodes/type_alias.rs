@@ -2,24 +2,27 @@
 
 use crate::common::ParanoidArgs;
 use crate::common::find_type_node;
+use crate::common::rows::*;
 use crate::paranoid_test_fields_and_values;
 use crate::paranoid_test_setup;
 use crate::run_paranoid_test;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
-use ploke_core::TypeId;
-use ploke_core::TypeKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::ExpectedTypeAliasNode;
 use syn_parser::parser::nodes::TypeAliasNode;
+use syn_parser::parser::type_nodes::TypeNode;
 use syn_parser::parser::types::GenericParamKind;
 
 // Keep old imports for existing tests
 // Import TypeKind from ploke_core
 // Import TypeAliasNode specifically
 use syn_parser::parser::types::VisibilityKind;
+// For the tests at the end, which are switched off.
+#[cfg(not(feature = "type_bearing_ids"))]
+use ploke_core::{TypeId, TypeKind};
 
 pub const LOG_TEST_TYPE_ALIAS: &str = "log_test_type_alias";
 
@@ -59,7 +62,8 @@ lazy_static! {
 
         m.insert("crate::type_alias::SimpleId", ExpectedTypeAliasNode {
             name:"SimpleId",visibility:VisibilityKind::Public,
-            generic_params_count:0,attributes:vec![],
+            generic_params: vec![],
+            where_bounds: vec![],attributes:vec![],
             docstring:None,
             tracking_hash_check:true,
             cfgs:vec![],
@@ -67,7 +71,8 @@ lazy_static! {
         });
         m.insert("crate::type_alias::GenericContainer", ExpectedTypeAliasNode {
             name:"GenericContainer",visibility:VisibilityKind::Public,
-            generic_params_count:1,
+            generic_params: vec![type_param("T", 0)],
+            where_bounds: vec![],
             attributes:vec![],
             docstring:None,
             tracking_hash_check:true,
@@ -77,7 +82,8 @@ lazy_static! {
         m.insert("crate::type_alias::DisplayableContainer", ExpectedTypeAliasNode {
             name:"DisplayableContainer",
             visibility:VisibilityKind::Public,
-            generic_params_count:1,
+            generic_params: vec![type_param("T", 1)],
+            where_bounds: vec![],
             attributes:vec![],
             docstring:None,
             tracking_hash_check:true,cfgs:vec![],
@@ -87,7 +93,8 @@ lazy_static! {
             name: "Mapping",                       // same as key path ending
             visibility: VisibilityKind::Public, // usually Public
             type_id_check: true,            // t/f, hanlde more specific elsewhere
-            generic_params_count: 2,       // basic check, more detailed elsehwere
+            generic_params: vec![type_param("K", 0), type_param("V", 0)],
+            where_bounds: vec![],       // basic check, more detailed elsehwere
             attributes: vec![],           // usually empty, otherwise vec of &'static str
             docstring: None,                  // usually empty (None)
             tracking_hash_check: true,      // usually true, handle more specific checks in other tests
@@ -181,32 +188,32 @@ fn check_generic_params_mapping(
         ),
     }
     // 2. Check the aliased TypeId: resolves to Vec<T>
-    let aliased_type_id = type_alias_node.type_id;
-    assert!(
-        matches!(aliased_type_id, TypeId::Synthetic(_)),
-        "Aliased TypeId should be Synthetic"
-    );
-    let aliased_type_node = find_type_node(&graph_data.graph, aliased_type_id);
+    let TypeNode::Named(aliased_type_node) =
+        find_type_node(&graph_data.graph, type_alias_node.type_id)
+    else {
+        panic!("Expected a named type");
+    };
 
+    assert_eq!(aliased_type_node.path, ["std", "collections", "HashMap"]);
     // Check the related types K and V for std::collections::HashMap<K, V>
     assert_eq!(
-        aliased_type_node.related_types.len(),
+        aliased_type_node.arguments.len(),
         2,
         "std::collections::HashMap<K, V> should have two related types (K, V)"
     );
-    let related_type_id_for_vec_k = aliased_type_node.related_types[0];
+    let related_type_id_for_vec_k = aliased_type_node.arguments[0];
     let related_type_node_for_vec_k = find_type_node(&graph_data.graph, related_type_id_for_vec_k);
     assert!(
-        matches!(&related_type_node_for_vec_k.kind, TypeKind::Named { path, .. } if path == &["K".to_string()]),
+        matches!(related_type_node_for_vec_k, TypeNode::Named(node) if node.path == ["K"]),
         "Expected related type 'K' for HashMap, found {:?}",
-        related_type_node_for_vec_k.kind
+        related_type_node_for_vec_k
     );
-    let related_type_id_for_vec_v = aliased_type_node.related_types[1];
+    let related_type_id_for_vec_v = aliased_type_node.arguments[1];
     let related_type_node_for_vec_v = find_type_node(&graph_data.graph, related_type_id_for_vec_v);
     assert!(
-        matches!(&related_type_node_for_vec_v.kind, TypeKind::Named { path, .. } if path == &["V".to_string()]),
+        matches!(related_type_node_for_vec_v, TypeNode::Named(node) if node.path == ["V"]),
         "Expected related type 'T' for Vec, found {:?}",
-        related_type_node_for_vec_v.kind
+        related_type_node_for_vec_v
     );
 
     Ok(())
@@ -247,13 +254,10 @@ fn check_generic_params(
             // Check the bound TypeId corresponds to Display
             let bound_type_id = bounds[0];
             let bound_type_node = find_type_node(&graph_data.graph, bound_type_id);
-            // Path might be fully qualified or just "Display" depending on resolution context
-            // For Phase 2, it's often the simple name or a partially resolved path.
-            // A more robust check might involve checking ends_with or specific segments.
             assert!(
-                matches!(&bound_type_node.kind, TypeKind::TraitBound { path, .. } if path.iter().any(|seg| seg == "Display")),
+                matches!(bound_type_node, TypeNode::TraitBound(node) if node.path == ["std", "fmt", "Display"]),
                 "Expected bound type 'Display', found {:?}",
-                bound_type_node.kind
+                bound_type_node
             );
         }
         _ => panic!(
@@ -263,23 +267,18 @@ fn check_generic_params(
     }
 
     // 2. Check the aliased TypeId: resolves to Vec<T>
-    let aliased_type_id = type_alias_node.type_id;
-    assert!(
-        matches!(aliased_type_id, TypeId::Synthetic(_)),
-        "Aliased TypeId should be Synthetic"
-    );
-    let aliased_type_node = find_type_node(&graph_data.graph, aliased_type_id);
+    let TypeNode::Named(aliased_type_node) =
+        find_type_node(&graph_data.graph, type_alias_node.type_id)
+    else {
+        panic!("Expected a named type");
+    };
 
     // Check the Vec part
-    assert!(
-        matches!(&aliased_type_node.kind, TypeKind::Named { path, .. } if path == &["Vec".to_string()]),
-        "Expected aliased type 'Vec<T>', found outer type {:?}",
-        aliased_type_node.kind
-    );
+    assert_eq!(aliased_type_node.path, ["Vec"]);
 
     // Check the related type (T) for Vec<T>
     assert_eq!(
-        aliased_type_node.related_types.len(),
+        aliased_type_node.arguments.len(),
         1,
         "Vec<T> should have one related type (T)"
     );

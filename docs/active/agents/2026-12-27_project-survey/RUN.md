@@ -22,10 +22,11 @@ From the owner:
 |---|---|---|
 | 1 | **Done.** Track performance and test times (TASKS, phase 10) | One command measures and compares two commits, with counts next to times. Growth with size is visible |
 | 1a | **Done.** Index a package that has a `[workspace]` section of its own (F114) [found while measuring; the package is lost without a message] | Members are those that Cargo counts, in the TUI and the parser; checked against `cargo metadata` |
+| 1b | What the review of 1 and 1a found (log, 2026-12-29) | Each finding is fixed, or written down with the reason |
 | 2 | Tests along the pipeline (phase 8, with its coverage standard; [design](design-pipeline-tests.md)) | Every node kind, value, edge kind and known edge case is checked once in full; each new test was seen to fail on a deliberate fault |
 | 3 | Typed type IDs (phase 9): review, then the default feature | A report on the review; the six alias and union tests ported; the flag is a default outside `ploke-eval`. Removing the flag comes later |
 | 3a | F115: edition and `cfg` once for each package, from the manifest that discovery read | No manifest is read while files are parsed; measured |
-| 3b | F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure` |
+| 3b | F112: the cost of finding one item does not grow with the crate | Growth near 0 for `lookup` and `neighbors` in `xtask measure`, for an item in a module of fixed size |
 | 3c | F116: status of a single loaded package shows new members | A failing test first |
 | 4 | Macro expansion ([design](design-macro-expansion.md), "Higher target") | On the 12 pinned crates every item of rustc is in the graph or named with its cause, and no `macro_rules!` is among the causes. |
 | 5 | Dependencies as full packages: each locked version parsed once, read-only, links across packages | Size, time and memory are measured before it is on by default. An ADR replaces ADR-003 |
@@ -95,3 +96,21 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   `fixture_nodes/src/structs.rs crate::structs::TupleStruct` and `fields_count: expected 3, found 2`. Unchanged: every test name, argument table and expected value (60 rows write a path as `vec![..]`; 20 module rows have one `module_def` in place of five fields). Same 511 / 19 / 12 as the baseline.
   Dropped: the second search by value, which could only find again what the ID had found, and could not fail on its own.
   Deliberate faults seen: wrong visibility and count in a row; a visitor that loses the attributes of structs; a new field without a rule (E0277); a new field with one (E0063 in six rows). My first try at the visitor fault changed `visit_item_struct` for `not(cfg_eval)`, which is not compiled: a leftover of a feature that is always on, to look at when flags are removed.
+- 2026-12-29: **Review of tasks 1 and 1a** by a new sub-agent, which read the code only. F113 accepted, F114 after fixes, the measuring tool and the documents not as they are. I checked its points in the code; these hold and are **task 1b**:
+  1. `xtask measure` prints `.` for a steady slowdown below 10% and says that this is noise. Show every change outside the spread.
+  2. The peak is the whole heap, loaded database included, so a step that newly needs 9 MB on top of 100 is not shown. Report the peak above the start of the step.
+  3. Growth of `neighbors` measures the size of its answer. Use an item in a module of fixed size.
+  4. `index rows` is the count of the separate `store` step, so rows lost in the app do not show. Count in the app's database, also after rescans. Growth by allocated bytes too.
+  5. Two places in the TUI drop the error of an unreadable member. Globs with more than one `*` are refused, though Cargo takes them: an ignored test, and the owner is asked about a dependency for globs.
+  6. Added tasks lacked answers to some of the five questions (below).
+  Not run for F114: all downloaded packages. To be done with 1b.
+  Cost of F114 corrected: indexing reads each member's manifest twice more (`resolve_index_target`, then `parse_workspace`), not once.
+- Task checks completed. F112: the rules are my own of 2026-12-29 (`856b1cd99`), which start from the wanted item but walk down everything in its module; fits (rust-analyzer keeps names by module); flattens nothing if the module's own links are used; search, editing and tasks 4 and 5 depend on it. F115: no reason in the history; fits (one source, errors at the border); flattens nothing; parsing of every package depends on it.
+  F116: from `38409528c`, which added the status for each package; whether the condition is deliberate is not known. Stays on the list only if a failing test shows it.
+- 2026-12-29: The acceptance test of `xtask measure` was run again with separate builds and holds: storing `syn` 160 -> 1,940 ms, allocated bytes 16 times, seen on all six inputs. Small differences in time there mean nothing, since test builds ran beside it.
+- 2026-12-29: **Task 2, step 3, counts.** Rows give the fields, variants, parameters, generic parameters, methods, associated items and imports themselves, written by hand from the fixtures. Types are left to `type_relations_v2`; spans and hashes are still to do.
+  Before: `parameter_count: 3`. After: `param("a"), param("b"), param("op")`. The parser was right in every row; three mistakes were mine (a `where Self: Sized` that I missed, a field behind a feature that is off, a bound).
+  The 4 alias tests and the union test run again with `typed_type_graph` (step 4 in part): all 9 unions of the fixture have rows, from entries that the author had prepared as comments. The union test expected names such as `i_field_IntOrFloat`, which the parser no longer makes; now `i`.
+  Deliberate faults in the parser: discriminants dropped, `self` not marked, field visibility wrong: 49 tests fail and name the field. With counts alone none of the three could be seen.
+  Seen in the rows, to add to the fixture in step 5: no parameter is `mut`, no generic parameter has a default, no lifetime has a bound. Lost by the parser: doc comments of enum variants, and `where T: 'a`.
+  syn_parser: lib 80 / 1 / 0, mod 525 / 19 / 12 (was 511 / 19 / 12); no test that passed before fails.

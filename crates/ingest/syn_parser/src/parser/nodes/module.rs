@@ -49,7 +49,7 @@ pub struct ModuleNode {
     pub docstring: Option<String>,
     /// Import statements (`use ...;`, `extern crate ...;`) found directly within this module.
     /// Populated during the visitor phase.
-    #[expected(imports_count: usize = Vec::len)]
+    #[expected(imports: Vec<String> = expected::visible_names)]
     pub imports: Vec<ImportNode>,
     /// List ofImportNodeIds that are re-exported (`pub use`) from this module.
     /// Populated during the resolution phase (ModuleTree processing).

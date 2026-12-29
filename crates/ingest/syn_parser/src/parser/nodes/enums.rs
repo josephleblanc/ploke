@@ -21,12 +21,10 @@ pub struct EnumNode {
     #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(variants_count: usize = Vec::len)]
     pub variants: Vec<VariantNode>,
-    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
@@ -53,8 +51,9 @@ impl HasAttributes for EnumNode {
 // Removed the macro invocation for VariantNodeInfo
 
 // Represents a variant in an enum
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct VariantNode {
+    #[expected(skip = "rows of an enum give its variants by place")]
     pub id: VariantNodeId, // Use typed ID
     pub name: String,
     pub fields: Vec<FieldNode>,

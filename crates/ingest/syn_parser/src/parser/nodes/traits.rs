@@ -24,16 +24,15 @@ pub struct TraitNode {
     #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(methods_count: usize = Vec::len)]
+    #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
-    #[expected(skip = "not compared yet")]
+    #[expected(assoc_consts: Vec<String> = expected::const_names)]
     pub assoc_consts: Vec<AssocConstNode>,
-    #[expected(skip = "not compared yet")]
+    #[expected(assoc_types: Vec<String> = expected::type_names)]
     pub assoc_types: Vec<AssocTypeNode>,
-    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(super_traits_count: usize = Vec::len)]
@@ -41,7 +40,7 @@ pub struct TraitNode {
     /// Trait-position bounds declared on associated types, e.g.
     /// `trait TimeZone { type Offset: Offset; }`.
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(associated_type_bounds: Vec<String> = expected::bounded_types)]
     pub associated_type_bounds: Vec<AssociatedTypeBound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,

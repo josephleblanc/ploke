@@ -674,14 +674,13 @@ Two causes, read in the code: every file is parsed and linked again, and `differ
 *Not changed: how changes are found is parked by the owner.* Options for that talk, not worked out: compare only the tables' rows that belong to files whose hash changed, plus the links; keep the parsed files in memory between rescans;
 or the owner's plan of a kept module skeleton with synthetic and canonical IDs. rust-analyzer keeps a summary of each file ("item tree") and parses only the changed file again, but computes names for the crate anew when a file's items change.
 
-**F112. The cost of finding one item grows with the crate.** `graph_resolve_exact` for a function in the crate root: 0.9 ms in `semver`, 33 ms in a generated crate of 400 files; allocations grow by the power 0.95 of the number of files. `neighbors` the same (0.94).
+**F112. The cost of finding one item grows with the crate.** `graph_resolve_exact` for a function in the crate root: 0.9 ms in `semver`, 33 ms in a generated crate of 400 files; allocations grow by the power 0.95 of the number of files. `neighbors` the same (0.94). *Corrected 2026-12-29:* the figure for `neighbors` is no evidence. The function measured is in the crate root next to all `mod` items, so the answer itself has 400 siblings. To be measured on an item in a small module.
 The rules walk from the module down through everything in it (`item_rules`, `ABOVE_WANTED_RULES`) and `READ_LINKS_ONCE` reads all links. *Not looked into yet.* rust-analyzer keeps a map from name to item for each module.
 
-**F113. Parsing grows faster than the number of files.** Allocations grow by the power 1.37 between 100 and 400 equal files, measured with `cargo xtask measure`. Something is done again for each file. *Not looked into yet.*
+**F113. Parsing grows faster than the number of files.** Allocations grow by the power 1.37 between 100 and 400 equal files, measured with `cargo xtask measure`. Something is done again for each file. *Fixed 2026-12-29:* `debug_mod_stack` runs for each `mod` line and made a text of all modules so far, also when that log is off. Now it returns first unless the log is on. Growth 1.37 -> 1.23; with 400 files 27% fewer allocations while parsing and 16% while indexing. Time: no difference that can be told from noise. No test guards it but the measurement.
 
 **F114. A package with a `[workspace]` section of its own is not indexed.** `resolve_index_target` (`ploke-tui/src/parser.rs`) and `parse_workspace` take only the packages listed in `members`. Cargo always counts the package of the same `Cargo.toml`
 as a member too. With no other members nothing is stored, without an error; with members the root package is missing. *Proved 2026-12-29* with `semver` and an empty `[workspace]`. First in the queue, since items are lost without a message.
-*Cause of F113, 2026-12-29:* `debug_mod_stack` runs for each `mod` line and makes a text of all modules so far, also when that log is off. The cost grows with the square of the `mod` lines in a file. Now it returns first unless the log is on.
 
 **F115. `Cargo.toml` is read again for each file.** `crate_effective_edition_inner` (`parser/visitor/mod.rs`) parses the manifest for the edition, once for each file, and `ActiveCfg` with its default features is built once for each file too.
 An unreadable manifest gives no edition, without an error. Discovery has the parsed manifest already. *Not fixed yet.*
@@ -690,3 +689,5 @@ An unreadable manifest gives no edition, without an error. Discovery has the par
 the root package would still lose one without a message.
 
 **F116. Workspace status with one loaded package does not look for new members.** `collect_workspace_status_report` compares with the manifest only if more than one package is loaded. *Read, not proved. Not fixed.*
+
+*F114, limits found by the review of 2026-12-29:* `members` with `crates/*/*` or `crates/**` is not expanded (one `*`, last part only), and since F114 this also stops the parsing of selected packages and the status. `workspace_root_from_pwd` and `resolve_loaded_crate_target` drop the error of an unreadable member (`.ok()`), so the user hears that the target is missing. Path dependencies under the old spelling `[dev_dependencies]` may be missed: not checked. *Task 1b.*

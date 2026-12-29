@@ -104,7 +104,7 @@ lazy_static! {
             visibility: VisibilityKind::Public, // Visibility of the `mod ...;` statement
             attributes: vec![],
             docstring: None,
-            imports_count: 0, // Declarations should have 0 imports
+            imports: vec![], // Declarations should have 0 imports
             exports_count: 0,
             tracking_hash_check: true, // Declarations have a tracking hash
             module_def: ExpectedModuleKind::Declaration,
@@ -119,7 +119,7 @@ lazy_static! {
             visibility: VisibilityKind::Inherited, // File-level module definitions have inherited visibility
             attributes: vec![],
             docstring: None,
-            imports_count: 0, // No imports directly in top_pub_mod.rs
+            imports: vec![], // No imports directly in top_pub_mod.rs
             exports_count: 0,
             tracking_hash_check: true, // File-level root module definitions don't have a separate tracking hash in current impl
             module_def: ExpectedModuleKind::FileBased {
@@ -138,7 +138,7 @@ lazy_static! {
             visibility: VisibilityKind::Inherited,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -148,7 +148,7 @@ lazy_static! {
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -158,7 +158,7 @@ lazy_static! {
             visibility: VisibilityKind::Public,
             attributes: vec![new_path_attribute("custom_path/real_file.rs")],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -168,7 +168,7 @@ lazy_static! {
             visibility: VisibilityKind::Public,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -180,7 +180,7 @@ lazy_static! {
             visibility: VisibilityKind::Public,
             attributes: vec![], // cfg(test) is extracted to cfgs
             docstring: Some("An inline public module doc comment."),
-            imports_count: 1, // use std::collections::HashMap;
+            imports: vec!["HashMap"], // use std::collections::HashMap;
             exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Inline {
                 items_count: 5, // HashMap import, inline_pub_func, duplicate_name, inline_nested_priv decl, super_visible_inline decl
@@ -193,7 +193,7 @@ lazy_static! {
             visibility: VisibilityKind::Inherited,
             attributes: vec![],
             docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Inline {
                 items_count: 2, // inline_priv_func, inline_nested_pub decl
             },
@@ -205,7 +205,7 @@ lazy_static! {
             name: "top_priv_mod",
             path: vec!["crate", "top_priv_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/top_priv_mod.rs",
                 items_count: 4, // nested_pub_in_priv decl, nested_priv_in_priv decl, top_priv_func, top_priv_priv_func
@@ -218,7 +218,7 @@ lazy_static! {
             name: "crate_visible_mod",
             path: vec!["crate", "crate_visible_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/crate_visible_mod.rs",
                 items_count: 3, // crate_vis_func, nested_priv decl, nested_crate_vis decl
@@ -231,7 +231,7 @@ lazy_static! {
             name: "real_file", // Name from file stem due to #[path]
             path: vec!["crate", "custom_path", "real_file"], // Path from file system
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/custom_path/real_file.rs",
                 items_count: 2, // item_in_real_file, nested_in_real_file decl
@@ -244,7 +244,7 @@ lazy_static! {
             name: "example_mod",
             path: vec!["crate", "example_mod"],
             visibility: VisibilityKind::Inherited, attributes: vec![], docstring: None,
-            imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/mod.rs",
                 items_count: 6, // example_submod decl, example_private_submod decl, mod_sibling_one decl, mod_sibling_two decl, mod mod_sibling_private, item_in_example_mod
@@ -257,13 +257,13 @@ lazy_static! {
         // --- example_mod/mod.rs declarations ---
         m.insert("decl::example_mod_mod_rs::example_submod", ExpectedModuleNode {
             name: "example_submod", path: vec!["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
         m.insert("decl::example_mod_mod_rs::example_private_submod", ExpectedModuleNode {
             name: "example_private_submod", path: vec!["crate", "example_mod", "example_private_submod"], visibility: VisibilityKind::Inherited, // private mod
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -271,7 +271,7 @@ lazy_static! {
         // --- example_mod/example_submod/mod.rs definition ---
         m.insert("file::example_mod_example_submod_mod_rs::example_submod", ExpectedModuleNode {
             name: "example_submod", path: vec!["crate", "example_mod", "example_submod"], visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_submod/mod.rs",
                 items_count: 4, // submod_sibling_one, submod_sibling_private, submod_sibling_two, item_in_example_submod
@@ -289,7 +289,7 @@ lazy_static! {
             visibility: VisibilityKind::Public, // Crate root is implicitly public
             attributes: vec![], // Outer attributes of the crate, not file-level #![...]
             docstring: None, // Crate-level docstring is on file_docs
-            imports_count: 2, // use std::path::Path; pub use ... as reexported_func;
+            imports: vec!["Path", "reexported_func"], // use std::path::Path; pub use ... as reexported_func;
             exports_count: 0, // Phase 2, exports not populated yet
             tracking_hash_check: true, // File-level root
             module_def: ExpectedModuleKind::FileBased {
@@ -314,7 +314,7 @@ lazy_static! {
             name: "deeply_nested_mod",
             path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
             visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -324,7 +324,7 @@ lazy_static! {
             name: "deeply_nested_mod",
             path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod"],
             visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/mod.rs",
                 items_count: 2, // pub mod deeply_nested_file; fn item_in_deeply_nested_mod
@@ -339,7 +339,7 @@ lazy_static! {
             name: "deeply_nested_file",
             path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
             visibility: VisibilityKind::Public,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::Declaration,
             cfgs: vec![],
         });
@@ -349,7 +349,7 @@ lazy_static! {
             name: "deeply_nested_file",
             path: vec!["crate", "example_mod", "example_private_submod", "subsubmod", "subsubsubmod", "deeply_nested_mod", "deeply_nested_file"],
             visibility: VisibilityKind::Inherited,
-            attributes: vec![], docstring: None, imports_count: 0, exports_count: 0, tracking_hash_check: true,
+            attributes: vec![], docstring: None, imports: vec![], exports_count: 0, tracking_hash_check: true,
             module_def: ExpectedModuleKind::FileBased {
                 file_path: "file_dir_detection/src/example_mod/example_private_submod/subsubmod/subsubsubmod/deeply_nested_mod/deeply_nested_file.rs",
                 items_count: 1, // fn item_in_deeply_nested_file

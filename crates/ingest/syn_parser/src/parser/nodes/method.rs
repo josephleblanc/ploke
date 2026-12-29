@@ -19,14 +19,12 @@ pub struct MethodNode {
     #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(parameter_count: usize = Vec::len)]
     pub parameters: Vec<ParamData>,
     #[expected(return_type_is_some: bool = Option::is_some)]
     pub return_type: Option<OrdinaryTypeUseId>,
-    #[expected(generic_param_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,

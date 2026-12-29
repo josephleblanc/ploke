@@ -2,6 +2,7 @@
 
 // Imports mirrored from functions.rs, adjust as needed
 use crate::common::ParanoidArgs;
+use crate::common::rows::*;
 use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind; // Import TypeKind from ploke_core
@@ -21,8 +22,9 @@ lazy_static! {
             ExpectedStructNode {
                 name: "SampleStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 1, // Has one field: pub field: String
-                generic_params_count: 0,
+                fields: vec![field("field", VisibilityKind::Public)], // Has one field: pub field: String
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -36,8 +38,12 @@ lazy_static! {
             ExpectedStructNode {
                 name: "TupleStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 2,
-                generic_params_count: 0,
+                fields: vec![
+                    tuple_field(VisibilityKind::Public),
+                    tuple_field(VisibilityKind::Public),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -49,8 +55,9 @@ lazy_static! {
             ExpectedStructNode {
                 name: "UnitStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 0,
-                generic_params_count: 0,
+                fields: vec![],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -62,8 +69,9 @@ lazy_static! {
             ExpectedStructNode {
                 name: "GenericStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 1,
-                generic_params_count: 1,
+                fields: vec![field("field", VisibilityKind::Public)],
+                generic_params: vec![type_param("T", 0)],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -75,8 +83,9 @@ lazy_static! {
             ExpectedStructNode {
                 name: "AttributedStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 1,
-                generic_params_count: 0,
+                fields: vec![field("field", VisibilityKind::Public)],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![Attribute {
                     name: "derive".to_string(),
                     args: vec!["Debug".to_string()],
@@ -92,8 +101,9 @@ lazy_static! {
             ExpectedStructNode {
                 name: "DocumentedStruct",
                 visibility: VisibilityKind::Public,
-                fields_count: 1,
-                generic_params_count: 0,
+                fields: vec![field("field", VisibilityKind::Public)],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("This is a documented struct"),
                 tracking_hash_check: true,

@@ -23,12 +23,10 @@ pub struct StructNode {
     #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(fields_count: usize = Vec::len)]
     pub fields: Vec<FieldNode>,
-    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>, // Replace Vec<String>
     pub docstring: Option<String>,
@@ -48,10 +46,12 @@ impl StructNode {
 
 // Removed the macro invocation for FieldNodeInfo
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)] // Add derive
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct FieldNode {
+    #[expected(skip = "rows of an item give its fields by place")]
     pub id: FieldNodeId, // Use typed ID
     pub name: Option<String>,
+    #[expected(skip = "checked in type_relations_v2")]
     pub type_id: OrdinaryTypeUseId,
     pub visibility: VisibilityKind,
     pub attributes: Vec<Attribute>,

@@ -24,14 +24,12 @@ pub struct FunctionNode {
     #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(parameter_count: usize = Vec::len)]
     pub parameters: Vec<ParamData>,
     #[expected(return_type_is_some: bool = Option::is_some)]
     pub return_type: Option<OrdinaryTypeUseId>,
-    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
@@ -83,9 +81,10 @@ impl HasAttributes for FunctionNode {
 // }
 
 // Represents a parameter in a function
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
 pub struct ParamData {
     pub name: Option<String>,
+    #[expected(skip = "checked in type_relations_v2")]
     pub type_id: OrdinaryTypeUseId, // The ID of the parameter's type
     pub is_mutable: bool,
     pub is_self: bool,

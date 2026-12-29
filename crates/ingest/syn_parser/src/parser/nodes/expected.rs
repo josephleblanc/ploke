@@ -11,8 +11,12 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use super::{Attribute, ImportKind, ModuleKind};
-use crate::parser::types::VisibilityKind;
+use super::{
+    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, MethodNode, ModuleKind,
+};
+use crate::parser::types::{
+    AssociatedTypeBound, GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
+};
 
 /// A value of a node that differs from the row of a test table.
 #[derive(Clone, PartialEq, Eq)]
@@ -192,4 +196,101 @@ impl HasExpected for ModuleKind {
             _ => found.push(differs(at, expected, self)),
         }
     }
+}
+
+/// [`GenericParamNode`] in a test table. The types of bounds, defaults and constants are checked in
+/// `type_relations_v2`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExpectedGenericParam {
+    Type {
+        name: &'static str,
+        bounds_count: usize,
+        has_default: bool,
+    },
+    Lifetime {
+        name: &'static str,
+        bounds: Vec<&'static str>,
+    },
+    Const {
+        name: &'static str,
+    },
+}
+
+impl HasExpected for GenericParamNode {
+    type Expected = ExpectedGenericParam;
+
+    fn compare(&self, expected: &ExpectedGenericParam, at: &str, found: &mut Vec<Mismatch>) {
+        use ExpectedGenericParam as Row;
+        let place = |field| field_at(at, field);
+        match (&self.kind, expected) {
+            (
+                GenericParamKind::Type {
+                    name,
+                    bounds,
+                    default,
+                },
+                Row::Type {
+                    name: row_name,
+                    bounds_count,
+                    has_default,
+                },
+            ) => {
+                name.compare(row_name, &place("name"), found);
+                let count = bounds.len();
+                count.compare(bounds_count, &place("bounds_count"), found);
+                let some = default.is_some();
+                some.compare(has_default, &place("has_default"), found);
+            }
+            (
+                GenericParamKind::Lifetime { name, bounds },
+                Row::Lifetime {
+                    name: row_name,
+                    bounds: row_bounds,
+                },
+            ) => {
+                name.compare(row_name, &place("name"), found);
+                bounds.compare(row_bounds, &place("bounds"), found);
+            }
+            (GenericParamKind::Const { name, type_id: _ }, Row::Const { name: row_name }) => {
+                name.compare(row_name, &place("name"), found);
+            }
+            _ => found.push(differs(at, expected, &self.kind)),
+        }
+    }
+}
+
+// Functions for `#[expected(column: Type = function)]`.
+
+/// The names of methods, which have rows of their own.
+pub(super) fn method_names(methods: &[MethodNode]) -> Vec<String> {
+    methods.iter().map(|method| method.name.clone()).collect()
+}
+
+pub(super) fn const_names(constants: &[AssocConstNode]) -> Vec<String> {
+    let names = constants.iter().map(|constant| constant.name.clone());
+    names.collect()
+}
+
+pub(super) fn type_names(types: &[AssocTypeNode]) -> Vec<String> {
+    types.iter().map(|item| item.name.clone()).collect()
+}
+
+/// The names that imports give, which have rows of their own.
+pub(super) fn visible_names(imports: &[ImportNode]) -> Vec<String> {
+    let names = imports.iter().map(|import| import.visible_name.clone());
+    names.collect()
+}
+
+/// How many bounds each `where` predicate has. Their types are checked in `type_relations_v2`.
+pub(super) fn bound_counts(predicates: &[TypeWherePredicate]) -> Vec<usize> {
+    let counts = predicates.iter().map(|predicate| predicate.bounds.len());
+    counts.collect()
+}
+
+/// The associated type of each bound, whose own type is checked in `type_relations_v2`.
+pub(super) fn bounded_types(bounds: &[AssociatedTypeBound]) -> Vec<String> {
+    let names = bounds
+        .iter()
+        .map(|bound| bound.associated_type_name.clone());
+    names.collect()
 }

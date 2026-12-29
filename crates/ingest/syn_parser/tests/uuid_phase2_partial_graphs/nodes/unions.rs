@@ -1,22 +1,24 @@
 use crate::common::ParanoidArgs;
 use crate::common::find_type_node;
+use crate::common::rows::*;
 use crate::common::run_phase1_phase2;
-use anyhow::Ok;
+use crate::paranoid_test_fields_and_values;
 use anyhow::Result;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
+#[cfg(not(feature = "type_bearing_ids"))]
 use ploke_core::TypeKind;
 use std::collections::HashMap;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::GraphNode;
 use syn_parser::parser::nodes::ModDisc;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
-use syn_parser::parser::nodes::UnionNode;
 use syn_parser::parser::nodes::UnionNodeId;
+use syn_parser::parser::nodes::{Attribute, ExpectedFieldNode, ExpectedUnionNode};
+use syn_parser::parser::type_nodes::TypeNode;
 use syn_parser::parser::types::VisibilityKind;
 
-// This wil be useful once we actually use some better macro testing.
-// pub const LOG_TEST_UNION: &str = "log_test_union";
+pub const LOG_TEST_UNION: &str = "log_test_union";
 
 lazy_static! {
     static ref EXPECTED_UNION_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
@@ -35,110 +37,364 @@ lazy_static! {
                 expected_cfg: None,
             },
         );
-        // m.insert(
-        //     "crate::unions::SecretData",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "SecretData",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::CrateUnion",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "CrateUnion",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::DocumentedUnion",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "DocumentedUnion",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::GenericUnion",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "GenericUnion",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::ReprCUnion",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "ReprCUnion",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::UnionWithFieldAttr",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "UnionWithFieldAttr",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::InnerSecrect",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions", "inner"],
-        //         ident: "InnerSecrect",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::InnerPublic",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions", "inner"],
-        //         ident: "InnerPublic",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
-        // m.insert(
-        //     "crate::unions::UseInnerUnion",
-        //     ParanoidArgs {
-        //         fixture: fixture_name,
-        //         relative_file_path: rel_path,
-        //         expected_path: &["crate", "unions"],
-        //         ident: "UseInnerUnion",
-        //         item_kind: ItemKind::Union,
-        //         expected_cfg: None,
-        //     },
-        // );
+        m.insert(
+            "crate::unions::SecretData",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "SecretData",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::CrateUnion",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "CrateUnion",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::DocumentedUnion",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "DocumentedUnion",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::GenericUnion",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "GenericUnion",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::ReprCUnion",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "ReprCUnion",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::UnionWithFieldAttr",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions"],
+                ident: "UnionWithFieldAttr",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::InnerSecret",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions", "inner"],
+                ident: "InnerSecret",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m.insert(
+            "crate::unions::InnerPublic",
+            ParanoidArgs {
+                fixture: fixture_name,
+                relative_file_path: rel_path,
+                expected_path: &["crate", "unions", "inner"],
+                ident: "InnerPublic",
+                item_kind: ItemKind::Union,
+                expected_cfg: None,
+            },
+        );
+        m
+    };
+
+    static ref EXPECTED_UNION_DATA: HashMap<&'static str, ExpectedUnionNode> = {
+        let mut m = HashMap::new();
+        m.insert(
+            "crate::unions::IntOrFloat",
+            ExpectedUnionNode {
+                name: "IntOrFloat",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    field("i", VisibilityKind::Public),
+                    field("f", VisibilityKind::Public),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::SecretData",
+            ExpectedUnionNode {
+                name: "SecretData",
+                visibility: VisibilityKind::Inherited,
+                fields: vec![
+                    field("key", VisibilityKind::Inherited),
+                    field("flag", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::CrateUnion",
+            ExpectedUnionNode {
+                name: "CrateUnion",
+                visibility: VisibilityKind::Crate,
+                fields: vec![
+                    field("ptr", VisibilityKind::Inherited),
+                    field("offset", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::DocumentedUnion",
+            ExpectedUnionNode {
+                name: "DocumentedUnion",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    field("data", VisibilityKind::Inherited),
+                    field("id", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: Some("Documented public union"),
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::GenericUnion",
+            ExpectedUnionNode {
+                name: "GenericUnion",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    field("value", VisibilityKind::Inherited),
+                    field("raw", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![type_param("T", 0)],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::ReprCUnion",
+            ExpectedUnionNode {
+                name: "ReprCUnion",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    field("integer", VisibilityKind::Inherited),
+                    field("pointer", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![Attribute {
+                    name: "repr".to_string(),
+                    args: vec!["C".to_string()],
+                    value: None,
+                }],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::UnionWithFieldAttr",
+            ExpectedUnionNode {
+                name: "UnionWithFieldAttr",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    // `big_endian_data` is for big endian targets only.
+                    ExpectedFieldNode {
+                        cfgs: vec![r#"not (target_endian = "big")"#],
+                        ..field("little_endian_data", VisibilityKind::Inherited)
+                    },
+                    field("always_present", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::InnerSecret",
+            ExpectedUnionNode {
+                name: "InnerSecret",
+                visibility: VisibilityKind::Inherited,
+                fields: vec![
+                    field("a", VisibilityKind::Inherited),
+                    field("b", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
+        m.insert(
+            "crate::unions::InnerPublic",
+            ExpectedUnionNode {
+                name: "InnerPublic",
+                visibility: VisibilityKind::Public,
+                fields: vec![
+                    field("x", VisibilityKind::Inherited),
+                    field("y", VisibilityKind::Inherited),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash_check: true,
+                cfgs: vec![],
+            },
+        );
         m
     };
 }
 
 // --- Test Cases ---
+
+paranoid_test_fields_and_values!(
+    test_union_int_or_float_fields_and_values,
+    "crate::unions::IntOrFloat",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_secret_data_fields_and_values,
+    "crate::unions::SecretData",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_crate_union_fields_and_values,
+    "crate::unions::CrateUnion",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_documented_union_fields_and_values,
+    "crate::unions::DocumentedUnion",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_generic_union_fields_and_values,
+    "crate::unions::GenericUnion",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_repr_c_union_fields_and_values,
+    "crate::unions::ReprCUnion",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_field_attr_fields_and_values,
+    "crate::unions::UnionWithFieldAttr",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_inner_secret_fields_and_values,
+    "crate::unions::InnerSecret",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
+
+paranoid_test_fields_and_values!(
+    test_union_inner_public_fields_and_values,
+    "crate::unions::InnerPublic",
+    EXPECTED_UNION_ARGS,
+    EXPECTED_UNION_DATA,
+    syn_parser::parser::nodes::UnionNode,
+    syn_parser::parser::nodes::ExpectedUnionNode,
+    as_union,
+    LOG_TEST_UNION
+);
 
 #[test]
 fn test_union_node_int_or_float_paranoid() -> Result<()> {
@@ -185,14 +441,11 @@ fn test_union_node_int_or_float_paranoid() -> Result<()> {
     // Fields (i: i32, f: f32)
     assert_eq!(union_node.fields.len(), 2);
 
-    println!("{:#?}", union_node);
-    let mut field_count = 0_u8;
-    let parsed_field_name_i = str_to_field_name(union_node, "i", field_count);
     // Field i
     let field_i = union_node
         .fields
         .iter()
-        .find(|i| i.name.as_deref() == Some(&parsed_field_name_i))
+        .find(|i| i.name.as_deref() == Some("i"))
         .expect("Field 'i' not found");
     assert_eq!(
         field_i.visibility,
@@ -201,20 +454,18 @@ fn test_union_node_int_or_float_paranoid() -> Result<()> {
     );
     assert!(field_i.attributes.is_empty());
     let type_i = find_type_node(graph, field_i.type_id);
-    assert!(matches!(&type_i.kind, TypeKind::Named { path, .. } if path == &["i32"]));
-    field_count += 1;
+    assert!(matches!(type_i, TypeNode::Named(node) if node.path == ["i32"]));
 
     // Field f
-    let parsed_field_name_f = str_to_field_name(union_node, "f", field_count);
     let field_f = union_node
         .fields
         .iter()
-        .find(|f| f.name.as_deref() == Some(&parsed_field_name_f))
+        .find(|f| f.name.as_deref() == Some("f"))
         .expect("Field 'f' not found");
     assert_eq!(field_f.visibility, VisibilityKind::Public);
     assert!(field_f.attributes.is_empty());
     let type_f = find_type_node(graph, field_f.type_id);
-    assert!(matches!(&type_f.kind, TypeKind::Named { path, .. } if path == &["f32"]));
+    assert!(matches!(type_f, TypeNode::Named(node) if node.path == ["f32"]));
 
     // --- Paranoid Relation Checks ---
     let module_id = graph
@@ -259,17 +510,6 @@ fn test_union_node_int_or_float_paranoid() -> Result<()> {
         "Expected ModuleNode to have relation with field"
     );
     Ok(())
-}
-
-fn str_to_field_name(
-    union_node: &UnionNode,
-    simple_field_name: &str,
-    field_count: u8,
-) -> std::string::String {
-    let mut field_i_name = String::from(simple_field_name);
-    field_i_name.extend("_field_".chars().chain(union_node.name.as_str().chars()));
-    field_i_name.push(field_count.into());
-    field_i_name
 }
 
 #[test]

@@ -98,11 +98,12 @@
 
 #![cfg(test)]
 use crate::common::ParanoidArgs;
+use crate::common::rows::*;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 // TypeKind currently unused but kept for consistency
 use std::collections::HashMap;
-use syn_parser::parser::nodes::{Attribute, ExpectedEnumNode};
+use syn_parser::parser::nodes::{Attribute, ExpectedEnumNode, ExpectedVariantNode};
 use syn_parser::parser::types::VisibilityKind;
 // For new_test on ID types
 
@@ -214,8 +215,13 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "SampleEnum",
                 visibility: VisibilityKind::Public,
-                variants_count: 3,
-                generic_params_count: 0,
+                variants: vec![
+                    variant("Variant1", vec![]),
+                    variant("Variant2", vec![field("value", VisibilityKind::Inherited)]),
+                    variant("Variant3", vec![]),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum demonstrating struct-like variants."),
                 tracking_hash_check: true,
@@ -227,8 +233,9 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "SampleEnum1",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
+                variants: vec![variant("Variant1", vec![]), variant("Variant2", vec![])],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("A simple public enum with unit-like variants."),
                 tracking_hash_check: true,
@@ -240,8 +247,12 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "EnumWithData",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
+                variants: vec![
+                    variant("Variant1", vec![tuple_field(VisibilityKind::Inherited)]),
+                    variant("Variant2", vec![tuple_field(VisibilityKind::Inherited)]),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum demonstrating variants with unnamed (tuple) data."),
                 tracking_hash_check: true,
@@ -253,8 +264,9 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "DocumentedEnum",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
+                variants: vec![variant("Variant1", vec![]), variant("Variant2", vec![])],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum with a doc comment.\nThis is a documented enum"),
                 tracking_hash_check: true,
@@ -267,8 +279,9 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "PrivateEnum",
                 visibility: VisibilityKind::Inherited, // Default visibility
-                variants_count: 1,
-                generic_params_count: 0,
+                variants: vec![variant("A", vec![])],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -280,8 +293,9 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "CrateEnum",
                 visibility: VisibilityKind::Crate,
-                variants_count: 1,
-                generic_params_count: 0,
+                variants: vec![variant("B", vec![])],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash_check: true,
@@ -293,11 +307,18 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "EnumWithAttributesAndDiscriminants",
                 visibility: VisibilityKind::Public,
-                variants_count: 4,
-                // NOTE: Discriminant values (e.g., Up = 1) are not checked by ExpectedEnumNode.
-                // NOTE: Attributes on variants (e.g., #[allow(dead_code)] on Down) are not checked.
-                // NOTE: Doc comments on variants are not checked.
-                generic_params_count: 0,
+                variants: vec![
+                    ExpectedVariantNode { discriminant: Some("1"), ..variant("Up", vec![]) },
+                    ExpectedVariantNode {
+                        attributes: vec![Attribute { name: "allow".to_string(), args: vec!["dead_code".to_string()], value: None }],
+                        ..variant("Down", vec![])
+                    },
+                    ExpectedVariantNode { discriminant: Some("10"), ..variant("Left", vec![]) },
+                    variant("Right", vec![]),
+                ],
+                // NOTE: `VariantNode` has no doc comment, so that of `Right` is lost.
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![Attribute {
                     name: "repr".to_string(),
                     args: vec!["u16".to_string()],
@@ -313,11 +334,23 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "EnumWithMixedVariants",
                 visibility: VisibilityKind::Public,
-                variants_count: 4,
-                // NOTE: Specific fields within variants (tuple or struct-like) are not checked.
-                // NOTE: CFG attributes on fields within variants are not checked.
-                // NOTE: Doc comments on variants are not checked.
-                generic_params_count: 0,
+                variants: vec![
+                    variant("Simple", vec![]),
+                    variant("TupleMulti", vec![
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                    ]),
+                    variant("StructMulti", vec![
+                        field("id", VisibilityKind::Inherited),
+                        // `name` needs `enum_field_feature`, which is off.
+                        field("active", VisibilityKind::Inherited),
+                    ]),
+                    variant("UnitWithDoc", vec![]),
+                ],
+                // NOTE: `VariantNode` has no doc comment, so that of `UnitWithDoc` is lost.
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum with various variant kinds for detailed field parsing (though not fully checked by ExpectedEnumNode yet)."),
                 tracking_hash_check: true,
@@ -330,8 +363,12 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "JustTypeGeneric",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
+                variants: vec![
+                    variant("VariantA", vec![tuple_field(VisibilityKind::Inherited)]),
+                    variant("VariantB", vec![tuple_field(VisibilityKind::Inherited)]),
+                ],
+                generic_params: vec![type_param("A", 0), type_param("B", 0)],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing type generics."),
                 tracking_hash_check: true,
@@ -343,8 +380,12 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "JustLifetimeGeneric",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
+                variants: vec![
+                    variant("VariantX", vec![tuple_field(VisibilityKind::Inherited)]),
+                    variant("VariantY", vec![tuple_field(VisibilityKind::Inherited)]),
+                ],
+                generic_params: vec![lifetime_param("x"), lifetime_param("y")],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing lifetime generics."),
                 tracking_hash_check: true,
@@ -356,8 +397,12 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "JustConstGeneric",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
+                variants: vec![
+                    variant("VariantX", vec![tuple_field(VisibilityKind::Inherited)]),
+                    variant("VariantY", vec![tuple_field(VisibilityKind::Inherited)]),
+                ],
+                generic_params: vec![const_param("X"), const_param("Y")],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing const generics."),
                 tracking_hash_check: true,
@@ -369,8 +414,9 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "JustWhereClause",
                 visibility: VisibilityKind::Public,
-                variants_count: 1,
-                generic_params_count: 1, // NOTE: Where clause details are not checked by ExpectedEnumNode
+                variants: vec![variant("Data", vec![tuple_field(VisibilityKind::Inherited)])],
+                generic_params: vec![type_param("T", 0)],
+                where_bounds: vec![1], // `T: Copy`
                 attributes: vec![],
                 docstring: Some("Enum solely for testing a simple where clause."),
                 tracking_hash_check: true,
@@ -383,8 +429,21 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "OnlyTupleVariants",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
+                variants: vec![
+                    variant("Point", vec![
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                    ]),
+                    variant("Color", vec![
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                        tuple_field(VisibilityKind::Inherited),
+                    ]),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field tuple variants."),
                 tracking_hash_check: true,
@@ -396,8 +455,19 @@ lazy_static! {
             ExpectedEnumNode {
                 name: "OnlyStructVariants",
                 visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
+                variants: vec![
+                    variant("User", vec![
+                        field("id", VisibilityKind::Inherited),
+                        field("username", VisibilityKind::Inherited),
+                    ]),
+                    variant("Product", vec![
+                        field("sku", VisibilityKind::Inherited),
+                        field("price", VisibilityKind::Inherited),
+                        field("in_stock", VisibilityKind::Inherited),
+                    ]),
+                ],
+                generic_params: vec![],
+                where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field struct variants."),
                 tracking_hash_check: true,

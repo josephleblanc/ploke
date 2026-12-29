@@ -5,9 +5,10 @@ use std::path::Path;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::{GraphAccess, GraphNode};
-use syn_parser::parser::nodes::expected::{HasExpected, Mismatch};
+use syn_parser::parser::nodes::expected::{ExpectedGenericParam, HasExpected, Mismatch};
 use syn_parser::parser::nodes::{AnyNodeId, MethodNode};
 use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::parser::types::VisibilityKind;
 
 use super::*;
 
@@ -106,4 +107,68 @@ fn assert_same<N: HasExpected>(node: &N, row: &N::Expected, place: &str) {
     node.compare(row, "", &mut found);
     let lines: Vec<String> = found.iter().map(|m| format!("\n  {m}")).collect();
     assert!(found.is_empty(), "{place}{}", lines.concat());
+}
+
+// Short forms for the rows. A row with more than these say uses `..field("name", visibility)`.
+
+pub fn field(name: &'static str, visibility: VisibilityKind) -> ExpectedFieldNode {
+    ExpectedFieldNode {
+        name: Some(name),
+        ..tuple_field(visibility)
+    }
+}
+
+pub fn tuple_field(visibility: VisibilityKind) -> ExpectedFieldNode {
+    ExpectedFieldNode {
+        name: None,
+        visibility,
+        attributes: vec![],
+        cfgs: vec![],
+    }
+}
+
+pub fn variant(name: &'static str, fields: Vec<ExpectedFieldNode>) -> ExpectedVariantNode {
+    ExpectedVariantNode {
+        name,
+        fields,
+        discriminant: None,
+        attributes: vec![],
+        cfgs: vec![],
+    }
+}
+
+pub fn param(name: &'static str) -> ExpectedParamData {
+    ExpectedParamData {
+        name: Some(name),
+        is_mutable: false,
+        is_self: false,
+    }
+}
+
+/// `self` or `&self`.
+pub fn self_param() -> ExpectedParamData {
+    ExpectedParamData {
+        is_self: true,
+        ..param("self")
+    }
+}
+
+/// `bounds_count` leaves out the bounds of a `where` clause.
+pub fn type_param(name: &'static str, bounds_count: usize) -> ExpectedGenericParam {
+    ExpectedGenericParam::Type {
+        name,
+        bounds_count,
+        has_default: false,
+    }
+}
+
+pub fn lifetime_param(name: &'static str) -> ExpectedGenericParam {
+    ExpectedGenericParam::Lifetime {
+        name,
+        bounds: vec![],
+    }
+}
+
+pub fn const_param(name: &'static str) -> ExpectedGenericParam {
+    ExpectedGenericParam::Const { name }
 }

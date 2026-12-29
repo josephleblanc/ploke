@@ -26,10 +26,9 @@ pub struct TypeAliasNode {
     pub visibility: VisibilityKind,
     #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
     pub type_id: OrdinaryTypeUseId, // The ID of the aliased type
-    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(skip = "not compared yet")]
+    #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,

@@ -71,6 +71,7 @@
 #![cfg(test)]
 
 use crate::common::ParanoidArgs;
+use crate::common::rows::*;
 use crate::common::run_phases_and_collect;
 use crate::paranoid_test_fields_and_values; // For EXPECTED_FUNCTIONS_ARGS
 use lazy_static::lazy_static;
@@ -102,8 +103,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("p")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -114,8 +116,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("s")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -126,8 +129,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("a")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -138,8 +142,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("r")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -150,8 +155,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("r")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
         });
@@ -162,8 +168,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 3,
-            generic_params_count: 0,
+            parameters: vec![param("a"), param("b"), param("op")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -174,8 +181,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("p")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -186,8 +194,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("p")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
         });
@@ -198,8 +207,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("obj")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
         });
@@ -210,8 +220,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("arg")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
         });
@@ -222,8 +233,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 0,
-            generic_params_count: 0,
+            parameters: vec![],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -234,8 +246,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 0,
-            generic_params_count: 0,
+            parameters: vec![],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: false, // Returns implicit unit
             body_is_some: true,
         });
@@ -247,8 +260,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("point")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true, // returns bool
             body_is_some: true,
         });
@@ -260,8 +274,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 2,
-            generic_params_count: 2,
+            parameters: vec![param("first"), param("unused_param")],
+            generic_params: vec![type_param("T", 2), type_param("S", 2)],
+            where_bounds: vec![],
             return_type_is_some: true, // returns T
             body_is_some: true,
         });
@@ -273,8 +288,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 3,
-            generic_params_count: 0,
+            parameters: vec![param("func_param"), param("x"), param("y")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true, // returns i32
             body_is_some: true,
         });
@@ -286,8 +302,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 0,
-            generic_params_count: 0,
+            parameters: vec![],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true, // returns MathOperation
             body_is_some: true,
         });
@@ -299,8 +316,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("point")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true, // returns bool
             body_is_some: true,
         });
@@ -312,8 +330,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 2,
-            generic_params_count: 2,
+            parameters: vec![param("first"), param("unused_param")],
+            generic_params: vec![type_param("T", 2), type_param("S", 2)],
+            where_bounds: vec![],
             return_type_is_some: true, // returns T
             body_is_some: true,
         });
@@ -325,8 +344,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("p")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -338,8 +358,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("s")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });
@@ -351,8 +372,9 @@ lazy_static! {
             docstring: None,
             cfgs: vec![],
             tracking_hash_check: true,
-            parameter_count: 1,
-            generic_params_count: 0,
+            parameters: vec![param("a")],
+            generic_params: vec![],
+            where_bounds: vec![],
             return_type_is_some: true,
             body_is_some: true,
         });

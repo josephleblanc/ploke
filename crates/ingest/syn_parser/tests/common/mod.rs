@@ -9,6 +9,8 @@ use std::path::{self, Path};
 use syn_parser::TestIds;
 use syn_parser::error::SynParserError; // Import directly from ploke_core
 use syn_parser::parser::graph::{CodeGraph, GraphAccess}; // Added GraphNode
+#[cfg(feature = "typed_type_graph")]
+use syn_parser::parser::type_nodes::TypeNode;
 #[cfg(not(feature = "typed_type_graph"))]
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
@@ -286,6 +288,16 @@ pub fn find_type_node(graph: &CodeGraph, type_id: TypeId) -> &TypeNode {
         .iter()
         .find(|tn| tn.id == type_id)
         .unwrap_or_else(|| panic!("TypeNode not found for TypeId: {}", type_id))
+}
+
+/// Helper to find a TypeNode by its ID. Panics if not found.
+#[cfg(feature = "typed_type_graph")]
+pub fn find_type_node(graph: &CodeGraph, type_id: impl Into<AnyTypeId>) -> &TypeNode {
+    let type_id = type_id.into();
+    let mut nodes = graph.type_graph.iter();
+    nodes
+        .find(|node| node.id() == type_id)
+        .unwrap_or_else(|| panic!("TypeNode not found for {type_id:?}"))
 }
 
 #[derive(Debug, Clone)]
