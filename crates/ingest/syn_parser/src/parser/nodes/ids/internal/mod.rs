@@ -213,7 +213,7 @@ use crate::parser::types::{GenericParamKind, GenericParamNode};
 use crate::utils::{LogStyle, LogStyleDebug};
 use cozo::{DataValue, UuidWrapper};
 use log::debug;
-use ploke_core::{IdTrait, NodeId, TypeKind};
+use ploke_core::{IdTrait, NodeId};
 use uuid::Uuid;
 // Removed IdConversionError import
 use std::convert::TryFrom;
@@ -229,8 +229,8 @@ pub use type_families::{
 pub(in crate::parser) use type_ids::StructuralTypeId;
 pub use type_ids::{
     ArrayTypeId, FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId,
-    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, TraitBoundTypeId,
-    TraitObjectTypeId, TupleTypeId, TypeIdRefinementError,
+    NeverTypeId, ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, SyntaxNode,
+    TraitBoundTypeId, TraitObjectTypeId, TupleTypeId, TypeSyntax,
 };
 
 // NOTE: WIP, turn this into macro for, e.g. FunctionNodeId, StructNodeId, etc
@@ -486,53 +486,6 @@ impl GeneratesAnyNodeId for VisitorState {
     }
     fn current_module_path(&self) -> &[String] {
         &self.current_module_path
-    }
-}
-
-pub(in crate::parser) trait GenerateTypeId {
-    /// Helper to generate a synthetic NodeId using the current visitor state.
-    /// Uses the last ID pushed onto `current_primary_defn_scope` as the parent scope ID.
-    /// Accepts the calculated hash bytes of the effective CFG strings.
-    fn generate_type_id(&self, type_kind: &TypeKind, related_types: &[TypeId]) -> TypeId;
-}
-impl GenerateTypeId for VisitorState {
-    /// Generates the `TypeId::Synthetic` for a parsed item. This `TypeId`, while not necessarily
-    /// unique (for example `ExampleStruct(usize, usize)`), it should prevent false positives and
-    /// false negatives. A false positive could arise in large part due to renaming of imported
-    /// types, or through the use of type aliases. As such, it is necessary to use the `NodeId` of
-    /// the parent context in the generation of the `TypeId` here.
-    ///
-    /// The parent_scope is included as a chain of all of the following:
-    ///     - primary scope definition: the immediate primary node (e.g. impl, function, struct,
-    ///     etc) parent's NodeId
-    ///     - associated scope definition: the immediate associated node parent (if present), e.g. a method
-    ///     - secondary scope definition: the immediate secondary node parent (if present), e.g. field
-    fn generate_type_id(&self, type_kind: &TypeKind, related_types: &[TypeId]) -> TypeId {
-        // 2. Get the current parent scope ID from the state.
-        //    Assume it's always present because the root module ID is pushed first.
-        let parent_scope_id = self.current_primary_defn_scope.iter()
-            .copied()
-            .map(|pid| pid.as_any())
-            .chain(
-                self.current_assoc_defn_scope.iter()
-                    .map(|aid| aid.as_any())
-            )
-            .chain(
-                self.current_secondary_defn_scope.iter()
-                    .map(|sid| sid.as_any())
-            )
-            .last().expect(
-            "Invalid State: Visitor.self's current_primary_defn_scope should not be empty during type processing",
-        );
-        // 3. Generate the new Synthetic Type ID using structural info AND parent scope
-
-        TypeId::generate_synthetic(
-            self.crate_namespace,
-            &self.current_file_path,
-            type_kind,                 // Pass the determined TypeKind
-            related_types,             // Pass the determined related TypeIds
-            parent_scope_id.base_id(), // NOTE: This used to be an Option for no good reason
-        )
     }
 }
 
@@ -1079,6 +1032,11 @@ impl Default for TryFromSelfScopeOwnerError {
     }
 }
 
+/// Error type for failed `TypeScopeId` conversions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, thiserror::Error)]
+#[error("TypeScopeId variant mismatch")]
+pub struct TryFromTypeScopeError;
+
 /// Error type for failed `InitializerId` conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, thiserror::Error)]
 #[error("InitializerId variant mismatch")]
@@ -1293,6 +1251,31 @@ define_category_enum!(
         (AssocType, AssocTypeNodeId, ItemKind::AssocType),
         (AssocConst, AssocConstNodeId, ItemKind::AssocConst),
         (GenericParam, GenericParamNodeId, ItemKind::GenericParam),
+    ]
+);
+
+define_category_enum!(
+    #[doc = "Represents the innermost item whose names a type sees, which is part of the ID of the type node."]
+    #[doc = ""]
+    #[doc = "Files are parsed alone, so what a name means is not known yet, and `T` in two functions or `Foo` in two modules must not share a node."]
+    #[doc = ""]
+    #[doc = "Items that bring no names of their own are not here: a type in an enum variant sees what the enum sees, and the type of an associated const what the `impl` sees. A free const or static is here for the block in its value, which can have items; its own type is outside of it."]
+    TypeScopeId,
+    TryFromTypeScopeError,
+    ItemKind,
+    [
+        (Module, ModuleNodeId, ItemKind::Module),
+        (Const, ConstNodeId, ItemKind::Const),
+        (Static, StaticNodeId, ItemKind::Static),
+        (Function, FunctionNodeId, ItemKind::Function),
+        (Struct, StructNodeId, ItemKind::Struct),
+        (Enum, EnumNodeId, ItemKind::Enum),
+        (Union, UnionNodeId, ItemKind::Union),
+        (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias),
+        (Trait, TraitNodeId, ItemKind::Trait),
+        (Impl, ImplNodeId, ItemKind::Impl),
+        (Method, MethodNodeId, ItemKind::Method),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
     ]
 );
 

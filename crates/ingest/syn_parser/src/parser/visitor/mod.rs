@@ -21,6 +21,8 @@ mod code_visitor;
 mod code_visitor_syn1;
 mod state;
 mod supported_syntax;
+#[cfg(test)]
+mod type_id_tests;
 mod type_processing;
 mod type_processing_syn1;
 
@@ -33,10 +35,8 @@ use crate::{
     discovery::CrateContext,
     error::SynParserError,
     parser::{
-        diagnostics::TRACE_TARGET_INVARIANTS,
-        graph::UnparsedFile,
-        nodes::{ModuleNodeInfo, PrimaryNodeId},
-        relations::SyntacticRelation,
+        diagnostics::TRACE_TARGET_INVARIANTS, graph::UnparsedFile, nodes::ModuleNodeInfo,
+        relations::SyntacticRelation, type_nodes::TypeConflict,
     },
     resolve::{module_files::declared_files, module_tree::PathNormalize},
     utils::{LOG_TARGET_RELS, LogStyle, LogStyleDebug},
@@ -717,6 +717,27 @@ fn undecided_names(
     conditions.iter().flat_map(names).collect()
 }
 
+/// Why a file has no graph.
+#[derive(Debug, thiserror::Error)]
+pub enum FileError {
+    /// The source cannot be read, or not represented.
+    #[error(transparent)]
+    Syntax(#[from] syn::Error),
+    /// A fault of this crate. The graph would say something wrong about one of the types.
+    #[error(transparent)]
+    TypeConflict(#[from] Box<TypeConflict>),
+}
+
+impl FileError {
+    #[track_caller]
+    fn in_file(self, path: PathBuf) -> SynParserError {
+        match self {
+            Self::Syntax(error) => SynParserError::syn_parse_in_file(path, error),
+            Self::TypeConflict(conflict) => SynParserError::TypeConflict { path, conflict },
+        }
+    }
+}
+
 /// Analyze a file using syn1 (for Rust 2015 edition)
 fn analyze_file_phase2_syn1(
     file_content: String,
@@ -725,7 +746,7 @@ fn analyze_file_phase2_syn1(
     crate_namespace: Uuid,
     logical_module_path: Vec<String>,
     crate_context: &crate::discovery::CrateContext,
-) -> Result<ParsedCodeGraph, syn::Error> {
+) -> Result<ParsedCodeGraph, FileError> {
     use super::nodes::ModuleKind;
 
     // Parse with syn1
@@ -810,8 +831,8 @@ fn analyze_file_phase2_syn1(
         .modules
         .push(ModuleNode::new(root_module_info));
 
-    let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
-    state.current_primary_defn_scope.push(root_module_pid);
+    let root_module_id = state.code_graph.modules[0].id;
+    state.enter_primary(root_module_id);
 
     // Create and run syn1 visitor
     let mut visitor = code_visitor_syn1::CodeVisitor::new(&mut state);
@@ -821,7 +842,7 @@ fn analyze_file_phase2_syn1(
 
     Ok(ParsedCodeGraph {
         file_path,
-        graph: state.code_graph,
+        graph: state.finish()?,
         crate_namespace,
         // Only target roots carry the context; `set_root_context` adds it to them.
         crate_context: None,
@@ -841,7 +862,7 @@ pub fn analyze_file_phase2(
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
     crate_context: &crate::discovery::CrateContext,
-) -> Result<ParsedCodeGraph, syn::Error> {
+) -> Result<ParsedCodeGraph, FileError> {
     // Consider a more specific Phase2Error later
 
     use super::nodes::ModuleKind;
@@ -965,10 +986,10 @@ pub fn analyze_file_phase2(
         .modules
         .push(ModuleNode::new(root_module_info));
 
-    let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
+    let root_module_id = state.code_graph.modules[0].id;
 
     // Default parent scope for top-level items visited next.
-    state.current_primary_defn_scope.push(root_module_pid);
+    state.enter_primary(root_module_id);
 
     // 4. Create and run the visitor
     let mut visitor = code_visitor::CodeVisitor::new(&mut state);
@@ -1021,7 +1042,7 @@ validate_unique_rels = <deferred>", file_path.display());
     //     }
     // }
 
-    let mut parsed = ParsedCodeGraph::new(file_path, crate_namespace, state.code_graph);
+    let mut parsed = ParsedCodeGraph::new(file_path, crate_namespace, state.finish()?);
     parsed.undecided_cfgs = undecided_cfgs;
     Ok(parsed)
 }
@@ -1034,7 +1055,7 @@ pub fn analyze_file_phase2(
     package_path: PackagePath,
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
-) -> Result<ParsedCodeGraph, syn::Error> {
+) -> Result<ParsedCodeGraph, FileError> {
     // Consider a more specific Phase2Error later
 
     use super::nodes::ModuleKind;
@@ -1135,10 +1156,10 @@ pub fn analyze_file_phase2(
         .modules
         .push(ModuleNode::new(root_module_info));
 
-    let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
+    let root_module_id = state.code_graph.modules[0].id;
 
     // Default parent scope for top-level items visited next.
-    state.current_primary_defn_scope.push(root_module_pid);
+    state.enter_primary(root_module_id);
 
     // 4. Create and run the visitor
     let mut visitor = code_visitor::CodeVisitor::new(&mut state);
@@ -1177,7 +1198,7 @@ pub fn analyze_file_phase2(
     Ok(ParsedCodeGraph::new(
         file_path,
         crate_namespace,
-        state.code_graph,
+        state.finish()?,
     ))
 }
 
@@ -1393,7 +1414,7 @@ fn parse_input(
         crate_context,
     )
     .map_err(|error| {
-        let error = SynParserError::syn_parse_in_file(input.file_path.clone(), error);
+        let error = error.in_file(input.file_path.clone());
         if !input.is_optional {
             return error;
         }

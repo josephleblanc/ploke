@@ -37,9 +37,8 @@ impl VisitorState {
     ) -> AssocConstNode {
         let id = self.assoc_id(&item, ItemKind::AssocConst);
         let id: AssocConstNodeId = id.try_into().expect("the kind gives the type of the ID");
-        self.current_assoc_defn_scope.push(id.into());
+        // Without a scope of its own: a const has no names that its type could see.
         let type_id = get_or_create_type(self, ty);
-        self.current_assoc_defn_scope.pop();
         AssocConstNode {
             id,
             name: item.name,
@@ -63,11 +62,11 @@ impl VisitorState {
     ) -> AssocTypeNode {
         let id = self.assoc_id(&item, ItemKind::AssocType);
         let id: AssocTypeNodeId = id.try_into().expect("the kind gives the type of the ID");
-        self.current_assoc_defn_scope.push(id.into());
+        self.enter_assoc(id);
         let type_id = ty.map(|ty| get_or_create_type(self, ty));
         let generic_params = self.process_generics(generics);
         let where_predicates = self.process_where_predicates(generics);
-        self.current_assoc_defn_scope.pop();
+        self.leave_assoc();
         AssocTypeNode {
             id,
             name: item.name,

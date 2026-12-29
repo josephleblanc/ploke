@@ -4,7 +4,10 @@ use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
-use crate::parser::nodes::{AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId};
+use crate::parser::nodes::{
+    AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId, TypeScopeId,
+};
+use crate::parser::type_nodes::TypeConflict;
 use crate::parser::type_slots::TraitTypeUseId;
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
@@ -17,7 +20,7 @@ use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::calculate_cfg_hash_bytes;
-use super::type_processing::{get_or_create_trait_bound_type, get_or_create_type};
+use super::type_processing::{TypeNodes, get_or_create_trait_bound_type, get_or_create_type};
 
 use {
     crate::parser::nodes::ParamData, ploke_core::TrackingHash, std::collections::HashMap,
@@ -44,6 +47,9 @@ pub struct VisitorState {
     pub(crate) current_secondary_defn_scope: Vec<SecondaryNodeId>,
     /// Stack tracking the NodeId of the current primary node definition scope (e.g., struct, fn, impl, trait)
     pub(crate) current_assoc_defn_scope: Vec<AssociatedItemNodeId>,
+    /// The items around the present place whose names a type can see, the innermost last.
+    pub(super) type_scopes: Vec<TypeScopeId>,
+    pub(super) type_nodes: TypeNodes,
     /// The combined raw CFG strings inherited from the current scope (file, module, struct, field, etc.)
     pub(crate) current_scope_cfgs: Vec<String>,
     /// Stack to save/restore `current_scope_cfgs` when entering/leaving scopes.
@@ -84,7 +90,7 @@ impl VisitorState {
             code_graph: CodeGraph {
                 functions: Vec::new(),
                 defined_types: Vec::new(),
-                type_graph: Vec::new(),
+                type_graph: Vec::new(), // Filled by `finish`
                 impls: Vec::new(),
                 traits: Vec::new(),
                 relations: Vec::new(),
@@ -109,10 +115,46 @@ impl VisitorState {
             cfg_stack: Vec::new(),
             current_secondary_defn_scope: Vec::new(),
             current_assoc_defn_scope: Vec::new(),
+            type_scopes: Vec::new(),
+            type_nodes: TypeNodes::default(),
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             repeats: HashMap::new(),
         }
+    }
+
+    /// Enters an item that can have others inside it, or whose names its types see.
+    pub(super) fn enter_primary<I>(&mut self, id: I)
+    where
+        I: Copy + Into<PrimaryNodeId> + Into<TypeScopeId>,
+    {
+        self.current_primary_defn_scope.push(id.into());
+        self.type_scopes.push(id.into());
+    }
+
+    pub(super) fn leave_primary(&mut self) -> Option<PrimaryNodeId> {
+        self.type_scopes.pop();
+        self.current_primary_defn_scope.pop()
+    }
+
+    /// Enters an associated item whose names its types see.
+    pub(super) fn enter_assoc<I>(&mut self, id: I)
+    where
+        I: Copy + Into<AssociatedItemNodeId> + Into<TypeScopeId>,
+    {
+        self.current_assoc_defn_scope.push(id.into());
+        self.type_scopes.push(id.into());
+    }
+
+    pub(super) fn leave_assoc(&mut self) -> Option<AssociatedItemNodeId> {
+        self.type_scopes.pop();
+        self.current_assoc_defn_scope.pop()
+    }
+
+    /// The graph of the file, with its type nodes.
+    pub(super) fn finish(mut self) -> Result<CodeGraph, Box<TypeConflict>> {
+        self.code_graph.type_graph = self.type_nodes.finish()?;
+        Ok(self.code_graph)
     }
 
     /// Records a macro call in the place of an item. In a function body it is a statement, which is not

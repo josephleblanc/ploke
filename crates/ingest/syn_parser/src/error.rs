@@ -17,6 +17,7 @@ use thiserror::Error;
 use crate::parser::graph::{ClashingItem, ParsedCodeGraph};
 use crate::parser::nodes::{ModuleNode, NodeError};
 use crate::parser::relations::SyntacticRelation;
+use crate::parser::type_nodes::TypeConflict;
 use ploke_core::ItemKind; // Import ItemKind
 
 /// Errors specific to the CodeVisitor processing.
@@ -172,6 +173,13 @@ pub enum SynParserError {
         source_span: Option<SourceSpan>,
         emission_site: DiagnosticSite,
         backtrace: Arc<Backtrace>,
+    },
+
+    /// Two different types in a file have the same ID, so that the graph could keep only one of them.
+    #[error("{conflict} (file: {})", path.display())]
+    TypeConflict {
+        path: PathBuf,
+        conflict: Box<TypeConflict>,
     },
 
     /// An invalid state or inconsistency within the visitor or graph was detected.
@@ -514,6 +522,7 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::OptionalFile(file) => file.error.diagnostic_kind(),
             SynParserError::Discovery(err) => err.diagnostic_kind(),
             SynParserError::Syn { .. } => "syn_parse",
+            SynParserError::TypeConflict { .. } => "type_conflict",
             SynParserError::InternalState(_) => "internal_state",
             SynParserError::DuplicateNode(_) => "duplicate_node",
             SynParserError::SharedId { .. } => "shared_id",
@@ -579,6 +588,7 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::OptionalFile(file) => file.error.diagnostic_source_path(),
             SynParserError::Discovery(err) => err.diagnostic_source_path(),
             SynParserError::Syn { source_path, .. } => Some(source_path.as_path()),
+            SynParserError::TypeConflict { path, .. } => Some(path.as_path()),
             _ => None,
         }
     }
@@ -616,6 +626,10 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::Syn { source_path, .. } => vec![DiagnosticField {
                 key: "source_path",
                 value: source_path.display().to_string(),
+            }],
+            SynParserError::TypeConflict { path, .. } => vec![DiagnosticField {
+                key: "source_path",
+                value: path.display().to_string(),
             }],
             _ => Vec::new(),
         }

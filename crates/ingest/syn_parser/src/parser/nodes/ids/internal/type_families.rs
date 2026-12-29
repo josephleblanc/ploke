@@ -133,6 +133,7 @@ use super::{
     TraitObjectTypeId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId,
 };
 use crate::parser::nodes::ids::StructuralTypeId;
+use crate::parser::type_nodes::{Encoder, TypeEncoding};
 use ploke_core::{IdTrait, ItemKind, TypeId};
 use serde::{Deserialize, Serialize};
 use std::error::Error;
@@ -259,6 +260,13 @@ macro_rules! define_structural_type_family {
             }
         }
 
+        impl TypeEncoding for $Family {
+            /// The kind is in the hash that the UUID is.
+            fn encode(&self, encoder: &mut Encoder) {
+                self.base_id().uuid().encode(encoder);
+            }
+        }
+
         impl IdTrait for $Family {
             #[inline]
             fn uuid(&self) -> uuid::Uuid {
@@ -353,6 +361,13 @@ macro_rules! define_structural_type_family {
                         Self::$Variant(id) => id.base_id(),
                     )+
                 }
+            }
+        }
+
+        impl TypeEncoding for $Family {
+            /// The kind is in the hash that the UUID is.
+            fn encode(&self, encoder: &mut Encoder) {
+                self.base_id().uuid().encode(encoder);
             }
         }
 
@@ -906,6 +921,8 @@ define_node_type_target_family!(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::nodes::{ModuleNodeId, SyntaxNode, TypeSyntax};
+    use crate::parser::type_nodes::{NamedType, NeverType, TraitBoundType};
     use ploke_core::NodeId;
     use uuid::Uuid;
 
@@ -913,24 +930,32 @@ mod tests {
         NodeId::Synthetic(Uuid::nil())
     }
 
+    fn node_id<S: TypeSyntax>(syntax: S) -> S::Id {
+        SyntaxNode::new(ModuleNodeId::create(synthetic_node_id()).into(), syntax).id()
+    }
+
+    fn named_id() -> NamedTypeId {
+        node_id(NamedType {
+            path: vec!["Example".into()],
+            is_fully_qualified: false,
+            qualified_self: None,
+            qualified_trait: None,
+            arguments: Vec::new(),
+        })
+    }
+
+    fn bound_id() -> TraitBoundTypeId {
+        node_id(TraitBoundType {
+            path: vec!["Display".into()],
+            is_fully_qualified: false,
+            arguments: Vec::new(),
+        })
+    }
+
     #[test]
     fn type_source_round_trips_named_and_trait_bound_ids() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let bound = TraitBoundTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::TraitBound {
-                path: vec!["Display".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("trait-bound kind should refine");
+        let named = named_id();
+        let bound = bound_id();
 
         let named_src = TypeSourceId::from(named);
         let bound_src = TypeSourceId::from(bound);
@@ -944,19 +969,8 @@ mod tests {
 
     #[test]
     fn any_type_accepts_all_structural_type_wrappers() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let never = NeverTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Never,
-        )
-        .expect("never kind should refine");
+        let named = named_id();
+        let never = node_id(NeverType);
 
         let named_any = AnyTypeId::from(named);
         let never_any = AnyTypeId::from(never);
@@ -968,22 +982,8 @@ mod tests {
 
     #[test]
     fn ordinary_type_use_excludes_trait_bound_syntax() {
-        let named = NamedTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::Named {
-                path: vec!["Example".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("named kind should refine");
-        let bound = TraitBoundTypeId::try_refine(
-            TypeId::Synthetic(Uuid::new_v4()),
-            &ploke_core::TypeKind::TraitBound {
-                path: vec!["Display".into()],
-                is_fully_qualified: false,
-            },
-        )
-        .expect("trait-bound kind should refine");
+        let named = named_id();
+        let bound = bound_id();
 
         let ordinary = OrdinaryTypeUseId::from(named);
 
