@@ -15,6 +15,7 @@ mod modules;
 mod statics;
 mod structs;
 mod traits;
+// With the feature, `src/parser/visitor/item_types.rs` checks the types of aliases and unions.
 #[cfg(not(feature = "typed_type_graph"))]
 mod type_alias;
 #[cfg(not(feature = "typed_type_graph"))]

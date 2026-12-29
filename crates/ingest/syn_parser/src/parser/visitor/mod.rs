@@ -19,6 +19,8 @@ mod cfg_evaluator;
 pub use cfg_evaluator::ActiveCfg;
 mod code_visitor;
 mod code_visitor_syn1;
+#[cfg(test)]
+mod item_types;
 mod own_spans;
 mod signatures;
 mod state;
