@@ -6,7 +6,9 @@
 //! 2015, which has its own visitor, and for 2021; a failure shows both.
 
 use cozo::DataValue;
-use ploke_db::{Database, TypeUseCoordinate, TypeUseRole, to_uuid};
+use ploke_db::{
+    Database, TypeContextRelation, TypeContextSeed, TypeUseCoordinate, TypeUseRole, to_uuid,
+};
 
 fn stored(edition: &str, lib: &str) -> Database {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -185,6 +187,32 @@ fn assoc_bound_owner() {
     let script = r#"?[name] := *type_use{owner_id, role: "AssociatedTypeBound" @ 'NOW'},
         *assoc_type{id: owner_id, name @ 'NOW'}"#;
     assert_eq!(rows(lib, script), [["Out"]; 2]);
+}
+
+/// The declaration decides, not the name.
+#[test]
+fn const_param_of_alias() {
+    let lib = "pub struct Row<const N: usize>;
+pub struct Plain<T>(T);
+pub type Line<const N: usize> = Row<N>;
+pub type ConstGenericNone<T> = Plain<T>;
+";
+    for edition in ["2015", "2021"] {
+        let db = stored(edition, lib);
+        let relations = |alias: &str| {
+            let script = format!(r#"?[id] := *type_alias{{id, name: "{alias}" @ 'NOW'}}"#);
+            let id = to_uuid(&db.raw_query(&script).expect("alias").rows[0][0]).unwrap();
+            let found = db.expand_type_context(TypeContextSeed::Owner(id), Default::default());
+            let found = found.expect("related types").into_iter();
+            found.map(|found| found.relation).collect::<Vec<_>>()
+        };
+        assert_eq!(relations("Line"), [TypeContextRelation::ConstGenericAlias]);
+        assert_eq!(
+            relations("ConstGenericNone"),
+            [TypeContextRelation::AliasExpansion; 2],
+            "the struct and the parameter"
+        );
+    }
 }
 
 /// Where the type `Foo` is used.
