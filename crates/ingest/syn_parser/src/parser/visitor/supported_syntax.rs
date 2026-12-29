@@ -6,6 +6,9 @@
 use cfg_expr::Expression;
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
+use syn::Token;
+use syn::parse::{ParseStream, Parser};
+use syn::punctuated::Punctuated;
 
 use super::cfg_evaluator::parse_condition;
 use crate::parser::utils::convert_attribute_syn1_to_syn2;
@@ -56,6 +59,15 @@ impl Check {
         }
     }
 
+    /// `syn` reads `use<'a>` in the bounds of an item, and only an `impl` type may have it.
+    fn reject_captures(&mut self, bounds: &Punctuated<syn::TypeParamBound, Token![+]>) {
+        for bound in bounds {
+            if matches!(bound, syn::TypeParamBound::PreciseCapture(_)) {
+                self.reject(bound, "unsupported bound");
+            }
+        }
+    }
+
     fn finish(self) -> Result<Vec<Expression>, syn::Error> {
         self.error.map_or(Ok(self.conditions), Err)
     }
@@ -73,6 +85,24 @@ pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Vec<Expression>, syn:
     let mut check = Check::default();
     syn1::visit::Visit::visit_file(&mut check, file);
     check.finish()
+}
+
+/// The bound in `~const Tr`, which `syn` returns as plain tokens.
+pub(super) fn tilde_const_bound(tokens: &TokenStream) -> Option<syn::TraitBound> {
+    let parse = |input: ParseStream| {
+        let content;
+        let (paren_token, input) = if input.peek(syn::token::Paren) {
+            (Some(syn::parenthesized!(content in input)), &content)
+        } else {
+            (None, input)
+        };
+        input.parse::<Token![~]>()?;
+        input.parse::<Token![const]>()?;
+        let mut bound: syn::TraitBound = input.parse()?;
+        bound.paren_token = paren_token;
+        Ok(bound)
+    };
+    parse.parse2(tokens.clone()).ok()
 }
 
 /// An item of an `extern` block, if the graph can represent it. `syn` returns `safe fn` as plain tokens.
@@ -111,6 +141,26 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
 
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
         self.check_cfg(attribute);
+    }
+
+    fn visit_type_param_bound(&mut self, bound: &'ast syn::TypeParamBound) {
+        let syn::TypeParamBound::Verbatim(tokens) = bound else {
+            return syn::visit::visit_type_param_bound(self, bound);
+        };
+        match tilde_const_bound(tokens) {
+            Some(bound) => syn::visit::visit_trait_bound(self, &bound),
+            None => self.reject(bound, "unsupported bound"),
+        }
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        self.reject_captures(&item.supertraits);
+        syn::visit::visit_item_trait(self, item);
+    }
+
+    fn visit_trait_item_type(&mut self, item: &'ast syn::TraitItemType) {
+        self.reject_captures(&item.bounds);
+        syn::visit::visit_trait_item_type(self, item);
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
@@ -169,7 +219,10 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
     }
 
     fn visit_trait_bound(&mut self, bound: &'ast syn1::TraitBound) {
-        self.require::<syn::TraitBound>(bound.to_token_stream(), "unsupported trait bound");
+        // `syn` 2 reads the parentheses with the list of bounds.
+        let mut inner = bound.clone();
+        inner.paren_token = None;
+        self.require::<syn::TraitBound>(inner.to_token_stream(), "unsupported trait bound");
         syn1::visit::visit_trait_bound(self, bound);
     }
 
@@ -200,6 +253,31 @@ mod tests {
         let error = check_file_syn1(&file).unwrap_err();
         assert_eq!(error.to_string(), "unsupported attribute: `# [cfg unix]`");
         assert_eq!(error.span().start().line, 3);
+    }
+
+    /// `syn` refuses most of these, but not all.
+    #[test]
+    fn captured_names_are_only_for_impl() {
+        let is_accepted =
+            |source: &str| syn::parse_file(source).is_ok_and(|file| check_file(&file).is_ok());
+        assert!(is_accepted("fn f<'a>() -> impl Send + use<'a> {}"));
+        for source in [
+            "trait Tr: use<> {}",
+            "trait Tr { type Out: use<>; }",
+            "fn f<T: use<>>() {}",
+            "fn f<T>() where T: use<> {}",
+            "fn f(_: &dyn use<>) {}",
+            "fn f(_: impl Tr<Out: use<>>) {}",
+        ] {
+            assert!(!is_accepted(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn edition_2015_refuses_tilde_const() {
+        let file = syn1::parse_file("fn f<T: ~const Tr>() {}\n").unwrap();
+        let error = check_file_syn1(&file).unwrap_err();
+        assert_eq!(error.to_string(), "unsupported type: `~ const Tr`");
     }
 
     #[test]

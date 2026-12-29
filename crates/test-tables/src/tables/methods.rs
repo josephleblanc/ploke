@@ -1484,7 +1484,8 @@ fn rows() -> Vec<Row<MethodNode>> {
                 parameters: vec![self_param(), param("unit")],
                 generic_params: vec![
                     lifetime_param("b", vec!["a"]),
-                    type_param("U", 1),
+                    // `Into<u8> + 'b`.
+                    type_param("U", 2),
                     const_param("M"),
                 ],
                 where_predicates: vec![where_predicate(1), where_predicate(1)],

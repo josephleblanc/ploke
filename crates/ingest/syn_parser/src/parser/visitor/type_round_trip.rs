@@ -21,61 +21,40 @@ use super::type_processing::{get_or_create_type, typed_tests::test_state};
 use super::type_processing_syn1;
 use crate::parser::nodes::AnyTypeId;
 use crate::parser::type_nodes::{
-    ArrayType, Bound, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
-    LifetimeName, MacroType, NamedType, NeverType, ParenType, PathSegment, QualifiedSelf,
-    RawPointerType, ReferenceType, SegmentArguments, SliceType, TraitBoundType, TraitObjectType,
-    TupleType, TypeNode, TypePath,
+    ArrayType, Bound, Captured, ConstText, FunctionType, GenericArg, ImplTraitType, InferredType,
+    LifetimeName, MacroBrackets, MacroType, NamedType, NeverType, ParenType, PathSegment,
+    QualifiedSelf, RawPointerType, ReferenceType, SegmentArguments, SliceType, TraitBoundType,
+    TraitObjectType, TupleType, TypeNode, TypePath,
 };
 use crate::parser::type_slots::OrdinaryTypeUseId;
 
 /// A part of a type that its node does not have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
-    MaybeBound,
-    BoundBinder,
-    LifetimeBound,
-    Captures,
-    ConstBound,
     PointerBinder,
     ParamName,
     Variadic,
-    BoundParens,
     LastPlus,
     ParamAttribute,
-    MacroDelimiter,
 }
 
 impl Loss {
-    const ALL: [Self; 12] = [
-        Self::MaybeBound,
-        Self::BoundBinder,
-        Self::LifetimeBound,
-        Self::Captures,
-        Self::ConstBound,
+    const ALL: [Self; 5] = [
         Self::PointerBinder,
         Self::ParamName,
         Self::Variadic,
-        Self::BoundParens,
         Self::LastPlus,
         Self::ParamAttribute,
-        Self::MacroDelimiter,
     ];
 
     /// The part, and the step of `design-type-ids-wren.md` that is to keep it.
     fn label(self) -> &'static str {
         match self {
-            Self::MaybeBound => "step 4: `?` of `?Sized`",
-            Self::BoundBinder => "step 4: `for<'a>` of a bound",
-            Self::LifetimeBound => "step 4: `'a` in `dyn Tr + 'a`",
-            Self::Captures => "step 4: `use<'a>` in `impl Tr + use<'a>`",
-            Self::ConstBound => "step 4: `~const Tr` in `Tr<Item: ~const Tr>`",
             Self::PointerBinder => "step 5: `for<'a>` of a function pointer",
             Self::ParamName => "step 5: the name of a parameter of a function pointer",
             Self::Variadic => "step 5: `...` of a function pointer",
-            Self::BoundParens => "no step: parentheses around a bound",
             Self::LastPlus => "no step: `+` at the end of the bounds",
             Self::ParamAttribute => "no step: an attribute in a function pointer",
-            Self::MacroDelimiter => "no step: the kind of brackets of a macro",
         }
     }
 }
@@ -88,21 +67,7 @@ impl Without<'_> {
         self.0.contains(&loss)
     }
 
-    fn keep(&self, bounds: &mut Punctuated<TypeParamBound, Token![+]>, is_constraint: bool) {
-        let lost = |bound: &TypeParamBound| match bound {
-            TypeParamBound::Trait(_) => false,
-            TypeParamBound::Lifetime(_) => !is_constraint && self.has(Loss::LifetimeBound),
-            TypeParamBound::PreciseCapture(_) => self.has(Loss::Captures),
-            _ => self.has(Loss::ConstBound),
-        };
-        if bounds.iter().any(lost) {
-            let is_open = bounds.trailing_punct();
-            let kept = std::mem::take(bounds).into_iter();
-            *bounds = kept.filter(|bound| !lost(bound)).collect();
-            if is_open {
-                bounds.push_punct(Default::default());
-            }
-        }
+    fn bounds(&self, bounds: &mut Punctuated<TypeParamBound, Token![+]>) {
         if self.has(Loss::LastPlus) {
             bounds.pop_punct();
         }
@@ -175,39 +140,19 @@ impl VisitMut for Without<'_> {
         visit_mut::visit_type_bare_fn_mut(self, pointer);
     }
 
-    fn visit_trait_bound_mut(&mut self, bound: &mut syn::TraitBound) {
-        if self.has(Loss::MaybeBound) {
-            bound.modifier = syn::TraitBoundModifier::None;
-        }
-        if self.has(Loss::BoundBinder) {
-            bound.lifetimes = None;
-        }
-        if self.has(Loss::BoundParens) {
-            bound.paren_token = None;
-        }
-        visit_mut::visit_trait_bound_mut(self, bound);
-    }
-
     fn visit_type_trait_object_mut(&mut self, object: &mut syn::TypeTraitObject) {
-        self.keep(&mut object.bounds, false);
+        self.bounds(&mut object.bounds);
         visit_mut::visit_type_trait_object_mut(self, object);
     }
 
     fn visit_type_impl_trait_mut(&mut self, ty: &mut syn::TypeImplTrait) {
-        self.keep(&mut ty.bounds, false);
+        self.bounds(&mut ty.bounds);
         visit_mut::visit_type_impl_trait_mut(self, ty);
     }
 
     fn visit_constraint_mut(&mut self, constraint: &mut syn::Constraint) {
-        self.keep(&mut constraint.bounds, true);
+        self.bounds(&mut constraint.bounds);
         visit_mut::visit_constraint_mut(self, constraint);
-    }
-
-    fn visit_type_macro_mut(&mut self, ty: &mut syn::TypeMacro) {
-        if self.has(Loss::MacroDelimiter) {
-            ty.mac.delimiter = syn::MacroDelimiter::Paren(Default::default());
-        }
-        visit_mut::visit_type_macro_mut(self, ty);
     }
 }
 
@@ -325,17 +270,32 @@ impl Printer {
             TypeNode::TraitObject(node) => {
                 let TraitObjectType { dyn_token, bounds } = &**node;
                 let dyn_token = dyn_token.then(|| quote!(dyn));
-                let bounds = bounds.iter().map(|id| self.ty(*id));
-                quote!(#dyn_token #(#bounds)+*)
+                let bounds = self.bounds(bounds);
+                quote!(#dyn_token #bounds)
             }
             TypeNode::ImplTrait(node) => {
                 let ImplTraitType { bounds } = &**node;
-                let bounds = bounds.iter().map(|id| self.ty(*id));
-                quote!(impl #(#bounds)+*)
+                let bounds = self.bounds(bounds);
+                quote!(impl #bounds)
             }
             TypeNode::TraitBound(node) => {
-                let TraitBoundType { path } = &**node;
-                self.path(path)
+                let TraitBoundType {
+                    is_paren,
+                    is_tilde_const,
+                    is_maybe,
+                    binder,
+                    path,
+                } = &**node;
+                let is_tilde_const = is_tilde_const.then(|| quote!(~const));
+                let is_maybe = is_maybe.then(|| quote!(?));
+                let names = binder.iter().map(|LifetimeName(name)| life(name));
+                let binder = (!binder.is_empty()).then(|| quote!(for<#(#names),*>));
+                let path = self.path(path);
+                let bound = quote!(#is_tilde_const #is_maybe #binder #path);
+                match is_paren {
+                    true => quote!((#bound)),
+                    false => bound,
+                }
             }
             TypeNode::Paren(node) => {
                 let ParenType { inner } = &**node;
@@ -343,9 +303,17 @@ impl Printer {
                 quote!((#inner))
             }
             TypeNode::Macro(node) => {
-                let MacroType { name, tokens } = &**node;
+                let MacroType {
+                    name,
+                    brackets,
+                    tokens,
+                } = &**node;
                 let (name, tokens) = (code(name), code(tokens));
-                quote!(#name!(#tokens))
+                match brackets {
+                    MacroBrackets::Paren => quote!(#name!(#tokens)),
+                    MacroBrackets::Brace => quote!(#name!{#tokens}),
+                    MacroBrackets::Bracket => quote!(#name![#tokens]),
+                }
             }
         }
     }
@@ -415,17 +383,25 @@ impl Printer {
                 bounds,
             } => {
                 let name = named(name, arguments);
-                let bounds = bounds.iter().map(|bound| self.bound(bound));
-                quote!(#name: #(#bounds)+*)
+                let bounds = self.bounds(bounds);
+                quote!(#name: #bounds)
             }
         }
     }
 
-    fn bound(&self, bound: &Bound) -> TokenStream {
-        match bound {
+    fn bounds(&self, bounds: &[Bound]) -> TokenStream {
+        let bounds = bounds.iter().map(|bound| match bound {
             Bound::Trait(id) => self.ty(*id),
             Bound::Lifetime(LifetimeName(name)) => life(name),
-        }
+            Bound::Captures(captured) => {
+                let captured = captured.iter().map(|captured| match captured {
+                    Captured::Lifetime(LifetimeName(name)) => life(name),
+                    Captured::Param(name) => code(name),
+                });
+                quote!(use<#(#captured),*>)
+            }
+        });
+        quote!(#(#bounds)+*)
     }
 }
 
@@ -536,20 +512,17 @@ fn a_node_says_what_the_source_does() {
         ("unsafe extern \"C\" fn(u8, u16) -> u8", &[]),
         ("extern fn()", &[]),
         ("m!(a, b)", &[]),
-        (
-            "impl Tr<A: ?Sized + for<'a> Fn(&'a u8)>",
-            &[MaybeBound, BoundBinder],
-        ),
-        ("Box<dyn Tr + 'a>", &[LifetimeBound]),
-        ("impl Tr + use<'a, T>", &[Captures]),
-        ("impl Tr<A: ~const Other + Copy>", &[ConstBound]),
+        ("impl Tr<A: ?Sized + for<'a> Fn(&'a u8)>", &[]),
+        ("Box<dyn Tr + 'a>", &[]),
+        ("impl Tr + use<'a, T>", &[]),
+        ("impl Tr<A: ~const Other + Copy>", &[]),
         ("for<'a> fn(&'a u8)", &[PointerBinder]),
         ("fn(a: u8, _: u8)", &[ParamName]),
         ("unsafe extern \"C\" fn(u8, ...)", &[Variadic]),
-        ("dyn (Fn() -> u8) + Send", &[BoundParens]),
+        ("dyn (Fn() -> u8) + Send", &[]),
         ("dyn Send +", &[LastPlus]),
         ("fn(#[a] u8)", &[ParamAttribute]),
-        ("m![a, b]", &[MacroDelimiter]),
+        ("m![a, b]", &[]),
     ];
     for (source, expected) in cases {
         let ty: Type = syn::parse_str(source).unwrap_or_else(|e| panic!("{source}: {e}"));

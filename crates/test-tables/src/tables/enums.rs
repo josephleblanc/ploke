@@ -648,12 +648,13 @@ fn rows() -> Vec<Row<EnumNode>> {
                     lifetime_param("b", vec!["a"]),
                     ExpectedGenericParam::Type {
                         name: "T",
-                        bounds_count: 1,
+                        // `Clone + 'a`.
+                        bounds_count: 2,
                         default_is_some: true,
                     },
                     const_param("N"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about lifetimes is not in the node.
+                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
                 where_predicates: vec![where_predicate(2), where_predicate(1)],
                 attributes: vec![
                     Attribute {

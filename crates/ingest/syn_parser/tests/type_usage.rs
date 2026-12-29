@@ -14,9 +14,8 @@ use syn_parser::parser::nodes::{
     ImplNode, MethodNode, OrdinaryTypeUseId, ParamData, StaticNode, StructNode, TraitNode,
     TraitTypeSourceId, TypeAliasNode, TypeDefNode, UnionNode, VariantNode,
 };
-use syn_parser::parser::types::{
-    AssociatedTypeBound, GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate,
-};
+use syn_parser::parser::type_nodes::Bound;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate};
 use syn_parser::{GraphAccess, ParsedCodeGraph};
 use uuid::Uuid;
 
@@ -56,6 +55,15 @@ impl NamesTypes for OrdinaryTypeUseId {
 impl NamesTypes for TraitTypeSourceId {
     fn named_types(&self) -> Vec<AnyTypeId> {
         vec![(*self).into()]
+    }
+}
+
+impl NamesTypes for Bound {
+    fn named_types(&self) -> Vec<AnyTypeId> {
+        match self {
+            Self::Trait(id) => id.named_types(),
+            Self::Lifetime(_) | Self::Captures(_) => Vec::new(),
+        }
     }
 }
 
@@ -151,8 +159,6 @@ names_types! {
             id, name, span, visibility, is_mutable, value, attributes, docstring, tracking_hash, cfgs
         }
     TypeWherePredicate { subject, bounds } without {}
-    AssociatedTypeBound { bound_type_id }
-        without { bound_index }
 }
 
 /// Every UUID written in `value`.

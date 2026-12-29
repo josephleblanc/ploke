@@ -160,9 +160,10 @@ fn other_id(id: &Value) -> Value {
     }
 }
 
-/// A bound of an associated type: an ID and its place. As for an ID alone, the marks on the node say what checks it.
-fn is_type_bound(value: &Value) -> bool {
-    value.get("bound_type_id").is_some()
+/// `'a` in the bounds of a type, which a table counts with the traits there. `lifetime_bounds` in the tests of `ploke-db`
+/// compares the names.
+fn is_lifetime_bound(value: &Value) -> bool {
+    value.get("Lifetime").is_some_and(Value::is_string)
 }
 
 struct Changes {
@@ -262,7 +263,7 @@ impl Changes {
 
     fn collect_list(&mut self, list: &[Value], path: &str, pointer: &str, field: &str) {
         // Of a list of types a table only has the number, so a report names the list. That of `exports` is always 0.
-        let at = |index: usize, value: &Value| match is_id(value) || is_type_bound(value) {
+        let at = |index: usize, value: &Value| match is_id(value) || is_lifetime_bound(value) {
             true if !NODES.contains(&field) => Some(path.to_string()),
             _ => Some(format!("{path}[{index}]")),
         };
@@ -286,7 +287,7 @@ impl Changes {
         for (index, value) in list.iter().enumerate() {
             let pointer = format!("{pointer}/{index}");
             let path = format!("{path}[{index}]");
-            if is_type_bound(value) {
+            if is_lifetime_bound(value) {
                 continue;
             }
             // An attribute is compared as one value, and of an item that has a row only the name.

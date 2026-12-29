@@ -5,6 +5,7 @@ use crate::schema::secondary_nodes::{
     FieldNodeSchema, GenericConstNodeSchema, GenericLifetimeNodeSchema, GenericTypeNodeSchema,
     ParamNodeSchema,
 };
+use syn_parser::parser::type_nodes::Bound;
 
 pub(super) fn process_attributes(
     owner_id: AnyNodeId,
@@ -124,8 +125,11 @@ fn process_generic_params(
             default,
         } => {
             let schema = GenericTypeNodeSchema::SCHEMA;
-            let cozo_bounds: Vec<DataValue> =
-                bounds.into_iter().map(|t| t.to_cozo_uuid()).collect();
+            let cozo_bounds: Vec<DataValue> = bounds
+                .iter()
+                .filter_map(Bound::trait_id)
+                .map(|t| t.to_cozo_uuid())
+                .collect();
 
             let cozo_default = default.map_or(DataValue::Null, |t| t.to_cozo_uuid());
 

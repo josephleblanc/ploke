@@ -98,3 +98,13 @@ define_schema!(GenericConstNodeSchema {
     kind: "String",
     type_id: "Uuid",
 });
+
+// `'a` in the bounds of an item: `T: 'a`, `trait Tr: 'a`, `type Out: 'a;` and `where T: 'a`. The bounds of a lifetime are
+// in `generic_lifetime`. The place is the index among all bounds, which traits share by the `bound_index` of their
+// `type_use`. Before it comes the index of the predicate, if it is in a `where`.
+define_schema!(LifetimeBoundSchema {
+    "lifetime_bound" keyed_by [place],
+    owner_id: "Uuid",
+    place: "[Int]",
+    name: "String",
+});

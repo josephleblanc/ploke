@@ -183,8 +183,8 @@ fn rows() -> Vec<Row<TraitNode>> {
                     type_param("T", 2),
                     type_param("S", 2),
                 ],
-                // `T: 'a` has no trait, so it is not in the node.
-                where_predicates: vec![],
+                // `T: 'a`.
+                where_predicates: vec![where_predicate(1)],
                 ..plain(
                     "ComplexGenericTrait",
                     Public,
@@ -574,21 +574,22 @@ fn rows() -> Vec<Row<TraitNode>> {
                 methods: vec!["first", "second"],
                 assoc_consts: vec!["FIRST", "SECOND"],
                 assoc_types: vec!["One", "Two"],
-                // `T: Clone + 'a` has one trait. That `N` has a default is not in the node.
+                // That `N` has a default is not in the node.
                 generic_params: vec![
                     lifetime_param("a", vec![]),
                     lifetime_param("b", vec!["a"]),
                     ExpectedGenericParam::Type {
                         name: "T",
-                        bounds_count: 1,
+                        // `Clone + 'a`.
+                        bounds_count: 2,
                         default_is_some: true,
                     },
                     const_param("N"),
                 ],
-                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about lifetimes is not in the node.
+                // `T: Debug + Display` and `Option<T>: Clone`. A predicate about a lifetime is not in the node.
                 where_predicates: vec![where_predicate(2), where_predicate(1)],
-                // `Debug + Send`, without the `'a`.
-                super_traits_count: 2,
+                // `Debug + Send + 'a`.
+                super_traits_count: 3,
                 attributes: vec![attribute("must_use", &[]), attribute("allow", &["unused"])],
                 docstring: Some(
                     "Every kind of generic parameter and of item, attributes and a condition.",

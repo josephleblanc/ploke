@@ -13,14 +13,12 @@ use ploke_test_tables::fixtures::{FixtureFile, fixture_names};
 use ploke_test_tables::graphs::{self, Contents};
 use ploke_test_tables::names::Names;
 use ploke_test_tables::{parsed_fixture, relations};
-use serde_json::json;
 use syn_parser::discovery::run_discovery_phase;
 use syn_parser::parser::analyze_files_parallel;
-use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::relations::SyntacticRelation::ImportedBy;
 use syn_parser::{ModuleTree, ParsedCodeGraph};
 
-/// A value that the visitor for 2015 has wrong. For the trait of an impl, see [`with_named_traits`].
+/// A value that the visitor for 2015 has wrong.
 struct Fault {
     file: &'static str,
     /// How the item starts in the message.
@@ -51,6 +49,11 @@ const FAULTS: &[Fault] = &[
 ///
 /// `safe` is an error. For `unsafe`, see [`an_unsafe_extern_block_is_lost_in_edition_2015`].
 const UNKNOWN_WORDS: &[(&str, &str, &str)] = &[
+    (
+        "fixture_rare_items/src/bounds.rs",
+        "+ use<'a, T>",
+        "impl Sized + use<'a, T>",
+    ),
     ("fixture_rare_items/src/functions.rs", "safe", "safe fn"),
     (
         "fixture_rare_items/src/functions.rs",
@@ -177,37 +180,6 @@ fn names(fixture: &str) -> Names {
     names
 }
 
-/// `old` with the trait of each impl as a type with a name.
-///
-/// This is a known fault: the visitor for 2015 makes a trait bound of `Tr` in `impl Tr for S`, and the other one a named
-/// type, so that the same source has other types.
-fn with_named_traits(own: &CodeGraph, old: &CodeGraph) -> CodeGraph {
-    let mut value = serde_json::to_value(old).expect("a graph can be written");
-    for (index, node) in old.impls.iter().enumerate() {
-        let own = own.impls.iter().find(|own| own.id == node.id);
-        let Some((new, old)) = own.and_then(|own| own.trait_type.zip(node.trait_type)) else {
-            continue;
-        };
-        let (new, old) = (json!(new), json!(old));
-        let [new_id, old_id] = [&new["Named"], &old["TraitBound"]];
-        let is_fault = !new_id.is_null() && !old_id.is_null();
-        assert!(
-            is_fault,
-            "the types are {new} and {old}. If they are equal now, remove this"
-        );
-        let types = value["type_graph"].as_array_mut().expect("a list");
-        let mut bounds = types
-            .iter_mut()
-            .filter(|node| node["TraitBound"]["id"] == *old_id);
-        let bound = bounds.next().expect("the type of the trait");
-        let mut named = bound["TraitBound"].take();
-        named["id"] = new_id.clone();
-        *bound = json!({ "Named": named });
-        value["impls"][index]["trait_type"] = new;
-    }
-    serde_json::from_value::<CodeGraph>(value).expect("a graph")
-}
-
 #[test]
 fn both_visitors_give_the_same_graph() {
     let mut messages = String::new();
@@ -227,7 +199,7 @@ fn both_visitors_give_the_same_graph() {
                 .file_path
                 .strip_prefix(file)
                 .expect("a file of the copy");
-            let found = Contents::of([&with_named_traits(&own.graph, &old.graph)]);
+            let found = Contents::of([&old.graph]);
             let mut found = Contents::of([&own.graph]).differences(&found, &names);
             for fault in FAULTS.iter().filter(|fault| file.ends_with(fault.file)) {
                 let count = found.len();

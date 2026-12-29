@@ -12,7 +12,7 @@ use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::{GraphAccess, GraphNode};
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
-use syn_parser::parser::type_nodes::TypeNode;
+use syn_parser::parser::type_nodes::{Bound, Captured, MacroBrackets, TypeNode};
 use syn_parser::parser::types::{GenericParamNode, VisibilityKind};
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
@@ -24,6 +24,9 @@ variants!(TypeNodes: TypeNode {
     Named, Reference, Slice, Array, Tuple, Function, Never, Inferred, RawPointer, TraitObject, ImplTrait, TraitBound,
     Paren, Macro,
 });
+variants!(Bounds: Bound { Trait, Lifetime, Captures });
+variants!(CapturedNames: Captured { Lifetime, Param });
+variants!(Brackets: MacroBrackets { Paren, Brace, Bracket });
 variants!(MacroKinds: MacroKind { DeclarativeMacro, ProcedureMacro });
 variants!(ProcMacroKinds: ProcMacroKind { Derive, Attribute, Function });
 variants!(ModuleKinds: ModuleKind { FileBased, Inline, Declaration });
@@ -185,6 +188,41 @@ fn every_kind_of_type_node_occurs() {
         }
     });
     seen.assert_all(TypeNodes::ALL, &[]);
+}
+
+#[test]
+fn every_kind_of_bound_occurs() {
+    let bounds_of = |node: &TypeNode| match node {
+        TypeNode::TraitObject(node) => node.bounds.clone(),
+        TypeNode::ImplTrait(node) => node.bounds.clone(),
+        _ => Vec::new(),
+    };
+    let bounds = seen_in_files(|graph, add| {
+        for bound in graph.graph.type_graph.iter().flat_map(bounds_of) {
+            add(Bounds::name(&bound));
+        }
+    });
+    bounds.assert_all(Bounds::ALL, &[]);
+    let captured = seen_in_files(|graph, add| {
+        for bound in graph.graph.type_graph.iter().flat_map(bounds_of) {
+            if let Bound::Captures(names) = bound {
+                names.iter().for_each(|name| add(CapturedNames::name(name)));
+            }
+        }
+    });
+    captured.assert_all(CapturedNames::ALL, &[]);
+}
+
+#[test]
+fn every_kind_of_brackets_occurs() {
+    let seen = seen_in_files(|graph, add| {
+        for node in &graph.graph.type_graph {
+            if let TypeNode::Macro(node) = node {
+                add(Brackets::name(&node.brackets));
+            }
+        }
+    });
+    seen.assert_all(Brackets::ALL, &[]);
 }
 
 #[test]

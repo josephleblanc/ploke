@@ -167,7 +167,8 @@ fn rows() -> Vec<Row<AssocTypeNode>> {
                 bounds_count: 1,
                 type_id_is_some: false,
                 generic_params: vec![lifetime_param("p", vec![]), type_param("U", 1)],
-                where_predicates: vec![where_predicate(1)],
+                // `Self: 'p` and `U: Display`.
+                where_predicates: vec![where_predicate(1), where_predicate(1)],
                 attributes: vec![Attribute {
                     name: "allow".to_string(),
                     args: vec!["unused".to_string()],
@@ -197,7 +198,8 @@ fn rows() -> Vec<Row<AssocTypeNode>> {
                 bounds_count: 0,
                 type_id_is_some: true,
                 generic_params: vec![lifetime_param("p", vec![]), type_param("U", 1)],
-                where_predicates: vec![where_predicate(1)],
+                // `Self: 'p` and `U: Display`.
+                where_predicates: vec![where_predicate(1), where_predicate(1)],
                 attributes: vec![],
                 docstring: None,
                 tracking_hash: Some(HashOf::Source),
