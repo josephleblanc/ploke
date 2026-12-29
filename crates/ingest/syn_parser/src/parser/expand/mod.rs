@@ -32,7 +32,7 @@ use super::nodes::{
     CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
     ModuleNode, ModuleNodeId, PrimaryNodeId,
 };
-use super::visitor::{MadePlace, OpenFile, visit_made_items};
+use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
 use crate::parser::graph::CodeGraph;
 use crate::resolve::ModuleTreeError;
@@ -946,15 +946,13 @@ impl Walk {
                         steps.left.push(Entry::Call(call));
                         break;
                     };
-                    let step = self.call(call, question, meant, file, rules);
+                    let step = with_texts(|| self.call(call, question, meant, file, rules));
                     if step.is_some() {
                         steps.left.push(Entry::Step(Step::Made));
                     }
                     let first = steps.left.len();
                     steps.left.extend(file.take_entries());
                     steps.left[first..].reverse();
-                    // Nothing keeps a position of `proc_macro2`, and its thread would keep the text.
-                    proc_macro2::extra::invalidate_current_thread_spans();
                     step
                 }
             };

@@ -4,6 +4,7 @@ use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use std::{
+    cell::Cell,
     collections::{BTreeSet, HashMap, HashSet},
     hash::Hasher,
     sync::Arc,
@@ -1496,6 +1497,30 @@ static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildE
         threads.build()
     });
 
+/// Runs something that reads Rust text. `proc_macro2` keeps each text until the thread ends, and these threads
+/// do not end, so the texts are dropped after it. No span may be used after that: nodes and errors hold
+/// positions as numbers.
+///
+/// While a thread waits for others, such as those that help to hash a large file, it can begin to read another
+/// text. So only the end of the outermost call drops them.
+pub(crate) fn with_texts<T>(read: impl FnOnce() -> T) -> T {
+    thread_local! {
+        static DEPTH: Cell<usize> = const { Cell::new(0) };
+    }
+    struct Reading;
+    impl Drop for Reading {
+        fn drop(&mut self) {
+            DEPTH.set(DEPTH.get() - 1);
+            if DEPTH.get() == 0 {
+                proc_macro2::extra::invalidate_current_thread_spans();
+            }
+        }
+    }
+    DEPTH.set(DEPTH.get() + 1);
+    let _reading = Reading;
+    read()
+}
+
 /// Process multiple files in parallel using rayon
 ///
 /// Takes DiscoveryOutput and distributes work to analyze_file_phase2.
@@ -1561,13 +1586,7 @@ fn parse_package(crate_context: &CrateContext) -> Vec<Result<ParsedCodeGraph, Sy
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
-            .map(|input| {
-                let file = parse_input(crate_context, input);
-                // `proc_macro2` keeps the text of each file until the thread ends, and these threads do not
-                // end. No span is used after this: nodes and errors hold positions as numbers.
-                proc_macro2::extra::invalidate_current_thread_spans();
-                file
-            })
+            .map(|input| with_texts(|| parse_input(crate_context, input)))
             .collect();
         #[cfg(not(feature = "expand_macros"))]
         let first = open.len();
@@ -1741,4 +1760,21 @@ pub fn calculate_cfg_hash_bytes(cfgs: &[String]) -> Option<Vec<u8>> {
     let mut hasher = ByteHasher::default();
     hasher.write(joined_cfgs.as_bytes());
     Some(hasher.finish_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::spanned::Spanned as _;
+
+    use super::with_texts;
+
+    #[test]
+    fn a_text_stays_while_another_one_is_read_in_between() {
+        let read = |text: &str| syn::parse_str::<syn::ItemFn>(text).expect("a function");
+        with_texts(|| {
+            let outer = read("fn outer() {}");
+            with_texts(|| assert_eq!(read("fn in_between() {}").span().byte_range(), 0..18));
+            assert_eq!(outer.span().byte_range(), 0..13);
+        });
+    }
 }
