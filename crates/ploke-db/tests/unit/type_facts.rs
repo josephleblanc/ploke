@@ -197,7 +197,6 @@ fn bound_index() {
 }
 
 #[test]
-#[ignore = "3.11: `extern crate core` stores a type named `core`"]
 fn extern_crate() {
     let script = "?[path] := *named_type{path @ 'NOW'}";
     assert_eq!(rows("extern crate core;\n", script), [[""; 0]; 2]);

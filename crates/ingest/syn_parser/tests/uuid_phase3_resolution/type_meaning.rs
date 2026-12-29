@@ -623,7 +623,6 @@ mod parts {
 
     /// A crate is a module and not a type.
     #[test]
-    #[ignore = "3.11: `extern crate core` stores a type named `core`"]
     fn extern_crate() {
         let lib = "extern crate core;\n";
         assert_eq!(both(lib, Package::paths), [[""; 0]; 2]);
