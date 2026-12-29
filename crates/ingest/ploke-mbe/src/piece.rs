@@ -192,10 +192,15 @@ impl<'t> Lexer<'t> {
     ///
     /// `proc_macro2` turns a doc comment into `#[doc = "text"]`. The places of all these are in the comment, so the
     /// `#` has another character there, and the others start before the token in front of them ends.
-    fn push(&mut self, kind: TokenKind, len: usize, span: Span) {
+    fn push(&mut self, mut kind: TokenKind, len: usize, span: Span) {
         let start = self.place.go_to(span.start());
         let bytes = match self.ranges.last() {
-            Some(last) if start < last.end as usize => last.start as usize..last.end as usize,
+            Some(last) if start < last.end as usize => {
+                if let TokenKind::Literal(text) = kind {
+                    kind = TokenKind::DocText(text);
+                }
+                last.start as usize..last.end as usize
+            }
             _ if matches!(kind, TokenKind::Punct('#', _))
                 && !self.place.text[start..].starts_with('#') =>
             {

@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use proc_macro2::Spacing;
 
+use crate::ir::FragmentKind;
+use crate::piece::Piece;
+
 /// One token. A group is not one token but many: its opening delimiter, what is inside, and its closing one.
 ///
 /// Only this crate makes tokens, because `syn` must be able to read every one of them.
@@ -15,10 +18,12 @@ pub struct Token(pub(crate) Form);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Form {
     Written(TokenKind, Origin),
+    /// Made by a macro from no one token: `$crate`, and what `${..}` gives.
+    Made(TokenKind),
     /// The start of a group without a visible delimiter, which a transcriber puts around a fragment such as
     /// `$e:expr`. It stands in no file, so it has no origin.
-    FragmentStart,
-    FragmentEnd,
+    FragmentStart(FragmentKind),
+    FragmentEnd(FragmentKind),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,8 +32,13 @@ pub enum TokenKind {
     Ident(Arc<str>),
     /// With its quote.
     Lifetime(Arc<str>),
-    /// As it is written. A doc comment is `#[doc = "text"]`, and only that text is not as written.
+    /// As it is written.
     Literal(Arc<str>),
+    /// The text of a doc comment, as a string literal. The comment is `#[doc = "text"]`, and only this is not as
+    /// written.
+    DocText(Arc<str>),
+    /// `$crate`
+    Crate(CrateName),
     /// One character. `Joint` if the next character of the file is one too, so `=>` is two of these.
     Punct(char, Spacing),
     Open(Bracket),
@@ -40,6 +50,29 @@ pub enum Bracket {
     Round,
     Square,
     Curly,
+}
+
+/// The package that `$crate` in the rules of a macro stands for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CrateName(Arc<str>);
+
+impl CrateName {
+    /// The package that is being read. `syn` gets `crate`.
+    pub fn home() -> Self {
+        Self("crate".into())
+    }
+
+    /// Another package. `syn` gets this name, so it must be one that no code has. `None` if it is no identifier.
+    pub fn foreign(name: &str) -> Option<Self> {
+        let token = Token::made_ident(name)?;
+        let read = |input: syn::parse::ParseStream| input.parse::<syn::Ident>().map(drop);
+        crate::bridge::parse_tokens(&[token], read).ok()?;
+        Some(Self(name.into()))
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// Where a token was written: token `index` of one [`Piece`](crate::Piece) of a file. Copies keep it.
@@ -78,25 +111,44 @@ impl Origin {
 impl Token {
     /// These tokens as one group without visible delimiters, as a transcriber hands on `$e:expr`. `syn` then reads them
     /// as one part: `$e * 2` with `1 + 2` is a product.
-    pub fn fragment(inside: &[Token]) -> Vec<Token> {
-        let start = std::iter::once(Token(Form::FragmentStart));
-        let end = std::iter::once(Token(Form::FragmentEnd));
+    pub fn fragment(kind: FragmentKind, inside: &[Token]) -> Vec<Token> {
+        let start = std::iter::once(Token(Form::FragmentStart(kind)));
+        let end = std::iter::once(Token(Form::FragmentEnd(kind)));
         start.chain(inside.iter().cloned()).chain(end).collect()
+    }
+
+    /// An identifier or a keyword that a macro puts together. `None` if the text is no such thing.
+    pub(crate) fn made_ident(text: &str) -> Option<Self> {
+        let piece = Piece::lex(text, 0).ok()?;
+        match piece.tokens() {
+            [token] if token.ident().is_some_and(|ident| **ident == *text) => {
+                Some(Self(Form::Made(TokenKind::Ident(text.into()))))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn made_number(value: usize) -> Self {
+        Self(Form::Made(TokenKind::Literal(value.to_string().into())))
+    }
+
+    pub(crate) fn made_crate(name: CrateName) -> Self {
+        Self(Form::Made(TokenKind::Crate(name)))
     }
 
     /// `None` for the ends of an invisible group.
     pub fn kind(&self) -> Option<&TokenKind> {
         match &self.0 {
-            Form::Written(kind, _) => Some(kind),
-            Form::FragmentStart | Form::FragmentEnd => None,
+            Form::Written(kind, _) | Form::Made(kind) => Some(kind),
+            Form::FragmentStart(_) | Form::FragmentEnd(_) => None,
         }
     }
 
-    /// `None` for the ends of an invisible group.
+    /// `None` if it is written nowhere: `$crate`, what `${..}` gives, and the ends of an invisible group.
     pub fn origin(&self) -> Option<Origin> {
         match &self.0 {
             Form::Written(_, origin) => Some(*origin),
-            Form::FragmentStart | Form::FragmentEnd => None,
+            Form::Made(_) | Form::FragmentStart(_) | Form::FragmentEnd(_) => None,
         }
     }
 
@@ -112,39 +164,46 @@ impl Token {
     }
 
     pub(crate) fn opens(&self) -> bool {
-        matches!(
-            self.0,
-            Form::Written(TokenKind::Open(_), _) | Form::FragmentStart
-        )
+        matches!(self.0, Form::FragmentStart(_)) || matches!(self.kind(), Some(TokenKind::Open(_)))
     }
 
     pub(crate) fn closes(&self) -> bool {
-        matches!(
-            self.0,
-            Form::Written(TokenKind::Close(_), _) | Form::FragmentEnd
-        )
+        matches!(self.0, Form::FragmentEnd(_)) || matches!(self.kind(), Some(TokenKind::Close(_)))
     }
 
-    /// The same token, wherever it stands and whatever comes after it.
+    /// The same token, wherever it stands and whatever comes after it. As in rustc, `$crate` is the same as that of
+    /// another package, but not as `crate`, and no end of an invisible group is the same as anything.
     pub(crate) fn same_text(&self, other: &Self) -> bool {
         match (self.kind(), other.kind()) {
             (Some(TokenKind::Punct(one, _)), Some(TokenKind::Punct(two, _))) => one == two,
+            (Some(TokenKind::Crate(_)), Some(TokenKind::Crate(_))) => true,
             (Some(one), Some(two)) => one == two,
-            _ => self.0 == other.0,
+            _ => false,
         }
     }
 }
 
 impl TokenKind {
     fn is_word(&self) -> bool {
-        matches!(self, Self::Ident(_) | Self::Lifetime(_) | Self::Literal(_))
+        matches!(
+            self,
+            Self::Ident(_)
+                | Self::Lifetime(_)
+                | Self::Literal(_)
+                | Self::DocText(_)
+                | Self::Crate(_)
+        )
     }
 }
 
 impl fmt::Display for TokenKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Ident(text) | Self::Lifetime(text) | Self::Literal(text) => f.write_str(text),
+            Self::Ident(text)
+            | Self::Lifetime(text)
+            | Self::Literal(text)
+            | Self::DocText(text) => f.write_str(text),
+            Self::Crate(_) => f.write_str("$crate"),
             Self::Punct(char, _) => write!(f, "{char}"),
             Self::Open(Bracket::Round) => f.write_str("("),
             Self::Open(Bracket::Square) => f.write_str("["),
@@ -219,4 +278,25 @@ pub(crate) fn joined_len(tokens: &[Token], at: usize) -> usize {
         }
     }
     len
+}
+
+/// The number of a token that opens or closes a group without another end.
+pub(crate) fn unclosed(tokens: &[Token]) -> Option<usize> {
+    // `None` for an invisible one
+    let bracket = |token: &Token| match token.kind() {
+        Some(TokenKind::Open(bracket) | TokenKind::Close(bracket)) => Some(*bracket),
+        _ => None,
+    };
+    let mut open: Vec<usize> = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if token.opens() {
+            open.push(index);
+        } else if token.closes() {
+            let start = open.pop().map(|at| bracket(&tokens[at]));
+            if start != Some(bracket(token)) {
+                return Some(index);
+            }
+        }
+    }
+    open.pop()
 }

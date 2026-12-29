@@ -13,8 +13,9 @@ use proc_macro2::{
 use syn::parse::{ParseStream, Parser};
 use thiserror::Error;
 
+use crate::ir::FragmentKind;
 use crate::spans::with_own_spans;
-use crate::token::{Bracket, Form, Token, TokenKind, is_joined};
+use crate::token::{Bracket, Form, Token, TokenKind, is_joined, unclosed};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum BridgeError {
@@ -58,7 +59,7 @@ pub fn token_range(part: &impl quote::ToTokens) -> Option<Range<usize>> {
 }
 
 /// Every place in the filler has at least one character. A span without a place has none.
-fn span_range(span: Span) -> Option<Range<usize>> {
+pub(crate) fn span_range(span: Span) -> Option<Range<usize>> {
     let range = span.byte_range();
     (!range.is_empty()).then_some(range)
 }
@@ -73,7 +74,7 @@ impl Filler {
     fn new(tokens: &[Token]) -> Self {
         let mut text = "1".repeat(tokens.len().max(1));
         for token in tokens {
-            if let Some(TokenKind::Literal(literal)) = token.kind() {
+            if let Some(TokenKind::Literal(literal) | TokenKind::DocText(literal)) = token.kind() {
                 text.push(' ');
                 text.push_str(literal);
             }
@@ -92,54 +93,79 @@ impl Filler {
     }
 }
 
+/// Whether `syn` gets an invisible group for a fragment of this kind.
+///
+/// Nothing can make a block or a statement longer, so rustc reads what comes after one as the next statement. `syn`
+/// would read a group as the start of an expression, and want a `;` after it.
+pub(crate) fn has_group(kind: FragmentKind) -> bool {
+    !matches!(kind, FragmentKind::Block | FragmentKind::Stmt)
+}
+
+/// Whether `syn` gets a `;` in place of this token, the end of a statement such as `$s` for `let a = 1`.
+pub(crate) fn adds_semicolon(tokens: &[Token], at: usize) -> bool {
+    let is_end = tokens[at].0 == Form::FragmentEnd(FragmentKind::Stmt);
+    is_end && !tokens[at - 1].is_punct(';')
+}
+
 fn to_stream(tokens: &[Token]) -> Result<TokenStream, BridgeError> {
+    if let Some(token) = unclosed(tokens) {
+        return Err(BridgeError::Unbalanced { token });
+    }
     let mut filler = Filler::new(tokens);
     let mut trees = Vec::new();
     // For each open group: what came before it, its delimiter, and the number of its opening one.
     let mut outer = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
         let place = filler.place(index);
-        match &token.0 {
-            Form::FragmentStart => outer.push((take(&mut trees), Delimiter::None, index)),
-            Form::Written(TokenKind::Open(bracket), _) => {
+        let kind = match &token.0 {
+            Form::Written(kind, _) | Form::Made(kind) => Some(kind),
+            Form::FragmentStart(kind) => {
+                if has_group(*kind) {
+                    outer.push((take(&mut trees), Delimiter::None, index));
+                }
+                continue;
+            }
+            Form::FragmentEnd(kind) if !has_group(*kind) => {
+                if adds_semicolon(tokens, index) {
+                    trees.push(punct(';', Spacing::Alone, place));
+                }
+                continue;
+            }
+            Form::FragmentEnd(_) => None,
+        };
+        match kind {
+            Some(TokenKind::Open(bracket)) => {
                 outer.push((take(&mut trees), delimiter(*bracket), index));
             }
-            Form::FragmentEnd | Form::Written(TokenKind::Close(_), _) => {
-                let wanted = match token.kind() {
-                    Some(TokenKind::Close(bracket)) => delimiter(*bracket),
-                    _ => Delimiter::None,
-                };
-                let matching = outer.pop().filter(|(_, opened, _)| *opened == wanted);
-                let (before, _, open) = matching.ok_or(BridgeError::Unbalanced { token: index })?;
+            None | Some(TokenKind::Close(_)) => {
+                let (before, delimiter, open) = outer.pop().expect("the groups are closed");
                 let inside = replace(&mut trees, before).into_iter().collect();
                 let ends = filler.place(open).join(place);
-                let mut group = Group::new(wanted, inside);
+                let mut group = Group::new(delimiter, inside);
                 group.set_span(ends.expect("one filler holds both"));
                 trees.push(TokenTree::Group(group));
             }
-            Form::Written(TokenKind::Ident(text), _) => trees.push(word(text, place).into()),
-            Form::Written(TokenKind::Lifetime(text), _) => {
+            Some(TokenKind::Ident(text)) => trees.push(word(text, place).into()),
+            Some(TokenKind::Crate(name)) => trees.push(word(name.as_str(), place).into()),
+            Some(TokenKind::Lifetime(text)) => {
                 trees.push(punct('\'', Spacing::Joint, place));
                 trees.push(word(&text[1..], place).into());
             }
-            Form::Written(TokenKind::Punct(char, _), _) => {
+            Some(TokenKind::Punct(char, _)) => {
                 let spacing = match is_joined(token, tokens.get(index + 1)) {
                     true => Spacing::Joint,
                     false => Spacing::Alone,
                 };
                 trees.push(punct(*char, spacing, place));
             }
-            Form::Written(TokenKind::Literal(_), _) => {
+            Some(TokenKind::Literal(_) | TokenKind::DocText(_)) => {
                 let mut literal = filler.literals.next().expect("one for each literal");
                 literal.set_span(place);
                 trees.push(literal);
             }
         }
     }
-    match outer.pop() {
-        Some((_, _, open)) => Err(BridgeError::Unbalanced { token: open }),
-        None => Ok(trees.into_iter().collect()),
-    }
+    Ok(trees.into_iter().collect())
 }
 
 fn delimiter(bracket: Bracket) -> Delimiter {

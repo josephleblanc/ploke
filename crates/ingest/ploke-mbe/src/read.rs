@@ -3,18 +3,27 @@
 use std::sync::Arc;
 
 use crate::error::{MbeError, RuleError, RuleFault};
+use crate::follow::check_follow;
 use crate::ir::{
     ConcatPart, DeclarativeMacro, Edition, FragmentKind, Group, Lexeme, MatchOp, MetaExpression,
     Repeat, RepeatCount, Rule, RuleKind, TemplateOp,
 };
-use crate::token::{Bracket, Origin, Token, TokenKind, group_len, joined_len};
+use crate::matcher::Matcher;
+use crate::token::{Bracket, CrateName, Origin, Token, TokenKind, group_len, joined_len};
 
-type Read<T> = Result<T, RuleError>;
+pub(crate) type Read<T> = Result<T, RuleError>;
 
 impl DeclarativeMacro {
     /// Reads the rules, which are what the outer delimiters of the definition hold. A rule that cannot be read stays
     /// in its place as [`Rule::Unreadable`].
-    pub fn read(name: &str, body: &[Token], edition: Edition) -> Result<Self, MbeError> {
+    ///
+    /// `edition` and `crate_name` are those of the package that defines the macro.
+    pub fn read(
+        name: &str,
+        body: &[Token],
+        edition: Edition,
+        crate_name: &CrateName,
+    ) -> Result<Self, MbeError> {
         let name: Arc<str> = name.into();
         let Some(last) = body.last() else {
             return Err(MbeError::NoRules { name });
@@ -28,6 +37,7 @@ impl DeclarativeMacro {
                 at: 0,
                 end: body.get(end).unwrap_or(last),
                 edition,
+                crate_name,
             };
             rules.push(reader.rule().unwrap_or_else(Rule::Unreadable));
             start = end + 1;
@@ -52,6 +62,7 @@ struct Reader<'t> {
     /// What follows the tokens. An error at their end is reported there.
     end: &'t Token,
     edition: Edition,
+    crate_name: &'t CrateName,
 }
 
 struct Inside<'t> {
@@ -119,6 +130,7 @@ impl<'t> Reader<'t> {
             at: 0,
             end: &self.tokens[close],
             edition: self.edition,
+            crate_name: self.crate_name,
         };
         self.at = close + 1;
         Ok(Some(Inside { open, reader }))
@@ -133,11 +145,12 @@ impl<'t> Reader<'t> {
     }
 
     fn rule(&mut self) -> Read<Rule> {
-        let kind = self.rule_kind()?;
+        let mut names = Vec::new();
+        let kind = self.rule_kind(&mut names)?;
         let Some(matcher) = self.next_group()? else {
             return self.fault(RuleFault::NoMatcher);
         };
-        let matcher = read_matcher(matcher.reader)?;
+        let matcher = read_matcher(matcher.reader, &mut names)?;
         if !self.next_is("=>") {
             return self.fault(RuleFault::NoArrow);
         }
@@ -155,7 +168,7 @@ impl<'t> Reader<'t> {
         })
     }
 
-    fn rule_kind(&mut self) -> Read<RuleKind> {
+    fn rule_kind(&mut self, names: &mut Vec<Arc<str>>) -> Read<RuleKind> {
         let start = self.at;
         // `unsafe attr(..)` says how the attribute is written, `#[unsafe(name)]`, not what it does.
         if self
@@ -177,7 +190,7 @@ impl<'t> Reader<'t> {
             return self.fault(RuleFault::NoArguments);
         };
         if is_attribute {
-            let arguments = read_matcher(arguments.reader)?;
+            let arguments = read_matcher(arguments.reader, names)?;
             return Ok(RuleKind::Attribute { arguments });
         }
         match arguments.reader.peek() {
@@ -189,6 +202,9 @@ impl<'t> Reader<'t> {
     fn matcher(&mut self, names: &mut Vec<Arc<str>>) -> Read<Vec<MatchOp>> {
         let mut ops = Vec::new();
         while let Some(token) = self.peek() {
+            if self.skip_comment() {
+                continue;
+            }
             let op = if let Some(mut inside) = self.next_group()? {
                 MatchOp::Group(Group {
                     open: inside.open.clone(),
@@ -233,7 +249,7 @@ impl<'t> Reader<'t> {
             return self.fault(RuleFault::LoneDollar);
         };
         if **ident == *"crate" {
-            return Ok(MatchOp::Crate { at });
+            return Ok(MatchOp::Token(Lexeme(vec![self.dollar_crate()])));
         }
         let name = plain_name(ident);
         if !self.next_is(":") {
@@ -251,7 +267,8 @@ impl<'t> Reader<'t> {
             return fault_at(dollar, RuleFault::BoundTwice { name });
         }
         names.push(name.clone());
-        Ok(MatchOp::Fragment { name, kind, at })
+        let dollar = dollar.clone();
+        Ok(MatchOp::Fragment { name, kind, dollar })
     }
 
     fn template(&mut self) -> Read<Vec<TemplateOp>> {
@@ -302,13 +319,38 @@ impl<'t> Reader<'t> {
             return Ok(TemplateOp::Token(second.clone()));
         }
         match self.next_ident() {
-            Some(ident) if **ident == *"crate" => Ok(TemplateOp::Crate { at }),
+            Some(ident) if **ident == *"crate" => Ok(TemplateOp::Token(self.dollar_crate())),
             Some(ident) => Ok(TemplateOp::Variable {
                 name: plain_name(ident),
                 written: [dollar.clone(), next.clone()],
+                at,
             }),
             None => self.fault(RuleFault::LoneDollar),
         }
+    }
+
+    fn dollar_crate(&self) -> Token {
+        Token::made_crate(self.crate_name.clone())
+    }
+
+    /// A doc comment in a pattern matches nothing at all. The attribute `#[doc = ".."]` is a pattern like others.
+    fn skip_comment(&mut self) -> bool {
+        let hash = |token: &Token| token.is_punct('#');
+        if !self.peek().is_some_and(hash) {
+            return false;
+        }
+        let inner = usize::from(
+            self.tokens
+                .get(self.at + 1)
+                .is_some_and(|token| token.is_punct('!')),
+        );
+        // `[doc = "text"]`
+        let text = self.tokens.get(self.at + inner + 4).and_then(Token::kind);
+        let is_comment = matches!(text, Some(TokenKind::DocText(_)));
+        if is_comment {
+            self.at += inner + 6;
+        }
+        is_comment
     }
 
     fn next_dollar(&mut self) -> Option<(&'t Token, Origin)> {
@@ -396,13 +438,17 @@ impl<'t> Reader<'t> {
     fn next_parts(&mut self) -> Option<Vec<ConcatPart>> {
         let mut parts = Vec::new();
         loop {
-            parts.push(match self.peek()?.kind()? {
-                TokenKind::Punct('$', _) => ConcatPart::Variable(self.next_variable()?),
-                TokenKind::Ident(_) | TokenKind::Literal(_) => {
-                    ConcatPart::Token(self.next()?.clone())
-                }
-                _ => return None,
-            });
+            if self.peek()?.is_punct('$') {
+                parts.push(ConcatPart::Variable(self.next_variable()?));
+            } else {
+                parts.push(match self.next()?.kind()? {
+                    TokenKind::Ident(text) if !text.starts_with("r#") => {
+                        ConcatPart::Text(text.clone())
+                    }
+                    TokenKind::Literal(text) => ConcatPart::Text(string_text(text)?.into()),
+                    _ => return None,
+                });
+            }
             if !self.next_is(",") {
                 return (parts.len() >= 2).then_some(parts);
             }
@@ -410,11 +456,13 @@ impl<'t> Reader<'t> {
     }
 }
 
-fn read_matcher(mut reader: Reader<'_>) -> Read<Vec<MatchOp>> {
-    reader.matcher(&mut Vec::new())
+fn read_matcher(mut reader: Reader<'_>, names: &mut Vec<Arc<str>>) -> Read<Matcher> {
+    let ops = reader.matcher(names)?;
+    check_follow(&ops)?;
+    Ok(Matcher::new(ops))
 }
 
-fn fault_at<T>(at: &Token, fault: RuleFault) -> Read<T> {
+pub(crate) fn fault_at<T>(at: &Token, fault: RuleFault) -> Read<T> {
     let at = at.clone();
     Err(RuleError { at, fault })
 }
@@ -439,6 +487,11 @@ fn can_be_empty(op: &MatchOp) -> bool {
     match op {
         MatchOp::Fragment { kind, .. } => *kind == FragmentKind::Vis,
         MatchOp::Repeat(inner) => inner.count != RepeatCount::OneOrMore,
-        MatchOp::Token(_) | MatchOp::Crate { .. } | MatchOp::Group(_) => false,
+        MatchOp::Token(_) | MatchOp::Group(_) => false,
     }
+}
+
+/// What is between the quotes of `".."`, as it is written. `None` for other literals.
+pub(crate) fn string_text(literal: &str) -> Option<&str> {
+    literal.strip_prefix('"')?.strip_suffix('"')
 }

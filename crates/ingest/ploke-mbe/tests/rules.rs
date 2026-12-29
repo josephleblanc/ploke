@@ -1,13 +1,14 @@
 //! Reading the rules of `macro_rules!`.
 
 use ploke_mbe::{
-    DeclarativeMacro, Edition, FragmentKind, MatchOp, MbeError, Piece, Repeat, RepeatCount, Rule,
-    RuleFault, RuleKind, TemplateOp,
+    CrateName, DeclarativeMacro, Edition, FragmentKind, MatchOp, MbeError, Piece, Repeat,
+    RepeatCount, Rule, RuleFault, RuleKind, TemplateOp,
 };
 
 fn read_in(edition: Edition, body: &str) -> Vec<Rule> {
     let piece = Piece::lex(body, 0).expect("tokens");
-    let read = DeclarativeMacro::read("m", piece.tokens(), edition).expect("rules");
+    let read =
+        DeclarativeMacro::read("m", piece.tokens(), edition, &CrateName::home()).expect("rules");
     assert_eq!(&*read.name, "m");
     read.rules
 }
@@ -31,7 +32,6 @@ fn repeat<Op>(repeat: &Repeat<Op>, show: fn(&[Op]) -> String) -> String {
 fn matcher(ops: &[MatchOp]) -> String {
     let show = |op: &MatchOp| match op {
         MatchOp::Token(lexeme) => lexeme.to_string(),
-        MatchOp::Crate { .. } => "$crate".to_owned(),
         MatchOp::Group(group) => format!(
             "{} {} {}",
             group.open.kind().expect("visible"),
@@ -47,7 +47,6 @@ fn matcher(ops: &[MatchOp]) -> String {
 fn template(ops: &[TemplateOp]) -> String {
     let show = |op: &TemplateOp| match op {
         TemplateOp::Token(token) => token.kind().expect("visible").to_string(),
-        TemplateOp::Crate { .. } => "$crate".to_owned(),
         TemplateOp::Group(group) => format!(
             "{} {} {}",
             group.open.kind().expect("visible"),
@@ -67,7 +66,7 @@ fn both(rule: &Rule) -> (String, String) {
             kind: RuleKind::Bang,
             matcher: input,
             transcriber,
-        } => (matcher(input), template(transcriber)),
+        } => (matcher(input.ops()), template(transcriber)),
         other => panic!("not a plain rule: {other:?}"),
     }
 }
@@ -75,7 +74,8 @@ fn both(rule: &Rule) -> (String, String) {
 /// The fault of a rule with this pattern, and the text from its place on.
 fn fault(body: &str) -> (RuleFault, &str) {
     let piece = Piece::lex(body, 0).expect("tokens");
-    let read = DeclarativeMacro::read("m", piece.tokens(), Edition::E2021).expect("rules");
+    let read = DeclarativeMacro::read("m", piece.tokens(), Edition::E2021, &CrateName::home())
+        .expect("rules");
     let Rule::Unreadable(error) = &read.rules[0] else {
         panic!("readable: {:?}", read.rules[0]);
     };
@@ -109,7 +109,7 @@ fn a_rule_with_everything() {
 fn operators_are_one_token_in_a_pattern() {
     let pattern = |body: &str| both(&read(body)[0]).0;
     assert_eq!(pattern("($($a:ty)=>*) => {}"), "$($a:Ty)=>*");
-    assert_eq!(pattern("($($a:ty)::+) => {}"), "$($a:Ty)::+");
+    assert_eq!(pattern("($($a:tt)::+) => {}"), "$($a:Tt)::+");
     assert_eq!(pattern("($($a:tt)&&*) => {}"), "$($a:Tt)&&*");
     assert_eq!(pattern("($($a:tt)..=*) => {}"), "$($a:Tt)..=*");
     assert_eq!(pattern("($($a:tt)and+) => {}"), "$($a:Tt)and+");
@@ -177,11 +177,16 @@ fn expressions_over_variables() {
     assert_eq!(output("${ignore($x)}"), "Ignore { name: \"x\" }");
     assert_eq!(output("${index()}"), "Index { depth: 0 }");
     assert_eq!(output("${len(2)}"), "Len { depth: 2 }");
-    assert!(output("${concat(a_, $x, \"b\")}").starts_with("Concat([Token("));
+    assert_eq!(
+        output("${concat(a_, $x, \"b\")}"),
+        "Concat([Text(\"a_\"), Variable(\"x\"), Text(\"b\")])"
+    );
     for wrong in [
         "${count(x)}",
         "${index}",
         "${concat(a)}",
+        "${concat(a, 1)}",
+        "${concat(a, r#b)}",
         "${other()}",
         "${len() 1}",
     ] {
@@ -209,8 +214,8 @@ fn rules_for_attributes_and_derives() {
     else {
         panic!("other kinds: {kinds:?}");
     };
-    assert_eq!(matcher(arguments), "$a:Tt");
-    assert!(none.is_empty());
+    assert_eq!(matcher(arguments.ops()), "$a:Tt");
+    assert!(none.ops().is_empty());
 }
 
 #[test]
@@ -294,7 +299,7 @@ fn each_fault_has_its_reason_and_place() {
 
 #[test]
 fn a_macro_without_rules() {
-    let read = DeclarativeMacro::read("m", &[], Edition::E2021);
+    let read = DeclarativeMacro::read("m", &[], Edition::E2021, &CrateName::home());
     assert_eq!(read, Err(MbeError::NoRules { name: "m".into() }));
 }
 
@@ -302,10 +307,20 @@ fn a_macro_without_rules() {
 fn one_end_of_a_group_is_a_fault() {
     let piece = Piece::lex("(a (b)) => {}; () => {}", 0).expect("tokens");
     // From inside the pattern on: `(b)) => {}; () => {}`
-    let read = DeclarativeMacro::read("m", &piece.tokens()[2..], Edition::E2021);
+    let read = DeclarativeMacro::read(
+        "m",
+        &piece.tokens()[2..],
+        Edition::E2021,
+        &CrateName::home(),
+    );
     let rules = read.expect("rules").rules;
     assert!(matches!(&rules[0], Rule::Unreadable(error) if error.fault == RuleFault::NoArrow));
-    let read = DeclarativeMacro::read("m", &piece.tokens()[..4], Edition::E2021);
+    let read = DeclarativeMacro::read(
+        "m",
+        &piece.tokens()[..4],
+        Edition::E2021,
+        &CrateName::home(),
+    );
     let rules = read.expect("rules").rules;
     assert!(matches!(&rules[0], Rule::Unreadable(error) if error.fault == RuleFault::Unbalanced));
 }
