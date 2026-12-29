@@ -1,4 +1,5 @@
 #![allow(unused_mut)]
+mod batch_tests;
 mod unit_tests;
 
 use crate::local::{EmbeddingConfig, LocalEmbedder};
@@ -10,6 +11,7 @@ use crate::{config::CozoConfig, error::truncate_string};
 use cozo::{CallbackOp, DataValue, NamedRows};
 use ploke_core::EmbeddingData;
 use ploke_core::embeddings::EmbeddingSet;
+use ploke_db::multi_embedding::db_ext::PendingItem;
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
@@ -17,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
+use std::vec;
 use tokio::sync::Mutex;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::{self, Instant};
@@ -257,7 +260,6 @@ pub struct IndexerTask {
     /// When `None`, DB fetch size is derived from [`EmbeddingRuntime::snippet_batch_size`].
     pub batch_size_override: Option<usize>,
     pub bm25_tx: Option<mpsc::Sender<bm25_service::Bm25Cmd>>,
-    pub cursors: Mutex<HashMap<NodeType, Uuid>>,
     pub total_processed: AtomicUsize,
 }
 
@@ -317,7 +319,6 @@ impl IndexerTask {
             cancellation_handle,
             batch_size_override,
             bm25_tx: None,
-            cursors: Mutex::new(HashMap::new()),
             total_processed: AtomicUsize::new(0),
         }
     }
@@ -578,7 +579,8 @@ impl IndexerTask {
         };
         progress_tx.send(state.clone())?;
 
-        while let Some(batch) = self.next_batch(num_not_proc).await? {
+        let mut pending = self.db.list_pending()?.into_iter();
+        while let Some(batch) = self.next_batch(&mut pending)? {
             // time::sleep(Duration::from_millis(500)).await;
             // state.recent_processed = 0;
             let node_count = batch.iter().fold(0, |acc, b| acc + b.v.len());
@@ -732,7 +734,6 @@ impl IndexerTask {
             }
 
             state.status = IndexStatus::Completed;
-            self.reset_cursors().await;
             progress_tx.send(state)?;
         } else {
             tracing::warn!("Indexing cancelled");
@@ -742,103 +743,31 @@ impl IndexerTask {
         Ok(())
     }
 
-    pub async fn reset_cursors(&self) {
-        let mut cursors = self.cursors.lock().await;
-        for value in cursors.values_mut() {
-            *value = Uuid::nil();
-        }
-    }
-
-    /// This function next_batch:
-    /// - It locks the `last_id` (an `Arc<Mutex<Option<uuid::Uuid>>>`).
-    /// - Then it calls `db.get_unembedded_node_data(batch_size, *last_id_guard)`.
-    /// - It updates the `last_id` to the last node in the batch (if any).
-    /// - If the cancellation token is cancelled, it returns an error.
-    /// - If the batch is empty, it returns `None`; otherwise, it returns the batch.
-    #[instrument(
-        skip_all,
-        fields(total_counted, num_not_proc, recent_processed, status="Running", batch_size)  // Track key state
-    )]
-    pub(crate) async fn next_batch(
+    /// The next items of `pending` with what is needed to embed them, or `None` at the end.
+    ///
+    /// `pending` belongs to one run. An item is taken from it once, so one that fails or is skipped
+    /// is not asked for again before the next run, which lists what then has no embedding.
+    #[instrument(skip_all)]
+    pub(crate) fn next_batch(
         &self,
-        num_not_proc: usize,
+        pending: &mut vec::IntoIter<PendingItem>,
     ) -> Result<Option<Vec<TypedEmbedData>>, EmbedError> {
-        // ANCHOR: next_batch_primary_nodes
-        tracing::trace!("starting next_batch");
-        let mut batch = Vec::new();
-        let mut total_counted = 0;
-
-        let mut rel_count = 0;
-        for node_type in NodeType::primary_and_assoc_nodes().into_iter() {
-            let fetch_size = std::cmp::min(self.effective_batch_size(), num_not_proc)
-                .saturating_sub(total_counted);
-
-            if fetch_size == 0 {
-                break;
+        loop {
+            let items: Vec<_> = pending.by_ref().take(self.effective_batch_size()).collect();
+            if items.is_empty() {
+                return Ok(None);
             }
-            let cursor = {
-                let cursors_lock = self.cursors.lock().await;
-                *cursors_lock
-                    .get(&node_type)
-                    .or(Some(&Uuid::nil()))
-                    .ok_or_else(|| {
-                        EmbedError::NotImplemented("could not lock cursor".to_string())
-                    })?
-            };
-
-            tracing::trace!(
-                "getting_rel {} with fetch_size = {fetch_size} and cursor {cursor}",
-                node_type.relation_str()
-            );
-            let nodes = self.db.get_rel_with_cursor(node_type, fetch_size, cursor)?;
-            tracing::debug!(
-                target: "ploke-embed::next_batch",
-                rel = %node_type.relation_str(),
-                fetched = nodes.len(),
-                total_counted,
-                fetch_size,
-                cursor = %cursor,
-            );
-
-            if !nodes.is_empty() {
-                tracing::debug!(
-                    "<<< Processing relation {rel_count} relations processed: {} | total_processed before: {:?} >>>",
-                    node_type.relation_str(),
-                    self.total_processed
-                );
-                rel_count += 1;
-                let mut cursors_lock = self.cursors.lock().await;
-                cursors_lock.insert(node_type, nodes.last().unwrap().id);
-
-                let node_count = nodes.len();
-                if node_count > 0 {
-                    total_counted += node_count;
-                    batch.push(nodes);
-                }
-            } else {
-                tracing::trace!(
-                    target: "ploke-embed::next_batch",
-                    "no nodes returned for {rel}",
-                    rel = node_type.relation_str()
-                );
+            let batch = self.db.read_pending(&items)?;
+            // Empty if all of them were deleted since they were listed.
+            if !batch.is_empty() {
+                self.total_processed
+                    .fetch_add(count_tyemb(&batch), Ordering::SeqCst);
+                return Ok(Some(batch));
             }
         }
-
-        self.total_processed
-            .fetch_add(total_counted, Ordering::SeqCst);
-        tracing::debug!(
-            "<<< | total_processed after: {:?} >>>",
-            self.total_processed,
-        );
-        if !batch.is_empty() {
-            Ok(Some(batch))
-        } else {
-            Ok(None)
-        }
-        // ANCHOR_END: next_batch_primary_nodes
     }
 
-    /// Advance the internal batch cursor to `batch_number` and return that batch.
+    /// Returns the batch that a run would process as number `batch_number`.
     ///
     /// `batch_number` is 1-based: `1` returns the first batch, `2` the second, etc.
     pub async fn replay_batch(
@@ -849,14 +778,14 @@ impl IndexerTask {
             return Ok(None);
         }
 
-        let num_not_proc = self.db.count_unembedded_nonfiles()?;
+        let mut pending = self.db.list_pending()?.into_iter();
         for _ in 1..batch_number {
-            if self.next_batch(num_not_proc).await?.is_none() {
+            if self.next_batch(&mut pending)?.is_none() {
                 return Ok(None);
             }
         }
 
-        self.next_batch(num_not_proc).await
+        self.next_batch(&mut pending)
     }
 
     #[instrument(skip_all, fields(batch_size))]
