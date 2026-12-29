@@ -55,6 +55,8 @@ fn plain(name: &'static str, visibility: VisibilityKind, span: Src) -> ExpectedT
         name,
         span,
         visibility,
+        is_unsafe: false,
+        is_auto: false,
         methods: vec![],
         assoc_consts: vec![],
         assoc_types: vec![],
@@ -322,7 +324,6 @@ fn rows() -> Vec<Row<TraitNode>> {
                 )
             },
         ),
-        // That it is `unsafe` is not in the node.
         row(
             "crate::traits::UnsafeTrait",
             ParanoidArgs {
@@ -330,6 +331,7 @@ fn rows() -> Vec<Row<TraitNode>> {
                 ..TRAITS_FILE
             },
             ExpectedTraitNode {
+                is_unsafe: true,
                 methods: vec!["unsafe_method"],
                 ..plain(
                     "UnsafeTrait",
@@ -572,6 +574,7 @@ fn rows() -> Vec<Row<TraitNode>> {
                 ..RARE
             },
             ExpectedTraitNode {
+                is_unsafe: true,
                 methods: vec!["first", "second"],
                 assoc_consts: vec!["FIRST", "SECOND"],
                 assoc_types: vec!["One", "Two"],
@@ -617,6 +620,25 @@ fn rows() -> Vec<Row<TraitNode>> {
                 ..RARE
             },
             plain("Marker", Inherited, Src::Whole("trait Marker {}")),
+        ),
+        row(
+            "fixture_rare_items::Quiet",
+            ParanoidArgs {
+                relative_file_path: "src/qualifiers.rs",
+                ident: "Quiet",
+                expected_path: &["crate", "qualifiers"],
+                expected_cfg: Some(&["test"]),
+                ..RARE
+            },
+            ExpectedTraitNode {
+                is_auto: true,
+                cfgs: vec!["test"],
+                ..plain(
+                    "Quiet",
+                    Inherited,
+                    Src::Whole("#[cfg(test)]\nauto trait Quiet {}"),
+                )
+            },
         ),
     ]
 }

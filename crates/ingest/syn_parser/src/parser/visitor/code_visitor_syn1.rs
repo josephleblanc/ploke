@@ -12,10 +12,13 @@ use super::assoc_items::AssocItem;
 use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
+use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
-use super::type_processing::{get_or_create_trait_type, type_bounds};
+use super::type_processing::{abi_of, get_or_create_trait_type, type_bounds};
 use super::type_processing_syn1::{convert_bound, get_or_create_type};
-use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
+use crate::parser::nodes::{
+    FnHeader, ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId,
+};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
     EnumNodeId, FieldNodeId, ImplNodeId, ImportNodeId, MethodNodeId, ModuleNodeId, StaticNodeId,
@@ -79,7 +82,11 @@ use crate::parser::types::{GenericParamNode, *};
 use crate::parser::visitor::calculate_cfg_hash_bytes;
 
 use crate::error::CodeVisitorError; // Import the new error type
-use crate::parser::utils::{convert_generics_syn1_to_syn2, convert_type_syn1_to_syn2};
+use crate::parser::type_nodes::Variadic;
+use crate::parser::utils::{
+    convert_abi_syn1_to_syn2, convert_generics_syn1_to_syn2, convert_type_syn1_to_syn2,
+    variadic_param,
+};
 use crate::utils::LogStyleDebug;
 use crate::utils::logging::LogErrorConversion as _;
 use colored::*;
@@ -87,7 +94,7 @@ use itertools::Itertools;
 use quote::ToTokens;
 use syn1::spanned::Spanned;
 use syn1::{
-    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, ReturnType, Type,
+    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, Type,
     visit::{self, Visit},
 };
 use tracing::{error, trace}; // Import error macro
@@ -107,13 +114,13 @@ struct FunctionItem<'a> {
     body: Option<String>,
     span: (usize, usize),
     tokens: proc_macro2::TokenStream,
-    /// The conditions on the `extern` block.
-    block_cfgs: &'a [String],
+    block: Option<ExternBlock<'a>>,
 }
 
 impl FunctionItem<'_> {
     fn cfgs(&self) -> Vec<String> {
-        [self.block_cfgs, &extract_cfg_strings(self.attrs)].concat()
+        let of_block = self.block.map_or(&[][..], |block| block.cfgs);
+        [of_block, &extract_cfg_strings(self.attrs)].concat()
     }
 }
 
@@ -142,6 +149,57 @@ impl<'a> CodeVisitor<'a> {
         Self { state }
     }
 
+    /// See [`VisitorState::signature`].
+    fn signature(&mut self, signature: &syn1::Signature) -> Signature {
+        let syn1::Signature {
+            constness,
+            asyncness,
+            unsafety,
+            abi,
+            fn_token: _,
+            ident: _,
+            generics,
+            paren_token: _,
+            inputs,
+            variadic,
+            output,
+        } = signature;
+        let attributes = super::attribute_processing::fn_arg_attributes_syn1;
+        let mut parameters = Vec::new();
+        let named = variadic_param(signature);
+        let inputs = inputs.iter().take(inputs.len() - named.iter().len());
+        for argument in self.active(inputs, attributes) {
+            parameters.extend(self.process_fn_arg_syn1(argument));
+        }
+        let return_type = match output {
+            syn1::ReturnType::Default => None,
+            syn1::ReturnType::Type(_, ty) => Some(get_or_create_type(self.state, ty)),
+        };
+        let variadic = variadic.as_ref().and_then(|variadic| {
+            let syn1::Variadic { attrs, dots: _ } = variadic;
+            let attrs = named.map_or(attrs, |named| &named.attrs);
+            let name = named.and_then(|named| match &*named.pat {
+                syn1::Pat::Ident(pattern) => Some(pattern.ident.to_string()),
+                syn1::Pat::Wild(_) => Some("_".to_string()),
+                _ => None,
+            });
+            self.is_active(attrs).then_some(Variadic { name })
+        });
+        Signature {
+            header: FnHeader {
+                is_const: constness.is_some(),
+                is_async: asyncness.is_some(),
+                is_unsafe: unsafety.is_some(),
+                abi: abi_of(abi.as_ref().map(convert_abi_syn1_to_syn2).as_ref()),
+            },
+            parameters,
+            variadic,
+            return_type,
+            generic_params: self.process_generics_syn1(generics),
+            where_predicates: self.process_where_predicates_syn1(generics),
+        }
+    }
+
     // Process function arguments for syn1 compatibility
     fn process_fn_arg_syn1(
         &mut self,
@@ -150,7 +208,12 @@ impl<'a> CodeVisitor<'a> {
         use syn1::{FnArg, Pat, PatIdent, PatType};
 
         match arg {
-            FnArg::Typed(PatType { pat, ty, .. }) => {
+            FnArg::Typed(PatType {
+                attrs: _,
+                pat,
+                colon_token: _,
+                ty,
+            }) => {
                 // Get the TypeId for the parameter's type
                 let type_id = get_or_create_type(self.state, ty);
 
@@ -172,17 +235,18 @@ impl<'a> CodeVisitor<'a> {
                     is_self,
                 })
             }
-            FnArg::Receiver(receiver) => {
-                let type_source = if let Some((_and_token, lifetime)) = &receiver.reference {
+            FnArg::Receiver(syn1::Receiver {
+                attrs: _,
+                reference,
+                mutability,
+                self_token: _,
+            }) => {
+                let type_source = if let Some((_and_token, lifetime)) = reference {
                     let lifetime = lifetime
                         .as_ref()
                         .map(|lt| format!("{} ", lt.to_token_stream()))
                         .unwrap_or_default();
-                    let mutability = if receiver.mutability.is_some() {
-                        "mut "
-                    } else {
-                        ""
-                    };
+                    let mutability = if mutability.is_some() { "mut " } else { "" };
                     format!("&{lifetime}{mutability}Self")
                 } else {
                     "Self".to_string()
@@ -194,7 +258,7 @@ impl<'a> CodeVisitor<'a> {
                 Some(crate::parser::nodes::ParamData {
                     name: Some("self".to_string()),
                     type_id,
-                    is_mutable: receiver.mutability.is_some(),
+                    is_mutable: mutability.is_some(),
                     is_self: true,
                 })
             }
@@ -230,10 +294,7 @@ impl<'a> CodeVisitor<'a> {
         self.state.process_generics(&generics)
     }
 
-    fn process_where_predicates_syn1(
-        &mut self,
-        generics: &syn1::Generics,
-    ) -> Vec<WherePredicate> {
+    fn process_where_predicates_syn1(&mut self, generics: &syn1::Generics) -> Vec<WherePredicate> {
         let generics = convert_generics_syn1_to_syn2(generics);
         self.state.process_where_predicates(&generics)
     }
@@ -604,31 +665,17 @@ impl<'a> CodeVisitor<'a> {
         // Use helper function for logging
         self.push_primary_scope(&fn_name, fn_typed_id, &provisional_effective_cfgs);
 
-        // Process function parameters
-        let mut parameters = Vec::new();
-        for arg in self.active(
-            item.sig.inputs.iter(),
-            super::attribute_processing::fn_arg_attributes_syn1,
-        ) {
-            if let Some(param) = self.process_fn_arg_syn1(arg) {
-                // RelationKind::FunctionParameter removed. TypeId is stored in ParamData.
-                parameters.push(param);
-            }
+        let Signature {
+            mut header,
+            parameters,
+            variadic,
+            return_type,
+            generic_params,
+            where_predicates,
+        } = self.signature(item.sig);
+        if let Some(block) = item.block {
+            block.complete(&mut header);
         }
-
-        // Extract return type if it exists
-        let return_type = match &item.sig.output {
-            ReturnType::Default => None,
-            ReturnType::Type(_, ty) => {
-                let type_id = get_or_create_type(self.state, &*ty);
-                // RelationKind::FunctionReturn removed. TypeId is stored in FunctionNode.return_type.
-                Some(type_id)
-            }
-        };
-
-        // Process generic parameters
-        let generic_params = self.process_generics_syn1(&item.sig.generics);
-        let where_predicates = self.process_where_predicates_syn1(&item.sig.generics);
 
         // Pop the function's ID from the scope stack AFTER processing types/generics
         // Use helper function for logging
@@ -644,7 +691,9 @@ impl<'a> CodeVisitor<'a> {
             name: fn_name.clone(),
             span: item.span,
             visibility: convert_visibility_syn1(item.vis),
+            header,
             parameters,
+            variadic,
             return_type,
             generic_params,
             where_predicates,
@@ -1050,7 +1099,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 body: Some(func.block.to_token_stream().to_string()),
                 span: func.extract_span_bytes(),
                 tokens: func.to_token_stream(),
-                block_cfgs: &[],
+                block: None,
             });
         }
     }
@@ -1063,6 +1112,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
+        let abi = abi_of(Some(&convert_abi_syn1_to_syn2(&block.abi)));
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
         for attribute in &block.attrs {
             let path = attribute.path.segments.iter();
@@ -1090,7 +1140,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         body: None,
                         span,
                         tokens,
-                        block_cfgs: &block_cfgs,
+                        block: Some(ExternBlock {
+                            cfgs: &block_cfgs,
+                            abi: &abi,
+                            is_safe: false,
+                        }),
                     });
                 }
                 ForeignItem::Static(item) if self.is_active(&item.attrs) => {
@@ -1984,8 +2038,24 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.push_primary_scope(&impl_name, impl_node_id, &provisional_effective_cfgs); // Clone cfgs for push
         let self_type_id = get_or_create_type(self.state, &item_impl.self_ty);
 
+        // Without `..`, so that a new field of `syn` does not compile until it is stored.
+        let ItemImpl {
+            // Only the conditions are stored.
+            attrs: _,
+            // `default impl`, which no version of Rust has yet in full. It is not stored.
+            defaultness: _,
+            unsafety,
+            impl_token: _,
+            generics: _,
+            trait_,
+            self_ty: _,
+            brace_token: _,
+            items: _,
+        } = item_impl;
+        let is_negative = matches!(trait_, Some((Some(_), _, _)));
+
         // Process trait type if it's a trait impl
-        let trait_type_id = item_impl.trait_.as_ref().map(|(_, path, _)| {
+        let trait_type_id = trait_.as_ref().map(|(_, path, _)| {
             let path = path.clone();
             let ty = syn1::Type::Path(syn1::TypePath { qself: None, path });
             get_or_create_trait_type(self.state, &convert_type_syn1_to_syn2(&ty))
@@ -2050,32 +2120,15 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     &self.state.current_scope_cfgs.clone(),
                 );
 
-                // Process method parameters
-                let mut parameters = Vec::new();
-                for arg in self.active(
-                    method.sig.inputs.iter(),
-                    super::attribute_processing::fn_arg_attributes_syn1,
-                ) {
-                    if let Some(param) = self.process_fn_arg_syn1(arg) {
-                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
-                        parameters.push(param);
-                    }
-                }
-
-                // Extract return type if it exists
-                let return_type = match &method.sig.output {
-                    ReturnType::Default => None,
-                    ReturnType::Type(_, ty) => {
-                        let type_id = get_or_create_type(self.state, &*ty);
-                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
-                        Some(type_id)
-                    }
-                };
+                let Signature {
+                    header,
+                    parameters,
+                    variadic,
+                    return_type,
+                    generic_params,
+                    where_predicates,
+                } = self.signature(&method.sig);
                 // RelationKind::Method removed. Replaced by AssociatedItem below.
-
-                // Process generic parameters for methods
-                let generic_params = self.process_generics_syn1(&method.sig.generics);
-                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
 
                 // Pop the method's ID from the scope stack AFTER processing its types/generics
                 // Use helper function for logging
@@ -2095,7 +2148,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     name: method_name.clone(),
                     span: method.extract_span_bytes(),
                     visibility: convert_visibility_syn1(&method.vis),
+                    header,
                     parameters,
+                    variadic,
                     return_type,
                     generic_params,
                     where_predicates,
@@ -2139,6 +2194,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             span: impl_span,
             self_type: self_type_id,
             trait_type: trait_type_id,
+            is_negative,
+            is_unsafe: unsafety.is_some(),
             methods, // Pass the collected MethodNode Vec
             assoc_consts,
             assoc_types,
@@ -2274,31 +2331,14 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     &self.state.current_scope_cfgs.clone(),
                 );
 
-                // Process method parameters
-                let mut parameters = Vec::new();
-                for arg in self.active(
-                    method.sig.inputs.iter(),
-                    super::attribute_processing::fn_arg_attributes_syn1,
-                ) {
-                    if let Some(param) = self.process_fn_arg_syn1(arg) {
-                        // RelationKind::FunctionParameter removed. TypeId stored in ParamData.
-                        parameters.push(param);
-                    }
-                }
-
-                // Extract return type if it exists
-                let return_type = match &method.sig.output {
-                    ReturnType::Default => None,
-                    ReturnType::Type(_, ty) => {
-                        let type_id = get_or_create_type(self.state, &*ty);
-                        // RelationKind::FunctionReturn removed. TypeId stored in FunctionNode.return_type.
-                        Some(type_id)
-                    }
-                };
-
-                // Process generic parameters for methods
-                let generic_params = self.process_generics_syn1(&method.sig.generics);
-                let where_predicates = self.process_where_predicates_syn1(&method.sig.generics);
+                let Signature {
+                    header,
+                    parameters,
+                    variadic,
+                    return_type,
+                    generic_params,
+                    where_predicates,
+                } = self.signature(&method.sig);
 
                 // Pop the method's ID from the scope stack AFTER processing its types/generics
                 // Use helper function for logging
@@ -2321,7 +2361,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     name: method_name,
                     span: method.extract_span_bytes(),
                     visibility: convert_visibility_syn1(&item_trait.vis), // Trait items inherit trait visibility
+                    header,
                     parameters,
+                    variadic,
                     return_type,
                     generic_params,
                     where_predicates,
@@ -2365,6 +2407,21 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let generic_params = self.process_generics_syn1(&item_trait.generics);
         let where_predicates = self.process_where_predicates_syn1(&item_trait.generics);
 
+        // Without `..`, so that a new field of `syn` does not compile until it is stored.
+        let ItemTrait {
+            attrs: _,
+            vis: _,
+            unsafety,
+            auto_token,
+            trait_token: _,
+            ident: _,
+            generics: _,
+            colon_token: _,
+            supertraits: _,
+            brace_token: _,
+            items: _,
+        } = item_trait;
+
         // Process super traits
         let super_traits: Vec<_> = item_trait.supertraits.iter().map(convert_bound).collect();
         let super_traits = type_bounds(self.state, &super_traits);
@@ -2384,6 +2441,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             name: trait_name.clone(),
             span: item_trait.extract_span_bytes(),
             visibility: convert_visibility_syn1(&item_trait.vis),
+            is_unsafe: unsafety.is_some(),
+            is_auto: auto_token.is_some(),
             methods, // Use collected methods
             assoc_consts,
             assoc_types,

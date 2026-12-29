@@ -740,5 +740,24 @@ fn rows() -> Vec<Row<StructNode>> {
                 cfgs: vec![],
             },
         ),
+        row(
+            "fixture_rare_items::Pointer",
+            ParanoidArgs {
+                ident: "Pointer",
+                ..QUALIFIERS
+            },
+            ExpectedStructNode {
+                name: "Pointer",
+                span: Src::Whole("pub struct Pointer(*const u8);"),
+                visibility: VisibilityKind::Public,
+                fields: vec![plain_field(None, VisibilityKind::Inherited)],
+                generic_params: vec![],
+                where_predicates: vec![],
+                attributes: vec![],
+                docstring: None,
+                tracking_hash: Some(HashOf::Source),
+                cfgs: vec![],
+            },
+        ),
     ]
 }

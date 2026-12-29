@@ -679,7 +679,6 @@ fn put_lifetime_predicate(
     db.put_row(schema.relation, row)
 }
 
-
 /// The traits in `bounds`, each with its place among all of them.
 fn traits(bounds: &[Bound]) -> impl Iterator<Item = (usize, TraitTypeUseId)> {
     let bounds = bounds.iter().enumerate();

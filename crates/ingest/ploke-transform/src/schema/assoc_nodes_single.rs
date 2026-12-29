@@ -18,6 +18,13 @@ define_schema!(MethodNodeSchema {
     body: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]",
+    is_const: "Bool",
+    is_async: "Bool",
+    is_unsafe: "Bool",
+    is_extern: "Bool",
+    abi: "String?",
+    is_variadic: "Bool",
+    variadic_name: "String?",
     owner_id: "Uuid",
     embedding: "<F32; 384>?"
 });

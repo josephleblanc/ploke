@@ -1,4 +1,6 @@
-//! Lifetimes and constants in the generic parameters of an item.
+//! What an item says besides its types: the words in front of it, and its lifetimes. Only nightly Rust has a negative impl,
+//! an `auto` trait and a function with a block and `...`. `cargo build` does not see an item for tests, and the graph has
+//! it.
 #![allow(dead_code)]
 
 /// Every kind of predicate.
@@ -11,3 +13,27 @@ where
     F: 'c;
 
 pub struct Computed<const N: usize = { 1 + 2 }>([u8; N]);
+
+pub struct Pointer(*const u8);
+
+#[cfg(test)]
+impl !Send for Pointer {}
+
+unsafe impl Sync for Pointer {}
+
+impl Pointer {
+    pub const unsafe extern "system" fn qualified(&self) {}
+
+    async fn later(&self) {}
+
+    #[cfg(test)]
+    unsafe extern "C" fn rest(&self, ...) {}
+}
+
+#[cfg(test)]
+auto trait Quiet {}
+
+extern fn default_abi() {}
+
+#[cfg(test)]
+unsafe extern "C" fn named_rest(first: u8, rest: ...) {}

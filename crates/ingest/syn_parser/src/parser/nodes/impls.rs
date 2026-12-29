@@ -20,6 +20,10 @@ pub struct ImplNode {
     pub span: (usize, usize),
     #[expected(checked_by = TypeSlots)]
     pub trait_type: Option<TraitTypeUseId>,
+    /// `impl !Tr for X`: `X` does **not** have the trait. rustc: `ImplPolarity::Negative`.
+    pub is_negative: bool,
+    /// `unsafe impl Tr for X`
+    pub is_unsafe: bool,
     #[expected(checked_by = OwnRow)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
     #[expected(checked_by = OwnRow)]

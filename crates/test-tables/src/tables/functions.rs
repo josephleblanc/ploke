@@ -3,13 +3,16 @@
 use std::sync::LazyLock;
 
 use ploke_core::ItemKind;
-use syn_parser::parser::expect::{BodyOf, HashOf, Src};
-use syn_parser::parser::nodes::{ExpectedFunctionNode, ExpectedParamData, FunctionNode};
+use syn_parser::parser::expect::{BodyOf, ExpectedAbi, HashOf, Src};
+use syn_parser::parser::nodes::{
+    ExpectedFnHeader, ExpectedFunctionNode, ExpectedParamData, FunctionNode,
+};
+use syn_parser::parser::type_nodes::ExpectedVariadic;
 use syn_parser::parser::types::VisibilityKind::{self, *};
 
 use super::parts::{
-    attribute, const_param, lifetime_param, outlives, param, pattern_param, type_param,
-    value_attribute, where_predicate,
+    CONST_FN, FOREIGN_C, PLAIN, attribute, const_param, lifetime_param, outlives, param,
+    pattern_param, type_param, value_attribute, where_predicate,
 };
 use crate::ParanoidArgs;
 use crate::table::{Row, Table, row};
@@ -75,7 +78,9 @@ fn plain(name: &'static str, visibility: VisibilityKind, span: Src) -> ExpectedF
         name,
         span,
         visibility,
+        header: PLAIN,
         parameters: vec![],
+        variadic: None,
         return_type_is_some: false,
         generic_params: vec![],
         where_predicates: vec![],
@@ -636,6 +641,7 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ..CONSTS
             },
             ExpectedFunctionNode {
+                header: CONST_FN,
                 return_type_is_some: true,
                 ..plain(
                     "five",
@@ -946,7 +952,6 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 )
             },
         ),
-        // The words before `fn` are not in the node.
         row(
             "fixture_rare_items::qualified",
             ParanoidArgs {
@@ -954,6 +959,12 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ..RARE
             },
             ExpectedFunctionNode {
+                header: ExpectedFnHeader {
+                    is_const: true,
+                    is_async: false,
+                    is_unsafe: true,
+                    abi: ExpectedAbi::Named("C"),
+                },
                 parameters: vec![param("value")],
                 return_type_is_some: true,
                 ..plain(
@@ -971,7 +982,13 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ident: "later",
                 ..RARE
             },
-            plain("later", Inherited, Src::Whole("async fn later() {}")),
+            ExpectedFunctionNode {
+                header: ExpectedFnHeader {
+                    is_async: true,
+                    ..PLAIN
+                },
+                ..plain("later", Inherited, Src::Whole("async fn later() {}"))
+            },
         ),
         // In an `extern` block. Its conditions come before those of the function.
         row(
@@ -982,6 +999,7 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ..RARE
             },
             ExpectedFunctionNode {
+                header: FOREIGN_C,
                 parameters: vec![param("text")],
                 return_type_is_some: true,
                 attributes: vec![value_attribute("link_name", "length_of_text")],
@@ -999,7 +1017,6 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 )
             },
         ),
-        // The `...` is not in the node.
         row(
             "fixture_rare_items::printf",
             ParanoidArgs {
@@ -1008,7 +1025,9 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ..RARE
             },
             ExpectedFunctionNode {
+                header: FOREIGN_C,
                 parameters: vec![param("format")],
+                variadic: Some(ExpectedVariadic { name: None }),
                 return_type_is_some: true,
                 body: None,
                 cfgs: vec!["not (feature = \"absent\")"],
@@ -1027,6 +1046,10 @@ fn rows() -> Vec<Row<FunctionNode>> {
                 ..RARE
             },
             ExpectedFunctionNode {
+                header: ExpectedFnHeader {
+                    is_unsafe: false,
+                    ..FOREIGN_C
+                },
                 parameters: vec![param("value")],
                 return_type_is_some: true,
                 body: None,
@@ -1035,6 +1058,51 @@ fn rows() -> Vec<Row<FunctionNode>> {
                     "abs",
                     Inherited,
                     Src::Whole("safe fn abs(value: i32) -> i32;"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::default_abi",
+            ParanoidArgs {
+                relative_file_path: "src/qualifiers.rs",
+                ident: "default_abi",
+                expected_path: &["crate", "qualifiers"],
+                ..RARE
+            },
+            ExpectedFunctionNode {
+                header: ExpectedFnHeader {
+                    abi: ExpectedAbi::ExternDefault,
+                    ..PLAIN
+                },
+                ..plain(
+                    "default_abi",
+                    Inherited,
+                    Src::Whole("extern fn default_abi() {}"),
+                )
+            },
+        ),
+        row(
+            "fixture_rare_items::named_rest",
+            ParanoidArgs {
+                relative_file_path: "src/qualifiers.rs",
+                ident: "named_rest",
+                expected_path: &["crate", "qualifiers"],
+                expected_cfg: Some(&["test"]),
+                ..RARE
+            },
+            ExpectedFunctionNode {
+                header: FOREIGN_C,
+                parameters: vec![param("first")],
+                variadic: Some(ExpectedVariadic { name: Some("rest") }),
+                cfgs: vec!["test"],
+                ..plain(
+                    "named_rest",
+                    Inherited,
+                    Src::Ends {
+                        first: "#[cfg(test)]",
+                        last: "unsafe extern \"C\" fn named_rest(first: u8, rest: ...) {}",
+                        lines: 2,
+                    },
                 )
             },
         ),

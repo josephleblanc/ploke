@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 
+use crate::parser::type_nodes::Variadic;
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
@@ -16,7 +17,10 @@ pub struct MethodNode {
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    pub header: FnHeader,
     pub parameters: Vec<ParamData>,
+    /// See [`FunctionNode::variadic`].
+    pub variadic: Option<Variadic>,
     #[expected(checked_by = TypeSlots)]
     pub return_type: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,

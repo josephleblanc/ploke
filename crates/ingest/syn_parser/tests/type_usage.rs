@@ -143,9 +143,13 @@ macro_rules! names_types {
 
 names_types! {
     FunctionNode { parameters, return_type, generic_params, where_predicates }
-        without { id, name, span, visibility, attributes, docstring, body, tracking_hash, cfgs }
+        without {
+            id, name, span, visibility, header, variadic, attributes, docstring, body, tracking_hash, cfgs
+        }
     MethodNode { parameters, return_type, generic_params, where_predicates }
-        without { id, name, span, visibility, attributes, docstring, body, tracking_hash, cfgs }
+        without {
+            id, name, span, visibility, header, variadic, attributes, docstring, body, tracking_hash, cfgs
+        }
     ParamData { type_id } without { name, is_mutable, is_self }
     StructNode { fields, generic_params, where_predicates }
         without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
@@ -159,10 +163,10 @@ names_types! {
         without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
     TraitNode {
         methods, assoc_consts, assoc_types, generic_params, where_predicates, super_traits
-    } without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
+    } without { id, name, span, visibility, is_unsafe, is_auto, attributes, docstring, tracking_hash, cfgs }
     ImplNode {
         self_type, trait_type, methods, assoc_consts, assoc_types, generic_params, where_predicates
-    } without { id, span, cfgs }
+    } without { id, span, is_negative, is_unsafe, cfgs }
     AssocConstNode { type_id }
         without { id, name, span, visibility, value, attributes, docstring, tracking_hash, cfgs }
     AssocTypeNode { bounds, type_id, generic_params, where_predicates }

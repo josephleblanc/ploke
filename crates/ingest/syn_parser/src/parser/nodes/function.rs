@@ -1,6 +1,7 @@
 #![allow(unused_imports)]
 
 use crate::parser::graph::GraphAccess;
+use crate::parser::type_nodes::{Abi, Variadic};
 use crate::parser::type_slots::OrdinaryTypeUseId;
 use crate::parser::types::{GenericParamNode, WherePredicate}; // Removed define_node_info_struct import
 use derive_test_helpers::ExpectedData;
@@ -22,7 +23,10 @@ pub struct FunctionNode {
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    pub header: FnHeader,
     pub parameters: Vec<ParamData>,
+    /// `...` after the parameters. A pattern that is not just a name gives no name, as in [`ParamData`].
+    pub variadic: Option<Variadic>,
     #[expected(checked_by = TypeSlots)]
     pub return_type: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
@@ -75,6 +79,18 @@ impl HasAttributes for FunctionNode {
 // impl FunctionNode {
 //     /// Validates the function node structure
 // }
+
+/// What stands before `fn`. rustc: `FnHeader`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, ExpectedData)]
+pub struct FnHeader {
+    pub is_const: bool,
+    pub is_async: bool,
+    /// Whether a call needs `unsafe`, as for `unsafe fn`, and for each function of an `extern` block that is not
+    /// `safe`.
+    pub is_unsafe: bool,
+    /// A function of an `extern` block has that of the block.
+    pub abi: Abi,
+}
 
 // Represents a parameter in a function
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]

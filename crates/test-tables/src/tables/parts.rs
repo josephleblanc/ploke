@@ -4,9 +4,9 @@
 //! None of them has a type: `type_relations_v2.rs` in the tests of `syn_parser` checks types. The IDs of fields,
 //! variants and generic parameters are made again from the row around them.
 
-use syn_parser::parser::expect::{ExpectedGenericParam, ExpectedWherePredicate};
+use syn_parser::parser::expect::{ExpectedAbi, ExpectedGenericParam, ExpectedWherePredicate};
 use syn_parser::parser::nodes::{
-    Attribute, ExpectedFieldNode, ExpectedParamData, ExpectedVariantNode,
+    Attribute, ExpectedFieldNode, ExpectedFnHeader, ExpectedParamData, ExpectedVariantNode,
 };
 use syn_parser::parser::types::{
     ExpectedLifetimeWherePredicate, ExpectedTypeWherePredicate, VisibilityKind,
@@ -40,6 +40,26 @@ pub fn variant(name: &'static str, fields: Vec<ExpectedFieldNode>) -> ExpectedVa
         cfgs: vec![],
     }
 }
+
+/// `fn`, with nothing in front of it.
+pub const PLAIN: ExpectedFnHeader = ExpectedFnHeader {
+    is_const: false,
+    is_async: false,
+    is_unsafe: false,
+    abi: ExpectedAbi::Rust,
+};
+
+pub const CONST_FN: ExpectedFnHeader = ExpectedFnHeader {
+    is_const: true,
+    ..PLAIN
+};
+
+/// `unsafe extern "C" fn`, and a function of an `extern "C"` block.
+pub const FOREIGN_C: ExpectedFnHeader = ExpectedFnHeader {
+    is_unsafe: true,
+    abi: ExpectedAbi::Named("C"),
+    ..PLAIN
+};
 
 /// `name: Type`.
 pub fn param(name: &'static str) -> ExpectedParamData {

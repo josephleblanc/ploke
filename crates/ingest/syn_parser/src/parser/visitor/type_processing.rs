@@ -225,6 +225,14 @@ pub(super) fn binder_names(binder: &Option<syn::BoundLifetimes>) -> Vec<Lifetime
     names.collect()
 }
 
+pub(super) fn abi_of(written: Option<&syn::Abi>) -> Abi {
+    match written {
+        None => Abi::Rust,
+        Some(syn::Abi { name: None, .. }) => Abi::ExternDefault,
+        Some(syn::Abi { name: Some(n), .. }) => Abi::Named(n.value()),
+    }
+}
+
 pub(super) fn const_text(value: &syn::Expr) -> ConstText {
     ConstText(token_text(value.to_token_stream()))
 }
@@ -350,11 +358,7 @@ fn process_typed_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId 
             let id = state.type_node(FunctionType {
                 binder: binder_names(&pointer.lifetimes),
                 is_unsafe: pointer.unsafety.is_some(),
-                abi: match &pointer.abi {
-                    None => Abi::Rust,
-                    Some(syn::Abi { name: None, .. }) => Abi::ExternDefault,
-                    Some(syn::Abi { name: Some(n), .. }) => Abi::Named(n.value()),
-                },
+                abi: abi_of(pointer.abi.as_ref()),
                 parameters,
                 variadic: pointer.variadic.as_ref().map(|variadic| Variadic {
                     name: name(&variadic.name),

@@ -20,6 +20,10 @@ pub struct TraitNode {
     pub name: String,
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    /// `unsafe trait Tr`: an impl of it needs `unsafe`.
+    pub is_unsafe: bool,
+    /// `auto trait Tr`, which only nightly Rust has.
+    pub is_auto: bool,
     #[expected(checked_by = OwnRow)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
     #[expected(checked_by = OwnRow)]

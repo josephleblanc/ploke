@@ -670,7 +670,6 @@ mod parts {
     }
 
     #[test]
-    #[ignore = "section 4: `impl !Tr for X` is stored as `impl Tr for X`"]
     fn negative_impl() {
         // Only nightly Rust has negative impls.
         let shapes = ["impl Tr for X {}", "impl !Tr for X {}"].map(|written| {

@@ -420,6 +420,68 @@ fn predicates() {
     assert_eq!(rows(lib, script), [expected; 2]);
 }
 
+/// `extern fn` means `extern "C" fn`, and has no `abi`, as in `function_type`.
+#[test]
+fn words_before_fn() {
+    let lib = "pub const fn first() {}\npub async fn second() {}\npub unsafe extern fn third(rest: ...) {}\n\
+               extern \"system\" { fn fourth(_: u8, ...); }\n\
+               pub trait Tr { unsafe extern \"C\" fn fifth(&self); fn sixth(&self); }\n\
+               pub struct S;\nimpl S { const fn seventh() {}\nasync fn eighth() {} }\n";
+    let script = r#"
+        found[name, word] := *function{name, is_const: true @ 'NOW'}, word = "const"
+        found[name, word] := *function{name, is_async: true @ 'NOW'}, word = "async"
+        found[name, word] := *function{name, is_unsafe: true @ 'NOW'}, word = "unsafe"
+        found[name, word] := *function{name, abi: word @ 'NOW'}, !is_null(word)
+        found[name, word] := *function{name, is_extern: true @ 'NOW'}, word = "extern"
+        found[name, word] := *function{name, is_variadic: true @ 'NOW'}, word = "variadic"
+        found[name, word] := *function{name, variadic_name: word @ 'NOW'}, !is_null(word)
+        found[name, word] := *method{name, is_const: true @ 'NOW'}, word = "const"
+        found[name, word] := *method{name, is_async: true @ 'NOW'}, word = "async"
+        found[name, word] := *method{name, is_unsafe: true @ 'NOW'}, word = "unsafe"
+        found[name, word] := *method{name, abi: word @ 'NOW'}, !is_null(word)
+        found[name, word] := *method{name, is_extern: true @ 'NOW'}, word = "extern"
+        found[name, word] := *method{name, is_variadic: true @ 'NOW'}, word = "variadic"
+        ?[name, word] := found[name, word]"#;
+    let expected = [
+        "eighth async",
+        "fifth C",
+        "fifth extern",
+        "fifth unsafe",
+        "first const",
+        "fourth extern",
+        "fourth system",
+        "fourth unsafe",
+        "fourth variadic",
+        "second async",
+        "seventh const",
+        "third extern",
+        "third rest",
+        "third unsafe",
+        "third variadic",
+    ];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
+#[test]
+fn words_before_impl_and_trait() {
+    let lib = "pub struct S;\npub unsafe trait First {}\npub auto trait Second {}\npub trait Third {}\n\
+               unsafe impl First for S {}\nimpl !Second for S {}\nimpl Third for S {}\n";
+    let script = r#"
+        found[item, name, is_unsafe, other] := *trait{name, is_unsafe, is_auto: other @ 'NOW'}, item = "trait"
+        found[item, name, is_unsafe, other] := *impl{trait_type, is_unsafe, is_negative: other @ 'NOW'},
+            *named_type{type_id: trait_type, path @ 'NOW'}, name = last(path), item = "impl"
+        ?[item, name, is_unsafe, other] := found[item, name, is_unsafe, other]"#;
+    let expected = [
+        "impl First true false",
+        "impl Second false true",
+        "impl Third false false",
+        "trait First true false",
+        "trait Second false true",
+        "trait Third false false",
+    ];
+    assert_eq!(rows(lib, script), [expected; 2]);
+}
+
 #[test]
 fn default_of_const() {
     let lib = "pub struct S<const N: usize = 3, const M: usize = { 1 + 2 }>;\npub struct R<const N: usize>;\n";

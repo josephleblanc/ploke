@@ -5,7 +5,10 @@ use crate::schema::primary_nodes_multi::FunctionNodeSchema;
 
 use crate::schema::secondary_nodes::{AttributeNodeSchema, ParamNodeSchema};
 
+use super::type_node::cozo_abi;
 use super::*;
+use syn_parser::parser::nodes::FnHeader;
+use syn_parser::parser::type_nodes::Variadic;
 /// Transforms function nodes into the functions relation
 #[instrument(skip_all)]
 pub(super) fn transform_functions(
@@ -104,7 +107,7 @@ fn process_func(
         .collect();
 
     // Insert into functions table
-    let func_params = BTreeMap::from([
+    let mut func_params = BTreeMap::from([
         (schema.id().to_string(), function.id.into()),
         // ("at".to_string(), "'ASSERT'".into()),
         (
@@ -128,7 +131,30 @@ fn process_func(
         // `Contains` edge. Needs testing in `ploke-db`
         (schema.module_id().to_string(), module_id.into()),
     ]);
+    func_params.extend(header_columns(&function.header, &function.variadic));
     func_params
+}
+
+/// The columns have the same names in `function` and `method`.
+pub(super) fn header_columns(
+    header: &FnHeader,
+    variadic: &Option<Variadic>,
+) -> [(String, DataValue); 7] {
+    let schema = FunctionNodeSchema::SCHEMA;
+    let (is_extern, abi) = cozo_abi(&header.abi);
+    let name = variadic
+        .as_ref()
+        .and_then(|variadic| variadic.name.as_deref());
+    let name = name.map_or(DataValue::Null, DataValue::from);
+    [
+        (schema.is_const().to_string(), header.is_const.into()),
+        (schema.is_async().to_string(), header.is_async.into()),
+        (schema.is_unsafe().to_string(), header.is_unsafe.into()),
+        (schema.is_extern().to_string(), is_extern),
+        (schema.abi().to_string(), abi),
+        (schema.is_variadic().to_string(), variadic.is_some().into()),
+        (schema.variadic_name().to_string(), name),
+    ]
 }
 
 fn vis_to_dataval(function: &FunctionNode) -> (DataValue, Option<DataValue>) {

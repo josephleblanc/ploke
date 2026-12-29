@@ -202,6 +202,13 @@ impl Changes {
                 let tries = vec![here(json!("Inherited")), here(json!("Public"))];
                 return self.add(pointer, tries);
             }
+            "abi" => {
+                self.add(
+                    pointer,
+                    vec![here(json!("Rust")), here(json!("ExternDefault"))],
+                );
+                return self.add(pointer, vec![here(json!({"Named": "other"}))]);
+            }
             "tracking_hash" => return self.add(pointer, vec![here(other_id(value))]),
             "file_hash" => return self.add(pointer, vec![here(json!([0; 32].to_vec()))]),
             // Not that of a generic parameter, which has a `kind` for its values.

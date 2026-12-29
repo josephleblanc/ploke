@@ -20,6 +20,13 @@ define_schema!(FunctionNodeSchema {
     span: "[Int; 2]",
     tracking_hash: "Uuid",
     cfgs: "[String]",
+    is_const: "Bool",
+    is_async: "Bool",
+    is_unsafe: "Bool",
+    is_extern: "Bool",
+    abi: "String?",
+    is_variadic: "Bool",
+    variadic_name: "String?",
     return_type_id: "Uuid?",
     body: "String?",
     module_id: "Uuid",
@@ -74,6 +81,8 @@ define_schema!(ImplNodeSchema {
     self_type: "Uuid",
     span: "[Int; 2]",
     trait_type: "Uuid?",
+    is_negative: "Bool",
+    is_unsafe: "Bool",
     methods: "[Uuid]?",
     cfgs: "[String]",
     embedding: "<F32; 384>?"
@@ -196,6 +205,8 @@ define_schema!(TraitNodeSchema {
     docstring: "String?",
     tracking_hash: "Uuid",
     cfgs: "[String]?",
+    is_unsafe: "Bool",
+    is_auto: "Bool",
     methods: "[Uuid]?",
     embedding: "<F32; 384>?"
 });

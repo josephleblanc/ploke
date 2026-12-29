@@ -20,6 +20,7 @@ pub use path::{
 
 use crate::parser::nodes::AnyTypeId;
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
+use derive_test_helpers::ExpectedData;
 use serde::{Deserialize, Serialize};
 use syn_parser_macros::TypeEncoding;
 use thiserror::Error;
@@ -297,7 +298,7 @@ pub struct FnPtrParam {
 }
 
 /// The `...` of `fn(u8, ...)` or `fn(u8, rest: ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TypeEncoding, ExpectedData)]
 pub struct Variadic {
     pub name: Option<String>,
 }

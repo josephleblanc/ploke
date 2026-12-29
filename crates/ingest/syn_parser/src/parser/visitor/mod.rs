@@ -20,6 +20,7 @@ pub use cfg_evaluator::ActiveCfg;
 mod code_visitor;
 mod code_visitor_syn1;
 mod own_spans;
+mod signatures;
 mod state;
 mod supported_syntax;
 #[cfg(test)]

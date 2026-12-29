@@ -90,18 +90,14 @@ pub(super) fn transform_types(
             }
             TypeNode::Function(node) => {
                 let schema = FunctionTypeSchema::SCHEMA;
-                let (is_extern, abi) = match &node.abi {
-                    Abi::Rust => (false, DataValue::Null),
-                    Abi::ExternDefault => (true, DataValue::Null),
-                    Abi::Named(name) => (true, DataValue::from(name.as_str())),
-                };
+                let (is_extern, abi) = cozo_abi(&node.abi);
                 let params = BTreeMap::from([
                     (schema.type_id().to_string(), type_node.id().to_cozo_uuid()),
                     (
                         schema.is_unsafe().to_string(),
                         DataValue::Bool(node.is_unsafe),
                     ),
-                    (schema.is_extern().to_string(), DataValue::Bool(is_extern)),
+                    (schema.is_extern().to_string(), is_extern),
                     (schema.abi().to_string(), abi),
                     (schema.binder().to_string(), cozo_binder(&node.binder)),
                 ]);
@@ -227,6 +223,15 @@ where
     T: ToCozoUuid,
 {
     DataValue::List(ids.into_iter().map(ToCozoUuid::to_cozo_uuid).collect())
+}
+
+/// The columns `is_extern` and `abi`.
+pub(super) fn cozo_abi(abi: &Abi) -> (DataValue, DataValue) {
+    match abi {
+        Abi::Rust => (false.into(), DataValue::Null),
+        Abi::ExternDefault => (true.into(), DataValue::Null),
+        Abi::Named(name) => (true.into(), name.as_str().into()),
+    }
 }
 
 pub(super) fn cozo_binder(names: &[LifetimeName]) -> DataValue {

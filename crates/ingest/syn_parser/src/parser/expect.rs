@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::nodes::{
     AnyNodeId, Attribute, GraphNode, ImportKind, MacroKind, ModuleKind, PrimaryNodeId,
 };
-use super::type_nodes::LifetimeName;
+use super::type_nodes::{Abi, LifetimeName};
 use super::types::{
     ExpectedLifetimeWherePredicate, ExpectedTypeWherePredicate, GenericParamKind, GenericParamNode,
     LifetimeWherePredicate, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -290,6 +290,35 @@ impl Expect for LifetimeName {
 
     fn diff(want: &&'static str, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
         String::diff(want, &got.0, cx, at, out);
+    }
+}
+
+/// A row for an [`Abi`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpectedAbi {
+    Rust,
+    ExternDefault,
+    Named(&'static str),
+}
+
+impl Expect for Abi {
+    type Want = ExpectedAbi;
+
+    fn diff(want: &ExpectedAbi, got: &Self, _: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
+        let is_equal = match (want, got) {
+            (ExpectedAbi::Rust, Self::Rust) | (ExpectedAbi::ExternDefault, Self::ExternDefault) => {
+                true
+            }
+            (ExpectedAbi::Named(want), Self::Named(got)) => want == got,
+            _ => false,
+        };
+        if !is_equal {
+            out.push(Mismatch {
+                path: at.to_string(),
+                expected: format!("{want:?}"),
+                found: format!("{got:?}"),
+            });
+        }
     }
 }
 
