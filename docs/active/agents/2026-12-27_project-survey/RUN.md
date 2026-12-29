@@ -141,3 +141,7 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
 - 2026-12-29: **Task 2, step 5, first half.** A test compares the items of `fixture_nodes` with the rows, so an item without one is named. It found 101: 23 in `new_test_module.rs`, which no `mod` names and linking drops, and 78 others, mostly modules and type aliases. All have rows now (78, and 2 for `fixture_proc_macros`), in a shorter form: `item_rows!` keeps the ID and the expected values of an item in one place.
   Before: an item that nobody had written a row for was not checked, and nothing said so. After: `structs.rs: Struct ForgottenHere` has no row. Unchanged: the old tables. The parser was right in all 80; two of my rows were not (the root of a crate is public).
   Seen again: `where T: Clone + Send + 'static` keeps two bounds; the lifetime is lost.
+- 2026-12-29: **Task 2, step 5, second half.** The small package that was text inside `source_to_rows.rs` is the fixture `fixture_lamps`, with rows for the parser too (36 tests; the function inside `const _` is named as the one item without a row).
+  rustc rejected the old text with six errors (`pub(super)` in the root, `dyn` of a `Sized` trait and others). It compiles now, and each kind of syntax is still there, except `dyn Trait<CONST = 1>`, which stable Rust does not have.
+  Before: stored rows were compared as a set, so equal ones counted once. After: one by one; six rows were hidden, all right.
+  Found: F119, F120.

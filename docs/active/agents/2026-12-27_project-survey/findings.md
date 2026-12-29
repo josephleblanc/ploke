@@ -695,3 +695,7 @@ the root package would still lose one without a message.
 **F117. With several crates loaded, the crate in focus depends on where the project lies on disk.** `SystemStatus::focused_crate` returns the first entry of a map sorted by crate ID, a hash of the absolute path. `set_loaded_workspace` works out the crate that was asked for, and only returns it. The `cargo` tool, saving and the prompt use it. *Proved: `workspace_load_crates_restores_removed_member_and_snapshot_metadata` passes in one folder and fails in another.* Task 3d.
 
 **F118. A TUI test edits a tracked fixture in place** (`fixture_update_embed/src/main.rs`) and puts it back at the end. If it is stopped in between, the change stays. *Seen while it ran. Not fixed.*
+
+**F119. The default of a const parameter is lost.** For `struct Lamp<const N: usize = 2>` the parser keeps the name and the type of `N`, not `2`. For a type parameter it keeps the default. Found 2026-12-29 while writing rows for `fixture_lamps`. *Not fixed.*
+
+**F120. Parsed, but not stored.** `param` has rows for functions only: the parameters of a method are in no table (their types are, in `type_use`). `transform_impls` and `transform_traits` also store no attributes and no generic parameters of methods, and `transform_traits` no generic parameters of the trait. No error says so. Found 2026-12-29 by reading, after the expected rows of `fixture_lamps` had none for `glow(&mut self, mut level: u8)`. *Step 8 of the test task compares each node with its rows and will give the full list; fix after that, because data is lost.*

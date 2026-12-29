@@ -464,6 +464,19 @@ macro_rules! run_paranoid_test {
 #[macro_export]
 macro_rules! item_rows {
     (
+        associated $list:ident: $node:path, $downcast:ident;
+        $($test:ident: $args:expr => $row:expr),* $(,)?
+    ) => {
+        pub static $list: &[$crate::AssocParanoidArgs<'static>] = &[$($args),*];
+        $(
+            #[test]
+            fn $test() -> Result<(), syn_parser::error::SynParserError> {
+                static ARGS: $crate::AssocParanoidArgs<'static> = $args;
+                $crate::rows::check_assoc_row::<$node>(&ARGS, &$row, |node| node.$downcast())
+            }
+        )*
+    };
+    (
         $list:ident: $node:path, $downcast:ident;
         $($test:ident: $args:expr => $row:expr),* $(,)?
     ) => {

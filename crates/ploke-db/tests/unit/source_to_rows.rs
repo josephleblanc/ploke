@@ -7,67 +7,6 @@ use cozo::DataValue;
 use ploke_db::{Database, to_uuid};
 use uuid::Uuid;
 
-const MANIFEST: &str = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-const LIB: &str = r#"//! Lamps for sale.
-/// Outlines.
-pub mod shapes;
-#[path = "odd/place.rs"]
-mod placed;
-pub(crate) use shapes::Shape as Form;
-use shapes::*;
-
-/// Gives light.
-#[derive(Clone, Debug)]
-#[cfg(not(feature = "dim"))]
-pub struct Lamp<'a, 'b: 'a, T: Clone + Send = u8, const N: usize = 2> {
-    /// Its name.
-    pub name: &'a str,
-    parts: [T; N],
-    other: Option<&'b mut Lamp<'a, 'b>>,
-}
-impl<'a, 'b> Lamp<'a, 'b> {
-    pub const WATTS: u32 = 60;
-    /// Lights up.
-    pub(in crate::shapes) fn glow(&mut self, mut level: u8) -> bool { level += 1; level > 0 }
-}
-impl Form for Lamp<'_, '_> {
-    const SIDES: usize = 4;
-    type Unit = (u8, u16);
-    fn area(&self) -> Self::Unit { (0, 0) }
-}
-pub(super) enum Mode { Off = 3, Dim(u8), Bright { level: u16 } }
-pub union Bits { whole: u32, half: [u16; 2] }
-/// Many lamps.
-pub type Lamps<'a> = Vec<Lamp<'a, 'a>>;
-/// How many.
-pub const COUNT: usize = 1 + 1;
-static mut TOTAL: *const u8 = std::ptr::null();
-/// Makes one.
-#[macro_export]
-macro_rules! lamp { () => {}; }
-/// Sells them.
-#[inline(always)]
-pub fn sell<F: Fn(u8) -> u8>(price: F, _: &dyn Form<Unit = u8, SIDES = 1>) -> impl Iterator<Item = u8> where F: Send { std::iter::once(price(1)) }
-const _: () = { fn hidden() -> ! { loop {} } };
-use shapes::inner::{self, Unit as Nothing};
-extern crate std as base;
-#[cfg(feature = "dim")]
-pub struct Gone;
-"#;
-const SHAPES: &str = r#"/// Has sides.
-pub trait Shape: Sized {
-    const SIDES: usize;
-    /// Of the area.
-    type Unit: Copy;
-    fn area(&self) -> Self::Unit;
-    #[cfg(not(feature = "dim"))]
-    fn double(&self) -> usize { Self::SIDES * 2 }
-}
-/// Hidden.
-pub(crate) mod inner { pub struct Unit; pub struct Pair(pub u8, super::super::Lamp<'static, 'static>); }
-"#;
-const PLACE: &str = "#[cfg(not(test))]\npub fn found(call: unsafe extern \"C\" fn(u8), any: *mut [u8], odd: (u8)) {}\n";
-
 type Row = BTreeMap<String, DataValue>;
 
 /// The current rows of every table, by column.
@@ -284,8 +223,8 @@ fn wrong(table: &str, row: &Row, column: &str) -> bool {
 }
 
 /// Each row as a line of text. Hashes are only checked to be there.
-fn lines(tables: &Tables) -> BTreeSet<String> {
-    let mut lines = BTreeSet::new();
+fn lines(tables: &Tables) -> Vec<String> {
+    let mut lines = Vec::new();
     let owned = &tables.0["id_crate"];
     let owned: BTreeSet<_> = owned
         .iter()
@@ -319,28 +258,17 @@ fn lines(tables: &Tables) -> BTreeSet<String> {
                 };
                 line += &format!(" {column}={shown}");
             }
-            lines.insert(line);
+            lines.push(line);
         }
     }
     lines
 }
 
-/// The expected rows were checked by hand against the source above. If a change to the parser or the schema
+/// The expected rows were checked by hand against the source of `fixture_lamps`. If a change to the parser or the schema
 /// changes them, check the new ones in the same way.
 #[test]
 fn every_row_of_a_package() {
-    let package = tempfile::tempdir().expect("package");
-    let root = std::fs::canonicalize(package.path()).expect("path");
-    std::fs::create_dir_all(root.join("src/odd")).expect("folders");
-    let files = [
-        ("Cargo.toml", MANIFEST),
-        ("src/lib.rs", LIB),
-        ("src/shapes.rs", SHAPES),
-        ("src/odd/place.rs", PLACE),
-    ];
-    for (file, source) in files {
-        std::fs::write(root.join(file), source).expect("write");
-    }
+    let root = ploke_common::fixtures_crates_dir().join("fixture_lamps");
     let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
     let trees = output.extract_module_trees();
     let db = Database::init_with_schema().expect("database");
@@ -348,22 +276,22 @@ fn every_row_of_a_package() {
     db.store_crate(graph, &trees).expect("stored");
 
     let root = root.to_str().expect("path");
-    let found = lines(&Tables::read(&db)).into_iter();
-    let found: BTreeSet<_> = found.map(|line| line.replace(root, "ROOT")).collect();
-    let expected = include_str!("source_to_rows.txt")
-        .lines()
-        .map(str::to_string);
-    let expected: BTreeSet<_> = expected.collect();
-    let list = |lines: Vec<&String>| {
-        lines
-            .iter()
-            .map(|line| format!("  {line}\n"))
-            .collect::<String>()
-    };
-    let missing = list(expected.difference(&found).collect());
-    let extra = list(found.difference(&expected).collect());
+    let mut extra: Vec<_> = lines(&Tables::read(&db))
+        .into_iter()
+        .map(|line| line.replace(root, "ROOT"))
+        .collect();
+    let mut missing = Vec::new();
+    // One by one, so that a row stored twice is noticed.
+    for line in include_str!("source_to_rows.txt").lines() {
+        match extra.iter().position(|found| found == line) {
+            Some(place) => drop(extra.swap_remove(place)),
+            None => missing.push(line),
+        }
+    }
+    extra.sort();
+    let (missing, extra) = (missing.join("\n  "), extra.join("\n  "));
     assert!(
         missing.is_empty() && extra.is_empty(),
-        "missing:\n{missing}not expected:\n{extra}"
+        "missing:\n  {missing}\nnot expected:\n  {extra}"
     );
 }

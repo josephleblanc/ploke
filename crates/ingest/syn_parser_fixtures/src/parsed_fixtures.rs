@@ -31,6 +31,12 @@ lazy_static! {
 }
 
 lazy_static! {
+    /// Parsed data for the "fixture_lamps" crate: a little of everything, whose stored rows `ploke-db` checks too.
+    pub static ref PARSED_FIXTURE_CRATE_LAMPS: Vec<ParsedCodeGraph> =
+        run_phases_and_collect("fixture_lamps");
+}
+
+lazy_static! {
     /// Parsed data for the "fixture_proc_macros" crate.
     pub static ref PARSED_FIXTURE_CRATE_PROC_MACROS: Vec<ParsedCodeGraph> =
         run_phases_and_collect("fixture_proc_macros");

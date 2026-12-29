@@ -72,6 +72,7 @@ pub mod fixture_items;
 pub mod functions;
 pub mod impls;
 pub mod imports;
+pub mod lamps;
 pub mod macro_defs;
 pub mod modules;
 pub mod statics;

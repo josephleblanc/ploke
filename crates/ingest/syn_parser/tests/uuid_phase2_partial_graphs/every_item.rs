@@ -96,12 +96,36 @@ fn in_tables(fixture: &str, graphs: &'static [ParsedCodeGraph]) -> BTreeSet<AnyN
         fixture_items::TRAITS,
         fixture_items::ENUMS,
         fixture_items::USES,
+        lamps::MODULES,
+        lamps::USES,
+        lamps::STRUCTS,
+        lamps::ENUMS,
+        lamps::UNIONS,
+        lamps::TYPE_ALIASES,
+        lamps::CONSTS,
+        lamps::STATICS,
+        lamps::MACROS,
+        lamps::FUNCTIONS,
+        lamps::TRAITS,
+        lamps::IMPLS,
     ];
     for args in lists.into_iter().flatten() {
         if args.fixture == fixture {
             let made = args.generate_pid(graphs);
             let made = made.unwrap_or_else(|error| panic!("`{}`: {error}", args.ident));
             ids.insert(made.test_pid().into());
+        }
+    }
+    let lists = [
+        (lamps::ASSOC_CONSTS, ItemKind::AssocConst),
+        (lamps::ASSOC_TYPES, ItemKind::AssocType),
+        (lamps::METHODS, ItemKind::Method),
+    ];
+    for (list, kind) in lists {
+        for args in list.iter().filter(|args| args.fixture == fixture) {
+            let made = args.generate_pid(graphs, kind);
+            let made = made.unwrap_or_else(|error| panic!("`{}`: {error}", args.ident));
+            ids.insert(made.test_any_id());
         }
     }
     for (table, kind) in associated {
@@ -116,8 +140,8 @@ fn in_tables(fixture: &str, graphs: &'static [ParsedCodeGraph]) -> BTreeSet<AnyN
     ids
 }
 
-/// That each row has an item is what the tests of the rows check.
-fn assert_every_item_has_a_row(fixture: &str) {
+/// That each row has an item is what the tests of the rows check. `others` are the items without a row.
+fn assert_every_item_has_a_row(fixture: &str, others: &[&str]) {
     let graphs = parsed_fixture(fixture);
     let ids = in_tables(fixture, graphs);
     let mut without = Vec::new();
@@ -134,20 +158,23 @@ fn assert_every_item_has_a_row(fixture: &str) {
         }
     }
     without.sort();
-    assert!(
-        without.is_empty(),
-        "{} items of {fixture} have no row:\n{}",
-        without.len(),
-        without.join("\n")
-    );
+    assert_eq!(without, others, "items of {fixture} without a row");
 }
 
 #[test]
 fn every_item_of_fixture_nodes() {
-    assert_every_item_has_a_row("fixture_nodes");
+    assert_every_item_has_a_row("fixture_nodes", &[]);
 }
 
 #[test]
 fn every_item_of_fixture_proc_macros() {
-    assert_every_item_has_a_row("fixture_proc_macros");
+    assert_every_item_has_a_row("fixture_proc_macros", &[]);
+}
+
+#[test]
+fn every_item_of_fixture_lamps() {
+    // Its ID is made from that of the `const` it is in, and a row knows only modules. `initializer_items` checks such
+    // items.
+    let others = ["lib.rs: Function hidden"];
+    assert_every_item_has_a_row("fixture_lamps", &others);
 }

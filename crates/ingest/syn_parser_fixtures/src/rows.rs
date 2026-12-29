@@ -24,6 +24,7 @@ pub fn parsed_fixture(name: &str) -> &'static [ParsedCodeGraph] {
         "fixture_nodes" => &PARSED_FIXTURE_CRATE_NODES,
         "file_dir_detection" => &PARSED_FIXTURE_CRATE_DIR_DETECTION,
         "fixture_path_resolution" => &PARSED_FIXTURE_CRATE_PATH_RESOLUTION,
+        "fixture_lamps" => &PARSED_FIXTURE_CRATE_LAMPS,
         "fixture_proc_macros" => &PARSED_FIXTURE_CRATE_PROC_MACROS,
         "fixture_spp_edge_cases_no_cfg" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES_NO_CFG,
         "fixture_spp_edge_cases" => &PARSED_FIXTURE_CRATE_SPP_EDGE_CASES,
@@ -250,4 +251,13 @@ pub fn lifetime_param(name: &'static str) -> ExpectedGenericParam {
 
 pub fn const_param(name: &'static str) -> ExpectedGenericParam {
     ExpectedGenericParam::Const { name }
+}
+
+/// `#[name(args)]`
+pub fn attribute(name: &str, args: &[&str]) -> Attribute {
+    Attribute {
+        name: name.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        value: None,
+    }
 }

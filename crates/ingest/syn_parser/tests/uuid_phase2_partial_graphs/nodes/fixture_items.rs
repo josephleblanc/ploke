@@ -30,14 +30,6 @@ fn restricted(path: &str) -> VisibilityKind {
     Restricted(vec![path.to_string()])
 }
 
-fn attribute(name: &str, args: &[&str]) -> Attribute {
-    Attribute {
-        name: name.to_string(),
-        args: args.iter().map(|arg| arg.to_string()).collect(),
-        value: None,
-    }
-}
-
 // --- Type aliases ---
 
 const ALIASES: &[&str] = &["crate", "type_alias"];
@@ -47,7 +39,7 @@ const fn alias(path: &'static [&'static str], ident: &'static str) -> ParanoidAr
     at(ItemKind::TypeAlias, "src/type_alias.rs", path, ident)
 }
 
-fn alias_row(
+pub fn alias_row(
     name: &'static str,
     visibility: VisibilityKind,
     all: &'static str,
@@ -141,7 +133,7 @@ const fn module(
 }
 
 /// `pub mod name;`
-fn declared(name: &'static str, all: &'static str) -> ExpectedModuleNode {
+pub fn declared(name: &'static str, all: &'static str) -> ExpectedModuleNode {
     ExpectedModuleNode {
         name,
         path: vec!["crate", name],
@@ -157,7 +149,7 @@ fn declared(name: &'static str, all: &'static str) -> ExpectedModuleNode {
 }
 
 /// A file, with the number of its items, of its `#![..]`, and whether it starts with `//!`.
-fn file(
+pub fn file(
     name: &'static str,
     file_path: &'static str,
     imports: Vec<&'static str>,
@@ -178,7 +170,7 @@ fn file(
 }
 
 /// `mod name { .. }`. `text` runs from its first line to the brace with that indentation.
-fn inline(
+pub fn inline(
     path: Vec<&'static str>,
     visibility: VisibilityKind,
     text: ItemText,
@@ -296,7 +288,7 @@ const fn structure(
     at(ItemKind::Struct, file, path, ident)
 }
 
-fn struct_row(
+pub fn struct_row(
     name: &'static str,
     visibility: VisibilityKind,
     text: ItemText,
@@ -362,7 +354,7 @@ const fn function(
 }
 
 /// Public, with a body and no result.
-fn function_row(
+pub fn function_row(
     name: &'static str,
     parameters: Vec<ExpectedParamData>,
     text: ItemText,
@@ -442,7 +434,7 @@ item_rows! {
 
 // --- Traits ---
 
-fn trait_row(
+pub fn trait_row(
     name: &'static str,
     visibility: VisibilityKind,
     methods: Vec<&'static str>,
@@ -518,7 +510,7 @@ const fn import(
     at(ItemKind::Import, file, path, ident)
 }
 
-fn import_row(
+pub fn import_row(
     source_path: Vec<&'static str>,
     visibility: VisibilityKind,
     text: ItemText,

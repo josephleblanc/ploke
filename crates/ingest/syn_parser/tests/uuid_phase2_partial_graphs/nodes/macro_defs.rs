@@ -6,9 +6,7 @@ use crate::common::rows::*;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
-use syn_parser::parser::nodes::{
-    Attribute, ExpectedMacroNode, MacroKind, MacroNode, ProcMacroKind,
-};
+use syn_parser::parser::nodes::{ExpectedMacroNode, MacroKind, MacroNode, ProcMacroKind};
 use syn_parser::parser::types::VisibilityKind;
 
 pub const LOG_TEST_MACRO: &str = "log_test_macro";
@@ -30,14 +28,6 @@ fn procedural(ident: &'static str) -> ParanoidArgs<'static> {
         relative_file_path: "src/lib.rs",
         expected_path: &["crate"],
         ..rules(ident)
-    }
-}
-
-fn attribute(name: &str, args: &[&str]) -> Attribute {
-    Attribute {
-        name: name.to_string(),
-        args: args.iter().map(|arg| arg.to_string()).collect(),
-        value: None,
     }
 }
 

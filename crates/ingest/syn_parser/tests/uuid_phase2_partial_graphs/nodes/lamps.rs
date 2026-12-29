@@ -1,0 +1,431 @@
+//! Every item of `fixture_lamps`, whose stored rows `ploke-db` checks (`source_to_rows`).
+
+use super::fixture_items::{
+    alias_row, declared, file, function_row, import_row, inline, struct_row, trait_row,
+};
+use crate::common::item_rows;
+use crate::common::rows::*;
+use crate::common::{AssocOwner, AssocParanoidArgs, ParanoidArgs};
+use ploke_core::ItemKind;
+use syn_parser::parser::nodes::expected::ExpectedGenericParam;
+use syn_parser::parser::nodes::*;
+use syn_parser::parser::types::VisibilityKind::{Crate, Inherited, Public, Restricted};
+
+const LIB: &str = "src/lib.rs";
+const SHAPES: &str = "src/shapes.rs";
+const ROOT: &[&str] = &["crate"];
+const IN_SHAPES: &[&str] = &["crate", "shapes"];
+const IN_INNER: &[&str] = &["crate", "shapes", "inner"];
+const NOT_DIM: &str = "not (feature = \"dim\")";
+
+const fn at(
+    item_kind: ItemKind,
+    relative_file_path: &'static str,
+    expected_path: &'static [&'static str],
+    ident: &'static str,
+) -> ParanoidArgs<'static> {
+    ParanoidArgs {
+        fixture: "fixture_lamps",
+        relative_file_path,
+        expected_path,
+        ident,
+        item_kind,
+        expected_cfg: None,
+    }
+}
+
+/// `impl Lamp`
+const LAMP: AssocOwner = AssocOwner::Impl { span: (390, 552) };
+/// `impl Form for Lamp`
+const FORM: AssocOwner = AssocOwner::Impl { span: (553, 682) };
+
+const fn in_impl(owner: AssocOwner<'static>, ident: &'static str) -> AssocParanoidArgs<'static> {
+    AssocParanoidArgs {
+        fixture: "fixture_lamps",
+        relative_file_path: LIB,
+        expected_path: ROOT,
+        owner,
+        ident,
+        expected_cfg: None,
+    }
+}
+
+const fn in_shape(ident: &'static str) -> AssocParanoidArgs<'static> {
+    AssocParanoidArgs {
+        relative_file_path: SHAPES,
+        expected_path: IN_SHAPES,
+        ..in_impl(
+            AssocOwner::Trait {
+                trait_name: "Shape",
+            },
+            ident,
+        )
+    }
+}
+
+item_rows! {
+    MODULES: ModuleNode, as_module;
+    root: at(ItemKind::Module, LIB, &[], "crate") => ExpectedModuleNode {
+        path: vec!["crate"],
+        visibility: Public,
+        // Also counts `hidden`, which is inside `const _`.
+        ..file(
+            "crate",
+            "fixture_lamps/src/lib.rs",
+            vec!["Form", "shapes::*", "inner", "Nothing", "base"],
+            (19, 0, true),
+        )
+    },
+    declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
+        docstring: Some("Outlines."),
+        ..declared("shapes", "/// Outlines.\npub mod shapes;")
+    },
+    declares_placed: at(ItemKind::Module, LIB, ROOT, "placed") => ExpectedModuleNode {
+        visibility: Inherited,
+        attributes: vec![Attribute { value: Some("odd/place.rs".to_string()), ..attribute("path", &[]) }],
+        ..declared("placed", "#[path = \"odd/place.rs\"]\nmod placed;")
+    },
+    file_shapes: at(ItemKind::Module, SHAPES, ROOT, "shapes")
+        => file("shapes", "fixture_lamps/src/shapes.rs", vec![], (2, 0, false)),
+    // Linking gives this file its name from `mod placed;`.
+    file_placed: at(ItemKind::Module, "src/odd/place.rs", &["crate", "odd"], "place") => ExpectedModuleNode {
+        path: vec!["crate", "odd", "place"],
+        ..file("place", "fixture_lamps/src/odd/place.rs", vec![], (1, 0, false))
+    },
+    inline_inner: at(ItemKind::Module, SHAPES, IN_SHAPES, "inner") => ExpectedModuleNode {
+        docstring: Some("Hidden."),
+        ..inline(
+            vec!["crate", "shapes", "inner"],
+            Crate,
+            text("/// Hidden.\npub(crate) mod inner {", "\n}"),
+            vec![],
+            3,
+        )
+    },
+}
+
+item_rows! {
+    USES: ImportNode, as_import;
+    renamed: at(ItemKind::Import, LIB, ROOT, "shapes::Shape::Form") => ExpectedImportNode {
+        visible_name: "Form",
+        original_name: Some("Shape"),
+        ..import_row(vec!["shapes", "Shape"], Crate, whole("Shape as Form"))
+    },
+    glob: at(ItemKind::Import, LIB, ROOT, "shapes::*") => ExpectedImportNode {
+        visible_name: "shapes::*",
+        is_glob: true,
+        ..import_row(vec!["shapes"], Inherited, whole("*").after("use shapes::"))
+    },
+    itself: at(ItemKind::Import, LIB, ROOT, "shapes::inner::{self}") => ExpectedImportNode {
+        is_self_import: true,
+        ..import_row(vec!["shapes", "inner"], Inherited, whole("self").after("use shapes::inner::{"))
+    },
+    renamed_in_group: at(ItemKind::Import, LIB, ROOT, "shapes::inner::Unit::Nothing") => ExpectedImportNode {
+        visible_name: "Nothing",
+        original_name: Some("Unit"),
+        ..import_row(vec!["shapes", "inner", "Unit"], Inherited, whole("Unit as Nothing"))
+    },
+    renamed_crate: at(ItemKind::ExternCrate, LIB, ROOT, "std as base") => ExpectedImportNode {
+        visible_name: "base",
+        original_name: Some("std"),
+        kind: ImportKind::ExternCrate,
+        ..import_row(vec!["std"], Inherited, whole("extern crate std as base;"))
+    },
+}
+
+item_rows! {
+    STRUCTS: StructNode, as_struct;
+    struct_lamp: ParanoidArgs { expected_cfg: Some(&[NOT_DIM]), ..at(ItemKind::Struct, LIB, ROOT, "Lamp") }
+        => ExpectedStructNode {
+            fields: vec![field("name", Public), field("parts", Inherited), field("other", Inherited)],
+            generic_params: vec![
+                lifetime_param("a"),
+                ExpectedGenericParam::Lifetime { name: "b", bounds: vec!["a"] },
+                ExpectedGenericParam::Type { name: "T", bounds_count: 2, has_default: true },
+                // Its default is lost (F119).
+                const_param("N"),
+            ],
+            attributes: vec![attribute("derive", &["Debug", "PartialEq"])],
+            docstring: Some("Gives light."),
+            cfgs: vec![NOT_DIM],
+            ..struct_row("Lamp", Public, text("/// Gives light.\n", "\n}"))
+        },
+    struct_unit: at(ItemKind::Struct, SHAPES, IN_INNER, "Unit")
+        => struct_row("Unit", Public, whole("pub struct Unit;")),
+    struct_pair: at(ItemKind::Struct, SHAPES, IN_INNER, "Pair") => ExpectedStructNode {
+        fields: vec![tuple_field(Public), tuple_field(Restricted(vec!["super".to_string()]))],
+        ..struct_row(
+            "Pair",
+            Restricted(vec!["crate".to_string(), "shapes".to_string()]),
+            text("pub(in crate::shapes) struct Pair(", ";"),
+        )
+    },
+}
+
+item_rows! {
+    ENUMS: EnumNode, as_enum;
+    enum_mode: at(ItemKind::Enum, LIB, ROOT, "Mode") => ExpectedEnumNode {
+        name: "Mode",
+        visibility: Crate,
+        variants: vec![
+            ExpectedVariantNode { discriminant: Some("3"), ..variant("Off", vec![]) },
+            variant("Dim", vec![tuple_field(Inherited)]),
+            variant("Bright", vec![field("level", Inherited)]),
+        ],
+        generic_params: vec![],
+        where_bounds: vec![],
+        attributes: vec![attribute("repr", &["u8"])],
+        docstring: None,
+        text: text("#[repr(u8)]\npub(crate) enum Mode {", " } }"),
+        cfgs: vec![],
+    },
+}
+
+item_rows! {
+    UNIONS: UnionNode, as_union;
+    union_bits: at(ItemKind::Union, LIB, ROOT, "Bits") => ExpectedUnionNode {
+        name: "Bits",
+        visibility: Public,
+        fields: vec![field("whole", Inherited), field("half", Inherited)],
+        generic_params: vec![],
+        where_bounds: vec![],
+        attributes: vec![],
+        docstring: None,
+        text: whole("pub union Bits { whole: u32, half: [u16; 2] }"),
+        cfgs: vec![],
+    },
+}
+
+item_rows! {
+    TYPE_ALIASES: TypeAliasNode, as_type_alias;
+    alias_lamps: at(ItemKind::TypeAlias, LIB, ROOT, "Lamps") => ExpectedTypeAliasNode {
+        generic_params: vec![lifetime_param("a")],
+        docstring: Some("Many lamps."),
+        ..alias_row("Lamps", Public, "/// Many lamps.\npub type Lamps<'a> = Vec<Lamp<'a, 'a>>;")
+    },
+}
+
+item_rows! {
+    CONSTS: ConstNode, as_const;
+    const_count: at(ItemKind::Const, LIB, ROOT, "COUNT") => ExpectedConstNode {
+        name: "COUNT",
+        visibility: Public,
+        type_id_check: true,
+        value: Some("1 + 1"),
+        attributes: vec![],
+        docstring: Some("How many."),
+        text: whole("/// How many.\npub const COUNT: usize = 1 + 1;"),
+        cfgs: vec![],
+    },
+    const_without_name: at(ItemKind::Const, LIB, ROOT, "_") => ExpectedConstNode {
+        name: "_",
+        visibility: Inherited,
+        type_id_check: true,
+        value: Some("{ fn hidden () -> ! { loop { } } }"),
+        attributes: vec![],
+        docstring: None,
+        text: whole("const _: () = { fn hidden() -> ! { loop {} } };"),
+        cfgs: vec![],
+    },
+}
+
+item_rows! {
+    STATICS: StaticNode, as_static;
+    static_total: at(ItemKind::Static, LIB, ROOT, "TOTAL") => ExpectedStaticNode {
+        name: "TOTAL",
+        visibility: Inherited,
+        type_id_check: true,
+        is_mutable: true,
+        value: Some("std :: ptr :: null ()"),
+        attributes: vec![],
+        docstring: None,
+        text: whole("static mut TOTAL: *const u8 = std::ptr::null();"),
+        cfgs: vec![],
+    },
+}
+
+item_rows! {
+    MACROS: MacroNode, as_macro;
+    macro_lamp: at(ItemKind::Macro, LIB, ROOT, "lamp") => ExpectedMacroNode {
+        name: "lamp",
+        text: whole("/// Makes one.\n#[macro_export]\nmacro_rules! lamp { () => {}; }"),
+        visibility: Public,
+        kind: MacroKind::DeclarativeMacro,
+        attributes: vec![attribute("macro_export", &[])],
+        docstring: Some("Makes one."),
+        body: Some("() => { } ;"),
+        cfgs: vec![],
+    },
+    macro_in_inner: at(ItemKind::Macro, SHAPES, IN_INNER, "dim") => ExpectedMacroNode {
+        name: "dim",
+        text: whole("macro_rules! dim { () => {}; }"),
+        visibility: Inherited,
+        kind: MacroKind::DeclarativeMacro,
+        attributes: vec![],
+        docstring: None,
+        body: Some("() => { } ;"),
+        cfgs: vec![],
+    },
+}
+
+item_rows! {
+    FUNCTIONS: FunctionNode, as_function;
+    function_sell: at(ItemKind::Function, LIB, ROOT, "sell") => ExpectedFunctionNode {
+        return_type_is_some: true,
+        generic_params: vec![type_param("F", 1), type_param("S", 1)],
+        where_bounds: vec![1],
+        attributes: vec![attribute("inline", &["always"])],
+        docstring: Some("Sells them."),
+        ..function_row(
+            "sell",
+            vec![param("price"), ExpectedParamData { name: None, ..param("") }, param("_shape")],
+            text("/// Sells them.\n", "price(1)) }"),
+        )
+    },
+    function_found: ParanoidArgs {
+        expected_cfg: Some(&["not (test)"]),
+        ..at(ItemKind::Function, "src/odd/place.rs", &["crate", "odd", "place"], "found")
+    } => ExpectedFunctionNode {
+        cfgs: vec!["not (test)"],
+        ..function_row(
+            "found",
+            vec![param("call"), param("any"), param("odd")],
+            text("#[cfg(not(test))]\npub fn found(", "{}"),
+        )
+    },
+}
+
+item_rows! {
+    TRAITS: TraitNode, as_trait;
+    trait_shape: at(ItemKind::Trait, SHAPES, IN_SHAPES, "Shape") => ExpectedTraitNode {
+        assoc_consts: vec!["SIDES"],
+        assoc_types: vec!["Unit"],
+        associated_type_bounds: vec!["Unit"],
+        super_traits_count: 1,
+        docstring: Some("Has sides."),
+        ..trait_row("Shape", Public, vec!["area", "double"], "/// Has sides.\npub trait Shape: Sized {")
+    },
+}
+
+item_rows! {
+    IMPLS: ImplNode, as_impl;
+    impl_lamp: at(ItemKind::Impl, LIB, ROOT, "impl <'a, 'b> Lamp < 'a , 'b >") => ExpectedImplNode {
+        text: text("impl<'a, 'b> Lamp<'a, 'b> {", "\n}"),
+        has_trait: false,
+        methods: vec!["glow"],
+        assoc_consts: vec!["WATTS"],
+        assoc_types: vec![],
+        generic_params: vec![lifetime_param("a"), lifetime_param("b")],
+        where_bounds: vec![],
+        cfgs: vec![],
+    },
+    impl_form_for_lamp: at(ItemKind::Impl, LIB, ROOT, "impl Form for Lamp < '_ , '_ >") => ExpectedImplNode {
+        text: text("impl Form for Lamp<'_, '_> {", "\n}"),
+        has_trait: true,
+        methods: vec!["area"],
+        assoc_consts: vec!["SIDES"],
+        assoc_types: vec!["Unit"],
+        generic_params: vec![],
+        where_bounds: vec![],
+        cfgs: vec![],
+    },
+}
+
+fn assoc_const(
+    name: &'static str,
+    value: Option<&'static str>,
+    all: &'static str,
+) -> ExpectedAssocConstNode {
+    ExpectedAssocConstNode {
+        name,
+        text: whole(all),
+        visibility: Inherited,
+        value,
+        attributes: vec![],
+        docstring: None,
+        cfgs: vec![],
+    }
+}
+
+item_rows! {
+    associated ASSOC_CONSTS: AssocConstNode, as_assoc_const;
+    const_watts: in_impl(LAMP, "WATTS") => ExpectedAssocConstNode {
+        visibility: Public,
+        ..assoc_const("WATTS", Some("60"), "pub const WATTS: u32 = 60;")
+    },
+    const_sides: in_impl(FORM, "SIDES") => assoc_const("SIDES", Some("4"), "const SIDES: usize = 4;"),
+    // As visible as the trait.
+    const_sides_of_shape: in_shape("SIDES") => ExpectedAssocConstNode {
+        visibility: Public,
+        ..assoc_const("SIDES", None, "const SIDES: usize;")
+    },
+}
+
+item_rows! {
+    associated ASSOC_TYPES: AssocTypeNode, as_assoc_type;
+    type_unit: in_impl(FORM, "Unit") => ExpectedAssocTypeNode {
+        name: "Unit",
+        text: whole("type Unit = (u8, u16);"),
+        visibility: Inherited,
+        has_type: true,
+        generic_params: vec![],
+        where_bounds: vec![],
+        attributes: vec![],
+        docstring: None,
+        cfgs: vec![],
+    },
+    type_unit_of_shape: in_shape("Unit") => ExpectedAssocTypeNode {
+        name: "Unit",
+        text: whole("/// Of the area.\n    type Unit: Copy;"),
+        visibility: Public,
+        has_type: false,
+        generic_params: vec![],
+        where_bounds: vec![],
+        attributes: vec![],
+        docstring: Some("Of the area."),
+        cfgs: vec![],
+    },
+}
+
+fn method(name: &'static str, all: &'static str) -> ExpectedMethodNode {
+    ExpectedMethodNode {
+        name,
+        visibility: Inherited,
+        parameters: vec![self_param()],
+        return_type_is_some: true,
+        generic_params: vec![],
+        where_bounds: vec![],
+        attributes: vec![],
+        docstring: None,
+        body_is_some: true,
+        text: whole(all),
+        cfgs: vec![],
+    }
+}
+
+item_rows! {
+    associated METHODS: MethodNode, as_method;
+    method_glow: in_impl(LAMP, "glow") => ExpectedMethodNode {
+        visibility: Crate,
+        parameters: vec![
+            ExpectedParamData { is_mutable: true, ..self_param() },
+            ExpectedParamData { is_mutable: true, ..param("level") },
+        ],
+        docstring: Some("Lights up."),
+        ..method(
+            "glow",
+            "/// Lights up.\n    pub(crate) fn glow(&mut self, mut level: u8) -> bool { level += 1; level > 0 }",
+        )
+    },
+    method_area: in_impl(FORM, "area") => method("area", "fn area(&self) -> Self::Unit { (0, 0) }"),
+    method_area_of_shape: in_shape("area") => ExpectedMethodNode {
+        visibility: Public,
+        body_is_some: false,
+        ..method("area", "fn area(&self) -> Self::Unit;")
+    },
+    method_double: AssocParanoidArgs { expected_cfg: Some(&[NOT_DIM]), ..in_shape("double") } => ExpectedMethodNode {
+        visibility: Public,
+        cfgs: vec![NOT_DIM],
+        ..method("double", "#[cfg(not(feature = \"dim\"))]\n    fn double(&self) -> usize { Self::SIDES * 2 }")
+    },
+}
