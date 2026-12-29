@@ -334,7 +334,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait SimpleTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -352,7 +352,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("trait InternalTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -370,7 +370,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub(crate) trait CrateTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -388,7 +388,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: Some("Documented public trait"),
-                tracking_hash_check: true,
+                text: text("/// Documented public trait\npub trait DocumentedTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -406,7 +406,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait GenericTrait<T> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -424,7 +424,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait LifetimeTrait<'a> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -442,7 +442,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait ComplexGenericTrait<'a, T: Debug + Clone, S: Send + Sync>", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -460,7 +460,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait AssocTypeTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -478,7 +478,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait AssocTypeWithBounds {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -496,7 +496,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait AssocConstTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -514,7 +514,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait SuperTrait: SimpleTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -532,7 +532,7 @@ lazy_static! {
                 super_traits_count: 3,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait MultiSuperTrait: SimpleTrait + InternalTrait + Debug {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -550,7 +550,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait GenericSuperTrait<T>: GenericTrait<T> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -572,7 +572,7 @@ lazy_static! {
                     value: Some("Trait results should be used".to_string()),
                 }],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("#[must_use = \"Trait results should be used\"]\npub trait AttributedTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -590,7 +590,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub unsafe trait UnsafeTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -608,7 +608,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("trait InnerSecretTrait {", "\n    }"),
                 cfgs: vec![],
             },
         );
@@ -626,7 +626,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait InnerPublicTrait {", "\n    }"),
                 cfgs: vec![],
             },
         );
@@ -644,7 +644,7 @@ lazy_static! {
                 super_traits_count: 1,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub(super) trait SuperGraphNodeTrait: super::SimpleTrait {", "\n    }"),
                 cfgs: vec![],
             },
         );
@@ -662,7 +662,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait SelfUsageTrait {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -680,7 +680,7 @@ lazy_static! {
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub trait SelfInAssocBound {", "\n}"),
                 cfgs: vec![],
             },
         );

@@ -15,7 +15,7 @@ pub struct StaticNode {
     #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: StaticNodeId, // Use typed ID
     pub name: String,
-    #[expected(skip = "not compared yet")]
+    #[expected(text)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
@@ -24,7 +24,7 @@ pub struct StaticNode {
     pub value: Option<String>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(tracking_hash_check: bool = Option::is_some)]
+    #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

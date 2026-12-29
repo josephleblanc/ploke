@@ -21,7 +21,7 @@ pub struct TraitNode {
     #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: TraitNodeId, // Use typed ID
     pub name: String,
-    #[expected(skip = "not compared yet")]
+    #[expected(text)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     #[expected(methods: Vec<String> = expected::method_names)]
@@ -44,7 +44,7 @@ pub struct TraitNode {
     pub associated_type_bounds: Vec<AssociatedTypeBound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(tracking_hash_check: bool = Option::is_some)]
+    #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

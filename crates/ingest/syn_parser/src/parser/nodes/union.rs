@@ -20,7 +20,7 @@ pub struct UnionNode {
     #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: UnionNodeId, // Use typed ID
     pub name: String,
-    #[expected(skip = "not compared yet")]
+    #[expected(text)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     pub fields: Vec<FieldNode>,
@@ -30,7 +30,7 @@ pub struct UnionNode {
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(tracking_hash_check: bool = Option::is_some)]
+    #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

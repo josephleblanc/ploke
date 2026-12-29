@@ -143,7 +143,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub union IntOrFloat {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -160,7 +160,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("union SecretData {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -177,7 +177,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub(crate) union CrateUnion {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -194,7 +194,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Documented public union"),
-                tracking_hash_check: true,
+                text: text("/// Documented public union\npub union DocumentedUnion {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -211,7 +211,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub union GenericUnion<T> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -232,7 +232,7 @@ lazy_static! {
                     value: None,
                 }],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("#[repr(C)]\npub union ReprCUnion {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -253,7 +253,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub union UnionWithFieldAttr {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -270,7 +270,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("union InnerSecret {", "\n    }"),
                 cfgs: vec![],
             },
         );
@@ -287,7 +287,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub union InnerPublic {", "\n    }"),
                 cfgs: vec![],
             },
         );

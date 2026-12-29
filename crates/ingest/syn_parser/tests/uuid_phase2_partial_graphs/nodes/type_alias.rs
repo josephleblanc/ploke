@@ -65,7 +65,7 @@ lazy_static! {
             generic_params: vec![],
             where_bounds: vec![],attributes:vec![],
             docstring:None,
-            tracking_hash_check:true,
+            text: whole("pub type SimpleId = u64;"),
             cfgs:vec![],
             type_id_check: true,
         });
@@ -75,7 +75,7 @@ lazy_static! {
             where_bounds: vec![],
             attributes:vec![],
             docstring:None,
-            tracking_hash_check:true,
+            text: whole("pub type GenericContainer<T> = Vec<T>;"),
             cfgs:vec![],
             type_id_check: true
         });
@@ -86,7 +86,7 @@ lazy_static! {
             where_bounds: vec![],
             attributes:vec![],
             docstring:None,
-            tracking_hash_check:true,cfgs:vec![],
+            text: whole("pub type DisplayableContainer<T: std::fmt::Display> = Vec<T>;"),cfgs:vec![],
             type_id_check: true
         });
         m.insert("crate::type_alias::Mapping", ExpectedTypeAliasNode {
@@ -97,7 +97,7 @@ lazy_static! {
             where_bounds: vec![],       // basic check, more detailed elsehwere
             attributes: vec![],           // usually empty, otherwise vec of &'static str
             docstring: None,                  // usually empty (None)
-            tracking_hash_check: true,      // usually true, handle more specific checks in other tests
+            text: whole("pub type Mapping<K, V> = std::collections::HashMap<K, V>;"),
             cfgs: vec![]                  // usually empty
         });
         m

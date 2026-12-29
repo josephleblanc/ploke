@@ -2,10 +2,15 @@
 
 use std::path::Path;
 
+use ploke_core::TrackingHash;
+use proc_macro2::TokenStream;
+use quote::ToTokens;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::{GraphAccess, GraphNode};
-use syn_parser::parser::nodes::expected::{ExpectedGenericParam, HasExpected, Mismatch};
+use syn_parser::parser::nodes::expected::{
+    ExpectedGenericParam, HasExpected, InFile, ItemText, Mismatch,
+};
 use syn_parser::parser::nodes::{AnyNodeId, MethodNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::VisibilityKind;
@@ -30,7 +35,7 @@ pub fn parsed_fixture(name: &str) -> &'static [ParsedCodeGraph] {
 
 /// Finds the node by an ID that is made again from `args`, compares every field with `row`, and checks that its
 /// module contains it.
-pub fn check_row<N: HasExpected>(
+pub fn check_row<N: InFile>(
     args: &'static ParanoidArgs<'static>,
     row: &N::Expected,
     downcast: Downcast<N>,
@@ -46,7 +51,7 @@ pub fn check_row<N: HasExpected>(
     let (graph, id) = (made.target_data(), made.test_pid());
     args.check_graph(graph)?;
     let node = find(graph, id.into(), &place, downcast);
-    assert_same(node, row, &place);
+    assert_same(args.fixture, graph, node, row, &place);
 
     let path: Vec<String> = args.expected_path.iter().map(|s| s.to_string()).collect();
     match graph.find_module_by_path_checked(&path) {
@@ -85,7 +90,7 @@ pub fn check_method_row(
     let graph = made.target_data();
     args.check_graph(graph)?;
     let node = find(graph, made.test_any_id(), &place, |node| node.as_method());
-    assert_same(node, row, &place);
+    assert_same(args.fixture, graph, node, row, &place);
     args.assert_associated_item_relation(graph, made.test_method_id())
 }
 
@@ -102,14 +107,71 @@ fn find<'a, N>(
     downcast(node).unwrap_or_else(|| panic!("{place}: the node with this ID is not a {name}"))
 }
 
-fn assert_same<N: HasExpected>(node: &N, row: &N::Expected, place: &str) {
+/// Compares the fields, the span with where the text of the row is in the file, and the hash with that of the text.
+fn assert_same<N: InFile>(
+    fixture: &str,
+    graph: &ParsedCodeGraph,
+    node: &N,
+    row: &N::Expected,
+    place: &str,
+) {
     let mut found: Vec<Mismatch> = Vec::new();
     node.compare(row, "", &mut found);
+
+    let file = std::fs::read_to_string(&graph.file_path).expect("file of a fixture");
+    let mut differs = |at: &str, expected: String, actual: String| {
+        if expected != actual {
+            let at = at.to_string();
+            found.push(Mismatch {
+                at,
+                expected,
+                found: actual,
+            });
+        }
+    };
+    let show = |(start, end)| format!("{start}..{end} {:?}", file.get(start..end));
+    let span = N::text(row)
+        .find(&file)
+        .unwrap_or_else(|error| panic!("{place}: text: {error}"));
+    differs("span", show(span), show(node.span()));
+    if let Some(hash) = node.hash() {
+        let tokens = parsed(&file[span.0..span.1]);
+        let root = fixtures_crates_dir().join(fixture);
+        let path = PackagePath::new(&root, &graph.file_path).expect("a path in the fixture");
+        let made = TrackingHash::generate(graph.crate_namespace, &path, &tokens);
+        differs(
+            "tracking_hash",
+            format!("{:?}", Some(made)),
+            format!("{hash:?}"),
+        );
+    }
     let lines: Vec<String> = found.iter().map(|m| format!("\n  {m}")).collect();
     assert!(found.is_empty(), "{place}{}", lines.concat());
 }
 
+/// The tokens as `syn` prints them after parsing, which is what the parser hashes: `> ;` where the text has `>;`.
+fn parsed(text: &str) -> TokenStream {
+    // A method without a body is not an item outside of a trait.
+    let method = syn::parse_str::<syn::TraitItemFn>(text).map(|item| item.to_token_stream());
+    let item = || syn::parse_str::<syn::File>(text).map(|file| file.to_token_stream());
+    method.or_else(|_| item()).expect("text of an item")
+}
+
 // Short forms for the rows. A row with more than these say uses `..field("name", visibility)`.
+
+/// From `first` to the end of the next `last`.
+pub fn text(first: &'static str, last: &'static str) -> ItemText {
+    ItemText {
+        after: "",
+        first,
+        last,
+    }
+}
+
+/// An item that is given in full.
+pub fn whole(first: &'static str) -> ItemText {
+    text(first, "")
+}
 
 pub fn field(name: &'static str, visibility: VisibilityKind) -> ExpectedFieldNode {
     ExpectedFieldNode {

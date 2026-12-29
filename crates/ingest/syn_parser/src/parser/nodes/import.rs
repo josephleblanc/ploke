@@ -87,7 +87,7 @@ pub struct ImportNode {
     pub id: ImportNodeId, // Use typed ID
 
     /// Source code span (byte offsets) of the import statement
-    #[expected(skip = "not compared yet")]
+    #[expected(text)]
     pub span: (usize, usize),
 
     /// Full path segments in original order (e.g. ["std", "collections", "HashMap"]) of the item

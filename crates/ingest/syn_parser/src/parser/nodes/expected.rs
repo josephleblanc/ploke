@@ -7,9 +7,13 @@
 //! - `#[expected(skip = "why, or where it is tested")]`: not in the row.
 //! - `#[expected(fields_count: usize = Vec::len)]`: the row has `fields_count`, compared with
 //!   `Vec::len(&node.fields)`.
+//! - `#[expected(text)]` on the span: the row has `text`, an [`ItemText`].
+//! - `#[expected(hash)]` on the tracking hash, which a test makes again from that text.
 
 use std::fmt;
 use std::path::PathBuf;
+
+use ploke_core::TrackingHash;
 
 use super::{
     AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, MethodNode, ModuleKind,
@@ -51,6 +55,53 @@ pub trait HasExpected {
 
     /// Adds what differs to `found`. `at` is the place of this value in the node.
     fn compare(&self, expected: &Self::Expected, at: &str, found: &mut Vec<Mismatch>);
+}
+
+/// Where an item stands in its file: from the next `first` after `after`, to the end of the next `last`. A text that is
+/// found in a wrong place cannot hide a mistake: it gives another span than the node has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ItemText {
+    /// Empty if the first `first` of the file is meant.
+    pub after: &'static str,
+    pub first: &'static str,
+    /// Empty if the item ends with `first`.
+    pub last: &'static str,
+}
+
+impl ItemText {
+    /// For the module of a file.
+    pub const FILE: Self = Self {
+        after: "",
+        first: "",
+        last: "",
+    };
+
+    /// For a `first` that the file has before the item too.
+    pub fn after(self, after: &'static str) -> Self {
+        Self { after, ..self }
+    }
+
+    pub fn find(&self, file: &str) -> Result<(usize, usize), String> {
+        if *self == Self::FILE {
+            return Ok((0, file.len()));
+        }
+        let find = |text: &str, from: usize| {
+            let place = file[from..].find(text).map(|place| from + place);
+            place.ok_or_else(|| format!("{text:?} does not follow"))
+        };
+        let from = find(self.after, 0)? + self.after.len();
+        let start = find(self.first, from)?;
+        let rest = start + self.first.len();
+        Ok((start, find(self.last, rest)? + self.last.len()))
+    }
+}
+
+/// A node that stands for a piece of its file.
+pub trait InFile: HasExpected {
+    fn span(&self) -> (usize, usize);
+    /// `None` for a kind of node without a field for it.
+    fn hash(&self) -> Option<&Option<TrackingHash>>;
+    fn text(row: &Self::Expected) -> ItemText;
 }
 
 /// The place of a field inside the value at `at`.

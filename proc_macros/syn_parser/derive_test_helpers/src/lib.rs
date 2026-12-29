@@ -18,6 +18,10 @@ use syn::{
 enum Exception {
     /// `skip = "reason"`
     Skip,
+    /// `text`, on the span
+    Text,
+    /// `hash`, on the hash of that text
+    Hash,
     /// `name: Type = function`
     Derived {
         name: Ident,
@@ -36,6 +40,12 @@ impl Parse for Exception {
                 return Err(Error::new(reason.span(), "say why the field is skipped"));
             }
             return Ok(Self::Skip);
+        }
+        if input.is_empty() && name == "text" {
+            return Ok(Self::Text);
+        }
+        if input.is_empty() && name == "hash" {
+            return Ok(Self::Hash);
         }
         input.parse::<Token![:]>()?;
         let kind = input.parse()?;
@@ -82,10 +92,20 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
     let rules = quote! { crate::parser::nodes::expected };
     let (mut columns, mut checks) = (Vec::new(), Vec::new());
+    let (mut span, mut hash) = (None, quote! { None });
     for field in fields {
         let name = field.ident.as_ref().expect("a named field");
         let (column, kind, value) = match exception(field)? {
             Some(Exception::Skip) => continue,
+            Some(Exception::Text) => {
+                columns.push(quote! { pub text: #rules::ItemText });
+                span = Some(name);
+                continue;
+            }
+            Some(Exception::Hash) => {
+                hash = quote! { Some(&self.#name) };
+                continue;
+            }
             Some(Exception::Derived {
                 name: column,
                 kind,
@@ -105,11 +125,31 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         });
     }
 
+    let in_file = span.map(|span| {
+        quote! {
+            impl #rules::InFile for #node {
+                fn span(&self) -> (usize, usize) {
+                    self.#span
+                }
+
+                fn hash(&self) -> Option<&Option<ploke_core::TrackingHash>> {
+                    #hash
+                }
+
+                fn text(row: &#row) -> #rules::ItemText {
+                    row.text
+                }
+            }
+        }
+    });
+
     Ok(quote! {
         #[derive(Debug, Clone, PartialEq)]
         pub struct #row {
             #(#columns),*
         }
+
+        #in_file
 
         impl #rules::HasExpected for #node {
             type Expected = #row;

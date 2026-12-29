@@ -101,6 +101,7 @@
 
 #![cfg(test)]
 use crate::common::ParanoidArgs;
+use crate::common::rows::*;
 use crate::common::run_phases_and_collect;
 use crate::paranoid_test_fields_and_values; // Corrected macro name
 // Removed: use crate::paranoid_test_fields_and_values_const;
@@ -135,7 +136,7 @@ lazy_static! {
             value: Some("10"),
             attributes: vec![],
             docstring: Some("A top-level private constant with a simple integer type."),
-            tracking_hash_check: true,
+            text: whole("/// A top-level private constant with a simple integer type.\nconst TOP_LEVEL_INT: i32 = 10;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::doc_attr_const", ExpectedConstNode {
@@ -149,7 +150,7 @@ lazy_static! {
                 Attribute {name:"allow".to_string(),args:vec!["non_upper_case_globals".to_string(), "clippy :: approx_constant".to_string()],value:None },
             ],
             docstring: Some("This is a documented constant."),
-            tracking_hash_check: true,
+            text: whole("/// This is a documented constant.\n#[deprecated(note = \"Use NEW_DOC_ATTR_CONST instead\")]\n#[allow(non_upper_case_globals, clippy::approx_constant)] // Example of more attributes\npub const doc_attr_const: f64 = 3.14;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::TOP_LEVEL_BOOL", ExpectedConstNode {
@@ -159,7 +160,7 @@ lazy_static! {
             value: Some("true"),
             attributes: vec![],
             docstring: Some("A top-level public constant with a boolean type."),
-            tracking_hash_check: true,
+            text: whole("/// A top-level public constant with a boolean type.\npub const TOP_LEVEL_BOOL: bool = true;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::inner_mod::INNER_CONST", ExpectedConstNode {
@@ -169,7 +170,7 @@ lazy_static! {
             value: Some("1"),
             attributes: vec![],
             docstring: None, // No doc comment
-            tracking_hash_check: true,
+            text: whole("pub(crate) const INNER_CONST: u8 = 1;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::ARRAY_CONST", ExpectedConstNode {
@@ -179,7 +180,7 @@ lazy_static! {
             value: Some("[1 , 2 , 3]"), // Assuming minimal spacing
             attributes: vec![],
             docstring: None,
-            tracking_hash_check: true,
+            text: whole("const ARRAY_CONST: [u8; 3] = [1, 2, 3];"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::STRUCT_CONST", ExpectedConstNode {
@@ -189,7 +190,7 @@ lazy_static! {
             value: Some("SimpleStruct { x : 99 , y : true }"), // Assuming syn spacing
             attributes: vec![],
             docstring: Some("Constant struct instance."),
-            tracking_hash_check: true,
+            text: whole("/// Constant struct instance.\nconst STRUCT_CONST: SimpleStruct = SimpleStruct { x: 99, y: true };"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::ALIASED_CONST", ExpectedConstNode {
@@ -199,7 +200,7 @@ lazy_static! {
             value: Some("- 5"),
             attributes: vec![],
             docstring: Some("Constant using a type alias."),
-            tracking_hash_check: true,
+            text: whole("/// Constant using a type alias.\nconst ALIASED_CONST: MyInt = -5;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::EXPR_CONST", ExpectedConstNode {
@@ -209,7 +210,7 @@ lazy_static! {
             value: Some("5 * 2 + 1"),
             attributes: vec![],
             docstring: None,
-            tracking_hash_check: true,
+            text: whole("const EXPR_CONST: i32 = 5 * 2 + 1;"),
             cfgs: vec![],
         });
         m.insert("crate::const_static::FN_CALL_CONST", ExpectedConstNode {
@@ -219,7 +220,7 @@ lazy_static! {
             value: Some("five ()"), // Assuming space before ()
             attributes: vec![],
             docstring: Some("Constant initialized with a call to a const function."),
-            tracking_hash_check: true,
+            text: whole("/// Constant initialized with a call to a const function.\nconst FN_CALL_CONST: i32 = five();"),
             cfgs: vec![],
         });
         // Add more const examples if needed

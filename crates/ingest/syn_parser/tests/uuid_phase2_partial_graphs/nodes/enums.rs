@@ -224,7 +224,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum demonstrating struct-like variants."),
-                tracking_hash_check: true,
+                text: text("/// An enum demonstrating struct-like variants.\npub enum SampleEnum {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -238,7 +238,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("A simple public enum with unit-like variants."),
-                tracking_hash_check: true,
+                text: text("/// A simple public enum with unit-like variants.\npub enum SampleEnum1 {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -255,7 +255,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum demonstrating variants with unnamed (tuple) data."),
-                tracking_hash_check: true,
+                text: text("/// An enum demonstrating variants with unnamed (tuple) data.\npub enum EnumWithData {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -269,7 +269,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("An enum with a doc comment.\nThis is a documented enum"),
-                tracking_hash_check: true,
+                text: text("/// An enum with a doc comment.\n/// This is a documented enum\npub enum DocumentedEnum {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -284,7 +284,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("enum PrivateEnum {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -298,7 +298,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub(crate) enum CrateEnum {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -325,7 +325,7 @@ lazy_static! {
                     value: None,
                 }],
                 docstring: Some("Enum with `#[repr]` attribute and explicit discriminants."),
-                tracking_hash_check: true,
+                text: text("/// Enum with `#[repr]` attribute and explicit discriminants.\n#[repr(u16)]\npub enum EnumWithAttributesAndDiscriminants {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -353,7 +353,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum with various variant kinds for detailed field parsing (though not fully checked by ExpectedEnumNode yet)."),
-                tracking_hash_check: true,
+                text: text("/// Enum with various variant kinds for detailed field parsing (though not fully checked by ExpectedEnumNode yet).\npub enum EnumWithMixedVariants {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -371,7 +371,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing type generics."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing type generics.\npub enum JustTypeGeneric<A, B> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -388,7 +388,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing lifetime generics."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing lifetime generics.\npub enum JustLifetimeGeneric<'x, 'y> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -405,7 +405,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing const generics."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing const generics.\npub enum JustConstGeneric<const X: usize, const Y: usize> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -419,7 +419,7 @@ lazy_static! {
                 where_bounds: vec![1], // `T: Copy`
                 attributes: vec![],
                 docstring: Some("Enum solely for testing a simple where clause."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing a simple where clause.\npub enum JustWhereClause<T>", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -446,7 +446,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field tuple variants."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing multi-field tuple variants.\npub enum OnlyTupleVariants {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -470,7 +470,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("Enum solely for testing multi-field struct variants."),
-                tracking_hash_check: true,
+                text: text("/// Enum solely for testing multi-field struct variants.\npub enum OnlyStructVariants {", "\n}"),
                 cfgs: vec![],
             },
         );

@@ -21,7 +21,7 @@ pub struct FunctionNode {
     #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: FunctionNodeId, // Use typed ID
     pub name: String,
-    #[expected(skip = "not compared yet")]
+    #[expected(text)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
     pub parameters: Vec<ParamData>,
@@ -35,7 +35,7 @@ pub struct FunctionNode {
     pub docstring: Option<String>,
     #[expected(body_is_some: bool = Option::is_some)]
     pub body: Option<String>,
-    #[expected(tracking_hash_check: bool = Option::is_some)]
+    #[expected(hash)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

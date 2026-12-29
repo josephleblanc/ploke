@@ -91,6 +91,7 @@
 
 #![cfg(test)]
 use crate::common::ParanoidArgs;
+use crate::common::rows::*;
 use crate::common::run_phases_and_collect;
 use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
@@ -116,7 +117,7 @@ lazy_static! {
             value: Some("0"),
             attributes: vec![],
             docstring: Some("A top-level public mutable static counter."),
-            tracking_hash_check: true,
+            text: whole("/// A top-level public mutable static counter.\npub static mut TOP_LEVEL_COUNTER: u32 = 0;"),
             cfgs: vec![],
         });
          m.insert("crate::const_static::DOC_ATTR_STATIC", ExpectedStaticNode {
@@ -127,7 +128,7 @@ lazy_static! {
             value: Some("\"Linux specific\""), // Correct value from fixture
             attributes: vec![], // cfg is handled separately
             docstring: Some("This is a documented static variable."),
-            tracking_hash_check: true,
+            text: whole("/// This is a documented static variable.\n#[cfg(target_os = \"linux\")] // Example attribute\nstatic DOC_ATTR_STATIC: &str = \"Linux specific\";"),
             // Note: cfg string includes quotes as parsed by syn
             cfgs: vec!["target_os = \"linux\""], // Store expected cfgs here
         });
@@ -141,7 +142,7 @@ lazy_static! {
                  Attribute {name:"allow".to_string(),args:vec!["dead_code".to_string()],value:None },
             ],
             docstring: None,
-            tracking_hash_check: true,
+            text: whole("#[allow(dead_code)] // Allow unused for fixture simplicity\n    pub(super) static mut INNER_MUT_STATIC: bool = false;"),
             cfgs: vec![],
         });
         // Add more static examples if needed

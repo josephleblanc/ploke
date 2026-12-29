@@ -27,7 +27,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub struct SampleStruct {", "\n}"),
                 cfgs: vec![],
                 // Note: `value` field from ConstNode/StaticNode is not applicable here.
                 // Note: `type_id_check` from ConstNode/StaticNode is not applicable here.
@@ -46,7 +46,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: whole("pub struct TupleStruct(pub i32, pub i32);"),
                 cfgs: vec![],
             },
         );
@@ -60,7 +60,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: whole("pub struct UnitStruct;"),
                 cfgs: vec![],
             },
         );
@@ -74,7 +74,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("pub struct GenericStruct<T> {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -92,7 +92,7 @@ lazy_static! {
                     value: None,
                 }],
                 docstring: None,
-                tracking_hash_check: true,
+                text: text("#[derive(Debug)]\npub struct AttributedStruct {", "\n}"),
                 cfgs: vec![],
             },
         );
@@ -106,7 +106,7 @@ lazy_static! {
                 where_bounds: vec![],
                 attributes: vec![],
                 docstring: Some("This is a documented struct"),
-                tracking_hash_check: true,
+                text: text("/// This is a documented struct\npub struct DocumentedStruct {", "\n}"),
                 cfgs: vec![],
             },
         );
