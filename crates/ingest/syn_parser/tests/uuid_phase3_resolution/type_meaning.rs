@@ -610,6 +610,82 @@ mod names {
         assert_eq!(both(lib, |p| p.links(&["u8"])), [["parameter u8 of f"]; 2]);
     }
 
+    /// The links of the types written as `path`, and the causes of those that have none.
+    fn links_or_causes(package: &Package, path: &[&str]) -> Vec<String> {
+        let mut found = package.links(path);
+        found.extend(package.causes(path).iter().map(|cause| cause.to_string()));
+        found
+    }
+
+    const MODULE_T: &str =
+        "pub mod T { pub struct Out; pub trait Tr {} }\npub trait Tr { type Out; }\n";
+
+    /// In `T::Out` a type parameter `T` comes before a module `T`, whatever declares the parameter.
+    #[test]
+    fn parameter_before_module() {
+        let uses = [
+            "pub fn f<T: Tr>(_: T::Out) {}",
+            "pub fn f<T: Tr>() -> Option<T::Out> { None }",
+            "pub fn f<T: Tr>() where T::Out: Copy {}",
+            "pub struct S<T: Tr>(pub T::Out);",
+            "pub enum E<T: Tr> { A(T::Out) }",
+            "pub union U<T: Tr> { pub a: *const T::Out }",
+            "pub type A<T: Tr> = Option<T::Out>;",
+            "pub trait Q<T: Tr>: Into<T::Out> {}",
+            "pub trait Q<T: Tr> { fn m(_: T::Out); }",
+            "pub trait Q<T: Tr> { const C: Option<T::Out>; }",
+            "pub trait Q<T: Tr> { type A: Into<T::Out>; }",
+            "pub trait Q { type A<T: Tr>: Into<T::Out>; }",
+            "pub trait Q { fn m<T: Tr>(_: T::Out); }",
+            "pub trait P<X> {}\nimpl<T: Tr> P<T::Out> for Vec<T> {}",
+            "pub struct S<T>(T);\nimpl<T: Tr> S<T> { pub fn m(_: T::Out) {} }",
+            "pub struct S<T>(T);\nimpl<T: Tr> S<T> { pub const C: Option<T::Out> = None; }",
+            "pub trait Q { type A; }\nimpl<T: Tr> Q for Vec<T> { type A = T::Out; }",
+            "pub struct S;\nimpl S { pub fn m<T: Tr>(_: T::Out) {} }",
+        ];
+        for text in uses {
+            let lib = format!("{MODULE_T}{text}\n");
+            let found = both(&lib, |p| links_or_causes(p, &["T", "Out"]));
+            assert_eq!(found, [["needs types"]; 2], "{text}");
+        }
+    }
+
+    /// A parameter does not reach past its item, and hides nothing in a path that starts elsewhere.
+    #[test]
+    fn module_beside_parameter() {
+        let cases: [(&str, &[&str]); 4] = [
+            ("pub fn f<T>(_: self::T::Out) {}", &["self", "T", "Out"]),
+            ("pub fn f<T>(_: crate::T::Out) {}", &["crate", "T", "Out"]),
+            ("pub fn f<T>() {}\npub fn g(_: T::Out) {}", &["T", "Out"]),
+            (
+                "pub struct S;\nimpl S { pub fn f<T>() {} pub fn g(_: T::Out) {} }",
+                &["T", "Out"],
+            ),
+        ];
+        for (text, path) in cases {
+            let lib = format!("{MODULE_T}{text}\n");
+            let found = both(&lib, |p| links_or_causes(p, path));
+            assert_eq!(found, [["Struct Out"]; 2], "{text}");
+        }
+        let lib = format!("{MODULE_T}pub fn f<T>(_: ::T::Out) {{}}\n");
+        let package = Package::parse("2015", &[("src/lib.rs", &lib)]);
+        assert_eq!(package.links(&["", "T", "Out"]), ["Struct Out"]);
+        let lib = format!("{MODULE_T}pub fn f<T: Tr>(_: <T as crate::Tr>::Out) {{}}\n");
+        let found = both(&lib, |p| links_or_causes(p, &["crate", "Tr"]));
+        assert_eq!(found, [["Trait Tr"]; 2]);
+    }
+
+    /// `U: T::Tr` and `U: T` are errors in rustc if `T` is a parameter: it does not go on to the module or the trait.
+    #[test]
+    fn parameter_as_bound() {
+        let lib = format!("{MODULE_T}pub fn f<T, U: T::Tr>() {{}}\n");
+        let found = both(&lib, |p| links_or_causes(p, &["T", "Tr"]));
+        assert_eq!(found, [["needs types"]; 2]);
+        let lib = "pub trait T {}\npub fn f<T, U: T>() {}\n";
+        let found = both(lib, |p| links_or_causes(p, &["T"]));
+        assert_eq!(found, [["needs types"]; 2]);
+    }
+
     /// `<T>::Out` is the associated type of `T`, whatever else is named `Out`.
     #[test]
     fn qualified_name() {
