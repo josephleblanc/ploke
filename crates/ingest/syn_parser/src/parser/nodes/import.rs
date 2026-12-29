@@ -83,8 +83,8 @@ pub struct ImportNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: ImportNodeId, // Use typed ID
 
-    /// Source code span (byte offsets) of the import statement
-    #[expected(todo = ignored)]
+    /// Source code span (byte offsets) of the name in the `use` statement, such as `HashMap as Map` or `*`. For
+    /// `extern crate` that of the whole statement.
     pub span: (usize, usize),
 
     /// Full path segments in original order (e.g. ["std", "collections", "HashMap"]) of the item

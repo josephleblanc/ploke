@@ -20,17 +20,18 @@ pub struct MacroNode {
     pub kind: MacroKind,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
+    #[expected(rule = BodyOf)]
     pub body: Option<String>,
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }
 
 /// A macro call where an item could stand. What it expands to is not in the graph.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, ExpectedData)]
 pub struct MacroCall {
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
+    #[expected(rule = NameOf)]
     pub owner: MacroCallOwner,
     pub span: (usize, usize),
     pub cfgs: Vec<String>,
