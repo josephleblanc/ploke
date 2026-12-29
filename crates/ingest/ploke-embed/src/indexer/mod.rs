@@ -377,7 +377,6 @@ impl IndexerTask {
         let timeout = Duration::from_secs(1200); // Increased timeout
 
         let callback_closed = AtomicBool::new(false);
-        let all_results = Arc::new(Mutex::new(Vec::new()));
 
         let mut ticker = time::interval(Duration::from_secs(1));
         ticker.tick().await;
@@ -385,8 +384,7 @@ impl IndexerTask {
             match db_callbacks.try_recv() {
                 Ok(c) => match c {
                     Ok((call, new, old)) => {
-                        log_stuff(call, new.clone(), old, Arc::clone(&counter));
-                        all_results.lock().await.push(new.to_owned());
+                        log_stuff(call, new, old, Arc::clone(&counter));
                     }
                     Err(e) => {
                         tracing::debug!("[in IndexerTask.run db_callback | {e}")
@@ -496,45 +494,6 @@ impl IndexerTask {
         if !callback_closed.load(std::sync::atomic::Ordering::Relaxed) {
             tracing::warn!("CallbackManager not closed?");
         }
-        let all_pending_rows = db_clone.get_pending_test()?;
-        let total_non_indexed_rows = all_results.lock_owned().await;
-        let mut indexed = Vec::new();
-        let mut not_indexed = Vec::new();
-        total_non_indexed_rows
-            .clone()
-            .into_iter()
-            .flat_map(|nr| nr.rows)
-            .enumerate()
-            .map(|(i, r)| (i, r[0].clone(), r[1].clone(), r[2].clone()))
-            .for_each(|(i, idx, at, name)| {
-                let is_not_indexed = all_pending_rows.rows.iter().any(|r| r[0] == idx);
-                tracing::trace!(
-                    "row {: <2}: {} | {:?} - {} - {: >30}",
-                    i,
-                    is_not_indexed,
-                    at,
-                    name,
-                    idx
-                );
-                let node_data = (i, at, name, idx);
-                if is_not_indexed {
-                    not_indexed.push(node_data);
-                } else {
-                    indexed.push(node_data);
-                }
-            });
-        for (i, at, name, idx) in indexed {
-            tracing::trace!(target: "dbg_rows", "row indexed {: <2} | {:?} - {} - {: >30}", i, at, name, idx);
-        }
-        for (i, at, name, idx) in all_pending_rows
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (i, r[0].clone(), r[1].clone(), r[2].clone()))
-        {
-            tracing::trace!(target: "dbg_rows","row not_indexed {: <2} | {:?} - {} - {: >30}", i, at, name, idx);
-        }
-
         ploke_db::create_index_primary_with_index(&db_clone)?;
 
         let inner = counter.load(std::sync::atomic::Ordering::SeqCst);
