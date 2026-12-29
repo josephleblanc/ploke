@@ -46,7 +46,7 @@ macro_rules! paranoid_test_name_check {
         fn $test_name() -> Result<(), syn_parser::error::SynParserError> {
             // 1. Run phases
             // Assuming run_phases_and_collect is in scope, typically via crate::common::...
-            let successful_graphs = $crate::common::run_phases_and_collect($fixture_name);
+            let successful_graphs = $crate::common::parsed_fixture($fixture_name);
 
             // 2. Define ParanoidArgs
             // Assuming ParanoidArgs is in scope, typically via crate::common::...
@@ -60,7 +60,7 @@ macro_rules! paranoid_test_name_check {
             };
 
             // 3. Generate PID and get TestInfo
-            let test_info = args.generate_pid(&successful_graphs)?;
+            let test_info = args.generate_pid(successful_graphs)?;
 
             // 4. Find the node using the generated ID
             // GraphAccess and GraphNode traits need to be in scope for find_node_unique and name()
@@ -85,119 +85,8 @@ macro_rules! paranoid_test_name_check {
     };
 }
 
-/// Compares the node of one row with all its expected values.
-///
-/// The ID of the node is made again from `ParanoidArgs`, and the node is looked up with it. Every value of the row in
-/// `$expected_data_map` is then compared, as [`syn_parser::parser::expect`] says for its type, and exactly one module
-/// has to contain the node: the one in `ParanoidArgs::expected_path`. A failure lists every difference with file and
-/// line. If no node has the ID, it lists the nodes that have the same values.
-///
-/// # Arguments
-/// * `$test_name`: name of the test.
-/// * `$data_key`: key of the row in both maps.
-/// * `$args_map`: `lazy_static!` map to `ParanoidArgs`.
-/// * `$expected_data_map`: `lazy_static!` map to the values, such as `ExpectedConstNode`.
-/// * `$node_type`, `$expected_data_type`: such as `ConstNode` and `ExpectedConstNode`.
-/// * `$downcast_method`: from `&dyn GraphNode` to the node type, such as `as_const`.
-/// * `$log_target`: log target of the table.
-///
-/// # Example
-/// ```ignore
-/// paranoid_test_fields_and_values!(
-///     my_const_full_check,
-///     "crate::constants::MY_SPECIAL_CONST",
-///     EXPECTED_CONSTS_ARGS,
-///     EXPECTED_CONSTS_DATA,
-///     syn_parser::parser::nodes::ConstNode,
-///     syn_parser::parser::nodes::ExpectedConstNode,
-///     as_const,
-///     LOG_TEST_CONST
-/// );
-/// ```
-#[macro_export]
-macro_rules! paranoid_test_fields_and_values {
-    (
-        $test_name:ident,
-        $data_key:expr,
-        $args_map:ident,
-        $expected_data_map:ident,
-        $node_type:path,
-        $expected_data_type:path,
-        $downcast_method:ident,
-        $log_target:ident
-    ) => {
-        #[test]
-        fn $test_name() {
-            let _ = env_logger::builder()
-                .is_test(true)
-                .format_timestamp(None)
-                .try_init();
-
-            let args = $args_map.get($data_key).unwrap_or_else(|| {
-                panic!("ParanoidArgs not found for key: {}", $data_key);
-            });
-            let expected_data: &$expected_data_type = $expected_data_map.get($data_key).unwrap_or_else(|| {
-                 panic!("{} not found for key: {}", stringify!($expected_data_type), $data_key);
-            });
-            $crate::common::table_checks::check_item::<$node_type>(
-                args,
-                $data_key,
-                expected_data,
-                |node| node.$downcast_method(),
-                |node| node.span,
-            );
-            log::debug!(target: $log_target, "{} is as expected", $data_key);
-        }
-    };
-}
-
-/// Like [`paranoid_test_fields_and_values!`], but for associated [`syn_parser::parser::nodes::MethodNode`] items.
-///
-/// Uses [`crate::common::AssocParanoidArgs`] and [`crate::common::AssocParanoidArgs::generate_method_pid`] so
-/// synthetic IDs match the owning `impl` / `trait` scope. Asserts exactly one
-/// [`syn_parser::parser::relations::SyntacticRelation::ImplAssociatedItem`] or
-/// [`syn_parser::parser::relations::SyntacticRelation::TraitAssociatedItem`] (not `Contains` from the parent module).
-///
-/// Map keys in `$args_map` / `$expected_data_map` must match `$data_key`. Expected data type is typically
-/// [`syn_parser::parser::nodes::ExpectedMethodNode`].
-#[macro_export]
-macro_rules! assoc_paranoid_test_fields_and_values {
-    (
-        $test_name:ident,
-        $data_key:expr,
-        $args_map:ident,
-        $expected_data_map:ident,
-        $node_type:path,
-        $expected_data_type:path,
-        $downcast_method:ident,
-        $log_target:ident
-    ) => {
-        #[test]
-        fn $test_name() {
-            let _ = env_logger::builder()
-                .is_test(true)
-                .format_timestamp(None)
-                .try_init();
-
-            let args = $args_map.get($data_key).unwrap_or_else(|| {
-                panic!("AssocParanoidArgs not found for key: {}", $data_key);
-            });
-            let expected_data: &$expected_data_type = $expected_data_map.get($data_key).unwrap_or_else(|| {
-                 panic!("{} not found for key: {}", stringify!($expected_data_type), $data_key);
-            });
-            let (_node, _file): (&$node_type, _) = $crate::common::table_checks::check_method(
-                args,
-                $data_key,
-                expected_data,
-                |node| node.$downcast_method(),
-            );
-            log::debug!(target: $log_target, "{} is as expected", $data_key);
-        }
-    };
-}
-
 /// Name-only check for an associated [`syn_parser::parser::nodes::MethodNode`], mirroring [`paranoid_test_name_check!`]
-/// but using [`crate::common::AssocParanoidArgs`] and [`crate::common::AssocParanoidArgs::generate_method_pid`].
+/// but using [`crate::common::AssocParanoidArgs`] and [`crate::common::AssocParanoidArgs::generate_id`].
 #[macro_export]
 macro_rules! assoc_paranoid_test_name_check {
     (
@@ -211,7 +100,7 @@ macro_rules! assoc_paranoid_test_name_check {
     ) => {
         #[test]
         fn $test_name() -> Result<(), syn_parser::error::SynParserError> {
-            let successful_graphs = $crate::common::run_phases_and_collect($fixture_name);
+            let successful_graphs = $crate::common::parsed_fixture($fixture_name);
 
             let args = $crate::common::AssocParanoidArgs {
                 fixture: $fixture_name,
@@ -222,12 +111,11 @@ macro_rules! assoc_paranoid_test_name_check {
                 expected_cfg: $cfg,
             };
 
-            let test_info = args.generate_method_pid(&successful_graphs)?;
-
-            let graph_data = test_info.target_data();
-            let expected_any = test_info.test_any_id();
+            let expected_id = args.generate_id(ploke_core::ItemKind::Method, successful_graphs)?;
+            let graph_data =
+                ploke_test_tables::FixtureFile::open(args.fixture, args.relative_file_path).graph;
             let found_node: &dyn syn_parser::parser::graph::GraphNode =
-                graph_data.find_node_unique(expected_any)?;
+                graph_data.find_node_unique(expected_id.into())?;
 
             assert_eq!(
                 found_node.name(),

@@ -10,27 +10,16 @@
       - Keep the structure shown in nodes/enums.rs: bullets grouped by scenario (visibility, generics,
         attributes, etc.), ending with conclusions or limitations. This documentation is treated as the
         single place where future agents understand what is and isn’t validated.
-  2. Add entries to the EXPECTED_*_DATA map
-      - Each file declares a lazy_static! HashMap<&'static str, Expected…Node> (e.g.,
-        EXPECTED_ENUMS_DATA). For a new fixture item, add a new m.insert("crate::path::Item",
-        ExpectedXXXNode { … }) entry describing the parsed properties we expect (name, visibility,
-        docstring, counts, attributes, cfgs, etc.).
-      - Only include fields that the Expected…Node struct exposes (those come from the
-        derive(ExpectedData) macro on the node type). If we need deeper assertions (e.g., enum variant
-        details), either extend the struct via the derive macro or add manual assertions in the test
-        body.
-  3. Add a matching ParanoidArgs entry
-      - In the companion map (EXPECTED_*_ARGS), insert the metadata telling the macro where to find
-        the fixture (fixture_nodes, fixture_path_resolution, etc.), the relative_file_path, canonical
-        expected_path, and ItemKind. This ensures the macro can load the correct file and confirm the
-        module path.
-  4. Hook the entry into paranoid_test_fields_and_values!
-      - If the test macro already iterates over the entire map, the new entry is exercised automatically.
-        If there are multiple macro invocations (e.g., separate tests per grouping), add the new fully-
-        qualified name to the relevant invocation.
-      - For cfg-dependent items, either gate the ParanoidArgs entry with #[cfg] or leave a commented-out
-        section (as done for GenericEnum/CfgEnum) explaining why it’s disabled until fixtures/tests can
-        control the feature flags.
+  2. Add a row to the table of its kind, `crates/test-tables/src/tables/<kind>.rs` (`structs.rs` is a finished example)
+      - A row has a key, the `ParanoidArgs` (fixture, `relative_file_path`, `expected_path`, `ItemKind`, cfgs), from which
+        the ID is made again, and the `Expected…Node` with every value of the node. Write the values from the source,
+        not from the output of the parser.
+      - Fields marked `#[expected(todo = ..)]` in the node type are not compared by value yet.
+  3. Delete the line of the item from `MISSING` in the same file, and make its length smaller
+      - In `fixture_nodes`, `fixture_types` and `file_dir_detection` (modules only), `nodes/ledger.rs` fails for an item
+        that has neither a row nor a line in `MISSING`, and for a line whose item has a row or is gone.
+  4. `every_row_is_as_expected` checks all rows. For a test with a name of its own, add
+     `paranoid_test_fields_and_values!(test_name, "key", TABLE);` to `nodes/<kind>.rs`.
   5. Reflect special handling in the docs
       - When an item is disabled or partially validated, note it in the docstring (“Currently skipped
         because …”). This mirrors the commented-out macro invocations so future updates aren’t
@@ -47,8 +36,8 @@
     `crates/ingest/syn_parser/tests/uuid_phase3_resolution/backlink_*.rs` (or the relevant module)
     that asserts the definition→import relation. If the relation isn’t implemented yet, leave the test
     `#[ignore]` but ensure it exists so the gap is visible.
-  - When creating these regression tests, reuse cached fixture state via `lazy_static!` (either by
-    referencing `common::parsed_fixtures` or by caching locally) to keep the tests fast enough for
+  - When creating these regression tests, take the shared graphs from `ploke_test_tables`
+    (`parsed_fixture`, `merged_fixture`) or `common::fixture_tree` to keep the tests fast enough for
     pre-commit hooks.
 
 • Testing checklist

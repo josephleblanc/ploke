@@ -1,0 +1,18 @@
+[package]
+name = "ploke-test-tables"
+version = "0.1.0"
+edition = "2024"
+description = "Parsed fixtures and tables of expected nodes, for the tests of the ingestion crates"
+
+# Neither `ploke-db` nor `ploke-transform`: the tests of `syn_parser` use this crate and should not build those.
+[dependencies]
+env_logger = "0.11"
+itertools = { workspace = true }
+log = { workspace = true }
+ploke-common = { path = "../common" }
+ploke-core = { path = "../ploke-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The tests of `syn_parser` only compile with this feature (F110). It switches nothing in the crate itself.
+syn_parser = { path = "../ingest/syn_parser", features = ["typed_type_graph"] }
+uuid = { workspace = true }

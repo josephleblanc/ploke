@@ -52,25 +52,7 @@ pub struct TestTracingGuard {
 
 // Should return result
 pub fn test_run_phases_and_collect(fixture_name: &str) -> Vec<ParsedCodeGraph> {
-    let crate_path = fixtures_crates_dir().join(fixture_name);
-    let discovery_output = run_discovery_phase(None, &[crate_path])
-        .unwrap_or_else(|e| panic!("Phase 1 Discovery failed for {}: {:?}", fixture_name, e));
-
-    let results_with_errors: Vec<Result<ParsedCodeGraph, SynParserError>> =
-        analyze_files_parallel(&discovery_output, 0); // num_workers ignored by rayon bridge
-
-    // Collect successful results, panicking if any file failed to parse in Phase 2
-    results_with_errors
-        .into_iter()
-        .map(|res| {
-            res.unwrap_or_else(|e| {
-                panic!(
-                    "Phase 2 parsing failed for a file in fixture {}: {:?}",
-                    fixture_name, e
-                )
-            })
-        })
-        .collect()
+    ploke_test_tables::parsed_fixture(fixture_name).to_vec()
 }
 
 #[cfg(feature = "test_setup")]

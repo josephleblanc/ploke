@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::common::run_phases_and_collect;
+use crate::common::parsed_fixture;
 use syn_parser::compilation_unit::{
     CompilationUnitTargetKind, build_structural_compilation_unit_slices,
     compilation_unit_keys_for_targets, default_target_triple,
@@ -37,7 +37,7 @@ fn enabled_import_debug(graph: &ParsedCodeGraph, enabled_ids: &HashSet<uuid::Uui
 
 #[test]
 fn structural_slices_diverge_for_lib_and_bin_targets() {
-    let parsed_graphs = run_phases_and_collect("fixture_multi_target_cu");
+    let parsed_graphs = parsed_fixture("fixture_multi_target_cu");
     let ctx = parsed_graphs
         .iter()
         .find_map(|g| g.crate_context.as_ref())
@@ -62,7 +62,7 @@ fn structural_slices_diverge_for_lib_and_bin_targets() {
         .clone();
 
     let slices = build_structural_compilation_unit_slices(
-        parsed_graphs.clone(),
+        parsed_graphs.to_vec(),
         &[lib_key.clone(), bin_key.clone()],
     )
     .expect("build structural slices");
@@ -75,7 +75,7 @@ fn structural_slices_diverge_for_lib_and_bin_targets() {
         .find(|s| s.key.target_kind == CompilationUnitTargetKind::Bin)
         .expect("bin slice");
 
-    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.clone())
+    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.to_vec())
         .expect("partition by roots");
     let lib_merged = partition
         .merge_for_root(&lib_key.target_root)
@@ -123,7 +123,7 @@ fn structural_slices_diverge_for_lib_and_bin_targets() {
 
 #[test]
 fn structural_slices_support_custom_lib_path_targets() {
-    let parsed_graphs = run_phases_and_collect("fixture_unusual_lib");
+    let parsed_graphs = parsed_fixture("fixture_unusual_lib");
     let ctx = parsed_graphs
         .iter()
         .find_map(|g| g.crate_context.as_ref())
@@ -161,7 +161,7 @@ fn structural_slices_support_custom_lib_path_targets() {
     );
 
     let slices = build_structural_compilation_unit_slices(
-        parsed_graphs.clone(),
+        parsed_graphs.to_vec(),
         &[lib_key.clone(), bin_key.clone()],
     )
     .expect("build structural slices");
@@ -174,7 +174,7 @@ fn structural_slices_support_custom_lib_path_targets() {
         .find(|s| s.key.target_kind == CompilationUnitTargetKind::Bin)
         .expect("bin slice");
 
-    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.clone())
+    let partition = ParsedCodeGraph::partition_by_selected_roots(parsed_graphs.to_vec())
         .expect("partition by roots");
     let lib_merged = partition
         .merge_for_root(&lib_key.target_root)

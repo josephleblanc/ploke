@@ -10,12 +10,12 @@ use ploke_core::ItemKind;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::resolve::module_tree::ModuleTree;
 
-use crate::common::build_tree_for_tests;
+use crate::common::fixture_tree;
 use crate::common::relation_paranoid::{
     ImportParanoidArgs, ModuleParanoidArgs, ModuleParanoidKind, assert_imported_by_sources_exact,
     paranoid_import, paranoid_item, paranoid_module,
 };
-use crate::common::{ParanoidArgs, run_phases_and_collect};
+use crate::common::{ParanoidArgs, parsed_fixture};
 use crate::paranoid_imported_by_case;
 
 const FIXTURE_NAME: &str = "fixture_spp_edge_cases_no_cfg";
@@ -23,8 +23,9 @@ const LIB_RS: &str = "src/lib.rs";
 const GLOB_TARGET_MOD_RS: &str = "src/glob_target/mod.rs";
 
 lazy_static! {
-    static ref PARSED_FIXTURE: Vec<ParsedCodeGraph> = run_phases_and_collect(FIXTURE_NAME);
-    static ref BACKLINK_FIXTURE: (ParsedCodeGraph, ModuleTree) = build_tree_for_tests(FIXTURE_NAME);
+    static ref PARSED_FIXTURE: &'static [ParsedCodeGraph] = parsed_fixture(FIXTURE_NAME);
+    static ref BACKLINK_FIXTURE: &'static (ParsedCodeGraph, ModuleTree) =
+        fixture_tree(FIXTURE_NAME);
 }
 
 macro_rules! target_import {

@@ -7,7 +7,7 @@
 //!
 //! ### 1. Coverage of Fixture Items:
 //!
-//! The `EXPECTED_ENUMS_DATA` and `EXPECTED_ENUMS_ARGS` maps cover the following enums from the fixture:
+//! The rows in `crates/test-tables/src/tables/enums.rs` cover the following enums from the fixture:
 //!
 //! *   **Basic Enums:**
 //!     *   `SampleEnum1`: Simple public enum with unit variants.
@@ -97,19 +97,13 @@
 //! ensuring the correct parsing of `EnumNode`'s primary characteristics and identifying them correctly.
 
 #![cfg(test)]
-use crate::common::ParanoidArgs;
-use lazy_static::lazy_static;
-use ploke_core::ItemKind;
+use ploke_test_tables::paranoid_test_fields_and_values;
+use ploke_test_tables::tables::ENUMS;
 // TypeKind currently unused but kept for consistency
-use std::collections::HashMap;
-use syn_parser::parser::nodes::{Attribute, ExpectedEnumNode};
-use syn_parser::parser::types::VisibilityKind;
 // For new_test on ID types
 
 // macro-related imports
-use crate::paranoid_test_fields_and_values;
 
-pub const LOG_TEST_ENUM: &str = "log_test_enum";
 //
 // KNOWN LIMITATIONS
 // NOTE: We don't handle 'where' clauses yet.
@@ -206,525 +200,89 @@ pub const LOG_TEST_ENUM: &str = "log_test_enum";
 //
 //
 
-lazy_static! {
-    static ref EXPECTED_ENUMS_DATA: HashMap<&'static str, ExpectedEnumNode> = {
-        let mut m = HashMap::new();
-        m.insert(
-            "crate::enums::SampleEnum",
-            ExpectedEnumNode {
-                name: "SampleEnum",
-                visibility: VisibilityKind::Public,
-                variants_count: 3,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("An enum demonstrating struct-like variants."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::SampleEnum1",
-            ExpectedEnumNode {
-                name: "SampleEnum1",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("A simple public enum with unit-like variants."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithData",
-            ExpectedEnumNode {
-                name: "EnumWithData",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("An enum demonstrating variants with unnamed (tuple) data."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::DocumentedEnum",
-            ExpectedEnumNode {
-                name: "DocumentedEnum",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("An enum with a doc comment.\nThis is a documented enum"),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        // --- New Enums ---
-        m.insert(
-            "crate::enums::PrivateEnum",
-            ExpectedEnumNode {
-                name: "PrivateEnum",
-                visibility: VisibilityKind::Inherited, // Default visibility
-                variants_count: 1,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::CrateEnum",
-            ExpectedEnumNode {
-                name: "CrateEnum",
-                visibility: VisibilityKind::Crate,
-                variants_count: 1,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: None,
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithAttributesAndDiscriminants",
-            ExpectedEnumNode {
-                name: "EnumWithAttributesAndDiscriminants",
-                visibility: VisibilityKind::Public,
-                variants_count: 4,
-                // NOTE: Discriminant values (e.g., Up = 1) are not checked by ExpectedEnumNode.
-                // NOTE: Attributes on variants (e.g., #[allow(dead_code)] on Down) are not checked.
-                // NOTE: Doc comments on variants are not checked.
-                generic_params_count: 0,
-                attributes: vec![Attribute {
-                    name: "repr".to_string(),
-                    args: vec!["u16".to_string()],
-                    value: None,
-                }],
-                docstring: Some("Enum with `#[repr]` attribute and explicit discriminants."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithMixedVariants",
-            ExpectedEnumNode {
-                name: "EnumWithMixedVariants",
-                visibility: VisibilityKind::Public,
-                variants_count: 4,
-                // NOTE: Specific fields within variants (tuple or struct-like) are not checked.
-                // NOTE: CFG attributes on fields within variants are not checked.
-                // NOTE: Doc comments on variants are not checked.
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("Enum with various variant kinds for detailed field parsing (though not fully checked by ExpectedEnumNode yet)."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        // --- New Enums for Isolated Generic Property Testing ---
-        m.insert(
-            "crate::enums::JustTypeGeneric",
-            ExpectedEnumNode {
-                name: "JustTypeGeneric",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
-                attributes: vec![],
-                docstring: Some("Enum solely for testing type generics."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::JustLifetimeGeneric",
-            ExpectedEnumNode {
-                name: "JustLifetimeGeneric",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
-                attributes: vec![],
-                docstring: Some("Enum solely for testing lifetime generics."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::JustConstGeneric",
-            ExpectedEnumNode {
-                name: "JustConstGeneric",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 2,
-                attributes: vec![],
-                docstring: Some("Enum solely for testing const generics."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::JustWhereClause",
-            ExpectedEnumNode {
-                name: "JustWhereClause",
-                visibility: VisibilityKind::Public,
-                variants_count: 1,
-                generic_params_count: 1, // NOTE: Where clause details are not checked by ExpectedEnumNode
-                attributes: vec![],
-                docstring: Some("Enum solely for testing a simple where clause."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        // --- New Enums for Isolated Complex Field Testing ---
-        m.insert(
-            "crate::enums::OnlyTupleVariants",
-            ExpectedEnumNode {
-                name: "OnlyTupleVariants",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("Enum solely for testing multi-field tuple variants."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m.insert(
-            "crate::enums::OnlyStructVariants",
-            ExpectedEnumNode {
-                name: "OnlyStructVariants",
-                visibility: VisibilityKind::Public,
-                variants_count: 2,
-                generic_params_count: 0,
-                attributes: vec![],
-                docstring: Some("Enum solely for testing multi-field struct variants."),
-                tracking_hash_is_some: true,
-                cfgs: vec![],
-            },
-        );
-        m
-    };
-}
-
-lazy_static! {
-    static ref EXPECTED_ENUMS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
-        let mut m = HashMap::new();
-        m.insert(
-            "crate::enums::SampleEnum",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "SampleEnum",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::SampleEnum1",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "SampleEnum1",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithData",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "EnumWithData",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::DocumentedEnum",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "DocumentedEnum",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        // --- New Enums ---
-        m.insert(
-            "crate::enums::PrivateEnum",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "PrivateEnum",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::CrateEnum",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "CrateEnum",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithAttributesAndDiscriminants",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "EnumWithAttributesAndDiscriminants",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::EnumWithMixedVariants",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "EnumWithMixedVariants",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        // --- New Enums for Isolated Generic Property Testing ---
-        m.insert(
-            "crate::enums::JustTypeGeneric",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "JustTypeGeneric",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::JustLifetimeGeneric",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "JustLifetimeGeneric",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::JustConstGeneric",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "JustConstGeneric",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::JustWhereClause",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "JustWhereClause",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        // --- New Enums for Isolated Complex Field Testing ---
-        m.insert(
-            "crate::enums::OnlyTupleVariants",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "OnlyTupleVariants",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m.insert(
-            "crate::enums::OnlyStructVariants",
-            ParanoidArgs {
-                fixture: "fixture_nodes",
-                relative_file_path: "src/enums.rs",
-                ident: "OnlyStructVariants",
-                expected_path: &["crate", "enums"],
-                item_kind: ItemKind::Enum,
-                expected_cfg: None,
-            },
-        );
-        m
-    };
-}
-
 paranoid_test_fields_and_values!(
     test_sample_enum_fields_and_values,
     "crate::enums::SampleEnum",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_sample_enum1_fields_and_values,
     "crate::enums::SampleEnum1",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_enum_with_data_fields_and_values,
     "crate::enums::EnumWithData",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_documented_enum_fields_and_values,
     "crate::enums::DocumentedEnum",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 // --- New Tests ---
 paranoid_test_fields_and_values!(
     test_private_enum_fields_and_values,
     "crate::enums::PrivateEnum",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_crate_enum_fields_and_values,
     "crate::enums::CrateEnum",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_enum_with_attributes_and_discriminants_fields_and_values,
     "crate::enums::EnumWithAttributesAndDiscriminants",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_enum_with_mixed_variants_fields_and_values,
     "crate::enums::EnumWithMixedVariants",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 // --- Tests for New Enums for Isolated Generic Property Testing ---
 paranoid_test_fields_and_values!(
     test_just_type_generic_fields_and_values,
     "crate::enums::JustTypeGeneric",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_just_lifetime_generic_fields_and_values,
     "crate::enums::JustLifetimeGeneric",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_just_const_generic_fields_and_values,
     "crate::enums::JustConstGeneric",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_just_where_clause_fields_and_values,
     "crate::enums::JustWhereClause",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 // --- Tests for New Enums for Isolated Complex Field Testing ---
 paranoid_test_fields_and_values!(
     test_only_tuple_variants_fields_and_values,
     "crate::enums::OnlyTupleVariants",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );
 
 paranoid_test_fields_and_values!(
     test_only_struct_variants_fields_and_values,
     "crate::enums::OnlyStructVariants",
-    EXPECTED_ENUMS_ARGS,
-    EXPECTED_ENUMS_DATA,
-    syn_parser::parser::nodes::EnumNode,
-    syn_parser::parser::nodes::ExpectedEnumNode,
-    as_enum,
-    LOG_TEST_ENUM
+    ENUMS
 );

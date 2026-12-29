@@ -13,7 +13,9 @@ use syn_parser::{
     parser::{graph::CodeGraph, nodes::GraphNode},
 };
 
-use super::{run_phases_and_collect, try_run_phases_and_collect};
+use super::try_run_phases_and_collect;
+use ploke_test_tables::PerFixture;
+use ploke_test_tables::parsed_fixture;
 
 pub fn try_build_tree_for_tests(
     fixture_name: &str,
@@ -30,13 +32,22 @@ pub fn type_report(graph: &ParsedCodeGraph, tree: &ModuleTree) -> TypeRelationRe
     reports.expect("types resolve").remove(0)
 }
 
+/// A copy of [`fixture_tree`], for a caller that keeps or changes it.
 pub fn build_tree_for_tests(fixture_name: &str) -> (ParsedCodeGraph, ModuleTree) {
-    let results = run_phases_and_collect(fixture_name);
-    let mut merged_graph = ParsedCodeGraph::merge_new(results).expect("Failed to merge graphs");
-    let tree = merged_graph
-        .build_tree_and_prune() // dirty, placeholder
-        .expect("Failed to build module tree for fixture");
-    (merged_graph, tree)
+    fixture_tree(fixture_name).clone()
+}
+
+/// The files of a fixture in one graph, with one module tree. Made once and shared.
+pub fn fixture_tree(fixture_name: &str) -> &'static (ParsedCodeGraph, ModuleTree) {
+    static TREES: PerFixture<(ParsedCodeGraph, ModuleTree)> = PerFixture::new(|fixture_name| {
+        let results = parsed_fixture(fixture_name).to_vec();
+        let mut merged_graph = ParsedCodeGraph::merge_new(results).expect("Failed to merge graphs");
+        let tree = merged_graph
+            .build_tree_and_prune() // dirty, placeholder
+            .expect("Failed to build module tree for fixture");
+        (merged_graph, tree)
+    });
+    TREES.get(fixture_name)
 }
 
 /// Finds the NodeId of an item (function, struct, enum, trait, macro, etc.)

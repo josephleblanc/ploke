@@ -7,7 +7,7 @@
 //!
 //! ### 1. Coverage of Fixture Items:
 //!
-//! The `EXPECTED_FUNCTIONS_DATA` and `EXPECTED_FUNCTIONS_ARGS` maps cover 21 distinct standalone function items from the `fixture_types` crate. This includes:
+//! The rows in `crates/test-tables/src/tables/functions.rs` cover 21 distinct standalone function items from the `fixture_types` crate. This includes:
 //! *   Functions at the crate root (`src/lib.rs`).
 //! *   Functions within the `func::return_types` module.
 //! *   Functions within the `func::return_types::restricted_duplicate` nested module.
@@ -70,475 +70,24 @@
 
 #![cfg(test)]
 
-use crate::common::ParanoidArgs;
-use crate::common::run_phases_and_collect;
-use crate::common::table_checks::FixtureFile;
-use crate::paranoid_test_fields_and_values; // For EXPECTED_FUNCTIONS_ARGS
-use lazy_static::lazy_static;
 use ploke_core::IdTrait;
-use ploke_core::ItemKind;
+use ploke_test_tables::tables::FUNCTIONS;
+use ploke_test_tables::{FixtureFile, paranoid_test_fields_and_values, parsed_fixture, table::Row};
 use std::collections::HashMap;
 use syn_parser::TestIds;
 use syn_parser::error::SynParserError; // Import ItemKind and TypeKind from ploke_core
 use syn_parser::parser::expect::mismatches;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::ExpectedFunctionNode; // For ExpectedFunctionNode and Attribute
 use syn_parser::parser::nodes::FunctionNode;
 use syn_parser::parser::nodes::GraphNode;
 use syn_parser::parser::nodes::ModuleNodeId;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::ToUuidString;
 use syn_parser::parser::types::GenericParamKind;
-use syn_parser::parser::types::VisibilityKind;
 use syn_parser::utils::LogStyle; // Import VisibilityKind from its correct location
-// Remove TypeKind from here, already imported from ploke_core
 
 pub const LOG_TEST_FUNCTION: &str = "log_test_function";
 
-lazy_static! {
-    static ref EXPECTED_FUNCTIONS_DATA: HashMap<&'static str, ExpectedFunctionNode> = {
-        let mut m = HashMap::new();
-
-        m.insert("crate::process_tuple", ExpectedFunctionNode {
-            name: "process_tuple",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_slice", ExpectedFunctionNode {
-            name: "process_slice",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_array", ExpectedFunctionNode {
-            name: "process_array",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_ref", ExpectedFunctionNode {
-            name: "process_ref",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_mut_ref", ExpectedFunctionNode {
-            name: "process_mut_ref",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: false, // Returns implicit unit
-            body_is_some: true,
-        });
-        m.insert("crate::apply_op", ExpectedFunctionNode {
-            name: "apply_op",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 3,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_const_ptr", ExpectedFunctionNode {
-            name: "process_const_ptr",
-            visibility: VisibilityKind::Inherited, // private
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::process_mut_ptr", ExpectedFunctionNode {
-            name: "process_mut_ptr",
-            visibility: VisibilityKind::Inherited, // private
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: false, // Returns implicit unit
-            body_is_some: true,
-        });
-        m.insert("crate::draw_object", ExpectedFunctionNode {
-            name: "draw_object",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: false, // Returns implicit unit
-            body_is_some: true,
-        });
-        m.insert("crate::process_impl_trait_arg", ExpectedFunctionNode {
-            name: "process_impl_trait_arg",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: false, // Returns implicit unit
-            body_is_some: true,
-        });
-        m.insert("crate::create_impl_trait_return", ExpectedFunctionNode {
-            name: "create_impl_trait_return",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 0,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m.insert("crate::inferred_type_example", ExpectedFunctionNode {
-            name: "inferred_type_example",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 0,
-            generic_params_count: 0,
-            return_type_is_some: false, // Returns implicit unit
-            body_is_some: true,
-        });
-        // consumes_point in src/func/return_types.rs
-        m.insert("crate::func::return_types::consumes_point", ExpectedFunctionNode { // Renamed key to be unique
-            name: "consumes_point",
-            visibility: VisibilityKind::Crate, // pub(crate)
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true, // returns bool
-            body_is_some: true,
-        });
-        // generic_func in src/func/return_types.rs
-        m.insert("crate::func::return_types::generic_func", ExpectedFunctionNode { // Renamed key
-            name: "generic_func",
-            visibility: VisibilityKind::Crate, // pub(crate)
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 2,
-            generic_params_count: 2,
-            return_type_is_some: true, // returns T
-            body_is_some: true,
-        });
-        // math_operation_consumer in src/func/return_types.rs
-        m.insert("crate::func::return_types::math_operation_consumer", ExpectedFunctionNode {
-            name: "math_operation_consumer",
-            visibility: VisibilityKind::Inherited, // private
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 3,
-            generic_params_count: 0,
-            return_type_is_some: true, // returns i32
-            body_is_some: true,
-        });
-        // math_operation_producer in src/func/return_types.rs
-        m.insert("crate::func::return_types::math_operation_producer", ExpectedFunctionNode {
-            name: "math_operation_producer",
-            visibility: VisibilityKind::Inherited, // private
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 0,
-            generic_params_count: 0,
-            return_type_is_some: true, // returns MathOperation
-            body_is_some: true,
-        });
-        // consumes_point in src/func/return_types.rs/restricted_duplicate
-        m.insert("crate::func::return_types::restricted_duplicate::consumes_point", ExpectedFunctionNode {
-            name: "consumes_point",
-            visibility: VisibilityKind::Crate, // pub(crate)
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true, // returns bool
-            body_is_some: true,
-        });
-        // generic_func in src/func/return_types.rs/restricted_duplicate
-        m.insert("crate::func::return_types::restricted_duplicate::generic_func", ExpectedFunctionNode {
-            name: "generic_func",
-            visibility: VisibilityKind::Crate, // pub(crate)
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 2,
-            generic_params_count: 2,
-            return_type_is_some: true, // returns T
-            body_is_some: true,
-        });
-        // process_tuple in src/lib.rs/duplicate_names
-        m.insert("crate::duplicate_names::process_tuple", ExpectedFunctionNode { // Renamed key
-            name: "process_tuple",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        // process_slice in src/lib.rs/duplicate_names
-        m.insert("crate::duplicate_names::process_slice", ExpectedFunctionNode { // Renamed key
-            name: "process_slice",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        // process_array in src/lib.rs/duplicate_names
-        m.insert("crate::duplicate_names::process_array", ExpectedFunctionNode { // Renamed key
-            name: "process_array",
-            visibility: VisibilityKind::Public,
-            attributes: vec![],
-            docstring: None,
-            cfgs: vec![],
-            tracking_hash_is_some: true,
-            parameters_count: 1,
-            generic_params_count: 0,
-            return_type_is_some: true,
-            body_is_some: true,
-        });
-        m
-    };
-
-    static ref EXPECTED_FUNCTIONS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
-        let mut m = HashMap::new();
-        m.insert("crate::process_tuple", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_tuple",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_slice", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_slice",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_array", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_array",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_ref", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_ref",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_mut_ref", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_mut_ref",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::apply_op", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "apply_op",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_const_ptr", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_const_ptr",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_mut_ptr", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_mut_ptr",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::draw_object", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "draw_object",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::process_impl_trait_arg", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_impl_trait_arg",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::create_impl_trait_return", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "create_impl_trait_return",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::inferred_type_example", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "inferred_type_example",
-            expected_cfg: None,
-            expected_path: &["crate"],
-            item_kind: ItemKind::Function,
-        });
-        // Functions in src/func/return_types.rs
-        m.insert("crate::func::return_types::consumes_point", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs",
-            ident: "consumes_point", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::func::return_types::generic_func", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs",
-            ident: "generic_func", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::func::return_types::math_operation_consumer", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs",
-            ident: "math_operation_consumer",
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::func::return_types::math_operation_producer", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs",
-            ident: "math_operation_producer",
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types"],
-            item_kind: ItemKind::Function,
-        });
-        // Functions in src/func/return_types.rs/restricted_duplicate
-        m.insert("crate::func::return_types::restricted_duplicate::consumes_point", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs", // File is still return_types.rs
-            ident: "consumes_point", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types", "restricted_duplicate"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::func::return_types::restricted_duplicate::generic_func", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/func/return_types.rs", // File is still return_types.rs
-            ident: "generic_func", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "func", "return_types", "restricted_duplicate"],
-            item_kind: ItemKind::Function,
-        });
-        // Functions in src/lib.rs/duplicate_names
-        m.insert("crate::duplicate_names::process_tuple", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_tuple", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "duplicate_names"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::duplicate_names::process_slice", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_slice", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "duplicate_names"],
-            item_kind: ItemKind::Function,
-        });
-        m.insert("crate::duplicate_names::process_array", ParanoidArgs {
-            fixture: "fixture_types",
-            relative_file_path: "src/lib.rs",
-            ident: "process_array", // Corresponds to DATA key
-            expected_cfg: None,
-            expected_path: &["crate", "duplicate_names"],
-            item_kind: ItemKind::Function,
-        });
-        m
-    };
-}
 // -- new test for functions
 // basic sanity check that the macro logic is working correctly.
 // DO NOT REMOVE
@@ -551,25 +100,26 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
     // NOTE: Our current macro doesn't do a very good job of distinguishing between two identical
     // Original was Result<()> which is FixtureError
     // Collect successful graphs
-    let successful_graphs = run_phases_and_collect("fixture_types");
+    let successful_graphs = parsed_fixture("fixture_types");
 
     // Use ParanoidArgs to find the node
     let data_key = "crate::duplicate_names::process_tuple";
-    let args = EXPECTED_FUNCTIONS_ARGS.get(data_key).unwrap_or_else(|| {
-        panic!("ParanoidArgs not found for key: {}", data_key);
-    });
-    let exp_func = EXPECTED_FUNCTIONS_DATA.get(data_key).unwrap();
+    let Row {
+        args,
+        want: exp_func,
+        ..
+    } = FUNCTIONS.row(data_key);
 
     let file = FixtureFile::open(args.fixture, args.relative_file_path);
     // Generate the expected PrimaryNodeId using the method on ParanoidArgs
-    let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
+    let test_info = args.generate_pid(successful_graphs).inspect_err(|e| {
         log::warn!(target: LOG_TEST_FUNCTION, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
         let target_graph = successful_graphs
             .iter()
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+        let _found = file.with_values::<FunctionNode>(exp_func).len();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -580,7 +130,7 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+            let count = file.with_values::<FunctionNode>(exp_func).len();
             log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
         })?;
 
@@ -594,12 +144,10 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
 
     let node = node.as_function().unwrap();
     assert_eq!(mismatches(exp_func, node, &file.source), []);
-    let expected_func_node = EXPECTED_FUNCTIONS_DATA
-        .get("crate::duplicate_names::process_tuple")
-        .expect("The specified node was not found in they map of expected function nodes.");
+    let expected_func_node = &FUNCTIONS.row("crate::duplicate_names::process_tuple").want;
 
     let mut value_matches_iter: HashMap<_, _> = file
-        .with_values::<FunctionNode>(expected_func_node, |node| node.as_function())
+        .with_values::<FunctionNode>(expected_func_node)
         .into_iter()
         .map(|n| (n.id, n))
         .collect();
@@ -637,95 +185,94 @@ fn test_function_node_all() -> Result<(), SynParserError> {
         .try_init();
     // NOTE: Our current macro doesn't do a very good job of distinguishing between two identical
     // Original was Result<()> which is FixtureError
-    // Collect successful graphs
-    let successful_graphs = run_phases_and_collect("fixture_types");
-
     // Use ParanoidArgs to find the node
-    for (data_key, args) in EXPECTED_FUNCTIONS_ARGS.iter() {
-        if let Some(exp_func) = EXPECTED_FUNCTIONS_DATA.get(data_key) {
-            let file = FixtureFile::open(args.fixture, args.relative_file_path);
-            // Generate the expected PrimaryNodeId using the method on ParanoidArgs
-            let test_info = args.generate_pid(&successful_graphs).inspect_err(|e| {
+    for Row {
+        args,
+        want: exp_func,
+        ..
+    } in &FUNCTIONS.rows
+    {
+        let successful_graphs = parsed_fixture(args.fixture);
+        let file = FixtureFile::open(args.fixture, args.relative_file_path);
+        // Generate the expected PrimaryNodeId using the method on ParanoidArgs
+        let test_info = args.generate_pid(successful_graphs).inspect_err(|e| {
                 log::warn!(target: LOG_TEST_FUNCTION, "PID generation failed for '{}' (Error: {:?}). Running direct value checks:", args.ident, e);
                 let target_graph = successful_graphs
                     .iter()
                     .find(|pg| pg.file_path.ends_with(args.relative_file_path))
                     .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-                let _found = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+                let _found = file.with_values::<FunctionNode>(exp_func).len();
                 let _ = args.check_graph(target_graph);
             })?;
 
-            // Find the node using the generated ID within the correct graph
-            let node = test_info
+        // Find the node using the generated ID within the correct graph
+        let node = test_info
                 .target_data() // This is &ParsedCodeGraph
                 .find_node_unique(test_info.test_pid().into()) // Uses the generated PID
                 .inspect_err(|e| {
                     let target_graph = test_info.target_data();
                     let _ = args.check_graph(target_graph);
-                    let count = file.with_values::<FunctionNode>(exp_func, |node| node.as_function()).len();
+                    let count = file.with_values::<FunctionNode>(exp_func).len();
                     log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} nodes with matching values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
             })?;
 
-            assert_eq!(
-                node.name(), // Use the GraphNode trait method
-                args.ident,
-                "Mismatch for name field. Expected: '{}', Actual: '{}'",
-                args.ident,
-                node.name()
+        assert_eq!(
+            node.name(), // Use the GraphNode trait method
+            args.ident,
+            "Mismatch for name field. Expected: '{}', Actual: '{}'",
+            args.ident,
+            node.name()
+        );
+
+        let node = node.as_function().unwrap_or_else(|| {
+            node.log_node_error();
+            panic!()
+        });
+        assert_eq!(mismatches(exp_func, node, &file.source), []);
+        let expected_func_node = exp_func;
+
+        let mut value_matches_iter: HashMap<_, _> = file
+            .with_values::<FunctionNode>(expected_func_node)
+            .into_iter()
+            .map(|n| (n.id, n))
+            .collect();
+        let macro_found_node = value_matches_iter.remove(&node.id).unwrap_or_else(|| {
+            node.log_node_error();
+            log::error!(target: LOG_TEST_FUNCTION,
+                "{}: {} Node info dump: {:#?}",
+                "Error".log_error(),
+                "Value-matched FunctionNode not found in iter.",
+                node
             );
-
-            let node = node.as_function().unwrap_or_else(|| {
-                node.log_node_error();
-                panic!()
-            });
-            assert_eq!(mismatches(exp_func, node, &file.source), []);
-            let expected_func_node = EXPECTED_FUNCTIONS_DATA
-                .get(data_key)
-                .expect("The specified node was not found in they map of expected function nodes.");
-
-            let mut value_matches_iter: HashMap<_, _> = file
-                .with_values::<FunctionNode>(expected_func_node, |node| node.as_function())
-                .into_iter()
-                .map(|n| (n.id, n))
-                .collect();
-            let macro_found_node = value_matches_iter.remove(&node.id).unwrap_or_else(|| {
-                node.log_node_error();
-                log::error!(target: LOG_TEST_FUNCTION,
-                    "{}: {} Node info dump: {:#?}",
-                    "Error".log_error(),
-                    "Value-matched FunctionNode not found in iter.",
-                    node
-                );
-                panic!()
-            });
-            assert!(macro_found_node.id.to_pid() == node.id.to_pid());
-            for (dup_id, dup_node) in value_matches_iter {
-                assert!(
-                    node.id.to_pid() != dup_id.to_pid(),
-                    "{}, Expected ({}), Actual ({})\nData dump:\n {:#?}",
-                    "Duplicate FunctionNodeId found.",
-                    node.id.to_pid(),
-                    dup_id.to_pid(),
-                    dup_node
-                );
-                log::warn!(target: LOG_TEST_FUNCTION,
-                    "{}: {}\n{}\n\t{}\n\t{} {}\n\t{}",
-                    "Duplicate values on different path: ",
-                    "",
-                    "Two targets were found with matching values.",
-                    "This indicates that there were duplicate functions at different path locations.",
-                    "That is fine, so long as you expected to find a duplicate function with the same",
-                    "name, vis, attrs, docstring, trackinghash, and cfgs in two different files.",
-                    "If you are seeing this check it means their Ids were correctly not duplicates."
-                );
-            }
-            let module_id = test_info
-                .target_data()
-                .find_containing_mod_id(node.id.to_pid())
-                .unwrap();
-            println!("{}", print_cozo_batch_insert(&[node.to_owned()], module_id));
+            panic!()
+        });
+        assert!(macro_found_node.id.to_pid() == node.id.to_pid());
+        for (dup_id, dup_node) in value_matches_iter {
+            assert!(
+                node.id.to_pid() != dup_id.to_pid(),
+                "{}, Expected ({}), Actual ({})\nData dump:\n {:#?}",
+                "Duplicate FunctionNodeId found.",
+                node.id.to_pid(),
+                dup_id.to_pid(),
+                dup_node
+            );
+            log::warn!(target: LOG_TEST_FUNCTION,
+                "{}: {}\n{}\n\t{}\n\t{} {}\n\t{}",
+                "Duplicate values on different path: ",
+                "",
+                "Two targets were found with matching values.",
+                "This indicates that there were duplicate functions at different path locations.",
+                "That is fine, so long as you expected to find a duplicate function with the same",
+                "name, vis, attrs, docstring, trackinghash, and cfgs in two different files.",
+                "If you are seeing this check it means their Ids were correctly not duplicates."
+            );
         }
+        let module_id = test_info
+            .target_data()
+            .find_containing_mod_id(node.id.to_pid())
+            .unwrap();
+        println!("{}", print_cozo_batch_insert(&[node.to_owned()], module_id));
     }
     // assert!(expected_const_node.check_all_fields(node));
     Ok(())
@@ -899,215 +446,86 @@ fn escape_str(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
-paranoid_test_fields_and_values!(
-    func_node_process_tuple,
-    "crate::process_tuple",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
-paranoid_test_fields_and_values!(
-    func_node_process_slice,
-    "crate::process_slice",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
-paranoid_test_fields_and_values!(
-    func_node_process_array,
-    "crate::process_array",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
-paranoid_test_fields_and_values!(
-    func_node_process_ref,
-    "crate::process_ref",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
+paranoid_test_fields_and_values!(func_node_process_tuple, "crate::process_tuple", FUNCTIONS);
+paranoid_test_fields_and_values!(func_node_process_slice, "crate::process_slice", FUNCTIONS);
+paranoid_test_fields_and_values!(func_node_process_array, "crate::process_array", FUNCTIONS);
+paranoid_test_fields_and_values!(func_node_process_ref, "crate::process_ref", FUNCTIONS);
 paranoid_test_fields_and_values!(
     func_node_process_mut_ref,
     "crate::process_mut_ref",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
-paranoid_test_fields_and_values!(
-    func_node_apply_op,
-    "crate::apply_op",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
+paranoid_test_fields_and_values!(func_node_apply_op, "crate::apply_op", FUNCTIONS);
 paranoid_test_fields_and_values!(
     func_node_process_const_ptr,
     "crate::process_const_ptr",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_process_mut_ptr,
     "crate::process_mut_ptr",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
-paranoid_test_fields_and_values!(
-    func_node_draw_object,
-    "crate::draw_object",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
-);
+paranoid_test_fields_and_values!(func_node_draw_object, "crate::draw_object", FUNCTIONS);
 paranoid_test_fields_and_values!(
     func_node_process_impl_trait_arg,
     "crate::process_impl_trait_arg",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_create_impl_trait_return,
     "crate::create_impl_trait_return",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_inferred_type_example,
     "crate::inferred_type_example",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_consumes_point,
     "crate::func::return_types::consumes_point",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 ); // Renamed key to be unique
 paranoid_test_fields_and_values!(
     func_node_generic_func,
     "crate::func::return_types::generic_func",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 ); // Renamed key
 paranoid_test_fields_and_values!(
     func_node_math_operation_consumer,
     "crate::func::return_types::math_operation_consumer",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_math_operation_producer,
     "crate::func::return_types::math_operation_producer",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_consumes_point_dup,
     "crate::func::return_types::restricted_duplicate::consumes_point",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_generic_func_dup,
     "crate::func::return_types::restricted_duplicate::generic_func",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 );
 paranoid_test_fields_and_values!(
     func_node_process_tuple_dup,
     "crate::duplicate_names::process_tuple",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 ); // Renamed key
 paranoid_test_fields_and_values!(
     func_node_process_slice_dup,
     "crate::duplicate_names::process_slice",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 ); // Renamed key
 paranoid_test_fields_and_values!(
     func_node_process_array_dup,
     "crate::duplicate_names::process_array",
-    EXPECTED_FUNCTIONS_ARGS,                         // args_map
-    EXPECTED_FUNCTIONS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::FunctionNode,         // node_type
-    syn_parser::parser::nodes::ExpectedFunctionNode, // derived Expeced*Node
-    as_function,                                     // downcast_method
-    LOG_TEST_FUNCTION                                // log_target
+    FUNCTIONS
 ); // Renamed key
 // --- Test Cases ---
 

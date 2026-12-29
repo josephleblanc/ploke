@@ -6,6 +6,7 @@ use std::path::Path;
 
 use ploke_common::fixtures_crates_dir;
 use ploke_core::TrackingHash;
+use ploke_test_tables::fixtures::{fixture_names, parsed_fixture};
 use syn_parser::discovery::run_discovery_phase;
 use syn_parser::parser::expect::{SourceFile, hash_of_item};
 use syn_parser::parser::graph::GraphAccess;
@@ -73,15 +74,19 @@ const KINDS: [&str; 13] = [
     "union",
 ];
 
-/// The kinds of the items in a package whose hash is that of their text, and the items for which it is not.
-fn compare(package: &Path) -> (BTreeSet<&'static str>, Vec<String>) {
+fn parse(package: &Path) -> Vec<ParsedCodeGraph> {
     let found = run_discovery_phase(None, &[package.to_path_buf()]).expect("a package");
+    let files = analyze_files_parallel(&found, 0).into_iter();
+    files.map(|file| file.expect("the file parses")).collect()
+}
+
+/// The kinds of the items in a package whose hash is that of their text, and the items for which it is not.
+fn compare(package: &Path, graphs: &[ParsedCodeGraph]) -> (BTreeSet<&'static str>, Vec<String>) {
     let (mut same, mut others) = (BTreeSet::new(), Vec::new());
-    for graph in analyze_files_parallel(&found, 0) {
-        let graph = graph.expect("the file parses");
+    for graph in graphs {
         let file = SourceFile::read(package, &graph.file_path, graph.crate_namespace);
         let file = file.expect("the file is there");
-        for (kind, name, (start, end), hash) in hashed(&graph) {
+        for (kind, name, (start, end), hash) in hashed(graph) {
             let expected = hash_of_item(&file.text[start..end], &file).expect("an item");
             if hash == Some(expected) {
                 same.insert(kind);
@@ -106,13 +111,11 @@ fn package(edition: &str, lib: &str) -> tempfile::TempDir {
 #[test]
 fn a_hash_is_that_of_the_text_in_the_fixtures() {
     let (mut kinds, mut others) = (BTreeSet::new(), Vec::new());
-    for entry in fs::read_dir(fixtures_crates_dir()).expect("the fixtures") {
-        let folder = entry.expect("an entry").path();
-        if folder.join("Cargo.toml").exists() {
-            let (same, different) = compare(&folder);
-            kinds.extend(same);
-            others.extend(different);
-        }
+    for name in fixture_names() {
+        let folder = fixtures_crates_dir().join(&name);
+        let (same, different) = compare(&folder, parsed_fixture(&name));
+        kinds.extend(same);
+        others.extend(different);
     }
     assert_eq!(kinds, BTreeSet::from(KINDS));
     // Has a `cfg_attr` that applies: see `an_active_cfg_attr_adds_to_the_hash`.
@@ -142,7 +145,8 @@ pub mod inner { #[cfg(any())] fn off() {} pub fn on() {} }
 extern "C" { pub fn strlen(text: *const u8) -> usize; fn printf(format: *const u8, ...); pub static mut CURRENT: u8; }
 "#;
     for edition in ["2015", "2021"] {
-        let (kinds, others) = compare(package(edition, lib).path());
+        let folder = package(edition, lib);
+        let (kinds, others) = compare(folder.path(), &parse(folder.path()));
         assert_eq!(others, Vec::<String>::new(), "edition {edition}");
         assert_eq!(kinds, BTreeSet::from(KINDS), "edition {edition}");
     }
@@ -151,9 +155,7 @@ extern "C" { pub fn strlen(text: *const u8) -> usize; fn printf(format: *const u
 /// The hash of the only struct in `lib`, and what `hash_of_item` gives for `text` in the same file.
 fn struct_hashes(lib: &str, text: &str) -> (TrackingHash, TrackingHash) {
     let folder = package("2021", lib);
-    let found = run_discovery_phase(None, &[folder.path().to_path_buf()]).expect("a package");
-    let mut graphs = analyze_files_parallel(&found, 0).into_iter();
-    let graph = graphs.next().expect("a file").expect("it parses");
+    let graph = parse(folder.path()).remove(0);
     let file = SourceFile::read(folder.path(), &graph.file_path, graph.crate_namespace);
     let hash = hash_of_item(text, &file.expect("the file is there")).expect("an item");
     match graph.defined_types() {

@@ -7,7 +7,7 @@
 //!
 //! ### 1. Coverage of Fixture Items:
 //!
-//! The `EXPECTED_IMPORTS_DATA` and `EXPECTED_IMPORTS_ARGS` maps cover every import item identified in the fixture (`use` statements, `pub use`, and `extern crate` declarations), including those at the crate root and within the nested `sub_imports` module. This includes:
+//! The rows in `crates/test-tables/src/tables/imports.rs` cover every import item identified in the fixture (`use` statements, `pub use`, and `extern crate` declarations), including those at the crate root and within the nested `sub_imports` module. This includes:
 //! *   Simple path imports (`std::collections::HashMap`, `std::fmt`, `crate::structs::TupleStruct`).
 //! *   Renamed imports (`as IoResult`, `as MySimpleStruct`, `as MyGenTrait`, `as SerdeAlias`).
 //! *   Grouped imports (`use crate::{...}`, `use std::{...}`).
@@ -74,6 +74,8 @@
 //!     RUST_LOG=log_test_node,log_test_import,test_id_regen=debug cargo test -p syn_parser imports -- --test-threads=1
 //! e.g. for only the target "crate::imports::TupleStruct"
 //!     RUST_LOG=log_test_node,log_test_import,test_id_regen=debug cargo test -p syn_parser imports::node_TupleStruct -- --test-threads=1
+use ploke_test_tables::paranoid_test_fields_and_values;
+use ploke_test_tables::tables::IMPORTS;
 use std::collections::HashMap;
 
 use crate::common::{ParanoidArgs, paranoid::*}; // Use re-exports from paranoid mod
@@ -87,1189 +89,142 @@ use syn_parser::parser::{
     nodes::{GraphNode, ImportNode}, // Import ImportNode
 };
 
-use lazy_static::lazy_static;
-
 // macro-related
-use crate::paranoid_test_fields_and_values;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::{Attribute, ExpectedImportNode};
 
-pub const LOG_TEST_IMPORT: &str = "log_test_import";
+paranoid_test_fields_and_values!(node_tuple_struct, "crate::imports::TupleStruct", IMPORTS);
 
-lazy_static! {
-    static ref EXPECTED_IMPORTS_DATA: HashMap<&'static str, ExpectedImportNode> = {
-        let mut m = HashMap::new();
+paranoid_test_fields_and_values!(node_TupleStruct, "crate::imports::TupleStruct", IMPORTS);
 
-        // --- Module Path: ["crate", "imports"] ---
-        m.insert("crate::imports::TupleStruct", ExpectedImportNode {
-            source_path: vec!["crate", "structs", "TupleStruct"],
-            visible_name: "TupleStruct",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::HashMap", ExpectedImportNode {
-            source_path: vec!["std", "collections", "HashMap"],
-            visible_name: "HashMap",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::fmt", ExpectedImportNode {
-            source_path: vec!["std", "fmt"],
-            visible_name: "fmt",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::Arc", ExpectedImportNode {
-            source_path: vec!["std", "sync", "Arc"],
-            visible_name: "Arc",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::MySimpleStruct", ExpectedImportNode {
-            source_path: vec!["crate", "structs", "SampleStruct"],
-            visible_name: "MySimpleStruct",
-            original_name: Some("SampleStruct"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::IoResult", ExpectedImportNode {
-            source_path: vec!["std", "io", "Result"],
-            visible_name: "IoResult",
-            original_name: Some("Result"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::EnumWithData", ExpectedImportNode {
-            source_path: vec!["crate", "enums", "EnumWithData"],
-            visible_name: "EnumWithData",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::SampleEnum1", ExpectedImportNode {
-            source_path: vec!["crate", "enums", "SampleEnum1"],
-            visible_name: "SampleEnum1",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::MyGenTrait", ExpectedImportNode {
-            source_path: vec!["crate", "traits", "GenericTrait"],
-            visible_name: "MyGenTrait",
-            original_name: Some("GenericTrait"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::SimpleTrait", ExpectedImportNode {
-            source_path: vec!["crate", "traits", "SimpleTrait"],
-            visible_name: "SimpleTrait",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::CrateVisibleStruct", ExpectedImportNode {
-            source_path: vec!["crate", "structs", "SampleStruct"],
-            visible_name: "CrateVisibleStruct",
-            original_name: Some("SampleStruct"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Crate),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::sub_imports::restricted_scope::RestrictedTraitAlias", ExpectedImportNode {
-            source_path: vec!["crate", "traits", "SimpleTrait"],
-            visible_name: "RestrictedTraitAlias",
-            original_name: Some("SimpleTrait"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Restricted(
-                vec!["crate".into(), "imports".into(), "sub_imports".into(), "restricted_scope".into()],
-            )),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::CfgStructAlias", ExpectedImportNode {
-            source_path: vec!["crate", "structs", "CfgOnlyStruct"],
-            visible_name: "CfgStructAlias",
-            original_name: Some("CfgOnlyStruct"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec!["feature = \"fixture_nodes_cfg\""],
-        });
-        m.insert("crate::imports::CfgTraitAlias", ExpectedImportNode {
-            source_path: vec!["crate", "traits", "SimpleTrait"],
-            visible_name: "CfgTraitAlias",
-            original_name: Some("SimpleTrait"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Public),
-            cfgs: vec!["feature = \"fixture_nodes_cfg\""],
-        });
-        m.insert("crate::imports::UnitStruct", ExpectedImportNode {
-            source_path: vec!["crate", "structs", "UnitStruct"],
-            visible_name: "UnitStruct",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::EnumVariant1", ExpectedImportNode {
-            source_path: vec!["crate", "enums", "SampleEnum1", "Variant1"],
-            visible_name: "EnumVariant1",
-            original_name: Some("Variant1"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::TOP_LEVEL_BOOL", ExpectedImportNode {
-            source_path: vec!["crate", "const_static", "TOP_LEVEL_BOOL"],
-            visible_name: "TOP_LEVEL_BOOL",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::TOP_LEVEL_COUNTER", ExpectedImportNode {
-            source_path: vec!["crate", "const_static", "TOP_LEVEL_COUNTER"],
-            visible_name: "TOP_LEVEL_COUNTER",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::IntOrFloat", ExpectedImportNode {
-            source_path: vec!["crate", "unions", "IntOrFloat"],
-            visible_name: "IntOrFloat",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::documented_macro", ExpectedImportNode {
-            source_path: vec!["crate", "macros", "documented_macro"],
-            visible_name: "documented_macro",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::TraitsMod", ExpectedImportNode {
-            source_path: vec!["crate", "traits"],
-            visible_name: "TraitsMod",
-            original_name: Some("traits"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Public),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::fs", ExpectedImportNode {
-            source_path: vec!["std", "fs"],
-            visible_name: "fs",
-            original_name: None,
-            is_glob: false,
-            is_self_import: true,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::File", ExpectedImportNode {
-            source_path: vec!["std", "fs", "File"],
-            visible_name: "File",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::Path", ExpectedImportNode {
-            source_path: vec!["std", "path", "Path"],
-            visible_name: "Path",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::PathBuf", ExpectedImportNode {
-            source_path: vec!["std", "path", "PathBuf"],
-            visible_name: "PathBuf",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::traits_glob", ExpectedImportNode {
-            source_path: vec!["crate", "traits"],
-            visible_name: "crate::traits::*",
-            original_name: None,
-            is_glob: true,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::env_glob", ExpectedImportNode {
-            source_path: vec!["std", "env"],
-            visible_name: "std::env::*",
-            original_name: None,
-            is_glob: true,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::SubItem", ExpectedImportNode {
-            source_path: vec!["self", "sub_imports", "SubItem"],
-            visible_name: "SubItem",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::AttributedStruct", ExpectedImportNode {
-            source_path: vec!["super", "structs", "AttributedStruct"],
-            visible_name: "AttributedStruct",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::SimpleId", ExpectedImportNode {
-            source_path: vec!["crate", "type_alias", "SimpleId"],
-            visible_name: "SimpleId",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        // NOTE: Kind of awkward, but the "" empty &str is encoding a leading "::",
-        // because the way we handle these is by using source_path.join("::").
-        // The target is "::std::time::Duration"
-        m.insert("crate::imports::Duration", ExpectedImportNode {
-            source_path: vec!["", "std", "time", "Duration"],
-            visible_name: "Duration",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::serde_extern", ExpectedImportNode {
-            source_path: vec!["serde"],
-            visible_name: "serde",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::ExternCrate,
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::SerdeAlias", ExpectedImportNode {
-            source_path: vec!["serde"],
-            visible_name: "SerdeAlias",
-            original_name: Some("serde"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::ExternCrate,
-            cfgs: vec![],
-        });
+paranoid_test_fields_and_values!(node_HashMap, "crate::imports::HashMap", IMPORTS);
 
-        m.insert("crate::imports::trait_chain::ChainPublicTraitAlias", ExpectedImportNode {
-            source_path: vec!["super", "trait_chain_stage", "StageOneTraitAlias"],
-            visible_name: "ChainPublicTraitAlias",
-            original_name: Some("StageOneTraitAlias"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Public),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::trait_chain_stage::StageOneTraitAlias", ExpectedImportNode {
-            source_path: vec!["crate", "traits", "SimpleTrait"],
-            visible_name: "StageOneTraitAlias",
-            original_name: Some("SimpleTrait"),
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Public),
-            cfgs: vec![],
-        });
+paranoid_test_fields_and_values!(node_fmt, "crate::imports::fmt", IMPORTS);
 
-        // --- Module Path: ["crate", "sub_imports"] ---
-        m.insert("crate::imports::sub_imports::fmt", ExpectedImportNode {
-            source_path: vec!["super", "fmt"],
-            visible_name: "fmt",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::sub_imports::DocumentedEnum", ExpectedImportNode {
-            source_path: vec!["crate", "enums", "DocumentedEnum"],
-            visible_name: "DocumentedEnum",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::sub_imports::Arc", ExpectedImportNode {
-            source_path: vec!["std", "sync", "Arc"],
-            visible_name: "Arc",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::sub_imports::NestedItem", ExpectedImportNode {
-            source_path: vec!["self", "nested_sub", "NestedItem"],
-            visible_name: "NestedItem",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-        m.insert("crate::imports::sub_imports::TupleStruct", ExpectedImportNode {
-            source_path: vec!["super", "super", "structs", "TupleStruct"],
-            visible_name: "TupleStruct",
-            original_name: None,
-            is_glob: false,
-            is_self_import: false,
-            kind: ImportKind::UseStatement(VisibilityKind::Inherited),
-            cfgs: vec![],
-        });
-
-        m
-    };
-}
-
-lazy_static! {
-    static ref EXPECTED_IMPORTS_ARGS: HashMap<&'static str, ParanoidArgs<'static>> = {
-        let mut m = HashMap::new();
-
-        // --- Module Path: ["crate", "imports"] ---
-        // NOTE: Having issues here, I think we might handle the import ID generation differently
-        // than the other nodes,
-        // m.insert("crate::imports::TupleStruct", ParanoidArgs {
-        //     fixture: "fixture_nodes",
-        //     relative_file_path: "src/imports.rs",
-        //     ident: "TupleStruct",
-        //     expected_cfg: None,
-        //     expected_path: &["crate", "imports"],
-        //     item_kind: ItemKind::Import,
-        // });
-
-        // NOTE: Creating a duplicate of the problematic `TupleStruct` here, using a different
-        // naming convention.
-        m.insert("crate::imports::TupleStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::structs::TupleStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-
-        m.insert("crate::imports::HashMap", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::collections::HashMap",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::fmt", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::fmt",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::Arc", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::sync::Arc",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::MySimpleStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::structs::SampleStruct::MySimpleStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::IoResult", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::io::Result::IoResult",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::EnumWithData", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::enums::EnumWithData",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::SampleEnum1", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::enums::SampleEnum1",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::MyGenTrait", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::GenericTrait::MyGenTrait",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::SimpleTrait", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::SimpleTrait",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::CrateVisibleStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::structs::SampleStruct::CrateVisibleStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::sub_imports::restricted_scope::RestrictedTraitAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::SimpleTrait::RestrictedTraitAlias",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports", "restricted_scope"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::CfgStructAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::structs::CfgOnlyStruct::CfgStructAlias",
-            expected_cfg: Some(&["feature = \"fixture_nodes_cfg\""]),
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::CfgTraitAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::SimpleTrait::CfgTraitAlias",
-            expected_cfg: Some(&["feature = \"fixture_nodes_cfg\""]),
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::UnitStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::structs::UnitStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::EnumVariant1", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::enums::SampleEnum1::Variant1::EnumVariant1",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::TOP_LEVEL_BOOL", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::const_static::TOP_LEVEL_BOOL",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::TOP_LEVEL_COUNTER", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::const_static::TOP_LEVEL_COUNTER",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::IntOrFloat", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::unions::IntOrFloat",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::documented_macro", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::macros::documented_macro",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::TraitsMod", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::TraitsMod",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::fs", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::fs::{self}",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::File", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::fs::File",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::Path", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::path::Path",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::PathBuf", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::path::PathBuf",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::traits_glob", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::*",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        // NOTE: Changed env_gob after modifying how globs are handled, since now they use their
-        // full paths as their names, so not strictly the `ident` in the `syn` sense
-        m.insert("crate::imports::env_glob", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::env::*",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::SubItem", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "self::sub_imports::SubItem",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::AttributedStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "super::structs::AttributedStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::SimpleId", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::type_alias::SimpleId",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::Duration", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "::std::time::Duration",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::serde_extern", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "serde as serde",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::ExternCrate,
-        });
-        m.insert("crate::imports::SerdeAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "serde as SerdeAlias",
-            expected_cfg: None,
-            expected_path: &["crate", "imports"],
-            item_kind: ItemKind::ExternCrate,
-        });
-        m.insert("crate::imports::trait_chain::ChainPublicTraitAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "super::trait_chain_stage::StageOneTraitAlias::ChainPublicTraitAlias",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "trait_chain"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::trait_chain_stage::StageOneTraitAlias", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::traits::SimpleTrait::StageOneTraitAlias",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "trait_chain_stage"],
-            item_kind: ItemKind::Import,
-        });
-
-        // --- Module Path: ["crate", "imports", "sub_imports"] ---
-        m.insert("crate::imports::sub_imports::fmt", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "super::fmt",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::sub_imports::DocumentedEnum", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "crate::enums::DocumentedEnum",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::sub_imports::Arc", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "std::sync::Arc",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::sub_imports::NestedItem", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "self::nested_sub::NestedItem",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports"],
-            item_kind: ItemKind::Import,
-        });
-        m.insert("crate::imports::sub_imports::TupleStruct", ParanoidArgs {
-            fixture: "fixture_nodes",
-            relative_file_path: "src/imports.rs",
-            ident: "super::super::structs::TupleStruct",
-            expected_cfg: None,
-            expected_path: &["crate", "imports", "sub_imports"],
-            item_kind: ItemKind::Import,
-        });
-
-        m
-    };
-}
-paranoid_test_fields_and_values!(
-    node_tuple_struct,
-    "crate::imports::TupleStruct",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
-
-paranoid_test_fields_and_values!(
-    node_TupleStruct,
-    "crate::imports::TupleStruct",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
-
-paranoid_test_fields_and_values!(
-    node_HashMap,
-    "crate::imports::HashMap",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
-
-paranoid_test_fields_and_values!(
-    node_fmt,
-    "crate::imports::fmt",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
-
-paranoid_test_fields_and_values!(
-    node_Arc,
-    "crate::imports::Arc",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_Arc, "crate::imports::Arc", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_MySimpleStruct,
     "crate::imports::MySimpleStruct",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_IoResult,
-    "crate::imports::IoResult",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_IoResult, "crate::imports::IoResult", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_EnumWithData,
-    "crate::imports::EnumWithData",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_EnumWithData, "crate::imports::EnumWithData", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_SampleEnum1,
-    "crate::imports::SampleEnum1",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_SampleEnum1, "crate::imports::SampleEnum1", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_MyGenTrait,
-    "crate::imports::MyGenTrait",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_MyGenTrait, "crate::imports::MyGenTrait", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_SimpleTrait,
-    "crate::imports::SimpleTrait",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_SimpleTrait, "crate::imports::SimpleTrait", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_CrateVisibleStruct,
     "crate::imports::CrateVisibleStruct",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
 paranoid_test_fields_and_values!(
     node_RestrictedTraitAlias,
     "crate::imports::sub_imports::restricted_scope::RestrictedTraitAlias",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
 paranoid_test_fields_and_values!(
     node_CfgStructAlias,
     "crate::imports::CfgStructAlias",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_CfgTraitAlias,
-    "crate::imports::CfgTraitAlias",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_CfgTraitAlias, "crate::imports::CfgTraitAlias", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_UnitStruct,
-    "crate::imports::UnitStruct",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_UnitStruct, "crate::imports::UnitStruct", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_EnumVariant1,
-    "crate::imports::EnumVariant1",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_EnumVariant1, "crate::imports::EnumVariant1", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_TOP_LEVEL_BOOL,
     "crate::imports::TOP_LEVEL_BOOL",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
 paranoid_test_fields_and_values!(
     node_TOP_LEVEL_COUNTER,
     "crate::imports::TOP_LEVEL_COUNTER",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_IntOrFloat,
-    "crate::imports::IntOrFloat",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_IntOrFloat, "crate::imports::IntOrFloat", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_documented_macro,
     "crate::imports::documented_macro",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_TraitsMod,
-    "crate::imports::TraitsMod",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_TraitsMod, "crate::imports::TraitsMod", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_fs,
-    "crate::imports::fs",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_fs, "crate::imports::fs", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_File,
-    "crate::imports::File",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_File, "crate::imports::File", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_Path,
-    "crate::imports::Path",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_Path, "crate::imports::Path", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_PathBuf,
-    "crate::imports::PathBuf",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_PathBuf, "crate::imports::PathBuf", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_traits_glob,
-    "crate::imports::traits_glob",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
-);
+paranoid_test_fields_and_values!(node_traits_glob, "crate::imports::traits_glob", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_env_glob,
-    "crate::imports::env_glob",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_env_glob, "crate::imports::env_glob", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_SubItem,
-    "crate::imports::SubItem",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_SubItem, "crate::imports::SubItem", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_AttributedStruct,
     "crate::imports::AttributedStruct",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_SimpleId,
-    "crate::imports::SimpleId",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_SimpleId, "crate::imports::SimpleId", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_Duration,
-    "crate::imports::Duration",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_Duration, "crate::imports::Duration", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_serde_extern,
-    "crate::imports::serde_extern",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_serde_extern, "crate::imports::serde_extern", IMPORTS);
 
-paranoid_test_fields_and_values!(
-    node_SerdeAlias,
-    "crate::imports::SerdeAlias",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_SerdeAlias, "crate::imports::SerdeAlias", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_trait_chain_public_alias,
     "crate::imports::trait_chain::ChainPublicTraitAlias",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
 paranoid_test_fields_and_values!(
     node_trait_chain_stage_alias,
     "crate::imports::trait_chain_stage::StageOneTraitAlias",
-    EXPECTED_IMPORTS_ARGS,
-    EXPECTED_IMPORTS_DATA,
-    syn_parser::parser::nodes::ImportNode,
-    syn_parser::parser::nodes::ExpectedImportNode,
-    as_import,
-    LOG_TEST_IMPORT
+    IMPORTS
 );
 
 // --- Module Path: ["crate", "sub_imports"] ---
-paranoid_test_fields_and_values!(
-    node_sub_fmt,
-    "crate::imports::sub_imports::fmt",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_sub_fmt, "crate::imports::sub_imports::fmt", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_sub_DocumentedEnum,
     "crate::imports::sub_imports::DocumentedEnum",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
+    IMPORTS
 );
 
-paranoid_test_fields_and_values!(
-    node_sub_Arc,
-    "crate::imports::sub_imports::Arc",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
-);
+paranoid_test_fields_and_values!(node_sub_Arc, "crate::imports::sub_imports::Arc", IMPORTS);
 
 paranoid_test_fields_and_values!(
     node_sub_NestedItem,
     "crate::imports::sub_imports::NestedItem",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
+    IMPORTS
 );
 
 paranoid_test_fields_and_values!(
     node_sub_TupleStruct,
     "crate::imports::sub_imports::TupleStruct",
-    EXPECTED_IMPORTS_ARGS,                         // args_map
-    EXPECTED_IMPORTS_DATA,                         // expected_data_map
-    syn_parser::parser::nodes::ImportNode,         // node_type
-    syn_parser::parser::nodes::ExpectedImportNode, // derived Expeced*Node
-    as_import,                                     // downcast_method
-    LOG_TEST_IMPORT                                // log_target
+    IMPORTS
 );

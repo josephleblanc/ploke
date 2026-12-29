@@ -7,7 +7,7 @@ pub fn basic_test() -> Result<(), ploke_error::Error> {
 
 #[test]
 fn test_all_fixtures() -> Result<(), ploke_error::Error> {
-    use crate::common::resolution::try_build_tree_for_tests;
+    use crate::common::fixture_tree;
     let _ = env_logger::builder()
         .is_test(true)
         .format_timestamp(None) // Disable timestamps
@@ -35,7 +35,7 @@ fn test_all_fixtures() -> Result<(), ploke_error::Error> {
     ];
     for dir in fixture_dirs {
         eprintln!("dir: {dir}");
-        try_build_tree_for_tests(dir)?;
+        fixture_tree(dir);
     }
     Ok(())
 }
