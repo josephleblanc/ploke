@@ -196,10 +196,11 @@ impl<'t> Lexer<'t> {
         let start = self.place.go_to(span.start());
         let bytes = match self.ranges.last() {
             Some(last) if start < last.end as usize => {
-                if let TokenKind::Literal(text) = kind {
-                    kind = TokenKind::DocText(text);
+                let comment = last.start as usize..last.end as usize;
+                if matches!(kind, TokenKind::Literal(_)) {
+                    kind = TokenKind::DocText(doc_text(&self.place.text[comment.clone()]).into());
                 }
-                last.start as usize..last.end as usize
+                comment
             }
             _ if matches!(kind, TokenKind::Punct('#', _))
                 && !self.place.text[start..].starts_with('#') =>
@@ -220,6 +221,23 @@ impl<'t> Lexer<'t> {
         self.tokens.push(Token(Form::Written(kind, origin)));
         self.ranges.push(bytes.start as u32..bytes.end as u32);
     }
+}
+
+/// The raw literal that rustc makes of a doc comment, which a pattern such as `#[doc = r" Text"]` can ask for. That of
+/// `proc_macro2` has escapes instead.
+fn doc_text(comment: &str) -> String {
+    // After `///`, `//!`, `/**` or `/*!`.
+    let text = &comment[3..];
+    let text = match comment.starts_with("/*") {
+        true => &text[..text.len() - 2],
+        false => text.strip_suffix('\r').unwrap_or(text),
+    };
+    let text = text.replace("\r\n", "\n");
+    // One more than follow any quote.
+    let after_quote = text.split('"').skip(1);
+    let hashes = after_quote.map(|rest| 1 + rest.len() - rest.trim_start_matches('#').len());
+    let hashes = "#".repeat(hashes.max().unwrap_or(0));
+    format!("r{hashes}\"{text}\"{hashes}")
 }
 
 /// The length of a first line such as `#!/usr/bin/env run-cargo-script`. As in rustc, `#!` begins an attribute if the

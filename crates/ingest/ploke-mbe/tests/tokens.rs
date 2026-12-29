@@ -136,7 +136,7 @@ fn a_doc_comment_is_an_attribute_with_the_bytes_of_the_comment() {
         ("[", outer),
         ("doc", outer),
         ("=", outer),
-        ("\" ä \\\"b\\\"\"", outer),
+        ("r#\" ä \"b\"\"#", outer),
         ("]", outer),
         ("y", "y"),
         ("#", inner),
@@ -144,7 +144,7 @@ fn a_doc_comment_is_an_attribute_with_the_bytes_of_the_comment() {
         ("[", inner),
         ("doc", inner),
         ("=", inner),
-        ("\" c \"", inner),
+        ("r\" c \"", inner),
         ("]", inner),
         ("#", "#"),
         ("[", "["),
@@ -235,4 +235,19 @@ fn every_token_of_real_files() {
     let read = |file: &PathBuf| check(&std::fs::read_to_string(file).expect("a file"));
     let tokens: usize = files.iter().map(read).sum();
     assert!(tokens > 100_000, "only {tokens} tokens were checked");
+}
+
+#[test]
+fn line_ends_of_windows_are_not_in_the_text_of_a_comment() {
+    let file = "/// One\r\n/** Two\r\nthree */ x";
+    let piece = Piece::lex(file, 0).expect("tokens");
+    let texts: Vec<_> = piece
+        .tokens()
+        .iter()
+        .filter_map(|token| match token.kind() {
+            Some(TokenKind::DocText(text)) => Some(&**text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["r\" One\"", "r\" Two\nthree \""]);
 }

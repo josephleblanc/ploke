@@ -1514,3 +1514,514 @@ note: trace_macro
     = note: expanding `sink! { < 1 ..= 2 > < 1 | 2 > < 1 .. > < 1 > }`
     = note: to ``
 
+note: trace_macro
+   --> accepted.rs:469:1
+    = note: expanding `doc_texts! { /// One
+             }`
+    = note: to `sink! { raw one }`
+    = note: expanding `sink! { raw one }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:471:1
+    = note: expanding `doc_texts! { #[doc = r" One"] }`
+    = note: to `sink! { raw one }`
+    = note: expanding `sink! { raw one }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:472:1
+    = note: expanding `doc_texts! { #[doc = " One"] }`
+    = note: to `sink! { other " One" }`
+    = note: expanding `sink! { other " One" }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:473:1
+    = note: expanding `doc_texts! { /// Two
+             }`
+    = note: to `sink! { other r" Two" }`
+    = note: expanding `sink! { other r" Two" }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:475:1
+    = note: expanding `doc_texts! { #[doc = " Two"] }`
+    = note: to `sink! { plain two }`
+    = note: expanding `sink! { plain two }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:476:1
+    = note: expanding `doc_texts! { /** a "b" */
+             }`
+    = note: to `sink! { with quotes }`
+    = note: expanding `sink! { with quotes }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:477:1
+    = note: expanding `doc_texts! { /** a "# */
+             }`
+    = note: to `sink! { with hashes }`
+    = note: expanding `sink! { with hashes }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:478:1
+    = note: expanding `doc_texts! { //! In
+             }`
+    = note: to `sink! { inner }`
+    = note: expanding `sink! { inner }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:483:1
+    = note: expanding `meta_then! { a => b }`
+    = note: to `trees! { a then => b }`
+    = note: expanding `trees! { a then => b }`
+    = note: to `sink! { < a > < then > < => > < b > }`
+    = note: expanding `sink! { < a > < then > < => > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:484:1
+    = note: expanding `meta_then! { a::b => c }`
+    = note: to `trees! { a::b then => c }`
+    = note: expanding `trees! { a::b then => c }`
+    = note: to `sink! { < a::b > < then > < => > < c > }`
+    = note: expanding `sink! { < a::b > < then > < => > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:485:1
+    = note: expanding `meta_then! { a(b) => c }`
+    = note: to `trees! { a(b) then => c }`
+    = note: expanding `trees! { a(b) then => c }`
+    = note: to `sink! { < a(b) > < then > < => > < c > }`
+    = note: expanding `sink! { < a(b) > < then > < => > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:486:1
+    = note: expanding `meta_then! { a = "b" => c }`
+    = note: to `trees! { a = "b" then => c }`
+    = note: expanding `trees! { a = "b" then => c }`
+    = note: to `sink! { < a = "b" > < then > < => > < c > }`
+    = note: expanding `sink! { < a = "b" > < then > < => > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:487:1
+    = note: expanding `meta_then! { unsafe(a) => b }`
+    = note: to `trees! { unsafe(a) then => b }`
+    = note: expanding `trees! { unsafe(a) then => b }`
+    = note: to `sink! { < unsafe(a) > < then > < => > < b > }`
+    = note: expanding `sink! { < unsafe(a) > < then > < => > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:488:1
+    = note: expanding `meta_then! { a == b }`
+    = note: to `trees! { a then == b }`
+    = note: expanding `trees! { a then == b }`
+    = note: to `sink! { < a > < then > < == > < b > }`
+    = note: expanding `sink! { < a > < then > < == > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:489:1
+    = note: expanding `meta_then! { a, b }`
+    = note: to `trees! { a then, b }`
+    = note: expanding `trees! { a then, b }`
+    = note: to `sink! { < a > < then > < , > < b > }`
+    = note: expanding `sink! { < a > < then > < , > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:490:1
+    = note: expanding `meta_then! { a + b }`
+    = note: to `trees! { a then + b }`
+    = note: expanding `trees! { a then + b }`
+    = note: to `sink! { < a > < then > < + > < b > }`
+    = note: expanding `sink! { < a > < then > < + > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:493:1
+    = note: expanding `stmt_then! { let a => b }`
+    = note: to `trees! { let a then b }`
+    = note: expanding `trees! { let a then b }`
+    = note: to `sink! { < let a > < then > < b > }`
+    = note: expanding `sink! { < let a > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:494:1
+    = note: expanding `stmt_then! { let a: u8 => b }`
+    = note: to `trees! { let a: u8 then b }`
+    = note: expanding `trees! { let a: u8 then b }`
+    = note: to `sink! { < let a: u8 > < then > < b > }`
+    = note: expanding `sink! { < let a: u8 > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:495:1
+    = note: expanding `stmt_then! { let a = 1 => b }`
+    = note: to `trees! { let a = 1 then b }`
+    = note: expanding `trees! { let a = 1 then b }`
+    = note: to `sink! { < let a = 1 > < then > < b > }`
+    = note: expanding `sink! { < let a = 1 > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:496:1
+    = note: expanding `stmt_then! { a => b }`
+    = note: to `trees! { a then b }`
+    = note: expanding `trees! { a then b }`
+    = note: to `sink! { < a > < then > < b > }`
+    = note: expanding `sink! { < a > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:497:1
+    = note: expanding `stmt_then! { a = b => c }`
+    = note: to `trees! { a = b then c }`
+    = note: expanding `trees! { a = b then c }`
+    = note: to `sink! { < a = b > < then > < c > }`
+    = note: expanding `sink! { < a = b > < then > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:498:1
+    = note: expanding `stmt_then! { m!(a) => b }`
+    = note: to `trees! { m!(a) then b }`
+    = note: expanding `trees! { m!(a) then b }`
+    = note: to `sink! { < m!(a) > < then > < b > }`
+    = note: expanding `sink! { < m!(a) > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:499:1
+    = note: expanding `stmt_then! { struct S; => b }`
+    = note: to `trees! { struct S; then b }`
+    = note: expanding `trees! { struct S; then b }`
+    = note: to `sink! { < struct S; > < then > < b > }`
+    = note: expanding `sink! { < struct S; > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:500:1
+    = note: expanding `stmt_then! { return => b }`
+    = note: to `trees! { return then b }`
+    = note: expanding `trees! { return then b }`
+    = note: to `sink! { < return > < then > < b > }`
+    = note: expanding `sink! { < return > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:503:1
+    = note: expanding `expr_then! { a => b }`
+    = note: to `trees! { a then b }`
+    = note: expanding `trees! { a then b }`
+    = note: to `sink! { < a > < then > < b > }`
+    = note: expanding `sink! { < a > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:504:1
+    = note: expanding `expr_then! { a = 1 => b }`
+    = note: to `trees! { a = 1 then b }`
+    = note: expanding `trees! { a = 1 then b }`
+    = note: to `sink! { < a = 1 > < then > < b > }`
+    = note: expanding `sink! { < a = 1 > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:505:1
+    = note: expanding `expr_then! { a == 1 => b }`
+    = note: to `trees! { a == 1 then b }`
+    = note: expanding `trees! { a == 1 then b }`
+    = note: to `sink! { < a == 1 > < then > < b > }`
+    = note: expanding `sink! { < a == 1 > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:506:1
+    = note: expanding `expr_then! { |x| x => b }`
+    = note: to `trees! { |x| x then b }`
+    = note: expanding `trees! { |x| x then b }`
+    = note: to `sink! { < |x| x > < then > < b > }`
+    = note: expanding `sink! { < |x| x > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:507:1
+    = note: expanding `expr_then! { return => b }`
+    = note: to `trees! { return then b }`
+    = note: expanding `trees! { return then b }`
+    = note: to `sink! { < return > < then > < b > }`
+    = note: expanding `sink! { < return > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:508:1
+    = note: expanding `expr_then! { break => b }`
+    = note: to `trees! { break then b }`
+    = note: expanding `trees! { break then b }`
+    = note: to `sink! { < break > < then > < b > }`
+    = note: expanding `sink! { < break > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:509:1
+    = note: expanding `expr_then! { a as u8 => b }`
+    = note: to `trees! { a as u8 then b }`
+    = note: expanding `trees! { a as u8 then b }`
+    = note: to `sink! { < a as u8 > < then > < b > }`
+    = note: expanding `sink! { < a as u8 > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:510:1
+    = note: expanding `expr_then! { a.. => b }`
+    = note: to `trees! { a.. then b }`
+    = note: expanding `trees! { a.. then b }`
+    = note: to `sink! { < a.. > < then > < b > }`
+    = note: expanding `sink! { < a.. > < then > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:511:1
+    = note: expanding `expr_then! { a..=b => c }`
+    = note: to `trees! { a..=b then c }`
+    = note: expanding `trees! { a..=b then c }`
+    = note: to `sink! { < a..=b > < then > < c > }`
+    = note: expanding `sink! { < a..=b > < then > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:512:1
+    = note: expanding `expr_then! { a < b => c }`
+    = note: to `trees! { a < b then c }`
+    = note: expanding `trees! { a < b then c }`
+    = note: to `sink! { < a < b > < then > < c > }`
+    = note: expanding `sink! { < a < b > < then > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:523:1
+    = note: expanding `ty_then! { u8 => b }`
+    = note: to `trees! { u8 arrow b }`
+    = note: expanding `trees! { u8 arrow b }`
+    = note: to `sink! { < u8 > < arrow > < b > }`
+    = note: expanding `sink! { < u8 > < arrow > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:524:1
+    = note: expanding `ty_then! { dyn A => b }`
+    = note: to `trees! { dyn A arrow b }`
+    = note: expanding `trees! { dyn A arrow b }`
+    = note: to `sink! { < dyn A > < arrow > < b > }`
+    = note: expanding `sink! { < dyn A > < arrow > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:525:1
+    = note: expanding `ty_then! { fn(A) -> B => c }`
+    = note: to `trees! { fn(A) -> B arrow c }`
+    = note: expanding `trees! { fn(A) -> B arrow c }`
+    = note: to `sink! { < fn(A) -> B > < arrow > < c > }`
+    = note: expanding `sink! { < fn(A) -> B > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:526:1
+    = note: expanding `ty_then! { Fn(A) -> B => c }`
+    = note: to `trees! { Fn(A) -> B arrow c }`
+    = note: expanding `trees! { Fn(A) -> B arrow c }`
+    = note: to `sink! { < Fn(A) -> B > < arrow > < c > }`
+    = note: expanding `sink! { < Fn(A) -> B > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:527:1
+    = note: expanding `ty_then! { impl A + 'b => c }`
+    = note: to `trees! { impl A + 'b arrow c }`
+    = note: expanding `trees! { impl A + 'b arrow c }`
+    = note: to `sink! { < impl A + 'b > < arrow > < c > }`
+    = note: expanding `sink! { < impl A + 'b > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:528:1
+    = note: expanding `ty_then! { A<B> => c }`
+    = note: to `trees! { A<B> arrow c }`
+    = note: expanding `trees! { A<B> arrow c }`
+    = note: to `sink! { < A<B> > < arrow > < c > }`
+    = note: expanding `sink! { < A<B> > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:529:1
+    = note: expanding `ty_then! { A = b }`
+    = note: to `trees! { A equals b }`
+    = note: expanding `trees! { A equals b }`
+    = note: to `sink! { < A > < equals > < b > }`
+    = note: expanding `sink! { < A > < equals > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:530:1
+    = note: expanding `ty_then! { A<B> = c }`
+    = note: to `trees! { A<B> equals c }`
+    = note: expanding `trees! { A<B> equals c }`
+    = note: to `sink! { < A<B> > < equals > < c > }`
+    = note: expanding `sink! { < A<B> > < equals > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:531:1
+    = note: expanding `ty_then! { A | b }`
+    = note: to `trees! { A or b }`
+    = note: expanding `trees! { A or b }`
+    = note: to `sink! { < A > < or > < b > }`
+    = note: expanding `sink! { < A > < or > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:532:1
+    = note: expanding `ty_then! { A: b }`
+    = note: to `trees! { A colon b }`
+    = note: expanding `trees! { A colon b }`
+    = note: to `sink! { < A > < colon > < b > }`
+    = note: expanding `sink! { < A > < colon > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:533:1
+    = note: expanding `ty_then! { &'a A as b }`
+    = note: to `trees! { &'a A as b }`
+    = note: expanding `trees! { &'a A as b }`
+    = note: to `sink! { < &'a A > < as > < b > }`
+    = note: expanding `sink! { < &'a A > < as > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:534:1
+    = note: expanding `ty_then! { A [b] }`
+    = note: to `trees! { A square b }`
+    = note: expanding `trees! { A square b }`
+    = note: to `sink! { < A > < square > < b> }`
+    = note: expanding `sink! { < A > < square > < b> }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:535:1
+    = note: expanding `ty_then! { A { b } }`
+    = note: to `trees! { A curly b }`
+    = note: expanding `trees! { A curly b }`
+    = note: to `sink! { < A > < curly > < b > }`
+    = note: expanding `sink! { < A > < curly > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:543:1
+    = note: expanding `path_then! { a::b => c }`
+    = note: to `trees! { a::b arrow c }`
+    = note: expanding `trees! { a::b arrow c }`
+    = note: to `sink! { < a::b > < arrow > < c > }`
+    = note: expanding `sink! { < a::b > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:544:1
+    = note: expanding `path_then! { a<b> => c }`
+    = note: to `trees! { a<b> arrow c }`
+    = note: expanding `trees! { a<b> arrow c }`
+    = note: to `sink! { < a<b> > < arrow > < c > }`
+    = note: expanding `sink! { < a<b> > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:545:1
+    = note: expanding `path_then! { a = b }`
+    = note: to `trees! { a equals b }`
+    = note: expanding `trees! { a equals b }`
+    = note: to `sink! { < a > < equals > < b > }`
+    = note: expanding `sink! { < a > < equals > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:546:1
+    = note: expanding `path_then! { a: b }`
+    = note: to `trees! { a colon b }`
+    = note: expanding `trees! { a colon b }`
+    = note: to `sink! { < a > < colon > < b > }`
+    = note: expanding `sink! { < a > < colon > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:547:1
+    = note: expanding `path_then! { a::b { c } }`
+    = note: to `trees! { a::b curly c }`
+    = note: expanding `trees! { a::b curly c }`
+    = note: to `sink! { < a::b > < curly > < c > }`
+    = note: expanding `sink! { < a::b > < curly > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:555:1
+    = note: expanding `pat_then! { a => b }`
+    = note: to `trees! { a arrow b }`
+    = note: expanding `trees! { a arrow b }`
+    = note: to `sink! { < a > < arrow > < b > }`
+    = note: expanding `sink! { < a > < arrow > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:556:1
+    = note: expanding `pat_then! { 1.. => b }`
+    = note: to `trees! { 1.. arrow b }`
+    = note: expanding `trees! { 1.. arrow b }`
+    = note: to `sink! { < 1.. > < arrow > < b > }`
+    = note: expanding `sink! { < 1.. > < arrow > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:557:1
+    = note: expanding `pat_then! { a | b => c }`
+    = note: to `trees! { a | b arrow c }`
+    = note: expanding `trees! { a | b arrow c }`
+    = note: to `sink! { < a | b > < arrow > < c > }`
+    = note: expanding `sink! { < a | b > < arrow > < c > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:558:1
+    = note: expanding `pat_then! { a = b }`
+    = note: to `trees! { a equals b }`
+    = note: expanding `trees! { a equals b }`
+    = note: to `sink! { < a > < equals > < b > }`
+    = note: expanding `sink! { < a > < equals > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:559:1
+    = note: expanding `pat_then! { a if b }`
+    = note: to `trees! { a if b }`
+    = note: expanding `trees! { a if b }`
+    = note: to `sink! { < a > < if > < b > }`
+    = note: expanding `sink! { < a > < if > < b > }`
+    = note: to ``
+
+note: trace_macro
+   --> accepted.rs:560:1
+    = note: expanding `pat_then! { a in b }`
+    = note: to `trees! { a in b }`
+    = note: expanding `trees! { a in b }`
+    = note: to `sink! { < a > < in > < b > }`
+    = note: expanding `sink! { < a > < in > < b > }`
+    = note: to ``
+

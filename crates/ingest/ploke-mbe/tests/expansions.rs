@@ -160,7 +160,7 @@ fn texts(tokens: &[Token]) -> Vec<String> {
     for kind in tokens.iter().filter_map(Token::kind) {
         match kind {
             TokenKind::Crate(_) => texts.push("crate".to_owned()),
-            TokenKind::DocText(text) => texts.push(format!("r{text}")),
+            TokenKind::DocText(text) => texts.push(text.to_string()),
             TokenKind::Ident(text) if **text == *"crate" => {
                 texts.pop_if(|last| last == "$");
                 texts.push("crate".to_owned());

@@ -103,7 +103,7 @@ fn cfg_rt_of_tokio() {
         .fragment("pub fn spawn() {}")
         .made(first)
         .made(second)
-        .fragment("#[doc = \" Text\"] #[must_use] pub(crate) mod task;");
+        .fragment("#[doc = r\" Text\"] #[must_use] pub(crate) mod task;");
     let added = vec![
         "#[cfg(feature=\"rt\")]".to_owned(),
         "#[cfg_attr(docsrs,doc(cfg(feature=\"rt\")))]".to_owned(),
@@ -149,7 +149,7 @@ fn ast_struct_of_syn() {
         AST_STRUCT,
     )
     .made("#[")
-    .fragment("doc = \" An \\\"abstract\\\" tree.\"")
+    .fragment("doc = r#\" An \"abstract\" tree.\"#")
     .made("]")
     .made("#[")
     .fragment("non_exhaustive")
@@ -168,7 +168,7 @@ fn ast_struct_of_syn_with_full() {
     )
     .made("#[cfg(feature = \"full\")]")
     .made("#[")
-    .fragment("doc = \" Text\"")
+    .fragment("doc = r\" Text\"")
     .made("]")
     .copied("pub struct Block")
     .copied("{ pub name: u8 }");
