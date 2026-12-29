@@ -82,13 +82,11 @@ use syn_parser::error::SynParserError; // Import ItemKind and TypeKind from plok
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::ExpectedFunctionNode; // For ExpectedFunctionNode and Attribute
 use syn_parser::parser::nodes::FunctionNode;
-use syn_parser::parser::nodes::GraphNode;
 use syn_parser::parser::nodes::ModuleNodeId;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::ToUuidString;
 use syn_parser::parser::types::GenericParamKind;
 use syn_parser::parser::types::VisibilityKind;
-use syn_parser::utils::LogStyle; // Import VisibilityKind from its correct location
 // Remove TypeKind from here, already imported from ploke_core
 
 pub const LOG_TEST_FUNCTION: &str = "log_test_function";
@@ -566,7 +564,6 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_func.find_node_by_values(target_graph).count();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -577,8 +574,7 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_func.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}' (Error: {:?})", test_info.test_pid(), args.ident, e);
         })?;
 
     assert_eq!(
@@ -590,49 +586,7 @@ fn test_function_node_standard() -> Result<(), SynParserError> {
     );
 
     let node = node.as_function().unwrap();
-    assert!({
-        ![
-            exp_func.is_name_match_debug(node),
-            exp_func.is_visibility_match_debug(node),
-            exp_func.is_attributes_match_debug(node),
-            exp_func.is_body_match_debug(node),
-            exp_func.is_docstring_match_debug(node),
-            exp_func.is_tracking_hash_match_debug(node),
-            exp_func.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
-    let expected_func_node = EXPECTED_FUNCTIONS_DATA
-        .get("crate::duplicate_names::process_tuple")
-        .expect("The specified node was not found in they map of expected function nodes.");
-
-    let mut value_matches_iter: HashMap<_, _> = expected_func_node
-        .find_node_by_values(test_info.target_data())
-        .map(|n| (n.id, n))
-        .collect();
-    let macro_found_node = value_matches_iter.remove(&node.id).unwrap();
-    assert!(macro_found_node.id.to_pid() == node.id.to_pid());
-    for (dup_id, dup_node) in value_matches_iter {
-        assert!(
-            node.id.to_pid() != dup_id.to_pid(),
-            "{}, Expected ({}), Actual ({})\nData dump:\n {:#?}",
-            "Duplicate FunctionNodeId found.",
-            node.id.to_pid(),
-            dup_id.to_pid(),
-            dup_node
-        );
-        log::warn!(target: LOG_TEST_FUNCTION,
-            "{}: {}\n{}\n\t{}\n\t{} {}\n\t{}",
-            "Duplicate values on different path: ",
-            "",
-            "Two targets were found with matching values.",
-            "This indicates that there were duplicate functions at different path locations.",
-            "That is fine, so long as you expected to find a duplicate function with the same",
-            "name, vis, attrs, docstring, trackinghash, and cfgs in two different files.",
-            "If you are seeing this check it means their Ids were correctly not duplicates."
-        );
-    }
-    // assert!(expected_const_node.check_all_fields(node));
+    assert_eq!(exp_func.mismatches(node), []);
     Ok(())
 }
 
@@ -658,7 +612,6 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                     .find(|pg| pg.file_path.ends_with(args.relative_file_path))
                     .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-                let _found = exp_func.find_node_by_values(target_graph).count();
                 let _ = args.check_graph(target_graph);
             })?;
 
@@ -669,8 +622,7 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                 .inspect_err(|e| {
                     let target_graph = test_info.target_data();
                     let _ = args.check_graph(target_graph);
-                    let count = exp_func.find_node_by_values(target_graph).count();
-                    log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+                    log::warn!(target: LOG_TEST_FUNCTION, "Node lookup by PID '{}' failed for '{}' (Error: {:?})", test_info.test_pid(), args.ident, e);
             })?;
 
             assert_eq!(
@@ -685,57 +637,7 @@ fn test_function_node_all() -> Result<(), SynParserError> {
                 node.log_node_error();
                 panic!()
             });
-            assert!({
-                ![
-                    exp_func.is_name_match_debug(node),
-                    exp_func.is_visibility_match_debug(node),
-                    exp_func.is_attributes_match_debug(node),
-                    exp_func.is_body_match_debug(node),
-                    exp_func.is_docstring_match_debug(node),
-                    exp_func.is_tracking_hash_match_debug(node),
-                    exp_func.is_cfgs_match_debug(node),
-                ]
-                .contains(&false)
-            });
-            let expected_func_node = EXPECTED_FUNCTIONS_DATA
-                .get(data_key)
-                .expect("The specified node was not found in they map of expected function nodes.");
-
-            let mut value_matches_iter: HashMap<_, _> = expected_func_node
-                .find_node_by_values(test_info.target_data())
-                .map(|n| (n.id, n))
-                .collect();
-            let macro_found_node = value_matches_iter.remove(&node.id).unwrap_or_else(|| {
-                node.log_node_error();
-                log::error!(target: LOG_TEST_FUNCTION,
-                    "{}: {} Node info dump: {:#?}",
-                    "Error".log_error(),
-                    "Value-matched FunctionNode not found in iter.",
-                    node
-                );
-                panic!()
-            });
-            assert!(macro_found_node.id.to_pid() == node.id.to_pid());
-            for (dup_id, dup_node) in value_matches_iter {
-                assert!(
-                    node.id.to_pid() != dup_id.to_pid(),
-                    "{}, Expected ({}), Actual ({})\nData dump:\n {:#?}",
-                    "Duplicate FunctionNodeId found.",
-                    node.id.to_pid(),
-                    dup_id.to_pid(),
-                    dup_node
-                );
-                log::warn!(target: LOG_TEST_FUNCTION,
-                    "{}: {}\n{}\n\t{}\n\t{} {}\n\t{}",
-                    "Duplicate values on different path: ",
-                    "",
-                    "Two targets were found with matching values.",
-                    "This indicates that there were duplicate functions at different path locations.",
-                    "That is fine, so long as you expected to find a duplicate function with the same",
-                    "name, vis, attrs, docstring, trackinghash, and cfgs in two different files.",
-                    "If you are seeing this check it means their Ids were correctly not duplicates."
-                );
-            }
+            assert_eq!(exp_func.mismatches(node), []);
             let module_id = test_info
                 .target_data()
                 .find_containing_mod_id(node.id.to_pid())
@@ -743,7 +645,6 @@ fn test_function_node_all() -> Result<(), SynParserError> {
             println!("{}", print_cozo_batch_insert(&[node.to_owned()], module_id));
         }
     }
-    // assert!(expected_const_node.check_all_fields(node));
     Ok(())
 }
 

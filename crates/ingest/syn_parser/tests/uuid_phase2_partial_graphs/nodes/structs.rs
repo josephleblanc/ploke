@@ -6,8 +6,6 @@ use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind; // Import TypeKind from ploke_core
 use std::collections::HashMap;
-use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::{
     nodes::{Attribute, ExpectedStructNode}, // Added ExpectedStructNode, Attribute
     types::VisibilityKind,                  // Remove TypeKind from here

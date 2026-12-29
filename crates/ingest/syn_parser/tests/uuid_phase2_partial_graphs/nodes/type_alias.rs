@@ -12,9 +12,7 @@ use ploke_core::TypeKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::ExpectedTypeAliasNode;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::TypeAliasNode;
 use syn_parser::parser::types::GenericParamKind;
 

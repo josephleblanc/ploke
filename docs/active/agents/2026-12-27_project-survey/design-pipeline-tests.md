@@ -1,6 +1,6 @@
 # Tests along the pipeline: design
 
-2026-12-29, for phase 8 in [TASKS.md](TASKS.md). Proposed by a sub-agent that read the code without a solution of mine. Nothing here is built yet. What the owner decided stays: the macros that make node IDs again and compare exact values are extended,
+2026-12-29, for phase 8 in [TASKS.md](TASKS.md). Proposed by a sub-agent that read the code without a solution of mine. What the owner decided stays: the macros that make node IDs again and compare exact values are extended,
 not replaced; expected values are written by hand.
 
 ## Shape
@@ -23,7 +23,7 @@ From others: rustdoc's JSON tests check that every ID resolves; rust-analyzer pr
 
 ## Steps, each a commit
 
-1. Trait, derive, failures with names. Fields that were ignored get a written skip. Counts stay.
+1. **Done.** Trait, derive, failures with names. Fields that were ignored get a written skip. Counts stay, as `#[expected(fields_count: usize = Vec::len)]`. Not done: a test that a field without a rule does not compile; it was seen by hand.
 2. Move to the new crate; one `ParanoidArgs`.
 3. Real values instead of counts, spans and hashes, one kind at a time (178 rows).
 4. Entries for impls, macros, associated items, unions; the alias and union tests.

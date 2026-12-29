@@ -28,6 +28,7 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, GenerateNodeInfo, ExpectedData)] // Add derive
 pub struct ModuleNode {
     /// The type-safe identifier for this specific module node.
+    #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: ModuleNodeId,
     /// The simple name of the module (e.g., "foo" for `mod foo;`).
     pub name: String,
@@ -48,13 +49,17 @@ pub struct ModuleNode {
     pub docstring: Option<String>,
     /// Import statements (`use ...;`, `extern crate ...;`) found directly within this module.
     /// Populated during the visitor phase.
+    #[expected(imports_count: usize = Vec::len)]
     pub imports: Vec<ImportNode>,
     /// List ofImportNodeIds that are re-exported (`pub use`) from this module.
     /// Populated during the resolution phase (ModuleTree processing).
+    #[expected(exports_count: usize = Vec::len)]
     pub exports: Vec<ImportNodeId>,
     /// The byte span (start, end) of the module definition or declaration in the source file.
+    #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     /// A hash representing the content relevant for tracking changes (currently experimental).
+    #[expected(tracking_hash_check: bool = Option::is_some)]
     pub tracking_hash: Option<TrackingHash>,
     /// Specifies whether this node represents a file-based module, inline module, or declaration.
     pub module_def: ModuleKind,

@@ -37,7 +37,8 @@ pub use parsed_fixtures::{
     PARSED_FIXTURE_CRATE_PATH_RESOLUTION, PARSED_FIXTURE_CRATE_SPP_EDGE_CASES,
     PARSED_FIXTURE_CRATE_SPP_EDGE_CASES_NO_CFG, PARSED_FIXTURE_CRATE_TYPES,
 };
-pub mod resolution; // Add resolution module // Add new module for macros
+pub mod resolution;
+pub mod rows; // Add resolution module // Add new module for macros
 
 pub fn run_phases_and_collect(fixture_name: &str) -> Vec<ParsedCodeGraph> {
     let crate_path = fixtures_crates_dir().join(fixture_name);
@@ -311,7 +312,7 @@ impl<'a> TestInfo<'a> {
         self.args
     }
 
-    pub fn target_data(&self) -> &ParsedCodeGraph {
+    pub fn target_data(&self) -> &'a ParsedCodeGraph {
         self.target_data
     }
 

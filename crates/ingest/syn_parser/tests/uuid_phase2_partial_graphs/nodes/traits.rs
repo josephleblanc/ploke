@@ -83,8 +83,7 @@ use crate::paranoid_test_fields_and_values;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
-use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode, PrimaryNodeIdTrait};
+use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode};
 use syn_parser::parser::types::VisibilityKind;
 
 pub const LOG_TEST_TRAIT: &str = "log_test_trait";

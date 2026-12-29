@@ -18,24 +18,34 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Represents a trait definition
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive ExpectedData
 pub struct TraitNode {
+    #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: TraitNodeId, // Use typed ID
     pub name: String,
+    #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(methods_count: usize = Vec::len)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
+    #[expected(skip = "not compared yet")]
     pub assoc_consts: Vec<AssocConstNode>,
+    #[expected(skip = "not compared yet")]
     pub assoc_types: Vec<AssocTypeNode>,
+    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(skip = "not compared yet")]
     pub where_predicates: Vec<TypeWherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
+    #[expected(super_traits_count: usize = Vec::len)]
     pub super_traits: Vec<TraitTypeUseId>,
     /// Trait-position bounds declared on associated types, e.g.
     /// `trait TimeZone { type Offset: Offset; }`.
     #[serde(default)]
+    #[expected(skip = "not compared yet")]
     pub associated_type_bounds: Vec<AssociatedTypeBound>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(tracking_hash_check: bool = Option::is_some)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

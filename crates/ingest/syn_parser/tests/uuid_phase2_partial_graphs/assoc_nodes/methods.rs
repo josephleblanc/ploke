@@ -13,7 +13,7 @@ use crate::assoc_paranoid_test_fields_and_values;
 use crate::common::{AssocOwner, AssocParanoidArgs, PARSED_FIXTURE_CRATE_NODES};
 use lazy_static::lazy_static;
 use std::collections::HashMap;
-use syn_parser::parser::graph::{GraphAccess, GraphNode};
+use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::ExpectedMethodNode;
 use syn_parser::parser::types::VisibilityKind;
 

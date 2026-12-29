@@ -18,16 +18,22 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // Represents a type alias (type NewType = OldType)
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive ExpectedData
 pub struct TypeAliasNode {
+    #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: TypeAliasNodeId, // Use typed ID
     pub name: String,
+    #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
+    #[expected(type_id_check: bool = ploke_core::IdTrait::is_synthetic)]
     pub type_id: OrdinaryTypeUseId, // The ID of the aliased type
+    #[expected(generic_params_count: usize = Vec::len)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
+    #[expected(skip = "not compared yet")]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
+    #[expected(tracking_hash_check: bool = Option::is_some)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }

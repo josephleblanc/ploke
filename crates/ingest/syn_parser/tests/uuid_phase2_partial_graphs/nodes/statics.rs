@@ -100,7 +100,6 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ExpectedStaticNode;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::types::VisibilityKind;
 
 const LOG_TEST_STATIC: &str = "log_statics_test";
@@ -130,7 +129,7 @@ lazy_static! {
             docstring: Some("This is a documented static variable."),
             tracking_hash_check: true,
             // Note: cfg string includes quotes as parsed by syn
-            cfgs: vec!["target_os = \"linux\"".to_string()], // Store expected cfgs here
+            cfgs: vec!["target_os = \"linux\""], // Store expected cfgs here
         });
         m.insert("crate::const_static::inner_mod::INNER_MUT_STATIC", ExpectedStaticNode {
             name: "INNER_MUT_STATIC",
@@ -231,7 +230,6 @@ fn test_static_nodes() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_static.find_node_by_values(target_graph).count();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -242,8 +240,7 @@ fn test_static_nodes() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_static.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_STATIC, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            log::warn!(target: LOG_TEST_STATIC, "Node lookup by PID '{}' failed for '{}' (Error: {:?})", test_info.test_pid(), args.ident, e);
         })?;
 
     assert_eq!(
@@ -255,50 +252,7 @@ fn test_static_nodes() -> Result<(), SynParserError> {
     );
 
     let node = node.as_static().unwrap();
-    assert!({
-        ![
-            exp_static.is_name_match_debug(node),
-            exp_static.is_visibility_match_debug(node),
-            exp_static.is_attributes_match_debug(node),
-            exp_static.is_type_id_match_debug(node),
-            exp_static.is_value_match_debug(node),
-            exp_static.is_docstring_match_debug(node),
-            exp_static.is_tracking_hash_match_debug(node),
-            exp_static.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
-    let expected_static_node = EXPECTED_STATICS_DATA
-        .get("crate::const_static::TOP_LEVEL_COUNTER")
-        .expect("The specified node was not found in they map of expected static nodes.");
-
-    let mut node_matches_iter = expected_static_node
-        .find_node_by_values(test_info.target_data())
-        .filter(|stat| stat.id.to_pid() == node.id.to_pid());
-    let macro_found_node = node_matches_iter.next().unwrap();
-    println!(
-        "FucntionNode found using new macro: {:#?}",
-        macro_found_node
-    );
-    println!("StaticNode found using old methods: {:#?}", node);
-    assert!(macro_found_node.id.to_pid() == node.id.to_pid());
-    for dup in node_matches_iter {
-        assert!(
-            node.id.to_pid() != dup.id.to_pid(),
-            "Duplicate StaticNodeId found"
-        );
-        log::warn!(target: LOG_TEST_STATIC,
-            "{}: {}\n{}\n\t{}\n\t{} {}\n\t{}",
-            "Duplicate values on different path: ",
-            "",
-            "Two targets were found with matching values.",
-            "This indicates that there were duplicate statics at different path locations.",
-            "That is fine, so long as you expected to find a duplicate static with the same",
-            "name, vis, attrs, docstring, trackinghash, and cfgs in two different files.",
-            "If you are seeing this check it means their Ids were correctly not duplicates."
-        );
-    }
-    // assert!(expected_const_node.check_all_fields(node));
+    assert_eq!(exp_static.mismatches(node), []);
     Ok(())
 }
 

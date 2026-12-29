@@ -83,9 +83,11 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, ExpectedData)] // Add derive
 pub struct ImportNode {
     /// Unique identifier for this import in the graph
+    #[expected(skip = "made again from the path of the row, and used to find the node")]
     pub id: ImportNodeId, // Use typed ID
 
     /// Source code span (byte offsets) of the import statement
+    #[expected(skip = "not compared yet")]
     pub span: (usize, usize),
 
     /// Full path segments in original order (e.g. ["std", "collections", "HashMap"]) of the item

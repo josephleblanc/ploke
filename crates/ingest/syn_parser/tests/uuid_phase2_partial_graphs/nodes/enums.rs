@@ -108,8 +108,6 @@ use syn_parser::parser::types::VisibilityKind;
 
 // macro-related imports
 use crate::paranoid_test_fields_and_values;
-use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 
 pub const LOG_TEST_ENUM: &str = "log_test_enum";
 //

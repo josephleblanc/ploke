@@ -112,7 +112,6 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ExpectedConstNode;
-use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::types::VisibilityKind;
 
 // NOTE: Tests for associated types (`test_associated_type_found_in_impl`, `test_associated_type_found_in_trait`)
@@ -384,7 +383,6 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
             .find(|pg| pg.file_path.ends_with(args.relative_file_path))
             .unwrap_or_else(|| panic!("Target graph '{}' not found for value checks after PID generation failure for '{}'.", args.relative_file_path, args.ident));
 
-        let _found = exp_const.find_node_by_values(target_graph).count();
         let _ = args.check_graph(target_graph);
     })?;
 
@@ -395,8 +393,7 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
         .inspect_err(|e| {
             let target_graph = test_info.target_data();
             let _ = args.check_graph(target_graph);
-            let count = exp_const.find_node_by_values(target_graph).count();
-            log::warn!(target: LOG_TEST_CONST, "Node lookup by PID '{}' failed for '{}', found {} matching values with find_node_by_values (Error: {:?}). Running direct value checks:", test_info.test_pid(), args.ident, count, e);
+            log::warn!(target: LOG_TEST_CONST, "Node lookup by PID '{}' failed for '{}' (Error: {:?})", test_info.test_pid(), args.ident, e);
         })?;
 
     assert_eq!(
@@ -408,29 +405,7 @@ fn test_const_node_field_name_standard() -> Result<(), SynParserError> {
     );
 
     let node = node.as_const().unwrap();
-    assert!({
-        ![
-            exp_const.is_name_match_debug(node),
-            exp_const.is_visibility_match_debug(node),
-            exp_const.is_attributes_match_debug(node),
-            exp_const.is_type_id_match_debug(node),
-            exp_const.is_value_match_debug(node),
-            exp_const.is_docstring_match_debug(node),
-            exp_const.is_tracking_hash_match_debug(node),
-            exp_const.is_cfgs_match_debug(node),
-        ]
-        .contains(&false)
-    });
-    let expected_const_node = EXPECTED_CONSTS_DATA
-        .get("crate::const_static::TOP_LEVEL_BOOL")
-        .expect("The specified node was not found in they map of expected const nodes.");
-
-    let macro_found_node = expected_const_node
-        .find_node_by_values(test_info.target_data())
-        .next()
-        .unwrap();
-    assert!(macro_found_node.id.to_pid() == node.id.to_pid());
-    // assert!(expected_const_node.check_all_fields(node));
+    assert_eq!(exp_const.mismatches(node), []);
     Ok(())
 }
 

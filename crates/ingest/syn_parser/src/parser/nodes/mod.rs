@@ -1,6 +1,7 @@
 mod assoc;
 mod consts;
 mod enums;
+pub mod expected;
 mod foreign;
 mod function;
 mod impls;
