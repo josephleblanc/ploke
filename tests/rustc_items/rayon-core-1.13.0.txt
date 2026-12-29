@@ -1,4 +1,5 @@
 # Library of rayon-core-1.13.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
 1 assoc const crate::sleep::counters::<JobsEventCounter>::DUMMY
 1 assoc type crate::latch::<Deref for LatchRef>::Target
 1 const crate::CURRENT_THREAD_ALREADY_IN_POOL
@@ -7,7 +8,6 @@
 1 const crate::latch::SLEEPING
 1 const crate::latch::SLEEPY
 1 const crate::latch::UNSET
-1 const crate::registry::WORKER_THREAD_STATE
 1 const crate::sleep::ROUNDS_UNTIL_SLEEPING
 1 const crate::sleep::ROUNDS_UNTIL_SLEEPY
 1 const crate::sleep::counters::INACTIVE_SHIFT
@@ -60,11 +60,7 @@
 1 fn crate::unwind::resume_unwinding
 1 impl crate::<Configuration>
 1 impl crate::<Debug for Configuration>
-1 impl crate::<Debug for ErrorKind> (derived)
-1 impl crate::<Debug for FnContext> (derived)
-1 impl crate::<Debug for ThreadPoolBuildError> (derived)
 1 impl crate::<Debug for ThreadPoolBuilder>
-1 impl crate::<Default for Configuration> (derived)
 1 impl crate::<Default for ThreadPoolBuilder>
 1 impl crate::<Display for ThreadPoolBuildError>
 1 impl crate::<Error for ThreadPoolBuildError>
@@ -90,11 +86,7 @@
 1 impl crate::latch::<AsCoreLatch for SpinLatch>
 1 impl crate::latch::<CoreLatch>
 1 impl crate::latch::<CountLatch>
-1 impl crate::latch::<Debug for CoreLatch> (derived)
-1 impl crate::latch::<Debug for CountLatch> (derived)
 1 impl crate::latch::<Debug for CountLatchKind>
-1 impl crate::latch::<Debug for LockLatch> (derived)
-1 impl crate::latch::<Debug for OnceLatch> (derived)
 1 impl crate::latch::<Deref for LatchRef>
 1 impl crate::latch::<Latch for CountLatch>
 1 impl crate::latch::<Latch for LatchRef>
@@ -105,28 +97,16 @@
 1 impl crate::latch::<OnceLatch>
 1 impl crate::latch::<SpinLatch>
 1 impl crate::latch::<Sync for LatchRef>
-1 impl crate::registry::<Clone for RegistryId> (derived)
-1 impl crate::registry::<Copy for RegistryId> (derived)
 1 impl crate::registry::<CustomSpawn>
-1 impl crate::registry::<Debug for CustomSpawn> (derived)
-1 impl crate::registry::<Debug for DefaultSpawn> (derived)
-1 impl crate::registry::<Debug for RegistryId> (derived)
 1 impl crate::registry::<Debug for ThreadBuilder>
-1 impl crate::registry::<Default for DefaultSpawn> (derived)
 1 impl crate::registry::<Drop for Terminator>
 1 impl crate::registry::<Drop for WorkerThread>
-1 impl crate::registry::<Eq for RegistryId> (derived)
 1 impl crate::registry::<From for WorkerThread>
-1 impl crate::registry::<Ord for RegistryId> (derived)
-1 impl crate::registry::<PartialEq for RegistryId> (derived)
-1 impl crate::registry::<PartialOrd for RegistryId> (derived)
 1 impl crate::registry::<Registry>
-1 impl crate::registry::<StructuralPartialEq for RegistryId> (derived)
 1 impl crate::registry::<ThreadBuilder>
 1 impl crate::registry::<ThreadInfo>
 1 impl crate::registry::<ThreadSpawn for CustomSpawn>
 1 impl crate::registry::<ThreadSpawn for DefaultSpawn>
-1 impl crate::registry::<TrivialClone for RegistryId> (derived)
 1 impl crate::registry::<WorkerThread>
 1 impl crate::registry::<XorShift64Star>
 1 impl crate::scope::<Debug for Scope>
@@ -137,33 +117,15 @@
 1 impl crate::scope::<ScopePtr>
 1 impl crate::scope::<Send for ScopePtr>
 1 impl crate::scope::<Sync for ScopePtr>
-1 impl crate::sleep::<Default for WorkerSleepState> (derived)
 1 impl crate::sleep::<IdleState>
 1 impl crate::sleep::<Sleep>
 1 impl crate::sleep::counters::<AtomicCounters>
-1 impl crate::sleep::counters::<Clone for Counters> (derived)
-1 impl crate::sleep::counters::<Clone for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<Copy for Counters> (derived)
-1 impl crate::sleep::counters::<Copy for JobsEventCounter> (derived)
 1 impl crate::sleep::counters::<Counters>
 1 impl crate::sleep::counters::<Debug for Counters>
-1 impl crate::sleep::counters::<Debug for JobsEventCounter> (derived)
 1 impl crate::sleep::counters::<JobsEventCounter>
-1 impl crate::sleep::counters::<PartialEq for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<PartialOrd for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<StructuralPartialEq for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<TrivialClone for Counters> (derived)
-1 impl crate::sleep::counters::<TrivialClone for JobsEventCounter> (derived)
-1 impl crate::thread_pool::<Clone for Yield> (derived)
-1 impl crate::thread_pool::<Copy for Yield> (derived)
 1 impl crate::thread_pool::<Debug for ThreadPool>
-1 impl crate::thread_pool::<Debug for Yield> (derived)
 1 impl crate::thread_pool::<Drop for ThreadPool>
-1 impl crate::thread_pool::<Eq for Yield> (derived)
-1 impl crate::thread_pool::<PartialEq for Yield> (derived)
-1 impl crate::thread_pool::<StructuralPartialEq for Yield> (derived)
 1 impl crate::thread_pool::<ThreadPool>
-1 impl crate::thread_pool::<TrivialClone for Yield> (derived)
 1 impl crate::unwind::<Drop for AbortIfPanic>
 1 macro crate::private::private_decl
 1 macro crate::private::private_impl
@@ -178,11 +140,7 @@
 1 method crate::<Configuration>::start_handler
 1 method crate::<Configuration>::thread_name
 1 method crate::<Debug for Configuration>::fmt
-1 method crate::<Debug for ErrorKind>::fmt (derived)
-1 method crate::<Debug for FnContext>::fmt (derived)
-1 method crate::<Debug for ThreadPoolBuildError>::fmt (derived)
 1 method crate::<Debug for ThreadPoolBuilder>::fmt
-1 method crate::<Default for Configuration>::default (derived)
 1 method crate::<Default for ThreadPoolBuilder>::default
 1 method crate::<Display for ThreadPoolBuildError>::fmt
 1 method crate::<Error for ThreadPoolBuildError>::description
@@ -251,11 +209,7 @@
 1 method crate::latch::<CountLatch>::new
 1 method crate::latch::<CountLatch>::wait
 1 method crate::latch::<CountLatch>::with_count
-1 method crate::latch::<Debug for CoreLatch>::fmt (derived)
-1 method crate::latch::<Debug for CountLatch>::fmt (derived)
 1 method crate::latch::<Debug for CountLatchKind>::fmt
-1 method crate::latch::<Debug for LockLatch>::fmt (derived)
-1 method crate::latch::<Debug for OnceLatch>::fmt (derived)
 1 method crate::latch::<Deref for LatchRef>::deref
 1 method crate::latch::<Latch for CountLatch>::set
 1 method crate::latch::<Latch for LatchRef>::set
@@ -272,20 +226,11 @@
 1 method crate::latch::<SpinLatch>::probe
 1 method crate::latch::AsCoreLatch::as_core_latch
 1 method crate::latch::Latch::set
-1 method crate::registry::<Clone for RegistryId>::clone (derived)
 1 method crate::registry::<CustomSpawn>::new
-1 method crate::registry::<Debug for CustomSpawn>::fmt (derived)
-1 method crate::registry::<Debug for DefaultSpawn>::fmt (derived)
-1 method crate::registry::<Debug for RegistryId>::fmt (derived)
 1 method crate::registry::<Debug for ThreadBuilder>::fmt
-1 method crate::registry::<Default for DefaultSpawn>::default (derived)
 1 method crate::registry::<Drop for Terminator>::drop
 1 method crate::registry::<Drop for WorkerThread>::drop
-1 method crate::registry::<Eq for RegistryId>::assert_fields_are_eq (derived)
 1 method crate::registry::<From for WorkerThread>::from
-1 method crate::registry::<Ord for RegistryId>::cmp (derived)
-1 method crate::registry::<PartialEq for RegistryId>::eq (derived)
-1 method crate::registry::<PartialOrd for RegistryId>::partial_cmp (derived)
 1 method crate::registry::<Registry>::catch_unwind
 1 method crate::registry::<Registry>::current
 1 method crate::registry::<Registry>::current_num_threads
@@ -310,9 +255,7 @@
 1 method crate::registry::<ThreadBuilder>::run
 1 method crate::registry::<ThreadBuilder>::stack_size
 1 method crate::registry::<ThreadInfo>::new
-1 method crate::registry::<ThreadSpawn for CustomSpawn>::__rayon_private__
 1 method crate::registry::<ThreadSpawn for CustomSpawn>::spawn
-1 method crate::registry::<ThreadSpawn for DefaultSpawn>::__rayon_private__
 1 method crate::registry::<ThreadSpawn for DefaultSpawn>::spawn
 1 method crate::registry::<WorkerThread>::current
 1 method crate::registry::<WorkerThread>::execute
@@ -334,7 +277,6 @@
 1 method crate::registry::<XorShift64Star>::new
 1 method crate::registry::<XorShift64Star>::next
 1 method crate::registry::<XorShift64Star>::next_usize
-1 method crate::registry::ThreadSpawn::__rayon_private__
 1 method crate::registry::ThreadSpawn::spawn
 1 method crate::scope::<Debug for Scope>::fmt
 1 method crate::scope::<Debug for ScopeFifo>::fmt
@@ -353,7 +295,6 @@
 1 method crate::scope::<ScopeFifo>::spawn_broadcast
 1 method crate::scope::<ScopeFifo>::spawn_fifo
 1 method crate::scope::<ScopePtr>::as_ref
-1 method crate::sleep::<Default for WorkerSleepState>::default (derived)
 1 method crate::sleep::<IdleState>::wake_fully
 1 method crate::sleep::<IdleState>::wake_partly
 1 method crate::sleep::<Sleep>::announce_sleepy
@@ -376,8 +317,6 @@
 1 method crate::sleep::counters::<AtomicCounters>::sub_sleeping_thread
 1 method crate::sleep::counters::<AtomicCounters>::try_add_sleeping_thread
 1 method crate::sleep::counters::<AtomicCounters>::try_exchange
-1 method crate::sleep::counters::<Clone for Counters>::clone (derived)
-1 method crate::sleep::counters::<Clone for JobsEventCounter>::clone (derived)
 1 method crate::sleep::counters::<Counters>::awake_but_idle_threads
 1 method crate::sleep::counters::<Counters>::inactive_threads
 1 method crate::sleep::counters::<Counters>::increment_jobs_counter
@@ -385,17 +324,11 @@
 1 method crate::sleep::counters::<Counters>::new
 1 method crate::sleep::counters::<Counters>::sleeping_threads
 1 method crate::sleep::counters::<Debug for Counters>::fmt
-1 method crate::sleep::counters::<Debug for JobsEventCounter>::fmt (derived)
 1 method crate::sleep::counters::<JobsEventCounter>::as_usize
 1 method crate::sleep::counters::<JobsEventCounter>::is_active
 1 method crate::sleep::counters::<JobsEventCounter>::is_sleepy
-1 method crate::sleep::counters::<PartialEq for JobsEventCounter>::eq (derived)
-1 method crate::sleep::counters::<PartialOrd for JobsEventCounter>::partial_cmp (derived)
-1 method crate::thread_pool::<Clone for Yield>::clone (derived)
 1 method crate::thread_pool::<Debug for ThreadPool>::fmt
-1 method crate::thread_pool::<Debug for Yield>::fmt (derived)
 1 method crate::thread_pool::<Drop for ThreadPool>::drop
-1 method crate::thread_pool::<PartialEq for Yield>::eq (derived)
 1 method crate::thread_pool::<ThreadPool>::broadcast
 1 method crate::thread_pool::<ThreadPool>::build
 1 method crate::thread_pool::<ThreadPool>::current_num_threads
@@ -482,3 +415,84 @@
 1 type crate::ExitHandler
 1 type crate::PanicHandler
 1 type crate::StartHandler
+= macro_rules crate::private_decl
+1 method crate::registry::ThreadSpawn::__rayon_private__
+= macro_rules crate::private_impl
+1 method crate::registry::<ThreadSpawn for CustomSpawn>::__rayon_private__
+1 method crate::registry::<ThreadSpawn for DefaultSpawn>::__rayon_private__
+= macro_rules std::thread_local
+1 const crate::registry::WORKER_THREAD_STATE
+= derive Clone
+1 impl crate::registry::<Clone for RegistryId>
+1 impl crate::sleep::counters::<Clone for Counters>
+1 impl crate::sleep::counters::<Clone for JobsEventCounter>
+1 impl crate::thread_pool::<Clone for Yield>
+1 method crate::registry::<Clone for RegistryId>::clone
+1 method crate::sleep::counters::<Clone for Counters>::clone
+1 method crate::sleep::counters::<Clone for JobsEventCounter>::clone
+1 method crate::thread_pool::<Clone for Yield>::clone
+= derive Copy
+1 impl crate::registry::<Copy for RegistryId>
+1 impl crate::sleep::counters::<Copy for Counters>
+1 impl crate::sleep::counters::<Copy for JobsEventCounter>
+1 impl crate::thread_pool::<Copy for Yield>
+= derive Debug
+1 impl crate::<Debug for ErrorKind>
+1 impl crate::<Debug for FnContext>
+1 impl crate::<Debug for ThreadPoolBuildError>
+1 impl crate::latch::<Debug for CoreLatch>
+1 impl crate::latch::<Debug for CountLatch>
+1 impl crate::latch::<Debug for LockLatch>
+1 impl crate::latch::<Debug for OnceLatch>
+1 impl crate::registry::<Debug for CustomSpawn>
+1 impl crate::registry::<Debug for DefaultSpawn>
+1 impl crate::registry::<Debug for RegistryId>
+1 impl crate::sleep::counters::<Debug for JobsEventCounter>
+1 impl crate::thread_pool::<Debug for Yield>
+1 method crate::<Debug for ErrorKind>::fmt
+1 method crate::<Debug for FnContext>::fmt
+1 method crate::<Debug for ThreadPoolBuildError>::fmt
+1 method crate::latch::<Debug for CoreLatch>::fmt
+1 method crate::latch::<Debug for CountLatch>::fmt
+1 method crate::latch::<Debug for LockLatch>::fmt
+1 method crate::latch::<Debug for OnceLatch>::fmt
+1 method crate::registry::<Debug for CustomSpawn>::fmt
+1 method crate::registry::<Debug for DefaultSpawn>::fmt
+1 method crate::registry::<Debug for RegistryId>::fmt
+1 method crate::sleep::counters::<Debug for JobsEventCounter>::fmt
+1 method crate::thread_pool::<Debug for Yield>::fmt
+= derive Default
+1 impl crate::<Default for Configuration>
+1 impl crate::registry::<Default for DefaultSpawn>
+1 impl crate::sleep::<Default for WorkerSleepState>
+1 method crate::<Default for Configuration>::default
+1 method crate::registry::<Default for DefaultSpawn>::default
+1 method crate::sleep::<Default for WorkerSleepState>::default
+= derive Eq
+1 impl crate::registry::<Eq for RegistryId>
+1 impl crate::thread_pool::<Eq for Yield>
+1 method crate::registry::<Eq for RegistryId>::assert_fields_are_eq
+= derive Ord
+1 impl crate::registry::<Ord for RegistryId>
+1 method crate::registry::<Ord for RegistryId>::cmp
+= derive PartialEq
+1 impl crate::registry::<PartialEq for RegistryId>
+1 impl crate::sleep::counters::<PartialEq for JobsEventCounter>
+1 impl crate::thread_pool::<PartialEq for Yield>
+1 method crate::registry::<PartialEq for RegistryId>::eq
+1 method crate::sleep::counters::<PartialEq for JobsEventCounter>::eq
+1 method crate::thread_pool::<PartialEq for Yield>::eq
+= derive PartialOrd
+1 impl crate::registry::<PartialOrd for RegistryId>
+1 impl crate::sleep::counters::<PartialOrd for JobsEventCounter>
+1 method crate::registry::<PartialOrd for RegistryId>::partial_cmp
+1 method crate::sleep::counters::<PartialOrd for JobsEventCounter>::partial_cmp
+= internal derive(Clone)
+1 impl crate::registry::<TrivialClone for RegistryId>
+1 impl crate::sleep::counters::<TrivialClone for Counters>
+1 impl crate::sleep::counters::<TrivialClone for JobsEventCounter>
+1 impl crate::thread_pool::<TrivialClone for Yield>
+= internal derive(PartialEq)
+1 impl crate::registry::<StructuralPartialEq for RegistryId>
+1 impl crate::sleep::counters::<StructuralPartialEq for JobsEventCounter>
+1 impl crate::thread_pool::<StructuralPartialEq for Yield>

@@ -1,4 +1,5 @@
 # Library of petgraph-0.8.3, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
 1 assoc type crate::<IntoWeightedEdge for &(Ix, Ix)>::NodeId
 1 assoc type crate::<IntoWeightedEdge for &(Ix, Ix, E)>::NodeId
 1 assoc type crate::<IntoWeightedEdge for (Ix, Ix)>::NodeId
@@ -12,16 +13,6 @@
 1 assoc type crate::acyclic::<GraphBase for Acyclic>::EdgeId
 1 assoc type crate::acyclic::<GraphBase for Acyclic>::NodeId
 1 assoc type crate::acyclic::<GraphProp for Acyclic>::EdgeType
-2 assoc type crate::acyclic::<IntoEdgeReferences for &Acyclic>::EdgeRef
-2 assoc type crate::acyclic::<IntoEdgeReferences for &Acyclic>::EdgeReferences
-2 assoc type crate::acyclic::<IntoEdges for &Acyclic>::Edges
-2 assoc type crate::acyclic::<IntoEdgesDirected for &Acyclic>::EdgesDirected
-2 assoc type crate::acyclic::<IntoNeighbors for &Acyclic>::Neighbors
-2 assoc type crate::acyclic::<IntoNeighborsDirected for &Acyclic>::NeighborsDirected
-2 assoc type crate::acyclic::<IntoNodeIdentifiers for &Acyclic>::NodeIdentifiers
-2 assoc type crate::acyclic::<IntoNodeReferences for &Acyclic>::NodeRef
-2 assoc type crate::acyclic::<IntoNodeReferences for &Acyclic>::NodeReferences
-2 assoc type crate::acyclic::<TryFrom for Acyclic>::Error
 1 assoc type crate::acyclic::<Visitable for Acyclic>::Map
 1 assoc type crate::adj::<Data for List>::EdgeWeight
 1 assoc type crate::adj::<Data for List>::NodeWeight
@@ -40,11 +31,6 @@
 1 assoc type crate::adj::<IntoNodeReferences for &List>::NodeRef
 1 assoc type crate::adj::<IntoNodeReferences for &List>::NodeReferences
 1 assoc type crate::adj::<Iterator for EdgeIndices>::Item
-1 assoc type crate::adj::<Iterator for EdgeReferences>::Item
-1 assoc type crate::adj::<Iterator for Neighbors>::Item
-1 assoc type crate::adj::<Iterator for NodeIndices>::Item
-1 assoc type crate::adj::<Iterator for OutgoingEdgeIndices>::Item
-1 assoc type crate::adj::<Iterator for OutgoingEdgeReferences>::Item
 1 assoc type crate::adj::<NodeRef for NodeIndex>::NodeId
 1 assoc type crate::adj::<NodeRef for NodeIndex>::Weight
 1 assoc type crate::adj::<Visitable for List>::Map
@@ -111,24 +97,10 @@
 1 assoc type crate::graph_impl::<Iterator for NodeWeights>::Item
 1 assoc type crate::graph_impl::<Iterator for NodeWeightsMut>::Item
 1 assoc type crate::graph_impl::<Visitable for Graph>::Map
-1 assoc type crate::graph_impl::frozen::<Data for Frozen>::EdgeWeight
-1 assoc type crate::graph_impl::frozen::<Data for Frozen>::NodeWeight
 1 assoc type crate::graph_impl::frozen::<Deref for Frozen>::Target
-1 assoc type crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::AdjMatrix
 1 assoc type crate::graph_impl::frozen::<GraphBase for Frozen>::EdgeId
 1 assoc type crate::graph_impl::frozen::<GraphBase for Frozen>::NodeId
-1 assoc type crate::graph_impl::frozen::<GraphProp for Frozen>::EdgeType
 1 assoc type crate::graph_impl::frozen::<Index for Frozen>::Output
-1 assoc type crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::EdgeRef
-1 assoc type crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::EdgeReferences
-1 assoc type crate::graph_impl::frozen::<IntoEdges for &Frozen>::Edges
-1 assoc type crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>::EdgesDirected
-1 assoc type crate::graph_impl::frozen::<IntoNeighbors for &Frozen>::Neighbors
-1 assoc type crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>::NeighborsDirected
-1 assoc type crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>::NodeIdentifiers
-1 assoc type crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::NodeRef
-1 assoc type crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::NodeReferences
-1 assoc type crate::graph_impl::frozen::<Visitable for Frozen>::Map
 1 assoc type crate::graph_impl::stable_graph::<Data for StableGraph>::EdgeWeight
 1 assoc type crate::graph_impl::stable_graph::<Data for StableGraph>::NodeWeight
 1 assoc type crate::graph_impl::stable_graph::<EdgeRef for EdgeReference>::EdgeId
@@ -181,7 +153,6 @@
 1 assoc type crate::graphmap::<Iterator for NeighborsDirected>::Item
 1 assoc type crate::graphmap::<Iterator for NodeIdentifiers>::Item
 1 assoc type crate::graphmap::<Iterator for NodeReferences>::Item
-1 assoc type crate::graphmap::<Iterator for Nodes>::Item
 1 assoc type crate::graphmap::<Visitable for GraphMap>::Map
 1 assoc type crate::matrix_graph::<Data for MatrixGraph>::EdgeWeight
 1 assoc type crate::matrix_graph::<Data for MatrixGraph>::NodeWeight
@@ -212,60 +183,22 @@
 1 assoc type crate::matrix_graph::Nullable::Wrapped
 1 assoc type crate::traits_graph::<GetAdjacencyMatrix for Graph>::AdjMatrix
 1 assoc type crate::traits_graph::<GetAdjacencyMatrix for StableGraph>::AdjMatrix
-2 assoc type crate::visit::<Data for &G>::EdgeWeight
-2 assoc type crate::visit::<Data for &G>::NodeWeight
 1 assoc type crate::visit::<EdgeRef for (N, N, &E)>::EdgeId
 1 assoc type crate::visit::<EdgeRef for (N, N, &E)>::NodeId
 1 assoc type crate::visit::<EdgeRef for (N, N, &E)>::Weight
-1 assoc type crate::visit::<GetAdjacencyMatrix for &G>::AdjMatrix
-2 assoc type crate::visit::<GraphBase for &G>::EdgeId
-2 assoc type crate::visit::<GraphBase for &G>::NodeId
-1 assoc type crate::visit::<GraphProp for &G>::EdgeType
-1 assoc type crate::visit::<IntoEdgeReferences for &G>::EdgeRef
-1 assoc type crate::visit::<IntoEdgeReferences for &G>::EdgeReferences
-1 assoc type crate::visit::<IntoEdges for &G>::Edges
-1 assoc type crate::visit::<IntoEdgesDirected for &G>::EdgesDirected
-1 assoc type crate::visit::<IntoNeighbors for &G>::Neighbors
-1 assoc type crate::visit::<IntoNeighborsDirected for &G>::NeighborsDirected
-1 assoc type crate::visit::<IntoNodeIdentifiers for &G>::NodeIdentifiers
-1 assoc type crate::visit::<IntoNodeReferences for &G>::NodeRef
-1 assoc type crate::visit::<IntoNodeReferences for &G>::NodeReferences
 1 assoc type crate::visit::<NodeRef for (Id, &W)>::NodeId
 1 assoc type crate::visit::<NodeRef for (Id, &W)>::Weight
 1 assoc type crate::visit::<NodeRef for (Id, ())>::NodeId
 1 assoc type crate::visit::<NodeRef for (Id, ())>::Weight
-1 assoc type crate::visit::<Visitable for &G>::Map
-1 assoc type crate::visit::Data::EdgeWeight
-1 assoc type crate::visit::Data::NodeWeight
 1 assoc type crate::visit::EdgeRef::EdgeId
 1 assoc type crate::visit::EdgeRef::NodeId
 1 assoc type crate::visit::EdgeRef::Weight
-1 assoc type crate::visit::GetAdjacencyMatrix::AdjMatrix
-1 assoc type crate::visit::GraphBase::EdgeId
-1 assoc type crate::visit::GraphBase::NodeId
-1 assoc type crate::visit::GraphProp::EdgeType
-1 assoc type crate::visit::IntoEdgeReferences::EdgeRef
-1 assoc type crate::visit::IntoEdgeReferences::EdgeReferences
-1 assoc type crate::visit::IntoEdges::Edges
-1 assoc type crate::visit::IntoEdgesDirected::EdgesDirected
-1 assoc type crate::visit::IntoNeighbors::Neighbors
-1 assoc type crate::visit::IntoNeighborsDirected::NeighborsDirected
-1 assoc type crate::visit::IntoNodeIdentifiers::NodeIdentifiers
-1 assoc type crate::visit::IntoNodeReferences::NodeRef
-1 assoc type crate::visit::IntoNodeReferences::NodeReferences
 1 assoc type crate::visit::NodeRef::NodeId
 1 assoc type crate::visit::NodeRef::Weight
-1 assoc type crate::visit::Visitable::Map
-1 assoc type crate::visit::filter::<Data for EdgeFiltered>::EdgeWeight
-1 assoc type crate::visit::filter::<Data for EdgeFiltered>::NodeWeight
-1 assoc type crate::visit::filter::<Data for NodeFiltered>::EdgeWeight
-1 assoc type crate::visit::filter::<Data for NodeFiltered>::NodeWeight
 1 assoc type crate::visit::filter::<GraphBase for EdgeFiltered>::EdgeId
 1 assoc type crate::visit::filter::<GraphBase for EdgeFiltered>::NodeId
 1 assoc type crate::visit::filter::<GraphBase for NodeFiltered>::EdgeId
 1 assoc type crate::visit::filter::<GraphBase for NodeFiltered>::NodeId
-1 assoc type crate::visit::filter::<GraphProp for EdgeFiltered>::EdgeType
-1 assoc type crate::visit::filter::<GraphProp for NodeFiltered>::EdgeType
 1 assoc type crate::visit::filter::<IntoEdgeReferences for &EdgeFiltered>::EdgeRef
 1 assoc type crate::visit::filter::<IntoEdgeReferences for &EdgeFiltered>::EdgeReferences
 1 assoc type crate::visit::filter::<IntoEdgeReferences for &NodeFiltered>::EdgeRef
@@ -278,10 +211,7 @@
 1 assoc type crate::visit::filter::<IntoNeighbors for &NodeFiltered>::Neighbors
 1 assoc type crate::visit::filter::<IntoNeighborsDirected for &EdgeFiltered>::NeighborsDirected
 1 assoc type crate::visit::filter::<IntoNeighborsDirected for &NodeFiltered>::NeighborsDirected
-1 assoc type crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>::NodeIdentifiers
 1 assoc type crate::visit::filter::<IntoNodeIdentifiers for &NodeFiltered>::NodeIdentifiers
-1 assoc type crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::NodeRef
-1 assoc type crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::NodeReferences
 1 assoc type crate::visit::filter::<IntoNodeReferences for &NodeFiltered>::NodeRef
 1 assoc type crate::visit::filter::<IntoNodeReferences for &NodeFiltered>::NodeReferences
 1 assoc type crate::visit::filter::<Iterator for EdgeFilteredEdges>::Item
@@ -291,26 +221,17 @@
 1 assoc type crate::visit::filter::<Iterator for NodeFilteredEdges>::Item
 1 assoc type crate::visit::filter::<Iterator for NodeFilteredNeighbors>::Item
 1 assoc type crate::visit::filter::<Iterator for NodeFilteredNodes>::Item
-1 assoc type crate::visit::filter::<Visitable for EdgeFiltered>::Map
-1 assoc type crate::visit::filter::<Visitable for NodeFiltered>::Map
-1 assoc type crate::visit::reversed::<Data for Reversed>::EdgeWeight
-1 assoc type crate::visit::reversed::<Data for Reversed>::NodeWeight
 1 assoc type crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::EdgeId
 1 assoc type crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::NodeId
 1 assoc type crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::Weight
-1 assoc type crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::AdjMatrix
 1 assoc type crate::visit::reversed::<GraphBase for Reversed>::EdgeId
 1 assoc type crate::visit::reversed::<GraphBase for Reversed>::NodeId
-1 assoc type crate::visit::reversed::<GraphProp for Reversed>::EdgeType
 1 assoc type crate::visit::reversed::<IntoEdgeReferences for Reversed>::EdgeRef
 1 assoc type crate::visit::reversed::<IntoEdgeReferences for Reversed>::EdgeReferences
 1 assoc type crate::visit::reversed::<IntoEdges for Reversed>::Edges
 1 assoc type crate::visit::reversed::<IntoEdgesDirected for Reversed>::EdgesDirected
 1 assoc type crate::visit::reversed::<IntoNeighbors for Reversed>::Neighbors
 1 assoc type crate::visit::reversed::<IntoNeighborsDirected for Reversed>::NeighborsDirected
-1 assoc type crate::visit::reversed::<IntoNodeIdentifiers for Reversed>::NodeIdentifiers
-1 assoc type crate::visit::reversed::<IntoNodeReferences for Reversed>::NodeRef
-1 assoc type crate::visit::reversed::<IntoNodeReferences for Reversed>::NodeReferences
 1 assoc type crate::visit::reversed::<Iterator for ReversedEdgeReferences>::Item
 1 assoc type crate::visit::reversed::<Iterator for ReversedEdges>::Item
 1 assoc type crate::visit::reversed::<Visitable for Reversed>::Map
@@ -321,24 +242,16 @@
 1 assoc type crate::visit::traversal::<Walker for DfsPostOrder>::Item
 1 assoc type crate::visit::traversal::<Walker for Topo>::Item
 1 assoc type crate::visit::traversal::Walker::Item
-1 assoc type crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>::EdgeWeight
-1 assoc type crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>::NodeWeight
 1 assoc type crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::EdgeId
 1 assoc type crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::NodeId
 1 assoc type crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::Weight
-1 assoc type crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>::EdgeId
-1 assoc type crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>::NodeId
 1 assoc type crate::visit::undirected_adaptor::<GraphProp for UndirectedAdaptor>::EdgeType
 1 assoc type crate::visit::undirected_adaptor::<IntoEdgeReferences for UndirectedAdaptor>::EdgeRef
 1 assoc type crate::visit::undirected_adaptor::<IntoEdgeReferences for UndirectedAdaptor>::EdgeReferences
 1 assoc type crate::visit::undirected_adaptor::<IntoEdges for UndirectedAdaptor>::Edges
 1 assoc type crate::visit::undirected_adaptor::<IntoNeighbors for UndirectedAdaptor>::Neighbors
-1 assoc type crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>::NodeIdentifiers
-1 assoc type crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::NodeRef
-1 assoc type crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::NodeReferences
 1 assoc type crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdgeReferences>::Item
 1 assoc type crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdges>::Item
-1 assoc type crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::Map
 1 const crate::algo::dominators::UNDEFINED
 1 const crate::csr::BINARY_SEARCH_CUTOFF
 1 const crate::graph6::graph6_decoder::N
@@ -482,42 +395,20 @@
 1 fn crate::visit::dfsvisit::depth_first_search
 1 fn crate::visit::dfsvisit::dfs_visitor
 1 fn crate::visit::dfsvisit::time_post_inc
-1 impl crate::<Clone for Directed> (derived)
-1 impl crate::<Clone for Direction> (derived)
-1 impl crate::<Clone for Undirected> (derived)
-1 impl crate::<Copy for Directed> (derived)
-1 impl crate::<Copy for Direction> (derived)
-1 impl crate::<Copy for Undirected> (derived)
-1 impl crate::<Debug for Directed> (derived)
-1 impl crate::<Debug for Direction> (derived)
-1 impl crate::<Debug for Undirected> (derived)
 1 impl crate::<Direction>
 1 impl crate::<EdgeType for Directed>
 1 impl crate::<EdgeType for Undirected>
-1 impl crate::<Eq for Direction> (derived)
-1 impl crate::<Hash for Direction> (derived)
 1 impl crate::<IntoWeightedEdge for &(Ix, Ix)>
 1 impl crate::<IntoWeightedEdge for &(Ix, Ix, E)>
 1 impl crate::<IntoWeightedEdge for (Ix, Ix)>
 1 impl crate::<IntoWeightedEdge for (Ix, Ix, &E)>
 1 impl crate::<IntoWeightedEdge for (Ix, Ix, E)>
-1 impl crate::<Ord for Direction> (derived)
-1 impl crate::<PartialEq for Direction> (derived)
-1 impl crate::<PartialOrd for Direction> (derived)
-1 impl crate::<StructuralPartialEq for Direction> (derived)
-1 impl crate::<TrivialClone for Directed> (derived)
-1 impl crate::<TrivialClone for Direction> (derived)
-1 impl crate::<TrivialClone for Undirected> (derived)
-4 impl crate::acyclic::<Acyclic>
+2 impl crate::acyclic::<Acyclic>
 1 impl crate::acyclic::<Build for Acyclic>
-1 impl crate::acyclic::<Clone for Acyclic> (derived)
-1 impl crate::acyclic::<Clone for AcyclicEdgeError> (derived)
 1 impl crate::acyclic::<Create for Acyclic>
 1 impl crate::acyclic::<Data for Acyclic>
 1 impl crate::acyclic::<DataMap for Acyclic>
 1 impl crate::acyclic::<DataMapMut for Acyclic>
-1 impl crate::acyclic::<Debug for Acyclic> (derived)
-1 impl crate::acyclic::<Debug for AcyclicEdgeError> (derived)
 1 impl crate::acyclic::<Default for Acyclic>
 1 impl crate::acyclic::<Deref for Acyclic>
 1 impl crate::acyclic::<EdgeCount for Acyclic>
@@ -526,246 +417,84 @@
 1 impl crate::acyclic::<GetAdjacencyMatrix for Acyclic>
 1 impl crate::acyclic::<GraphBase for Acyclic>
 1 impl crate::acyclic::<GraphProp for Acyclic>
-2 impl crate::acyclic::<IntoEdgeReferences for &Acyclic>
-2 impl crate::acyclic::<IntoEdges for &Acyclic>
-2 impl crate::acyclic::<IntoEdgesDirected for &Acyclic>
-2 impl crate::acyclic::<IntoNeighbors for &Acyclic>
-2 impl crate::acyclic::<IntoNeighborsDirected for &Acyclic>
-2 impl crate::acyclic::<IntoNodeIdentifiers for &Acyclic>
-2 impl crate::acyclic::<IntoNodeReferences for &Acyclic>
 1 impl crate::acyclic::<NodeCompactIndexable for Acyclic>
 1 impl crate::acyclic::<NodeCount for Acyclic>
 1 impl crate::acyclic::<NodeIndexable for Acyclic>
-1 impl crate::acyclic::<PartialEq for AcyclicEdgeError> (derived)
-1 impl crate::acyclic::<StructuralPartialEq for AcyclicEdgeError> (derived)
-2 impl crate::acyclic::<TryFrom for Acyclic>
 1 impl crate::acyclic::<Visitable for Acyclic>
 1 impl crate::acyclic::order_map::<Acyclic>
-1 impl crate::acyclic::order_map::<Clone for OrderMap> (derived)
-1 impl crate::acyclic::order_map::<Clone for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<Copy for TopologicalPosition> (derived)
 1 impl crate::acyclic::order_map::<Debug for OrderMap>
-1 impl crate::acyclic::order_map::<Debug for TopologicalPosition> (derived)
 1 impl crate::acyclic::order_map::<Default for OrderMap>
-1 impl crate::acyclic::order_map::<Default for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<Eq for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<Ord for TopologicalPosition> (derived)
 1 impl crate::acyclic::order_map::<OrderMap>
-1 impl crate::acyclic::order_map::<PartialEq for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<PartialOrd for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<StructuralPartialEq for TopologicalPosition> (derived)
-1 impl crate::acyclic::order_map::<TrivialClone for TopologicalPosition> (derived)
 1 impl crate::adj::<Build for List>
-1 impl crate::adj::<Clone for EdgeIndex> (derived)
-1 impl crate::adj::<Clone for EdgeIndices> (derived)
 1 impl crate::adj::<Clone for EdgeReference>
 1 impl crate::adj::<Clone for EdgeReferences>
-1 impl crate::adj::<Clone for List> (derived)
-1 impl crate::adj::<Clone for Neighbors> (derived)
-1 impl crate::adj::<Clone for NodeIndices> (derived)
-1 impl crate::adj::<Clone for OutgoingEdgeIndices> (derived)
-1 impl crate::adj::<Clone for OutgoingEdgeReferences> (derived)
-1 impl crate::adj::<Clone for WSuc> (derived)
-1 impl crate::adj::<Copy for EdgeIndex> (derived)
 1 impl crate::adj::<Copy for EdgeReference>
 1 impl crate::adj::<Data for List>
 1 impl crate::adj::<DataMap for List>
 1 impl crate::adj::<DataMapMut for List>
-1 impl crate::adj::<Debug for EdgeIndex> (derived)
-1 impl crate::adj::<Debug for EdgeIndices> (derived)
-1 impl crate::adj::<Debug for EdgeReference> (derived)
 1 impl crate::adj::<Debug for EdgeReferences>
 1 impl crate::adj::<Debug for List>
-1 impl crate::adj::<Debug for Neighbors> (derived)
-1 impl crate::adj::<Debug for NodeIndices> (derived)
-1 impl crate::adj::<Debug for OutgoingEdgeIndices> (derived)
-1 impl crate::adj::<Debug for OutgoingEdgeReferences> (derived)
-1 impl crate::adj::<Debug for WSuc> (derived)
-1 impl crate::adj::<Default for List> (derived)
-1 impl crate::adj::<DoubleEndedIterator for Neighbors>
-1 impl crate::adj::<DoubleEndedIterator for NodeIndices>
 1 impl crate::adj::<EdgeCount for List>
 1 impl crate::adj::<EdgeRef for EdgeReference>
-1 impl crate::adj::<Eq for EdgeIndex> (derived)
-1 impl crate::adj::<Eq for EdgeReference> (derived)
-1 impl crate::adj::<Eq for WSuc> (derived)
-1 impl crate::adj::<ExactSizeIterator for Neighbors>
-1 impl crate::adj::<ExactSizeIterator for NodeIndices>
 1 impl crate::adj::<GetAdjacencyMatrix for List>
 1 impl crate::adj::<GraphBase for List>
 1 impl crate::adj::<GraphProp for List>
-1 impl crate::adj::<Hash for EdgeIndex> (derived)
-1 impl crate::adj::<Hash for WSuc> (derived)
 1 impl crate::adj::<IntoEdgeReferences for &List>
 1 impl crate::adj::<IntoEdges for &List>
 1 impl crate::adj::<IntoNeighbors for &List>
 1 impl crate::adj::<IntoNodeIdentifiers for &List>
 1 impl crate::adj::<IntoNodeReferences for &List>
 1 impl crate::adj::<Iterator for EdgeIndices>
-1 impl crate::adj::<Iterator for EdgeReferences>
-1 impl crate::adj::<Iterator for Neighbors>
-1 impl crate::adj::<Iterator for NodeIndices>
-1 impl crate::adj::<Iterator for OutgoingEdgeIndices>
-1 impl crate::adj::<Iterator for OutgoingEdgeReferences>
 1 impl crate::adj::<List>
 1 impl crate::adj::<NodeCompactIndexable for List>
 1 impl crate::adj::<NodeCount for List>
 1 impl crate::adj::<NodeIndexable for List>
 1 impl crate::adj::<NodeRef for NodeIndex>
-1 impl crate::adj::<Ord for EdgeIndex> (derived)
-1 impl crate::adj::<Ord for EdgeReference> (derived)
-1 impl crate::adj::<Ord for WSuc> (derived)
-1 impl crate::adj::<PartialEq for EdgeIndex> (derived)
-1 impl crate::adj::<PartialEq for EdgeReference> (derived)
-1 impl crate::adj::<PartialEq for WSuc> (derived)
-1 impl crate::adj::<PartialOrd for EdgeIndex> (derived)
-1 impl crate::adj::<PartialOrd for EdgeReference> (derived)
-1 impl crate::adj::<PartialOrd for WSuc> (derived)
-1 impl crate::adj::<StructuralPartialEq for EdgeIndex> (derived)
-1 impl crate::adj::<StructuralPartialEq for EdgeReference> (derived)
-1 impl crate::adj::<StructuralPartialEq for WSuc> (derived)
 1 impl crate::adj::<Visitable for List>
-1 impl crate::algo::<BoundedMeasure for f32>
-1 impl crate::algo::<BoundedMeasure for f64>
-1 impl crate::algo::<BoundedMeasure for i128>
-1 impl crate::algo::<BoundedMeasure for i16>
-1 impl crate::algo::<BoundedMeasure for i32>
-1 impl crate::algo::<BoundedMeasure for i64>
-1 impl crate::algo::<BoundedMeasure for i8>
-1 impl crate::algo::<BoundedMeasure for isize>
-1 impl crate::algo::<BoundedMeasure for u128>
-1 impl crate::algo::<BoundedMeasure for u16>
-1 impl crate::algo::<BoundedMeasure for u32>
-1 impl crate::algo::<BoundedMeasure for u64>
-1 impl crate::algo::<BoundedMeasure for u8>
-1 impl crate::algo::<BoundedMeasure for usize>
-1 impl crate::algo::<Clone for Cycle> (derived)
-1 impl crate::algo::<Clone for DfsSpace> (derived)
-1 impl crate::algo::<Clone for NegativeCycle> (derived)
 1 impl crate::algo::<Cycle>
-1 impl crate::algo::<Debug for Cycle> (derived)
-1 impl crate::algo::<Debug for DfsSpace> (derived)
-1 impl crate::algo::<Debug for NegativeCycle> (derived)
 1 impl crate::algo::<Default for DfsSpace>
 1 impl crate::algo::<DfsSpace>
 1 impl crate::algo::<FloatMeasure for f32>
 1 impl crate::algo::<FloatMeasure for f64>
 1 impl crate::algo::<Measure for M>
-1 impl crate::algo::<PartialEq for Cycle> (derived)
-1 impl crate::algo::<PartialEq for NegativeCycle> (derived)
-1 impl crate::algo::<PositiveMeasure for f32>
-1 impl crate::algo::<PositiveMeasure for f64>
-1 impl crate::algo::<PositiveMeasure for u128>
-1 impl crate::algo::<PositiveMeasure for u16>
-1 impl crate::algo::<PositiveMeasure for u32>
-1 impl crate::algo::<PositiveMeasure for u64>
-1 impl crate::algo::<PositiveMeasure for u8>
-1 impl crate::algo::<PositiveMeasure for usize>
-1 impl crate::algo::<StructuralPartialEq for Cycle> (derived)
-1 impl crate::algo::<StructuralPartialEq for NegativeCycle> (derived)
-1 impl crate::algo::<UnitMeasure for f32>
-1 impl crate::algo::<UnitMeasure for f64>
 1 impl crate::algo::articulation_points::<ArticulationPointTracker>
 1 impl crate::algo::astar::<PathTracker>
-1 impl crate::algo::bellman_ford::<Clone for Paths> (derived)
-1 impl crate::algo::bellman_ford::<Debug for Paths> (derived)
-1 impl crate::algo::dominators::<Clone for DominatedByIter> (derived)
-1 impl crate::algo::dominators::<Clone for Dominators> (derived)
-1 impl crate::algo::dominators::<Clone for DominatorsIter> (derived)
-1 impl crate::algo::dominators::<Debug for DominatedByIter> (derived)
-1 impl crate::algo::dominators::<Debug for Dominators> (derived)
-1 impl crate::algo::dominators::<Debug for DominatorsIter> (derived)
 1 impl crate::algo::dominators::<Dominators>
 1 impl crate::algo::dominators::<Iterator for DominatedByIter>
 1 impl crate::algo::dominators::<Iterator for DominatorsIter>
 1 impl crate::algo::feedback_arc_set::<Buckets>
-1 impl crate::algo::feedback_arc_set::<Clone for FasNodeIndex> (derived)
-1 impl crate::algo::feedback_arc_set::<Copy for FasNodeIndex> (derived)
-1 impl crate::algo::feedback_arc_set::<Debug for Buckets> (derived)
-1 impl crate::algo::feedback_arc_set::<Debug for FasNode> (derived)
-1 impl crate::algo::feedback_arc_set::<Debug for FasNodeContainer> (derived)
-1 impl crate::algo::feedback_arc_set::<Debug for FasNodeIndex> (derived)
 1 impl crate::algo::feedback_arc_set::<Index for FasNodeContainer>
 1 impl crate::algo::feedback_arc_set::<IndexMut for FasNodeContainer>
-1 impl crate::algo::feedback_arc_set::<PartialEq for FasNodeIndex> (derived)
-1 impl crate::algo::feedback_arc_set::<StructuralPartialEq for FasNodeIndex> (derived)
-1 impl crate::algo::feedback_arc_set::<TrivialClone for FasNodeIndex> (derived)
-1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedList> (derived)
-1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListEntry> (derived)
-1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListPosition> (derived)
 1 impl crate::algo::feedback_arc_set::linked_list::<LinkedList>
 1 impl crate::algo::feedback_arc_set::linked_list::<LinkedListEntry>
-1 impl crate::algo::feedback_arc_set::linked_list::<PartialEq for LinkedList> (derived)
-1 impl crate::algo::feedback_arc_set::linked_list::<StructuralPartialEq for LinkedList> (derived)
-1 impl crate::algo::isomorphism::matching::<Clone for Frame> (derived)
-1 impl crate::algo::isomorphism::matching::<Clone for OpenList> (derived)
-1 impl crate::algo::isomorphism::matching::<Copy for OpenList> (derived)
-1 impl crate::algo::isomorphism::matching::<Debug for Frame> (derived)
-1 impl crate::algo::isomorphism::matching::<Debug for OpenList> (derived)
 1 impl crate::algo::isomorphism::matching::<GraphMatcher>
 1 impl crate::algo::isomorphism::matching::<Iterator for GraphMatcher>
-1 impl crate::algo::isomorphism::matching::<PartialEq for Frame> (derived)
-1 impl crate::algo::isomorphism::matching::<PartialEq for OpenList> (derived)
-1 impl crate::algo::isomorphism::matching::<StructuralPartialEq for Frame> (derived)
-1 impl crate::algo::isomorphism::matching::<StructuralPartialEq for OpenList> (derived)
-1 impl crate::algo::isomorphism::matching::<TrivialClone for OpenList> (derived)
 1 impl crate::algo::isomorphism::semantic::<EdgeMatcher for F>
 1 impl crate::algo::isomorphism::semantic::<EdgeMatcher for NoSemanticMatch>
 1 impl crate::algo::isomorphism::semantic::<NodeMatcher for F>
 1 impl crate::algo::isomorphism::semantic::<NodeMatcher for NoSemanticMatch>
-1 impl crate::algo::isomorphism::state::<Debug for Vf2State> (derived)
 1 impl crate::algo::isomorphism::state::<Vf2State>
-1 impl crate::algo::matching::<Clone for Label> (derived)
-1 impl crate::algo::matching::<Copy for Label> (derived)
-1 impl crate::algo::matching::<Default for Label> (derived)
 1 impl crate::algo::matching::<Iterator for MatchedEdges>
 1 impl crate::algo::matching::<Iterator for MatchedNodes>
 1 impl crate::algo::matching::<Label>
 3 impl crate::algo::matching::<Matching>
 1 impl crate::algo::matching::<PartialEq for Label>
 1 impl crate::algo::matching::<WithDummy for G>
-1 impl crate::algo::min_spanning_tree::<Clone for MinSpanningTree> (derived)
-1 impl crate::algo::min_spanning_tree::<Clone for MinSpanningTreePrim> (derived)
-1 impl crate::algo::min_spanning_tree::<Debug for MinSpanningTree> (derived)
-1 impl crate::algo::min_spanning_tree::<Debug for MinSpanningTreePrim> (derived)
 1 impl crate::algo::min_spanning_tree::<Iterator for MinSpanningTree>
 1 impl crate::algo::min_spanning_tree::<Iterator for MinSpanningTreePrim>
-1 impl crate::algo::scc::tarjan_scc::<Clone for NodeData> (derived)
-1 impl crate::algo::scc::tarjan_scc::<Copy for NodeData> (derived)
-1 impl crate::algo::scc::tarjan_scc::<Debug for NodeData> (derived)
-1 impl crate::algo::scc::tarjan_scc::<Debug for TarjanScc> (derived)
 1 impl crate::algo::scc::tarjan_scc::<Default for TarjanScc>
 1 impl crate::algo::scc::tarjan_scc::<TarjanScc>
-1 impl crate::algo::scc::tarjan_scc::<TrivialClone for NodeData> (derived)
 1 impl crate::csr::<Clone for Csr>
-1 impl crate::csr::<Clone for CsrError> (derived)
 1 impl crate::csr::<Clone for EdgeReference>
-1 impl crate::csr::<Clone for EdgeReferences> (derived)
-1 impl crate::csr::<Clone for Edges> (derived)
-1 impl crate::csr::<Clone for EdgesNotSorted> (derived)
-1 impl crate::csr::<Clone for Neighbors> (derived)
-1 impl crate::csr::<Clone for NodeIdentifiers> (derived)
-1 impl crate::csr::<Clone for NodeReferences> (derived)
-1 impl crate::csr::<Copy for CsrError> (derived)
 1 impl crate::csr::<Copy for EdgeReference>
 2 impl crate::csr::<Csr>
 1 impl crate::csr::<Data for Csr>
-1 impl crate::csr::<Debug for Csr> (derived)
-1 impl crate::csr::<Debug for CsrError> (derived)
-1 impl crate::csr::<Debug for EdgeReference> (derived)
-1 impl crate::csr::<Debug for EdgeReferences> (derived)
-1 impl crate::csr::<Debug for Edges> (derived)
-1 impl crate::csr::<Debug for EdgesNotSorted> (derived)
-1 impl crate::csr::<Debug for Neighbors> (derived)
-1 impl crate::csr::<Debug for NodeIdentifiers> (derived)
-1 impl crate::csr::<Debug for NodeReferences> (derived)
 1 impl crate::csr::<Default for Csr>
 1 impl crate::csr::<Display for CsrError>
 1 impl crate::csr::<DoubleEndedIterator for NodeReferences>
 1 impl crate::csr::<EdgeCount for Csr>
 1 impl crate::csr::<EdgeRef for EdgeReference>
 1 impl crate::csr::<EdgeReference>
-1 impl crate::csr::<Eq for CsrError> (derived)
 1 impl crate::csr::<Error for CsrError>
 1 impl crate::csr::<ExactSizeIterator for NodeReferences>
 1 impl crate::csr::<GetAdjacencyMatrix for &Csr>
@@ -786,56 +515,29 @@
 1 impl crate::csr::<NodeCompactIndexable for Csr>
 1 impl crate::csr::<NodeCount for Csr>
 1 impl crate::csr::<NodeIndexable for Csr>
-1 impl crate::csr::<PartialEq for CsrError> (derived)
-1 impl crate::csr::<StructuralPartialEq for CsrError> (derived)
-1 impl crate::csr::<TrivialClone for CsrError> (derived)
 1 impl crate::csr::<Visitable for Csr>
 1 impl crate::data::<Build for Graph>
 1 impl crate::data::<Build for GraphMap>
 1 impl crate::data::<Build for StableGraph>
-1 impl crate::data::<Clone for Element> (derived)
-1 impl crate::data::<Clone for FilterElements> (derived)
 1 impl crate::data::<Create for Graph>
 1 impl crate::data::<Create for GraphMap>
 1 impl crate::data::<Create for StableGraph>
 1 impl crate::data::<Data for Graph>
-2 impl crate::data::<DataMap for &G>
 1 impl crate::data::<DataMap for Graph>
-1 impl crate::data::<DataMap for Reversed>
 1 impl crate::data::<DataMap for StableGraph>
-1 impl crate::data::<DataMapMut for &G>
 1 impl crate::data::<DataMapMut for Graph>
-1 impl crate::data::<DataMapMut for Reversed>
 1 impl crate::data::<DataMapMut for StableGraph>
-1 impl crate::data::<Debug for Element> (derived)
-1 impl crate::data::<Debug for FilterElements> (derived)
 1 impl crate::data::<ElementIterator for I>
-1 impl crate::data::<Eq for Element> (derived)
 1 impl crate::data::<FromElements for Graph>
 1 impl crate::data::<FromElements for GraphMap>
 1 impl crate::data::<FromElements for StableGraph>
 1 impl crate::data::<Iterator for FilterElements>
-1 impl crate::data::<PartialEq for Element> (derived)
-1 impl crate::data::<StructuralPartialEq for Element> (derived)
-1 impl crate::dot::<Clone for RankDir> (derived)
-1 impl crate::dot::<Configs>
-1 impl crate::dot::<Copy for RankDir> (derived)
-1 impl crate::dot::<Debug for Config> (derived)
 1 impl crate::dot::<Debug for Dot>
-1 impl crate::dot::<Debug for RankDir> (derived)
-1 impl crate::dot::<Default for Configs> (derived)
 1 impl crate::dot::<Display for Dot>
 1 impl crate::dot::<Display for Escaped>
 1 impl crate::dot::<Display for FnFmt>
 2 impl crate::dot::<Dot>
-1 impl crate::dot::<Eq for Config> (derived)
-1 impl crate::dot::<Eq for RankDir> (derived)
 1 impl crate::dot::<LowerHex for Dot>
-1 impl crate::dot::<PartialEq for Config> (derived)
-1 impl crate::dot::<PartialEq for RankDir> (derived)
-1 impl crate::dot::<StructuralPartialEq for Config> (derived)
-1 impl crate::dot::<StructuralPartialEq for RankDir> (derived)
-1 impl crate::dot::<TrivialClone for RankDir> (derived)
 1 impl crate::dot::<UpperHex for Dot>
 1 impl crate::dot::<Write for Escaper>
 1 impl crate::graph6::graph6_decoder::<FromGraph6 for Csr>
@@ -849,45 +551,17 @@
 1 impl crate::graph6::graph6_encoder::<ToGraph6 for MatrixGraph>
 1 impl crate::graph6::graph6_encoder::<ToGraph6 for StableGraph>
 1 impl crate::graph_impl::<Clone for Edge>
-1 impl crate::graph_impl::<Clone for EdgeIndex> (derived)
-1 impl crate::graph_impl::<Clone for EdgeIndices> (derived)
 1 impl crate::graph_impl::<Clone for EdgeReference>
-1 impl crate::graph_impl::<Clone for EdgeReferences> (derived)
 1 impl crate::graph_impl::<Clone for Edges>
-1 impl crate::graph_impl::<Clone for EdgesConnecting> (derived)
-1 impl crate::graph_impl::<Clone for Externals> (derived)
 1 impl crate::graph_impl::<Clone for Graph>
-1 impl crate::graph_impl::<Clone for GraphError> (derived)
 1 impl crate::graph_impl::<Clone for Neighbors>
 1 impl crate::graph_impl::<Clone for Node>
-1 impl crate::graph_impl::<Clone for NodeIndex> (derived)
-1 impl crate::graph_impl::<Clone for NodeIndices> (derived)
-1 impl crate::graph_impl::<Clone for NodeReferences> (derived)
 1 impl crate::graph_impl::<Clone for WalkNeighbors>
-1 impl crate::graph_impl::<Copy for EdgeIndex> (derived)
 1 impl crate::graph_impl::<Copy for EdgeReference>
-1 impl crate::graph_impl::<Copy for GraphError> (derived)
-1 impl crate::graph_impl::<Copy for NodeIndex> (derived)
-1 impl crate::graph_impl::<Debug for Edge> (derived)
 1 impl crate::graph_impl::<Debug for EdgeIndex>
-1 impl crate::graph_impl::<Debug for EdgeIndices> (derived)
-1 impl crate::graph_impl::<Debug for EdgeReference> (derived)
-1 impl crate::graph_impl::<Debug for EdgeReferences> (derived)
-1 impl crate::graph_impl::<Debug for EdgeWeightsMut> (derived)
-1 impl crate::graph_impl::<Debug for Edges> (derived)
-1 impl crate::graph_impl::<Debug for EdgesConnecting> (derived)
-1 impl crate::graph_impl::<Debug for Externals> (derived)
 1 impl crate::graph_impl::<Debug for Graph>
-1 impl crate::graph_impl::<Debug for GraphError> (derived)
-1 impl crate::graph_impl::<Debug for Neighbors> (derived)
-1 impl crate::graph_impl::<Debug for Node> (derived)
 1 impl crate::graph_impl::<Debug for NodeIndex>
-1 impl crate::graph_impl::<Debug for NodeIndices> (derived)
-1 impl crate::graph_impl::<Debug for NodeReferences> (derived)
-1 impl crate::graph_impl::<Debug for NodeWeightsMut> (derived)
-1 impl crate::graph_impl::<Default for EdgeIndex> (derived)
 1 impl crate::graph_impl::<Default for Graph>
-1 impl crate::graph_impl::<Default for NodeIndex> (derived)
 1 impl crate::graph_impl::<Display for GraphError>
 1 impl crate::graph_impl::<DoubleEndedIterator for EdgeIndices>
 1 impl crate::graph_impl::<DoubleEndedIterator for EdgeReferences>
@@ -900,9 +574,6 @@
 1 impl crate::graph_impl::<EdgeRef for EdgeReference>
 1 impl crate::graph_impl::<EdgeReference>
 1 impl crate::graph_impl::<EdgesWalkerMut>
-1 impl crate::graph_impl::<Eq for EdgeIndex> (derived)
-1 impl crate::graph_impl::<Eq for GraphError> (derived)
-1 impl crate::graph_impl::<Eq for NodeIndex> (derived)
 1 impl crate::graph_impl::<Error for GraphError>
 1 impl crate::graph_impl::<ExactSizeIterator for EdgeIndices>
 1 impl crate::graph_impl::<ExactSizeIterator for EdgeReferences>
@@ -915,8 +586,6 @@
 1 impl crate::graph_impl::<GraphIndex for EdgeIndex>
 1 impl crate::graph_impl::<GraphIndex for NodeIndex>
 1 impl crate::graph_impl::<GraphProp for Graph>
-1 impl crate::graph_impl::<Hash for EdgeIndex> (derived)
-1 impl crate::graph_impl::<Hash for NodeIndex> (derived)
 2 impl crate::graph_impl::<Index for Graph>
 2 impl crate::graph_impl::<IndexMut for Graph>
 1 impl crate::graph_impl::<IndexType for NodeIndex>
@@ -949,70 +618,22 @@
 1 impl crate::graph_impl::<NodeCount for Graph>
 1 impl crate::graph_impl::<NodeIndex>
 1 impl crate::graph_impl::<NodeIndexable for Graph>
-1 impl crate::graph_impl::<Ord for EdgeIndex> (derived)
-1 impl crate::graph_impl::<Ord for NodeIndex> (derived)
-1 impl crate::graph_impl::<PartialEq for EdgeIndex> (derived)
 1 impl crate::graph_impl::<PartialEq for EdgeReference>
-1 impl crate::graph_impl::<PartialEq for GraphError> (derived)
-1 impl crate::graph_impl::<PartialEq for NodeIndex> (derived)
-1 impl crate::graph_impl::<PartialOrd for EdgeIndex> (derived)
-1 impl crate::graph_impl::<PartialOrd for NodeIndex> (derived)
-1 impl crate::graph_impl::<StructuralPartialEq for EdgeIndex> (derived)
-1 impl crate::graph_impl::<StructuralPartialEq for GraphError> (derived)
-1 impl crate::graph_impl::<StructuralPartialEq for NodeIndex> (derived)
-1 impl crate::graph_impl::<TrivialClone for GraphError> (derived)
 1 impl crate::graph_impl::<Visitable for Graph>
 1 impl crate::graph_impl::<WalkNeighbors>
-1 impl crate::graph_impl::frozen::<Data for Frozen>
-1 impl crate::graph_impl::frozen::<DataMap for Frozen>
-1 impl crate::graph_impl::frozen::<DataMapMut for Frozen>
 1 impl crate::graph_impl::frozen::<Deref for Frozen>
-1 impl crate::graph_impl::frozen::<EdgeCount for Frozen>
-1 impl crate::graph_impl::frozen::<EdgeIndexable for Frozen>
 2 impl crate::graph_impl::frozen::<Frozen>
-1 impl crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>
 1 impl crate::graph_impl::frozen::<GraphBase for Frozen>
-1 impl crate::graph_impl::frozen::<GraphProp for Frozen>
 1 impl crate::graph_impl::frozen::<Index for Frozen>
 1 impl crate::graph_impl::frozen::<IndexMut for Frozen>
-1 impl crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoEdges for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoNeighbors for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>
-1 impl crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>
-1 impl crate::graph_impl::frozen::<NodeCompactIndexable for Frozen>
-1 impl crate::graph_impl::frozen::<NodeCount for Frozen>
-1 impl crate::graph_impl::frozen::<NodeIndexable for Frozen>
-1 impl crate::graph_impl::frozen::<Visitable for Frozen>
-1 impl crate::graph_impl::stable_graph::<Clone for EdgeIndices> (derived)
 1 impl crate::graph_impl::stable_graph::<Clone for EdgeReference>
-1 impl crate::graph_impl::stable_graph::<Clone for EdgeReferences> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for Edges> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for EdgesConnecting> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for Externals> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for Neighbors> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for NodeIndices> (derived)
-1 impl crate::graph_impl::stable_graph::<Clone for NodeReferences> (derived)
 1 impl crate::graph_impl::stable_graph::<Clone for StableGraph>
 1 impl crate::graph_impl::stable_graph::<Clone for StableGraphEdge>
 1 impl crate::graph_impl::stable_graph::<Clone for StableGraphNode>
 1 impl crate::graph_impl::stable_graph::<Clone for WalkNeighbors>
 1 impl crate::graph_impl::stable_graph::<Copy for EdgeReference>
 1 impl crate::graph_impl::stable_graph::<Data for StableGraph>
-1 impl crate::graph_impl::stable_graph::<Debug for EdgeIndices> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for EdgeReference> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for EdgeReferences> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for Edges> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for EdgesConnecting> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for Externals> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for Neighbors> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for NodeIndices> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for NodeReferences> (derived)
 1 impl crate::graph_impl::stable_graph::<Debug for StableGraph>
-1 impl crate::graph_impl::stable_graph::<Debug for StableGraphEdge> (derived)
-1 impl crate::graph_impl::stable_graph::<Debug for StableGraphNode> (derived)
 1 impl crate::graph_impl::stable_graph::<Default for StableGraph>
 1 impl crate::graph_impl::stable_graph::<DoubleEndedIterator for EdgeIndices>
 1 impl crate::graph_impl::stable_graph::<DoubleEndedIterator for EdgeReferences>
@@ -1050,42 +671,20 @@
 3 impl crate::graph_impl::stable_graph::<StableGraph>
 1 impl crate::graph_impl::stable_graph::<Visitable for StableGraph>
 1 impl crate::graph_impl::stable_graph::<WalkNeighbors>
-1 impl crate::graphmap::<Clone for AllEdges> (derived)
-1 impl crate::graphmap::<Clone for CompactDirection> (derived)
-1 impl crate::graphmap::<Clone for Edges> (derived)
-1 impl crate::graphmap::<Clone for EdgesDirected> (derived)
-1 impl crate::graphmap::<Clone for GraphMap> (derived)
-1 impl crate::graphmap::<Clone for Neighbors> (derived)
-1 impl crate::graphmap::<Clone for NeighborsDirected> (derived)
-1 impl crate::graphmap::<Clone for NodeIdentifiers> (derived)
-1 impl crate::graphmap::<Clone for NodeReferences> (derived)
-1 impl crate::graphmap::<Clone for Nodes> (derived)
 1 impl crate::graphmap::<Clone for Ptr>
 1 impl crate::graphmap::<CompactDirection>
-1 impl crate::graphmap::<Copy for CompactDirection> (derived)
 1 impl crate::graphmap::<Copy for Ptr>
 1 impl crate::graphmap::<Data for GraphMap>
 1 impl crate::graphmap::<DataMap for GraphMap>
-1 impl crate::graphmap::<Debug for AllEdges> (derived)
-1 impl crate::graphmap::<Debug for CompactDirection> (derived)
-1 impl crate::graphmap::<Debug for Edges> (derived)
-1 impl crate::graphmap::<Debug for EdgesDirected> (derived)
 1 impl crate::graphmap::<Debug for GraphMap>
-1 impl crate::graphmap::<Debug for Neighbors> (derived)
-1 impl crate::graphmap::<Debug for NeighborsDirected> (derived)
-1 impl crate::graphmap::<Debug for NodeIdentifiers> (derived)
-1 impl crate::graphmap::<Debug for NodeReferences> (derived)
-1 impl crate::graphmap::<Debug for Nodes> (derived)
 1 impl crate::graphmap::<Debug for Ptr>
 1 impl crate::graphmap::<Default for GraphMap>
 1 impl crate::graphmap::<Deref for Ptr>
 1 impl crate::graphmap::<DoubleEndedIterator for AllEdges>
 1 impl crate::graphmap::<DoubleEndedIterator for AllEdgesMut>
-1 impl crate::graphmap::<DoubleEndedIterator for Nodes>
 1 impl crate::graphmap::<EdgeCount for GraphMap>
 1 impl crate::graphmap::<EdgeIndexable for GraphMap>
 1 impl crate::graphmap::<Eq for Ptr>
-1 impl crate::graphmap::<ExactSizeIterator for Nodes>
 1 impl crate::graphmap::<Extend for GraphMap>
 1 impl crate::graphmap::<From for CompactDirection>
 1 impl crate::graphmap::<From for Direction>
@@ -1112,57 +711,28 @@
 1 impl crate::graphmap::<Iterator for NeighborsDirected>
 1 impl crate::graphmap::<Iterator for NodeIdentifiers>
 1 impl crate::graphmap::<Iterator for NodeReferences>
-1 impl crate::graphmap::<Iterator for Nodes>
 1 impl crate::graphmap::<NodeCompactIndexable for GraphMap>
 1 impl crate::graphmap::<NodeCount for GraphMap>
 1 impl crate::graphmap::<NodeIndexable for GraphMap>
 1 impl crate::graphmap::<NodeTrait for N>
 1 impl crate::graphmap::<Ord for Ptr>
 1 impl crate::graphmap::<PartialEq for CompactDirection>
-1 impl crate::graphmap::<PartialEq for CompactDirection> (derived)
 1 impl crate::graphmap::<PartialEq for Ptr>
 1 impl crate::graphmap::<PartialOrd for Ptr>
-1 impl crate::graphmap::<StructuralPartialEq for CompactDirection> (derived)
-1 impl crate::graphmap::<TrivialClone for CompactDirection> (derived)
 1 impl crate::graphmap::<Visitable for GraphMap>
-1 impl crate::iter_format::<Clone for Format> (derived)
 1 impl crate::iter_format::<Debug for DebugMap>
-1 impl crate::iter_format::<Debug for Format>
 1 impl crate::iter_format::<Debug for NoPretty>
 1 impl crate::iter_format::<Format>
 1 impl crate::iter_format::<IterFormatExt for I>
 1 impl crate::iter_utils::<IterUtilsExt for I>
 1 impl crate::matrix_graph::<Build for MatrixGraph>
-1 impl crate::matrix_graph::<Clone for EdgeReferences> (derived)
-1 impl crate::matrix_graph::<Clone for Edges> (derived)
-1 impl crate::matrix_graph::<Clone for IdIterator> (derived)
-1 impl crate::matrix_graph::<Clone for IdStorage> (derived)
-1 impl crate::matrix_graph::<Clone for MatrixError> (derived)
-1 impl crate::matrix_graph::<Clone for MatrixGraph> (derived)
-1 impl crate::matrix_graph::<Clone for NeighborIterDirection> (derived)
-1 impl crate::matrix_graph::<Clone for Neighbors> (derived)
-1 impl crate::matrix_graph::<Clone for NodeIdentifiers> (derived)
-1 impl crate::matrix_graph::<Clone for NodeReferences> (derived)
-1 impl crate::matrix_graph::<Copy for MatrixError> (derived)
-1 impl crate::matrix_graph::<Copy for NeighborIterDirection> (derived)
 1 impl crate::matrix_graph::<Data for MatrixGraph>
-1 impl crate::matrix_graph::<Debug for EdgeReferences> (derived)
-1 impl crate::matrix_graph::<Debug for Edges> (derived)
-1 impl crate::matrix_graph::<Debug for IdIterator> (derived)
-1 impl crate::matrix_graph::<Debug for IdStorage> (derived)
-1 impl crate::matrix_graph::<Debug for MatrixError> (derived)
-1 impl crate::matrix_graph::<Debug for NeighborIterDirection> (derived)
-1 impl crate::matrix_graph::<Debug for Neighbors> (derived)
-1 impl crate::matrix_graph::<Debug for NodeIdentifiers> (derived)
-1 impl crate::matrix_graph::<Debug for NodeReferences> (derived)
 1 impl crate::matrix_graph::<Default for MatrixGraph>
 1 impl crate::matrix_graph::<Default for NotZero>
 1 impl crate::matrix_graph::<Display for MatrixError>
 1 impl crate::matrix_graph::<EdgeCount for MatrixGraph>
 1 impl crate::matrix_graph::<EdgeReferences>
 1 impl crate::matrix_graph::<Edges>
-1 impl crate::matrix_graph::<Eq for MatrixError> (derived)
-1 impl crate::matrix_graph::<Eq for NeighborIterDirection> (derived)
 1 impl crate::matrix_graph::<Error for MatrixError>
 1 impl crate::matrix_graph::<From for Option>
 1 impl crate::matrix_graph::<GetAdjacencyMatrix for MatrixGraph>
@@ -1193,33 +763,9 @@
 1 impl crate::matrix_graph::<NodeReferences>
 1 impl crate::matrix_graph::<Nullable for NotZero>
 1 impl crate::matrix_graph::<Nullable for Option>
-1 impl crate::matrix_graph::<PartialEq for MatrixError> (derived)
-1 impl crate::matrix_graph::<PartialEq for NeighborIterDirection> (derived)
-1 impl crate::matrix_graph::<StructuralPartialEq for MatrixError> (derived)
-1 impl crate::matrix_graph::<StructuralPartialEq for NeighborIterDirection> (derived)
-1 impl crate::matrix_graph::<TrivialClone for MatrixError> (derived)
-1 impl crate::matrix_graph::<TrivialClone for NeighborIterDirection> (derived)
 1 impl crate::matrix_graph::<Visitable for MatrixGraph>
-1 impl crate::matrix_graph::<Zero for f32>
-1 impl crate::matrix_graph::<Zero for f64>
-1 impl crate::matrix_graph::<Zero for i16>
-1 impl crate::matrix_graph::<Zero for i32>
-1 impl crate::matrix_graph::<Zero for i64>
-1 impl crate::matrix_graph::<Zero for i8>
-1 impl crate::matrix_graph::<Zero for isize>
-1 impl crate::matrix_graph::<Zero for u16>
-1 impl crate::matrix_graph::<Zero for u32>
-1 impl crate::matrix_graph::<Zero for u64>
-1 impl crate::matrix_graph::<Zero for u8>
-1 impl crate::matrix_graph::<Zero for usize>
 1 impl crate::matrix_graph::private::<Sealed for NotZero>
 1 impl crate::matrix_graph::private::<Sealed for Option>
-1 impl crate::scored::<Clone for MaxScored> (derived)
-1 impl crate::scored::<Clone for MinScored> (derived)
-1 impl crate::scored::<Copy for MaxScored> (derived)
-1 impl crate::scored::<Copy for MinScored> (derived)
-1 impl crate::scored::<Debug for MaxScored> (derived)
-1 impl crate::scored::<Debug for MinScored> (derived)
 1 impl crate::scored::<Eq for MaxScored>
 1 impl crate::scored::<Eq for MinScored>
 1 impl crate::scored::<Ord for MaxScored>
@@ -1230,81 +776,21 @@
 1 impl crate::scored::<PartialOrd for MinScored>
 1 impl crate::traits_graph::<GetAdjacencyMatrix for Graph>
 1 impl crate::traits_graph::<GetAdjacencyMatrix for StableGraph>
-1 impl crate::unionfind::<Clone for UnionFind> (derived)
-1 impl crate::unionfind::<Debug for UnionFind> (derived)
 1 impl crate::unionfind::<Default for UnionFind>
 2 impl crate::unionfind::<UnionFind>
-2 impl crate::visit::<Data for &G>
-1 impl crate::visit::<EdgeCount for &G>
-1 impl crate::visit::<EdgeIndexable for &G>
 1 impl crate::visit::<EdgeRef for (N, N, &E)>
-1 impl crate::visit::<GetAdjacencyMatrix for &G>
-2 impl crate::visit::<GraphBase for &G>
-1 impl crate::visit::<GraphProp for &G>
 1 impl crate::visit::<GraphRef for &G>
-1 impl crate::visit::<IntoEdgeReferences for &G>
-1 impl crate::visit::<IntoEdges for &G>
-1 impl crate::visit::<IntoEdgesDirected for &G>
-1 impl crate::visit::<IntoNeighbors for &G>
-1 impl crate::visit::<IntoNeighborsDirected for &G>
-1 impl crate::visit::<IntoNodeIdentifiers for &G>
-1 impl crate::visit::<IntoNodeReferences for &G>
-1 impl crate::visit::<NodeCompactIndexable for &G>
-1 impl crate::visit::<NodeCount for &G>
-1 impl crate::visit::<NodeIndexable for &G>
 1 impl crate::visit::<NodeRef for (Id, &W)>
 1 impl crate::visit::<NodeRef for (Id, ())>
 1 impl crate::visit::<VisitMap for FixedBitSet>
 2 impl crate::visit::<VisitMap for HashSet>
-1 impl crate::visit::<Visitable for &G>
-1 impl crate::visit::dfsvisit::<Clone for Control> (derived)
-1 impl crate::visit::dfsvisit::<Clone for DfsEvent> (derived)
-1 impl crate::visit::dfsvisit::<Clone for Time> (derived)
 1 impl crate::visit::dfsvisit::<Control>
 1 impl crate::visit::dfsvisit::<ControlFlow for ()>
 1 impl crate::visit::dfsvisit::<ControlFlow for Control>
 1 impl crate::visit::dfsvisit::<ControlFlow for Result>
-1 impl crate::visit::dfsvisit::<Copy for Control> (derived)
-1 impl crate::visit::dfsvisit::<Copy for DfsEvent> (derived)
-1 impl crate::visit::dfsvisit::<Copy for Time> (derived)
-1 impl crate::visit::dfsvisit::<Debug for Control> (derived)
-1 impl crate::visit::dfsvisit::<Debug for DfsEvent> (derived)
-1 impl crate::visit::dfsvisit::<Debug for Time> (derived)
 1 impl crate::visit::dfsvisit::<Default for Control>
-1 impl crate::visit::dfsvisit::<Default for Time> (derived)
-1 impl crate::visit::dfsvisit::<Eq for Time> (derived)
-1 impl crate::visit::dfsvisit::<Hash for Time> (derived)
-1 impl crate::visit::dfsvisit::<Ord for Time> (derived)
-1 impl crate::visit::dfsvisit::<PartialEq for Time> (derived)
-1 impl crate::visit::dfsvisit::<PartialOrd for Time> (derived)
-1 impl crate::visit::dfsvisit::<StructuralPartialEq for Time> (derived)
-1 impl crate::visit::dfsvisit::<TrivialClone for Time> (derived)
-1 impl crate::visit::filter::<Clone for EdgeFiltered> (derived)
-1 impl crate::visit::filter::<Clone for EdgeFilteredEdges> (derived)
-1 impl crate::visit::filter::<Clone for EdgeFilteredNeighbors> (derived)
-1 impl crate::visit::filter::<Clone for EdgeFilteredNeighborsDirected> (derived)
-1 impl crate::visit::filter::<Clone for NodeFiltered> (derived)
-1 impl crate::visit::filter::<Clone for NodeFilteredEdgeReferences> (derived)
-1 impl crate::visit::filter::<Clone for NodeFilteredEdges> (derived)
-1 impl crate::visit::filter::<Clone for NodeFilteredNeighbors> (derived)
-1 impl crate::visit::filter::<Clone for NodeFilteredNodes> (derived)
-1 impl crate::visit::filter::<Copy for EdgeFiltered> (derived)
-1 impl crate::visit::filter::<Copy for NodeFiltered> (derived)
-1 impl crate::visit::filter::<Data for EdgeFiltered>
-1 impl crate::visit::filter::<Data for NodeFiltered>
 1 impl crate::visit::filter::<DataMap for NodeFiltered>
-1 impl crate::visit::filter::<Debug for EdgeFiltered> (derived)
-1 impl crate::visit::filter::<Debug for EdgeFilteredEdges> (derived)
-1 impl crate::visit::filter::<Debug for EdgeFilteredNeighbors> (derived)
-1 impl crate::visit::filter::<Debug for EdgeFilteredNeighborsDirected> (derived)
-1 impl crate::visit::filter::<Debug for NodeFiltered> (derived)
-1 impl crate::visit::filter::<Debug for NodeFilteredEdgeReferences> (derived)
-1 impl crate::visit::filter::<Debug for NodeFilteredEdges> (derived)
-1 impl crate::visit::filter::<Debug for NodeFilteredNeighbors> (derived)
-1 impl crate::visit::filter::<Debug for NodeFilteredNodes> (derived)
 1 impl crate::visit::filter::<EdgeFiltered>
-1 impl crate::visit::filter::<EdgeIndexable for EdgeFiltered>
-1 impl crate::visit::filter::<EdgeIndexable for NodeFiltered>
 1 impl crate::visit::filter::<FilterEdge for F>
 1 impl crate::visit::filter::<FilterNode for &FixedBitSet>
 1 impl crate::visit::filter::<FilterNode for &HashSet>
@@ -1313,8 +799,6 @@
 1 impl crate::visit::filter::<FilterNode for HashSet>
 1 impl crate::visit::filter::<GraphBase for EdgeFiltered>
 1 impl crate::visit::filter::<GraphBase for NodeFiltered>
-1 impl crate::visit::filter::<GraphProp for EdgeFiltered>
-1 impl crate::visit::filter::<GraphProp for NodeFiltered>
 1 impl crate::visit::filter::<IntoEdgeReferences for &EdgeFiltered>
 1 impl crate::visit::filter::<IntoEdgeReferences for &NodeFiltered>
 1 impl crate::visit::filter::<IntoEdges for &EdgeFiltered>
@@ -1325,9 +809,7 @@
 1 impl crate::visit::filter::<IntoNeighbors for &NodeFiltered>
 1 impl crate::visit::filter::<IntoNeighborsDirected for &EdgeFiltered>
 1 impl crate::visit::filter::<IntoNeighborsDirected for &NodeFiltered>
-1 impl crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>
 1 impl crate::visit::filter::<IntoNodeIdentifiers for &NodeFiltered>
-1 impl crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>
 1 impl crate::visit::filter::<IntoNodeReferences for &NodeFiltered>
 1 impl crate::visit::filter::<Iterator for EdgeFilteredEdges>
 1 impl crate::visit::filter::<Iterator for EdgeFilteredNeighbors>
@@ -1336,54 +818,20 @@
 1 impl crate::visit::filter::<Iterator for NodeFilteredEdges>
 1 impl crate::visit::filter::<Iterator for NodeFilteredNeighbors>
 1 impl crate::visit::filter::<Iterator for NodeFilteredNodes>
-1 impl crate::visit::filter::<NodeCompactIndexable for EdgeFiltered>
-1 impl crate::visit::filter::<NodeCount for EdgeFiltered>
 1 impl crate::visit::filter::<NodeFiltered>
-1 impl crate::visit::filter::<NodeIndexable for EdgeFiltered>
-1 impl crate::visit::filter::<NodeIndexable for NodeFiltered>
-1 impl crate::visit::filter::<Visitable for EdgeFiltered>
-1 impl crate::visit::filter::<Visitable for NodeFiltered>
-1 impl crate::visit::reversed::<Clone for Reversed> (derived)
-1 impl crate::visit::reversed::<Clone for ReversedEdgeReference> (derived)
-1 impl crate::visit::reversed::<Clone for ReversedEdgeReferences> (derived)
-1 impl crate::visit::reversed::<Clone for ReversedEdges> (derived)
-1 impl crate::visit::reversed::<Copy for Reversed> (derived)
-1 impl crate::visit::reversed::<Copy for ReversedEdgeReference> (derived)
-1 impl crate::visit::reversed::<Data for Reversed>
-1 impl crate::visit::reversed::<Debug for Reversed> (derived)
-1 impl crate::visit::reversed::<Debug for ReversedEdgeReference> (derived)
-1 impl crate::visit::reversed::<Debug for ReversedEdgeReferences> (derived)
-1 impl crate::visit::reversed::<Debug for ReversedEdges> (derived)
-1 impl crate::visit::reversed::<EdgeCount for Reversed>
-1 impl crate::visit::reversed::<EdgeIndexable for Reversed>
 1 impl crate::visit::reversed::<EdgeRef for ReversedEdgeReference>
-1 impl crate::visit::reversed::<GetAdjacencyMatrix for Reversed>
 1 impl crate::visit::reversed::<GraphBase for Reversed>
-1 impl crate::visit::reversed::<GraphProp for Reversed>
 1 impl crate::visit::reversed::<GraphRef for Reversed>
 1 impl crate::visit::reversed::<IntoEdgeReferences for Reversed>
 1 impl crate::visit::reversed::<IntoEdges for Reversed>
 1 impl crate::visit::reversed::<IntoEdgesDirected for Reversed>
 1 impl crate::visit::reversed::<IntoNeighbors for Reversed>
 1 impl crate::visit::reversed::<IntoNeighborsDirected for Reversed>
-1 impl crate::visit::reversed::<IntoNodeIdentifiers for Reversed>
-1 impl crate::visit::reversed::<IntoNodeReferences for Reversed>
 1 impl crate::visit::reversed::<Iterator for ReversedEdgeReferences>
 1 impl crate::visit::reversed::<Iterator for ReversedEdges>
-1 impl crate::visit::reversed::<NodeCompactIndexable for Reversed>
-1 impl crate::visit::reversed::<NodeCount for Reversed>
-1 impl crate::visit::reversed::<NodeIndexable for Reversed>
 1 impl crate::visit::reversed::<ReversedEdgeReference>
 1 impl crate::visit::reversed::<Visitable for Reversed>
 1 impl crate::visit::traversal::<Bfs>
-1 impl crate::visit::traversal::<Clone for Bfs> (derived)
-1 impl crate::visit::traversal::<Clone for Dfs> (derived)
-1 impl crate::visit::traversal::<Clone for DfsPostOrder> (derived)
-1 impl crate::visit::traversal::<Clone for Topo> (derived)
-1 impl crate::visit::traversal::<Clone for WalkerIter> (derived)
-1 impl crate::visit::traversal::<Debug for Dfs> (derived)
-1 impl crate::visit::traversal::<Debug for DfsPostOrder> (derived)
-1 impl crate::visit::traversal::<Debug for WalkerIter> (derived)
 1 impl crate::visit::traversal::<Default for Bfs>
 1 impl crate::visit::traversal::<Default for Dfs>
 1 impl crate::visit::traversal::<Default for DfsPostOrder>
@@ -1398,39 +846,19 @@
 1 impl crate::visit::traversal::<Walker for DfsPostOrder>
 1 impl crate::visit::traversal::<Walker for Topo>
 1 impl crate::visit::traversal::<WalkerIter>
-1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReference> (derived)
-1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReferences> (derived)
-1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdges> (derived)
-1 impl crate::visit::undirected_adaptor::<Clone for UndirectedAdaptor> (derived)
-1 impl crate::visit::undirected_adaptor::<Copy for MaybeReversedEdgeReference> (derived)
-1 impl crate::visit::undirected_adaptor::<Copy for UndirectedAdaptor> (derived)
-1 impl crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReference> (derived)
-1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReferences> (derived)
-1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdges> (derived)
-1 impl crate::visit::undirected_adaptor::<Debug for UndirectedAdaptor> (derived)
 1 impl crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>
-1 impl crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<GraphProp for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<GraphRef for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<IntoEdgeReferences for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<IntoEdges for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<IntoNeighbors for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>
 1 impl crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdgeReferences>
 1 impl crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdges>
-1 impl crate::visit::undirected_adaptor::<NodeCompactIndexable for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<NodeCount for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>
-1 impl crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>
 1 macro crate::acyclic::impl_graph_traits
 1 macro crate::algo::impl_bounded_measure_float
 1 macro crate::algo::impl_bounded_measure_integer
 1 macro crate::algo::impl_positive_measure
 1 macro crate::algo::impl_unit_measure
-1 macro crate::data::DataMap
-1 macro crate::data::DataMapMut
 1 macro crate::data::access0
 1 macro crate::dot::make_config_struct
 1 macro crate::graph_impl::frozen::access0
@@ -1439,23 +867,6 @@
 1 macro crate::macros::iterator_wrap
 1 macro crate::matrix_graph::not_zero_impl
 1 macro crate::matrix_graph::not_zero_impls
-1 macro crate::visit::Data
-1 macro crate::visit::EdgeCount
-1 macro crate::visit::EdgeIndexable
-1 macro crate::visit::GetAdjacencyMatrix
-1 macro crate::visit::GraphBase
-1 macro crate::visit::GraphProp
-1 macro crate::visit::IntoEdgeReferences
-1 macro crate::visit::IntoEdges
-1 macro crate::visit::IntoEdgesDirected
-1 macro crate::visit::IntoNeighbors
-1 macro crate::visit::IntoNeighborsDirected
-1 macro crate::visit::IntoNodeIdentifiers
-1 macro crate::visit::IntoNodeReferences
-1 macro crate::visit::NodeCompactIndexable
-1 macro crate::visit::NodeCount
-1 macro crate::visit::NodeIndexable
-1 macro crate::visit::Visitable
 1 macro crate::visit::dfsvisit::try_control
 1 macro crate::visit::filter::access0
 1 macro crate::visit::macros::delegate_impl
@@ -1466,25 +877,15 @@
 1 macro crate::visit::macros::trait_template
 1 macro crate::visit::reversed::access0
 1 macro crate::visit::undirected_adaptor::access0
-1 method crate::<Clone for Directed>::clone (derived)
-1 method crate::<Clone for Direction>::clone (derived)
-1 method crate::<Clone for Undirected>::clone (derived)
-1 method crate::<Debug for Directed>::fmt (derived)
-1 method crate::<Debug for Direction>::fmt (derived)
-1 method crate::<Debug for Undirected>::fmt (derived)
 1 method crate::<Direction>::index
 1 method crate::<Direction>::opposite
 1 method crate::<EdgeType for Directed>::is_directed
 1 method crate::<EdgeType for Undirected>::is_directed
-1 method crate::<Hash for Direction>::hash (derived)
 1 method crate::<IntoWeightedEdge for &(Ix, Ix)>::into_weighted_edge
 1 method crate::<IntoWeightedEdge for &(Ix, Ix, E)>::into_weighted_edge
 1 method crate::<IntoWeightedEdge for (Ix, Ix)>::into_weighted_edge
 1 method crate::<IntoWeightedEdge for (Ix, Ix, &E)>::into_weighted_edge
 1 method crate::<IntoWeightedEdge for (Ix, Ix, E)>::into_weighted_edge
-1 method crate::<Ord for Direction>::cmp (derived)
-1 method crate::<PartialEq for Direction>::eq (derived)
-1 method crate::<PartialOrd for Direction>::partial_cmp (derived)
 1 method crate::EdgeType::is_directed
 1 method crate::IntoWeightedEdge::into_weighted_edge
 1 method crate::acyclic::<Acyclic>::causal_cones
@@ -1497,8 +898,6 @@
 1 method crate::acyclic::<Acyclic>::nodes_iter
 1 method crate::acyclic::<Acyclic>::past_cone
 1 method crate::acyclic::<Acyclic>::range
-2 method crate::acyclic::<Acyclic>::remove_edge
-2 method crate::acyclic::<Acyclic>::remove_node
 1 method crate::acyclic::<Acyclic>::try_add_edge
 1 method crate::acyclic::<Acyclic>::try_from_graph
 1 method crate::acyclic::<Acyclic>::try_update_edge
@@ -1506,15 +905,11 @@
 1 method crate::acyclic::<Build for Acyclic>::add_edge
 1 method crate::acyclic::<Build for Acyclic>::add_node
 1 method crate::acyclic::<Build for Acyclic>::update_edge
-1 method crate::acyclic::<Clone for Acyclic>::clone (derived)
-1 method crate::acyclic::<Clone for AcyclicEdgeError>::clone (derived)
 1 method crate::acyclic::<Create for Acyclic>::with_capacity
 1 method crate::acyclic::<DataMap for Acyclic>::edge_weight
 1 method crate::acyclic::<DataMap for Acyclic>::node_weight
 1 method crate::acyclic::<DataMapMut for Acyclic>::edge_weight_mut
 1 method crate::acyclic::<DataMapMut for Acyclic>::node_weight_mut
-1 method crate::acyclic::<Debug for Acyclic>::fmt (derived)
-1 method crate::acyclic::<Debug for AcyclicEdgeError>::fmt (derived)
 1 method crate::acyclic::<Default for Acyclic>::default
 1 method crate::acyclic::<Deref for Acyclic>::deref
 1 method crate::acyclic::<EdgeCount for Acyclic>::edge_count
@@ -1524,31 +919,16 @@
 1 method crate::acyclic::<From for AcyclicEdgeError>::from
 1 method crate::acyclic::<GetAdjacencyMatrix for Acyclic>::adjacency_matrix
 1 method crate::acyclic::<GetAdjacencyMatrix for Acyclic>::is_adjacent
-2 method crate::acyclic::<IntoEdgeReferences for &Acyclic>::edge_references
-2 method crate::acyclic::<IntoEdges for &Acyclic>::edges
-2 method crate::acyclic::<IntoEdgesDirected for &Acyclic>::edges_directed
-2 method crate::acyclic::<IntoNeighbors for &Acyclic>::neighbors
-2 method crate::acyclic::<IntoNeighborsDirected for &Acyclic>::neighbors_directed
-2 method crate::acyclic::<IntoNodeIdentifiers for &Acyclic>::node_identifiers
-2 method crate::acyclic::<IntoNodeReferences for &Acyclic>::node_references
 1 method crate::acyclic::<NodeCount for Acyclic>::node_count
 1 method crate::acyclic::<NodeIndexable for Acyclic>::from_index
 1 method crate::acyclic::<NodeIndexable for Acyclic>::node_bound
 1 method crate::acyclic::<NodeIndexable for Acyclic>::to_index
-1 method crate::acyclic::<PartialEq for AcyclicEdgeError>::eq (derived)
-2 method crate::acyclic::<TryFrom for Acyclic>::try_from
 1 method crate::acyclic::<Visitable for Acyclic>::reset_map
 1 method crate::acyclic::<Visitable for Acyclic>::visit_map
 1 method crate::acyclic::order_map::<Acyclic>::at_position
 1 method crate::acyclic::order_map::<Acyclic>::get_position
-1 method crate::acyclic::order_map::<Clone for OrderMap>::clone (derived)
-1 method crate::acyclic::order_map::<Clone for TopologicalPosition>::clone (derived)
 1 method crate::acyclic::order_map::<Debug for OrderMap>::fmt
-1 method crate::acyclic::order_map::<Debug for TopologicalPosition>::fmt (derived)
 1 method crate::acyclic::order_map::<Default for OrderMap>::default
-1 method crate::acyclic::order_map::<Default for TopologicalPosition>::default (derived)
-1 method crate::acyclic::order_map::<Eq for TopologicalPosition>::assert_fields_are_eq (derived)
-1 method crate::acyclic::order_map::<Ord for TopologicalPosition>::cmp (derived)
 1 method crate::acyclic::order_map::<OrderMap>::add_node
 1 method crate::acyclic::order_map::<OrderMap>::at_position
 1 method crate::acyclic::order_map::<OrderMap>::get_position
@@ -1558,73 +938,31 @@
 1 method crate::acyclic::order_map::<OrderMap>::set_position
 1 method crate::acyclic::order_map::<OrderMap>::try_from_graph
 1 method crate::acyclic::order_map::<OrderMap>::with_capacity
-1 method crate::acyclic::order_map::<PartialEq for TopologicalPosition>::eq (derived)
-1 method crate::acyclic::order_map::<PartialOrd for TopologicalPosition>::partial_cmp (derived)
 1 method crate::adj::<Build for List>::add_edge
 1 method crate::adj::<Build for List>::add_node
 1 method crate::adj::<Build for List>::update_edge
-1 method crate::adj::<Clone for EdgeIndex>::clone (derived)
-1 method crate::adj::<Clone for EdgeIndices>::clone (derived)
 1 method crate::adj::<Clone for EdgeReference>::clone
 1 method crate::adj::<Clone for EdgeReferences>::clone
-1 method crate::adj::<Clone for List>::clone (derived)
-1 method crate::adj::<Clone for Neighbors>::clone (derived)
-1 method crate::adj::<Clone for NodeIndices>::clone (derived)
-1 method crate::adj::<Clone for OutgoingEdgeIndices>::clone (derived)
-1 method crate::adj::<Clone for OutgoingEdgeReferences>::clone (derived)
-1 method crate::adj::<Clone for WSuc>::clone (derived)
 1 method crate::adj::<DataMap for List>::edge_weight
 1 method crate::adj::<DataMap for List>::node_weight
 1 method crate::adj::<DataMapMut for List>::edge_weight_mut
 1 method crate::adj::<DataMapMut for List>::node_weight_mut
-1 method crate::adj::<Debug for EdgeIndex>::fmt (derived)
-1 method crate::adj::<Debug for EdgeIndices>::fmt (derived)
-1 method crate::adj::<Debug for EdgeReference>::fmt (derived)
 1 method crate::adj::<Debug for EdgeReferences>::fmt
 1 method crate::adj::<Debug for List>::fmt
-1 method crate::adj::<Debug for Neighbors>::fmt (derived)
-1 method crate::adj::<Debug for NodeIndices>::fmt (derived)
-1 method crate::adj::<Debug for OutgoingEdgeIndices>::fmt (derived)
-1 method crate::adj::<Debug for OutgoingEdgeReferences>::fmt (derived)
-1 method crate::adj::<Debug for WSuc>::fmt (derived)
-1 method crate::adj::<Default for List>::default (derived)
-1 method crate::adj::<DoubleEndedIterator for Neighbors>::next_back
-1 method crate::adj::<DoubleEndedIterator for Neighbors>::rfind
-1 method crate::adj::<DoubleEndedIterator for Neighbors>::rfold
-1 method crate::adj::<DoubleEndedIterator for NodeIndices>::next_back
-1 method crate::adj::<DoubleEndedIterator for NodeIndices>::rfind
-1 method crate::adj::<DoubleEndedIterator for NodeIndices>::rfold
 1 method crate::adj::<EdgeCount for List>::edge_count
 1 method crate::adj::<EdgeRef for EdgeReference>::id
 1 method crate::adj::<EdgeRef for EdgeReference>::source
 1 method crate::adj::<EdgeRef for EdgeReference>::target
 1 method crate::adj::<EdgeRef for EdgeReference>::weight
-1 method crate::adj::<Eq for EdgeIndex>::assert_fields_are_eq (derived)
-1 method crate::adj::<Eq for EdgeReference>::assert_fields_are_eq (derived)
-1 method crate::adj::<Eq for WSuc>::assert_fields_are_eq (derived)
-1 method crate::adj::<ExactSizeIterator for Neighbors>::len
-1 method crate::adj::<ExactSizeIterator for NodeIndices>::len
 1 method crate::adj::<GetAdjacencyMatrix for List>::adjacency_matrix
 1 method crate::adj::<GetAdjacencyMatrix for List>::is_adjacent
 1 method crate::adj::<GraphProp for List>::is_directed
-1 method crate::adj::<Hash for EdgeIndex>::hash (derived)
-1 method crate::adj::<Hash for WSuc>::hash (derived)
 1 method crate::adj::<IntoEdgeReferences for &List>::edge_references
 1 method crate::adj::<IntoEdges for &List>::edges
 1 method crate::adj::<IntoNeighbors for &List>::neighbors
 1 method crate::adj::<IntoNodeIdentifiers for &List>::node_identifiers
 1 method crate::adj::<IntoNodeReferences for &List>::node_references
 1 method crate::adj::<Iterator for EdgeIndices>::next
-1 method crate::adj::<Iterator for EdgeReferences>::next
-1 method crate::adj::<Iterator for EdgeReferences>::size_hint
-1 method crate::adj::<Iterator for Neighbors>::next
-1 method crate::adj::<Iterator for Neighbors>::size_hint
-1 method crate::adj::<Iterator for NodeIndices>::next
-1 method crate::adj::<Iterator for NodeIndices>::size_hint
-1 method crate::adj::<Iterator for OutgoingEdgeIndices>::next
-1 method crate::adj::<Iterator for OutgoingEdgeIndices>::size_hint
-1 method crate::adj::<Iterator for OutgoingEdgeReferences>::next
-1 method crate::adj::<Iterator for OutgoingEdgeReferences>::size_hint
 1 method crate::adj::<List>::add_edge
 1 method crate::adj::<List>::add_node
 1 method crate::adj::<List>::add_node_from_edges
@@ -1647,94 +985,9 @@
 1 method crate::adj::<NodeIndexable for List>::to_index
 1 method crate::adj::<NodeRef for NodeIndex>::id
 1 method crate::adj::<NodeRef for NodeIndex>::weight
-1 method crate::adj::<Ord for EdgeIndex>::cmp (derived)
-1 method crate::adj::<Ord for EdgeReference>::cmp (derived)
-1 method crate::adj::<Ord for WSuc>::cmp (derived)
-1 method crate::adj::<PartialEq for EdgeIndex>::eq (derived)
-1 method crate::adj::<PartialEq for EdgeReference>::eq (derived)
-1 method crate::adj::<PartialEq for WSuc>::eq (derived)
-1 method crate::adj::<PartialOrd for EdgeIndex>::partial_cmp (derived)
-1 method crate::adj::<PartialOrd for EdgeReference>::partial_cmp (derived)
-1 method crate::adj::<PartialOrd for WSuc>::partial_cmp (derived)
 1 method crate::adj::<Visitable for List>::reset_map
 1 method crate::adj::<Visitable for List>::visit_map
-1 method crate::algo::<BoundedMeasure for f32>::from_f32
-1 method crate::algo::<BoundedMeasure for f32>::from_f64
-1 method crate::algo::<BoundedMeasure for f32>::max
-1 method crate::algo::<BoundedMeasure for f32>::min
-1 method crate::algo::<BoundedMeasure for f32>::overflowing_add
-1 method crate::algo::<BoundedMeasure for f64>::from_f32
-1 method crate::algo::<BoundedMeasure for f64>::from_f64
-1 method crate::algo::<BoundedMeasure for f64>::max
-1 method crate::algo::<BoundedMeasure for f64>::min
-1 method crate::algo::<BoundedMeasure for f64>::overflowing_add
-1 method crate::algo::<BoundedMeasure for i128>::from_f32
-1 method crate::algo::<BoundedMeasure for i128>::from_f64
-1 method crate::algo::<BoundedMeasure for i128>::max
-1 method crate::algo::<BoundedMeasure for i128>::min
-1 method crate::algo::<BoundedMeasure for i128>::overflowing_add
-1 method crate::algo::<BoundedMeasure for i16>::from_f32
-1 method crate::algo::<BoundedMeasure for i16>::from_f64
-1 method crate::algo::<BoundedMeasure for i16>::max
-1 method crate::algo::<BoundedMeasure for i16>::min
-1 method crate::algo::<BoundedMeasure for i16>::overflowing_add
-1 method crate::algo::<BoundedMeasure for i32>::from_f32
-1 method crate::algo::<BoundedMeasure for i32>::from_f64
-1 method crate::algo::<BoundedMeasure for i32>::max
-1 method crate::algo::<BoundedMeasure for i32>::min
-1 method crate::algo::<BoundedMeasure for i32>::overflowing_add
-1 method crate::algo::<BoundedMeasure for i64>::from_f32
-1 method crate::algo::<BoundedMeasure for i64>::from_f64
-1 method crate::algo::<BoundedMeasure for i64>::max
-1 method crate::algo::<BoundedMeasure for i64>::min
-1 method crate::algo::<BoundedMeasure for i64>::overflowing_add
-1 method crate::algo::<BoundedMeasure for i8>::from_f32
-1 method crate::algo::<BoundedMeasure for i8>::from_f64
-1 method crate::algo::<BoundedMeasure for i8>::max
-1 method crate::algo::<BoundedMeasure for i8>::min
-1 method crate::algo::<BoundedMeasure for i8>::overflowing_add
-1 method crate::algo::<BoundedMeasure for isize>::from_f32
-1 method crate::algo::<BoundedMeasure for isize>::from_f64
-1 method crate::algo::<BoundedMeasure for isize>::max
-1 method crate::algo::<BoundedMeasure for isize>::min
-1 method crate::algo::<BoundedMeasure for isize>::overflowing_add
-1 method crate::algo::<BoundedMeasure for u128>::from_f32
-1 method crate::algo::<BoundedMeasure for u128>::from_f64
-1 method crate::algo::<BoundedMeasure for u128>::max
-1 method crate::algo::<BoundedMeasure for u128>::min
-1 method crate::algo::<BoundedMeasure for u128>::overflowing_add
-1 method crate::algo::<BoundedMeasure for u16>::from_f32
-1 method crate::algo::<BoundedMeasure for u16>::from_f64
-1 method crate::algo::<BoundedMeasure for u16>::max
-1 method crate::algo::<BoundedMeasure for u16>::min
-1 method crate::algo::<BoundedMeasure for u16>::overflowing_add
-1 method crate::algo::<BoundedMeasure for u32>::from_f32
-1 method crate::algo::<BoundedMeasure for u32>::from_f64
-1 method crate::algo::<BoundedMeasure for u32>::max
-1 method crate::algo::<BoundedMeasure for u32>::min
-1 method crate::algo::<BoundedMeasure for u32>::overflowing_add
-1 method crate::algo::<BoundedMeasure for u64>::from_f32
-1 method crate::algo::<BoundedMeasure for u64>::from_f64
-1 method crate::algo::<BoundedMeasure for u64>::max
-1 method crate::algo::<BoundedMeasure for u64>::min
-1 method crate::algo::<BoundedMeasure for u64>::overflowing_add
-1 method crate::algo::<BoundedMeasure for u8>::from_f32
-1 method crate::algo::<BoundedMeasure for u8>::from_f64
-1 method crate::algo::<BoundedMeasure for u8>::max
-1 method crate::algo::<BoundedMeasure for u8>::min
-1 method crate::algo::<BoundedMeasure for u8>::overflowing_add
-1 method crate::algo::<BoundedMeasure for usize>::from_f32
-1 method crate::algo::<BoundedMeasure for usize>::from_f64
-1 method crate::algo::<BoundedMeasure for usize>::max
-1 method crate::algo::<BoundedMeasure for usize>::min
-1 method crate::algo::<BoundedMeasure for usize>::overflowing_add
-1 method crate::algo::<Clone for Cycle>::clone (derived)
-1 method crate::algo::<Clone for DfsSpace>::clone (derived)
-1 method crate::algo::<Clone for NegativeCycle>::clone (derived)
 1 method crate::algo::<Cycle>::node_id
-1 method crate::algo::<Debug for Cycle>::fmt (derived)
-1 method crate::algo::<Debug for DfsSpace>::fmt (derived)
-1 method crate::algo::<Debug for NegativeCycle>::fmt (derived)
 1 method crate::algo::<Default for DfsSpace>::default
 1 method crate::algo::<DfsSpace>::new
 1 method crate::algo::<FloatMeasure for f32>::from_f32
@@ -1745,36 +998,6 @@
 1 method crate::algo::<FloatMeasure for f64>::from_f64
 1 method crate::algo::<FloatMeasure for f64>::infinite
 1 method crate::algo::<FloatMeasure for f64>::zero
-1 method crate::algo::<PartialEq for Cycle>::eq (derived)
-1 method crate::algo::<PartialEq for NegativeCycle>::eq (derived)
-1 method crate::algo::<PositiveMeasure for f32>::max
-1 method crate::algo::<PositiveMeasure for f32>::zero
-1 method crate::algo::<PositiveMeasure for f64>::max
-1 method crate::algo::<PositiveMeasure for f64>::zero
-1 method crate::algo::<PositiveMeasure for u128>::max
-1 method crate::algo::<PositiveMeasure for u128>::zero
-1 method crate::algo::<PositiveMeasure for u16>::max
-1 method crate::algo::<PositiveMeasure for u16>::zero
-1 method crate::algo::<PositiveMeasure for u32>::max
-1 method crate::algo::<PositiveMeasure for u32>::zero
-1 method crate::algo::<PositiveMeasure for u64>::max
-1 method crate::algo::<PositiveMeasure for u64>::zero
-1 method crate::algo::<PositiveMeasure for u8>::max
-1 method crate::algo::<PositiveMeasure for u8>::zero
-1 method crate::algo::<PositiveMeasure for usize>::max
-1 method crate::algo::<PositiveMeasure for usize>::zero
-1 method crate::algo::<UnitMeasure for f32>::default_tol
-1 method crate::algo::<UnitMeasure for f32>::from_f32
-1 method crate::algo::<UnitMeasure for f32>::from_f64
-1 method crate::algo::<UnitMeasure for f32>::from_usize
-1 method crate::algo::<UnitMeasure for f32>::one
-1 method crate::algo::<UnitMeasure for f32>::zero
-1 method crate::algo::<UnitMeasure for f64>::default_tol
-1 method crate::algo::<UnitMeasure for f64>::from_f32
-1 method crate::algo::<UnitMeasure for f64>::from_f64
-1 method crate::algo::<UnitMeasure for f64>::from_usize
-1 method crate::algo::<UnitMeasure for f64>::one
-1 method crate::algo::<UnitMeasure for f64>::zero
 1 method crate::algo::BoundedMeasure::from_f32
 1 method crate::algo::BoundedMeasure::from_f64
 1 method crate::algo::BoundedMeasure::max
@@ -1796,14 +1019,6 @@
 1 method crate::algo::astar::<PathTracker>::new
 1 method crate::algo::astar::<PathTracker>::reconstruct_path_to
 1 method crate::algo::astar::<PathTracker>::set_predecessor
-1 method crate::algo::bellman_ford::<Clone for Paths>::clone (derived)
-1 method crate::algo::bellman_ford::<Debug for Paths>::fmt (derived)
-1 method crate::algo::dominators::<Clone for DominatedByIter>::clone (derived)
-1 method crate::algo::dominators::<Clone for Dominators>::clone (derived)
-1 method crate::algo::dominators::<Clone for DominatorsIter>::clone (derived)
-1 method crate::algo::dominators::<Debug for DominatedByIter>::fmt (derived)
-1 method crate::algo::dominators::<Debug for Dominators>::fmt (derived)
-1 method crate::algo::dominators::<Debug for DominatorsIter>::fmt (derived)
 1 method crate::algo::dominators::<Dominators>::dominators
 1 method crate::algo::dominators::<Dominators>::immediate_dominator
 1 method crate::algo::dominators::<Dominators>::immediately_dominated_by
@@ -1815,17 +1030,8 @@
 1 method crate::algo::feedback_arc_set::<Buckets>::suitable_bucket
 1 method crate::algo::feedback_arc_set::<Buckets>::trim_bucket_list
 1 method crate::algo::feedback_arc_set::<Buckets>::update_neighbour_node_buckets
-1 method crate::algo::feedback_arc_set::<Clone for FasNodeIndex>::clone (derived)
-1 method crate::algo::feedback_arc_set::<Debug for Buckets>::fmt (derived)
-1 method crate::algo::feedback_arc_set::<Debug for FasNode>::fmt (derived)
-1 method crate::algo::feedback_arc_set::<Debug for FasNodeContainer>::fmt (derived)
-1 method crate::algo::feedback_arc_set::<Debug for FasNodeIndex>::fmt (derived)
 1 method crate::algo::feedback_arc_set::<Index for FasNodeContainer>::index
 1 method crate::algo::feedback_arc_set::<IndexMut for FasNodeContainer>::index_mut
-1 method crate::algo::feedback_arc_set::<PartialEq for FasNodeIndex>::eq (derived)
-1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedList>::fmt (derived)
-1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListEntry>::fmt (derived)
-1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListPosition>::fmt (derived)
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedList>::new
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedList>::pop
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedList>::push_front
@@ -1835,16 +1041,9 @@
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedListEntry>::is_in_list
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedListEntry>::new
 1 method crate::algo::feedback_arc_set::linked_list::<LinkedListEntry>::pos_mut
-1 method crate::algo::feedback_arc_set::linked_list::<PartialEq for LinkedList>::eq (derived)
-1 method crate::algo::isomorphism::matching::<Clone for Frame>::clone (derived)
-1 method crate::algo::isomorphism::matching::<Clone for OpenList>::clone (derived)
-1 method crate::algo::isomorphism::matching::<Debug for Frame>::fmt (derived)
-1 method crate::algo::isomorphism::matching::<Debug for OpenList>::fmt (derived)
 1 method crate::algo::isomorphism::matching::<GraphMatcher>::new
 1 method crate::algo::isomorphism::matching::<Iterator for GraphMatcher>::next
 1 method crate::algo::isomorphism::matching::<Iterator for GraphMatcher>::size_hint
-1 method crate::algo::isomorphism::matching::<PartialEq for Frame>::eq (derived)
-1 method crate::algo::isomorphism::matching::<PartialEq for OpenList>::eq (derived)
 1 method crate::algo::isomorphism::semantic::<EdgeMatcher for F>::enabled
 1 method crate::algo::isomorphism::semantic::<EdgeMatcher for F>::eq
 1 method crate::algo::isomorphism::semantic::<EdgeMatcher for NoSemanticMatch>::enabled
@@ -1857,7 +1056,6 @@
 1 method crate::algo::isomorphism::semantic::EdgeMatcher::eq
 1 method crate::algo::isomorphism::semantic::NodeMatcher::enabled
 1 method crate::algo::isomorphism::semantic::NodeMatcher::eq
-1 method crate::algo::isomorphism::state::<Debug for Vf2State>::fmt (derived)
 1 method crate::algo::isomorphism::state::<Vf2State>::is_complete
 1 method crate::algo::isomorphism::state::<Vf2State>::new
 1 method crate::algo::isomorphism::state::<Vf2State>::next_in_index
@@ -1865,8 +1063,6 @@
 1 method crate::algo::isomorphism::state::<Vf2State>::next_rest_index
 1 method crate::algo::isomorphism::state::<Vf2State>::pop_mapping
 1 method crate::algo::isomorphism::state::<Vf2State>::push_mapping
-1 method crate::algo::matching::<Clone for Label>::clone (derived)
-1 method crate::algo::matching::<Default for Label>::default (derived)
 1 method crate::algo::matching::<Iterator for MatchedEdges>::next
 1 method crate::algo::matching::<Iterator for MatchedNodes>::next
 1 method crate::algo::matching::<Label>::is_flagged
@@ -1887,29 +1083,15 @@
 1 method crate::algo::matching::<WithDummy for G>::try_from_index
 1 method crate::algo::matching::WithDummy::dummy_idx
 1 method crate::algo::matching::WithDummy::try_from_index
-1 method crate::algo::min_spanning_tree::<Clone for MinSpanningTree>::clone (derived)
-1 method crate::algo::min_spanning_tree::<Clone for MinSpanningTreePrim>::clone (derived)
-1 method crate::algo::min_spanning_tree::<Debug for MinSpanningTree>::fmt (derived)
-1 method crate::algo::min_spanning_tree::<Debug for MinSpanningTreePrim>::fmt (derived)
 1 method crate::algo::min_spanning_tree::<Iterator for MinSpanningTree>::next
 1 method crate::algo::min_spanning_tree::<Iterator for MinSpanningTreePrim>::next
-1 method crate::algo::scc::tarjan_scc::<Clone for NodeData>::clone (derived)
-1 method crate::algo::scc::tarjan_scc::<Debug for NodeData>::fmt (derived)
-1 method crate::algo::scc::tarjan_scc::<Debug for TarjanScc>::fmt (derived)
 1 method crate::algo::scc::tarjan_scc::<Default for TarjanScc>::default
 1 method crate::algo::scc::tarjan_scc::<TarjanScc>::new
 1 method crate::algo::scc::tarjan_scc::<TarjanScc>::node_component_index
 1 method crate::algo::scc::tarjan_scc::<TarjanScc>::run
 1 method crate::algo::scc::tarjan_scc::<TarjanScc>::visit
 1 method crate::csr::<Clone for Csr>::clone
-1 method crate::csr::<Clone for CsrError>::clone (derived)
 1 method crate::csr::<Clone for EdgeReference>::clone
-1 method crate::csr::<Clone for EdgeReferences>::clone (derived)
-1 method crate::csr::<Clone for Edges>::clone (derived)
-1 method crate::csr::<Clone for EdgesNotSorted>::clone (derived)
-1 method crate::csr::<Clone for Neighbors>::clone (derived)
-1 method crate::csr::<Clone for NodeIdentifiers>::clone (derived)
-1 method crate::csr::<Clone for NodeReferences>::clone (derived)
 1 method crate::csr::<Csr>::add_edge
 1 method crate::csr::<Csr>::add_edge_
 1 method crate::csr::<Csr>::add_node
@@ -1929,15 +1111,6 @@
 1 method crate::csr::<Csr>::out_degree
 1 method crate::csr::<Csr>::try_add_edge
 1 method crate::csr::<Csr>::with_nodes
-1 method crate::csr::<Debug for Csr>::fmt (derived)
-1 method crate::csr::<Debug for CsrError>::fmt (derived)
-1 method crate::csr::<Debug for EdgeReference>::fmt (derived)
-1 method crate::csr::<Debug for EdgeReferences>::fmt (derived)
-1 method crate::csr::<Debug for Edges>::fmt (derived)
-1 method crate::csr::<Debug for EdgesNotSorted>::fmt (derived)
-1 method crate::csr::<Debug for Neighbors>::fmt (derived)
-1 method crate::csr::<Debug for NodeIdentifiers>::fmt (derived)
-1 method crate::csr::<Debug for NodeReferences>::fmt (derived)
 1 method crate::csr::<Default for Csr>::default
 1 method crate::csr::<Display for CsrError>::fmt
 1 method crate::csr::<DoubleEndedIterator for NodeReferences>::next_back
@@ -1947,7 +1120,6 @@
 1 method crate::csr::<EdgeRef for EdgeReference>::target
 1 method crate::csr::<EdgeRef for EdgeReference>::weight
 1 method crate::csr::<EdgeReference>::weight
-1 method crate::csr::<Eq for CsrError>::assert_fields_are_eq (derived)
 1 method crate::csr::<GetAdjacencyMatrix for &Csr>::adjacency_matrix
 1 method crate::csr::<GetAdjacencyMatrix for &Csr>::is_adjacent
 1 method crate::csr::<Index for Csr>::index
@@ -1970,7 +1142,6 @@
 1 method crate::csr::<NodeIndexable for Csr>::from_index
 1 method crate::csr::<NodeIndexable for Csr>::node_bound
 1 method crate::csr::<NodeIndexable for Csr>::to_index
-1 method crate::csr::<PartialEq for CsrError>::eq (derived)
 1 method crate::csr::<Visitable for Csr>::reset_map
 1 method crate::csr::<Visitable for Csr>::visit_map
 1 method crate::data::<Build for Graph>::add_edge
@@ -1982,52 +1153,29 @@
 1 method crate::data::<Build for StableGraph>::add_edge
 1 method crate::data::<Build for StableGraph>::add_node
 1 method crate::data::<Build for StableGraph>::update_edge
-1 method crate::data::<Clone for Element>::clone (derived)
-1 method crate::data::<Clone for FilterElements>::clone (derived)
 1 method crate::data::<Create for Graph>::with_capacity
 1 method crate::data::<Create for GraphMap>::with_capacity
 1 method crate::data::<Create for StableGraph>::with_capacity
-2 method crate::data::<DataMap for &G>::edge_weight
-2 method crate::data::<DataMap for &G>::node_weight
 1 method crate::data::<DataMap for Graph>::edge_weight
 1 method crate::data::<DataMap for Graph>::node_weight
-1 method crate::data::<DataMap for Reversed>::edge_weight
-1 method crate::data::<DataMap for Reversed>::node_weight
 1 method crate::data::<DataMap for StableGraph>::edge_weight
 1 method crate::data::<DataMap for StableGraph>::node_weight
-1 method crate::data::<DataMapMut for &G>::edge_weight_mut
-1 method crate::data::<DataMapMut for &G>::node_weight_mut
 1 method crate::data::<DataMapMut for Graph>::edge_weight_mut
 1 method crate::data::<DataMapMut for Graph>::node_weight_mut
-1 method crate::data::<DataMapMut for Reversed>::edge_weight_mut
-1 method crate::data::<DataMapMut for Reversed>::node_weight_mut
 1 method crate::data::<DataMapMut for StableGraph>::edge_weight_mut
 1 method crate::data::<DataMapMut for StableGraph>::node_weight_mut
-1 method crate::data::<Debug for Element>::fmt (derived)
-1 method crate::data::<Debug for FilterElements>::fmt (derived)
-1 method crate::data::<Eq for Element>::assert_fields_are_eq (derived)
 1 method crate::data::<FromElements for Graph>::from_elements
 1 method crate::data::<FromElements for GraphMap>::from_elements
 1 method crate::data::<FromElements for StableGraph>::from_elements
 1 method crate::data::<Iterator for FilterElements>::next
 1 method crate::data::<Iterator for FilterElements>::size_hint
-1 method crate::data::<PartialEq for Element>::eq (derived)
 1 method crate::data::Build::add_edge
 1 method crate::data::Build::add_node
 1 method crate::data::Build::update_edge
 1 method crate::data::Create::with_capacity
-1 method crate::data::DataMap::edge_weight
-1 method crate::data::DataMap::node_weight
-1 method crate::data::DataMapMut::edge_weight_mut
-1 method crate::data::DataMapMut::node_weight_mut
 1 method crate::data::ElementIterator::filter_elements
 1 method crate::data::FromElements::from_elements
-1 method crate::dot::<Clone for RankDir>::clone (derived)
-1 method crate::dot::<Configs>::extract
-1 method crate::dot::<Debug for Config>::fmt (derived)
 1 method crate::dot::<Debug for Dot>::fmt
-1 method crate::dot::<Debug for RankDir>::fmt (derived)
-1 method crate::dot::<Default for Configs>::default (derived)
 1 method crate::dot::<Display for Dot>::fmt
 1 method crate::dot::<Display for Escaped>::fmt
 1 method crate::dot::<Display for FnFmt>::fmt
@@ -2035,10 +1183,7 @@
 1 method crate::dot::<Dot>::new
 1 method crate::dot::<Dot>::with_attr_getters
 1 method crate::dot::<Dot>::with_config
-1 method crate::dot::<Eq for Config>::assert_fields_are_eq (derived)
 1 method crate::dot::<LowerHex for Dot>::fmt
-1 method crate::dot::<PartialEq for Config>::eq (derived)
-1 method crate::dot::<PartialEq for RankDir>::eq (derived)
 1 method crate::dot::<UpperHex for Dot>::fmt
 1 method crate::dot::<Write for Escaper>::write_char
 1 method crate::dot::<Write for Escaper>::write_str
@@ -2054,43 +1199,15 @@
 1 method crate::graph6::graph6_encoder::<ToGraph6 for MatrixGraph>::graph6_string
 1 method crate::graph6::graph6_encoder::<ToGraph6 for StableGraph>::graph6_string
 1 method crate::graph6::graph6_encoder::ToGraph6::graph6_string
-1 method crate::graph_impl::<Clone for Edge>::clone
-1 method crate::graph_impl::<Clone for EdgeIndex>::clone (derived)
-1 method crate::graph_impl::<Clone for EdgeIndices>::clone (derived)
 1 method crate::graph_impl::<Clone for EdgeReference>::clone
-1 method crate::graph_impl::<Clone for EdgeReferences>::clone (derived)
 1 method crate::graph_impl::<Clone for Edges>::clone
-1 method crate::graph_impl::<Clone for EdgesConnecting>::clone (derived)
-1 method crate::graph_impl::<Clone for Externals>::clone (derived)
 1 method crate::graph_impl::<Clone for Graph>::clone
 1 method crate::graph_impl::<Clone for Graph>::clone_from
-1 method crate::graph_impl::<Clone for GraphError>::clone (derived)
-1 method crate::graph_impl::<Clone for Neighbors>::clone
-1 method crate::graph_impl::<Clone for Node>::clone
-1 method crate::graph_impl::<Clone for NodeIndex>::clone (derived)
-1 method crate::graph_impl::<Clone for NodeIndices>::clone (derived)
-1 method crate::graph_impl::<Clone for NodeReferences>::clone (derived)
 1 method crate::graph_impl::<Clone for WalkNeighbors>::clone
-1 method crate::graph_impl::<Debug for Edge>::fmt (derived)
 1 method crate::graph_impl::<Debug for EdgeIndex>::fmt
-1 method crate::graph_impl::<Debug for EdgeIndices>::fmt (derived)
-1 method crate::graph_impl::<Debug for EdgeReference>::fmt (derived)
-1 method crate::graph_impl::<Debug for EdgeReferences>::fmt (derived)
-1 method crate::graph_impl::<Debug for EdgeWeightsMut>::fmt (derived)
-1 method crate::graph_impl::<Debug for Edges>::fmt (derived)
-1 method crate::graph_impl::<Debug for EdgesConnecting>::fmt (derived)
-1 method crate::graph_impl::<Debug for Externals>::fmt (derived)
 1 method crate::graph_impl::<Debug for Graph>::fmt
-1 method crate::graph_impl::<Debug for GraphError>::fmt (derived)
-1 method crate::graph_impl::<Debug for Neighbors>::fmt (derived)
-1 method crate::graph_impl::<Debug for Node>::fmt (derived)
 1 method crate::graph_impl::<Debug for NodeIndex>::fmt
-1 method crate::graph_impl::<Debug for NodeIndices>::fmt (derived)
-1 method crate::graph_impl::<Debug for NodeReferences>::fmt (derived)
-1 method crate::graph_impl::<Debug for NodeWeightsMut>::fmt (derived)
-1 method crate::graph_impl::<Default for EdgeIndex>::default (derived)
 1 method crate::graph_impl::<Default for Graph>::default
-1 method crate::graph_impl::<Default for NodeIndex>::default (derived)
 1 method crate::graph_impl::<Display for GraphError>::fmt
 1 method crate::graph_impl::<DoubleEndedIterator for EdgeIndices>::next_back
 1 method crate::graph_impl::<DoubleEndedIterator for EdgeReferences>::next_back
@@ -2114,9 +1231,6 @@
 1 method crate::graph_impl::<EdgeReference>::weight
 1 method crate::graph_impl::<EdgesWalkerMut>::next
 1 method crate::graph_impl::<EdgesWalkerMut>::next_edge
-1 method crate::graph_impl::<Eq for EdgeIndex>::assert_fields_are_eq (derived)
-1 method crate::graph_impl::<Eq for GraphError>::assert_fields_are_eq (derived)
-1 method crate::graph_impl::<Eq for NodeIndex>::assert_fields_are_eq (derived)
 1 method crate::graph_impl::<From for EdgeIndex>::from
 1 method crate::graph_impl::<From for NodeIndex>::from
 1 method crate::graph_impl::<Graph>::add_edge
@@ -2189,8 +1303,6 @@
 1 method crate::graph_impl::<GraphIndex for EdgeIndex>::is_node_index
 1 method crate::graph_impl::<GraphIndex for NodeIndex>::index
 1 method crate::graph_impl::<GraphIndex for NodeIndex>::is_node_index
-1 method crate::graph_impl::<Hash for EdgeIndex>::hash (derived)
-1 method crate::graph_impl::<Hash for NodeIndex>::hash (derived)
 2 method crate::graph_impl::<Index for Graph>::index
 2 method crate::graph_impl::<IndexMut for Graph>::index_mut
 1 method crate::graph_impl::<IndexType for NodeIndex>::index
@@ -2247,14 +1359,7 @@
 1 method crate::graph_impl::<NodeIndexable for Graph>::from_index
 1 method crate::graph_impl::<NodeIndexable for Graph>::node_bound
 1 method crate::graph_impl::<NodeIndexable for Graph>::to_index
-1 method crate::graph_impl::<Ord for EdgeIndex>::cmp (derived)
-1 method crate::graph_impl::<Ord for NodeIndex>::cmp (derived)
-1 method crate::graph_impl::<PartialEq for EdgeIndex>::eq (derived)
 1 method crate::graph_impl::<PartialEq for EdgeReference>::eq
-1 method crate::graph_impl::<PartialEq for GraphError>::eq (derived)
-1 method crate::graph_impl::<PartialEq for NodeIndex>::eq (derived)
-1 method crate::graph_impl::<PartialOrd for EdgeIndex>::partial_cmp (derived)
-1 method crate::graph_impl::<PartialOrd for NodeIndex>::partial_cmp (derived)
 1 method crate::graph_impl::<Visitable for Graph>::reset_map
 1 method crate::graph_impl::<Visitable for Graph>::visit_map
 1 method crate::graph_impl::<WalkNeighbors>::next
@@ -2265,60 +1370,17 @@
 1 method crate::graph_impl::IndexType::index
 1 method crate::graph_impl::IndexType::max
 1 method crate::graph_impl::IndexType::new
-1 method crate::graph_impl::frozen::<DataMap for Frozen>::edge_weight
-1 method crate::graph_impl::frozen::<DataMap for Frozen>::node_weight
-1 method crate::graph_impl::frozen::<DataMapMut for Frozen>::edge_weight_mut
-1 method crate::graph_impl::frozen::<DataMapMut for Frozen>::node_weight_mut
 1 method crate::graph_impl::frozen::<Deref for Frozen>::deref
-1 method crate::graph_impl::frozen::<EdgeCount for Frozen>::edge_count
-1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::edge_bound
-1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::from_index
-1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::to_index
 1 method crate::graph_impl::frozen::<Frozen>::index_twice_mut
 1 method crate::graph_impl::frozen::<Frozen>::new
-1 method crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::adjacency_matrix
-1 method crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::is_adjacent
 1 method crate::graph_impl::frozen::<Index for Frozen>::index
 1 method crate::graph_impl::frozen::<IndexMut for Frozen>::index_mut
-1 method crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::edge_references
-1 method crate::graph_impl::frozen::<IntoEdges for &Frozen>::edges
-1 method crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>::edges_directed
-1 method crate::graph_impl::frozen::<IntoNeighbors for &Frozen>::neighbors
-1 method crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>::neighbors_directed
-1 method crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>::node_identifiers
-1 method crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::node_references
-1 method crate::graph_impl::frozen::<NodeCount for Frozen>::node_count
-1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::from_index
-1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::node_bound
-1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::to_index
-1 method crate::graph_impl::frozen::<Visitable for Frozen>::reset_map
-1 method crate::graph_impl::frozen::<Visitable for Frozen>::visit_map
-1 method crate::graph_impl::stable_graph::<Clone for EdgeIndices>::clone (derived)
 1 method crate::graph_impl::stable_graph::<Clone for EdgeReference>::clone
-1 method crate::graph_impl::stable_graph::<Clone for EdgeReferences>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for Edges>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for EdgesConnecting>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for Externals>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for Neighbors>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for NodeIndices>::clone (derived)
-1 method crate::graph_impl::stable_graph::<Clone for NodeReferences>::clone (derived)
 1 method crate::graph_impl::stable_graph::<Clone for StableGraph>::clone
 1 method crate::graph_impl::stable_graph::<Clone for StableGraph>::clone_from
 1 method crate::graph_impl::stable_graph::<Clone for StableGraphEdge>::clone
 1 method crate::graph_impl::stable_graph::<Clone for StableGraphNode>::clone
-1 method crate::graph_impl::stable_graph::<Clone for WalkNeighbors>::clone
-1 method crate::graph_impl::stable_graph::<Debug for EdgeIndices>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for EdgeReference>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for EdgeReferences>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for Edges>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for EdgesConnecting>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for Externals>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for Neighbors>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for NodeIndices>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for NodeReferences>::fmt (derived)
 1 method crate::graph_impl::stable_graph::<Debug for StableGraph>::fmt
-1 method crate::graph_impl::stable_graph::<Debug for StableGraphEdge>::fmt (derived)
-1 method crate::graph_impl::stable_graph::<Debug for StableGraphNode>::fmt (derived)
 1 method crate::graph_impl::stable_graph::<Default for StableGraph>::default
 1 method crate::graph_impl::stable_graph::<DoubleEndedIterator for EdgeIndices>::next_back
 1 method crate::graph_impl::stable_graph::<DoubleEndedIterator for EdgeReferences>::next_back
@@ -2432,43 +1494,20 @@
 1 method crate::graph_impl::stable_graph::<WalkNeighbors>::next
 1 method crate::graph_impl::stable_graph::<WalkNeighbors>::next_edge
 1 method crate::graph_impl::stable_graph::<WalkNeighbors>::next_node
-1 method crate::graphmap::<Clone for AllEdges>::clone (derived)
-1 method crate::graphmap::<Clone for CompactDirection>::clone (derived)
-1 method crate::graphmap::<Clone for Edges>::clone (derived)
-1 method crate::graphmap::<Clone for EdgesDirected>::clone (derived)
-1 method crate::graphmap::<Clone for GraphMap>::clone (derived)
-1 method crate::graphmap::<Clone for Neighbors>::clone (derived)
-1 method crate::graphmap::<Clone for NeighborsDirected>::clone (derived)
-1 method crate::graphmap::<Clone for NodeIdentifiers>::clone (derived)
-1 method crate::graphmap::<Clone for NodeReferences>::clone (derived)
-1 method crate::graphmap::<Clone for Nodes>::clone (derived)
 1 method crate::graphmap::<Clone for Ptr>::clone
 1 method crate::graphmap::<CompactDirection>::opposite
 1 method crate::graphmap::<DataMap for GraphMap>::edge_weight
 1 method crate::graphmap::<DataMap for GraphMap>::node_weight
-1 method crate::graphmap::<Debug for AllEdges>::fmt (derived)
-1 method crate::graphmap::<Debug for CompactDirection>::fmt (derived)
-1 method crate::graphmap::<Debug for Edges>::fmt (derived)
-1 method crate::graphmap::<Debug for EdgesDirected>::fmt (derived)
 1 method crate::graphmap::<Debug for GraphMap>::fmt
-1 method crate::graphmap::<Debug for Neighbors>::fmt (derived)
-1 method crate::graphmap::<Debug for NeighborsDirected>::fmt (derived)
-1 method crate::graphmap::<Debug for NodeIdentifiers>::fmt (derived)
-1 method crate::graphmap::<Debug for NodeReferences>::fmt (derived)
-1 method crate::graphmap::<Debug for Nodes>::fmt (derived)
 1 method crate::graphmap::<Debug for Ptr>::fmt
 1 method crate::graphmap::<Default for GraphMap>::default
 1 method crate::graphmap::<Deref for Ptr>::deref
 1 method crate::graphmap::<DoubleEndedIterator for AllEdges>::next_back
 1 method crate::graphmap::<DoubleEndedIterator for AllEdgesMut>::next_back
-1 method crate::graphmap::<DoubleEndedIterator for Nodes>::next_back
-1 method crate::graphmap::<DoubleEndedIterator for Nodes>::rfind
-1 method crate::graphmap::<DoubleEndedIterator for Nodes>::rfold
 1 method crate::graphmap::<EdgeCount for GraphMap>::edge_count
 1 method crate::graphmap::<EdgeIndexable for GraphMap>::edge_bound
 1 method crate::graphmap::<EdgeIndexable for GraphMap>::from_index
 1 method crate::graphmap::<EdgeIndexable for GraphMap>::to_index
-1 method crate::graphmap::<ExactSizeIterator for Nodes>::len
 1 method crate::graphmap::<Extend for GraphMap>::extend
 1 method crate::graphmap::<From for CompactDirection>::from
 1 method crate::graphmap::<From for Direction>::from
@@ -2535,22 +1574,17 @@
 1 method crate::graphmap::<Iterator for NodeIdentifiers>::size_hint
 1 method crate::graphmap::<Iterator for NodeReferences>::next
 1 method crate::graphmap::<Iterator for NodeReferences>::size_hint
-1 method crate::graphmap::<Iterator for Nodes>::next
-1 method crate::graphmap::<Iterator for Nodes>::size_hint
 1 method crate::graphmap::<NodeCount for GraphMap>::node_count
 1 method crate::graphmap::<NodeIndexable for GraphMap>::from_index
 1 method crate::graphmap::<NodeIndexable for GraphMap>::node_bound
 1 method crate::graphmap::<NodeIndexable for GraphMap>::to_index
 1 method crate::graphmap::<Ord for Ptr>::cmp
 1 method crate::graphmap::<PartialEq for CompactDirection>::eq
-1 method crate::graphmap::<PartialEq for CompactDirection>::eq (derived)
 1 method crate::graphmap::<PartialEq for Ptr>::eq
 1 method crate::graphmap::<PartialOrd for Ptr>::partial_cmp
 1 method crate::graphmap::<Visitable for GraphMap>::reset_map
 1 method crate::graphmap::<Visitable for GraphMap>::visit_map
-1 method crate::iter_format::<Clone for Format>::clone (derived)
 1 method crate::iter_format::<Debug for DebugMap>::fmt
-1 method crate::iter_format::<Debug for Format>::fmt
 1 method crate::iter_format::<Debug for NoPretty>::fmt
 1 method crate::iter_format::<Format>::format
 1 method crate::iter_format::IterFormatExt::format
@@ -2559,25 +1593,6 @@
 1 method crate::matrix_graph::<Build for MatrixGraph>::add_edge
 1 method crate::matrix_graph::<Build for MatrixGraph>::add_node
 1 method crate::matrix_graph::<Build for MatrixGraph>::update_edge
-1 method crate::matrix_graph::<Clone for EdgeReferences>::clone (derived)
-1 method crate::matrix_graph::<Clone for Edges>::clone (derived)
-1 method crate::matrix_graph::<Clone for IdIterator>::clone (derived)
-1 method crate::matrix_graph::<Clone for IdStorage>::clone (derived)
-1 method crate::matrix_graph::<Clone for MatrixError>::clone (derived)
-1 method crate::matrix_graph::<Clone for MatrixGraph>::clone (derived)
-1 method crate::matrix_graph::<Clone for NeighborIterDirection>::clone (derived)
-1 method crate::matrix_graph::<Clone for Neighbors>::clone (derived)
-1 method crate::matrix_graph::<Clone for NodeIdentifiers>::clone (derived)
-1 method crate::matrix_graph::<Clone for NodeReferences>::clone (derived)
-1 method crate::matrix_graph::<Debug for EdgeReferences>::fmt (derived)
-1 method crate::matrix_graph::<Debug for Edges>::fmt (derived)
-1 method crate::matrix_graph::<Debug for IdIterator>::fmt (derived)
-1 method crate::matrix_graph::<Debug for IdStorage>::fmt (derived)
-1 method crate::matrix_graph::<Debug for MatrixError>::fmt (derived)
-1 method crate::matrix_graph::<Debug for NeighborIterDirection>::fmt (derived)
-1 method crate::matrix_graph::<Debug for Neighbors>::fmt (derived)
-1 method crate::matrix_graph::<Debug for NodeIdentifiers>::fmt (derived)
-1 method crate::matrix_graph::<Debug for NodeReferences>::fmt (derived)
 1 method crate::matrix_graph::<Default for MatrixGraph>::default
 1 method crate::matrix_graph::<Default for NotZero>::default
 1 method crate::matrix_graph::<Display for MatrixError>::fmt
@@ -2585,7 +1600,6 @@
 1 method crate::matrix_graph::<EdgeReferences>::new
 1 method crate::matrix_graph::<Edges>::on_columns
 1 method crate::matrix_graph::<Edges>::on_rows
-1 method crate::matrix_graph::<Eq for MatrixError>::assert_fields_are_eq (derived)
 1 method crate::matrix_graph::<From for Option>::from
 1 method crate::matrix_graph::<GetAdjacencyMatrix for MatrixGraph>::adjacency_matrix
 1 method crate::matrix_graph::<GetAdjacencyMatrix for MatrixGraph>::is_adjacent
@@ -2665,44 +1679,14 @@
 1 method crate::matrix_graph::<Nullable for Option>::as_mut
 1 method crate::matrix_graph::<Nullable for Option>::as_ref
 1 method crate::matrix_graph::<Nullable for Option>::new
-1 method crate::matrix_graph::<PartialEq for MatrixError>::eq (derived)
-1 method crate::matrix_graph::<PartialEq for NeighborIterDirection>::eq (derived)
 1 method crate::matrix_graph::<Visitable for MatrixGraph>::reset_map
 1 method crate::matrix_graph::<Visitable for MatrixGraph>::visit_map
-1 method crate::matrix_graph::<Zero for f32>::is_zero
-1 method crate::matrix_graph::<Zero for f32>::zero
-1 method crate::matrix_graph::<Zero for f64>::is_zero
-1 method crate::matrix_graph::<Zero for f64>::zero
-1 method crate::matrix_graph::<Zero for i16>::is_zero
-1 method crate::matrix_graph::<Zero for i16>::zero
-1 method crate::matrix_graph::<Zero for i32>::is_zero
-1 method crate::matrix_graph::<Zero for i32>::zero
-1 method crate::matrix_graph::<Zero for i64>::is_zero
-1 method crate::matrix_graph::<Zero for i64>::zero
-1 method crate::matrix_graph::<Zero for i8>::is_zero
-1 method crate::matrix_graph::<Zero for i8>::zero
-1 method crate::matrix_graph::<Zero for isize>::is_zero
-1 method crate::matrix_graph::<Zero for isize>::zero
-1 method crate::matrix_graph::<Zero for u16>::is_zero
-1 method crate::matrix_graph::<Zero for u16>::zero
-1 method crate::matrix_graph::<Zero for u32>::is_zero
-1 method crate::matrix_graph::<Zero for u32>::zero
-1 method crate::matrix_graph::<Zero for u64>::is_zero
-1 method crate::matrix_graph::<Zero for u64>::zero
-1 method crate::matrix_graph::<Zero for u8>::is_zero
-1 method crate::matrix_graph::<Zero for u8>::zero
-1 method crate::matrix_graph::<Zero for usize>::is_zero
-1 method crate::matrix_graph::<Zero for usize>::zero
 1 method crate::matrix_graph::Nullable::as_mut
 1 method crate::matrix_graph::Nullable::as_ref
 1 method crate::matrix_graph::Nullable::is_null
 1 method crate::matrix_graph::Nullable::new
 1 method crate::matrix_graph::Zero::is_zero
 1 method crate::matrix_graph::Zero::zero
-1 method crate::scored::<Clone for MaxScored>::clone (derived)
-1 method crate::scored::<Clone for MinScored>::clone (derived)
-1 method crate::scored::<Debug for MaxScored>::fmt (derived)
-1 method crate::scored::<Debug for MinScored>::fmt (derived)
 1 method crate::scored::<Ord for MaxScored>::cmp
 1 method crate::scored::<Ord for MinScored>::cmp
 1 method crate::scored::<PartialEq for MaxScored>::eq
@@ -2713,8 +1697,6 @@
 1 method crate::traits_graph::<GetAdjacencyMatrix for Graph>::is_adjacent
 1 method crate::traits_graph::<GetAdjacencyMatrix for StableGraph>::adjacency_matrix
 1 method crate::traits_graph::<GetAdjacencyMatrix for StableGraph>::is_adjacent
-1 method crate::unionfind::<Clone for UnionFind>::clone (derived)
-1 method crate::unionfind::<Debug for UnionFind>::fmt (derived)
 1 method crate::unionfind::<Default for UnionFind>::default
 1 method crate::unionfind::<UnionFind>::capacity
 1 method crate::unionfind::<UnionFind>::equiv
@@ -2739,27 +1721,10 @@
 1 method crate::unionfind::<UnionFind>::try_union
 1 method crate::unionfind::<UnionFind>::union
 1 method crate::unionfind::<UnionFind>::with_capacity
-1 method crate::visit::<EdgeCount for &G>::edge_count
-1 method crate::visit::<EdgeIndexable for &G>::edge_bound
-1 method crate::visit::<EdgeIndexable for &G>::from_index
-1 method crate::visit::<EdgeIndexable for &G>::to_index
 1 method crate::visit::<EdgeRef for (N, N, &E)>::id
 1 method crate::visit::<EdgeRef for (N, N, &E)>::source
 1 method crate::visit::<EdgeRef for (N, N, &E)>::target
 1 method crate::visit::<EdgeRef for (N, N, &E)>::weight
-1 method crate::visit::<GetAdjacencyMatrix for &G>::adjacency_matrix
-1 method crate::visit::<GetAdjacencyMatrix for &G>::is_adjacent
-1 method crate::visit::<IntoEdgeReferences for &G>::edge_references
-1 method crate::visit::<IntoEdges for &G>::edges
-1 method crate::visit::<IntoEdgesDirected for &G>::edges_directed
-1 method crate::visit::<IntoNeighbors for &G>::neighbors
-1 method crate::visit::<IntoNeighborsDirected for &G>::neighbors_directed
-1 method crate::visit::<IntoNodeIdentifiers for &G>::node_identifiers
-1 method crate::visit::<IntoNodeReferences for &G>::node_references
-1 method crate::visit::<NodeCount for &G>::node_count
-1 method crate::visit::<NodeIndexable for &G>::from_index
-1 method crate::visit::<NodeIndexable for &G>::node_bound
-1 method crate::visit::<NodeIndexable for &G>::to_index
 1 method crate::visit::<NodeRef for (Id, &W)>::id
 1 method crate::visit::<NodeRef for (Id, &W)>::weight
 1 method crate::visit::<NodeRef for (Id, ())>::id
@@ -2770,40 +1735,15 @@
 2 method crate::visit::<VisitMap for HashSet>::is_visited
 2 method crate::visit::<VisitMap for HashSet>::unvisit
 2 method crate::visit::<VisitMap for HashSet>::visit
-1 method crate::visit::<Visitable for &G>::reset_map
-1 method crate::visit::<Visitable for &G>::visit_map
-1 method crate::visit::EdgeCount::edge_count
-1 method crate::visit::EdgeIndexable::edge_bound
-1 method crate::visit::EdgeIndexable::from_index
-1 method crate::visit::EdgeIndexable::to_index
 1 method crate::visit::EdgeRef::id
 1 method crate::visit::EdgeRef::source
 1 method crate::visit::EdgeRef::target
 1 method crate::visit::EdgeRef::weight
-1 method crate::visit::GetAdjacencyMatrix::adjacency_matrix
-1 method crate::visit::GetAdjacencyMatrix::is_adjacent
-1 method crate::visit::GraphProp::is_directed
-1 method crate::visit::IntoEdgeReferences::edge_references
-1 method crate::visit::IntoEdges::edges
-1 method crate::visit::IntoEdgesDirected::edges_directed
-1 method crate::visit::IntoNeighbors::neighbors
-1 method crate::visit::IntoNeighborsDirected::neighbors_directed
-1 method crate::visit::IntoNodeIdentifiers::node_identifiers
-1 method crate::visit::IntoNodeReferences::node_references
-1 method crate::visit::NodeCount::node_count
-1 method crate::visit::NodeIndexable::from_index
-1 method crate::visit::NodeIndexable::node_bound
-1 method crate::visit::NodeIndexable::to_index
 1 method crate::visit::NodeRef::id
 1 method crate::visit::NodeRef::weight
 1 method crate::visit::VisitMap::is_visited
 1 method crate::visit::VisitMap::unvisit
 1 method crate::visit::VisitMap::visit
-1 method crate::visit::Visitable::reset_map
-1 method crate::visit::Visitable::visit_map
-1 method crate::visit::dfsvisit::<Clone for Control>::clone (derived)
-1 method crate::visit::dfsvisit::<Clone for DfsEvent>::clone (derived)
-1 method crate::visit::dfsvisit::<Clone for Time>::clone (derived)
 1 method crate::visit::dfsvisit::<Control>::break_value
 1 method crate::visit::dfsvisit::<Control>::breaking
 1 method crate::visit::dfsvisit::<ControlFlow for ()>::continuing
@@ -2815,46 +1755,13 @@
 1 method crate::visit::dfsvisit::<ControlFlow for Result>::continuing
 1 method crate::visit::dfsvisit::<ControlFlow for Result>::should_break
 1 method crate::visit::dfsvisit::<ControlFlow for Result>::should_prune
-1 method crate::visit::dfsvisit::<Debug for Control>::fmt (derived)
-1 method crate::visit::dfsvisit::<Debug for DfsEvent>::fmt (derived)
-1 method crate::visit::dfsvisit::<Debug for Time>::fmt (derived)
 1 method crate::visit::dfsvisit::<Default for Control>::default
-1 method crate::visit::dfsvisit::<Default for Time>::default (derived)
-1 method crate::visit::dfsvisit::<Eq for Time>::assert_fields_are_eq (derived)
-1 method crate::visit::dfsvisit::<Hash for Time>::hash (derived)
-1 method crate::visit::dfsvisit::<Ord for Time>::cmp (derived)
-1 method crate::visit::dfsvisit::<PartialEq for Time>::eq (derived)
-1 method crate::visit::dfsvisit::<PartialOrd for Time>::partial_cmp (derived)
 1 method crate::visit::dfsvisit::ControlFlow::continuing
 1 method crate::visit::dfsvisit::ControlFlow::should_break
 1 method crate::visit::dfsvisit::ControlFlow::should_prune
-1 method crate::visit::filter::<Clone for EdgeFiltered>::clone (derived)
-1 method crate::visit::filter::<Clone for EdgeFilteredEdges>::clone (derived)
-1 method crate::visit::filter::<Clone for EdgeFilteredNeighbors>::clone (derived)
-1 method crate::visit::filter::<Clone for EdgeFilteredNeighborsDirected>::clone (derived)
-1 method crate::visit::filter::<Clone for NodeFiltered>::clone (derived)
-1 method crate::visit::filter::<Clone for NodeFilteredEdgeReferences>::clone (derived)
-1 method crate::visit::filter::<Clone for NodeFilteredEdges>::clone (derived)
-1 method crate::visit::filter::<Clone for NodeFilteredNeighbors>::clone (derived)
-1 method crate::visit::filter::<Clone for NodeFilteredNodes>::clone (derived)
 1 method crate::visit::filter::<DataMap for NodeFiltered>::edge_weight
 1 method crate::visit::filter::<DataMap for NodeFiltered>::node_weight
-1 method crate::visit::filter::<Debug for EdgeFiltered>::fmt (derived)
-1 method crate::visit::filter::<Debug for EdgeFilteredEdges>::fmt (derived)
-1 method crate::visit::filter::<Debug for EdgeFilteredNeighbors>::fmt (derived)
-1 method crate::visit::filter::<Debug for EdgeFilteredNeighborsDirected>::fmt (derived)
-1 method crate::visit::filter::<Debug for NodeFiltered>::fmt (derived)
-1 method crate::visit::filter::<Debug for NodeFilteredEdgeReferences>::fmt (derived)
-1 method crate::visit::filter::<Debug for NodeFilteredEdges>::fmt (derived)
-1 method crate::visit::filter::<Debug for NodeFilteredNeighbors>::fmt (derived)
-1 method crate::visit::filter::<Debug for NodeFilteredNodes>::fmt (derived)
 1 method crate::visit::filter::<EdgeFiltered>::from_fn
-1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::edge_bound
-1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::from_index
-1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::to_index
-1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::edge_bound
-1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::from_index
-1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::to_index
 1 method crate::visit::filter::<FilterEdge for F>::include_edge
 1 method crate::visit::filter::<FilterNode for &FixedBitSet>::include_node
 1 method crate::visit::filter::<FilterNode for &HashSet>::include_node
@@ -2871,9 +1778,7 @@
 1 method crate::visit::filter::<IntoNeighbors for &NodeFiltered>::neighbors
 1 method crate::visit::filter::<IntoNeighborsDirected for &EdgeFiltered>::neighbors_directed
 1 method crate::visit::filter::<IntoNeighborsDirected for &NodeFiltered>::neighbors_directed
-1 method crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>::node_identifiers
 1 method crate::visit::filter::<IntoNodeIdentifiers for &NodeFiltered>::node_identifiers
-1 method crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::node_references
 1 method crate::visit::filter::<IntoNodeReferences for &NodeFiltered>::node_references
 1 method crate::visit::filter::<Iterator for EdgeFilteredEdges>::next
 1 method crate::visit::filter::<Iterator for EdgeFilteredEdges>::size_hint
@@ -2889,67 +1794,28 @@
 1 method crate::visit::filter::<Iterator for NodeFilteredNeighbors>::size_hint
 1 method crate::visit::filter::<Iterator for NodeFilteredNodes>::next
 1 method crate::visit::filter::<Iterator for NodeFilteredNodes>::size_hint
-1 method crate::visit::filter::<NodeCount for EdgeFiltered>::node_count
 1 method crate::visit::filter::<NodeFiltered>::from_fn
-1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::from_index
-1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::node_bound
-1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::to_index
-1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::from_index
-1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::node_bound
-1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::to_index
-1 method crate::visit::filter::<Visitable for EdgeFiltered>::reset_map
-1 method crate::visit::filter::<Visitable for EdgeFiltered>::visit_map
-1 method crate::visit::filter::<Visitable for NodeFiltered>::reset_map
-1 method crate::visit::filter::<Visitable for NodeFiltered>::visit_map
 1 method crate::visit::filter::FilterEdge::include_edge
 1 method crate::visit::filter::FilterNode::include_node
-1 method crate::visit::reversed::<Clone for Reversed>::clone (derived)
-1 method crate::visit::reversed::<Clone for ReversedEdgeReference>::clone (derived)
-1 method crate::visit::reversed::<Clone for ReversedEdgeReferences>::clone (derived)
-1 method crate::visit::reversed::<Clone for ReversedEdges>::clone (derived)
-1 method crate::visit::reversed::<Debug for Reversed>::fmt (derived)
-1 method crate::visit::reversed::<Debug for ReversedEdgeReference>::fmt (derived)
-1 method crate::visit::reversed::<Debug for ReversedEdgeReferences>::fmt (derived)
-1 method crate::visit::reversed::<Debug for ReversedEdges>::fmt (derived)
-1 method crate::visit::reversed::<EdgeCount for Reversed>::edge_count
-1 method crate::visit::reversed::<EdgeIndexable for Reversed>::edge_bound
-1 method crate::visit::reversed::<EdgeIndexable for Reversed>::from_index
-1 method crate::visit::reversed::<EdgeIndexable for Reversed>::to_index
 1 method crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::id
 1 method crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::source
 1 method crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::target
 1 method crate::visit::reversed::<EdgeRef for ReversedEdgeReference>::weight
-1 method crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::adjacency_matrix
-1 method crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::is_adjacent
 1 method crate::visit::reversed::<IntoEdgeReferences for Reversed>::edge_references
 1 method crate::visit::reversed::<IntoEdges for Reversed>::edges
 1 method crate::visit::reversed::<IntoEdgesDirected for Reversed>::edges_directed
 1 method crate::visit::reversed::<IntoNeighbors for Reversed>::neighbors
 1 method crate::visit::reversed::<IntoNeighborsDirected for Reversed>::neighbors_directed
-1 method crate::visit::reversed::<IntoNodeIdentifiers for Reversed>::node_identifiers
-1 method crate::visit::reversed::<IntoNodeReferences for Reversed>::node_references
 1 method crate::visit::reversed::<Iterator for ReversedEdgeReferences>::next
 1 method crate::visit::reversed::<Iterator for ReversedEdgeReferences>::size_hint
 1 method crate::visit::reversed::<Iterator for ReversedEdges>::next
 1 method crate::visit::reversed::<Iterator for ReversedEdges>::size_hint
-1 method crate::visit::reversed::<NodeCount for Reversed>::node_count
-1 method crate::visit::reversed::<NodeIndexable for Reversed>::from_index
-1 method crate::visit::reversed::<NodeIndexable for Reversed>::node_bound
-1 method crate::visit::reversed::<NodeIndexable for Reversed>::to_index
 1 method crate::visit::reversed::<ReversedEdgeReference>::as_unreversed
 1 method crate::visit::reversed::<ReversedEdgeReference>::into_unreversed
 1 method crate::visit::reversed::<Visitable for Reversed>::reset_map
 1 method crate::visit::reversed::<Visitable for Reversed>::visit_map
 1 method crate::visit::traversal::<Bfs>::new
 1 method crate::visit::traversal::<Bfs>::next
-1 method crate::visit::traversal::<Clone for Bfs>::clone (derived)
-1 method crate::visit::traversal::<Clone for Dfs>::clone (derived)
-1 method crate::visit::traversal::<Clone for DfsPostOrder>::clone (derived)
-1 method crate::visit::traversal::<Clone for Topo>::clone (derived)
-1 method crate::visit::traversal::<Clone for WalkerIter>::clone (derived)
-1 method crate::visit::traversal::<Debug for Dfs>::fmt (derived)
-1 method crate::visit::traversal::<Debug for DfsPostOrder>::fmt (derived)
-1 method crate::visit::traversal::<Debug for WalkerIter>::fmt (derived)
 1 method crate::visit::traversal::<Default for Bfs>::default
 1 method crate::visit::traversal::<Default for Dfs>::default
 1 method crate::visit::traversal::<Default for DfsPostOrder>::default
@@ -2982,14 +1848,6 @@
 1 method crate::visit::traversal::<WalkerIter>::inner_ref
 1 method crate::visit::traversal::Walker::iter
 1 method crate::visit::traversal::Walker::walk_next
-1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReference>::clone (derived)
-1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReferences>::clone (derived)
-1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdges>::clone (derived)
-1 method crate::visit::undirected_adaptor::<Clone for UndirectedAdaptor>::clone (derived)
-1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReference>::fmt (derived)
-1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReferences>::fmt (derived)
-1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdges>::fmt (derived)
-1 method crate::visit::undirected_adaptor::<Debug for UndirectedAdaptor>::fmt (derived)
 1 method crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::id
 1 method crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::source
 1 method crate::visit::undirected_adaptor::<EdgeRef for MaybeReversedEdgeReference>::target
@@ -2998,18 +1856,10 @@
 1 method crate::visit::undirected_adaptor::<IntoEdgeReferences for UndirectedAdaptor>::edge_references
 1 method crate::visit::undirected_adaptor::<IntoEdges for UndirectedAdaptor>::edges
 1 method crate::visit::undirected_adaptor::<IntoNeighbors for UndirectedAdaptor>::neighbors
-1 method crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>::node_identifiers
-1 method crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::node_references
 1 method crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdgeReferences>::next
 1 method crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdgeReferences>::size_hint
 1 method crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdges>::next
 1 method crate::visit::undirected_adaptor::<Iterator for MaybeReversedEdges>::size_hint
-1 method crate::visit::undirected_adaptor::<NodeCount for UndirectedAdaptor>::node_count
-1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::from_index
-1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::node_bound
-1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::to_index
-1 method crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::reset_map
-1 method crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::visit_map
 1 mod crate::acyclic
 1 mod crate::acyclic::order_map
 1 mod crate::adj
@@ -3082,12 +1932,7 @@
 1 struct crate::adj::EdgeIndex
 1 struct crate::adj::EdgeIndices
 1 struct crate::adj::EdgeReference
-1 struct crate::adj::EdgeReferences
 1 struct crate::adj::List
-1 struct crate::adj::Neighbors
-1 struct crate::adj::NodeIndices
-1 struct crate::adj::OutgoingEdgeIndices
-1 struct crate::adj::OutgoingEdgeReferences
 1 struct crate::adj::WSuc
 1 struct crate::algo::Cycle
 1 struct crate::algo::DfsSpace
@@ -3125,7 +1970,6 @@
 1 struct crate::csr::NodeIdentifiers
 1 struct crate::csr::NodeReferences
 1 struct crate::data::FilterElements
-1 struct crate::dot::Configs
 1 struct crate::dot::Dot
 1 struct crate::dot::Escaped
 1 struct crate::dot::Escaper
@@ -3173,7 +2017,6 @@
 1 struct crate::graphmap::NeighborsDirected
 1 struct crate::graphmap::NodeIdentifiers
 1 struct crate::graphmap::NodeReferences
-1 struct crate::graphmap::Nodes
 1 struct crate::graphmap::Ptr
 1 struct crate::iter_format::DebugMap
 1 struct crate::iter_format::Format
@@ -3225,8 +2068,6 @@
 1 trait crate::algo::matching::WithDummy
 1 trait crate::data::Build
 1 trait crate::data::Create
-1 trait crate::data::DataMap
-1 trait crate::data::DataMapMut
 1 trait crate::data::ElementIterator
 1 trait crate::data::FromElements
 1 trait crate::graph6::graph6_decoder::FromGraph6
@@ -3239,27 +2080,10 @@
 1 trait crate::matrix_graph::Nullable
 1 trait crate::matrix_graph::Zero
 1 trait crate::matrix_graph::private::Sealed
-1 trait crate::visit::Data
-1 trait crate::visit::EdgeCount
-1 trait crate::visit::EdgeIndexable
 1 trait crate::visit::EdgeRef
-1 trait crate::visit::GetAdjacencyMatrix
-1 trait crate::visit::GraphBase
-1 trait crate::visit::GraphProp
 1 trait crate::visit::GraphRef
-1 trait crate::visit::IntoEdgeReferences
-1 trait crate::visit::IntoEdges
-1 trait crate::visit::IntoEdgesDirected
-1 trait crate::visit::IntoNeighbors
-1 trait crate::visit::IntoNeighborsDirected
-1 trait crate::visit::IntoNodeIdentifiers
-1 trait crate::visit::IntoNodeReferences
-1 trait crate::visit::NodeCompactIndexable
-1 trait crate::visit::NodeCount
-1 trait crate::visit::NodeIndexable
 1 trait crate::visit::NodeRef
 1 trait crate::visit::VisitMap
-1 trait crate::visit::Visitable
 1 trait crate::visit::dfsvisit::ControlFlow
 1 trait crate::visit::filter::FilterEdge
 1 trait crate::visit::filter::FilterNode
@@ -3287,3 +2111,1222 @@
 1 type crate::matrix_graph::DiMatrix
 1 type crate::matrix_graph::NodeIndex
 1 type crate::matrix_graph::UnMatrix
+= macro_rules crate::Data
+1 assoc type crate::graph_impl::frozen::<Data for Frozen>::EdgeWeight
+1 assoc type crate::graph_impl::frozen::<Data for Frozen>::NodeWeight
+2 assoc type crate::visit::<Data for &G>::EdgeWeight
+2 assoc type crate::visit::<Data for &G>::NodeWeight
+1 assoc type crate::visit::filter::<Data for EdgeFiltered>::EdgeWeight
+1 assoc type crate::visit::filter::<Data for EdgeFiltered>::NodeWeight
+1 assoc type crate::visit::filter::<Data for NodeFiltered>::EdgeWeight
+1 assoc type crate::visit::filter::<Data for NodeFiltered>::NodeWeight
+1 assoc type crate::visit::reversed::<Data for Reversed>::EdgeWeight
+1 assoc type crate::visit::reversed::<Data for Reversed>::NodeWeight
+1 assoc type crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>::EdgeWeight
+1 assoc type crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>::NodeWeight
+1 impl crate::graph_impl::frozen::<Data for Frozen>
+2 impl crate::visit::<Data for &G>
+1 impl crate::visit::filter::<Data for EdgeFiltered>
+1 impl crate::visit::filter::<Data for NodeFiltered>
+1 impl crate::visit::reversed::<Data for Reversed>
+1 impl crate::visit::undirected_adaptor::<Data for UndirectedAdaptor>
+= macro_rules crate::DataMap
+2 impl crate::data::<DataMap for &G>
+1 impl crate::data::<DataMap for Reversed>
+1 impl crate::graph_impl::frozen::<DataMap for Frozen>
+2 method crate::data::<DataMap for &G>::edge_weight
+2 method crate::data::<DataMap for &G>::node_weight
+1 method crate::data::<DataMap for Reversed>::edge_weight
+1 method crate::data::<DataMap for Reversed>::node_weight
+1 method crate::graph_impl::frozen::<DataMap for Frozen>::edge_weight
+1 method crate::graph_impl::frozen::<DataMap for Frozen>::node_weight
+= macro_rules crate::DataMapMut
+1 impl crate::data::<DataMapMut for &G>
+1 impl crate::data::<DataMapMut for Reversed>
+1 impl crate::graph_impl::frozen::<DataMapMut for Frozen>
+1 method crate::data::<DataMapMut for &G>::edge_weight_mut
+1 method crate::data::<DataMapMut for &G>::node_weight_mut
+1 method crate::data::<DataMapMut for Reversed>::edge_weight_mut
+1 method crate::data::<DataMapMut for Reversed>::node_weight_mut
+1 method crate::graph_impl::frozen::<DataMapMut for Frozen>::edge_weight_mut
+1 method crate::graph_impl::frozen::<DataMapMut for Frozen>::node_weight_mut
+= macro_rules crate::EdgeCount
+1 impl crate::graph_impl::frozen::<EdgeCount for Frozen>
+1 impl crate::visit::<EdgeCount for &G>
+1 impl crate::visit::reversed::<EdgeCount for Reversed>
+1 method crate::graph_impl::frozen::<EdgeCount for Frozen>::edge_count
+1 method crate::visit::<EdgeCount for &G>::edge_count
+1 method crate::visit::reversed::<EdgeCount for Reversed>::edge_count
+= macro_rules crate::EdgeIndexable
+1 impl crate::graph_impl::frozen::<EdgeIndexable for Frozen>
+1 impl crate::visit::<EdgeIndexable for &G>
+1 impl crate::visit::filter::<EdgeIndexable for EdgeFiltered>
+1 impl crate::visit::filter::<EdgeIndexable for NodeFiltered>
+1 impl crate::visit::reversed::<EdgeIndexable for Reversed>
+1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::edge_bound
+1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::from_index
+1 method crate::graph_impl::frozen::<EdgeIndexable for Frozen>::to_index
+1 method crate::visit::<EdgeIndexable for &G>::edge_bound
+1 method crate::visit::<EdgeIndexable for &G>::from_index
+1 method crate::visit::<EdgeIndexable for &G>::to_index
+1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::edge_bound
+1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::from_index
+1 method crate::visit::filter::<EdgeIndexable for EdgeFiltered>::to_index
+1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::edge_bound
+1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::from_index
+1 method crate::visit::filter::<EdgeIndexable for NodeFiltered>::to_index
+1 method crate::visit::reversed::<EdgeIndexable for Reversed>::edge_bound
+1 method crate::visit::reversed::<EdgeIndexable for Reversed>::from_index
+1 method crate::visit::reversed::<EdgeIndexable for Reversed>::to_index
+= macro_rules crate::GetAdjacencyMatrix
+1 assoc type crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::AdjMatrix
+1 assoc type crate::visit::<GetAdjacencyMatrix for &G>::AdjMatrix
+1 assoc type crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::AdjMatrix
+1 impl crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>
+1 impl crate::visit::<GetAdjacencyMatrix for &G>
+1 impl crate::visit::reversed::<GetAdjacencyMatrix for Reversed>
+1 method crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::adjacency_matrix
+1 method crate::graph_impl::frozen::<GetAdjacencyMatrix for Frozen>::is_adjacent
+1 method crate::visit::<GetAdjacencyMatrix for &G>::adjacency_matrix
+1 method crate::visit::<GetAdjacencyMatrix for &G>::is_adjacent
+1 method crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::adjacency_matrix
+1 method crate::visit::reversed::<GetAdjacencyMatrix for Reversed>::is_adjacent
+= macro_rules crate::GraphBase
+2 assoc type crate::visit::<GraphBase for &G>::EdgeId
+2 assoc type crate::visit::<GraphBase for &G>::NodeId
+1 assoc type crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>::EdgeId
+1 assoc type crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>::NodeId
+2 impl crate::visit::<GraphBase for &G>
+1 impl crate::visit::undirected_adaptor::<GraphBase for UndirectedAdaptor>
+= macro_rules crate::GraphProp
+1 assoc type crate::graph_impl::frozen::<GraphProp for Frozen>::EdgeType
+1 assoc type crate::visit::<GraphProp for &G>::EdgeType
+1 assoc type crate::visit::filter::<GraphProp for EdgeFiltered>::EdgeType
+1 assoc type crate::visit::filter::<GraphProp for NodeFiltered>::EdgeType
+1 assoc type crate::visit::reversed::<GraphProp for Reversed>::EdgeType
+1 impl crate::graph_impl::frozen::<GraphProp for Frozen>
+1 impl crate::visit::<GraphProp for &G>
+1 impl crate::visit::filter::<GraphProp for EdgeFiltered>
+1 impl crate::visit::filter::<GraphProp for NodeFiltered>
+1 impl crate::visit::reversed::<GraphProp for Reversed>
+= macro_rules crate::IntoEdgeReferences
+1 assoc type crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::EdgeRef
+1 assoc type crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::EdgeReferences
+1 assoc type crate::visit::<IntoEdgeReferences for &G>::EdgeRef
+1 assoc type crate::visit::<IntoEdgeReferences for &G>::EdgeReferences
+1 impl crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>
+1 impl crate::visit::<IntoEdgeReferences for &G>
+1 method crate::graph_impl::frozen::<IntoEdgeReferences for &Frozen>::edge_references
+1 method crate::visit::<IntoEdgeReferences for &G>::edge_references
+= macro_rules crate::IntoEdges
+1 assoc type crate::graph_impl::frozen::<IntoEdges for &Frozen>::Edges
+1 assoc type crate::visit::<IntoEdges for &G>::Edges
+1 impl crate::graph_impl::frozen::<IntoEdges for &Frozen>
+1 impl crate::visit::<IntoEdges for &G>
+1 method crate::graph_impl::frozen::<IntoEdges for &Frozen>::edges
+1 method crate::visit::<IntoEdges for &G>::edges
+= macro_rules crate::IntoEdgesDirected
+1 assoc type crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>::EdgesDirected
+1 assoc type crate::visit::<IntoEdgesDirected for &G>::EdgesDirected
+1 impl crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>
+1 impl crate::visit::<IntoEdgesDirected for &G>
+1 method crate::graph_impl::frozen::<IntoEdgesDirected for &Frozen>::edges_directed
+1 method crate::visit::<IntoEdgesDirected for &G>::edges_directed
+= macro_rules crate::IntoNeighbors
+1 assoc type crate::graph_impl::frozen::<IntoNeighbors for &Frozen>::Neighbors
+1 assoc type crate::visit::<IntoNeighbors for &G>::Neighbors
+1 impl crate::graph_impl::frozen::<IntoNeighbors for &Frozen>
+1 impl crate::visit::<IntoNeighbors for &G>
+1 method crate::graph_impl::frozen::<IntoNeighbors for &Frozen>::neighbors
+1 method crate::visit::<IntoNeighbors for &G>::neighbors
+= macro_rules crate::IntoNeighborsDirected
+1 assoc type crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>::NeighborsDirected
+1 assoc type crate::visit::<IntoNeighborsDirected for &G>::NeighborsDirected
+1 impl crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>
+1 impl crate::visit::<IntoNeighborsDirected for &G>
+1 method crate::graph_impl::frozen::<IntoNeighborsDirected for &Frozen>::neighbors_directed
+1 method crate::visit::<IntoNeighborsDirected for &G>::neighbors_directed
+= macro_rules crate::IntoNodeIdentifiers
+1 assoc type crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>::NodeIdentifiers
+1 assoc type crate::visit::<IntoNodeIdentifiers for &G>::NodeIdentifiers
+1 assoc type crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>::NodeIdentifiers
+1 assoc type crate::visit::reversed::<IntoNodeIdentifiers for Reversed>::NodeIdentifiers
+1 assoc type crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>::NodeIdentifiers
+1 impl crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>
+1 impl crate::visit::<IntoNodeIdentifiers for &G>
+1 impl crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>
+1 impl crate::visit::reversed::<IntoNodeIdentifiers for Reversed>
+1 impl crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>
+1 method crate::graph_impl::frozen::<IntoNodeIdentifiers for &Frozen>::node_identifiers
+1 method crate::visit::<IntoNodeIdentifiers for &G>::node_identifiers
+1 method crate::visit::filter::<IntoNodeIdentifiers for &EdgeFiltered>::node_identifiers
+1 method crate::visit::reversed::<IntoNodeIdentifiers for Reversed>::node_identifiers
+1 method crate::visit::undirected_adaptor::<IntoNodeIdentifiers for UndirectedAdaptor>::node_identifiers
+= macro_rules crate::IntoNodeReferences
+1 assoc type crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::NodeRef
+1 assoc type crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::NodeReferences
+1 assoc type crate::visit::<IntoNodeReferences for &G>::NodeRef
+1 assoc type crate::visit::<IntoNodeReferences for &G>::NodeReferences
+1 assoc type crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::NodeRef
+1 assoc type crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::NodeReferences
+1 assoc type crate::visit::reversed::<IntoNodeReferences for Reversed>::NodeRef
+1 assoc type crate::visit::reversed::<IntoNodeReferences for Reversed>::NodeReferences
+1 assoc type crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::NodeRef
+1 assoc type crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::NodeReferences
+1 impl crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>
+1 impl crate::visit::<IntoNodeReferences for &G>
+1 impl crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>
+1 impl crate::visit::reversed::<IntoNodeReferences for Reversed>
+1 impl crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>
+1 method crate::graph_impl::frozen::<IntoNodeReferences for &Frozen>::node_references
+1 method crate::visit::<IntoNodeReferences for &G>::node_references
+1 method crate::visit::filter::<IntoNodeReferences for &EdgeFiltered>::node_references
+1 method crate::visit::reversed::<IntoNodeReferences for Reversed>::node_references
+1 method crate::visit::undirected_adaptor::<IntoNodeReferences for UndirectedAdaptor>::node_references
+= macro_rules crate::NodeCompactIndexable
+1 impl crate::graph_impl::frozen::<NodeCompactIndexable for Frozen>
+1 impl crate::visit::<NodeCompactIndexable for &G>
+1 impl crate::visit::filter::<NodeCompactIndexable for EdgeFiltered>
+1 impl crate::visit::reversed::<NodeCompactIndexable for Reversed>
+1 impl crate::visit::undirected_adaptor::<NodeCompactIndexable for UndirectedAdaptor>
+= macro_rules crate::NodeCount
+1 impl crate::graph_impl::frozen::<NodeCount for Frozen>
+1 impl crate::visit::<NodeCount for &G>
+1 impl crate::visit::filter::<NodeCount for EdgeFiltered>
+1 impl crate::visit::reversed::<NodeCount for Reversed>
+1 impl crate::visit::undirected_adaptor::<NodeCount for UndirectedAdaptor>
+1 method crate::graph_impl::frozen::<NodeCount for Frozen>::node_count
+1 method crate::visit::<NodeCount for &G>::node_count
+1 method crate::visit::filter::<NodeCount for EdgeFiltered>::node_count
+1 method crate::visit::reversed::<NodeCount for Reversed>::node_count
+1 method crate::visit::undirected_adaptor::<NodeCount for UndirectedAdaptor>::node_count
+= macro_rules crate::NodeIndexable
+1 impl crate::graph_impl::frozen::<NodeIndexable for Frozen>
+1 impl crate::visit::<NodeIndexable for &G>
+1 impl crate::visit::filter::<NodeIndexable for EdgeFiltered>
+1 impl crate::visit::filter::<NodeIndexable for NodeFiltered>
+1 impl crate::visit::reversed::<NodeIndexable for Reversed>
+1 impl crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>
+1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::from_index
+1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::node_bound
+1 method crate::graph_impl::frozen::<NodeIndexable for Frozen>::to_index
+1 method crate::visit::<NodeIndexable for &G>::from_index
+1 method crate::visit::<NodeIndexable for &G>::node_bound
+1 method crate::visit::<NodeIndexable for &G>::to_index
+1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::from_index
+1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::node_bound
+1 method crate::visit::filter::<NodeIndexable for EdgeFiltered>::to_index
+1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::from_index
+1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::node_bound
+1 method crate::visit::filter::<NodeIndexable for NodeFiltered>::to_index
+1 method crate::visit::reversed::<NodeIndexable for Reversed>::from_index
+1 method crate::visit::reversed::<NodeIndexable for Reversed>::node_bound
+1 method crate::visit::reversed::<NodeIndexable for Reversed>::to_index
+1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::from_index
+1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::node_bound
+1 method crate::visit::undirected_adaptor::<NodeIndexable for UndirectedAdaptor>::to_index
+= macro_rules crate::Visitable
+1 assoc type crate::graph_impl::frozen::<Visitable for Frozen>::Map
+1 assoc type crate::visit::<Visitable for &G>::Map
+1 assoc type crate::visit::filter::<Visitable for EdgeFiltered>::Map
+1 assoc type crate::visit::filter::<Visitable for NodeFiltered>::Map
+1 assoc type crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::Map
+1 impl crate::graph_impl::frozen::<Visitable for Frozen>
+1 impl crate::visit::<Visitable for &G>
+1 impl crate::visit::filter::<Visitable for EdgeFiltered>
+1 impl crate::visit::filter::<Visitable for NodeFiltered>
+1 impl crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>
+1 method crate::graph_impl::frozen::<Visitable for Frozen>::reset_map
+1 method crate::graph_impl::frozen::<Visitable for Frozen>::visit_map
+1 method crate::visit::<Visitable for &G>::reset_map
+1 method crate::visit::<Visitable for &G>::visit_map
+1 method crate::visit::filter::<Visitable for EdgeFiltered>::reset_map
+1 method crate::visit::filter::<Visitable for EdgeFiltered>::visit_map
+1 method crate::visit::filter::<Visitable for NodeFiltered>::reset_map
+1 method crate::visit::filter::<Visitable for NodeFiltered>::visit_map
+1 method crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::reset_map
+1 method crate::visit::undirected_adaptor::<Visitable for UndirectedAdaptor>::visit_map
+= macro_rules crate::clone_fields
+1 method crate::graph_impl::<Clone for Edge>::clone
+1 method crate::graph_impl::<Clone for Neighbors>::clone
+1 method crate::graph_impl::<Clone for Node>::clone
+1 method crate::graph_impl::stable_graph::<Clone for WalkNeighbors>::clone
+= macro_rules crate::impl_bounded_measure_float
+1 impl crate::algo::<BoundedMeasure for f32>
+1 impl crate::algo::<BoundedMeasure for f64>
+1 method crate::algo::<BoundedMeasure for f32>::from_f32
+1 method crate::algo::<BoundedMeasure for f32>::from_f64
+1 method crate::algo::<BoundedMeasure for f32>::max
+1 method crate::algo::<BoundedMeasure for f32>::min
+1 method crate::algo::<BoundedMeasure for f32>::overflowing_add
+1 method crate::algo::<BoundedMeasure for f64>::from_f32
+1 method crate::algo::<BoundedMeasure for f64>::from_f64
+1 method crate::algo::<BoundedMeasure for f64>::max
+1 method crate::algo::<BoundedMeasure for f64>::min
+1 method crate::algo::<BoundedMeasure for f64>::overflowing_add
+= macro_rules crate::impl_bounded_measure_integer
+1 impl crate::algo::<BoundedMeasure for i128>
+1 impl crate::algo::<BoundedMeasure for i16>
+1 impl crate::algo::<BoundedMeasure for i32>
+1 impl crate::algo::<BoundedMeasure for i64>
+1 impl crate::algo::<BoundedMeasure for i8>
+1 impl crate::algo::<BoundedMeasure for isize>
+1 impl crate::algo::<BoundedMeasure for u128>
+1 impl crate::algo::<BoundedMeasure for u16>
+1 impl crate::algo::<BoundedMeasure for u32>
+1 impl crate::algo::<BoundedMeasure for u64>
+1 impl crate::algo::<BoundedMeasure for u8>
+1 impl crate::algo::<BoundedMeasure for usize>
+1 method crate::algo::<BoundedMeasure for i128>::from_f32
+1 method crate::algo::<BoundedMeasure for i128>::from_f64
+1 method crate::algo::<BoundedMeasure for i128>::max
+1 method crate::algo::<BoundedMeasure for i128>::min
+1 method crate::algo::<BoundedMeasure for i128>::overflowing_add
+1 method crate::algo::<BoundedMeasure for i16>::from_f32
+1 method crate::algo::<BoundedMeasure for i16>::from_f64
+1 method crate::algo::<BoundedMeasure for i16>::max
+1 method crate::algo::<BoundedMeasure for i16>::min
+1 method crate::algo::<BoundedMeasure for i16>::overflowing_add
+1 method crate::algo::<BoundedMeasure for i32>::from_f32
+1 method crate::algo::<BoundedMeasure for i32>::from_f64
+1 method crate::algo::<BoundedMeasure for i32>::max
+1 method crate::algo::<BoundedMeasure for i32>::min
+1 method crate::algo::<BoundedMeasure for i32>::overflowing_add
+1 method crate::algo::<BoundedMeasure for i64>::from_f32
+1 method crate::algo::<BoundedMeasure for i64>::from_f64
+1 method crate::algo::<BoundedMeasure for i64>::max
+1 method crate::algo::<BoundedMeasure for i64>::min
+1 method crate::algo::<BoundedMeasure for i64>::overflowing_add
+1 method crate::algo::<BoundedMeasure for i8>::from_f32
+1 method crate::algo::<BoundedMeasure for i8>::from_f64
+1 method crate::algo::<BoundedMeasure for i8>::max
+1 method crate::algo::<BoundedMeasure for i8>::min
+1 method crate::algo::<BoundedMeasure for i8>::overflowing_add
+1 method crate::algo::<BoundedMeasure for isize>::from_f32
+1 method crate::algo::<BoundedMeasure for isize>::from_f64
+1 method crate::algo::<BoundedMeasure for isize>::max
+1 method crate::algo::<BoundedMeasure for isize>::min
+1 method crate::algo::<BoundedMeasure for isize>::overflowing_add
+1 method crate::algo::<BoundedMeasure for u128>::from_f32
+1 method crate::algo::<BoundedMeasure for u128>::from_f64
+1 method crate::algo::<BoundedMeasure for u128>::max
+1 method crate::algo::<BoundedMeasure for u128>::min
+1 method crate::algo::<BoundedMeasure for u128>::overflowing_add
+1 method crate::algo::<BoundedMeasure for u16>::from_f32
+1 method crate::algo::<BoundedMeasure for u16>::from_f64
+1 method crate::algo::<BoundedMeasure for u16>::max
+1 method crate::algo::<BoundedMeasure for u16>::min
+1 method crate::algo::<BoundedMeasure for u16>::overflowing_add
+1 method crate::algo::<BoundedMeasure for u32>::from_f32
+1 method crate::algo::<BoundedMeasure for u32>::from_f64
+1 method crate::algo::<BoundedMeasure for u32>::max
+1 method crate::algo::<BoundedMeasure for u32>::min
+1 method crate::algo::<BoundedMeasure for u32>::overflowing_add
+1 method crate::algo::<BoundedMeasure for u64>::from_f32
+1 method crate::algo::<BoundedMeasure for u64>::from_f64
+1 method crate::algo::<BoundedMeasure for u64>::max
+1 method crate::algo::<BoundedMeasure for u64>::min
+1 method crate::algo::<BoundedMeasure for u64>::overflowing_add
+1 method crate::algo::<BoundedMeasure for u8>::from_f32
+1 method crate::algo::<BoundedMeasure for u8>::from_f64
+1 method crate::algo::<BoundedMeasure for u8>::max
+1 method crate::algo::<BoundedMeasure for u8>::min
+1 method crate::algo::<BoundedMeasure for u8>::overflowing_add
+1 method crate::algo::<BoundedMeasure for usize>::from_f32
+1 method crate::algo::<BoundedMeasure for usize>::from_f64
+1 method crate::algo::<BoundedMeasure for usize>::max
+1 method crate::algo::<BoundedMeasure for usize>::min
+1 method crate::algo::<BoundedMeasure for usize>::overflowing_add
+= macro_rules crate::impl_format
+1 impl crate::iter_format::<Debug for Format>
+1 method crate::iter_format::<Debug for Format>::fmt
+= macro_rules crate::impl_graph_traits
+2 assoc type crate::acyclic::<IntoEdgeReferences for &Acyclic>::EdgeRef
+2 assoc type crate::acyclic::<IntoEdgeReferences for &Acyclic>::EdgeReferences
+2 assoc type crate::acyclic::<IntoEdges for &Acyclic>::Edges
+2 assoc type crate::acyclic::<IntoEdgesDirected for &Acyclic>::EdgesDirected
+2 assoc type crate::acyclic::<IntoNeighbors for &Acyclic>::Neighbors
+2 assoc type crate::acyclic::<IntoNeighborsDirected for &Acyclic>::NeighborsDirected
+2 assoc type crate::acyclic::<IntoNodeIdentifiers for &Acyclic>::NodeIdentifiers
+2 assoc type crate::acyclic::<IntoNodeReferences for &Acyclic>::NodeRef
+2 assoc type crate::acyclic::<IntoNodeReferences for &Acyclic>::NodeReferences
+2 assoc type crate::acyclic::<TryFrom for Acyclic>::Error
+2 impl crate::acyclic::<Acyclic>
+2 impl crate::acyclic::<IntoEdgeReferences for &Acyclic>
+2 impl crate::acyclic::<IntoEdges for &Acyclic>
+2 impl crate::acyclic::<IntoEdgesDirected for &Acyclic>
+2 impl crate::acyclic::<IntoNeighbors for &Acyclic>
+2 impl crate::acyclic::<IntoNeighborsDirected for &Acyclic>
+2 impl crate::acyclic::<IntoNodeIdentifiers for &Acyclic>
+2 impl crate::acyclic::<IntoNodeReferences for &Acyclic>
+2 impl crate::acyclic::<TryFrom for Acyclic>
+2 method crate::acyclic::<Acyclic>::remove_edge
+2 method crate::acyclic::<Acyclic>::remove_node
+2 method crate::acyclic::<IntoEdgeReferences for &Acyclic>::edge_references
+2 method crate::acyclic::<IntoEdges for &Acyclic>::edges
+2 method crate::acyclic::<IntoEdgesDirected for &Acyclic>::edges_directed
+2 method crate::acyclic::<IntoNeighbors for &Acyclic>::neighbors
+2 method crate::acyclic::<IntoNeighborsDirected for &Acyclic>::neighbors_directed
+2 method crate::acyclic::<IntoNodeIdentifiers for &Acyclic>::node_identifiers
+2 method crate::acyclic::<IntoNodeReferences for &Acyclic>::node_references
+2 method crate::acyclic::<TryFrom for Acyclic>::try_from
+= macro_rules crate::impl_positive_measure
+1 impl crate::algo::<PositiveMeasure for f32>
+1 impl crate::algo::<PositiveMeasure for f64>
+1 impl crate::algo::<PositiveMeasure for u128>
+1 impl crate::algo::<PositiveMeasure for u16>
+1 impl crate::algo::<PositiveMeasure for u32>
+1 impl crate::algo::<PositiveMeasure for u64>
+1 impl crate::algo::<PositiveMeasure for u8>
+1 impl crate::algo::<PositiveMeasure for usize>
+1 method crate::algo::<PositiveMeasure for f32>::max
+1 method crate::algo::<PositiveMeasure for f32>::zero
+1 method crate::algo::<PositiveMeasure for f64>::max
+1 method crate::algo::<PositiveMeasure for f64>::zero
+1 method crate::algo::<PositiveMeasure for u128>::max
+1 method crate::algo::<PositiveMeasure for u128>::zero
+1 method crate::algo::<PositiveMeasure for u16>::max
+1 method crate::algo::<PositiveMeasure for u16>::zero
+1 method crate::algo::<PositiveMeasure for u32>::max
+1 method crate::algo::<PositiveMeasure for u32>::zero
+1 method crate::algo::<PositiveMeasure for u64>::max
+1 method crate::algo::<PositiveMeasure for u64>::zero
+1 method crate::algo::<PositiveMeasure for u8>::max
+1 method crate::algo::<PositiveMeasure for u8>::zero
+1 method crate::algo::<PositiveMeasure for usize>::max
+1 method crate::algo::<PositiveMeasure for usize>::zero
+= macro_rules crate::impl_unit_measure
+1 impl crate::algo::<UnitMeasure for f32>
+1 impl crate::algo::<UnitMeasure for f64>
+1 method crate::algo::<UnitMeasure for f32>::default_tol
+1 method crate::algo::<UnitMeasure for f32>::from_f32
+1 method crate::algo::<UnitMeasure for f32>::from_f64
+1 method crate::algo::<UnitMeasure for f32>::from_usize
+1 method crate::algo::<UnitMeasure for f32>::one
+1 method crate::algo::<UnitMeasure for f32>::zero
+1 method crate::algo::<UnitMeasure for f64>::default_tol
+1 method crate::algo::<UnitMeasure for f64>::from_f32
+1 method crate::algo::<UnitMeasure for f64>::from_f64
+1 method crate::algo::<UnitMeasure for f64>::from_usize
+1 method crate::algo::<UnitMeasure for f64>::one
+1 method crate::algo::<UnitMeasure for f64>::zero
+= macro_rules crate::iterator_wrap
+1 assoc type crate::adj::<Iterator for EdgeReferences>::Item
+1 assoc type crate::adj::<Iterator for Neighbors>::Item
+1 assoc type crate::adj::<Iterator for NodeIndices>::Item
+1 assoc type crate::adj::<Iterator for OutgoingEdgeIndices>::Item
+1 assoc type crate::adj::<Iterator for OutgoingEdgeReferences>::Item
+1 assoc type crate::graphmap::<Iterator for Nodes>::Item
+1 impl crate::adj::<DoubleEndedIterator for Neighbors>
+1 impl crate::adj::<DoubleEndedIterator for NodeIndices>
+1 impl crate::adj::<ExactSizeIterator for Neighbors>
+1 impl crate::adj::<ExactSizeIterator for NodeIndices>
+1 impl crate::adj::<Iterator for EdgeReferences>
+1 impl crate::adj::<Iterator for Neighbors>
+1 impl crate::adj::<Iterator for NodeIndices>
+1 impl crate::adj::<Iterator for OutgoingEdgeIndices>
+1 impl crate::adj::<Iterator for OutgoingEdgeReferences>
+1 impl crate::graphmap::<DoubleEndedIterator for Nodes>
+1 impl crate::graphmap::<ExactSizeIterator for Nodes>
+1 impl crate::graphmap::<Iterator for Nodes>
+1 method crate::adj::<DoubleEndedIterator for Neighbors>::next_back
+1 method crate::adj::<DoubleEndedIterator for Neighbors>::rfind
+1 method crate::adj::<DoubleEndedIterator for Neighbors>::rfold
+1 method crate::adj::<DoubleEndedIterator for NodeIndices>::next_back
+1 method crate::adj::<DoubleEndedIterator for NodeIndices>::rfind
+1 method crate::adj::<DoubleEndedIterator for NodeIndices>::rfold
+1 method crate::adj::<ExactSizeIterator for Neighbors>::len
+1 method crate::adj::<ExactSizeIterator for NodeIndices>::len
+1 method crate::adj::<Iterator for EdgeReferences>::next
+1 method crate::adj::<Iterator for EdgeReferences>::size_hint
+1 method crate::adj::<Iterator for Neighbors>::next
+1 method crate::adj::<Iterator for Neighbors>::size_hint
+1 method crate::adj::<Iterator for NodeIndices>::next
+1 method crate::adj::<Iterator for NodeIndices>::size_hint
+1 method crate::adj::<Iterator for OutgoingEdgeIndices>::next
+1 method crate::adj::<Iterator for OutgoingEdgeIndices>::size_hint
+1 method crate::adj::<Iterator for OutgoingEdgeReferences>::next
+1 method crate::adj::<Iterator for OutgoingEdgeReferences>::size_hint
+1 method crate::graphmap::<DoubleEndedIterator for Nodes>::next_back
+1 method crate::graphmap::<DoubleEndedIterator for Nodes>::rfind
+1 method crate::graphmap::<DoubleEndedIterator for Nodes>::rfold
+1 method crate::graphmap::<ExactSizeIterator for Nodes>::len
+1 method crate::graphmap::<Iterator for Nodes>::next
+1 method crate::graphmap::<Iterator for Nodes>::size_hint
+1 struct crate::adj::EdgeReferences
+1 struct crate::adj::Neighbors
+1 struct crate::adj::NodeIndices
+1 struct crate::adj::OutgoingEdgeIndices
+1 struct crate::adj::OutgoingEdgeReferences
+1 struct crate::graphmap::Nodes
+= macro_rules crate::make_config_struct
+1 impl crate::dot::<Configs>
+1 method crate::dot::<Configs>::extract
+1 struct crate::dot::Configs
+= macro_rules crate::not_zero_impls
+1 impl crate::matrix_graph::<Zero for f32>
+1 impl crate::matrix_graph::<Zero for f64>
+1 impl crate::matrix_graph::<Zero for i16>
+1 impl crate::matrix_graph::<Zero for i32>
+1 impl crate::matrix_graph::<Zero for i64>
+1 impl crate::matrix_graph::<Zero for i8>
+1 impl crate::matrix_graph::<Zero for isize>
+1 impl crate::matrix_graph::<Zero for u16>
+1 impl crate::matrix_graph::<Zero for u32>
+1 impl crate::matrix_graph::<Zero for u64>
+1 impl crate::matrix_graph::<Zero for u8>
+1 impl crate::matrix_graph::<Zero for usize>
+1 method crate::matrix_graph::<Zero for f32>::is_zero
+1 method crate::matrix_graph::<Zero for f32>::zero
+1 method crate::matrix_graph::<Zero for f64>::is_zero
+1 method crate::matrix_graph::<Zero for f64>::zero
+1 method crate::matrix_graph::<Zero for i16>::is_zero
+1 method crate::matrix_graph::<Zero for i16>::zero
+1 method crate::matrix_graph::<Zero for i32>::is_zero
+1 method crate::matrix_graph::<Zero for i32>::zero
+1 method crate::matrix_graph::<Zero for i64>::is_zero
+1 method crate::matrix_graph::<Zero for i64>::zero
+1 method crate::matrix_graph::<Zero for i8>::is_zero
+1 method crate::matrix_graph::<Zero for i8>::zero
+1 method crate::matrix_graph::<Zero for isize>::is_zero
+1 method crate::matrix_graph::<Zero for isize>::zero
+1 method crate::matrix_graph::<Zero for u16>::is_zero
+1 method crate::matrix_graph::<Zero for u16>::zero
+1 method crate::matrix_graph::<Zero for u32>::is_zero
+1 method crate::matrix_graph::<Zero for u32>::zero
+1 method crate::matrix_graph::<Zero for u64>::is_zero
+1 method crate::matrix_graph::<Zero for u64>::zero
+1 method crate::matrix_graph::<Zero for u8>::is_zero
+1 method crate::matrix_graph::<Zero for u8>::zero
+1 method crate::matrix_graph::<Zero for usize>::is_zero
+1 method crate::matrix_graph::<Zero for usize>::zero
+= macro_rules crate::trait_template
+1 assoc type crate::visit::Data::EdgeWeight
+1 assoc type crate::visit::Data::NodeWeight
+1 assoc type crate::visit::GetAdjacencyMatrix::AdjMatrix
+1 assoc type crate::visit::GraphBase::EdgeId
+1 assoc type crate::visit::GraphBase::NodeId
+1 assoc type crate::visit::GraphProp::EdgeType
+1 assoc type crate::visit::IntoEdgeReferences::EdgeRef
+1 assoc type crate::visit::IntoEdgeReferences::EdgeReferences
+1 assoc type crate::visit::IntoEdges::Edges
+1 assoc type crate::visit::IntoEdgesDirected::EdgesDirected
+1 assoc type crate::visit::IntoNeighbors::Neighbors
+1 assoc type crate::visit::IntoNeighborsDirected::NeighborsDirected
+1 assoc type crate::visit::IntoNodeIdentifiers::NodeIdentifiers
+1 assoc type crate::visit::IntoNodeReferences::NodeRef
+1 assoc type crate::visit::IntoNodeReferences::NodeReferences
+1 assoc type crate::visit::Visitable::Map
+1 macro crate::data::DataMap
+1 macro crate::data::DataMapMut
+1 macro crate::visit::Data
+1 macro crate::visit::EdgeCount
+1 macro crate::visit::EdgeIndexable
+1 macro crate::visit::GetAdjacencyMatrix
+1 macro crate::visit::GraphBase
+1 macro crate::visit::GraphProp
+1 macro crate::visit::IntoEdgeReferences
+1 macro crate::visit::IntoEdges
+1 macro crate::visit::IntoEdgesDirected
+1 macro crate::visit::IntoNeighbors
+1 macro crate::visit::IntoNeighborsDirected
+1 macro crate::visit::IntoNodeIdentifiers
+1 macro crate::visit::IntoNodeReferences
+1 macro crate::visit::NodeCompactIndexable
+1 macro crate::visit::NodeCount
+1 macro crate::visit::NodeIndexable
+1 macro crate::visit::Visitable
+1 method crate::data::DataMap::edge_weight
+1 method crate::data::DataMap::node_weight
+1 method crate::data::DataMapMut::edge_weight_mut
+1 method crate::data::DataMapMut::node_weight_mut
+1 method crate::visit::EdgeCount::edge_count
+1 method crate::visit::EdgeIndexable::edge_bound
+1 method crate::visit::EdgeIndexable::from_index
+1 method crate::visit::EdgeIndexable::to_index
+1 method crate::visit::GetAdjacencyMatrix::adjacency_matrix
+1 method crate::visit::GetAdjacencyMatrix::is_adjacent
+1 method crate::visit::GraphProp::is_directed
+1 method crate::visit::IntoEdgeReferences::edge_references
+1 method crate::visit::IntoEdges::edges
+1 method crate::visit::IntoEdgesDirected::edges_directed
+1 method crate::visit::IntoNeighbors::neighbors
+1 method crate::visit::IntoNeighborsDirected::neighbors_directed
+1 method crate::visit::IntoNodeIdentifiers::node_identifiers
+1 method crate::visit::IntoNodeReferences::node_references
+1 method crate::visit::NodeCount::node_count
+1 method crate::visit::NodeIndexable::from_index
+1 method crate::visit::NodeIndexable::node_bound
+1 method crate::visit::NodeIndexable::to_index
+1 method crate::visit::Visitable::reset_map
+1 method crate::visit::Visitable::visit_map
+1 trait crate::data::DataMap
+1 trait crate::data::DataMapMut
+1 trait crate::visit::Data
+1 trait crate::visit::EdgeCount
+1 trait crate::visit::EdgeIndexable
+1 trait crate::visit::GetAdjacencyMatrix
+1 trait crate::visit::GraphBase
+1 trait crate::visit::GraphProp
+1 trait crate::visit::IntoEdgeReferences
+1 trait crate::visit::IntoEdges
+1 trait crate::visit::IntoEdgesDirected
+1 trait crate::visit::IntoNeighbors
+1 trait crate::visit::IntoNeighborsDirected
+1 trait crate::visit::IntoNodeIdentifiers
+1 trait crate::visit::IntoNodeReferences
+1 trait crate::visit::NodeCompactIndexable
+1 trait crate::visit::NodeCount
+1 trait crate::visit::NodeIndexable
+1 trait crate::visit::Visitable
+= derive Clone
+1 impl crate::<Clone for Directed>
+1 impl crate::<Clone for Direction>
+1 impl crate::<Clone for Undirected>
+1 impl crate::acyclic::<Clone for Acyclic>
+1 impl crate::acyclic::<Clone for AcyclicEdgeError>
+1 impl crate::acyclic::order_map::<Clone for OrderMap>
+1 impl crate::acyclic::order_map::<Clone for TopologicalPosition>
+1 impl crate::adj::<Clone for EdgeIndex>
+1 impl crate::adj::<Clone for EdgeIndices>
+1 impl crate::adj::<Clone for List>
+1 impl crate::adj::<Clone for Neighbors>
+1 impl crate::adj::<Clone for NodeIndices>
+1 impl crate::adj::<Clone for OutgoingEdgeIndices>
+1 impl crate::adj::<Clone for OutgoingEdgeReferences>
+1 impl crate::adj::<Clone for WSuc>
+1 impl crate::algo::<Clone for Cycle>
+1 impl crate::algo::<Clone for DfsSpace>
+1 impl crate::algo::<Clone for NegativeCycle>
+1 impl crate::algo::bellman_ford::<Clone for Paths>
+1 impl crate::algo::dominators::<Clone for DominatedByIter>
+1 impl crate::algo::dominators::<Clone for Dominators>
+1 impl crate::algo::dominators::<Clone for DominatorsIter>
+1 impl crate::algo::feedback_arc_set::<Clone for FasNodeIndex>
+1 impl crate::algo::isomorphism::matching::<Clone for Frame>
+1 impl crate::algo::isomorphism::matching::<Clone for OpenList>
+1 impl crate::algo::matching::<Clone for Label>
+1 impl crate::algo::min_spanning_tree::<Clone for MinSpanningTree>
+1 impl crate::algo::min_spanning_tree::<Clone for MinSpanningTreePrim>
+1 impl crate::algo::scc::tarjan_scc::<Clone for NodeData>
+1 impl crate::csr::<Clone for CsrError>
+1 impl crate::csr::<Clone for EdgeReferences>
+1 impl crate::csr::<Clone for Edges>
+1 impl crate::csr::<Clone for EdgesNotSorted>
+1 impl crate::csr::<Clone for Neighbors>
+1 impl crate::csr::<Clone for NodeIdentifiers>
+1 impl crate::csr::<Clone for NodeReferences>
+1 impl crate::data::<Clone for Element>
+1 impl crate::data::<Clone for FilterElements>
+1 impl crate::dot::<Clone for RankDir>
+1 impl crate::graph_impl::<Clone for EdgeIndex>
+1 impl crate::graph_impl::<Clone for EdgeIndices>
+1 impl crate::graph_impl::<Clone for EdgeReferences>
+1 impl crate::graph_impl::<Clone for EdgesConnecting>
+1 impl crate::graph_impl::<Clone for Externals>
+1 impl crate::graph_impl::<Clone for GraphError>
+1 impl crate::graph_impl::<Clone for NodeIndex>
+1 impl crate::graph_impl::<Clone for NodeIndices>
+1 impl crate::graph_impl::<Clone for NodeReferences>
+1 impl crate::graph_impl::stable_graph::<Clone for EdgeIndices>
+1 impl crate::graph_impl::stable_graph::<Clone for EdgeReferences>
+1 impl crate::graph_impl::stable_graph::<Clone for Edges>
+1 impl crate::graph_impl::stable_graph::<Clone for EdgesConnecting>
+1 impl crate::graph_impl::stable_graph::<Clone for Externals>
+1 impl crate::graph_impl::stable_graph::<Clone for Neighbors>
+1 impl crate::graph_impl::stable_graph::<Clone for NodeIndices>
+1 impl crate::graph_impl::stable_graph::<Clone for NodeReferences>
+1 impl crate::graphmap::<Clone for AllEdges>
+1 impl crate::graphmap::<Clone for CompactDirection>
+1 impl crate::graphmap::<Clone for Edges>
+1 impl crate::graphmap::<Clone for EdgesDirected>
+1 impl crate::graphmap::<Clone for GraphMap>
+1 impl crate::graphmap::<Clone for Neighbors>
+1 impl crate::graphmap::<Clone for NeighborsDirected>
+1 impl crate::graphmap::<Clone for NodeIdentifiers>
+1 impl crate::graphmap::<Clone for NodeReferences>
+1 impl crate::graphmap::<Clone for Nodes>
+1 impl crate::iter_format::<Clone for Format>
+1 impl crate::matrix_graph::<Clone for EdgeReferences>
+1 impl crate::matrix_graph::<Clone for Edges>
+1 impl crate::matrix_graph::<Clone for IdIterator>
+1 impl crate::matrix_graph::<Clone for IdStorage>
+1 impl crate::matrix_graph::<Clone for MatrixError>
+1 impl crate::matrix_graph::<Clone for MatrixGraph>
+1 impl crate::matrix_graph::<Clone for NeighborIterDirection>
+1 impl crate::matrix_graph::<Clone for Neighbors>
+1 impl crate::matrix_graph::<Clone for NodeIdentifiers>
+1 impl crate::matrix_graph::<Clone for NodeReferences>
+1 impl crate::scored::<Clone for MaxScored>
+1 impl crate::scored::<Clone for MinScored>
+1 impl crate::unionfind::<Clone for UnionFind>
+1 impl crate::visit::dfsvisit::<Clone for Control>
+1 impl crate::visit::dfsvisit::<Clone for DfsEvent>
+1 impl crate::visit::dfsvisit::<Clone for Time>
+1 impl crate::visit::filter::<Clone for EdgeFiltered>
+1 impl crate::visit::filter::<Clone for EdgeFilteredEdges>
+1 impl crate::visit::filter::<Clone for EdgeFilteredNeighbors>
+1 impl crate::visit::filter::<Clone for EdgeFilteredNeighborsDirected>
+1 impl crate::visit::filter::<Clone for NodeFiltered>
+1 impl crate::visit::filter::<Clone for NodeFilteredEdgeReferences>
+1 impl crate::visit::filter::<Clone for NodeFilteredEdges>
+1 impl crate::visit::filter::<Clone for NodeFilteredNeighbors>
+1 impl crate::visit::filter::<Clone for NodeFilteredNodes>
+1 impl crate::visit::reversed::<Clone for Reversed>
+1 impl crate::visit::reversed::<Clone for ReversedEdgeReference>
+1 impl crate::visit::reversed::<Clone for ReversedEdgeReferences>
+1 impl crate::visit::reversed::<Clone for ReversedEdges>
+1 impl crate::visit::traversal::<Clone for Bfs>
+1 impl crate::visit::traversal::<Clone for Dfs>
+1 impl crate::visit::traversal::<Clone for DfsPostOrder>
+1 impl crate::visit::traversal::<Clone for Topo>
+1 impl crate::visit::traversal::<Clone for WalkerIter>
+1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReference>
+1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReferences>
+1 impl crate::visit::undirected_adaptor::<Clone for MaybeReversedEdges>
+1 impl crate::visit::undirected_adaptor::<Clone for UndirectedAdaptor>
+1 method crate::<Clone for Directed>::clone
+1 method crate::<Clone for Direction>::clone
+1 method crate::<Clone for Undirected>::clone
+1 method crate::acyclic::<Clone for Acyclic>::clone
+1 method crate::acyclic::<Clone for AcyclicEdgeError>::clone
+1 method crate::acyclic::order_map::<Clone for OrderMap>::clone
+1 method crate::acyclic::order_map::<Clone for TopologicalPosition>::clone
+1 method crate::adj::<Clone for EdgeIndex>::clone
+1 method crate::adj::<Clone for EdgeIndices>::clone
+1 method crate::adj::<Clone for List>::clone
+1 method crate::adj::<Clone for Neighbors>::clone
+1 method crate::adj::<Clone for NodeIndices>::clone
+1 method crate::adj::<Clone for OutgoingEdgeIndices>::clone
+1 method crate::adj::<Clone for OutgoingEdgeReferences>::clone
+1 method crate::adj::<Clone for WSuc>::clone
+1 method crate::algo::<Clone for Cycle>::clone
+1 method crate::algo::<Clone for DfsSpace>::clone
+1 method crate::algo::<Clone for NegativeCycle>::clone
+1 method crate::algo::bellman_ford::<Clone for Paths>::clone
+1 method crate::algo::dominators::<Clone for DominatedByIter>::clone
+1 method crate::algo::dominators::<Clone for Dominators>::clone
+1 method crate::algo::dominators::<Clone for DominatorsIter>::clone
+1 method crate::algo::feedback_arc_set::<Clone for FasNodeIndex>::clone
+1 method crate::algo::isomorphism::matching::<Clone for Frame>::clone
+1 method crate::algo::isomorphism::matching::<Clone for OpenList>::clone
+1 method crate::algo::matching::<Clone for Label>::clone
+1 method crate::algo::min_spanning_tree::<Clone for MinSpanningTree>::clone
+1 method crate::algo::min_spanning_tree::<Clone for MinSpanningTreePrim>::clone
+1 method crate::algo::scc::tarjan_scc::<Clone for NodeData>::clone
+1 method crate::csr::<Clone for CsrError>::clone
+1 method crate::csr::<Clone for EdgeReferences>::clone
+1 method crate::csr::<Clone for Edges>::clone
+1 method crate::csr::<Clone for EdgesNotSorted>::clone
+1 method crate::csr::<Clone for Neighbors>::clone
+1 method crate::csr::<Clone for NodeIdentifiers>::clone
+1 method crate::csr::<Clone for NodeReferences>::clone
+1 method crate::data::<Clone for Element>::clone
+1 method crate::data::<Clone for FilterElements>::clone
+1 method crate::dot::<Clone for RankDir>::clone
+1 method crate::graph_impl::<Clone for EdgeIndex>::clone
+1 method crate::graph_impl::<Clone for EdgeIndices>::clone
+1 method crate::graph_impl::<Clone for EdgeReferences>::clone
+1 method crate::graph_impl::<Clone for EdgesConnecting>::clone
+1 method crate::graph_impl::<Clone for Externals>::clone
+1 method crate::graph_impl::<Clone for GraphError>::clone
+1 method crate::graph_impl::<Clone for NodeIndex>::clone
+1 method crate::graph_impl::<Clone for NodeIndices>::clone
+1 method crate::graph_impl::<Clone for NodeReferences>::clone
+1 method crate::graph_impl::stable_graph::<Clone for EdgeIndices>::clone
+1 method crate::graph_impl::stable_graph::<Clone for EdgeReferences>::clone
+1 method crate::graph_impl::stable_graph::<Clone for Edges>::clone
+1 method crate::graph_impl::stable_graph::<Clone for EdgesConnecting>::clone
+1 method crate::graph_impl::stable_graph::<Clone for Externals>::clone
+1 method crate::graph_impl::stable_graph::<Clone for Neighbors>::clone
+1 method crate::graph_impl::stable_graph::<Clone for NodeIndices>::clone
+1 method crate::graph_impl::stable_graph::<Clone for NodeReferences>::clone
+1 method crate::graphmap::<Clone for AllEdges>::clone
+1 method crate::graphmap::<Clone for CompactDirection>::clone
+1 method crate::graphmap::<Clone for Edges>::clone
+1 method crate::graphmap::<Clone for EdgesDirected>::clone
+1 method crate::graphmap::<Clone for GraphMap>::clone
+1 method crate::graphmap::<Clone for Neighbors>::clone
+1 method crate::graphmap::<Clone for NeighborsDirected>::clone
+1 method crate::graphmap::<Clone for NodeIdentifiers>::clone
+1 method crate::graphmap::<Clone for NodeReferences>::clone
+1 method crate::graphmap::<Clone for Nodes>::clone
+1 method crate::iter_format::<Clone for Format>::clone
+1 method crate::matrix_graph::<Clone for EdgeReferences>::clone
+1 method crate::matrix_graph::<Clone for Edges>::clone
+1 method crate::matrix_graph::<Clone for IdIterator>::clone
+1 method crate::matrix_graph::<Clone for IdStorage>::clone
+1 method crate::matrix_graph::<Clone for MatrixError>::clone
+1 method crate::matrix_graph::<Clone for MatrixGraph>::clone
+1 method crate::matrix_graph::<Clone for NeighborIterDirection>::clone
+1 method crate::matrix_graph::<Clone for Neighbors>::clone
+1 method crate::matrix_graph::<Clone for NodeIdentifiers>::clone
+1 method crate::matrix_graph::<Clone for NodeReferences>::clone
+1 method crate::scored::<Clone for MaxScored>::clone
+1 method crate::scored::<Clone for MinScored>::clone
+1 method crate::unionfind::<Clone for UnionFind>::clone
+1 method crate::visit::dfsvisit::<Clone for Control>::clone
+1 method crate::visit::dfsvisit::<Clone for DfsEvent>::clone
+1 method crate::visit::dfsvisit::<Clone for Time>::clone
+1 method crate::visit::filter::<Clone for EdgeFiltered>::clone
+1 method crate::visit::filter::<Clone for EdgeFilteredEdges>::clone
+1 method crate::visit::filter::<Clone for EdgeFilteredNeighbors>::clone
+1 method crate::visit::filter::<Clone for EdgeFilteredNeighborsDirected>::clone
+1 method crate::visit::filter::<Clone for NodeFiltered>::clone
+1 method crate::visit::filter::<Clone for NodeFilteredEdgeReferences>::clone
+1 method crate::visit::filter::<Clone for NodeFilteredEdges>::clone
+1 method crate::visit::filter::<Clone for NodeFilteredNeighbors>::clone
+1 method crate::visit::filter::<Clone for NodeFilteredNodes>::clone
+1 method crate::visit::reversed::<Clone for Reversed>::clone
+1 method crate::visit::reversed::<Clone for ReversedEdgeReference>::clone
+1 method crate::visit::reversed::<Clone for ReversedEdgeReferences>::clone
+1 method crate::visit::reversed::<Clone for ReversedEdges>::clone
+1 method crate::visit::traversal::<Clone for Bfs>::clone
+1 method crate::visit::traversal::<Clone for Dfs>::clone
+1 method crate::visit::traversal::<Clone for DfsPostOrder>::clone
+1 method crate::visit::traversal::<Clone for Topo>::clone
+1 method crate::visit::traversal::<Clone for WalkerIter>::clone
+1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReference>::clone
+1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdgeReferences>::clone
+1 method crate::visit::undirected_adaptor::<Clone for MaybeReversedEdges>::clone
+1 method crate::visit::undirected_adaptor::<Clone for UndirectedAdaptor>::clone
+= derive Copy
+1 impl crate::<Copy for Directed>
+1 impl crate::<Copy for Direction>
+1 impl crate::<Copy for Undirected>
+1 impl crate::acyclic::order_map::<Copy for TopologicalPosition>
+1 impl crate::adj::<Copy for EdgeIndex>
+1 impl crate::algo::feedback_arc_set::<Copy for FasNodeIndex>
+1 impl crate::algo::isomorphism::matching::<Copy for OpenList>
+1 impl crate::algo::matching::<Copy for Label>
+1 impl crate::algo::scc::tarjan_scc::<Copy for NodeData>
+1 impl crate::csr::<Copy for CsrError>
+1 impl crate::dot::<Copy for RankDir>
+1 impl crate::graph_impl::<Copy for EdgeIndex>
+1 impl crate::graph_impl::<Copy for GraphError>
+1 impl crate::graph_impl::<Copy for NodeIndex>
+1 impl crate::graphmap::<Copy for CompactDirection>
+1 impl crate::matrix_graph::<Copy for MatrixError>
+1 impl crate::matrix_graph::<Copy for NeighborIterDirection>
+1 impl crate::scored::<Copy for MaxScored>
+1 impl crate::scored::<Copy for MinScored>
+1 impl crate::visit::dfsvisit::<Copy for Control>
+1 impl crate::visit::dfsvisit::<Copy for DfsEvent>
+1 impl crate::visit::dfsvisit::<Copy for Time>
+1 impl crate::visit::filter::<Copy for EdgeFiltered>
+1 impl crate::visit::filter::<Copy for NodeFiltered>
+1 impl crate::visit::reversed::<Copy for Reversed>
+1 impl crate::visit::reversed::<Copy for ReversedEdgeReference>
+1 impl crate::visit::undirected_adaptor::<Copy for MaybeReversedEdgeReference>
+1 impl crate::visit::undirected_adaptor::<Copy for UndirectedAdaptor>
+= derive Debug
+1 impl crate::<Debug for Directed>
+1 impl crate::<Debug for Direction>
+1 impl crate::<Debug for Undirected>
+1 impl crate::acyclic::<Debug for Acyclic>
+1 impl crate::acyclic::<Debug for AcyclicEdgeError>
+1 impl crate::acyclic::order_map::<Debug for TopologicalPosition>
+1 impl crate::adj::<Debug for EdgeIndex>
+1 impl crate::adj::<Debug for EdgeIndices>
+1 impl crate::adj::<Debug for EdgeReference>
+1 impl crate::adj::<Debug for Neighbors>
+1 impl crate::adj::<Debug for NodeIndices>
+1 impl crate::adj::<Debug for OutgoingEdgeIndices>
+1 impl crate::adj::<Debug for OutgoingEdgeReferences>
+1 impl crate::adj::<Debug for WSuc>
+1 impl crate::algo::<Debug for Cycle>
+1 impl crate::algo::<Debug for DfsSpace>
+1 impl crate::algo::<Debug for NegativeCycle>
+1 impl crate::algo::bellman_ford::<Debug for Paths>
+1 impl crate::algo::dominators::<Debug for DominatedByIter>
+1 impl crate::algo::dominators::<Debug for Dominators>
+1 impl crate::algo::dominators::<Debug for DominatorsIter>
+1 impl crate::algo::feedback_arc_set::<Debug for Buckets>
+1 impl crate::algo::feedback_arc_set::<Debug for FasNode>
+1 impl crate::algo::feedback_arc_set::<Debug for FasNodeContainer>
+1 impl crate::algo::feedback_arc_set::<Debug for FasNodeIndex>
+1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedList>
+1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListEntry>
+1 impl crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListPosition>
+1 impl crate::algo::isomorphism::matching::<Debug for Frame>
+1 impl crate::algo::isomorphism::matching::<Debug for OpenList>
+1 impl crate::algo::isomorphism::state::<Debug for Vf2State>
+1 impl crate::algo::min_spanning_tree::<Debug for MinSpanningTree>
+1 impl crate::algo::min_spanning_tree::<Debug for MinSpanningTreePrim>
+1 impl crate::algo::scc::tarjan_scc::<Debug for NodeData>
+1 impl crate::algo::scc::tarjan_scc::<Debug for TarjanScc>
+1 impl crate::csr::<Debug for Csr>
+1 impl crate::csr::<Debug for CsrError>
+1 impl crate::csr::<Debug for EdgeReference>
+1 impl crate::csr::<Debug for EdgeReferences>
+1 impl crate::csr::<Debug for Edges>
+1 impl crate::csr::<Debug for EdgesNotSorted>
+1 impl crate::csr::<Debug for Neighbors>
+1 impl crate::csr::<Debug for NodeIdentifiers>
+1 impl crate::csr::<Debug for NodeReferences>
+1 impl crate::data::<Debug for Element>
+1 impl crate::data::<Debug for FilterElements>
+1 impl crate::dot::<Debug for Config>
+1 impl crate::dot::<Debug for RankDir>
+1 impl crate::graph_impl::<Debug for Edge>
+1 impl crate::graph_impl::<Debug for EdgeIndices>
+1 impl crate::graph_impl::<Debug for EdgeReference>
+1 impl crate::graph_impl::<Debug for EdgeReferences>
+1 impl crate::graph_impl::<Debug for EdgeWeightsMut>
+1 impl crate::graph_impl::<Debug for Edges>
+1 impl crate::graph_impl::<Debug for EdgesConnecting>
+1 impl crate::graph_impl::<Debug for Externals>
+1 impl crate::graph_impl::<Debug for GraphError>
+1 impl crate::graph_impl::<Debug for Neighbors>
+1 impl crate::graph_impl::<Debug for Node>
+1 impl crate::graph_impl::<Debug for NodeIndices>
+1 impl crate::graph_impl::<Debug for NodeReferences>
+1 impl crate::graph_impl::<Debug for NodeWeightsMut>
+1 impl crate::graph_impl::stable_graph::<Debug for EdgeIndices>
+1 impl crate::graph_impl::stable_graph::<Debug for EdgeReference>
+1 impl crate::graph_impl::stable_graph::<Debug for EdgeReferences>
+1 impl crate::graph_impl::stable_graph::<Debug for Edges>
+1 impl crate::graph_impl::stable_graph::<Debug for EdgesConnecting>
+1 impl crate::graph_impl::stable_graph::<Debug for Externals>
+1 impl crate::graph_impl::stable_graph::<Debug for Neighbors>
+1 impl crate::graph_impl::stable_graph::<Debug for NodeIndices>
+1 impl crate::graph_impl::stable_graph::<Debug for NodeReferences>
+1 impl crate::graph_impl::stable_graph::<Debug for StableGraphEdge>
+1 impl crate::graph_impl::stable_graph::<Debug for StableGraphNode>
+1 impl crate::graphmap::<Debug for AllEdges>
+1 impl crate::graphmap::<Debug for CompactDirection>
+1 impl crate::graphmap::<Debug for Edges>
+1 impl crate::graphmap::<Debug for EdgesDirected>
+1 impl crate::graphmap::<Debug for Neighbors>
+1 impl crate::graphmap::<Debug for NeighborsDirected>
+1 impl crate::graphmap::<Debug for NodeIdentifiers>
+1 impl crate::graphmap::<Debug for NodeReferences>
+1 impl crate::graphmap::<Debug for Nodes>
+1 impl crate::matrix_graph::<Debug for EdgeReferences>
+1 impl crate::matrix_graph::<Debug for Edges>
+1 impl crate::matrix_graph::<Debug for IdIterator>
+1 impl crate::matrix_graph::<Debug for IdStorage>
+1 impl crate::matrix_graph::<Debug for MatrixError>
+1 impl crate::matrix_graph::<Debug for NeighborIterDirection>
+1 impl crate::matrix_graph::<Debug for Neighbors>
+1 impl crate::matrix_graph::<Debug for NodeIdentifiers>
+1 impl crate::matrix_graph::<Debug for NodeReferences>
+1 impl crate::scored::<Debug for MaxScored>
+1 impl crate::scored::<Debug for MinScored>
+1 impl crate::unionfind::<Debug for UnionFind>
+1 impl crate::visit::dfsvisit::<Debug for Control>
+1 impl crate::visit::dfsvisit::<Debug for DfsEvent>
+1 impl crate::visit::dfsvisit::<Debug for Time>
+1 impl crate::visit::filter::<Debug for EdgeFiltered>
+1 impl crate::visit::filter::<Debug for EdgeFilteredEdges>
+1 impl crate::visit::filter::<Debug for EdgeFilteredNeighbors>
+1 impl crate::visit::filter::<Debug for EdgeFilteredNeighborsDirected>
+1 impl crate::visit::filter::<Debug for NodeFiltered>
+1 impl crate::visit::filter::<Debug for NodeFilteredEdgeReferences>
+1 impl crate::visit::filter::<Debug for NodeFilteredEdges>
+1 impl crate::visit::filter::<Debug for NodeFilteredNeighbors>
+1 impl crate::visit::filter::<Debug for NodeFilteredNodes>
+1 impl crate::visit::reversed::<Debug for Reversed>
+1 impl crate::visit::reversed::<Debug for ReversedEdgeReference>
+1 impl crate::visit::reversed::<Debug for ReversedEdgeReferences>
+1 impl crate::visit::reversed::<Debug for ReversedEdges>
+1 impl crate::visit::traversal::<Debug for Dfs>
+1 impl crate::visit::traversal::<Debug for DfsPostOrder>
+1 impl crate::visit::traversal::<Debug for WalkerIter>
+1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReference>
+1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReferences>
+1 impl crate::visit::undirected_adaptor::<Debug for MaybeReversedEdges>
+1 impl crate::visit::undirected_adaptor::<Debug for UndirectedAdaptor>
+1 method crate::<Debug for Directed>::fmt
+1 method crate::<Debug for Direction>::fmt
+1 method crate::<Debug for Undirected>::fmt
+1 method crate::acyclic::<Debug for Acyclic>::fmt
+1 method crate::acyclic::<Debug for AcyclicEdgeError>::fmt
+1 method crate::acyclic::order_map::<Debug for TopologicalPosition>::fmt
+1 method crate::adj::<Debug for EdgeIndex>::fmt
+1 method crate::adj::<Debug for EdgeIndices>::fmt
+1 method crate::adj::<Debug for EdgeReference>::fmt
+1 method crate::adj::<Debug for Neighbors>::fmt
+1 method crate::adj::<Debug for NodeIndices>::fmt
+1 method crate::adj::<Debug for OutgoingEdgeIndices>::fmt
+1 method crate::adj::<Debug for OutgoingEdgeReferences>::fmt
+1 method crate::adj::<Debug for WSuc>::fmt
+1 method crate::algo::<Debug for Cycle>::fmt
+1 method crate::algo::<Debug for DfsSpace>::fmt
+1 method crate::algo::<Debug for NegativeCycle>::fmt
+1 method crate::algo::bellman_ford::<Debug for Paths>::fmt
+1 method crate::algo::dominators::<Debug for DominatedByIter>::fmt
+1 method crate::algo::dominators::<Debug for Dominators>::fmt
+1 method crate::algo::dominators::<Debug for DominatorsIter>::fmt
+1 method crate::algo::feedback_arc_set::<Debug for Buckets>::fmt
+1 method crate::algo::feedback_arc_set::<Debug for FasNode>::fmt
+1 method crate::algo::feedback_arc_set::<Debug for FasNodeContainer>::fmt
+1 method crate::algo::feedback_arc_set::<Debug for FasNodeIndex>::fmt
+1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedList>::fmt
+1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListEntry>::fmt
+1 method crate::algo::feedback_arc_set::linked_list::<Debug for LinkedListPosition>::fmt
+1 method crate::algo::isomorphism::matching::<Debug for Frame>::fmt
+1 method crate::algo::isomorphism::matching::<Debug for OpenList>::fmt
+1 method crate::algo::isomorphism::state::<Debug for Vf2State>::fmt
+1 method crate::algo::min_spanning_tree::<Debug for MinSpanningTree>::fmt
+1 method crate::algo::min_spanning_tree::<Debug for MinSpanningTreePrim>::fmt
+1 method crate::algo::scc::tarjan_scc::<Debug for NodeData>::fmt
+1 method crate::algo::scc::tarjan_scc::<Debug for TarjanScc>::fmt
+1 method crate::csr::<Debug for Csr>::fmt
+1 method crate::csr::<Debug for CsrError>::fmt
+1 method crate::csr::<Debug for EdgeReference>::fmt
+1 method crate::csr::<Debug for EdgeReferences>::fmt
+1 method crate::csr::<Debug for Edges>::fmt
+1 method crate::csr::<Debug for EdgesNotSorted>::fmt
+1 method crate::csr::<Debug for Neighbors>::fmt
+1 method crate::csr::<Debug for NodeIdentifiers>::fmt
+1 method crate::csr::<Debug for NodeReferences>::fmt
+1 method crate::data::<Debug for Element>::fmt
+1 method crate::data::<Debug for FilterElements>::fmt
+1 method crate::dot::<Debug for Config>::fmt
+1 method crate::dot::<Debug for RankDir>::fmt
+1 method crate::graph_impl::<Debug for Edge>::fmt
+1 method crate::graph_impl::<Debug for EdgeIndices>::fmt
+1 method crate::graph_impl::<Debug for EdgeReference>::fmt
+1 method crate::graph_impl::<Debug for EdgeReferences>::fmt
+1 method crate::graph_impl::<Debug for EdgeWeightsMut>::fmt
+1 method crate::graph_impl::<Debug for Edges>::fmt
+1 method crate::graph_impl::<Debug for EdgesConnecting>::fmt
+1 method crate::graph_impl::<Debug for Externals>::fmt
+1 method crate::graph_impl::<Debug for GraphError>::fmt
+1 method crate::graph_impl::<Debug for Neighbors>::fmt
+1 method crate::graph_impl::<Debug for Node>::fmt
+1 method crate::graph_impl::<Debug for NodeIndices>::fmt
+1 method crate::graph_impl::<Debug for NodeReferences>::fmt
+1 method crate::graph_impl::<Debug for NodeWeightsMut>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for EdgeIndices>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for EdgeReference>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for EdgeReferences>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for Edges>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for EdgesConnecting>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for Externals>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for Neighbors>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for NodeIndices>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for NodeReferences>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for StableGraphEdge>::fmt
+1 method crate::graph_impl::stable_graph::<Debug for StableGraphNode>::fmt
+1 method crate::graphmap::<Debug for AllEdges>::fmt
+1 method crate::graphmap::<Debug for CompactDirection>::fmt
+1 method crate::graphmap::<Debug for Edges>::fmt
+1 method crate::graphmap::<Debug for EdgesDirected>::fmt
+1 method crate::graphmap::<Debug for Neighbors>::fmt
+1 method crate::graphmap::<Debug for NeighborsDirected>::fmt
+1 method crate::graphmap::<Debug for NodeIdentifiers>::fmt
+1 method crate::graphmap::<Debug for NodeReferences>::fmt
+1 method crate::graphmap::<Debug for Nodes>::fmt
+1 method crate::matrix_graph::<Debug for EdgeReferences>::fmt
+1 method crate::matrix_graph::<Debug for Edges>::fmt
+1 method crate::matrix_graph::<Debug for IdIterator>::fmt
+1 method crate::matrix_graph::<Debug for IdStorage>::fmt
+1 method crate::matrix_graph::<Debug for MatrixError>::fmt
+1 method crate::matrix_graph::<Debug for NeighborIterDirection>::fmt
+1 method crate::matrix_graph::<Debug for Neighbors>::fmt
+1 method crate::matrix_graph::<Debug for NodeIdentifiers>::fmt
+1 method crate::matrix_graph::<Debug for NodeReferences>::fmt
+1 method crate::scored::<Debug for MaxScored>::fmt
+1 method crate::scored::<Debug for MinScored>::fmt
+1 method crate::unionfind::<Debug for UnionFind>::fmt
+1 method crate::visit::dfsvisit::<Debug for Control>::fmt
+1 method crate::visit::dfsvisit::<Debug for DfsEvent>::fmt
+1 method crate::visit::dfsvisit::<Debug for Time>::fmt
+1 method crate::visit::filter::<Debug for EdgeFiltered>::fmt
+1 method crate::visit::filter::<Debug for EdgeFilteredEdges>::fmt
+1 method crate::visit::filter::<Debug for EdgeFilteredNeighbors>::fmt
+1 method crate::visit::filter::<Debug for EdgeFilteredNeighborsDirected>::fmt
+1 method crate::visit::filter::<Debug for NodeFiltered>::fmt
+1 method crate::visit::filter::<Debug for NodeFilteredEdgeReferences>::fmt
+1 method crate::visit::filter::<Debug for NodeFilteredEdges>::fmt
+1 method crate::visit::filter::<Debug for NodeFilteredNeighbors>::fmt
+1 method crate::visit::filter::<Debug for NodeFilteredNodes>::fmt
+1 method crate::visit::reversed::<Debug for Reversed>::fmt
+1 method crate::visit::reversed::<Debug for ReversedEdgeReference>::fmt
+1 method crate::visit::reversed::<Debug for ReversedEdgeReferences>::fmt
+1 method crate::visit::reversed::<Debug for ReversedEdges>::fmt
+1 method crate::visit::traversal::<Debug for Dfs>::fmt
+1 method crate::visit::traversal::<Debug for DfsPostOrder>::fmt
+1 method crate::visit::traversal::<Debug for WalkerIter>::fmt
+1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReference>::fmt
+1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdgeReferences>::fmt
+1 method crate::visit::undirected_adaptor::<Debug for MaybeReversedEdges>::fmt
+1 method crate::visit::undirected_adaptor::<Debug for UndirectedAdaptor>::fmt
+= derive Default
+1 impl crate::acyclic::order_map::<Default for TopologicalPosition>
+1 impl crate::adj::<Default for List>
+1 impl crate::algo::matching::<Default for Label>
+1 impl crate::dot::<Default for Configs>
+1 impl crate::graph_impl::<Default for EdgeIndex>
+1 impl crate::graph_impl::<Default for NodeIndex>
+1 impl crate::visit::dfsvisit::<Default for Time>
+1 method crate::acyclic::order_map::<Default for TopologicalPosition>::default
+1 method crate::adj::<Default for List>::default
+1 method crate::algo::matching::<Default for Label>::default
+1 method crate::dot::<Default for Configs>::default
+1 method crate::graph_impl::<Default for EdgeIndex>::default
+1 method crate::graph_impl::<Default for NodeIndex>::default
+1 method crate::visit::dfsvisit::<Default for Time>::default
+= derive Eq
+1 impl crate::<Eq for Direction>
+1 impl crate::acyclic::order_map::<Eq for TopologicalPosition>
+1 impl crate::adj::<Eq for EdgeIndex>
+1 impl crate::adj::<Eq for EdgeReference>
+1 impl crate::adj::<Eq for WSuc>
+1 impl crate::csr::<Eq for CsrError>
+1 impl crate::data::<Eq for Element>
+1 impl crate::dot::<Eq for Config>
+1 impl crate::dot::<Eq for RankDir>
+1 impl crate::graph_impl::<Eq for EdgeIndex>
+1 impl crate::graph_impl::<Eq for GraphError>
+1 impl crate::graph_impl::<Eq for NodeIndex>
+1 impl crate::matrix_graph::<Eq for MatrixError>
+1 impl crate::matrix_graph::<Eq for NeighborIterDirection>
+1 impl crate::visit::dfsvisit::<Eq for Time>
+1 method crate::acyclic::order_map::<Eq for TopologicalPosition>::assert_fields_are_eq
+1 method crate::adj::<Eq for EdgeIndex>::assert_fields_are_eq
+1 method crate::adj::<Eq for EdgeReference>::assert_fields_are_eq
+1 method crate::adj::<Eq for WSuc>::assert_fields_are_eq
+1 method crate::csr::<Eq for CsrError>::assert_fields_are_eq
+1 method crate::data::<Eq for Element>::assert_fields_are_eq
+1 method crate::dot::<Eq for Config>::assert_fields_are_eq
+1 method crate::graph_impl::<Eq for EdgeIndex>::assert_fields_are_eq
+1 method crate::graph_impl::<Eq for GraphError>::assert_fields_are_eq
+1 method crate::graph_impl::<Eq for NodeIndex>::assert_fields_are_eq
+1 method crate::matrix_graph::<Eq for MatrixError>::assert_fields_are_eq
+1 method crate::visit::dfsvisit::<Eq for Time>::assert_fields_are_eq
+= derive Hash
+1 impl crate::<Hash for Direction>
+1 impl crate::adj::<Hash for EdgeIndex>
+1 impl crate::adj::<Hash for WSuc>
+1 impl crate::graph_impl::<Hash for EdgeIndex>
+1 impl crate::graph_impl::<Hash for NodeIndex>
+1 impl crate::visit::dfsvisit::<Hash for Time>
+1 method crate::<Hash for Direction>::hash
+1 method crate::adj::<Hash for EdgeIndex>::hash
+1 method crate::adj::<Hash for WSuc>::hash
+1 method crate::graph_impl::<Hash for EdgeIndex>::hash
+1 method crate::graph_impl::<Hash for NodeIndex>::hash
+1 method crate::visit::dfsvisit::<Hash for Time>::hash
+= derive Ord
+1 impl crate::<Ord for Direction>
+1 impl crate::acyclic::order_map::<Ord for TopologicalPosition>
+1 impl crate::adj::<Ord for EdgeIndex>
+1 impl crate::adj::<Ord for EdgeReference>
+1 impl crate::adj::<Ord for WSuc>
+1 impl crate::graph_impl::<Ord for EdgeIndex>
+1 impl crate::graph_impl::<Ord for NodeIndex>
+1 impl crate::visit::dfsvisit::<Ord for Time>
+1 method crate::<Ord for Direction>::cmp
+1 method crate::acyclic::order_map::<Ord for TopologicalPosition>::cmp
+1 method crate::adj::<Ord for EdgeIndex>::cmp
+1 method crate::adj::<Ord for EdgeReference>::cmp
+1 method crate::adj::<Ord for WSuc>::cmp
+1 method crate::graph_impl::<Ord for EdgeIndex>::cmp
+1 method crate::graph_impl::<Ord for NodeIndex>::cmp
+1 method crate::visit::dfsvisit::<Ord for Time>::cmp
+= derive PartialEq
+1 impl crate::<PartialEq for Direction>
+1 impl crate::acyclic::<PartialEq for AcyclicEdgeError>
+1 impl crate::acyclic::order_map::<PartialEq for TopologicalPosition>
+1 impl crate::adj::<PartialEq for EdgeIndex>
+1 impl crate::adj::<PartialEq for EdgeReference>
+1 impl crate::adj::<PartialEq for WSuc>
+1 impl crate::algo::<PartialEq for Cycle>
+1 impl crate::algo::<PartialEq for NegativeCycle>
+1 impl crate::algo::feedback_arc_set::<PartialEq for FasNodeIndex>
+1 impl crate::algo::feedback_arc_set::linked_list::<PartialEq for LinkedList>
+1 impl crate::algo::isomorphism::matching::<PartialEq for Frame>
+1 impl crate::algo::isomorphism::matching::<PartialEq for OpenList>
+1 impl crate::csr::<PartialEq for CsrError>
+1 impl crate::data::<PartialEq for Element>
+1 impl crate::dot::<PartialEq for Config>
+1 impl crate::dot::<PartialEq for RankDir>
+1 impl crate::graph_impl::<PartialEq for EdgeIndex>
+1 impl crate::graph_impl::<PartialEq for GraphError>
+1 impl crate::graph_impl::<PartialEq for NodeIndex>
+1 impl crate::graphmap::<PartialEq for CompactDirection>
+1 impl crate::matrix_graph::<PartialEq for MatrixError>
+1 impl crate::matrix_graph::<PartialEq for NeighborIterDirection>
+1 impl crate::visit::dfsvisit::<PartialEq for Time>
+1 method crate::<PartialEq for Direction>::eq
+1 method crate::acyclic::<PartialEq for AcyclicEdgeError>::eq
+1 method crate::acyclic::order_map::<PartialEq for TopologicalPosition>::eq
+1 method crate::adj::<PartialEq for EdgeIndex>::eq
+1 method crate::adj::<PartialEq for EdgeReference>::eq
+1 method crate::adj::<PartialEq for WSuc>::eq
+1 method crate::algo::<PartialEq for Cycle>::eq
+1 method crate::algo::<PartialEq for NegativeCycle>::eq
+1 method crate::algo::feedback_arc_set::<PartialEq for FasNodeIndex>::eq
+1 method crate::algo::feedback_arc_set::linked_list::<PartialEq for LinkedList>::eq
+1 method crate::algo::isomorphism::matching::<PartialEq for Frame>::eq
+1 method crate::algo::isomorphism::matching::<PartialEq for OpenList>::eq
+1 method crate::csr::<PartialEq for CsrError>::eq
+1 method crate::data::<PartialEq for Element>::eq
+1 method crate::dot::<PartialEq for Config>::eq
+1 method crate::dot::<PartialEq for RankDir>::eq
+1 method crate::graph_impl::<PartialEq for EdgeIndex>::eq
+1 method crate::graph_impl::<PartialEq for GraphError>::eq
+1 method crate::graph_impl::<PartialEq for NodeIndex>::eq
+1 method crate::graphmap::<PartialEq for CompactDirection>::eq
+1 method crate::matrix_graph::<PartialEq for MatrixError>::eq
+1 method crate::matrix_graph::<PartialEq for NeighborIterDirection>::eq
+1 method crate::visit::dfsvisit::<PartialEq for Time>::eq
+= derive PartialOrd
+1 impl crate::<PartialOrd for Direction>
+1 impl crate::acyclic::order_map::<PartialOrd for TopologicalPosition>
+1 impl crate::adj::<PartialOrd for EdgeIndex>
+1 impl crate::adj::<PartialOrd for EdgeReference>
+1 impl crate::adj::<PartialOrd for WSuc>
+1 impl crate::graph_impl::<PartialOrd for EdgeIndex>
+1 impl crate::graph_impl::<PartialOrd for NodeIndex>
+1 impl crate::visit::dfsvisit::<PartialOrd for Time>
+1 method crate::<PartialOrd for Direction>::partial_cmp
+1 method crate::acyclic::order_map::<PartialOrd for TopologicalPosition>::partial_cmp
+1 method crate::adj::<PartialOrd for EdgeIndex>::partial_cmp
+1 method crate::adj::<PartialOrd for EdgeReference>::partial_cmp
+1 method crate::adj::<PartialOrd for WSuc>::partial_cmp
+1 method crate::graph_impl::<PartialOrd for EdgeIndex>::partial_cmp
+1 method crate::graph_impl::<PartialOrd for NodeIndex>::partial_cmp
+1 method crate::visit::dfsvisit::<PartialOrd for Time>::partial_cmp
+= internal derive(Clone)
+1 impl crate::<TrivialClone for Directed>
+1 impl crate::<TrivialClone for Direction>
+1 impl crate::<TrivialClone for Undirected>
+1 impl crate::acyclic::order_map::<TrivialClone for TopologicalPosition>
+1 impl crate::algo::feedback_arc_set::<TrivialClone for FasNodeIndex>
+1 impl crate::algo::isomorphism::matching::<TrivialClone for OpenList>
+1 impl crate::algo::scc::tarjan_scc::<TrivialClone for NodeData>
+1 impl crate::csr::<TrivialClone for CsrError>
+1 impl crate::dot::<TrivialClone for RankDir>
+1 impl crate::graph_impl::<TrivialClone for GraphError>
+1 impl crate::graphmap::<TrivialClone for CompactDirection>
+1 impl crate::matrix_graph::<TrivialClone for MatrixError>
+1 impl crate::matrix_graph::<TrivialClone for NeighborIterDirection>
+1 impl crate::visit::dfsvisit::<TrivialClone for Time>
+= internal derive(PartialEq)
+1 impl crate::<StructuralPartialEq for Direction>
+1 impl crate::acyclic::<StructuralPartialEq for AcyclicEdgeError>
+1 impl crate::acyclic::order_map::<StructuralPartialEq for TopologicalPosition>
+1 impl crate::adj::<StructuralPartialEq for EdgeIndex>
+1 impl crate::adj::<StructuralPartialEq for EdgeReference>
+1 impl crate::adj::<StructuralPartialEq for WSuc>
+1 impl crate::algo::<StructuralPartialEq for Cycle>
+1 impl crate::algo::<StructuralPartialEq for NegativeCycle>
+1 impl crate::algo::feedback_arc_set::<StructuralPartialEq for FasNodeIndex>
+1 impl crate::algo::feedback_arc_set::linked_list::<StructuralPartialEq for LinkedList>
+1 impl crate::algo::isomorphism::matching::<StructuralPartialEq for Frame>
+1 impl crate::algo::isomorphism::matching::<StructuralPartialEq for OpenList>
+1 impl crate::csr::<StructuralPartialEq for CsrError>
+1 impl crate::data::<StructuralPartialEq for Element>
+1 impl crate::dot::<StructuralPartialEq for Config>
+1 impl crate::dot::<StructuralPartialEq for RankDir>
+1 impl crate::graph_impl::<StructuralPartialEq for EdgeIndex>
+1 impl crate::graph_impl::<StructuralPartialEq for GraphError>
+1 impl crate::graph_impl::<StructuralPartialEq for NodeIndex>
+1 impl crate::graphmap::<StructuralPartialEq for CompactDirection>
+1 impl crate::matrix_graph::<StructuralPartialEq for MatrixError>
+1 impl crate::matrix_graph::<StructuralPartialEq for NeighborIterDirection>
+1 impl crate::visit::dfsvisit::<StructuralPartialEq for Time>

@@ -1,18 +1,19 @@
 # Library of thiserror-2.0.18, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+= written
 1 assoc type crate::display::<AsDisplay for &T>::Target
 1 assoc type crate::display::<AsDisplay for Path>::Target
 1 assoc type crate::display::<AsDisplay for PathBuf>::Target
 1 assoc type crate::display::AsDisplay::Target
 1 impl crate::aserror::<AsDynError for T>
-1 impl crate::aserror::<AsDynError for dyn Error + 'a>
-1 impl crate::aserror::<AsDynError for dyn Error + Send + 'a>
-1 impl crate::aserror::<AsDynError for dyn Error + Send + Sync + 'a>
-1 impl crate::aserror::<AsDynError for dyn Error + Send + Sync + UnwindSafe + 'a>
+1 impl crate::aserror::<AsDynError for dyn Error + Send + Sync + UnwindSafe>
+1 impl crate::aserror::<AsDynError for dyn Error + Send + Sync>
+1 impl crate::aserror::<AsDynError for dyn Error + Send>
+1 impl crate::aserror::<AsDynError for dyn Error>
 1 impl crate::aserror::<Sealed for T>
-1 impl crate::aserror::<Sealed for dyn Error + '_>
-1 impl crate::aserror::<Sealed for dyn Error + Send + '_>
-1 impl crate::aserror::<Sealed for dyn Error + Send + Sync + '_>
-1 impl crate::aserror::<Sealed for dyn Error + Send + Sync + UnwindSafe + '_>
+1 impl crate::aserror::<Sealed for dyn Error + Send + Sync + UnwindSafe>
+1 impl crate::aserror::<Sealed for dyn Error + Send + Sync>
+1 impl crate::aserror::<Sealed for dyn Error + Send>
+1 impl crate::aserror::<Sealed for dyn Error>
 1 impl crate::display::<AsDisplay for &T>
 1 impl crate::display::<AsDisplay for Path>
 1 impl crate::display::<AsDisplay for PathBuf>
@@ -21,17 +22,16 @@
 1 impl crate::display::<Sealed for PathBuf>
 1 impl crate::var::<Pointer for Var>
 1 method crate::aserror::<AsDynError for T>::as_dyn_error
-1 method crate::aserror::<AsDynError for dyn Error + 'a>::as_dyn_error
-1 method crate::aserror::<AsDynError for dyn Error + Send + 'a>::as_dyn_error
-1 method crate::aserror::<AsDynError for dyn Error + Send + Sync + 'a>::as_dyn_error
-1 method crate::aserror::<AsDynError for dyn Error + Send + Sync + UnwindSafe + 'a>::as_dyn_error
+1 method crate::aserror::<AsDynError for dyn Error + Send + Sync + UnwindSafe>::as_dyn_error
+1 method crate::aserror::<AsDynError for dyn Error + Send + Sync>::as_dyn_error
+1 method crate::aserror::<AsDynError for dyn Error + Send>::as_dyn_error
+1 method crate::aserror::<AsDynError for dyn Error>::as_dyn_error
 1 method crate::aserror::AsDynError::as_dyn_error
 1 method crate::display::<AsDisplay for &T>::as_display
 1 method crate::display::<AsDisplay for Path>::as_display
 1 method crate::display::<AsDisplay for PathBuf>::as_display
 1 method crate::display::AsDisplay::as_display
 1 method crate::var::<Pointer for Var>::fmt
-1 mod crate::__private18
 1 mod crate::aserror
 1 mod crate::display
 1 mod crate::private
@@ -41,3 +41,5 @@
 1 trait crate::aserror::Sealed
 1 trait crate::display::AsDisplay
 1 trait crate::display::Sealed
+= generated private.rs
+1 mod crate::__private18
