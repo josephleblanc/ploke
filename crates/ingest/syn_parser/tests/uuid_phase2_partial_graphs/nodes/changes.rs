@@ -2,7 +2,7 @@
 //!
 //! A table comes here when the node of its kind has no `#[expected(todo = ..)]` left. Structs are in `structs.rs`.
 
-use ploke_test_tables::tables::{ENUMS, UNIONS};
+use ploke_test_tables::tables::{ASSOC_CONSTS, ASSOC_TYPES, ENUMS, IMPLS, METHODS, UNIONS};
 
 macro_rules! every_change_is_reported {
     ($($test:ident: $table:ident,)+) => {$(
@@ -16,4 +16,8 @@ macro_rules! every_change_is_reported {
 every_change_is_reported! {
     a_change_of_any_value_of_an_enum_is_reported: ENUMS,
     a_change_of_any_value_of_a_union_is_reported: UNIONS,
+    a_change_of_any_value_of_a_method_is_reported: METHODS,
+    a_change_of_any_value_of_an_impl_is_reported: IMPLS,
+    a_change_of_any_value_of_an_associated_const_is_reported: ASSOC_CONSTS,
+    a_change_of_any_value_of_an_associated_type_is_reported: ASSOC_TYPES,
 }

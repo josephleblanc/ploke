@@ -39,7 +39,7 @@
 //! **Conclusion for Fixture Coverage:**
 //! Out of 11 `ConstNode` candidates from the fixture:
 //! *   9 standalone or module-level `const` items are fully tested with detailed field checks.
-//! *   2 associated `const` items are not yet covered by detailed field checks.
+//! *   The associated `const` items are in the table `ASSOC_CONSTS`.
 //!
 //! ### 2. Coverage of `ConstNode` Property Variations:
 //!
@@ -60,7 +60,6 @@
 //! Most `ConstNode` fields have good to excellent coverage.
 //! *   **Areas for potential expansion:**
 //!     *   `cfgs`: Add a fixture `const` item with a `#[cfg(...)]` attribute.
-//!     *   Associated `const` items: Add rows for `Container::IMPL_CONST` and the trait `impl` const.
 //!
 //! ## Differences in Testing `ConstNode` vs. Other Nodes
 //!

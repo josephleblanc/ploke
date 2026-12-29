@@ -20,11 +20,11 @@ pub struct ImplNode {
     pub span: (usize, usize),
     #[expected(checked_by = TypeSlots)]
     pub trait_type: Option<TraitTypeUseId>,
-    #[expected(todo = outline)]
+    #[expected(checked_by = OwnRow)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
-    #[expected(todo = outline)]
+    #[expected(checked_by = OwnRow)]
     pub assoc_consts: Vec<AssocConstNode>,
-    #[expected(todo = outline)]
+    #[expected(checked_by = OwnRow)]
     pub assoc_types: Vec<AssocTypeNode>,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]

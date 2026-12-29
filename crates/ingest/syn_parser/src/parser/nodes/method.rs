@@ -14,23 +14,18 @@ pub struct MethodNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: MethodNodeId,
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(todo = outline)]
     pub parameters: Vec<ParamData>,
     #[expected(checked_by = TypeSlots)]
     pub return_type: Option<OrdinaryTypeUseId>,
-    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
+    #[expected(rule = BodyOf)]
     pub body: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }
