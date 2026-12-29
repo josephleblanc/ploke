@@ -125,6 +125,9 @@ mod prop_message_update;
 #[path = "integration/proposals_persistence.rs"]
 mod proposals_persistence;
 
+#[path = "integration/search_after_edit.rs"]
+mod search_after_edit;
+
 #[path = "integration/search_after_indexing.rs"]
 mod search_after_indexing;
 

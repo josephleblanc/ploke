@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ops::Deref as _};
 
-use cozo::{DataValue, Num, ScriptMutability, UuidWrapper};
+use cozo::{DataValue, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
 use ploke_core::RetrievalScope;
 use ploke_core::embeddings::EmbeddingSet;
@@ -94,6 +94,33 @@ pub trait HnswExt {
     fn create_index_warn(&self, enbedding_set: &EmbeddingSet) -> Result<(), ploke_error::Error>;
 }
 
+/// Does `work` while these rows of a table of embeddings are deleted, and puts them back.
+///
+/// Afterwards the table is as before, and its vector index has none of the rows: Cozo takes a row out of the index only
+/// when it is deleted, and does not index what an import writes.
+pub(crate) fn while_deleted(
+    db: &cozo::Db<cozo::MemStorage>,
+    table: &str,
+    rows: NamedRows,
+    work: impl FnOnce() -> Result<(), DbError>,
+) -> Result<(), DbError> {
+    if rows.rows.is_empty() {
+        return work();
+    }
+    let place = |column| get_pos(&rows.headers, column);
+    let (node_id, at) = (place("node_id")?, place("at")?);
+    let keys = rows.rows.iter();
+    let keys = keys.map(|row| DataValue::List(vec![row[node_id].clone(), row[at].clone()]));
+    let params = BTreeMap::from([("keys".to_string(), DataValue::List(keys.collect()))]);
+    let delete = format!("?[node_id, at] <- $keys :rm {table} {{ node_id, at }}");
+    db.run_script(&delete, params, ScriptMutability::Mutable)
+        .map_err(DbError::from)?;
+    let done = work();
+    db.import_relations(BTreeMap::from([(table.to_string(), rows)]))
+        .map_err(DbError::from)?;
+    done
+}
+
 impl HnswExt for cozo::Db<cozo::MemStorage> {
     fn ensure_embedding_relation(&self, embedding_set: &EmbeddingSet) -> Result<(), DbError> {
         if self.is_relation_registered(&embedding_set.rel_name)? {
@@ -144,15 +171,28 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
 
         tracing::debug!(target: "cozo-script", "create_embedding_index script:\n{script}");
 
-        self.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(|err| {
-                tracing::error!(
-                    target: "cozo-script",
-                    "create_embedding_index error: {err}; script:\n{script}"
-                );
-                DbError::Cozo(err.to_string())
-            })
+        // Cozo would index the whole history, with the vectors of deleted items and of code that was replaced.
+        let past = format!(
+            r#"
+current[node_id, at] := *{rel_name}{{ node_id, at @ 'NOW' }}
+?[{fields}] := *{rel_name}{{ {fields} }}, not current[node_id, at]
+"#,
+            fields = EmbeddingVector::script_fields()
+        );
+        let past = self
+            .run_script(&past, BTreeMap::new(), ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        while_deleted(self, &rel_name, past, || {
+            self.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)
+                .map(|_| ())
+                .map_err(|err| {
+                    tracing::error!(
+                        target: "cozo-script",
+                        "create_embedding_index error: {err}; script:\n{script}"
+                    );
+                    DbError::Cozo(err.to_string())
+                })
+        })
     }
 
     fn hnsw_neighbors_for_type(
@@ -178,13 +218,14 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
 ?[result_id, name, distance] :=
     *{embed_rel}{{ node_id: id, vector: v, embedding_set_id: set_id @ 'NOW' }},
     set_id = $embedding_set_id,
-    ~{embed_rel}{hnsw_suffix}{{ node_id: result_id, embedding_set_id: idx_set |
+    ~{embed_rel}{hnsw_suffix}{{ node_id: result_id, embedding_set_id: idx_set, vector: found |
         query: v,
         k: $k,
         ef: $ef,
         bind_distance: distance
     }},
     idx_set = $embedding_set_id,
+    *{embed_rel}{{ node_id: result_id, vector: found @ 'NOW' }},
     *{rel_name}{{ id: result_id, name @ 'NOW' }}
 "#,
             embed_rel = embed_rel,
@@ -302,13 +343,14 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
         let script = format!(
             r#"
 from_index[node_id, distance] :=
-    ~{embed_rel}{hnsw_suffix}{{ node_id, embedding_set_id: set_id |
+    ~{embed_rel}{hnsw_suffix}{{ node_id, embedding_set_id: set_id, vector |
         query: vec($vector_query),
         k: $k,
         ef: $ef{radius_clause}
         bind_distance: distance
     }},
-    set_id = $embedding_set_id
+    set_id = $embedding_set_id,
+    *{embed_rel}{{ node_id, vector @ 'NOW' }}
 
 has_embedding[id, name, distance] :=
     from_index[node_id, distance],
@@ -422,13 +464,14 @@ has_embedding[id, name, distance] :=
                 format!(
                     r#"
 from_index_{ef}[node_id, distance] :=
-    ~{embed_rel}{HNSW_SUFFIX}{{ node_id, embedding_set_id: set_id |
+    ~{embed_rel}{HNSW_SUFFIX}{{ node_id, embedding_set_id: set_id, vector |
         query: vec($vector_query),
         k: $k,
         ef: {ef}{radius_clause}
         bind_distance: distance
     }},
-    set_id = $embedding_set_id
+    set_id = $embedding_set_id,
+    *{embed_rel}{{ node_id, vector @ 'NOW' }}
 "#
                 )
             })
@@ -1257,7 +1300,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "known gap: replaced vectors stay in the index (vector-index-wren.md)"]
     fn an_item_is_not_found_by_a_vector_that_was_replaced() -> Result<(), Error> {
         let db = Database::new(setup_db()?);
         let embedding_set = db.with_active_set(|set| set.clone())?;

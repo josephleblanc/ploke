@@ -83,8 +83,12 @@ impl Database {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
+        let retracted = self.indexed_vectors(&outdated)?;
         update.also_write(self.retracted_search_rows(&outdated)?)?;
-        update.write(self)
+        let change = update.write(self)?;
+        // After the write, so that an update that fails leaves the index as it was
+        self.leave_index(retracted)?;
+        Ok(change)
     }
 
     /// The files' modules and the items in them, without the items of other files below them.
@@ -122,7 +126,9 @@ mod tests {
 
     use super::*;
     use crate::database::ImmutQuery;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::{
+        db_ext::EmbeddingExt, hnsw_ext::HnswExt, schema::EmbeddingSetExt,
+    };
 
     const MANIFEST: &str = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     const LIB: &str = "pub mod other;\npub fn kept(a: u8) -> Option<u8> { None }\n";
@@ -196,6 +202,76 @@ mod tests {
         std::fs::remove_file(package.path().join("src/other/doomed.rs")).expect("removed");
         store(&db, package.path()).expect("stored again");
         assert_eq!(embedded(&db), [ids["kept"]].into());
+    }
+
+    /// Each row of the table of embeddings: the item, and when it was written or retracted.
+    fn vector_history(db: &Database) -> BTreeSet<Vec<DataValue>> {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let script = format!("?[node_id, at, vector] := *{table} {{ node_id, at, vector }}");
+        let rows = db.raw_query(&script).expect("embeddings").rows;
+        rows.into_iter().collect()
+    }
+
+    /// The rows of the table of embeddings that are in the vector index, and those that are current.
+    fn indexed_and_current(db: &Database) -> [BTreeSet<Vec<DataValue>>; 2] {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let indexed =
+            format!("?[id, at] := *{table}:hnsw_idx {{ layer: 0, fr_node_id: id, fr_at: at }}");
+        let current = format!("?[id, at] := *{table} {{ node_id: id, at @ 'NOW' }}");
+        [indexed, current].map(|script| {
+            let rows = db.raw_query(&script).expect("vectors").rows;
+            rows.into_iter().collect()
+        })
+    }
+
+    #[test]
+    fn the_vector_index_holds_current_vectors_only() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.create_embedding_index(&set).expect("an index");
+        let embed = |value: f32| {
+            let missing = ids_by_name(&db).into_values().collect::<BTreeSet<_>>();
+            let missing = missing.difference(&embedded(&db)).copied().collect_vec();
+            let vector = vec![value; set.dims() as usize];
+            let vectors = missing.into_iter().map(|id| (id, vector.clone()));
+            db.update_embeddings_batch(vectors.collect())
+                .expect("embedded");
+        };
+        embed(0.5);
+
+        let mut history = vector_history(&db);
+        assert_eq!(history.len(), 4);
+        // Each edit embeds `glow` again, and `lit` or the item in its place
+        for (edit, name) in ["dim", "lit", "dark"].into_iter().enumerate() {
+            write(package.path(), "src/other.rs", &OTHER.replace("lit", name));
+            store(&db, package.path()).expect("stored again");
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 2);
+            assert_eq!(indexed, current);
+
+            embed(0.6 + edit as f32);
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 4);
+            assert_eq!(indexed, current);
+
+            let now = vector_history(&db);
+            assert!(now.is_superset(&history), "history is kept");
+            // Two retracted, two embedded
+            assert_eq!(now.len(), history.len() + 4);
+            history = now;
+        }
+
+        // As after loading a saved workspace, which has the history but no index
+        let drop_index = format!("::hnsw drop {}", set.hnsw_rel_name());
+        db.raw_query_mut(&drop_index).expect("dropped");
+        db.create_embedding_index(&set).expect("an index");
+        let [indexed, current] = indexed_and_current(&db);
+        assert_eq!(current.len(), 4);
+        assert_eq!(indexed, current);
+        assert_eq!(vector_history(&db), history);
     }
 
     /// The edges between two items, by kind, source and target.
