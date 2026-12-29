@@ -485,8 +485,10 @@ fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
     let item: syn::Item = match syn::parse_str(text) {
         Ok(item) => item,
         // In an impl the `where` of a type comes after the `=`.
-        Err(error) => match syn::parse_str(text) {
-            Ok(syn::ImplItem::Type(item)) => return Ok(item.to_token_stream()),
+        Err(error) => match (syn::parse_str(text), syn::parse_str(text)) {
+            (Ok(syn::ImplItem::Type(item)), _) => return Ok(item.to_token_stream()),
+            // `safe fn` is only for an `extern` block.
+            (_, Ok(item @ syn::ForeignItem::Verbatim(_))) => return Ok(item.to_token_stream()),
             _ => return Err(error),
         },
     };

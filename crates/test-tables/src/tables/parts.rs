@@ -5,7 +5,9 @@
 //! variants and generic parameters are made again from the row around them.
 
 use syn_parser::parser::expect::ExpectedGenericParam;
-use syn_parser::parser::nodes::{ExpectedFieldNode, ExpectedParamData, ExpectedVariantNode};
+use syn_parser::parser::nodes::{
+    Attribute, ExpectedFieldNode, ExpectedParamData, ExpectedVariantNode,
+};
 use syn_parser::parser::types::{ExpectedTypeWherePredicate, VisibilityKind};
 
 /// A field with a name, without attributes. In a variant the visibility is `Inherited`: the source cannot give one.
@@ -83,4 +85,21 @@ pub fn const_param(name: &'static str) -> ExpectedGenericParam {
 /// `where Subject: A + B`, with the number of traits. The parser leaves out a predicate without a trait.
 pub fn where_predicate(bounds_count: usize) -> ExpectedTypeWherePredicate {
     ExpectedTypeWherePredicate { bounds_count }
+}
+
+/// `#[name]` and `#[name(args)]`. The parser writes a space between any two tokens of an argument.
+pub fn attribute(name: &str, args: &[&str]) -> Attribute {
+    Attribute {
+        name: name.to_string(),
+        args: args.iter().map(ToString::to_string).collect(),
+        value: None,
+    }
+}
+
+/// `#[name = "value"]`
+pub fn value_attribute(name: &str, value: &str) -> Attribute {
+    Attribute {
+        value: Some(value.to_string()),
+        ..attribute(name, &[])
+    }
 }
