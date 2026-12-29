@@ -35,6 +35,14 @@ define_schema!(TypeRelationSchema {
     target_kind: "String"
 });
 
+// The same links, found by their target.
+define_schema!(TypeRelationByTargetSchema {
+    "type_relation_by_target",
+    target_id: "Uuid",
+    source_id: "Uuid",
+    relation_kind: "String",
+});
+
 macro_rules! type_use_roles {
     ($($Role:ident),+ $(,)?) => {
         /// The place in an item where a type is written: the `role` of a `type_use` row.
@@ -85,10 +93,15 @@ type_use_roles! {
     WhereGenericParamBound,
 }
 
+/// `BY_OWNER` and `BY_ROOT` hold the same rows, in the order of another column. A row is found quickly only by the
+/// first columns of its key, and Cozo's own indexes fail on tables with time travel. `insert_relation` writes all
+/// three, so that they cannot differ.
 pub struct TypeUseSchema;
 
 impl TypeUseSchema {
     pub const RELATION: &'static str = "type_use";
+    pub const BY_OWNER: &'static str = "type_use_by_owner";
+    pub const BY_ROOT: &'static str = "type_use_by_root";
 
     pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
         db.run_script(
@@ -102,6 +115,23 @@ impl TypeUseSchema {
             BTreeMap::new(),
             cozo::ScriptMutability::Mutable,
         )?;
+        for script in [
+            r#":create type_use_by_owner {
+                owner_id: Uuid,
+                type_use_id: Uuid,
+                at: Validity =>
+                root_type_id: Uuid
+            }"#,
+            r#":create type_use_by_root {
+                root_type_id: Uuid,
+                type_use_id: Uuid,
+                at: Validity =>
+                owner_id: Uuid,
+                role: String
+            }"#,
+        ] {
+            db.run_script(script, BTreeMap::new(), cozo::ScriptMutability::Mutable)?;
+        }
         create_type_use_coordinate_schema(db)?;
         Ok(())
     }
@@ -113,13 +143,27 @@ impl TypeUseSchema {
         root_type_id: cozo::DataValue,
         role: TypeUseRole,
     ) -> Result<(), TransformError> {
-        let mut params = BTreeMap::new();
-        params.insert("id".to_string(), id);
-        params.insert("owner_id".to_string(), owner_id);
-        params.insert("root_type_id".to_string(), root_type_id);
-        params.insert("role".to_string(), cozo::DataValue::from(role.as_str()));
-
-        db.put_row(Self::RELATION, params)
+        let role = cozo::DataValue::from(role.as_str());
+        let of_owner = [
+            ("owner_id", owner_id.clone()),
+            ("type_use_id", id.clone()),
+            ("root_type_id", root_type_id.clone()),
+        ];
+        db.put_row(Self::BY_OWNER, row(&of_owner))?;
+        let of_root = [
+            ("root_type_id", root_type_id.clone()),
+            ("type_use_id", id.clone()),
+            ("owner_id", owner_id.clone()),
+            ("role", role.clone()),
+        ];
+        db.put_row(Self::BY_ROOT, row(&of_root))?;
+        let of_id = [
+            ("id", id),
+            ("owner_id", owner_id),
+            ("root_type_id", root_type_id),
+            ("role", role),
+        ];
+        db.put_row(Self::RELATION, row(&of_id))
     }
 
     pub fn insert_param_slot(
@@ -343,21 +387,26 @@ fn insert_coordinate_relation(
     relation: &str,
     values: &[(&str, cozo::DataValue)],
 ) -> Result<(), TransformError> {
-    let row = values
+    db.put_row(relation, row(values))
+}
+
+fn row(values: &[(&str, cozo::DataValue)]) -> BTreeMap<String, cozo::DataValue> {
+    let columns = values
         .iter()
-        .map(|(name, value)| (name.to_string(), value.clone()))
-        .collect();
-    db.put_row(relation, row)
+        .map(|(name, value)| (name.to_string(), value.clone()));
+    columns.collect()
 }
 
 fn int(value: usize) -> cozo::DataValue {
     cozo::DataValue::from(value as i64)
 }
 
+/// `BY_CHILD` finds the types around a type, as `TypeUseSchema::BY_ROOT` finds its uses. It leaves the position out.
 pub struct TypeContainsSchema;
 
 impl TypeContainsSchema {
     pub const RELATION: &'static str = "type_contains";
+    pub const BY_CHILD: &'static str = "type_contains_by_child";
 
     pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
         db.run_script(
@@ -366,6 +415,16 @@ impl TypeContainsSchema {
                 child_type_id: Uuid,
                 kind: String,
                 position: Int,
+                at: Validity
+            }"#,
+            BTreeMap::new(),
+            cozo::ScriptMutability::Mutable,
+        )?;
+        db.run_script(
+            r#":create type_contains_by_child {
+                child_type_id: Uuid,
+                parent_type_id: Uuid,
+                kind: String,
                 at: Validity
             }"#,
             BTreeMap::new(),
@@ -381,6 +440,12 @@ impl TypeContainsSchema {
         kind: &'static str,
         position: Option<usize>,
     ) -> Result<(), TransformError> {
+        let link = [
+            ("child_type_id", child_type_id.clone()),
+            ("parent_type_id", parent_type_id.clone()),
+            ("kind", cozo::DataValue::from(kind)),
+        ];
+        db.put_row(Self::BY_CHILD, row(&link))?;
         let mut params = BTreeMap::new();
         params.insert("parent_type_id".to_string(), parent_type_id);
         params.insert("child_type_id".to_string(), child_type_id);
@@ -507,6 +572,10 @@ impl TypeRelationSchema {
             ]),
         };
 
+        let by_target = &TypeRelationByTargetSchema::SCHEMA;
+        let columns = TypeRelationByTargetSchema::SCHEMA_FIELDS.iter();
+        let row = columns.map(|column| (column.to_string(), params[*column].clone()));
+        db.put_row(by_target.relation, row.collect())?;
         db.put_row(schema.relation, params)
     }
 }

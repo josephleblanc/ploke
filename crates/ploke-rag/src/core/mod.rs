@@ -722,19 +722,22 @@ impl RagService {
 
         let mut expanded_scores: HashMap<Uuid, f32> = HashMap::new();
         let mut expanded_context: HashMap<Uuid, TypeContextInfo> = HashMap::new();
-        let mut owner_terminal_targets: HashSet<Uuid> = HashSet::new();
-        for &(seed_id, seed_score) in hits.iter().take(cfg.max_seed_hits) {
-            owner_terminal_targets.extend(
-                self.db
-                    .type_targets_reachable_from_owner(seed_id)?
-                    .into_iter()
-                    .map(|target| target.target_id),
-            );
-            for seed in [
-                TypeContextSeed::Owner(seed_id),
-                TypeContextSeed::Target(seed_id),
-            ] {
-                for candidate in self.db.expand_type_context(seed, cfg.options)? {
+        let seed_hits = &hits[..hits.len().min(cfg.max_seed_hits)];
+        let seed_ids: Vec<Uuid> = seed_hits.iter().map(|(id, _)| *id).collect();
+        let owner_terminal_targets: HashSet<Uuid> = self
+            .db
+            .type_targets_reachable_from_owners(&seed_ids)?
+            .into_iter()
+            .map(|target| target.target_id)
+            .collect();
+        let seeds = seed_ids
+            .iter()
+            .map(|id| [TypeContextSeed::Owner(*id), TypeContextSeed::Target(*id)]);
+        let seeds: Vec<_> = seeds.flatten().collect();
+        let found = self.db.expand_type_contexts(&seeds, cfg.options)?;
+        for (&(seed_id, seed_score), found) in seed_hits.iter().zip(found.chunks(2)) {
+            for found in found {
+                for candidate in found {
                     if candidate.node_id == seed_id || scores.contains_key(&candidate.node_id) {
                         continue;
                     }
