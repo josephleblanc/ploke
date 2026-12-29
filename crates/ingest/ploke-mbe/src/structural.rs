@@ -1,7 +1,12 @@
 use proc_macro2::TokenStream;
 use quote::ToTokens;
+use thiserror::Error;
 
-use crate::error::MbeError;
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum MbeError {
+    #[error("failed to parse expanded items: {message}")]
+    StructuralParse { message: String },
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StructuralItem {

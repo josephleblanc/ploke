@@ -1,14 +1,12 @@
 # `ploke-mbe`
 
-`ploke-mbe` is a ploke-local declarative macro crate intended to support
-restricted `macro_rules!` parsing and later structural expansion for
-`syn_parser`.
+Expands calls of `macro_rules!` macros. `Rules::new` reads a definition, `Rules::expand` gives the tokens that a call makes.
 
-The initial implementation is intentionally narrow:
+- `Tokens` is a text with a table: each token, and where it was written. A call takes one and makes one.
+- Matching follows rustc: all ways to read a call at once, no going back, and an error where rustc has one.
+- A fragment that one macro has matched, such as `$e:expr`, is one thing for the next macro.
+- It knows no files, names or packages. Which macro a call means is for `syn_parser` to find.
 
-- parse `macro_rules!` definitions into a ploke-local IR
-- preserve enough structure for future matching/transcription
-- expose helpers for identifying top-level structural items
+Not supported, each with an error that says so: unstable syntax (`$$`, `${count(..)}`), and in edition 2015 a name such as `async` in a type or an expression, since `syn` cannot read it.
 
-It does not yet perform macro expansion.
-
+The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.

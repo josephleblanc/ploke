@@ -1,0 +1,587 @@
+//! A piece of Rust text with a table: each token of it, and where that token comes from.
+//!
+//! A call takes one and makes one. It is plain data, so any thread can work on it. The positions of
+//! `proc_macro2` are numbers into a map of the thread that made them, and none of them is kept here.
+
+use std::fmt::Write;
+use std::ops::Range;
+
+use proc_macro2::{Delimiter, Group, Spacing, TokenStream, TokenTree};
+
+use crate::fragment::Fragment;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tokens {
+    text: String,
+    table: Vec<Token>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Token {
+    /// Where it starts in the text.
+    at: u32,
+    /// Where it ends in the text. For an opening bracket: the place of its closing bracket in the table.
+    end: u32,
+    pub origin: Origin,
+    pub kind: TokenKind,
+}
+
+/// Where a token was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origin(u32);
+
+impl Origin {
+    /// It comes from the definition of a macro.
+    pub const MADE: Self = Self(u32::MAX);
+
+    /// Its first byte in the file that has the outermost call.
+    pub fn written(self) -> Option<usize> {
+        (self != Self::MADE).then_some(self.0 as usize)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenKind {
+    /// A name or a keyword.
+    Ident,
+    Lifetime,
+    Literal,
+    /// One character. `joint`: the next one follows without a space, as in `=>`.
+    Punct {
+        joint: bool,
+    },
+    /// `$crate` of this package. The text has `crate`.
+    Crate(PackageIndex),
+    Open(Bracket),
+    Close(Bracket),
+}
+
+/// A number that the caller gives to each package whose macros it expands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PackageIndex(pub u16);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bracket {
+    Paren,
+    Square,
+    Brace,
+    /// Around a fragment that an earlier call has matched: to the next macro it is one thing.
+    Fragment {
+        kind: Fragment,
+        mark: Mark,
+    },
+}
+
+/// What the text needs around a fragment to mean the same as the one thing it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Nothing,
+    Parens,
+    /// `let x = 1` is a whole statement also without its `;`.
+    Semicolon,
+}
+
+impl From<Delimiter> for Bracket {
+    fn from(delimiter: Delimiter) -> Self {
+        match delimiter {
+            Delimiter::Parenthesis => Self::Paren,
+            Delimiter::Bracket => Self::Square,
+            Delimiter::Brace => Self::Brace,
+            Delimiter::None => unreachable!("source text has no invisible brackets"),
+        }
+    }
+}
+
+impl Bracket {
+    fn text(self, open: bool) -> &'static str {
+        match (self, open) {
+            (Self::Paren, true) => "(",
+            (Self::Paren, false) => ")",
+            (Self::Square, true) => "[",
+            (Self::Square, false) => "]",
+            (Self::Brace, true) => "{",
+            (Self::Brace, false) => "}",
+            (Self::Fragment { mark, .. }, _) => match (mark, open) {
+                (Mark::Parens, true) => "(",
+                (Mark::Parens, false) => ")",
+                (Mark::Semicolon, false) => ";",
+                (Mark::Nothing, _) | (Mark::Semicolon, true) => "",
+            },
+        }
+    }
+
+    pub(crate) fn delimiter(self) -> Delimiter {
+        match self {
+            Self::Paren => Delimiter::Parenthesis,
+            Self::Square => Delimiter::Bracket,
+            Self::Brace => Delimiter::Brace,
+            Self::Fragment { .. } => Delimiter::None,
+        }
+    }
+}
+
+/// Characters that are one token of Rust when they stand together, the longer ones first.
+const JOINED: [&str; 25] = [
+    "<<=", ">>=", "...", "..=", "::", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=",
+    "%=", "^=", "&=", "|=", "<<", ">>", "->", "=>", "<-", "..",
+];
+
+impl Tokens {
+    /// The tokens of a piece of a file. `stream` has to come from parsing `source` on this thread.
+    pub fn written(stream: TokenStream, source: &str) -> Self {
+        let mut tokens = Self::default();
+        let mut trees = stream.into_iter().peekable();
+        if let Some(first) = trees.peek() {
+            let at = first.span().byte_range().start;
+            let mut place = Place {
+                source,
+                at,
+                word: String::new(),
+            };
+            tokens.copy_source(&mut trees, &mut place);
+        }
+        tokens
+    }
+
+    fn copy_source(&mut self, trees: &mut Trees, place: &mut Place) {
+        while let Some(tree) = trees.next() {
+            let is_mark =
+                |mark: char| matches!(&tree, TokenTree::Punct(tree) if tree.as_char() == mark);
+            // `/// text` arrives as `#[doc = "text"]`
+            if is_mark('#')
+                && let Some(end) = place.go_to_token(self)
+            {
+                self.push_doc(&place.source[place.at..end], place.at);
+                // The trees that `proc_macro2` made of it: `!` if it is about what is around it, and `[..]`
+                trees.next_if(|tree| matches!(tree, TokenTree::Punct(_)));
+                trees.next();
+                place.at = end;
+                continue;
+            }
+            if !is_mark('#') {
+                let doc = place.go_to_token(self);
+                debug_assert_eq!(doc, None, "only `#` stands for a comment");
+            }
+            let at = place.at;
+            let kind = match tree {
+                TokenTree::Group(group) => {
+                    let bracket = Bracket::from(group.delimiter());
+                    let open = self.push(TokenKind::Open(bracket), at, bracket.text(true));
+                    place.at += 1;
+                    self.copy_source(&mut group.stream().into_iter().peekable(), place);
+                    place.go_to_token(self);
+                    self.close(open, bracket, Origin(place.at as u32));
+                    place.at += 1;
+                    continue;
+                }
+                TokenTree::Punct(mark) if mark.as_char() == '\'' => {
+                    place.at += 1;
+                    let name = trees.next().expect("a lifetime has a name");
+                    place.pass(&name);
+                    TokenKind::Lifetime
+                }
+                TokenTree::Punct(mark) => {
+                    place.at += mark.as_char().len_utf8();
+                    let joint = mark.spacing() == Spacing::Joint;
+                    TokenKind::Punct { joint }
+                }
+                TokenTree::Ident(_) => {
+                    place.pass(&tree);
+                    TokenKind::Ident
+                }
+                TokenTree::Literal(_) => {
+                    place.pass(&tree);
+                    TokenKind::Literal
+                }
+            };
+            self.push(kind, at, &place.source[at..place.at]);
+        }
+    }
+
+    /// `/// text` as `#[doc = r"text"]`, which is how rustc shows it to a macro.
+    fn push_doc(&mut self, comment: &str, at: usize) {
+        let is_block = comment.starts_with("/*");
+        let text = &comment[3..comment.len() - if is_block { 2 } else { 0 }];
+        let mark = TokenKind::Punct { joint: false };
+        self.push(mark, at, "#");
+        if comment[2..].starts_with('!') {
+            self.push(mark, at, "!");
+        }
+        let open = self.push(TokenKind::Open(Bracket::Square), at, "[");
+        self.push(TokenKind::Ident, at, "doc");
+        self.text.push(' ');
+        self.push(mark, at, "=");
+        self.text.push(' ');
+        // As many `#` as it takes to go on after each `"` in the text
+        let quotes = text.split('"').skip(1);
+        let marks = quotes.map(|after| 1 + after.len() - after.trim_start_matches('#').len());
+        let marks = "#".repeat(marks.max().unwrap_or(0));
+        self.push(
+            TokenKind::Literal,
+            at,
+            &format!("r{marks}\"{text}\"{marks}"),
+        );
+        self.close(open, Bracket::Square, Origin(at as u32));
+    }
+
+    fn push(&mut self, kind: TokenKind, origin: usize, text: &str) -> usize {
+        let at = self.text.len() as u32;
+        self.text.push_str(text);
+        self.table.push(Token {
+            at,
+            end: self.text.len() as u32,
+            origin: Origin(origin as u32),
+            kind,
+        });
+        self.table.len() - 1
+    }
+
+    fn close(&mut self, open: usize, bracket: Bracket, origin: Origin) {
+        let at = self.text.len() as u32;
+        self.text.push_str(bracket.text(false));
+        self.table[open].end = self.table.len() as u32;
+        self.table.push(Token {
+            at,
+            end: self.text.len() as u32,
+            origin,
+            kind: TokenKind::Close(bracket),
+        });
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.table.is_empty()
+    }
+
+    pub fn get(&self, index: usize) -> Option<&Token> {
+        self.table.get(index)
+    }
+
+    pub(crate) fn kind(&self, index: usize) -> Option<TokenKind> {
+        self.table.get(index).map(|token| token.kind)
+    }
+
+    fn text_end(&self, token: &Token) -> usize {
+        match token.kind {
+            TokenKind::Open(bracket) => token.at as usize + bracket.text(true).len(),
+            _ => token.end as usize,
+        }
+    }
+
+    /// The bytes of the text that these tokens take, with what is between them.
+    pub fn bytes(&self, tokens: Range<usize>) -> Range<usize> {
+        match self.table.get(tokens.clone()) {
+            Some([first, .., last]) => first.at as usize..self.text_end(last),
+            Some([only]) => only.at as usize..self.text_end(only),
+            _ => 0..0,
+        }
+    }
+
+    pub fn text_of(&self, index: usize) -> &str {
+        &self.text[self.bytes(index..index + 1)]
+    }
+
+    /// The tokens in these bytes of the text, such as those between the brackets of a call.
+    pub fn part(&self, bytes: Range<usize>) -> Self {
+        let is_fragment_end = |index: &usize| {
+            matches!(
+                self.kind(*index),
+                Some(TokenKind::Close(Bracket::Fragment {
+                    mark: Mark::Nothing,
+                    ..
+                }))
+            )
+        };
+        // Brackets without a text share their place with a token next to them
+        let first_at = |byte: usize| {
+            let first = self
+                .table
+                .partition_point(|token| (token.at as usize) < byte);
+            let ends = (first..).take_while(is_fragment_end).count();
+            first + ends
+        };
+        self.slice(first_at(bytes.start)..first_at(bytes.end))
+    }
+
+    /// The table index right after the token tree that starts here. Characters that belong together,
+    /// such as `=>`, are one tree.
+    pub(crate) fn after_tree(&self, index: usize) -> usize {
+        match self.table[index].kind {
+            TokenKind::Open(_) => self.table[index].end as usize + 1,
+            _ => index + self.width(index),
+        }
+    }
+
+    pub(crate) fn fragment_kind(&self, index: usize) -> Option<Fragment> {
+        match self.kind(index) {
+            Some(TokenKind::Open(Bracket::Fragment { kind, .. })) => Some(kind),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_bracket(&self, index: usize, bracket: Bracket) -> bool {
+        self.kind(index) == Some(TokenKind::Open(bracket))
+    }
+
+    /// How many entries of the table are one token of Rust here.
+    pub(crate) fn width(&self, index: usize) -> usize {
+        let TokenKind::Punct { joint: true } = self.table[index].kind else {
+            return 1;
+        };
+        let run = self.table[index..].iter().take(3);
+        let mut length = 0;
+        for token in run {
+            let TokenKind::Punct { joint } = token.kind else {
+                break;
+            };
+            length += 1;
+            if !joint {
+                break;
+            }
+        }
+        let text = &self.text[self.table[index].at as usize..];
+        let whole = JOINED
+            .iter()
+            .find(|whole| whole.len() <= length && text.starts_with(**whole));
+        whole.map_or(1, |whole| whole.len())
+    }
+
+    /// The whole token here: `=>` and not only `=`.
+    pub(crate) fn whole(&self, index: usize) -> &str {
+        &self.text[self.bytes(index..index + self.width(index))]
+    }
+
+    /// A part of it, as tokens of their own. Its brackets have to be whole.
+    pub(crate) fn slice(&self, tokens: Range<usize>) -> Self {
+        let mut part = Writer::default();
+        part.copy(self, tokens, None);
+        part.finish()
+    }
+
+    /// For `syn`. A fragment of an earlier call is an invisible group there.
+    pub(crate) fn stream(&self) -> Result<TokenStream, proc_macro2::LexError> {
+        let stream: TokenStream = self.text.parse()?;
+        let is_fragment =
+            |token: &Token| matches!(token.kind, TokenKind::Open(Bracket::Fragment { .. }));
+        if !self.table.iter().any(is_fragment) {
+            return Ok(stream);
+        }
+        Ok(self.with_groups(&mut stream.into_iter(), 0..self.table.len()))
+    }
+
+    fn with_groups(
+        &self,
+        trees: &mut proc_macro2::token_stream::IntoIter,
+        tokens: Range<usize>,
+    ) -> TokenStream {
+        let mut made = Vec::new();
+        let mut index = tokens.start;
+        while index < tokens.end {
+            match self.table[index].kind {
+                TokenKind::Open(bracket) => {
+                    let inside = index + 1..self.table[index].end as usize;
+                    index = inside.end + 1;
+                    let stream = if bracket.text(true).is_empty() {
+                        let stream = self.with_groups(trees, inside);
+                        if !bracket.text(false).is_empty() {
+                            trees.next();
+                        }
+                        stream
+                    } else {
+                        let Some(TokenTree::Group(group)) = trees.next() else {
+                            unreachable!("the text has this bracket");
+                        };
+                        self.with_groups(&mut group.stream().into_iter(), inside)
+                    };
+                    made.push(Group::new(bracket.delimiter(), stream).into());
+                }
+                kind => {
+                    // `'a` is two trees
+                    let count = if kind == TokenKind::Lifetime { 2 } else { 1 };
+                    made.extend(trees.by_ref().take(count));
+                    index += 1;
+                }
+            }
+        }
+        made.into_iter().collect()
+    }
+}
+
+type Trees = std::iter::Peekable<proc_macro2::token_stream::IntoIter>;
+
+/// A place in a file that moves on with its tokens. Asking `proc_macro2` for the place of each token
+/// takes four times as long as reading the tokens did.
+struct Place<'a> {
+    source: &'a str,
+    at: usize,
+    word: String,
+}
+
+impl Place<'_> {
+    /// Goes to the next token and copies the spaces and comments before it, if it is not the first
+    /// one. If a comment for documentation comes next, that is a token, and this gives its end.
+    fn go_to_token(&mut self, tokens: &mut Tokens) -> Option<usize> {
+        let start = self.at;
+        let doc = loop {
+            let rest = &self.source[self.at..];
+            let space = rest.len() - rest.trim_start_matches(is_space).len();
+            if space > 0 {
+                self.at += space;
+                continue;
+            }
+            let Some(length) = comment_length(rest) else {
+                break None;
+            };
+            if is_doc(&rest[..length]) {
+                break Some(self.at + length);
+            }
+            self.at += length;
+        };
+        if !tokens.is_empty() {
+            tokens.text.push_str(&self.source[start..self.at]);
+        }
+        doc
+    }
+
+    /// Goes over a name or a literal, which `proc_macro2` writes as it stands in the file.
+    fn pass(&mut self, tree: &TokenTree) {
+        self.word.clear();
+        write!(self.word, "{tree}").expect("a text can grow");
+        debug_assert!(self.source[self.at..].starts_with(&self.word));
+        self.at += self.word.len();
+    }
+}
+
+/// What `proc_macro2` takes as space.
+fn is_space(letter: char) -> bool {
+    letter.is_whitespace() || matches!(letter, '\u{200e}' | '\u{200f}')
+}
+
+/// The length of the comment that this text starts with. Comments with `/*` can be nested.
+fn comment_length(text: &str) -> Option<usize> {
+    if text.starts_with("//") {
+        let line = text.split('\n').next().unwrap_or(text);
+        return Some(line.strip_suffix('\r').unwrap_or(line).len());
+    }
+    if !text.starts_with("/*") {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let (mut at, mut depth) = (0, 0);
+    while at < bytes.len() {
+        match bytes.get(at..at + 2) {
+            Some(b"/*") => (at, depth) = (at + 2, depth + 1),
+            Some(b"*/") => (at, depth) = (at + 2, depth - 1),
+            _ => at += 1,
+        }
+        if depth == 0 {
+            break;
+        }
+    }
+    Some(at)
+}
+
+/// `/// a` and `/** a */`, but not `////`, `/***/` or `/**/`.
+fn is_doc(comment: &str) -> bool {
+    let starts = |start: &str| comment.starts_with(start);
+    starts("//!")
+        || starts("/*!")
+        || (starts("///") && !starts("////"))
+        || (starts("/**") && !starts("/***") && comment != "/**/")
+}
+
+/// Writes tokens from several places one after the other.
+#[derive(Default)]
+pub(crate) struct Writer {
+    tokens: Tokens,
+    open: Vec<usize>,
+}
+
+impl Writer {
+    /// Copies tokens with what is between them. Brackets may stay open until a later call.
+    pub(crate) fn copy(&mut self, from: &Tokens, tokens: Range<usize>, origin: Option<Origin>) {
+        let bytes = from.bytes(tokens.clone());
+        let Some(first) = from.table.get(tokens.start).filter(|_| !tokens.is_empty()) else {
+            return;
+        };
+        self.separate(first.kind, &from.text[bytes.clone()]);
+        let to = self.tokens.text.len();
+        self.tokens.text.push_str(&from.text[bytes.clone()]);
+        let moved = |byte: u32| (byte as usize - bytes.start + to) as u32;
+        for token in &from.table[tokens] {
+            let index = self.tokens.table.len();
+            let end = match token.kind {
+                TokenKind::Open(_) => {
+                    self.open.push(index);
+                    u32::MAX
+                }
+                _ => moved(token.end),
+            };
+            if let TokenKind::Close(_) = token.kind {
+                let open = self.open.pop().expect("a bracket that was opened");
+                self.tokens.table[open].end = index as u32;
+            }
+            self.tokens.table.push(Token {
+                at: moved(token.at),
+                end,
+                origin: origin.unwrap_or(token.origin),
+                kind: token.kind,
+            });
+        }
+    }
+
+    /// Copies tokens as one fragment.
+    pub(crate) fn fragment(
+        &mut self,
+        from: &Tokens,
+        tokens: Range<usize>,
+        kind: Fragment,
+        mark: Mark,
+    ) {
+        let bracket = Bracket::Fragment { kind, mark };
+        if mark == Mark::Parens {
+            self.separate(TokenKind::Open(bracket), "(");
+        } else if let Some(first) = from.table.get(tokens.start).filter(|_| !tokens.is_empty()) {
+            self.separate(first.kind, from.text_of(tokens.start));
+        }
+        let open = self
+            .tokens
+            .push(TokenKind::Open(bracket), 0, bracket.text(true));
+        self.tokens.table[open].origin = Origin::MADE;
+        self.copy(from, tokens, None);
+        self.tokens.close(open, bracket, Origin::MADE);
+    }
+
+    pub(crate) fn package(&mut self, package: PackageIndex) {
+        self.separate(TokenKind::Ident, "crate");
+        let index = self.tokens.push(TokenKind::Crate(package), 0, "crate");
+        self.tokens.table[index].origin = Origin::MADE;
+    }
+
+    /// Two tokens from different places do not become one.
+    fn separate(&mut self, next: TokenKind, text: &str) {
+        let Some(last) = self.tokens.table.last_mut() else {
+            return;
+        };
+        if let TokenKind::Punct { joint } = &mut last.kind {
+            *joint = false;
+        }
+        let is_after_open = matches!(last.kind, TokenKind::Open(_));
+        let is_before_close = matches!(next, TokenKind::Close(_));
+        if !is_after_open && !is_before_close && !text.starts_with([',', ';']) {
+            self.tokens.text.push(' ');
+        }
+    }
+
+    pub(crate) fn finish(self) -> Tokens {
+        debug_assert!(self.open.is_empty(), "every bracket is closed");
+        self.tokens
+    }
+}
