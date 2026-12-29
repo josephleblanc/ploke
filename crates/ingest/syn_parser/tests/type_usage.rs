@@ -135,15 +135,14 @@ names_types! {
     TypeAliasNode { type_id, generic_params, where_predicates }
         without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
     TraitNode {
-        methods, assoc_consts, assoc_types, generic_params, where_predicates, super_traits,
-        associated_type_bounds
+        methods, assoc_consts, assoc_types, generic_params, where_predicates, super_traits
     } without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
     ImplNode {
         self_type, trait_type, methods, assoc_consts, assoc_types, generic_params, where_predicates
     } without { id, span, cfgs }
     AssocConstNode { type_id }
         without { id, name, span, visibility, value, attributes, docstring, tracking_hash, cfgs }
-    AssocTypeNode { type_id, generic_params, where_predicates }
+    AssocTypeNode { bounds, type_id, generic_params, where_predicates }
         without { id, name, span, visibility, attributes, docstring, tracking_hash, cfgs }
     ConstNode { type_id }
         without { id, name, span, visibility, value, attributes, docstring, tracking_hash, cfgs }
@@ -153,7 +152,7 @@ names_types! {
         }
     TypeWherePredicate { subject, bounds } without {}
     AssociatedTypeBound { bound_type_id }
-        without { associated_type_index, associated_type_name, bound_index }
+        without { bound_index }
 }
 
 /// Every UUID written in `value`.
@@ -184,7 +183,7 @@ fn check_fields(graph: &CodeGraph, place: &str) {
         let value = serde_json::to_value(node).expect("JSON");
         let mut kinds = value.as_object().expect("one kind").values();
         let written: HashSet<Uuid> = type_ids(&kinds.next().expect("a node")["syntax"]);
-        let children: HashSet<Uuid> = node.child_type_ids().map(|id| id.uuid()).collect();
+        let children: HashSet<Uuid> = node.child_type_ids().iter().map(|id| id.uuid()).collect();
         let forgotten = written.difference(&children).count();
         assert_eq!(forgotten, 0, "{place}: `child_type_ids` of {node:?}");
     }

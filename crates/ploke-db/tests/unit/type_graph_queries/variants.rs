@@ -14,8 +14,8 @@ variants!(Roles: TypeUseRole {
     WherePredicateBound, WhereGenericParamBound, GenericParamDefault, ConstParamType,
 });
 variants!(Containments: TypeContainmentKind {
-    Argument, Element, Referenced, Pointee, TraitBound, QualifiedSelf, QualifiedTrait, Inner, FunctionParam,
-    FunctionReturn,
+    Argument, ParenInput, ParenOutput, AssocType, AssocBound, Element, Referenced, Pointee, TraitBound, QualifiedSelf,
+    QualifiedTrait, Inner, FunctionParam, FunctionReturn,
 });
 
 /// The texts in the first column of `script`, in the fixtures that the tests here use.

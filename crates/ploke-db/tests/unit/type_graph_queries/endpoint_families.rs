@@ -3,8 +3,8 @@ use ploke_db::{Database, DbError, TypeRelationKind, TypeUseCoordinate, TypeUseRo
 use uuid::Uuid;
 
 use super::common::{
-    assoc_type_id_in_trait, function_id_by_name, function_param_type_by_name,
-    own_typed_fixture_db, struct_id_by_name, trait_id_by_name_in_module,
+    assoc_type_id_in_trait, function_id_by_name, function_param_type_by_name, own_typed_fixture_db,
+    struct_id_by_name, trait_id_by_name_in_module,
 };
 
 #[test]

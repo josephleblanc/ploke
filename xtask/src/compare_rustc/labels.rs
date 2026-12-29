@@ -10,7 +10,7 @@ use itertools::Itertools;
 use quote::ToTokens;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyTypeId, ImplNode};
-use syn_parser::parser::type_nodes::TypeNode;
+use syn_parser::parser::type_nodes::{TypeNode, TypePath};
 
 use super::failed;
 use crate::error::XtaskError;
@@ -88,7 +88,10 @@ impl<'a> Types<'a> {
             let names: Vec<_> = bounds.into_iter().map(one).collect::<Result<_, _>>()?;
             Ok(names.join(" + "))
         };
-        let name = |path: &[String]| path.last().cloned().unwrap_or_default();
+        let name = |path: &TypePath| {
+            let last = path.segments.last();
+            last.map(|segment| segment.name.clone()).unwrap_or_default()
+        };
         Ok(match node {
             TypeNode::Named(node) => name(&node.path),
             TypeNode::TraitBound(node) => name(&node.path),
