@@ -733,10 +733,36 @@ fn default_snapshot_file_for_entry(
     )))
 }
 
+/// Saves the database beside `file` and puts it in its place when it is complete, so that a save that fails keeps the last one.
+fn write_snapshot(
+    db: &ploke_db::Database,
+    file: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut partial = file.as_os_str().to_owned();
+    partial.push(".partial");
+    match std::fs::remove_file(&partial) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
+        _ => {}
+    }
+    db.write_backup_to_path(&partial)?;
+    std::fs::rename(&partial, file)?;
+    Ok(())
+}
+
 async fn persist_current_workspace_snapshot(
     state: &Arc<AppState>,
 ) -> Result<WorkspaceRegistryEntry, ploke_error::Error> {
     let mut registry_entry = current_workspace_registry_entry(state).await?;
+    restored_workspace_snapshot_from_db(&state.db, registry_entry.focused_root.as_deref())
+        .and_then(|saved| workspace_registry_entry_matches_snapshot(&registry_entry, &saved))
+        .map_err(|err| {
+            ploke_error::Error::Domain(DomainError::Ui {
+                message: format!(
+                    "Workspace '{}' was not saved, since it could not be loaded again: {err}",
+                    registry_entry.workspace_name
+                ),
+            })
+        })?;
     let mut registry = load_workspace_registry()?;
 
     registry_entry.snapshot_file = registry
@@ -757,17 +783,6 @@ async fn persist_current_workspace_snapshot(
         })?;
     }
 
-    if registry_entry.snapshot_file.exists() {
-        std::fs::remove_file(&registry_entry.snapshot_file).map_err(|err| {
-            ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Failed to replace previous workspace snapshot '{}': {err}",
-                    registry_entry.snapshot_file.display()
-                ),
-            })
-        })?;
-    }
-
     if let Ok(active_set) = state.db.with_active_set(|set| set.clone()) {
         state
             .db
@@ -775,17 +790,14 @@ async fn persist_current_workspace_snapshot(
             .map_err(ploke_error::Error::from)?;
     }
 
-    state
-        .db
-        .backup_db(registry_entry.snapshot_file.clone())
-        .map_err(|err| {
-            ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Failed to persist workspace snapshot '{}': {err}",
-                    registry_entry.snapshot_file.display()
-                ),
-            })
-        })?;
+    write_snapshot(&state.db, &registry_entry.snapshot_file).map_err(|err| {
+        ploke_error::Error::Domain(DomainError::Ui {
+            message: format!(
+                "Failed to persist workspace snapshot '{}': {err}",
+                registry_entry.snapshot_file.display()
+            ),
+        })
+    })?;
 
     registry.upsert(registry_entry.clone());
     save_workspace_registry(&registry)?;
@@ -912,10 +924,7 @@ fn load_staging_snapshot_from_registry_entry(
         }));
     }
 
-    let staging_db = ploke_db::Database::init_with_schema().map_err(ploke_error::Error::from)?;
-    staging_db
-        .import_backup_with_embeddings(&valid_file)
-        .map_err(ploke_error::Error::from)?;
+    let staging_db = ploke_db::Database::open_backup(&valid_file)?;
     let restored_snapshot =
         restored_workspace_snapshot_from_db(&staging_db, entry.focused_root.as_deref())?;
     workspace_registry_entry_matches_snapshot(entry, &restored_snapshot)?;
@@ -954,67 +963,38 @@ pub(super) async fn save_db(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
     }
 }
 
-/// Loads a previously saved database backup into the application.
+/// Replaces the open workspace with a saved one, and sends `LoadDb` with the result.
 ///
-/// This function searches the default configuration directory for a database backup file
-/// created by the `SaveDb` command. The backup file follows a naming convention where it
-/// begins with the human-readable crate name, followed by an underscore and a v5 UUID hash
-/// obtained from `state.db.get_crate_name_id`.
-///
-/// # Process
-/// 1. Locates the backup file in the default configuration directory
-/// 2. Imports the backup into the current database using CozoDB's restore functionality
-/// 3. Validates the restored database has content
-/// 4. Updates application state to reflect the loaded crate
-/// 5. Emits appropriate success/failure events
-///
-/// # Arguments
-/// * `state` - Reference to the application state containing the database
-/// * `event_bus` - Event bus for sending status updates
-/// * `crate_name` - Name of the crate to load from backup
-///
-/// # Returns
-/// Returns `Ok(())` if the database was successfully loaded, or an appropriate error
-/// if the backup file was not found or the restore operation failed.
-///
-/// # Notes
-/// The CozoDB restore operation must be performed on an empty database. If the current
-/// database contains data, it will be replaced by the backup. The function handles
-/// the full lifecycle of locating, validating, and restoring the database state.
+/// The saved database is opened and checked as a database of its own, then its tables take the place of the open ones
+/// in one step. An error up to that step leaves the open workspace as it was.
 pub(super) async fn load_db(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     workspace_ref: String,
 ) -> Result<(), ploke_error::Error> {
-    let registry = load_workspace_registry().inspect_err(|e| {
-        event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-            workspace_ref: workspace_ref.clone(),
-            file_dir: None,
-            root_path: None,
-            is_success: false,
-            error: Some(e.to_string()),
-        }));
-    })?;
-    let entry = resolve_workspace_registry_entry(&registry, &workspace_ref).inspect_err(|e| {
-        event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-            workspace_ref: workspace_ref.clone(),
-            file_dir: None,
-            root_path: None,
-            is_success: false,
-            error: Some(e.to_string()),
-        }));
-    })?;
-    let valid_file = entry.snapshot_file.clone();
-    let (staging_db, restored_snapshot) = load_staging_snapshot_from_registry_entry(entry)
-        .inspect_err(|e| {
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref: workspace_ref.clone(),
-                file_dir: Some(Arc::new(valid_file.clone())),
-                root_path: None,
-                is_success: false,
-                error: Some(e.to_string()),
-            }));
-        })?;
+    let mut file = None;
+    let loaded = load_snapshot(state, event_bus, &workspace_ref, &mut file).await;
+    event_bus.send(AppEvent::System(SystemEvent::LoadDb {
+        workspace_ref,
+        file_dir: file.map(Arc::new),
+        root_path: loaded.as_ref().ok().cloned().map(Arc::new),
+        is_success: loaded.is_ok(),
+        error: loaded.as_ref().err().map(ToString::to_string),
+    }));
+    loaded.map(|_| ())
+}
+
+/// Gives the root of the workspace. `file` is set once the saved database is known.
+async fn load_snapshot(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    workspace_ref: &str,
+    file: &mut Option<PathBuf>,
+) -> Result<PathBuf, ploke_error::Error> {
+    let registry = load_workspace_registry()?;
+    let entry = resolve_workspace_registry_entry(&registry, workspace_ref)?;
+    *file = Some(entry.snapshot_file.clone());
+    let (staging_db, restored_snapshot) = load_staging_snapshot_from_registry_entry(entry)?;
 
     let staged_selection = staging_db
         .restore_embedding_set(&entry.workspace_id)
@@ -1057,26 +1037,17 @@ pub(super) async fn load_db(
         }
     };
 
-    state.db.clear_hnsw_idx().await?;
-    state.db.clear_relations().await?;
-    state
-        .db
-        .import_backup_with_embeddings(&valid_file)
-        .map_err(ploke_error::Error::from)?;
+    state.db.replace_tables(&staging_db).await?;
+    drop(staging_db);
+    // From here the saved workspace is the open one, whatever happens to its search. A save writes to the file of the
+    // workspace that is set here.
+    publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
 
     if let Some(set) = restored_set {
-        let selection = state
+        state
             .db
-            .restore_embedding_set(&entry.workspace_id)
+            .set_active_set(set.clone())
             .map_err(ploke_error::Error::from)?;
-        let Some((set, RestoredEmbeddingSet::FromMetadata)) = selection else {
-            return Err(ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Workspace snapshot '{}' failed to restore the active embedding set from authoritative metadata on the live database.",
-                    entry.workspace_name
-                ),
-            }));
-        };
 
         let reason_text = format!(
             "Restored embedding set '{}' from workspace snapshot metadata.",
@@ -1165,7 +1136,21 @@ pub(super) async fn load_db(
             }
         }
 
-        ploke_db::create_index_for_set(&state.db, &set)?;
+        if let Err(e) = ploke_db::create_index_for_set(&state.db, &set) {
+            let msg = format!(
+                "The vector index for '{}' could not be built: {e}. Search by meaning finds nothing until the workspace is indexed again.",
+                set.rel_name()
+            );
+            warn!("{msg}");
+            handlers::chat::add_msg_immediate(
+                state,
+                event_bus,
+                Uuid::new_v4(),
+                msg,
+                chat_history::MessageKind::SysInfo,
+            )
+            .await;
+        }
     } else {
         let msg = "Workspace snapshot restored without an active embedding set; embedding searches will be unavailable until a set is selected or rebuilt.";
         warn!("{msg}");
@@ -1179,59 +1164,10 @@ pub(super) async fn load_db(
         .await;
     }
 
-    handlers::chat::add_msg_immediate(
-        state,
-        event_bus,
-        Uuid::new_v4(),
-        "BM25 search availability was not restored from the workspace snapshot; rebuild BM25 before relying on sparse or hybrid search.".to_string(),
-        chat_history::MessageKind::SysInfo,
-    )
-    .await;
+    // The keyword index is in memory only, and still that of the workspace that was open before.
+    crate::rag::search::bm25_rebuild(state, event_bus).await;
 
-    // get count for sanity and user feedback
-    match state.db.count_relations().await {
-        Ok(count) if count > 0 => {
-            let root_path = restored_snapshot.workspace.root_path.clone();
-            let policy = state
-                .with_system_txn(|txn| {
-                    txn.set_loaded_workspace(
-                        root_path.clone(),
-                        restored_snapshot.member_roots.clone(),
-                        restored_snapshot.focused_root.clone(),
-                    );
-                    // Also update IoManager roots for IO-level enforcement
-                    debug!(load_db_crate_focus = ?root_path);
-                    txn.derive_path_policy(&[])
-                })
-                .await
-                .result;
-            if let Some(policy) = policy {
-                state
-                    .io_handle
-                    .update_roots(Some(policy.roots), Some(policy.symlink_policy))
-                    .await;
-            }
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref,
-                file_dir: Some(Arc::new(valid_file)),
-                root_path: Some(Arc::new(root_path)),
-                is_success: true,
-                error: None,
-            }));
-            Ok(())
-        }
-        Ok(_count) => {
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref,
-                file_dir: Some(Arc::new(valid_file)),
-                root_path: None,
-                is_success: false,
-                error: Some("Database backed up from file, but 0 relations found.".to_string()),
-            }));
-            Ok(())
-        }
-        Err(e) => Err(e),
-    }
+    Ok(restored_snapshot.workspace.root_path)
 }
 
 #[cfg(feature = "test_harness")]

@@ -99,14 +99,27 @@ impl Indexed {
         }
     }
 
+    /// This state with the files of another package.
+    pub(crate) fn with_package_of(&self, other: &Self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            event_bus: Arc::clone(&self.event_bus),
+            source_file: other.source_file.clone(),
+            package: Arc::clone(&other.package),
+        }
+    }
+
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 
     /// The names of the items keyword search returns, without falling back to dense search.
-    async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
+    pub(crate) async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
         let rag = self.state.rag.as_ref().expect("rag service");
         let hits = rag
             .search_bm25_strict(query, 10, scope)

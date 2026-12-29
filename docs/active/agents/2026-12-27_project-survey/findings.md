@@ -755,4 +755,6 @@ Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; 
 
 **F139. `/save db`, `/load crates` and all `/workspace` commands do nothing, and `/load workspace` loses the code.** `exec.rs` sends `StateCommand::Workspace(..)`, but the dispatcher (`app_state/dispatcher.rs`) has no arm for it and ends with `_ => {}`; `handle_workspace_cmd` has no caller. Since `22df286bd` (2026-04-05). `load_db` clears every table and then imports the tables that are left. *Found and repaired on `wren/run` (`ed810841b`, with tests). Checked here by reading only. Not fixed on this branch: the owner decides first which branch goes on.*
 
+*Fixed 2026-12-29 on `wren/merged`* (from `ed810841b`), with tests in `tests/integration/load_workspace.rs`, also for items made by macros. The saved database is opened and checked as one of its own (`Database::open_backup`), and its tables take the place of the open ones in one transaction.
+
 **F140. The app never shows related types.** It looks for the tables of types once, at the start, when nothing is indexed. *Found on `wren/run`, not checked here.*

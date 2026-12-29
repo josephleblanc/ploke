@@ -209,6 +209,61 @@ impl ImmutQuery for Database {
     }
 }
 
+/// The tables of a database, without indices.
+fn table_names<S>(db: &Db<S>) -> Result<BTreeSet<String>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let immutable = ScriptMutability::Immutable;
+    let found = db.run_script("::relations", BTreeMap::new(), immutable)?;
+    let names = found.rows.iter().map(|row| to_string(&row[0]));
+    names.filter_ok(|name| !name.contains(':')).collect()
+}
+
+/// A row for each column: name, whether it is in the key, place, type, whether it has a default.
+fn columns_of<S>(db: &Db<S>, table: &str) -> Result<Vec<Vec<DataValue>>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let script = format!("::columns {table}");
+    let immutable = ScriptMutability::Immutable;
+    Ok(db.run_script(&script, BTreeMap::new(), immutable)?.rows)
+}
+
+/// Creates a table with these columns, as [`columns_of`] gives them.
+fn create_table(
+    db: &Db<MemStorage>,
+    table: &str,
+    columns: &[Vec<DataValue>],
+) -> Result<(), DbError> {
+    let mut parts = [Vec::new(), Vec::new()];
+    for column in columns {
+        let is_value = column[1] != DataValue::from(true);
+        let column = format!("{}: {}", to_string(&column[0])?, to_string(&column[3])?);
+        parts[usize::from(is_value)].push(column);
+    }
+    let [keys, values] = parts.map(|part| part.join(", "));
+    let script = format!(":create {table} {{ {keys} => {values} }}");
+    db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)?;
+    if columns_of(db, table)? != columns {
+        // Cozo tells that a column has a default, and not which.
+        return Err(DbError::Cozo(format!("cannot copy the columns of {table}")));
+    }
+    Ok(())
+}
+
+fn remove_tables(
+    db: &Db<MemStorage>,
+    tables: impl IntoIterator<Item = String>,
+) -> Result<(), DbError> {
+    let tables = tables.into_iter().join(", ");
+    if !tables.is_empty() {
+        let script = format!("::remove {tables}");
+        db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)?;
+    }
+    Ok(())
+}
+
 fn transform_failed(error: TransformError) -> DbError {
     DbError::QueryExecution(error.to_string())
 }
@@ -1145,11 +1200,15 @@ impl Database {
     /// Current-schema relation names for [`cozo::Db::import_from_backup`] when the `.sqlite`
     /// snapshot may omit `compilation_unit*` tables. Call
     /// [`Self::ensure_compilation_unit_relations`] after import.
+    ///
+    /// Every table of the schema is named, also one that this database lacks, so that its import fails.
     pub fn prior_rels_for_current_schema_backup_import(&self) -> Result<Vec<String>, PlokeError> {
-        Ok(self
-            .relations_vec()?
+        let mut names = Self::init_with_schema()?.relations_vec()?;
+        names.extend(self.relations_vec()?);
+        Ok(names
             .into_iter()
             .filter(|r| !r.starts_with("compilation_unit"))
+            .unique()
             .collect())
     }
 
@@ -1457,13 +1516,12 @@ impl Database {
             .map_err(DbError::from)?
             .rows
             .into_iter()
-            .map(|r| r[0].to_string())
+            .filter_map(|r| r[0].get_str().map(str::to_string))
             .filter(|n| n.ends_with(HNSW_SUFFIX));
 
         for index in rels {
             tracing::debug!(?index);
-            let mut script = String::from("::hnsw drop ");
-            script.extend(index.chars().filter(|c| *c == '\"'));
+            let script = format!("::hnsw drop {index}");
             let dropped_hnsw = self
                 .db
                 .run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
@@ -1899,21 +1957,16 @@ impl Database {
     ) -> Result<(), DbError> {
         let backup = backup.as_ref();
         let saved = cozo::new_cozo_sqlite(backup)?;
-        let immutable = cozo::ScriptMutability::Immutable;
-        let saved_tables = saved.run_script("::relations", BTreeMap::new(), immutable)?;
+        let stored = table_names(&saved)?;
         // Names with a colon are indices, which Cozo rejects itself.
         for relation in relations.iter().filter(|name| !name.contains(':')) {
-            let mut names = saved_tables.rows.iter().map(|row| row[0].get_str());
-            if !names.any(|name| name == Some(relation)) {
+            if !stored.contains(relation) {
                 return Err(DbError::BackupLacksTable {
                     path: backup.to_path_buf(),
                     relation: relation.clone(),
                 });
             }
-            let script = format!("::columns {relation}");
-            let saved_columns = saved.run_script(&script, BTreeMap::new(), immutable)?;
-            let columns = self.db.run_script(&script, BTreeMap::new(), immutable)?;
-            if saved_columns.rows != columns.rows {
+            if columns_of(&saved, relation)? != columns_of(&self.db, relation)? {
                 return Err(DbError::BackupLayout {
                     path: backup.to_path_buf(),
                     relation: relation.clone(),
@@ -1927,6 +1980,96 @@ impl Database {
     /// Import a backup in two passes so embedding-set metadata is read first, allowing per-set
     /// vector relations to be created before vector rows are imported.
     pub fn import_backup_with_embeddings(&self, backup: &Path) -> Result<(), DbError> {
+        self.copy_backup(backup)
+            .map(|_| ())
+    }
+
+    /// Opens a saved database as one of its own. The file is only read.
+    ///
+    /// It has to hold every table of the schema in the current layout. Its other tables, such as those of tool calls,
+    /// come along as they are.
+    pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
+        let db = Self::init_with_schema()?;
+        let imported = db.copy_backup(backup)?;
+        let saved = cozo::new_cozo_sqlite(backup).map_err(DbError::from)?;
+        let mut others = table_names(&saved)?;
+        others.retain(|name| !imported.contains(name));
+        let present = table_names(&db)?;
+        for name in others.difference(&present) {
+            create_table(&db, name, &columns_of(&saved, name)?)?;
+        }
+        db.import_from_backup(backup, &others.into_iter().collect::<Vec<_>>())?;
+        Ok(db)
+    }
+
+    /// Replaces every table by those of `loaded`. Vector indices go with the old tables.
+    ///
+    /// The new tables are first filled under other names. One transaction then renames the old and the new ones, so
+    /// a reader sees all of one database or all of the other, and an error leaves this database as it was.
+    pub async fn replace_tables(&self, loaded: &Database) -> Result<(), PlokeError> {
+        let incoming = table_names(loaded)?;
+        let filled = incoming.iter().try_for_each(|name| {
+            let copy = format!("incoming_{name}");
+            create_table(self, &copy, &columns_of(loaded, name)?)?;
+            let rows = loaded.export_relations([name].into_iter())?.into_values();
+            self.import_relations(rows.map(|rows| (copy.clone(), rows)).collect())?;
+            Ok::<_, DbError>(())
+        });
+        let swapped = match filled {
+            Ok(()) => self.swap_tables(&incoming).await,
+            Err(error) => Err(error.into()),
+        };
+        if swapped.is_err() {
+            let mut left = table_names(self)?;
+            left.retain(|name| {
+                let name = name.strip_prefix("incoming_");
+                name.is_some_and(|name| incoming.contains(name))
+            });
+            remove_tables(self, left)?;
+        }
+        swapped
+    }
+
+    /// Gives every `incoming_` table its name, and removes the tables that this database had.
+    async fn swap_tables(&self, incoming: &BTreeSet<String>) -> Result<(), PlokeError> {
+        let mut outgoing = table_names(self)?;
+        outgoing.retain(|name| {
+            let name = name.strip_prefix("incoming_");
+            !name.is_some_and(|name| incoming.contains(name))
+        });
+        // An index keeps the name of its table when that is renamed, and then can neither be used nor removed.
+        let indexed = self.indexed_sets()?;
+        self.clear_hnsw_idx().await?;
+        let away = outgoing
+            .iter()
+            .map(|name| format!("{name} -> outgoing_{name}"));
+        let back = incoming
+            .iter()
+            .map(|name| format!("incoming_{name} -> {name}"));
+        let script = format!("::rename {}", away.chain(back).join(", "));
+        if let Err(error) = self.raw_query_mut(&script) {
+            for set in &indexed {
+                self.create_embedding_index(set)?;
+            }
+            return Err(error.into());
+        }
+        remove_tables(self, outgoing.iter().map(|name| format!("outgoing_{name}")))?;
+        Ok(())
+    }
+
+    /// The embedding sets that have a vector index.
+    fn indexed_sets(&self) -> Result<Vec<EmbeddingSet>, PlokeError> {
+        if !table_names(self)?.contains(EmbeddingSet::RELATION_NAME) {
+            return Ok(Vec::new());
+        }
+        let mut sets = self.list_embedding_sets()?;
+        let relations = self.relations_vec()?;
+        sets.retain(|set| relations.contains(&format!("{}{HNSW_SUFFIX}", set.rel_name())));
+        Ok(sets)
+    }
+
+    /// Gives the names of the tables whose rows it copied.
+    fn copy_backup(&self, backup: &Path) -> Result<HashSet<String>, DbError> {
         // Ensure base relations exist in the fresh DB.
         self.ensure_embedding_set_relation()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
@@ -1943,16 +2086,13 @@ impl Database {
 
         // Attempt to import active_embedding_set metadata if present in the backup; ignore missing
         // relation errors for legacy backups.
-        if let Err(e) = self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
-            if matches!(e, DbError::BackupLacksTable { .. })
-                || e.to_string().contains("No relations specified")
-            {
+        match self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
+            Err(DbError::BackupLacksTable { .. }) => {
                 warn!(
                     "active_embedding_set relation not found in backup; continuing without metadata"
                 );
-            } else {
-                return Err(e);
             }
+            imported => imported?,
         }
 
         // Create per-set relations so vector rows can import.
@@ -1990,7 +2130,8 @@ impl Database {
         self.ensure_compilation_unit_relations()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
 
-        Ok(())
+        uniq.insert(ACTIVE_EMBEDDING_SET_REL.to_string());
+        Ok(uniq)
     }
 
     /// List all embedding sets registered in the database.
@@ -3261,6 +3402,115 @@ mod tests {
             error.to_string().contains("Index the code again"),
             "{error}"
         );
+        Ok(())
+    }
+
+    /// A database with a row that holds `name`, one embedding and the vector index over it.
+    fn indexed_db(name: &str) -> Result<Database, PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let vector = vec![0.5; set.dims() as usize];
+        db.update_embeddings_batch(vec![(Uuid::from_u128(1), vector)])?;
+        db.raw_query_mut(&format!(
+            "?[id, at, file_path] <- [[to_uuid('00000000-0000-0000-0000-000000000001'), 'ASSERT', '{name}']]
+             :create source_note {{ id, at: Validity => file_path: String }}"
+        ))?;
+        crate::create_index_for_set(&db, &set)?;
+        assert!(db.is_hnsw_index_registered(&set)?);
+        Ok(db)
+    }
+
+    #[tokio::test]
+    async fn a_database_with_a_vector_index_is_cleared() -> Result<(), PlokeError> {
+        let db = indexed_db("one")?;
+        db.clear_hnsw_idx().await?;
+        let relations = db.relations_vec()?;
+        assert!(
+            !relations.iter().any(|name| name.contains(':')),
+            "{relations:?}"
+        );
+        db.clear_relations().await?;
+        assert_eq!(db.relations_vec()?, Vec::<String>::new());
+        Ok(())
+    }
+
+    /// Every row of every table, old ones too.
+    fn rows(db: &Database) -> BTreeMap<String, Vec<cozo::DataValue>> {
+        let names = table_names(db).unwrap().into_iter();
+        let tables = db.export_relations(names).unwrap().into_iter();
+        tables
+            .map(|(name, table)| {
+                let rows = table.rows.into_iter().map(cozo::DataValue::List);
+                (name, rows.collect())
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tables_are_replaced_by_those_of_another_database() -> Result<(), PlokeError> {
+        let (db, other) = (indexed_db("one")?, indexed_db("two")?);
+        // Each has a table that the other lacks.
+        db.raw_query_mut(":create only_here { id: Int }")?;
+        other.raw_query_mut(
+            "?[id, words] <- [[1, ['a', null]]] :create only_there { id: Int => words: [String?] }",
+        )?;
+        let expected = rows(&other);
+
+        db.replace_tables(&other).await?;
+
+        assert_eq!(rows(&db), expected);
+        assert_eq!(rows(&other), expected);
+        let relations = db.relations_vec()?;
+        assert!(
+            !relations.iter().any(|name| name.contains(':')),
+            "{relations:?}"
+        );
+        let set = db.with_active_set(|set| set.clone())?;
+        crate::create_index_for_set(&db, &set)?;
+        // The file of a database with renamed tables can be opened too.
+        db.put_active_embedding_set_meta("two", &set)?;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        assert_eq!(rows(&Database::open_backup(&file)?), rows(&db));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn tables_that_cannot_be_replaced_stay() -> Result<(), PlokeError> {
+        // The first name is taken when the old tables are renamed, the second when the new ones are filled.
+        for taken in ["outgoing_method", "incoming_method"] {
+            let (db, other) = (indexed_db("one")?, indexed_db("two")?);
+            db.raw_query_mut(&format!(":create {taken} {{ id: Int }}"))?;
+            let mut before = rows(&db);
+
+            db.replace_tables(&other).await.expect_err("a taken name");
+
+            // What is left of an earlier attempt goes, so that the next one works.
+            if taken.starts_with("incoming_") {
+                before.remove(taken);
+                assert_eq!(rows(&db), before);
+                db.replace_tables(&other).await?;
+                assert_eq!(rows(&db), rows(&other));
+                continue;
+            }
+            assert_eq!(rows(&db), before);
+            let set = db.with_active_set(|set| set.clone())?;
+            assert!(db.is_hnsw_index_registered(&set)?, "the index is gone");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_import_into_a_database_without_tables_fails() -> Result<(), PlokeError> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        indexed_db("one")?.write_backup_to_path(&file)?;
+        let db = Database::init_with_schema()?;
+        db.clear_relations().await?;
+        db.import_backup_with_embeddings(&file)
+            .expect_err("there are no tables for the rows");
         Ok(())
     }
 
