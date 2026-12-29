@@ -15,19 +15,14 @@ pub struct EnumNode {
     #[expected(checked_by = IdRegenerated)]
     pub id: EnumNodeId, // Use typed ID
     pub name: String,
-    #[expected(todo = ignored)]
     pub span: (usize, usize),
     pub visibility: VisibilityKind,
-    #[expected(todo = outline)]
     pub variants: Vec<VariantNode>,
-    #[expected(todo = outline)]
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
-    #[expected(todo = ignored)]
     pub where_predicates: Vec<TypeWherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
-    #[expected(todo = outline)]
     pub tracking_hash: Option<TrackingHash>,
     pub cfgs: Vec<String>,
 }
@@ -52,7 +47,7 @@ impl HasAttributes for EnumNode {
 // Represents a variant in an enum
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)] // Add derive
 pub struct VariantNode {
-    #[expected(todo = ignored)]
+    #[expected(part = Variant)]
     pub id: VariantNodeId, // Use typed ID
     pub name: String,
     pub fields: Vec<FieldNode>,

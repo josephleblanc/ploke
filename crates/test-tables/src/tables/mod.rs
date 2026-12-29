@@ -1,7 +1,8 @@
 //! One file for each kind of node.
 //!
-//! `structs.rs` shows the finished form: every value is written by hand from the source, and
-//! `a_change_of_any_value_of_a_struct_is_reported` in the tests of `syn_parser` changes each of them.
+//! Finished are structs, enums, unions, impls, methods, and associated consts and types: every value is written by hand
+//! from the source, and the tests `a_change_of_any_value_of_..._is_reported` of `syn_parser` change each of them.
+//! [`parts`] writes the fields, variants, parameters and generic parameters of all kinds.
 
 mod assoc_consts;
 mod assoc_types;
@@ -13,6 +14,7 @@ mod imports;
 mod macros;
 mod methods;
 mod modules;
+pub mod parts;
 mod statics;
 mod structs;
 mod traits;

@@ -10,13 +10,14 @@ use std::fmt::{self, Debug};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use ploke_core::{IdTrait, PackagePath, TrackingHash};
+use ploke_core::{IdTrait, ItemKind, NodeId, PackagePath, TrackingHash};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use uuid::Uuid;
 
-use super::nodes::{Attribute, ImportKind, MacroKind, ModDisc, ModuleKind};
+use super::nodes::{AnyNodeId, Attribute, GraphNode, ImportKind, MacroKind, ModDisc, ModuleKind};
 use super::types::{GenericParamKind, GenericParamNode, VisibilityKind};
+use super::visitor::calculate_cfg_hash_bytes;
 
 /// A type that the node tables can compare.
 #[diagnostic::on_unimplemented(
@@ -32,11 +33,23 @@ pub trait Expect {
     fn diff(want: &Self::Want, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>);
 }
 
-/// Every difference between a row and a node of `file`.
+/// Every value of a node of `file` that differs from the row. Not the IDs of its parts: see [`all_mismatches`].
 pub fn mismatches<N: Expect>(want: &N::Want, got: &N, file: &SourceFile) -> Vec<Mismatch> {
     let mut out = Vec::new();
-    let places = Vec::new();
-    N::diff(want, got, &mut Cx { file, places }, "", &mut out);
+    N::diff(want, got, &mut Cx::new(file, None), "", &mut out);
+    out
+}
+
+/// Every difference between a row and a node of `file`, with the IDs of its fields, variants and generic parameters.
+/// `scope` describes the node.
+pub fn all_mismatches<N: Expect>(
+    want: &N::Want,
+    got: &N,
+    file: &SourceFile,
+    scope: Scope,
+) -> Vec<Mismatch> {
+    let mut out = Vec::new();
+    N::diff(want, got, &mut Cx::new(file, Some(scope)), "", &mut out);
     out
 }
 
@@ -46,6 +59,9 @@ pub fn mismatches<N: Expect>(want: &N::Want, got: &N, file: &SourceFile) -> Vec<
 pub enum CheckedBy {
     /// The ID is made again from its parts, and the node is looked up with it.
     IdRegenerated,
+    /// Each item in an impl or a trait has a row in the table of its kind, and `every_item_of_..._has_an_entry` misses
+    /// it if not. The row of the impl or trait has the names, in order.
+    OwnRow,
     /// `type_relations_v2.rs` checks what is in each place for a type.
     TypeSlots,
     /// The parser leaves it empty, and a row says so with a count of 0.
@@ -130,20 +146,102 @@ impl SourceFile {
     }
 }
 
+/// What the IDs of the parts of a node are made from, besides the names in the row. A part is a field, a variant or a
+/// generic parameter.
+#[derive(Debug, Clone)]
+pub struct Scope {
+    /// The path of the module that the item is in.
+    pub module: Vec<String>,
+    /// The node that the parts belong to.
+    pub owner: NodeId,
+    /// The conditions on the item and around it. For an associated item only those around it.
+    pub cfgs: Vec<String>,
+}
+
 /// What a comparison needs besides the two values.
 pub struct Cx<'a> {
     file: &'a SourceFile,
-    /// Where the row says that the present node is, for its hash.
+    /// Where the row says that the present node is, for its hash and its body.
     places: Vec<Range<usize>>,
+    /// `None` if the IDs of parts are not compared.
+    scope: Option<Scope>,
+    /// The variant around a field.
+    variant: Option<&'static str>,
+    /// The place of the present value in its list.
+    index: usize,
 }
 
-impl Cx<'_> {
-    /// For the derive: a node has a span and a hash of its own.
-    pub fn for_node(&self) -> Cx<'_> {
-        Cx {
-            file: self.file,
+impl<'a> Cx<'a> {
+    fn new(file: &'a SourceFile, scope: Option<Scope>) -> Self {
+        Self {
+            file,
             places: Vec::new(),
+            scope,
+            variant: None,
+            index: 0,
         }
+    }
+
+    /// For the derive: a node has a span and a hash of its own.
+    pub fn for_node(&self) -> Cx<'a> {
+        Cx::new(self.file, self.scope.clone())
+    }
+
+    /// For the derive: compares the ID `got` of a field or variant, and goes on with its parts.
+    pub fn for_part(
+        &self,
+        kind: ItemKind,
+        name: Option<&'static str>,
+        cfgs: &[&str],
+        got: AnyNodeId,
+        at: &str,
+        out: &mut Vec<Mismatch>,
+    ) -> Cx<'a> {
+        let index = self.index;
+        let key = match (name, self.variant) {
+            (Some(name), _) => name.to_string(),
+            (None, None) => format!("unnamed_field_{index}"),
+            (None, Some(variant)) => format!("unnamed_field_{index}_in_{variant}"),
+        };
+        let mut part = self.for_node();
+        let owner = self.check_part_id(kind, &key, cfgs, got, at, out);
+        if let (Some(scope), Some(owner)) = (&mut part.scope, owner) {
+            scope.owner = owner;
+        }
+        part.variant = name.filter(|_| kind == ItemKind::Variant);
+        part
+    }
+
+    /// Makes the ID of a part again, as the parser does, and compares it. Returns the right one.
+    fn check_part_id(
+        &self,
+        kind: ItemKind,
+        key: &str,
+        cfgs: &[&str],
+        got: AnyNodeId,
+        at: &str,
+        out: &mut Vec<Mismatch>,
+    ) -> Option<NodeId> {
+        let scope = self.scope.as_ref()?;
+        let cfgs = cfgs.iter().map(ToString::to_string);
+        let cfgs: Vec<_> = scope.cfgs.iter().cloned().chain(cfgs).collect();
+        let want = NodeId::generate_synthetic(
+            self.file.namespace,
+            &self.file.path,
+            &scope.module,
+            key,
+            kind,
+            Some(scope.owner),
+            calculate_cfg_hash_bytes(&cfgs).as_deref(),
+        );
+        if want.uuid() != got.uuid() {
+            out.push(Mismatch {
+                path: field(at, "id"),
+                expected: format!("{want}, made from {kind:?} `{key}` in {}", scope.owner),
+                found: got.to_string(),
+            });
+        }
+        Some(want)
     }
 }
 
@@ -191,6 +289,7 @@ impl<T: Expect + Debug> Expect for Vec<T> {
 
     fn diff(want: &Self::Want, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
         for index in 0..want.len().max(got.len()) {
+            cx.index = index;
             let path = format!("{at}[{index}]");
             let (expected, found) = match (want.get(index), got.get(index)) {
                 (Some(want), Some(got)) => {
@@ -310,6 +409,70 @@ impl Expect for TrackingHash {
     }
 }
 
+/// Compares a value whose type does not say how. For the mark `#[expected(rule = ..)]`.
+pub trait Rule<T> {
+    /// What a row holds.
+    type Want: Debug + Clone + PartialEq;
+
+    fn diff(want: &Self::Want, got: &T, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>);
+}
+
+/// The rule for the block of a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyOf {
+    /// The tokens between and with the braces of the function that is written at the span in the same row.
+    Source,
+}
+
+impl Rule<Option<String>> for BodyOf {
+    /// `None` if the function has no block.
+    type Want = Option<BodyOf>;
+
+    fn diff(
+        want: &Self::Want,
+        got: &Option<String>,
+        cx: &mut Cx<'_>,
+        at: &str,
+        out: &mut Vec<Mismatch>,
+    ) {
+        let mut report = |expected: String| {
+            out.push(Mismatch {
+                path: at.to_string(),
+                expected,
+                found: format!("{got:?}"),
+            });
+        };
+        let Some(BodyOf::Source) = want else {
+            if got.is_some() {
+                report("None".to_string());
+            }
+            return;
+        };
+        let texts = cx.places.iter().map(|place| &cx.file.text[place.clone()]);
+        let bodies: Vec<_> = texts.map(body_of_function).collect();
+        let is_same = |body: &Result<String, String>| body.as_ref().ok() == got.as_ref();
+        if !bodies.iter().any(is_same) {
+            report(match bodies.first() {
+                Some(Ok(body)) => format!("{body:?}, from the text of the function"),
+                Some(Err(error)) => {
+                    format!("a block, but the text of the function has none: {error}")
+                }
+                None => "a block, but the text in the row is not in this file".to_string(),
+            });
+        }
+    }
+}
+
+fn body_of_function(text: &str) -> Result<String, String> {
+    let function: syn::ItemFn = syn::parse_str(text).map_err(|error| error.to_string())?;
+    Ok(function.block.to_token_stream().to_string())
+}
+
+/// The names of the items in an impl or a trait, for the derive. Each has a row of its own.
+pub fn names<N: GraphNode>(items: &[N]) -> Vec<String> {
+    items.iter().map(|item| item.name().to_string()).collect()
+}
+
 /// The hash of the item that is written as `text`.
 pub fn hash_of_item(text: &str, file: &SourceFile) -> Result<TrackingHash, String> {
     // The parser hashes the tokens as `syn` writes them. The tokens of the text alone would differ in where `::` or
@@ -319,7 +482,14 @@ pub fn hash_of_item(text: &str, file: &SourceFile) -> Result<TrackingHash, Strin
 }
 
 fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
-    let item: syn::Item = syn::parse_str(text)?;
+    let item: syn::Item = match syn::parse_str(text) {
+        Ok(item) => item,
+        // In an impl the `where` of a type comes after the `=`.
+        Err(error) => match syn::parse_str(text) {
+            Ok(syn::ImplItem::Type(item)) => return Ok(item.to_token_stream()),
+            _ => return Err(error),
+        },
+    };
     if !matches!(item, syn::Item::Verbatim(_)) {
         return Ok(item.to_token_stream());
     }
@@ -338,6 +508,7 @@ fn tokens_of_item(text: &str) -> syn::Result<TokenStream> {
 pub enum ExpectedGenericParam {
     Type {
         name: &'static str,
+        /// Of traits. The parser leaves out lifetimes, as in `T: 'a`.
         bounds_count: usize,
         default_is_some: bool,
     },
@@ -357,8 +528,14 @@ impl Expect for GenericParamNode {
     fn diff(want: &Self::Want, got: &Self, cx: &mut Cx<'_>, at: &str, out: &mut Vec<Mismatch>) {
         use ExpectedGenericParam as Row;
         use GenericParamKind as Node;
-        // `#[expected(todo = ignored)]`: the ID.
-        let GenericParamNode { id: _, kind } = got;
+        let GenericParamNode { id, kind } = got;
+        let key = match want {
+            // The number counts parameters that a `cfg` switches off too. No fixture has one before a type.
+            Row::Type { name, .. } => format!("generic_type_{name}_{}", cx.index),
+            Row::Lifetime { name, .. } => format!("generic_lifetime_{name}"),
+            Row::Const { name } => format!("generic_const_{name}"),
+        };
+        cx.check_part_id(ItemKind::GenericParam, &key, &[], (*id).into(), at, out);
         let mut check_name = |want: &&'static str, got: &String| {
             String::diff(want, got, cx, &field(at, "name"), out);
         };

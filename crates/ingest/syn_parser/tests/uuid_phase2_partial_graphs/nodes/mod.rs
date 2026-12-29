@@ -15,8 +15,8 @@
 //!     are needed.
 //! *   **Docstrings:** Coverage often limited to `None`. Tests for items with actual docstrings
 //!     are needed for `FunctionNode`, etc.
-//! *   **Fields without a value check:** `grep -rn 'expected(todo' src` lists them. `structs.rs` shows a table
-//!     that compares everything, also spans.
+//! *   **Fields without a value check:** `grep -rn 'expected(todo' src` lists them. The tables in
+//!     `changes.rs` compare everything, also spans and the parts of a node.
 //! *   **Relation Checks:** The macro currently only checks for `SyntacticRelation::Contains`.
 //!     Checks for other potentially relevant relations (like `ModuleImports` for `ImportNode`,
 //!     or relations specific to associated items) are not included.
@@ -33,9 +33,6 @@
 //! *   **`ImportNode`:**
 //!     *   Visibility: Tests for `use` statements with explicit visibility (`pub`, `pub(crate)`,
 //!         `pub(in path)`) are missing.
-//! *   **`ConstNode`:**
-//!     *   Associated consts: Detailed tests for `const` items within `impl` blocks (inherent
-//!         or trait) are missing.
 //! *   **`StaticNode`:**
 //!     *   Missing detailed tests: Several `static` items from the fixture lack detailed field checks.
 //!     *   Visibility: `VisibilityKind::Crate` is not covered by detailed tests.
@@ -47,10 +44,6 @@
 //!     *   `RelationKind::ModuleDeclarationResolvesToDefinition`: This relation is established in Phase 3.
 //!     *   `extern crate` items: Ensuring `extern crate` statements are correctly reflected in `items_count` and lead to `ImportNode` creation.
 //!     *   `#[cfg_attr(..., path = "...")]`: Modules declared with conditional path attributes.
-//! *   **`EnumNode`:**
-//!     *   Detailed variant/field checks: The `ExpectedEnumNode` primarily checks counts (`variants_count`, `generic_params_count`). Specifics of variant names, fields within variants (names, types, visibilities, attributes), discriminants, and attributes/docstrings/CFGs on individual variants are not deeply validated by the current macro.
-//!     *   Generic parameter details: Names, kinds (type, lifetime, const), bounds, and `where` clause predicates for enum generics are not checked beyond `generic_params_count`.
-//!     *   `cfg` interactions: Tests for enums or variants whose structure changes based on `#[cfg]` attributes (e.g., `CfgEnum`, `GenericEnum`'s conditional variant) are currently disabled due to the complexity of managing feature flags in the test environment for precise `variants_count` assertions.
 //! *   **`TraitNode`:**
 //!     *   Detailed method checks: Verification of specific method names, parameter details (count, `is_self`, type via `TypeId` lookup), return type details (presence, `TypeId` lookup), and docstrings for individual methods is missing (currently only `methods_count` is checked).
 //!     *   Detailed supertrait checks: Verification of specific `TypeId`s of supertraits and their resolved names/paths (e.g., knowing a trait inherits from `SimpleTrait` specifically) is missing (currently only `super_traits_count` is checked).
@@ -87,6 +80,7 @@ mod macros;
 // Add other node types here later:
 //   const_alias
 
+mod changes;
 mod hashes;
 mod ledger;
 
@@ -109,10 +103,14 @@ fn the_checks_behind_the_marks_exist() {
             CheckedBy::TypeSlots => {
                 let _ = TypeRelationView::assert_once;
             }
+            CheckedBy::OwnRow => {
+                let _ = ledger::assert_complete;
+            }
             CheckedBy::NeverFilled => modules::no_module_has_exports(),
         }
     }
     check(CheckedBy::IdRegenerated);
     check(CheckedBy::TypeSlots);
+    check(CheckedBy::OwnRow);
     check(CheckedBy::NeverFilled);
 }

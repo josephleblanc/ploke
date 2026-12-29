@@ -5,7 +5,7 @@ use ploke_test_tables::ledger::{problems, stray_lines};
 use ploke_test_tables::tables::table_of;
 use ploke_test_tables::variants::ItemKinds;
 
-fn assert_complete(fixture: &str) {
+pub fn assert_complete(fixture: &str) {
     let problems = problems(fixture);
     let count = problems.len();
     assert!(
