@@ -343,6 +343,9 @@ impl<'a> TypeRelationResolver<'a> {
         {
             return Ok(Cause::NeedsTypes);
         }
+        if self.is_primitive(path, self.user(context, module))? {
+            return Ok(Cause::Builtin);
+        }
         Ok(self.names.explain(module, path, None, |id| match source {
             UnresolvedTypeSource::Ordinary(_) => self.prove_ordinary_target(id.as_any()).is_some(),
             UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
@@ -400,7 +403,9 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         }
 
-        if self.is_builtin_path(path) {
+        if let [name] = path
+            && self.index.is_plain_primitive(name)
+        {
             return Ok(None);
         }
 
@@ -414,10 +419,7 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         }
 
-        let user = match self.item_around(context.resolution_context_owner) {
-            Some(item) => self.names.around(item, module),
-            None => self.names.at(module),
-        };
+        let user = self.user(context, module);
         let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
             return Ok(None);
         };
@@ -431,6 +433,38 @@ impl<'a> TypeRelationResolver<'a> {
             };
         }
         self.resolve_target(place, name, user, &mut prove_target)
+    }
+
+    /// The place in `module` from which the types of `context` name things.
+    fn user(&self, context: ResolutionContext, module: ModuleNodeId) -> Place<'_> {
+        match self.item_around(context.resolution_context_owner) {
+            Some(item) => self.names.around(item, module),
+            None => self.names.at(module),
+        }
+    }
+
+    /// Whether `path`, for which `user` has no type, is a primitive type.
+    ///
+    /// As in rustc, whatever else has the name comes first, except a module: after `use std::u8;`, the type
+    /// `u8` is still the primitive one.
+    fn is_primitive(&self, path: &[String], user: Place<'_>) -> Result<bool, SynParserError> {
+        let [name] = path else {
+            return Ok(false);
+        };
+        if self.index.is_plain_primitive(name) {
+            return Ok(true);
+        }
+        if !BUILTIN_TYPES.contains(&name.as_str()) {
+            return Ok(false);
+        }
+        let found = user.lookup(name, Namespace::Type, user, None)?;
+        Ok(found.iter().all(|binding| match binding.items[..] {
+            // The standard library has no types with these names, only modules.
+            [] => self.names.is_from_std(binding.id),
+            ref items => items
+                .iter()
+                .all(|(_, id)| matches!(id, PrimaryNodeId::Module(_))),
+        }))
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
@@ -850,10 +884,6 @@ impl<'a> TypeRelationResolver<'a> {
             AssociatedItemOwnerId::Trait(id) => GenericParamOwnerId::from(id),
             AssociatedItemOwnerId::Impl(id) => GenericParamOwnerId::from(id),
         }
-    }
-
-    fn is_builtin_path(&self, path: &[String]) -> bool {
-        path.len() == 1 && BUILTIN_TYPES.contains(&path[0].as_str())
     }
 
     /// The items of this tree. The graph also holds the items of the package's other targets.

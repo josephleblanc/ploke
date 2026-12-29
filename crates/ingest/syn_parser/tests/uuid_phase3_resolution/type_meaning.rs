@@ -544,10 +544,39 @@ mod names {
 
     /// A name declared in the crate comes before that of a primitive type.
     #[test]
-    #[ignore = "section 4: a struct named `f16` is taken for the primitive type"]
     fn primitive_name() {
         let lib = "#[allow(non_camel_case_types)]\npub struct f16;\npub fn f(_: f16) {}\n";
         assert_eq!(both(lib, |p| p.links(&["f16"])), [["Struct f16"]; 2]);
+    }
+
+    /// Whatever has the name of a primitive type comes before it, except a module. The path is that of `f`,
+    /// and the result its links and the cause if there are none.
+    #[test]
+    fn primitive_order() {
+        let cases = [
+            ("mod m { pub struct u8; } use m::u8;", "Struct u8"),
+            ("mod m { pub struct u8; } use m::*;", "Struct u8"),
+            ("type u8 = bool;", "TypeAlias u8"),
+            ("mod m { pub struct u8; }", "builtin"),
+            ("mod u8 {}", "builtin"),
+            ("mod m { pub mod u8 {} } use m::u8;", "builtin"),
+            ("use std::u8;", "builtin"),
+            ("fn u8() {}", "builtin"),
+            ("use std::fmt::*;", "builtin"),
+            ("", "builtin"),
+            ("trait u8 {}", "other kind"),
+        ];
+        for (items, expected) in cases {
+            let lib = format!("{items}\npub fn f(_: u8) {{}}\n");
+            let found = both(&lib, |p| {
+                let mut found = p.links(&["u8"]);
+                found.extend(p.causes(&["u8"]).iter().map(|cause| cause.to_string()));
+                found
+            });
+            assert_eq!(found, [[expected]; 2], "{items}");
+        }
+        let lib = "pub struct u8;\npub fn f<u8>(_: u8) {}\n";
+        assert_eq!(both(lib, |p| p.links(&["u8"])), [["parameter u8 of f"]; 2]);
     }
 
     /// `N` in `A<N>` is a value, and the parser cannot tell it from a type by its form.

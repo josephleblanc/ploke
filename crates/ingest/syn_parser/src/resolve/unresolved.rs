@@ -161,6 +161,8 @@ pub(crate) struct GraphIndex<'a> {
     items: HashMap<PrimaryNodeId, Named<'a>>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
     with_macros: HashSet<ModuleNodeId>,
+    /// The names of primitive types that an item or import of the package has too.
+    shadowed: HashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
 }
@@ -223,6 +225,7 @@ impl<'a> GraphIndex<'a> {
         let params_of_owner = params_of_owners(graph);
         let params = params_of_owner.values().copied().flatten();
         let types = graph.type_graph().iter();
+        let names = items.values().map(|item| item.name);
         let context = graph.crate_context.as_ref();
         Self {
             graph,
@@ -230,6 +233,7 @@ impl<'a> GraphIndex<'a> {
             impls: graph.impls().iter().map(|n| (n.id, n)).collect(),
             generic_params: params.map(|param| (param.id, param)).collect(),
             params_of_owner,
+            shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
             items,
             imports,
             with_macros,
@@ -239,6 +243,14 @@ impl<'a> GraphIndex<'a> {
                 Some(library.name.replace('-', "_"))
             }),
         }
+    }
+}
+
+impl GraphIndex<'_> {
+    /// Whether `name` is a primitive type and nothing in the package has that name, so that there is nothing
+    /// to look up.
+    pub(super) fn is_plain_primitive(&self, name: &str) -> bool {
+        BUILTIN_TYPES.contains(&name) && !self.shadowed.contains(name)
     }
 }
 
@@ -475,13 +487,19 @@ impl<'a> ModuleNames<'a> {
         let PrimaryNodeId::Import(id) = id else {
             return false;
         };
-        let names = self.target_of(id);
-        let root = names.import(id).and_then(|import| {
+        self.target_of(id).tree.are_imports_settled() && !self.is_from_std(id.into())
+    }
+
+    /// Whether `id` is an import from the standard library.
+    pub(super) fn is_from_std(&self, id: PrimaryNodeId) -> bool {
+        let PrimaryNodeId::Import(id) = id else {
+            return false;
+        };
+        let root = self.import(id).and_then(|import| {
             let mut names = import.source_path().iter();
             names.find(|name| !name.is_empty())
         });
-        let is_std = root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
-        names.tree.are_imports_settled() && !is_std
+        root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"))
     }
 
     /// Whether `id`, an item or import of this target, may be named in `user`.
