@@ -36,11 +36,17 @@ This file adds what differs. Where RUN.md says branch `nomon/pipeline-tests`, re
 
 | Task | State |
 |---|---|
-| 0 Test data on the base machine, baseline of the suites | in progress |
-| 1 Measure | design |
-| 2 Tests along the pipeline | design |
-| 3 Typed type IDs | review (reading only) |
+| 0 Test data on the base machine, baseline of the suites | main databases made; type graph ones: semver only so far; clean cache being built |
+| 1 Measure | design in progress |
+| 2 Tests along the pipeline | [design](design-test-coverage-wren.md) chosen: rules by field type. Part P0a next, alone; the rest splits after P0b |
+| 3 Typed type IDs | [review](review-type-ids.md) done, by reading. Next: a failing test for each defect, before any fix |
 
 ## Log
 
 - 2026-12-29 08:55: Branch made from `69c448be0`, with one commit of mine on where builds run. Three sub-agents started: design for task 1, design for task 2, review for task 3. They only read, and depend on nothing of each other.
+- 2026-12-29 09:06: Review of the type IDs and design of the tests are in (8 minutes each, side by side). I checked in the source: the ID collision of function types (review 3.1), `Self` skipping the type parameters (3.3),
+  the lost `!` of `impl !Trait`, the missing uses for defaults (3.5) and the skipped fields of the derive. All are there as described. Not run yet.
+- Decision, task 2: rules by field type, as designed. It won over a snapshot of the graph (values made by the tool), directives in the fixtures (a field nobody names stays silent), the present match on names with an error at the end
+  (needs an arm per field and node again), and rustdoc (conflicts with values written by hand). The designer had not seen nomon's design; I knew its summary.
+- Decision, task 3: where two different types get one ID, what goes into the hash is parked, so it is not changed. A test shows it, and the question goes to the owner with the alternatives.
+- Order: tasks 2 and 3 both change `syn_parser`. Production code belongs to task 3, tests and the derive to task 2, except for the marks on the node structs.
