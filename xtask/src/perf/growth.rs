@@ -174,18 +174,26 @@ impl Factor {
         }
     }
 
-    /// That of what B takes more than A, if it does so in both sizes and in every run. What both
-    /// take can hide it: a loop over all pairs of functions made merging a large crate dearer by
-    /// a few percent only.
-    fn of_extra(a: [Span; 2], b: [Span; 2]) -> Option<Self> {
-        let extra = |at: usize| {
-            let least = b[at]
-                .low
-                .checked_sub(a[at].high)
-                .filter(|least| *least > 0)?;
-            Some(Span::of([least, b[at].high - a[at].low]))
+    /// That of what B takes more than A, given the values for each size. What both take can hide
+    /// it: a loop over all pairs of functions made merging a large crate dearer by a few percent
+    /// only. With three sizes, it is that of the two steps between them, so that a fixed cost
+    /// which B saves or adds does not count. None if it does not get more in every run.
+    fn of_extra(a: &[Span], b: &[Span]) -> Option<Self> {
+        let less = |b: (i128, i128), a: (i128, i128)| (b.0 - a.1, b.1 - a.0);
+        let ends = |span: &Span| (span.low.into(), span.high.into());
+        let extras = a.iter().zip(b).map(|(a, b)| less(ends(b), ends(a)));
+        let extras = extras.collect_vec();
+        let steps = extras.iter().tuple_windows().map(|(a, b)| less(*b, *a));
+        let steps = steps.collect_vec();
+        let growing = if steps.len() > 1 { steps } else { extras };
+        let [.., before, after] = growing[..] else {
+            return None;
         };
-        Some(Self::of(extra(0)?, extra(1)?))
+        let part = |after: i128, before: i128| after as f64 / before as f64;
+        (before.0 > 0 && after.0 > 0).then(|| Self {
+            middle: part(after.0 + after.1, before.0 + before.1),
+            least: part(after.0, before.1),
+        })
     }
 
     fn outgrows(self, ratio: f64) -> bool {
@@ -206,13 +214,12 @@ pub fn extras(a: &Grown, b: &Grown) -> Vec<String> {
                 let Some((_, before, _)) = same.filter(|_| shown) else {
                     continue;
                 };
-                let last = |values: &[Span]| [values[values.len() - 2], values[values.len() - 1]];
-                let (before_last, after_last) = (last(before), last(&after));
-                let extra = Factor::of_extra(before_last, after_last);
+                let extra = Factor::of_extra(before, &after);
                 let Some(factor) = extra.filter(|factor| factor.outgrows(ratio)) else {
                     continue;
                 };
-                if (after_last[1].low as f64) < before_last[1].high as f64 * (1.0 + LEAST) {
+                let largest = axis.sizes.len() - 1;
+                if (after[largest].low as f64) < before[largest].high as f64 * (1.0 + LEAST) {
                     continue;
                 }
                 lines.push(format!(
@@ -325,11 +332,24 @@ mod tests {
         let a = spans([1_000_000, 2_000_000]);
         let square = spans([1_010_000, 2_040_000]);
         assert!(!Factor::of(square[0], square[1]).outgrows(2.0));
-        assert!(Factor::of_extra(a, square).unwrap().outgrows(2.0));
+        assert!(Factor::of_extra(&a, &square).unwrap().outgrows(2.0));
         let linear = spans([1_010_000, 2_020_000]);
-        assert!(!Factor::of_extra(a, linear).unwrap().outgrows(2.0));
-        assert_eq!(Factor::of_extra(a, a), None);
-        assert_eq!(Factor::of_extra(square, a), None);
+        assert!(!Factor::of_extra(&a, &linear).unwrap().outgrows(2.0));
+        assert_eq!(Factor::of_extra(&a, &a), None);
+        assert_eq!(Factor::of_extra(&square, &a), None);
+    }
+
+    #[test]
+    fn a_fixed_cost_that_b_saves_is_no_growth() {
+        // Steps of 69c448be0 and fcef48315 without a search index, for 50, 100 and 200 files.
+        let spans = |values: [u64; 3]| values.map(|value| Span::of([value]));
+        let a = spans([38_781_065, 70_419_234, 135_260_460]);
+        let b = spans([36_294_391, 70_800_854, 140_622_651]);
+        assert!(!Factor::of_extra(&a, &b).unwrap().outgrows(2.0));
+        // Of merging, before and after a loop over all pairs of functions was put in.
+        let a = spans([632_305, 1_257_067, 2_508_157]);
+        let b = spans([642_118, 1_298_372, 2_670_780]);
+        assert!(Factor::of_extra(&a, &b).unwrap().outgrows(2.0));
     }
 
     #[test]
