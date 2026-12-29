@@ -50,11 +50,14 @@ parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: ite
 /// `above[id, outer]`: the items around each `wanted[id]`, up to the module of its file. The query must
 /// define `wanted` and end with [`READ_LINKS_ONCE`].
 pub const ABOVE_WANTED_RULES: &str = r#"
-outer_of[id, outer] :=
-    *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
+above[id, outer] := wanted[id], *syntax_edge_by_target{target_id: id, source_id: outer, relation_kind @ 'NOW'},
     relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-above[id, outer] := wanted[id], outer_of[id, outer]
-above[id, outer] := above[id, inner], outer_of[inner, outer]
+above[id, outer] := above[id, inner], *syntax_edge_by_target{target_id: inner, source_id: outer, relation_kind @ 'NOW'},
+    relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
+reached[id] := wanted[id]
+reached[id] := above[_, id]
+outer_of[id, outer] := reached[id], *syntax_edge_by_target{target_id: id, source_id: outer, relation_kind @ 'NOW'},
+    relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#;
 
 /// `is_outer[outer]`: every item in `above`. `file_row[file, file_path, file_hash, namespace]`: those that are the

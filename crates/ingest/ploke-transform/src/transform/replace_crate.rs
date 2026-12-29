@@ -98,6 +98,11 @@ impl ParsedRows {
 
 impl PutRow for ParsedRows {
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
+        const NAMED: [&str; 13] = ["function", "const", "enum", "macro", "module", "static", "struct", "trait", "type_alias", "union", "method", "assoc_const", "assoc_type"];
+        if NAMED.contains(&table) && std::env::var_os("NO_BY_NAME").is_none() {
+            let named = BTreeMap::from([("name".to_string(), row["name"].clone()), ("kind".to_string(), DataValue::from(table)), ("id".to_string(), row["id"].clone())]);
+            self.put_row("item_by_name", named)?;
+        }
         let mut tables = self.0.borrow_mut();
         let (table, rows) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
         let (key, vals) = table.key_and_vals(row)?;
@@ -144,7 +149,7 @@ fn differences(
 
     for (table, new) in tables.into_values() {
         for key in new.keys() {
-            ids.push(first_id(key)?);
+            if table.name != "item_by_name" { ids.push(first_id(key)?); }
         }
         // Without an ID of these crates no table has a row of them. To ask each would take longer than to store a
         // small crate.
@@ -346,7 +351,7 @@ impl Table {
             "owned[id] := *{ids} {{ id, namespace @ 'NOW' }}, is_in(namespace, $crates)\n\
              ?[{columns}] := *{name} {{ {columns} @ 'NOW' }}, owned[{id}]",
             ids = IdCrateSchema::SCHEMA.relation,
-            id = self.keys[0],
+            id = if self.name == "item_by_name" { "id" } else { &self.keys[0] },
             name = self.name,
         );
         let crates = crates.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));

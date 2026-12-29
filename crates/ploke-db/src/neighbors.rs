@@ -40,30 +40,30 @@ pub struct Neighbors {
 /// A kind is compared after the row is found. Written into the row, as in `relation_kind: "Ordinary"`, it is part of what
 /// Cozo looks up, and as it is not among the first columns of the key the whole table is read.
 const RULES: &str = r#"
-# From the file of a module to the `mod foo;` lines that lead to it
-line_of[file, line] := *syntax_edge{source_id: line, target_id: file, relation_kind @ 'NOW'},
-  relation_kind in ["ResolvesToDefinition", "CustomPath"]
-is_line[line] := line_of[file, line]
-focus[id] := line_of[id, line], line = $id
-focus[id] := id = $id, not is_line[id]
+line[id] := id = $id, *syntax_edge{source_id: id, relation_kind: k @ 'NOW'}, k in ["ResolvesToDefinition", "CustomPath"]
+focus[id] := line = $id, *syntax_edge{source_id: line, target_id: id, relation_kind: k @ 'NOW'}, k in ["ResolvesToDefinition", "CustomPath"]
+focus[id] := id = $id, not line[id]
+up_focus[from, outer] := focus[from], *syntax_edge_by_target{target_id: from, source_id: outer, relation_kind: k @ 'NOW'}, k in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
+to_focus[line] := focus[from], *syntax_edge_by_target{target_id: from, source_id: line, relation_kind: k @ 'NOW'}, k in ["ResolvesToDefinition", "CustomPath"]
 
 # The impl around an associated item, and its type, if that is an item here and not a generic parameter
-own_impl[owner] := focus[from], outer_of[from, owner], *impl{id: owner @ 'NOW'}
+own_impl[owner] := up_focus[from, owner], *impl{id: owner @ 'NOW'}
 own_type[owner, ty] := own_impl[owner], *impl{id: owner, self_type @ 'NOW'},
   *type_relation{source_id: self_type, target_id: ty, relation_kind: link, target_kind @ 'NOW'},
   link == "Ordinary", target_kind != "GenericParam"
 own_typed[owner] := own_type[owner, ty]
 
-parent[id] := focus[from], outer_of[from, id], not own_impl[id]
-parent[id] := focus[from], line_of[from, line], outer_of[line, id]
+parent[id] := up_focus[from, id], not own_impl[id]
+parent[id] := to_focus[line], *syntax_edge_by_target{target_id: line, source_id: id, relation_kind: k @ 'NOW'}, k == "Contains"
 parent[id] := own_type[owner, id]
-parent[id] := own_impl[owner], not own_typed[owner], outer_of[owner, id]
+parent[id] := own_impl[owner], not own_typed[owner], *syntax_edge_by_target{target_id: owner, source_id: id, relation_kind: k @ 'NOW'}, k == "Contains"
 
 around[id] := focus[id]
 around[id] := parent[id]
 contained[outer, id] := around[outer], *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
   relation_kind in ["Contains", "TraitAssociatedItem"]
-inside[outer, id] := contained[outer, id], not is_line[id]
+held_line[id] := contained[_, id], *syntax_edge{source_id: id, relation_kind: k @ 'NOW'}, k in ["ResolvesToDefinition", "CustomPath"]
+inside[outer, id] := contained[outer, id], not held_line[id]
 inside[outer, file] := contained[outer, line], *syntax_edge{source_id: line, target_id: file, relation_kind @ 'NOW'},
   relation_kind in ["ResolvesToDefinition", "CustomPath"]
 # The impls of a type, wherever they are

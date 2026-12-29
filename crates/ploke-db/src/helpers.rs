@@ -23,40 +23,26 @@ fn item_rules(
     module_path: &[String],
     item_name: &str,
 ) -> String {
-    // JSON literals escape the values
     let name = serde_json::json!(item_name);
     let path = serde_json::json!(module_path);
-    let module_file = match file_path {
-        Some(file) => {
-            let file = serde_json::json!(file.to_string_lossy());
-            format!(
-                r#"
-wanted_file[file] := *file_mod{{ owner_id: file, file_path @ 'NOW' }}, file_path == {file}
-{FILE_CONTENTS_RULES}
-module_file[id, file] := in_file[id, file], *module{{ id, path @ 'NOW' }}, path == {path}
-"#
-            )
-        }
-        None => format!(
-            r#"
-wanted[id] := *module{{ id, path @ 'NOW' }}, path == {path}
-{ABOVE_WANTED_RULES}
-module_file[id, file] := wanted[id], *file_mod{{ owner_id: id @ 'NOW' }}, file = id
-module_file[id, file] := above[id, file], *file_mod{{ owner_id: file @ 'NOW' }}
-"#
-        ),
+    let up = |id: &str| format!("*syntax_edge_by_target{{target_id: {id}, source_id: outer, relation_kind @ 'NOW'}}, relation_kind in [\"Contains\", \"ImplAssociatedItem\", \"TraitAssociatedItem\"]");
+    let (up_id, up_inner) = (up("id"), up("inner"));
+    let in_file = match file_path {
+        Some(file) => format!(", path == {}", serde_json::json!(file.to_string_lossy())),
+        None => String::new(),
     };
     format!(
         r#"
-{module_file}
-inside[id, file] := module_file[id, file]
-inside[id, file] := inside[outer, file],
-  *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
-  relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
+named[id] := *item_by_name{{name: {name}, kind: '{relation}', id @ 'NOW'}}
+around[id, outer] := named[id], outer = id
+around[id, outer] := around[id, inner], {up_inner}
+place[outer] := around[_, outer]
+right[outer] := place[outer], *module{{id: outer, path @ 'NOW'}}, path == {path}
+files[file] := place[file], *file_mod{{owner_id: file, file_path: path @ 'NOW'}}{in_file}
+item[id, name, hash, span, file] := around[id, outer], right[outer], around[id, file], files[file],
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}
 "#
-    )
+    ).replace("{up_id}", &up_id)
 }
 
 /// The [`item_rules`] with what is needed to read the items from their files.
@@ -254,7 +240,7 @@ pub fn graph_resolve_edges(
 link[id, name, other, relation_kind] := item[id, name, hash, span, file],
   *syntax_edge{{ source_id: id, target_id: other, relation_kind @ 'NOW' }}
 link[id, name, other, relation_kind] := item[id, name, hash, span, file],
-  *syntax_edge{{ source_id: other, target_id: id, relation_kind @ 'NOW' }}
+  *syntax_edge_by_target{{ target_id: id, source_id: other, relation_kind @ 'NOW' }}
 
 wanted[other] := link[id, name, other, relation_kind]
 {ABOVE_WANTED_RULES}

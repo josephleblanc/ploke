@@ -53,7 +53,7 @@ use compilation_unit::{
 };
 use cozo::{Db, MemStorage, ScriptMutability};
 use crate_node::{CrateContextSchema, IdCrateSchema, WorkspaceMetadataSchema};
-use edges::SyntacticRelationSchema;
+use edges::{ItemByNameSchema, SyntacticRelationSchema, SyntaxEdgeByTargetSchema};
 use edges::{TypeContainsSchema, TypeRelationByTargetSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
 use meta::Bm25MetaSchema;
@@ -122,6 +122,8 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- edges --
     SyntacticRelationSchema::create_and_insert_schema(db)?;
+    SyntaxEdgeByTargetSchema::create_and_insert_schema(db)?;
+    ItemByNameSchema::create_and_insert_schema(db)?;
     TypeRelationSchema::create_and_insert_schema(db)?;
     TypeRelationByTargetSchema::create_and_insert_schema(db)?;
     TypeUseSchema::create_and_insert_schema(db)?;

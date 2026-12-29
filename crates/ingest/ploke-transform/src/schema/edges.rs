@@ -36,6 +36,20 @@ define_schema!(TypeRelationSchema {
     target_kind: "String"
 });
 
+define_schema!(SyntaxEdgeByTargetSchema {
+    "syntax_edge_by_target" keyed_by [relation_kind],
+    target_id: "Uuid",
+    source_id: "Uuid",
+    relation_kind: "String",
+});
+
+define_schema!(ItemByNameSchema {
+    "item_by_name" keyed_by [name, kind],
+    name: "String",
+    kind: "String",
+    id: "Uuid",
+});
+
 // The same links, found by their target.
 define_schema!(TypeRelationByTargetSchema {
     "type_relation_by_target",
@@ -508,6 +522,11 @@ impl SyntacticRelationSchema {
         relation: &SyntacticRelation,
     ) -> Result<(), TransformError> {
         let params = self.relation_to_params(relation);
+        if std::env::var_os("NO_BY_TARGET").is_none() {
+            let columns = SyntaxEdgeByTargetSchema::SCHEMA_FIELDS.iter();
+            let row = columns.map(|column| (column.to_string(), params[*column].clone()));
+            db.put_row(SyntaxEdgeByTargetSchema::SCHEMA.relation, row.collect())?;
+        }
         db.put_row(self.relation, params)
     }
 }
