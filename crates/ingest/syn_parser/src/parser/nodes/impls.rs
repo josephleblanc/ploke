@@ -1,5 +1,5 @@
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
-use crate::parser::types::{GenericParamNode, TypeWherePredicate}; // Removed define_node_info_struct import
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
@@ -33,7 +33,9 @@ pub struct ImplNode {
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
+    pub attributes: Vec<Attribute>,
+    pub docstring: Option<String>,
     pub cfgs: Vec<String>,
 }
 

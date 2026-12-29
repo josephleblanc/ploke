@@ -37,6 +37,10 @@ pub(super) fn process_attributes(
 }
 
 /// A row for each attribute of an item, a part of an item, or a file.
+pub(super) fn text_or_null(text: &Option<String>) -> DataValue {
+    text.as_deref().map_or(DataValue::Null, DataValue::from)
+}
+
 pub(super) fn put_attributes(
     db: &impl PutRow,
     owner_id: AnyNodeId,
@@ -136,6 +140,7 @@ pub(super) fn process_generic_params(
         GenericParamKind::Type {
             name: _,
             bounds,
+            lifetimes: _, // `lifetime_bound`
             default,
         } => {
             let schema = GenericTypeNodeSchema::SCHEMA;
@@ -183,7 +188,11 @@ pub(super) fn process_generic_params(
             ]);
             (schema.relation, params)
         }
-        GenericParamKind::Const { name: _, type_id } => {
+        GenericParamKind::Const {
+            name: _,
+            type_id,
+            default,
+        } => {
             let schema = GenericConstNodeSchema::SCHEMA;
             let params = BTreeMap::from([
                 (schema.id().to_string(), cozo_id),
@@ -194,6 +203,7 @@ pub(super) fn process_generic_params(
                 ),
                 (schema.kind().to_string(), DataValue::Str("Const".into())),
                 (schema.name().to_string(), name),
+                (schema.default().to_string(), text_or_null(&default)),
                 (schema.type_id().to_string(), type_id.to_cozo_uuid()),
             ]);
             (schema.relation, params)
@@ -251,6 +261,10 @@ pub(super) fn process_fields(
             vis_path.unwrap_or(DataValue::Null),
         ),
         (schema.cfgs().to_string(), DataValue::List(cfgs)),
+        (
+            schema.docstring().to_string(),
+            text_or_null(&field.docstring),
+        ),
     ]);
     field_params
 }

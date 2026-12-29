@@ -385,7 +385,7 @@ impl<'a> ModuleNames<'a> {
             PrimaryNodeId::Import(id) => self.import(*id),
             _ => None,
         });
-        let declared = declared.find(|import| matches!(import.kind, ImportKind::ExternCrate));
+        let declared = declared.find(|import| matches!(import.kind, ImportKind::ExternCrate(_)));
         match declared {
             Some(import) => self.root_of_extern_crate(import),
             None => self.library_root(name),
@@ -600,7 +600,7 @@ impl<'a> ModuleNames<'a> {
         }
         let root = import.source_path().iter().find(|name| !name.is_empty());
         match root {
-            Some(root) if import.kind == ImportKind::ExternCrate || self.is_crate_name(root) => {
+            Some(root) if import.is_extern_crate() || self.is_crate_name(root) => {
                 Cause::OtherCrate(root.clone())
             }
             _ => Cause::ThroughImport(import.id),

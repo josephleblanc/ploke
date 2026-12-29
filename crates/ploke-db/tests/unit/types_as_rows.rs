@@ -8,7 +8,9 @@ use cozo::DataValue;
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::type_nodes::*;
-use syn_parser::parser::types::{GenericParamKind, GenericParamNode, TypeWherePredicate};
+use syn_parser::parser::types::{
+    GenericParamKind, GenericParamNode, TypeWherePredicate, WherePredicate,
+};
 
 use super::nodes_as_rows::{Expected, Values, int, maybe, node, put, string, strings};
 use super::source_to_rows::Tables;
@@ -369,18 +371,44 @@ impl Types {
         self.used(role, owner, bound.trait_ref, place);
     }
 
+    fn lifetimes(
+        &mut self,
+        owner: impl Into<AnyNodeId>,
+        kind: &str,
+        index: usize,
+        subject: Option<&String>,
+        names: &[String],
+    ) {
+        let owner = owner.into();
+        for (at, name) in names.iter().enumerate() {
+            let values = vec![
+                ("owner_id", node(owner)),
+                ("kind", string(kind)),
+                ("index", int(index)),
+                ("position", int(at)),
+                ("lifetime", string(name)),
+                ("subject", maybe(&subject.cloned())),
+            ];
+            self.0.row("lifetime_bound", values);
+        }
+    }
+
     fn bounds(
         &mut self,
         owner: impl Into<AnyNodeId>,
         generics: &[GenericParamNode],
-        predicates: &[TypeWherePredicate],
+        predicates: &[WherePredicate],
         types: &[TypeNode],
     ) {
         let owner = owner.into();
         for (index, generic) in generics.iter().enumerate() {
-            let GenericParamKind::Type { bounds, .. } = &generic.kind else {
+            let GenericParamKind::Type {
+                bounds, lifetimes, ..
+            } = &generic.kind
+            else {
                 continue;
             };
+            self.lifetimes(owner, "GenericParam", index, None, lifetimes);
             for (at, bound) in bounds.iter().enumerate() {
                 let place = vec![
                     ("generic_param_index", int(index)),
@@ -392,11 +420,20 @@ impl Types {
             }
         }
         for (index, predicate) in predicates.iter().enumerate() {
+            let predicate = match predicate {
+                WherePredicate::Type(predicate) => predicate,
+                WherePredicate::Lifetime { lifetime, bounds } => {
+                    self.lifetimes(owner, "WhereLifetime", index, Some(lifetime), bounds);
+                    continue;
+                }
+            };
             let TypeWherePredicate {
                 for_lifetimes,
                 subject,
                 bounds,
+                lifetimes,
             } = predicate;
+            self.lifetimes(owner, "WhereType", index, None, lifetimes);
             let place = vec![("predicate_index", int(index))];
             let names = vec![("for_lifetimes", strings(for_lifetimes))];
             self.used(
@@ -459,6 +496,7 @@ impl Types {
             self.used("ConstType", item.id, item.type_id, vec![]);
         }
         for item in all {
+            self.lifetimes(item.id, "AssocType", 0, None, &item.lifetimes);
             self.bounds(item.id, &item.generic_params, &item.where_predicates, types);
             if let Some(of) = item.type_id {
                 self.used("TypeAliasTarget", item.id, of, vec![]);
@@ -506,6 +544,7 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
     }
     for item in &graph.traits {
         all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        all.lifetimes(item.id, "TraitSuper", 0, None, &item.super_lifetimes);
         for (index, of) in item.super_traits.iter().enumerate() {
             all.used_bound(
                 "TraitSuper",
@@ -546,7 +585,10 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
 /// A type use is shown together with its row in one of [`SLOTS`]. Its own ID is only what joins the two.
 pub fn stored(tables: &Tables) -> Vec<String> {
     let mut rows = Vec::new();
-    for table in TYPES.into_iter().chain(["type_contains", "type_argument"]) {
+    for table in TYPES
+        .into_iter()
+        .chain(["type_contains", "type_argument", "lifetime_bound"])
+    {
         for row in tables.of(table) {
             put(&mut rows, table, row.clone());
         }

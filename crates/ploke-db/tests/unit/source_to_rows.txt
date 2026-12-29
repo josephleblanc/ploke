@@ -21,7 +21,7 @@ enum: id=Mode@lib:28 name="Mode" span="#[repr(u8)]\npub(" to " u16 } }" tracking
 field: id=Bits@lib:30.half index=1 name="half" owner_id=Bits@lib:30 type_id=[u16; 2] vis_kind="inherited"
 field: id=Bits@lib:30.whole index=0 name="whole" owner_id=Bits@lib:30 type_id=u32 vis_kind="inherited"
 field: id=Bulb@lib:48.on index=0 name="on" owner_id=Bulb@lib:48 type_id=bool vis_kind="inherited"
-field: id=Lamp@lib:9.name index=0 name="name" owner_id=Lamp@lib:9 type_id=&'a str vis_kind="public"
+field: docstring="Its name." id=Lamp@lib:9.name index=0 name="name" owner_id=Lamp@lib:9 type_id=&'a str vis_kind="public"
 field: id=Lamp@lib:9.other index=2 name="other" owner_id=Lamp@lib:9 type_id=Option<&'b mut Lamp<'a, 'b>> vis_kind="inherited"
 field: id=Lamp@lib:9.parts index=1 name="parts" owner_id=Lamp@lib:9 type_id=[T; N] vis_kind="inherited"
 field: id=Mode@lib:28.Bright.level index=0 name="level" owner_id=Mode@lib:28.Bright type_id=u16 vis_kind="inherited"
@@ -34,7 +34,7 @@ file_mod: file_hash=some file_path="ROOT/src/shapes.rs" items=[Shape@shapes:1, i
 function: body="{ loop { } }" id=hidden@lib:42 module_id=crate@lib:1 name="hidden" return_type_id=! span="fn hidden() -> ! { loop {} }" tracking_hash=some vis_kind="inherited"
 function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:39 module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<Item = u8> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
 function: body="{ }" cfgs=["not (test)"] id=found@place:1 module_id=placed@place:1 name="found" span="#[cfg(not(test))" to "(u8)) {}" tracking_hash=some vis_kind="public"
-generic_const: id=Lamp@lib:9.N kind="Const" name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
+generic_const: default="2" id=Lamp@lib:9.N kind="Const" name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
 generic_const: id=over@lib:54.W kind="Const" name="W" owner_id=over@lib:54 param_index=1 type_id=usize
 generic_lifetime: bounds=["a"] id=Lamp@lib:9.b kind="Lifetime" name="b" owner_id=Lamp@lib:9 param_index=1
 generic_lifetime: id=Lamp@lib:9.a kind="Lifetime" name="a" owner_id=Lamp@lib:9 param_index=0
@@ -51,7 +51,7 @@ impl: id=impl@lib:23 is_negative=false methods=[area@lib:26] self_type=Lamp<'_, 
 impl: id=impl@lib:47 is_negative=false methods=[taken@lib:47] self_type=Bits span="impl Bits { pub " to "f>) {} }"
 import: id=Form@lib:6 import_kind="UseStatement" is_glob=false is_self_import=false name="Form" original_name="Shape" source_path=["shapes", "Shape"] span="Shape as Form" vis_kind="crate" visible_name="Form"
 import: id=Nothing@lib:43 import_kind="UseStatement" is_glob=false is_self_import=false name="Nothing" original_name="Unit" source_path=["shapes", "inner", "Unit"] span="Unit as Nothing" vis_kind="inherited" visible_name="Nothing"
-import: id=base@lib:44 import_kind="ExternCrate" is_glob=false is_self_import=false name="base" original_name="std" source_path=["std"] span="extern crate std as base;" visible_name="base"  // F108: is private
+import: id=base@lib:44 import_kind="ExternCrate" is_glob=false is_self_import=false name="base" original_name="std" source_path=["std"] span="extern crate std as base;" vis_kind="inherited" visible_name="base"
 import: id=inner@lib:43 import_kind="UseStatement" is_glob=false is_self_import=true name="inner" source_path=["shapes", "inner"] span="self" vis_kind="inherited" visible_name="inner"
 import: id=shapes::*@lib:7 import_kind="UseStatement" is_glob=true is_self_import=false name="shapes::*" source_path=["shapes"] span="*" vis_kind="inherited" visible_name="shapes::*"
 macro: body="() => { u8 } ;" id=byte@place:3 kind="Declarative" name="byte" span="macro_rules! byt" to " u8 }; }" tracking_hash=some vis_kind="inherited"

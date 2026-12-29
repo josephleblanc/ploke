@@ -25,6 +25,17 @@ pub struct GenericParamNode {
     pub kind: GenericParamKind,
 }
 
+/// One part of a `where` clause. Its place in the list is its place in the source.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub enum WherePredicate {
+    Type(TypeWherePredicate),
+    /// `'a: 'b`.
+    Lifetime {
+        lifetime: String,
+        bounds: Vec<String>,
+    },
+}
+
 /// A type predicate from a `where` clause, such as `where T: Clone` or
 /// `where Vec<T>: LocalTrait`.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -33,6 +44,8 @@ pub struct TypeWherePredicate {
     pub for_lifetimes: Vec<String>,
     pub subject: OrdinaryTypeUseId,
     pub bounds: Vec<Bound>,
+    /// `T: 'a`.
+    pub lifetimes: Vec<String>,
 }
 
 /// A trait-position bound declared on an associated type item.
@@ -63,7 +76,7 @@ impl GenericParamNode {
                 }
             }
             GenericParamKind::Lifetime { .. } => None,
-            GenericParamKind::Const { name, type_id } => {
+            GenericParamKind::Const { name, type_id, .. } => {
                 if ordinary_type_use_base_id(*type_id) == ty_id {
                     Some(name)
                 } else {
@@ -81,6 +94,8 @@ pub enum GenericParamKind {
     Type {
         name: String,
         bounds: Vec<Bound>,
+        /// `T: 'a`.
+        lifetimes: Vec<String>,
         default: Option<OrdinaryTypeUseId>,
     },
     Lifetime {
@@ -90,6 +105,8 @@ pub enum GenericParamKind {
     Const {
         name: String,
         type_id: OrdinaryTypeUseId,
+        /// `2` in `const N: usize = 2`.
+        default: Option<String>,
     },
 }
 

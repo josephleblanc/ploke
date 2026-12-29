@@ -20,7 +20,7 @@ use super::{
     ModuleKind,
 };
 use crate::parser::types::{
-    AssociatedTypeBound, GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
+    AssociatedTypeBound, GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate,
 };
 
 /// A value of a node that differs from the row of a test table.
@@ -265,6 +265,7 @@ pub enum ExpectedGenericParam {
     Type {
         name: &'static str,
         bounds_count: usize,
+        lifetimes: Vec<&'static str>,
         has_default: bool,
     },
     Lifetime {
@@ -273,6 +274,7 @@ pub enum ExpectedGenericParam {
     },
     Const {
         name: &'static str,
+        default: Option<&'static str>,
     },
 }
 
@@ -287,17 +289,20 @@ impl HasExpected for GenericParamNode {
                 GenericParamKind::Type {
                     name,
                     bounds,
+                    lifetimes,
                     default,
                 },
                 Row::Type {
                     name: row_name,
                     bounds_count,
+                    lifetimes: row_lifetimes,
                     has_default,
                 },
             ) => {
                 name.compare(row_name, &place("name"), found);
                 let count = bounds.len();
                 count.compare(bounds_count, &place("bounds_count"), found);
+                lifetimes.compare(row_lifetimes, &place("lifetimes"), found);
                 let some = default.is_some();
                 some.compare(has_default, &place("has_default"), found);
             }
@@ -311,8 +316,19 @@ impl HasExpected for GenericParamNode {
                 name.compare(row_name, &place("name"), found);
                 bounds.compare(row_bounds, &place("bounds"), found);
             }
-            (GenericParamKind::Const { name, type_id: _ }, Row::Const { name: row_name }) => {
+            (
+                GenericParamKind::Const {
+                    name,
+                    type_id: _,
+                    default,
+                },
+                Row::Const {
+                    name: row_name,
+                    default: row_default,
+                },
+            ) => {
                 name.compare(row_name, &place("name"), found);
+                default.compare(row_default, &place("default"), found);
             }
             _ => found.push(differs(at, expected, &self.kind)),
         }
@@ -342,8 +358,11 @@ pub(super) fn visible_names(imports: &[ImportNode]) -> Vec<String> {
 }
 
 /// How many bounds each `where` predicate has. Their types are checked in `type_relations_v2`.
-pub(super) fn bound_counts(predicates: &[TypeWherePredicate]) -> Vec<usize> {
-    let counts = predicates.iter().map(|predicate| predicate.bounds.len());
+pub(super) fn bound_counts(predicates: &[WherePredicate]) -> Vec<usize> {
+    let counts = predicates.iter().map(|predicate| match predicate {
+        WherePredicate::Type(predicate) => predicate.bounds.len() + predicate.lifetimes.len(),
+        WherePredicate::Lifetime { bounds, .. } => bounds.len(),
+    });
     counts.collect()
 }
 

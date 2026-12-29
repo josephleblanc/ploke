@@ -58,6 +58,7 @@ fn constant(
 
 fn type_row(name: &'static str, first: &'static str, has_type: bool) -> ExpectedAssocTypeNode {
     ExpectedAssocTypeNode {
+        lifetimes: vec![],
         name,
         text: whole(first),
         visibility: VisibilityKind::Inherited,

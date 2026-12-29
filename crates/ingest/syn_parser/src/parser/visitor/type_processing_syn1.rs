@@ -27,10 +27,21 @@ pub(crate) fn split_bounds(
     state: &mut VisitorState,
     bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
 ) -> Bounds {
-    let bounds = Punctuated::parse_terminated
+    super::type_processing::split_bounds(state, &convert_bounds(bounds))
+}
+
+pub(crate) fn lifetimes_in(
+    bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
+) -> Vec<String> {
+    super::type_processing::lifetimes_in(&convert_bounds(bounds))
+}
+
+fn convert_bounds(
+    bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
+) -> Punctuated<syn::TypeParamBound, syn::Token![+]> {
+    Punctuated::parse_terminated
         .parse2(bounds.to_token_stream())
-        .expect("`supported_syntax` checks that bounds convert");
-    super::type_processing::split_bounds(state, &bounds)
+        .expect("`supported_syntax` checks that bounds convert")
 }
 
 /// The trait of an `impl`.

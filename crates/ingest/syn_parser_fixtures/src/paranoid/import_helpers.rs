@@ -111,7 +111,7 @@ pub fn find_import_node_paranoid<'a>(
     //    Match `process_use_tree` / `visit_item_extern_crate`: full source path (or glob string),
     //    not the visible binding name alone.
     let id_gen_name: String = match import_node.kind {
-        syn_parser::parser::nodes::ImportKind::ExternCrate => {
+        syn_parser::parser::nodes::ImportKind::ExternCrate(_) => {
             format!(
                 "{} as {}",
                 import_node.source_path.join("::"),
@@ -136,7 +136,7 @@ pub fn find_import_node_paranoid<'a>(
     };
     let item_kind = match import_node.kind {
         syn_parser::parser::nodes::ImportKind::UseStatement(_) => ItemKind::Import,
-        syn_parser::parser::nodes::ImportKind::ExternCrate => ItemKind::ExternCrate,
+        syn_parser::parser::nodes::ImportKind::ExternCrate(_) => ItemKind::ExternCrate,
     };
 
     // The visitor uses the module path where the item is defined as context.

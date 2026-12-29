@@ -104,6 +104,8 @@ lazy_static! {
 
         // --- Module Path: ["crate", "imports"] ---
         m.insert("crate::imports::TupleStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("TupleStruct").after("use crate::structs::{"),
             source_path: vec!["crate", "structs", "TupleStruct"],
             visible_name: "TupleStruct",
@@ -114,6 +116,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::HashMap", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("HashMap").after("use std::collections::"),
             source_path: vec!["std", "collections", "HashMap"],
             visible_name: "HashMap",
@@ -124,6 +128,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::fmt", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("fmt").after("use std::"),
             source_path: vec!["std", "fmt"],
             visible_name: "fmt",
@@ -134,6 +140,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::Arc", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Arc").after("use std::sync::"),
             source_path: vec!["std", "sync", "Arc"],
             visible_name: "Arc",
@@ -144,6 +152,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::MySimpleStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SampleStruct as MySimpleStruct"),
             source_path: vec!["crate", "structs", "SampleStruct"],
             visible_name: "MySimpleStruct",
@@ -154,6 +164,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::IoResult", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Result as IoResult"),
             source_path: vec!["std", "io", "Result"],
             visible_name: "IoResult",
@@ -164,6 +176,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::EnumWithData", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("EnumWithData").after("enums::{"),
             source_path: vec!["crate", "enums", "EnumWithData"],
             visible_name: "EnumWithData",
@@ -174,6 +188,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::SampleEnum1", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SampleEnum1").after("enums::{"),
             source_path: vec!["crate", "enums", "SampleEnum1"],
             visible_name: "SampleEnum1",
@@ -184,6 +200,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::MyGenTrait", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("GenericTrait as MyGenTrait"),
             source_path: vec!["crate", "traits", "GenericTrait"],
             visible_name: "MyGenTrait",
@@ -194,6 +212,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::SimpleTrait", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SimpleTrait").after("GenericTrait as MyGenTrait, "),
             source_path: vec!["crate", "traits", "SimpleTrait"],
             visible_name: "SimpleTrait",
@@ -204,6 +224,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::CrateVisibleStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SampleStruct as CrateVisibleStruct"),
             source_path: vec!["crate", "structs", "SampleStruct"],
             visible_name: "CrateVisibleStruct",
@@ -214,6 +236,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::sub_imports::restricted_scope::RestrictedTraitAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SimpleTrait as RestrictedTraitAlias"),
             source_path: vec!["crate", "traits", "SimpleTrait"],
             visible_name: "RestrictedTraitAlias",
@@ -226,6 +250,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::CfgStructAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("CfgOnlyStruct as CfgStructAlias"),
             source_path: vec!["crate", "structs", "CfgOnlyStruct"],
             visible_name: "CfgStructAlias",
@@ -236,6 +262,8 @@ lazy_static! {
             cfgs: vec!["feature = \"fixture_nodes_cfg\""],
         });
         m.insert("crate::imports::CfgTraitAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SimpleTrait as CfgTraitAlias"),
             source_path: vec!["crate", "traits", "SimpleTrait"],
             visible_name: "CfgTraitAlias",
@@ -246,6 +274,8 @@ lazy_static! {
             cfgs: vec!["feature = \"fixture_nodes_cfg\""],
         });
         m.insert("crate::imports::UnitStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("UnitStruct").after("use crate::structs::{"),
             source_path: vec!["crate", "structs", "UnitStruct"],
             visible_name: "UnitStruct",
@@ -256,6 +286,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::EnumVariant1", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Variant1 as EnumVariant1"),
             source_path: vec!["crate", "enums", "SampleEnum1", "Variant1"],
             visible_name: "EnumVariant1",
@@ -266,6 +298,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::TOP_LEVEL_BOOL", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("TOP_LEVEL_BOOL"),
             source_path: vec!["crate", "const_static", "TOP_LEVEL_BOOL"],
             visible_name: "TOP_LEVEL_BOOL",
@@ -276,6 +310,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::TOP_LEVEL_COUNTER", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("TOP_LEVEL_COUNTER"),
             source_path: vec!["crate", "const_static", "TOP_LEVEL_COUNTER"],
             visible_name: "TOP_LEVEL_COUNTER",
@@ -286,6 +322,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::IntOrFloat", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("IntOrFloat"),
             source_path: vec!["crate", "unions", "IntOrFloat"],
             visible_name: "IntOrFloat",
@@ -296,6 +334,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::documented_macro", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("documented_macro"),
             source_path: vec!["crate", "macros", "documented_macro"],
             visible_name: "documented_macro",
@@ -306,6 +346,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::TraitsMod", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("traits as TraitsMod"),
             source_path: vec!["crate", "traits"],
             visible_name: "TraitsMod",
@@ -316,6 +358,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::fs", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("self").after("fs::{"),
             source_path: vec!["std", "fs"],
             visible_name: "fs",
@@ -326,6 +370,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::File", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("File").after("fs::{"),
             source_path: vec!["std", "fs", "File"],
             visible_name: "File",
@@ -336,6 +382,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::Path", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Path").after("path::{"),
             source_path: vec!["std", "path", "Path"],
             visible_name: "Path",
@@ -346,6 +394,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::PathBuf", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("PathBuf").after("path::{"),
             source_path: vec!["std", "path", "PathBuf"],
             visible_name: "PathBuf",
@@ -356,6 +406,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::traits_glob", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("*").after("use crate::traits::"),
             source_path: vec!["crate", "traits"],
             visible_name: "crate::traits::*",
@@ -366,6 +418,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::env_glob", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("*").after("use std::env::"),
             source_path: vec!["std", "env"],
             visible_name: "std::env::*",
@@ -376,6 +430,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::SubItem", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SubItem").after("use self::sub_imports::"),
             source_path: vec!["self", "sub_imports", "SubItem"],
             visible_name: "SubItem",
@@ -386,6 +442,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::AttributedStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("AttributedStruct").after("use super::structs::"),
             source_path: vec!["super", "structs", "AttributedStruct"],
             visible_name: "AttributedStruct",
@@ -396,6 +454,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::SimpleId", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SimpleId").after("use crate::type_alias::"),
             source_path: vec!["crate", "type_alias", "SimpleId"],
             visible_name: "SimpleId",
@@ -409,6 +469,8 @@ lazy_static! {
         // because the way we handle these is by using source_path.join("::").
         // The target is "::std::time::Duration"
         m.insert("crate::imports::Duration", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Duration").after("use ::std::time::"),
             source_path: vec!["", "std", "time", "Duration"],
             visible_name: "Duration",
@@ -419,27 +481,33 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::serde_extern", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("extern crate serde;"),
             source_path: vec!["serde"],
             visible_name: "serde",
             original_name: None,
             is_glob: false,
             is_self_import: false,
-            kind: ImportKind::ExternCrate,
+            kind: ImportKind::ExternCrate(VisibilityKind::Inherited),
             cfgs: vec![],
         });
         m.insert("crate::imports::SerdeAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("extern crate serde as SerdeAlias;"),
             source_path: vec!["serde"],
             visible_name: "SerdeAlias",
             original_name: Some("serde"),
             is_glob: false,
             is_self_import: false,
-            kind: ImportKind::ExternCrate,
+            kind: ImportKind::ExternCrate(VisibilityKind::Inherited),
             cfgs: vec![],
         });
 
         m.insert("crate::imports::trait_chain::ChainPublicTraitAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("StageOneTraitAlias as ChainPublicTraitAlias"),
             source_path: vec!["super", "trait_chain_stage", "StageOneTraitAlias"],
             visible_name: "ChainPublicTraitAlias",
@@ -450,6 +518,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::trait_chain_stage::StageOneTraitAlias", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("SimpleTrait as StageOneTraitAlias"),
             source_path: vec!["crate", "traits", "SimpleTrait"],
             visible_name: "StageOneTraitAlias",
@@ -462,6 +532,8 @@ lazy_static! {
 
         // --- Module Path: ["crate", "sub_imports"] ---
         m.insert("crate::imports::sub_imports::fmt", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("fmt").after("parent module\n    use super::"),
             source_path: vec!["super", "fmt"],
             visible_name: "fmt",
@@ -472,6 +544,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::sub_imports::DocumentedEnum", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("DocumentedEnum").after("use crate::enums::"),
             source_path: vec!["crate", "enums", "DocumentedEnum"],
             visible_name: "DocumentedEnum",
@@ -482,6 +556,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::sub_imports::Arc", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("Arc").after("    use std::sync::"),
             source_path: vec!["std", "sync", "Arc"],
             visible_name: "Arc",
@@ -492,6 +568,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::sub_imports::NestedItem", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("NestedItem").after("use self::nested_sub::"),
             source_path: vec!["self", "nested_sub", "NestedItem"],
             visible_name: "NestedItem",
@@ -502,6 +580,8 @@ lazy_static! {
             cfgs: vec![],
         });
         m.insert("crate::imports::sub_imports::TupleStruct", ExpectedImportNode {
+attributes: vec![],
+docstring: None,
             text: whole("TupleStruct").after("use super::super::structs::"),
             source_path: vec!["super", "super", "structs", "TupleStruct"],
             visible_name: "TupleStruct",

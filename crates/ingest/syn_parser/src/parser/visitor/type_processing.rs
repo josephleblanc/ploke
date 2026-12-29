@@ -14,7 +14,7 @@ use syn::{
 };
 
 /// Tokens with a space between them. A test holds the ID of such a text, in case `proc-macro2` changes how it prints.
-fn as_written(tokens: &impl ToTokens) -> String {
+pub(crate) fn as_written(tokens: &impl ToTokens) -> String {
     tokens.to_token_stream().to_string()
 }
 
@@ -133,6 +133,14 @@ pub(crate) fn split_bounds(
         }
     }
     all
+}
+
+pub(crate) fn lifetimes_in(bounds: &Punctuated<TypeParamBound, Token![+]>) -> Vec<String> {
+    let names = bounds.iter().filter_map(|bound| match bound {
+        TypeParamBound::Lifetime(name) => Some(name.ident.to_string()),
+        _ => None,
+    });
+    names.collect()
 }
 
 fn impl_trait(

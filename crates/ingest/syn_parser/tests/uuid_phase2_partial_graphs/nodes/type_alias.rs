@@ -159,6 +159,7 @@ fn check_generic_params_mapping(
         GenericParamKind::Type {
             name,
             bounds,
+            lifetimes: _,
             default,
         } => {
             assert_eq!(name, "K"); // should be T
@@ -176,6 +177,7 @@ fn check_generic_params_mapping(
         GenericParamKind::Type {
             name,
             bounds,
+            lifetimes: _,
             default,
         } => {
             assert_eq!(name, "V"); // should be T
@@ -245,6 +247,7 @@ fn check_generic_params(
         GenericParamKind::Type {
             name,
             bounds,
+            lifetimes: _,
             default,
         } => {
             assert_eq!(name, "T"); // should be T
@@ -412,6 +415,7 @@ fn test_type_alias_node_displayable_container_paranoid() {
         GenericParamKind::Type {
             name,
             bounds,
+            lifetimes: _,
             default,
         } => {
             assert_eq!(name, "T");

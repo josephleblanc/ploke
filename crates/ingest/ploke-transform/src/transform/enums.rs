@@ -83,6 +83,10 @@ fn process_variants(
         (schema.name().to_string(), variant.name.into()),
         (schema.owner_id().to_string(), enm.to_cozo_uuid()),
         (schema.discriminant().to_string(), cozo_disc),
+        (
+            schema.docstring().to_string(),
+            text_or_null(&variant.docstring),
+        ),
         (schema.cfgs().to_string(), DataValue::List(cozo_cfgs)),
         (
             schema.index().to_string(),

@@ -335,6 +335,7 @@ macro_rules! define_schema {
 pub(crate) fn create_and_insert_generic_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
     GenericTypeNodeSchema::create_and_insert_schema(db)?;
     GenericConstNodeSchema::create_and_insert_schema(db)?;
+    LifetimeBoundSchema::create_and_insert_schema(db)?;
     GenericLifetimeNodeSchema::create_and_insert_schema(db)?;
     Ok(())
 }

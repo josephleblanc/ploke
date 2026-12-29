@@ -149,6 +149,15 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
             _ => self.reject(bound, "unsupported bound"),
         }
     }
+
+    fn visit_where_predicate(&mut self, predicate: &'ast syn::WherePredicate) {
+        match predicate {
+            syn::WherePredicate::Lifetime(_) | syn::WherePredicate::Type(_) => {
+                syn::visit::visit_where_predicate(self, predicate)
+            }
+            _ => self.reject(predicate, "unsupported `where` predicate"),
+        }
+    }
 }
 
 impl<'ast> syn1::visit::Visit<'ast> for Check {
@@ -186,6 +195,13 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
             self.require::<syn::Expr>(expr.to_token_stream(), "unsupported const argument");
         }
         syn1::visit::visit_generic_argument(self, argument);
+    }
+
+    fn visit_const_param(&mut self, param: &'ast syn1::ConstParam) {
+        if let Some(value) = &param.default {
+            self.require::<syn::Expr>(value.to_token_stream(), "unsupported default");
+        }
+        syn1::visit::visit_const_param(self, param);
     }
 
     fn visit_trait_bound(&mut self, bound: &'ast syn1::TraitBound) {

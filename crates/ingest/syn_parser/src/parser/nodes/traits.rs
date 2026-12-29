@@ -2,7 +2,7 @@
 // Needed to get rid of proc-macro induced warning for `ExpectedData`
 
 use crate::parser::type_nodes::Bound;
-use crate::parser::types::{AssociatedTypeBound, GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{AssociatedTypeBound, GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 // Removed define_node_info_struct import
 use ploke_core::TrackingHash;
@@ -33,10 +33,12 @@ pub struct TraitNode {
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     // TODO: Update super_traits to use a Vec of TraitNodeId
     #[expected(super_traits_count: usize = Vec::len)]
     pub super_traits: Vec<Bound>,
+    /// `trait Shape: 'static`.
+    pub super_lifetimes: Vec<String>,
     /// Trait-position bounds declared on associated types, e.g.
     /// `trait TimeZone { type Offset: Offset; }`.
     #[serde(default)]

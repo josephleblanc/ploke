@@ -1862,6 +1862,7 @@ mod generic_param_id_tests {
         let type_param = TypeGenericParamNodeId::try_refine(
             synthetic_generic_param_id(),
             &GenericParamKind::Type {
+                lifetimes: vec![],
                 name: "T".into(),
                 bounds: Vec::new(),
                 default: None,

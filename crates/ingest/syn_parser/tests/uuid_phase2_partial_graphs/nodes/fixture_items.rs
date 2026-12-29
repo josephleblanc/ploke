@@ -79,7 +79,7 @@ item_rows! {
     alias_with_where_clause: alias(ALIASES, "ComplexGeneric") => ExpectedTypeAliasNode {
         generic_params: vec![type_param("T", 0)],
         // `'static` is a bound too, but the parser keeps only the traits.
-        where_bounds: vec![2],
+        where_bounds: vec![3],
         ..alias_row(
             "ComplexGeneric",
             Public,
@@ -450,6 +450,7 @@ pub fn trait_row(
     first: &'static str,
 ) -> ExpectedTraitNode {
     ExpectedTraitNode {
+        super_lifetimes: vec![],
         name,
         visibility,
         methods,
@@ -496,7 +497,7 @@ item_rows! {
         name: "GenericEnum",
         visibility: Public,
         variants: vec![
-            variant("GenericVariant", vec![tuple_field(Inherited)]),
+            ExpectedVariantNode { docstring: Some("Doc comment on a generic variant."), ..variant("GenericVariant", vec![tuple_field(Inherited)]) },
             variant("LifetimeVariant", vec![tuple_field(Inherited)]),
             variant("ConstGenericVariant", vec![tuple_field(Inherited)]),
         ],
@@ -525,6 +526,8 @@ pub fn import_row(
     text: ItemText,
 ) -> ExpectedImportNode {
     ExpectedImportNode {
+        attributes: vec![],
+        docstring: None,
         text,
         visible_name: source_path[source_path.len() - 1],
         source_path,

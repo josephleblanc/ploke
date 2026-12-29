@@ -1,7 +1,7 @@
 #![allow(unused_must_use)]
 // Needed to get rid of proc-macro induced warning for `ExpectedData`
 
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ pub struct UnionNode {
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     #[expected(hash)]

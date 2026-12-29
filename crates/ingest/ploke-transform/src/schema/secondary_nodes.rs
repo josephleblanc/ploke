@@ -25,6 +25,7 @@ define_schema!(VariantNodeSchema {
     owner_id: "Uuid",
     index: "Int",
     discriminant: "String?",
+    docstring: "String?",
     cfgs: "[String]?"
 });
 
@@ -46,6 +47,7 @@ define_schema!(FieldNodeSchema {
     type_id: "Uuid",
     vis_kind: "String",
     vis_path: "[String]?",
+    docstring: "String?",
     cfgs: "[String]?"
 });
 
@@ -97,4 +99,17 @@ define_schema!(GenericConstNodeSchema {
     param_index: "Int",
     kind: "String",
     type_id: "Uuid",
+    default: "String?",
+});
+
+// A lifetime after the `:` of an item. The bounds of a lifetime parameter (`<'a: 'b>`) are in `generic_lifetime`, and
+// those of a `dyn` or `impl` type belong to the type.
+define_schema!(LifetimeBoundSchema {
+    "lifetime_bound" keyed_by [kind, index, position],
+    owner_id: "Uuid",
+    kind: "String",
+    index: "Int",
+    position: "Int",
+    lifetime: "String",
+    subject: "String?",
 });

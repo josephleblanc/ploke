@@ -199,7 +199,7 @@ pub fn print_module_tree(
         print!("{}{}", prefix, if is_last { "       " } else { "│      " });
         print!(" -> ");
         match &import.kind {
-            ImportKind::ExternCrate => {
+            ImportKind::ExternCrate(_) => {
                 print!("extern crate ")
             }
             ImportKind::UseStatement(vis_kind) => match vis_kind {

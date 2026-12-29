@@ -139,7 +139,7 @@ item_rows! {
     renamed_crate: at(ItemKind::ExternCrate, LIB, ROOT, "std as base") => ExpectedImportNode {
         visible_name: "base",
         original_name: Some("std"),
-        kind: ImportKind::ExternCrate,
+        kind: ImportKind::ExternCrate(Inherited),
         ..import_row(vec!["std"], Inherited, whole("extern crate std as base;"))
     },
 }
@@ -148,13 +148,13 @@ item_rows! {
     STRUCTS: StructNode, as_struct;
     struct_lamp: ParanoidArgs { expected_cfg: Some(&[NOT_DIM]), ..at(ItemKind::Struct, LIB, ROOT, "Lamp") }
         => ExpectedStructNode {
-            fields: vec![field("name", Public), field("parts", Inherited), field("other", Inherited)],
+            fields: vec![ExpectedFieldNode { docstring: Some("Its name."), ..field("name", Public) }, field("parts", Inherited), field("other", Inherited)],
             generic_params: vec![
                 lifetime_param("a"),
                 ExpectedGenericParam::Lifetime { name: "b", bounds: vec!["a"] },
-                ExpectedGenericParam::Type { name: "T", bounds_count: 2, has_default: true },
+                ExpectedGenericParam::Type { name: "T", bounds_count: 2, lifetimes: vec![], has_default: true },
                 // Its default is lost (F119).
-                const_param("N"),
+                ExpectedGenericParam::Const { name: "N", default: Some("2") },
             ],
             attributes: vec![attribute("derive", &["Debug", "PartialEq"])],
             docstring: Some("Gives light."),
@@ -345,6 +345,8 @@ item_rows! {
 item_rows! {
     IMPLS: ImplNode, as_impl;
     impl_lamp: at(ItemKind::Impl, LIB, ROOT, "impl <'a, 'b> Lamp < 'a , 'b >") => ExpectedImplNode {
+        attributes: vec![],
+        docstring: None,
         text: text("impl<'a, 'b> Lamp<'a, 'b> {", "\n}"),
         has_trait: false,
         methods: vec!["glow"],
@@ -355,6 +357,8 @@ item_rows! {
         cfgs: vec![],
     },
     impl_bits: at(ItemKind::Impl, LIB, ROOT, "impl Bits") => ExpectedImplNode {
+        attributes: vec![],
+        docstring: None,
         text: whole("impl Bits { pub fn taken(self: Box<Self>) {} }"),
         has_trait: false,
         methods: vec!["taken"],
@@ -365,6 +369,8 @@ item_rows! {
         cfgs: vec![],
     },
     impl_form_for_lamp: at(ItemKind::Impl, LIB, ROOT, "impl Form for Lamp < '_ , '_ >") => ExpectedImplNode {
+        attributes: vec![],
+        docstring: None,
         text: text("impl Form for Lamp<'_, '_> {", "\n}"),
         has_trait: true,
         methods: vec!["area"],
@@ -414,6 +420,7 @@ item_rows! {
 item_rows! {
     associated ASSOC_TYPES: AssocTypeNode, as_assoc_type;
     type_unit: in_impl(FORM, "Unit") => ExpectedAssocTypeNode {
+        lifetimes: vec![],
         name: "Unit",
         text: whole("type Unit = (u8, u16);"),
         visibility: Inherited,
@@ -425,6 +432,7 @@ item_rows! {
         cfgs: vec![],
     },
     type_cover: in_shade("Cover") => ExpectedAssocTypeNode {
+        lifetimes: vec![],
         name: "Cover",
         text: whole("#[allow(unused)]\n    type Cover<C>;"),
         visibility: Public,
@@ -436,6 +444,7 @@ item_rows! {
         cfgs: vec![],
     },
     type_unit_of_shape: in_shape("Unit") => ExpectedAssocTypeNode {
+        lifetimes: vec![],
         name: "Unit",
         text: whole("/// Of the area.\n    type Unit: Copy;"),
         visibility: Public,

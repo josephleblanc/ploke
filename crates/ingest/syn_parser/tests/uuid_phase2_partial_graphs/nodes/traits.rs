@@ -323,6 +323,7 @@ lazy_static! {
         m.insert(
             "crate::traits::SimpleTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "SimpleTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["required_method"],
@@ -341,6 +342,7 @@ lazy_static! {
         m.insert(
             "crate::traits::InternalTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "InternalTrait",
                 visibility: VisibilityKind::Inherited,
                 methods: vec!["default_method"],
@@ -359,6 +361,7 @@ lazy_static! {
         m.insert(
             "crate::traits::CrateTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "CrateTrait",
                 visibility: VisibilityKind::Crate,
                 methods: vec!["crate_method"],
@@ -377,6 +380,7 @@ lazy_static! {
         m.insert(
             "crate::traits::DocumentedTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "DocumentedTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["documented_method"],
@@ -395,6 +399,7 @@ lazy_static! {
         m.insert(
             "crate::traits::GenericTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "GenericTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["process"],
@@ -413,6 +418,7 @@ lazy_static! {
         m.insert(
             "crate::traits::LifetimeTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "LifetimeTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["get_ref"],
@@ -431,6 +437,7 @@ lazy_static! {
         m.insert(
             "crate::traits::ComplexGenericTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "ComplexGenericTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["complex_process"],
@@ -438,7 +445,7 @@ lazy_static! {
                 assoc_types: vec![],
                 associated_type_bounds: vec![],
                 generic_params: vec![lifetime_param("a"), type_param("T", 2), type_param("S", 2)],
-                where_bounds: vec![], // NOTE: `T: 'a` is not stored.
+                where_bounds: vec![1], // `T: 'a`
                 super_traits_count: 0,
                 attributes: vec![],
                 docstring: None,
@@ -449,6 +456,7 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocTypeTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "AssocTypeTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["generate"],
@@ -467,6 +475,7 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocTypeWithBounds",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "AssocTypeWithBounds",
                 visibility: VisibilityKind::Public,
                 methods: vec!["generate_bounded"],
@@ -485,6 +494,7 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocConstTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "AssocConstTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["get_id"],
@@ -503,6 +513,7 @@ lazy_static! {
         m.insert(
             "crate::traits::SuperTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "SuperTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["super_method"],
@@ -521,6 +532,7 @@ lazy_static! {
         m.insert(
             "crate::traits::MultiSuperTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "MultiSuperTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["multi_super_method"],
@@ -539,6 +551,7 @@ lazy_static! {
         m.insert(
             "crate::traits::GenericSuperTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "GenericSuperTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["generic_super_method"],
@@ -557,6 +570,7 @@ lazy_static! {
         m.insert(
             "crate::traits::AttributedTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "AttributedTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["calculate"],
@@ -579,6 +593,7 @@ lazy_static! {
         m.insert(
             "crate::traits::UnsafeTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "UnsafeTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["unsafe_method"],
@@ -597,6 +612,7 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::InnerSecretTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "InnerSecretTrait",
                 visibility: VisibilityKind::Inherited,
                 methods: vec!["secret_op"],
@@ -615,6 +631,7 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::InnerPublicTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "InnerPublicTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["public_inner_op"],
@@ -633,6 +650,7 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::SuperGraphNodeTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "SuperGraphNodeTrait",
                 visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
                 methods: vec!["super_visible_op"],
@@ -651,6 +669,7 @@ lazy_static! {
         m.insert(
             "crate::traits::SelfUsageTrait",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "SelfUsageTrait",
                 visibility: VisibilityKind::Public,
                 methods: vec!["returns_self", "takes_self"],
@@ -669,6 +688,7 @@ lazy_static! {
         m.insert(
             "crate::traits::SelfInAssocBound",
             ExpectedTraitNode {
+super_lifetimes: vec![],
                 name: "SelfInAssocBound",
                 visibility: VisibilityKind::Public,
                 methods: vec!["get_related"],

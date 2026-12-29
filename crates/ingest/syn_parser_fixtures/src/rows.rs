@@ -209,6 +209,7 @@ pub fn tuple_field(visibility: VisibilityKind) -> ExpectedFieldNode {
     ExpectedFieldNode {
         name: None,
         visibility,
+        docstring: None,
         attributes: vec![],
         cfgs: vec![],
     }
@@ -219,6 +220,7 @@ pub fn variant(name: &'static str, fields: Vec<ExpectedFieldNode>) -> ExpectedVa
         name,
         fields,
         discriminant: None,
+        docstring: None,
         attributes: vec![],
         cfgs: vec![],
     }
@@ -245,6 +247,7 @@ pub fn type_param(name: &'static str, bounds_count: usize) -> ExpectedGenericPar
     ExpectedGenericParam::Type {
         name,
         bounds_count,
+        lifetimes: vec![],
         has_default: false,
     }
 }
@@ -257,7 +260,10 @@ pub fn lifetime_param(name: &'static str) -> ExpectedGenericParam {
 }
 
 pub fn const_param(name: &'static str) -> ExpectedGenericParam {
-    ExpectedGenericParam::Const { name }
+    ExpectedGenericParam::Const {
+        name,
+        default: None,
+    }
 }
 
 /// `#[name(args)]`

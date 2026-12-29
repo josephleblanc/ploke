@@ -13,7 +13,7 @@ use syn_parser::parser::{
         AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs, TypeNode,
     },
     type_slots::{OrdinaryTypeUseId, TraitTypeUseId},
-    types::{GenericParamKind, GenericParamNode, TypeWherePredicate},
+    types::{GenericParamKind, GenericParamNode, TypeWherePredicate, WherePredicate},
 };
 use uuid::Uuid;
 
@@ -21,6 +21,7 @@ use crate::{
     error::TransformError,
     schema::{
         edges::{TypeContainsSchema, TypeUseSchema},
+        secondary_nodes::LifetimeBoundSchema,
         types::TypeArgumentSchema,
     },
     transform::PutRow,
@@ -626,6 +627,9 @@ fn transform_type_uses(db: &impl PutRow, graph: &CodeGraph) -> Result<(), Transf
             &trait_node.where_predicates,
             &named,
         )?;
+        let place = (LifetimeBoundKind::TraitSuper, 0);
+        let lifetimes = &trait_node.super_lifetimes;
+        insert_lifetime_bounds(db, trait_node.id.into(), place, None, lifetimes)?;
         for (idx, super_trait) in trait_node.super_traits.iter().enumerate() {
             insert_type_use(
                 db,
@@ -733,6 +737,8 @@ fn transform_assoc_type_type_uses(
 ) -> Result<(), TransformError> {
     for node in types {
         let owner = GenericParamOwnerId::from(node.id);
+        let place = (LifetimeBoundKind::AssocType, 0);
+        insert_lifetime_bounds(db, owner, place, None, &node.lifetimes)?;
         transform_generic_bound_type_uses(db, owner, &node.generic_params)?;
         transform_where_predicate_type_uses(
             db,
@@ -754,9 +760,14 @@ fn transform_generic_bound_type_uses(
     generic_params: &[GenericParamNode],
 ) -> Result<(), TransformError> {
     for (generic_param_index, generic_param) in generic_params.iter().enumerate() {
-        let GenericParamKind::Type { bounds, .. } = &generic_param.kind else {
+        let GenericParamKind::Type {
+            bounds, lifetimes, ..
+        } = &generic_param.kind
+        else {
             continue;
         };
+        let place = (LifetimeBoundKind::GenericParam, generic_param_index);
+        insert_lifetime_bounds(db, owner_id, place, None, lifetimes)?;
 
         for (bound_idx, bound) in bounds.iter().enumerate() {
             insert_type_use(
@@ -782,10 +793,20 @@ fn transform_where_predicate_type_uses(
     db: &impl PutRow,
     owner_id: GenericParamOwnerId,
     generic_params: &[GenericParamNode],
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     named: &NamedTypes<'_>,
 ) -> Result<(), TransformError> {
     for (predicate_idx, predicate) in where_predicates.iter().enumerate() {
+        let predicate = match predicate {
+            WherePredicate::Type(predicate) => predicate,
+            WherePredicate::Lifetime { lifetime, bounds } => {
+                let place = (LifetimeBoundKind::WhereLifetime, predicate_idx);
+                insert_lifetime_bounds(db, owner_id, place, Some(lifetime), bounds)?;
+                continue;
+            }
+        };
+        let place = (LifetimeBoundKind::WhereType, predicate_idx);
+        insert_lifetime_bounds(db, owner_id, place, None, &predicate.lifetimes)?;
         insert_type_use(
             db,
             TypeUseRecord::where_predicate_subject(owner_id, predicate, predicate_idx),
@@ -812,6 +833,59 @@ fn transform_where_predicate_type_uses(
                 )?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Where a lifetime bound is written.
+#[derive(Debug, Clone, Copy)]
+enum LifetimeBoundKind {
+    /// `<T: 'a>`, with the index of the parameter.
+    GenericParam,
+    /// `where T: 'a`, with the index of the predicate. `T` is the `WherePredicateSubject` at the same index.
+    WhereType,
+    /// `where 'a: 'b`, with the index of the predicate and `a` as the subject.
+    WhereLifetime,
+    /// `trait X: 'a`.
+    TraitSuper,
+    /// `type X: 'a`.
+    AssocType,
+}
+
+impl LifetimeBoundKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::GenericParam => "GenericParam",
+            Self::WhereType => "WhereType",
+            Self::WhereLifetime => "WhereLifetime",
+            Self::TraitSuper => "TraitSuper",
+            Self::AssocType => "AssocType",
+        }
+    }
+}
+
+fn insert_lifetime_bounds(
+    db: &impl PutRow,
+    owner_id: GenericParamOwnerId,
+    (kind, index): (LifetimeBoundKind, usize),
+    subject: Option<&str>,
+    lifetimes: &[String],
+) -> Result<(), TransformError> {
+    let schema = LifetimeBoundSchema::SCHEMA;
+    let subject = subject.map_or(DataValue::Null, DataValue::from);
+    for (position, lifetime) in lifetimes.iter().enumerate() {
+        let row = BTreeMap::from([
+            (
+                schema.owner_id().to_string(),
+                owner_id.as_any().to_cozo_uuid(),
+            ),
+            (schema.kind().to_string(), kind.as_str().into()),
+            (schema.index().to_string(), (index as i64).into()),
+            (schema.position().to_string(), (position as i64).into()),
+            (schema.lifetime().to_string(), lifetime.as_str().into()),
+            (schema.subject().to_string(), subject.clone()),
+        ]);
+        db.put_row(schema.relation, row)?;
     }
     Ok(())
 }

@@ -81,6 +81,7 @@ use functions::transform_functions;
 // -- secondary node transformations
 use secondary_nodes::{
     process_attributes, process_generic_params, process_params, put_attributes, put_generic_params,
+    text_or_null,
 };
 
 // -- schema

@@ -1,7 +1,7 @@
 //! Consts and types that belong to an `impl` or a `trait`. rustc: `DefKind::AssocConst`, `DefKind::AssocTy`.
 
 use crate::parser::type_slots::OrdinaryTypeUseId;
-use crate::parser::types::{GenericParamNode, TypeWherePredicate};
+use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use serde::{Deserialize, Serialize};
@@ -41,8 +41,10 @@ pub struct AssocTypeNode {
     #[expected(has_type: bool = Option::is_some)]
     pub type_id: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
+    /// `type Name: 'a`.
+    pub lifetimes: Vec<String>,
     #[expected(where_bounds: Vec<usize> = expected::bound_counts)]
-    pub where_predicates: Vec<TypeWherePredicate>,
+    pub where_predicates: Vec<WherePredicate>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
     #[expected(hash)]

@@ -60,6 +60,7 @@ impl VisitorState {
         item: AssocItem,
         generics: &syn::Generics,
         ty: Option<&syn::Type>,
+        lifetimes: Vec<String>,
     ) -> AssocTypeNode {
         let id = self.assoc_id(&item, ItemKind::AssocType);
         let id: AssocTypeNodeId = id.try_into().expect("the kind gives the type of the ID");
@@ -75,6 +76,7 @@ impl VisitorState {
             visibility: item.visibility,
             type_id,
             generic_params,
+            lifetimes,
             where_predicates,
             attributes: item.attributes,
             docstring: item.docstring,

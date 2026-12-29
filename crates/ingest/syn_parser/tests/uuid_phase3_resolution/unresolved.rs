@@ -178,6 +178,7 @@ pub fn free<F: Fn(u8) -> u8>(f: F) {}
             GenericParamKind::Type {
                 name,
                 bounds,
+                lifetimes: _,
                 default,
             } => {
                 format!(

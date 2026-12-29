@@ -13,7 +13,9 @@ use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
-use super::type_processing_syn1::{get_or_create_trait_ref, get_or_create_type, split_bounds};
+use super::type_processing_syn1::{
+    get_or_create_trait_ref, get_or_create_type, lifetimes_in, split_bounds,
+};
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -227,10 +229,7 @@ impl<'a> CodeVisitor<'a> {
         self.state.process_generics(&generics)
     }
 
-    fn process_where_predicates_syn1(
-        &mut self,
-        generics: &syn1::Generics,
-    ) -> Vec<TypeWherePredicate> {
+    fn process_where_predicates_syn1(&mut self, generics: &syn1::Generics) -> Vec<WherePredicate> {
         let generics = convert_generics_syn1_to_syn2(generics);
         self.state.process_where_predicates(&generics)
     }
@@ -322,7 +321,9 @@ impl<'a> CodeVisitor<'a> {
                     is_glob: false,
                     span,
                     is_self_import,
-                    cfgs: Vec::new(), // CFGs are handled at the ItemUse level
+                    attributes: Vec::new(), // set at the ItemUse level, as the next two
+                    docstring: None,
+                    cfgs: Vec::new(),
                 };
                 // Return a Vec containing just this single import node.
                 Ok(vec![import_node])
@@ -379,7 +380,9 @@ impl<'a> CodeVisitor<'a> {
                     is_glob: false,
                     span,
                     is_self_import: false,
-                    cfgs: Vec::new(), // CFGs are handled at the ItemUse level
+                    attributes: Vec::new(), // set at the ItemUse level, as the next two
+                    docstring: None,
+                    cfgs: Vec::new(),
                 };
                 // Return a Vec containing just this single import node.
                 Ok(vec![import_node])
@@ -440,7 +443,9 @@ impl<'a> CodeVisitor<'a> {
                     is_glob: true,
                     span: glob.extract_span_bytes(),
                     is_self_import: false,
-                    cfgs: Vec::new(), // CFGs are handled at the ItemUse level
+                    attributes: Vec::new(), // set at the ItemUse level, as the next two
+                    docstring: None,
+                    cfgs: Vec::new(),
                 };
 
                 // Return a Vec containing just this single import node.
@@ -1188,6 +1193,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 type_id,
                 visibility: convert_visibility_syn1(&field.vis),
                 attributes: extract_attributes(&field.attrs),
+                docstring: extract_docstring(&field.attrs),
                 cfgs: field_item_cfgs,
             };
             fields.push(field_node);
@@ -1340,6 +1346,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 type_id,
                 visibility: convert_visibility_syn1(&field.vis),
                 attributes: extract_attributes(&field.attrs),
+                docstring: extract_docstring(&field.attrs),
                 cfgs: field_item_cfgs,
             };
             fields.push(field_node);
@@ -1584,6 +1591,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 type_id,
                 visibility: convert_visibility_syn1(&field.vis),
                 attributes: extract_attributes(&field.attrs),
+                docstring: extract_docstring(&field.attrs),
                 cfgs: field_item_cfgs,
             };
             fields.push(field_node);
@@ -1774,6 +1782,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                             type_id,
                             visibility: convert_visibility_syn1(&field.vis),
                             attributes: extract_attributes(&field.attrs),
+                            docstring: extract_docstring(&field.attrs),
                             cfgs: field_item_cfgs,
                         };
                         fields.push(field_node);
@@ -1817,6 +1826,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                             type_id,
                             visibility: convert_visibility_syn1(&field.vis),
                             attributes: extract_attributes(&field.attrs),
+                            docstring: extract_docstring(&field.attrs),
                             cfgs: field_item_cfgs,
                         };
                         fields.push(field_node);
@@ -1845,6 +1855,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 fields: fields.clone(), // Clone the collected FieldNode Vec
                 discriminant,
                 attributes: extract_attributes(&variant.attrs),
+                docstring: extract_docstring(&variant.attrs),
                 cfgs: variant_item_cfgs,
             };
             variants.push(variant_node);
@@ -2117,7 +2128,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
-                assoc_types.push(self.state.assoc_type(common, &generics, Some(&ty)));
+                assoc_types.push(
+                    self.state
+                        .assoc_type(common, &generics, Some(&ty), Vec::new()),
+                );
             }
         }
 
@@ -2137,6 +2151,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             assoc_types,
             generic_params,
             where_predicates,
+            attributes: extract_attributes(&item_impl.attrs),
+            docstring: extract_docstring(&item_impl.attrs),
             cfgs: item_cfgs,
         };
         let typed_impl_id = impl_node.impl_id();
@@ -2351,7 +2367,12 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = item.default.as_ref();
                 let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
-                assoc_types.push(self.state.assoc_type(common, &generics, ty.as_ref()));
+                assoc_types.push(self.state.assoc_type(
+                    common,
+                    &generics,
+                    ty.as_ref(),
+                    lifetimes_in(&item.bounds),
+                ));
             }
         }
 
@@ -2389,7 +2410,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .collect();
 
         // Process super traits
-        let super_traits = split_bounds(self.state, &item_trait.supertraits).traits;
+        let supers = split_bounds(self.state, &item_trait.supertraits);
 
         // Pop the trait's ID from the scope stack AFTER processing its generics/supertraits
         // Note: This pop happens *before* visiting children, which might be incorrect
@@ -2411,7 +2432,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             assoc_types,
             generic_params,
             where_predicates,
-            super_traits: super_traits.clone(),
+            super_traits: supers.traits,
+            super_lifetimes: supers.lifetimes,
             associated_type_bounds,
             attributes,
             docstring,
@@ -2674,6 +2696,8 @@ use statement ident: {:?}
                 Ok(mut imports) => {
                     for import_node in &mut imports {
                         import_node.cfgs = item_cfgs.clone();
+                        import_node.attributes = extract_attributes(&use_item.attrs);
+                        import_node.docstring = extract_docstring(&use_item.attrs);
                     }
                     for import_node in imports {
                         trace!(target: "some_target", "\n\tmodule name: {}\t\nimport: {:?}",module.name, import_node);
@@ -2773,7 +2797,7 @@ use statement ident: {:?}
             id: typed_import_id, // Use typed ID
             span,
             source_path: vec![crate_name.clone()],
-            kind: ImportKind::ExternCrate,
+            kind: ImportKind::ExternCrate(convert_visibility_syn1(&extern_crate.vis)),
             visible_name: extern_crate
                 .rename
                 .as_ref()
@@ -2782,6 +2806,8 @@ use statement ident: {:?}
             original_name: extern_crate.rename.as_ref().map(|_| crate_name.clone()),
             is_glob: false,
             is_self_import: false,
+            attributes: extract_attributes(&extern_crate.attrs),
+            docstring: extract_docstring(&extern_crate.attrs),
             cfgs: item_cfgs,
         };
 

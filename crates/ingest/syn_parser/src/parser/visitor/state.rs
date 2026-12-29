@@ -8,7 +8,7 @@ use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, MacroCall, MacroCallOwner, PrimaryNodeId,
 };
 use crate::parser::types::{
-    GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind,
+    GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
 };
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
@@ -18,7 +18,7 @@ use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::calculate_cfg_hash_bytes;
-use super::type_processing::{for_lifetimes, get_or_create_type, split_bounds};
+use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
 
 use {
     crate::parser::nodes::ParamData,
@@ -254,7 +254,7 @@ impl VisitorState {
                     default,
                     ..
                 }) => {
-                    let bounds = split_bounds(self, bounds).traits;
+                    let bounds = split_bounds(self, bounds);
 
                     let default_type = default.as_ref().map(|expr| {
                         // Use get_or_create_type for default types
@@ -285,17 +285,14 @@ impl VisitorState {
                         id: param_node_id, // Now correctly typed
                         kind: GenericParamKind::Type {
                             name: ident.to_string(),
-                            bounds,
+                            bounds: bounds.traits,
+                            lifetimes: bounds.lifetimes,
                             default: default_type,
                         },
                     });
                 }
                 syn::GenericParam::Lifetime(lifetime_def) => {
-                    let bounds: Vec<String> = lifetime_def
-                        .bounds
-                        .iter()
-                        .map(|bound| self.process_lifetime_bound(bound))
-                        .collect();
+                    let bounds = lifetime_names(&lifetime_def.bounds);
 
                     // Calculate CFG hash based on the *current scope*
                     let generic_cfg_bytes = calculate_cfg_hash_bytes(&self.current_scope_cfgs);
@@ -353,6 +350,7 @@ impl VisitorState {
                         kind: GenericParamKind::Const {
                             name: const_param.ident.to_string(),
                             type_id,
+                            default: const_param.default.as_ref().map(as_written),
                         },
                     });
                 }
@@ -362,10 +360,7 @@ impl VisitorState {
         params
     }
 
-    pub(crate) fn process_where_predicates(
-        &mut self,
-        generics: &Generics,
-    ) -> Vec<TypeWherePredicate> {
+    pub(crate) fn process_where_predicates(&mut self, generics: &Generics) -> Vec<WherePredicate> {
         let Some(where_clause) = &generics.where_clause else {
             return Vec::new();
         };
@@ -373,28 +368,31 @@ impl VisitorState {
         where_clause
             .predicates
             .iter()
-            .filter_map(|predicate| match predicate {
+            .map(|predicate| match predicate {
                 syn::WherePredicate::Type(predicate) => {
-                    let bounds = split_bounds(self, &predicate.bounds).traits;
-                    if bounds.is_empty() {
-                        return None;
-                    }
-                    Some(TypeWherePredicate {
+                    let bounds = split_bounds(self, &predicate.bounds);
+                    WherePredicate::Type(TypeWherePredicate {
                         for_lifetimes: for_lifetimes(&predicate.lifetimes),
                         subject: get_or_create_type(self, &predicate.bounded_ty),
-                        bounds,
+                        bounds: bounds.traits,
+                        lifetimes: bounds.lifetimes,
                     })
                 }
-                // Lifetime predicates do not currently participate in typed
-                // type graph traversal.
-                syn::WherePredicate::Lifetime(_) => None,
-                _ => None,
+                syn::WherePredicate::Lifetime(predicate) => WherePredicate::Lifetime {
+                    lifetime: predicate.lifetime.ident.to_string(),
+                    bounds: lifetime_names(&predicate.bounds),
+                },
+                _ => unreachable!(
+                    "`supported_syntax` rejects other predicates before the visitor runs"
+                ),
             })
             .collect()
     }
 
-    fn process_lifetime_bound(&mut self, bound: &syn::Lifetime) -> String {
-        bound.ident.to_string()
-    }
     // Move extract_docstring and extract_attributes to attribute_processing.rs
+}
+
+fn lifetime_names<'a>(names: impl IntoIterator<Item = &'a syn::Lifetime>) -> Vec<String> {
+    let names = names.into_iter();
+    names.map(|name| name.ident.to_string()).collect()
 }

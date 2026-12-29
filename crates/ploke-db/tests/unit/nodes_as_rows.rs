@@ -158,6 +158,7 @@ impl Expected {
                 GenericParamKind::Type {
                     name,
                     bounds,
+                    lifetimes: _, // `types_as_rows`
                     default,
                 } => {
                     let bounds = bounds
@@ -174,7 +175,12 @@ impl Expected {
                     values.push(("bounds", strings(bounds)));
                     "generic_lifetime"
                 }
-                GenericParamKind::Const { name, type_id } => {
+                GenericParamKind::Const {
+                    name,
+                    type_id,
+                    default,
+                } => {
+                    values.push(("default", maybe(default)));
                     values.extend([("name", string(name)), ("kind", string("Const"))]);
                     values.push(("type_id", type_id.to_cozo_uuid()));
                     "generic_const"
@@ -214,6 +220,7 @@ impl Expected {
                 type_id,
                 visibility: kind,
                 attributes,
+                docstring,
                 cfgs,
             } = field;
             let mut values = visibility(kind);
@@ -223,6 +230,7 @@ impl Expected {
                 ("index", int(index)),
                 ("name", maybe(name)),
                 ("type_id", type_id.to_cozo_uuid()),
+                ("docstring", maybe(docstring)),
                 ("cfgs", strings(cfgs)),
             ]);
             self.row("field", values);
@@ -295,6 +303,7 @@ impl Expected {
                 visibility: kind,
                 type_id,
                 generic_params,
+                lifetimes: _,        // `types_as_rows`
                 where_predicates: _, // `type_use`
                 attributes,
                 docstring,
@@ -400,6 +409,7 @@ impl Expected {
                         fields,
                         discriminant,
                         attributes,
+                        docstring,
                         cfgs,
                     } = variant;
                     let values = vec![
@@ -408,6 +418,7 @@ impl Expected {
                         ("index", int(index)),
                         ("name", string(name)),
                         ("discriminant", maybe(discriminant)),
+                        ("docstring", maybe(docstring)),
                         ("cfgs", strings(cfgs)),
                     ];
                     self.row("variant", values);
@@ -543,6 +554,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             assoc_types,
             generic_params,
             where_predicates: _,
+            attributes,
+            docstring,
             cfgs,
         } = item;
         let methods = all.methods(*id, methods);
@@ -554,11 +567,13 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                 trait_type.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
             ),
             ("is_negative", DataValue::from(*is_negative)),
+            ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("methods", methods),
             ("cfgs", strings(cfgs)),
         ];
         all.row("impl", values);
+        all.attributes(*id, attributes);
         all.associated(*id, assoc_consts, assoc_types);
         all.generics(*id, generic_params);
     }
@@ -574,7 +589,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             generic_params,
             where_predicates: _,
             super_traits: _,
-            associated_type_bounds: _, // all three in `type_use`
+            super_lifetimes: _,
+            associated_type_bounds: _, // all four in `types_as_rows`
             attributes,
             docstring,
             tracking_hash,
@@ -664,12 +680,13 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             original_name,
             is_glob,
             is_self_import,
+            attributes,
+            docstring,
             cfgs,
         } = item;
         let (kind, mut values) = match kind {
             ImportKind::UseStatement(kind) => ("UseStatement", visibility(kind)),
-            // The parser does not keep the visibility of `extern crate`, and "public" is stored (F108).
-            ImportKind::ExternCrate => ("ExternCrate", vec![("vis_kind", string("public"))]),
+            ImportKind::ExternCrate(kind) => ("ExternCrate", visibility(kind)),
         };
         values.extend([
             ("id", node(*id)),
@@ -680,10 +697,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("import_kind", string(kind)),
             ("is_glob", DataValue::from(*is_glob)),
             ("is_self_import", DataValue::from(*is_self_import)),
+            ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
         ]);
         all.row("import", values);
+        all.attributes(*id, attributes);
     }
     // Some links only the trees have, and some they share.
     let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());

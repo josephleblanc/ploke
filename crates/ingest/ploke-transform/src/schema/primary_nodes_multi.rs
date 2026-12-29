@@ -64,7 +64,6 @@ define_schema!(EnumNodeSchema {
 //  - self_type (trait or struct)
 //  - generic_params
 // TODO: add new field for type of impl (trait/struct)
-// NOTE: Should this have attributes?
 define_schema!(ImplNodeSchema {
     "impl",
     id: "Uuid",
@@ -73,12 +72,12 @@ define_schema!(ImplNodeSchema {
     trait_type: "Uuid?",
     is_negative: "Bool",
     methods: "[Uuid]?",
+    docstring: "String?",
     cfgs: "[String]",
 }); // needs methods, trait_type, generic_params linked by uuids
 
 // TODO: Link to:
 //  - Re-export type
-// NOTE: Should this have attributes? The answer is "Yes, yes it should"
 // NOTE: Flattened `ImportKind` into `import_kind` and `vis_kind`, `vis_path`
 // NOTE: Including redundant name and visible_name for now. They will always be the same but it
 // might help to not surprise me when I look for the name of the import.
@@ -100,6 +99,7 @@ define_schema!(ImportNodeSchema {
     original_name: "String?",
     is_glob: "Bool",
     is_self_import: "Bool",
+    docstring: "String?",
     import_kind: "String",
 });
 

@@ -314,11 +314,6 @@ fn ends(file: &str, span: &DataValue) -> String {
     format!("{:?} to {:?}", &item[..16], &item[item.len() - 8..])
 }
 
-/// A value that is stored wrongly (F108): the visibility of `extern crate`.
-fn wrong(table: &str, row: &Row, column: &str) -> bool {
-    column == "vis_kind" && table == "import" && text(&row["import_kind"]) == "ExternCrate"
-}
-
 /// Each row as a line of text. Hashes are only checked to be there.
 fn lines(tables: &Tables) -> Vec<String> {
     let mut lines = Vec::new();
@@ -334,9 +329,7 @@ fn lines(tables: &Tables) -> Vec<String> {
         for row in rows {
             let mut line = format!("{table}:");
             for (column, value) in row {
-                if [DataValue::Null, DataValue::List(vec![])].contains(value)
-                    || wrong(table, row, column)
-                {
+                if [DataValue::Null, DataValue::List(vec![])].contains(value) {
                     continue;
                 }
                 if let DataValue::Uuid(id) = value
@@ -401,14 +394,9 @@ fn every_row_of_a_package() {
 }
 
 #[test]
-#[ignore = "F123: fields, variants, impls and imports have no place for a doc comment"]
 fn every_doc_comment_is_stored() {
     let root = ploke_common::fixtures_crates_dir().join("fixture_lamps");
-    let mut output = syn_parser::try_run_phases_and_merge(&root).expect("parsed");
-    let trees = output.extract_module_trees();
-    let db = Database::init_with_schema().expect("database");
-    let graph = output.extract_merged_graph().expect("a graph");
-    db.store_crate(graph, &trees).expect("stored");
+    let db = stored(&root);
     let stored = lines(&Tables::read(&db)).join("\n");
     let mut lost = Vec::new();
     for file in ["src/lib.rs", "src/shapes.rs", "src/odd/place.rs"] {
@@ -451,10 +439,11 @@ fn every_role_of_a_type() {
     );
 }
 
-fn stored_source(source: &str) -> Database {
+fn stored_source(edition: &str, source: &str) -> Database {
     let dir = tempfile::tempdir().expect("temporary folder");
     std::fs::create_dir(dir.path().join("src")).expect("folder");
-    let manifest = "[package]\nname = \"lit\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let manifest =
+        format!("[package]\nname = \"lit\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), source).expect("source");
     stored(dir.path())
@@ -471,7 +460,7 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
     _: Box<dyn for<'w> Fn(&'w T)>,
 ) -> impl Lit + use<'a, T, F> where for<'z> &'z T: Lit { todo!() }
 ";
-    let tables = Tables::read(&stored_source(source));
+    let tables = Tables::read(&stored_source("2021", source));
     let uses = tables.of("type_use").iter();
     let mut uses: Vec<_> = uses
         .filter(|row| !text(&row["role"]).contains("GenericParam"))
@@ -505,7 +494,7 @@ pub struct Stone;
 impl Lit for Torch {}
 impl !Lit for Stone {}
 ";
-    let db = stored_source(source);
+    let db = stored_source("2021", source);
     let tables = Tables::read(&db);
     let id = to_uuid(&tables.of("trait")[0]["id"]).expect("the trait");
     let seed = TypeContextSeed::Target(id);
@@ -522,4 +511,88 @@ impl !Lit for Stone {}
         })
         .collect();
     assert_eq!(types, ["Torch"]);
+}
+
+#[test]
+fn lifetime_bounds_of_items_are_stored() {
+    let source = "
+pub trait Lit<'a>: 'static + Copy { type Beam: Clone + 'a; }
+pub fn f<'a, 'b, T: 'a + Copy, U>(_: &'a T, _: &'b U) where 'a: 'b + 'static, T: Copy, U: 'b {}
+";
+    for edition in ["2015", "2021"] {
+        let tables = Tables::read(&stored_source(edition, source));
+        let rows = tables.of("lifetime_bound").iter();
+        let mut rows: Vec<_> = rows
+            .map(|row| {
+                let owner = to_uuid(&row["owner_id"]).expect("an ID");
+                let mut owners = ["trait", "function", "assoc_type"]
+                    .into_iter()
+                    .flat_map(|table| tables.with(table, "id", owner));
+                let owner = text(&owners.next().expect("the owner")["name"]);
+                let subject = row["subject"].get_str().unwrap_or("-");
+                let (kind, lifetime) = (text(&row["kind"]), text(&row["lifetime"]));
+                let place = format!("{}.{}", row["index"], row["position"]);
+                format!("{owner} {kind} {place} {subject}: '{lifetime}")
+            })
+            .collect();
+        rows.sort();
+        let expected = [
+            "Beam AssocType 0.0 -: 'a",
+            "Lit TraitSuper 0.0 -: 'static",
+            "f GenericParam 2.0 -: 'a",
+            "f WhereLifetime 0.0 a: 'b",
+            "f WhereLifetime 0.1 a: 'static",
+            "f WhereType 2.0 -: 'b",
+        ];
+        assert_eq!(rows, expected, "edition {edition}");
+        // The subject of a predicate that has only a lifetime, under the same number.
+        let subjects = tables.of("type_use_where_subject_slot").iter();
+        let mut places: Vec<_> = subjects
+            .map(|row| row["predicate_index"].get_int())
+            .collect();
+        places.sort();
+        assert_eq!(places, [Some(1), Some(2)], "edition {edition}");
+    }
+}
+
+#[test]
+fn docs_and_attributes_of_impls_and_imports_are_stored() {
+    let source = "
+/// Of std.
+#[macro_use]
+pub extern crate std as base;
+/// Two at once.
+#[allow(unused)]
+use std::{fmt, io};
+pub struct Lamp;
+/// How it shines.
+#[allow(dead_code)]
+impl Lamp {}
+";
+    for edition in ["2015", "2021"] {
+        let tables = Tables::read(&stored_source(edition, source));
+        let docs = |table: &str| {
+            let rows = tables.of(table).iter().map(|row| {
+                let id = to_uuid(&row["id"]).expect("an ID");
+                let attributes = tables.with("attribute", "owner_id", id);
+                let attributes: Vec<_> = attributes.map(|row| text(&row["name"])).collect();
+                let kind = row.get("vis_kind").map_or(String::new(), text);
+                format!(
+                    "{kind} {} {}",
+                    text(&row["docstring"]),
+                    attributes.join(" ")
+                )
+            });
+            let mut rows: Vec<_> = rows.collect();
+            rows.sort();
+            rows
+        };
+        let imports = [
+            "inherited Two at once. allow",
+            "inherited Two at once. allow",
+            "public Of std. macro_use",
+        ];
+        assert_eq!(docs("import"), imports, "edition {edition}");
+        assert_eq!(docs("impl"), [" How it shines. allow"], "edition {edition}");
+    }
 }

@@ -110,6 +110,8 @@ pub struct ImportNode {
 
     /// Whether this is a 'self' import, e.g. `std::fs::{self}`
     pub is_self_import: bool,
+    pub attributes: Vec<Attribute>,
+    pub docstring: Option<String>,
     pub cfgs: Vec<String>,
 }
 
@@ -168,7 +170,7 @@ impl ImportNode {
     pub fn is_inherited_use(&self) -> bool {
         matches!(
             self.kind,
-            ImportKind::UseStatement(VisibilityKind::Inherited) | ImportKind::ExternCrate
+            ImportKind::UseStatement(VisibilityKind::Inherited) | ImportKind::ExternCrate(_)
         )
     }
 
@@ -182,7 +184,7 @@ impl ImportNode {
 
     /// Checks specifically if this import is an `extern crate` statement.
     pub fn is_extern_crate(&self) -> bool {
-        matches!(self.kind, ImportKind::ExternCrate)
+        matches!(self.kind, ImportKind::ExternCrate(_))
     }
 
     /// If this import was renamed (`use ... as ...`), returns the path segments
@@ -219,11 +221,8 @@ impl GraphNode for ImportNode {
 
     fn visibility(&self) -> &VisibilityKind {
         // The visibility of the *use statement itself* determines its effect.
-        // `extern crate` is effectively private to the module.
         match &self.kind {
-            ImportKind::UseStatement(vis) => vis,
-            ImportKind::ExternCrate => &VisibilityKind::Inherited,
-            // ImportKind::ImportNode => VisibilityKind::Inherited, // Placeholder default
+            ImportKind::UseStatement(vis) | ImportKind::ExternCrate(vis) => vis,
         }
     }
 
@@ -243,6 +242,7 @@ impl GraphNode for ImportNode {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub enum ImportKind {
-    ExternCrate, // Represents an `extern crate foo;` or `extern crate foo as Bar;` statement
+    /// `extern crate foo;` or `pub extern crate foo as bar;`.
+    ExternCrate(VisibilityKind),
     UseStatement(VisibilityKind), // Represents a `use` statement, capturing its visibility
 }

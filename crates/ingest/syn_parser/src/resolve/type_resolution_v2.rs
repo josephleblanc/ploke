@@ -42,7 +42,7 @@ use crate::{
         },
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
-        types::{GenericParamKind, GenericParamNode, TypeNode, TypeWherePredicate},
+        types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
     },
 };
 
@@ -524,7 +524,7 @@ impl<'a> TypeRelationResolver<'a> {
         import: &ImportNode,
     ) -> Result<Vec<PrimaryNodeId>, SynParserError> {
         let path = import.source_path();
-        if let ImportKind::ExternCrate = import.kind {
+        if let ImportKind::ExternCrate(_) = import.kind {
             let root = self.names.root_of_extern_crate(import);
             return Ok(root.map(|root| root.module.into()).into_iter().collect());
         }
@@ -1388,7 +1388,7 @@ fn next_callable_type_use(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
     generic_params: &[GenericParamNode],
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     parameters: &[crate::parser::nodes::ParamData],
     return_type: Option<OrdinaryTypeUseId>,
     state: &mut MethodIterState,
@@ -1480,11 +1480,14 @@ fn next_associated_type_use(
 fn next_where_predicate_type_use(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
-    where_predicates: &[TypeWherePredicate],
+    where_predicates: &[WherePredicate],
     state: &mut WherePredicateIterState,
 ) -> Option<TypeUseSite> {
     loop {
-        let predicate = where_predicates.get(state.predicate_idx)?;
+        let WherePredicate::Type(predicate) = where_predicates.get(state.predicate_idx)? else {
+            state.predicate_idx += 1;
+            continue;
+        };
         if !state.yielded_subject {
             state.yielded_subject = true;
             return Some(ordinary_type_use_site(

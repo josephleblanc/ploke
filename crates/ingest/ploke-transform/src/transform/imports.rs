@@ -24,7 +24,7 @@ pub(super) fn transform_imports(
                 .collect::<Vec<DataValue>>(),
         );
         let cozo_import_kind = match import.kind {
-            ImportKind::ExternCrate => "ExternCrate".to_string(),
+            ImportKind::ExternCrate(_) => "ExternCrate".to_string(),
             ImportKind::UseStatement(_) => "UseStatement".to_string(),
         };
         let cozo_original_name = import
@@ -47,8 +47,11 @@ pub(super) fn transform_imports(
             import.visible_name.clone().into(),
         );
 
-        // TODO: Add attribute once attribute tracking added to ImportNode in `syn_parser`
-
+        import_params.insert(
+            schema.docstring().to_string(),
+            text_or_null(&import.docstring),
+        );
+        put_attributes(db, import.id.as_any(), &import.attributes)?;
         db.put_row(schema.relation, import_params)?;
     }
 
@@ -89,8 +92,8 @@ impl CommonFieldsImport for ImportNode {
 
     fn process_vis(&self) -> (DataValue, Option<DataValue>) {
         match &self.kind {
-            ImportKind::ExternCrate => (DataValue::from("public".to_string()), None),
-            ImportKind::UseStatement(visibility_kind) => {
+            ImportKind::ExternCrate(visibility_kind)
+            | ImportKind::UseStatement(visibility_kind) => {
                 let (vis_kind, vis_path) = match visibility_kind {
                     VisibilityKind::Public => (DataValue::from("public".to_string()), None),
                     VisibilityKind::Crate => ("crate".into(), None),
@@ -164,9 +167,7 @@ mod tests {
         let db = Db::new(MemStorage::default()).expect("Failed to create database");
         db.initialize().expect("Failed to initialize database");
 
-        // TODO: Add attribute tracking to `ImportNode`
-        // create and insert attribute schema
-        // create_attribute_schema(&db)?;
+        crate::schema::secondary_nodes::AttributeNodeSchema::create_and_insert_schema(&db)?;
 
         pub(crate) fn create_import_schema(
             db: &Db<MemStorage>,

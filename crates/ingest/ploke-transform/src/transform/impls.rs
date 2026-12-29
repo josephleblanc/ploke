@@ -30,6 +30,7 @@ pub(super) fn transform_impls(
             put_method(db, imple_any_id, method)?;
         }
 
+        put_attributes(db, imple_any_id, &imple.attributes)?;
         transform_assoc_consts(db, imple.id.into(), imple.assoc_consts)?;
         transform_assoc_types(db, imple.id.into(), imple.assoc_types)?;
 
@@ -41,17 +42,6 @@ pub(super) fn transform_impls(
             let (table, row) = process_generic_params(imple_any_id, i as i64, generic_param);
             db.put_row(table, row)?;
         }
-
-        // TODO: Add attributes
-        //
-        // let attr_schema = AttributeNodeSchema::SCHEMA;
-        // for (i, attr) in imple.attributes.iter().enumerate() {
-        //     let attr_params = process_attributes(imple.id.as_any(), i, attr);
-        //
-        //     let script = attr_schema.script_put(&attr_params);
-        //     tracing::trace!("  {} {} {:?}", "attr put:".log_step(), script, attr_params);
-        //     db.run_script(&script, attr_params, ScriptMutability::Mutable)?;
-        // }
     }
     Ok(())
     // ANCHOR_END: transform_impls_methods
@@ -85,6 +75,10 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
         (schema.self_type().to_string(), cozo_self_ty),
         (schema.span().to_string(), cozo_span),
         (schema.trait_type().to_string(), cozo_trait_id_ty),
+        (
+            schema.docstring().to_string(),
+            text_or_null(&imple.docstring),
+        ),
         (schema.cfgs().to_string(), cozo_cfgs),
     ])
 }

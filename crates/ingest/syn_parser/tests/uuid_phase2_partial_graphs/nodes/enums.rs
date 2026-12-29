@@ -314,7 +314,7 @@ lazy_static! {
                         ..variant("Down", vec![])
                     },
                     ExpectedVariantNode { discriminant: Some("10"), ..variant("Left", vec![]) },
-                    variant("Right", vec![]),
+                    ExpectedVariantNode { docstring: Some("Doc comment on a variant with an implicit discriminant."), ..variant("Right", vec![]) },
                 ],
                 // NOTE: `VariantNode` has no doc comment, so that of `Right` is lost.
                 generic_params: vec![],
@@ -346,7 +346,7 @@ lazy_static! {
                         // `name` needs `enum_field_feature`, which is off.
                         field("active", VisibilityKind::Inherited),
                     ]),
-                    variant("UnitWithDoc", vec![]),
+                    ExpectedVariantNode { docstring: Some("Doc on a unit variant within a mixed enum."), ..variant("UnitWithDoc", vec![]) },
                 ],
                 // NOTE: `VariantNode` has no doc comment, so that of `UnitWithDoc` is lost.
                 generic_params: vec![],
