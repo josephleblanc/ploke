@@ -255,6 +255,31 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   A fault of mine in the rework: files that no build has, such as the tests of `tokio` without its feature `full`, lost 2,497 items. The count over all packages showed it; no test did, so there is one now.
   Result over all packages: 154 items more in five packages, none less, no ID of a written item lost, the same time (98.8 and 98.5 s). The numbers for the 12 crates did not change.
   Not covered: a definition that only an attribute macro makes. The question whether a restated item may be edited (`pin_project!`) stays open for the owner; until then the strict answer holds, now also for docs and `pub` that a macro cut off.
+- 2026-12-29: **F137, a crash that my task 4a brought in**, found by storing all packages again. Before: a thread dropped the texts of `proc_macro2` after each file. The app hashes large files with several threads; while one waits for the others it can parse another file in between, and that one then dropped the text of the first. ploke stopped with "Invalid span with no related FileInfo". It needs a file of more than about 128 kB and the right moment: once in about 2,500 parses of a package. After: only the outermost read on a thread drops the texts. Unchanged: memory after repeated parsing.
+  Checked: a test puts one read inside another and failed before; a program made to provoke it failed 1 of 90 times before and 0 of 450 after. `syn_parser`'s own suites could not show it, since the parallel hash comes with `ploke-io`.
+- 2026-12-29: **Task 4, step 8**: macros named by a path or brought by a `use`.
+  Before: only a macro in the text above a call was found. After: also `crate::m!`, `use crate::macros::m`, renames, globs, `$crate::inner!`, `#[macro_use] extern crate` and `local_inner_macros`, in edition 2015 too. The order of the text and of the files does not matter for these, and private names are not seen from outside. A macro of another package says which package. Unchanged: the IDs of all written items.
+  All packages: 52,162 -> 57,345 expanded calls, 877,636 -> 897,245 items. 186 calls of a package's own macros are left: 168 in files that `include!` brings in, 15 in tests of the procedural macro `paste`, 3 others of that kind. Time 98.4 -> 100.7 s (+1 to 2%); the first version took 5% more, most of it in packages with thousands of calls of unknown macros.
+  The 12 crates against rustc: no change, since none of what they still lack was a macro of their own.
+- 2026-12-29: **Task 4, step 7**: what a macro call makes is stored, found and shown. `expand_macros` is on by default.
+  Before: `lamps! { glow }` was one row with nothing in it. After: the method `glow` is found by name, by words and by meaning, is shown with the text the macro made, and leads to its call and to all that the same call made. An edit of it is refused with the place of the call. If the macro changes, the embeddings of what it makes are renewed, also in other files. Unchanged: items written in files.
+  New tables `macro_call` and `item_of_call`. Existing databases have to be indexed again.
+  **Cost** of steps 2 to 7 together, release build. A package without such calls (`semver`, a workspace of 30 small crates, generated packages): no change in time or memory outside the spread, but up to 18% more bytes requested while parsing 400 files.
+
+  | | `syn` | `tokio` |
+  |---|---|---|
+  | rows | +97% | +51% |
+  | parse | 147 -> 363 ms | 192 -> 234 ms |
+  | whole index | 335 -> 681 ms | 401 -> 508 ms |
+  | embedding pages | 130 -> 440 ms | 145 -> 276 ms |
+  | keyword index | 205 -> 654 ms | 198 -> 405 ms |
+  | peak while indexing | +60% | +4% |
+  | at rest | +95% | +46% |
+  | finding one item, its neighbors | same | same |
+
+  Each row costs what it did; there are more. The parse of `syn` grows more than its rows, because macros in its tests call themselves hundreds of times. Embedding pages and the keyword index grow more than the rows too: a made item has its text in the database, and that is read with it. To be looked at after task 4.
+  All packages: 8,534,277 -> 11,410,738 rows, none stores less, and storing a package twice changes nothing.
+  Suites at `fb266249d`: no test fails that passed before, but for one of my own from step 2, which built an item without a place and without a call. That cannot occur any more; the test of the refusal now goes through a real macro call.
 - 2026-12-29: **Third review of steps 5 and 6**: **yes, this may be built on**, with six rare faults, none of which any package shows. All fixed, each with a test that failed before.
   Two gave a wrong answer without a sign: `#[rustversion::before(..)] macro_rules! make` was taken as certainly there, and the bounds of a trait's associated types got wrong numbers if one of them was left out (this one would have reached the database).
   The best point was about my design. I had marked "what follows from a call that differs" with a loop at the end, and it missed macros in files that such a call names. Now another target skips what the call made, so later calls differ by themselves. That is less code and also right in other files.
