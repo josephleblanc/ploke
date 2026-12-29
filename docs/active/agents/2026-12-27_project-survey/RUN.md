@@ -175,3 +175,10 @@ One short Claude doc: what changed (before, after, unchanged), what it cost, fau
   Open, and said in the header of `nodes/mod.rs`: IDs of fields, variants and generic parameters are not made again; `type_id_check` cannot fail. Tables of types are compared for `fixture_lamps` only: the first commit of task 3 does it for all, as a guard for the rest.
   Open: "queries only what they add", the last stage of the standard. `type_graph_queries` tests the queries of types; those of items come with 3b, which changes them.
   Not taken: `nodes_as_rows` as a second copy of the transform. It is one on purpose, and `source_to_rows` is by hand.
+- 2026-12-29: **Suites for task 2** at `e1ddf5e5a`: no regression in any suite, `ploke-eval` and `ploke-embed` included. Three results of `ploke-eval` differ from the run before, none from these commits: one test needs a branch, one is flaky (F17), one passes that did not.
+- 2026-12-29: **Task 3, the types** (F126 has the list, with before and after).
+  Unchanged: every node ID, checked in all 1,235 downloaded packages that parse. The links from type names to items are the same in 1,230 of them; five gain 28 links that were missing (`::` in front of a trait), none loses one. The same five packages do not parse or link.
+  Changed: every type ID, so existing databases have to be indexed again. The names without a link went from 702,140 to 696,985: names behind `<X as Trait>::` were looked up in scope before, and one of them is no longer counted twice.
+  Checked by tests: every row of types and nodes against the parsed graph for all 28 fixture packages; a pair of types for each difference that shared an ID; pinned IDs worked out by a separate script.
+  3e is in the same commits, so that the tables change once.
+  The three `windows` packages need 2.2 GB to parse and link, 3 to 6% more than before. One of them was killed for memory while tests compiled beside it, and `xargs` then stopped; the packages that were left out ran afterwards.
