@@ -276,15 +276,16 @@ async fn a_root_module_says_what_its_package_depends_on() {
     assert_eq!(night.package, None);
 }
 
-/// A search that finds `buy` also shows the type of another package that it takes, but not who else uses that type.
+/// A search that finds `buy` also shows the type of another package that it takes, but not who else uses that type. One that
+/// finds the type shows all who use it.
 #[tokio::test]
 async fn a_search_shows_the_types_of_other_packages_that_a_hit_names() {
     let indexed = street().await;
     let rag = indexed.state.rag.as_ref().expect("search");
-    let found = async |scope| {
+    let found = async |word, scope| {
         let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
         let context = rag
-            .get_context("buy", 1, &TokenBudget::default(), &strategy, scope)
+            .get_context(word, 1, &TokenBudget::default(), &strategy, scope)
             .await;
         let parts = context.expect("a context").parts;
         let shown = parts.iter().map(|part| {
@@ -297,14 +298,23 @@ async fn a_search_shows_the_types_of_other_packages_that_a_hit_names() {
     let lamp = "crate::light::Lamp".to_string();
     let lamp = (lamp, Some(TypeContextKind::UsesTypeNested));
     assert_eq!(
-        found(RetrievalScope::LoadedWorkspace).await,
+        found("buy", RetrievalScope::LoadedWorkspace).await,
         BTreeMap::from([hit.clone(), lamp])
     );
     let crates = indexed.state.db.list_crate_context_rows().expect("crates");
-    let house = crates
-        .iter()
-        .find(|found| found.name == "house")
-        .expect("house");
-    let house = RetrievalScope::SpecificCrate(CrateId::new(house.namespace));
-    assert_eq!(found(house).await, BTreeMap::from([hit]));
+    let only = |name: &str| {
+        let found = crates.iter().find(|found| found.name == name);
+        RetrievalScope::SpecificCrate(CrateId::new(found.expect("a member").namespace))
+    };
+    assert_eq!(found("buy", only("house")).await, BTreeMap::from([hit]));
+
+    let use_it = Some(TypeContextKind::TypeDefinitionImpact);
+    let mut expected = BTreeMap::from([
+        ("crate::light::Lamp".to_string(), None),
+        ("crate::Lamp::shine".to_string(), use_it),
+    ]);
+    assert_eq!(found("watts", only("lamps_pkg")).await, expected);
+    expected.extend(["crate::Room", "crate::buy"].map(|user| (user.to_string(), use_it)));
+    let everywhere = found("watts", RetrievalScope::LoadedWorkspace).await;
+    assert_eq!(everywhere, expected);
 }

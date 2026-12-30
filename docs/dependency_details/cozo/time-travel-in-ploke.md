@@ -76,7 +76,7 @@ the whole table. What is stored for the other direction:
 | the module of a file | the `mod` lines that lead to it | `file_mod.declared_by` |
 | the path of a module | the module | `module_at`, with the `namespace` of the crate first |
 | an item of the crate | who uses it in a type, and its impls (role `ImplSelf`, depth 0) | `type_user` |
-| an item | the `use` lines and types of other packages that lead to it | `outside_user` |
+| an item | the `use` lines and types of other packages that lead to it | `outside_user`, whose key starts with `crate_id`: join it with all of `crate_context` |
 | such a type | who uses it | `type_user`, with the ID of the type as `target_id` |
 | an item | the `use` lines for it in its package | `syntax_edge` with `ImportedBy`, from the item |
 

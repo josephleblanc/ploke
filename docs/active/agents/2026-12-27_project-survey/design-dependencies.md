@@ -14,7 +14,7 @@ Each package is parsed and stored alone, as before. IDs of items do not change. 
 | `exported_more` | a glob of another package, or a macro call that is not expanded | names that may exist without a row |
 | `outside_name` | a `use`, or a type in a signature, that leaves the package, with its full path | the question |
 | `outside_link`, `outside_gap` | the answer: the item, or the cause | queries |
-| `outside_user` | the way back: from an item to the imports and types that lead to it | who uses an item |
+| `outside_user` | the way back: for each crate, from an item to the imports and types there that lead to it | who uses an item |
 
 **How B finds a type of A.** The path starts with a name in B's `dependency` rows. That gives A, and A's `exported_name` is followed module by module. A `pub use` of a third package goes on through A's own dependencies. The link holds A's normal ID, so nothing is hashed again.
 
