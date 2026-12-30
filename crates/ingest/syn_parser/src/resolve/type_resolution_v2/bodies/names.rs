@@ -495,6 +495,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 _ => self.outside(path, namespace, self.explain(path)?),
             };
         }
+        // `::name` is another package
+        if of.len() == 1 && of[0].is_empty() {
+            return self.outside(path, namespace, self.explain(path));
+        }
         Ok(match self.in_modules(of, Namespace::Type)? {
             End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
             End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
