@@ -99,6 +99,10 @@ pub(crate) fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
     assert_equal(label, &current, &expected);
 }
 
+pub(crate) fn assert_same_vectors(label: &str, db: &Database, fresh: &Database) {
+    assert_equal(label, &vector_rows(db), &vector_rows(fresh));
+}
+
 fn assert_equal(
     label: &str,
     current: &BTreeMap<String, BTreeSet<String>>,
@@ -161,9 +165,8 @@ async fn check(label: &str, change: impl Fn(&Path)) {
     // As the app does after a scan.
     rescanned.index(false).await;
     assert_eq!(hits(&rescanned).await, expected, "{label}, rescan");
-    let vectors = vector_rows(&fresh.state.db);
-    let current = vector_rows(&rescanned.state.db);
-    assert_equal(&format!("{label}, rescan"), &current, &vectors);
+    let (now, new) = (&rescanned.state.db, &fresh.state.db);
+    assert_same_vectors(&format!("{label}, rescan"), now, new);
 
     reindexed.index(true).await;
     assert_same_rows(
@@ -172,8 +175,8 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &fresh.state.db,
     );
     assert_eq!(hits(&reindexed).await, expected, "{label}, full index");
-    let current = vector_rows(&reindexed.state.db);
-    assert_equal(&format!("{label}, full index"), &current, &vectors);
+    let (now, new) = (&reindexed.state.db, &fresh.state.db);
+    assert_same_vectors(&format!("{label}, full index"), now, new);
 }
 
 fn write(root: &Path, file: &str, text: &str) {
