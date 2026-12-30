@@ -15,7 +15,7 @@ fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest = format!(
         "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\
-                    [dependencies]\ndep = \"1\"\n"
+         [dependencies]\ndep = \"1\"\n"
     );
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
@@ -183,4 +183,94 @@ fn self_with_another_name_is_an_import_of_the_module() {
         assert!(import.is_self_import);
         assert!(kinds_through(&output, "outer::inner").contains(&"module"));
     }
+}
+
+/// The kinds of the items that the import with the visible name `name` is linked to, or why there are none.
+fn import_named(output: &ParserOutput, name: &str) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let mut imports = graph.use_statements().iter();
+    let import = imports.find(|import| import.visible_name == name);
+    let import = import.expect("the import").id;
+    let tree = &output.module_trees[0];
+    let links = tree.tree_relations().iter();
+    let mut found: Vec<_> = links
+        .filter_map(|link| match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } if *target == import => {
+                let item = graph.find_node_unique(source.as_any()).expect("the item");
+                Some(format!("{:?}", item.kind()))
+            }
+            _ => None,
+        })
+        .collect();
+    let gaps = tree.unresolved_imports().iter();
+    let gaps = gaps.filter(|gap| gap.import == import);
+    found.extend(gaps.map(|gap| gap.cause.label().to_string()));
+    found.sort();
+    found
+}
+
+/// `self` in braces brings in what the path before it is as a type or module: a module, an enum or a trait. For
+/// anything else, rustc has an error.
+#[test]
+fn self_in_braces_brings_in_no_function() {
+    let cases = [
+        ("mod b { pub struct X; } pub fn b() {}", "Module"),
+        ("enum b { V } pub fn b() {}", "Enum"),
+        ("trait b {} pub fn b() {}", "Trait"),
+        ("use crate::other as b; pub fn b() {}", "Import"),
+        ("struct b;", "other kind"),
+        ("type b = u8;", "other kind"),
+        ("fn b() {}", "other kind"),
+        ("use crate::other_fn as b;", "through import"),
+    ];
+    for (item, expected) in cases {
+        for (written, name) in [("self", "b"), ("self as c", "c")] {
+            for edition in ["2015", "2021"] {
+                let text = format!(
+                    "pub mod other {{}} pub fn other_fn() {{}}\npub mod a {{ pub {item} }}\n\
+                     pub mod user {{ use crate::a::b::{{{written}}}; }}"
+                );
+                let output = parse_in(edition, &text);
+                let import = match (name, expected) {
+                    // `a` has an import with the name `b` too.
+                    ("b", "Import" | "through import") => continue,
+                    _ => import_named(&output, name),
+                };
+                assert_eq!(import, [expected], "{item} {written} {edition}");
+            }
+        }
+    }
+}
+
+#[test]
+fn self_in_braces_leads_to_the_types_of_the_module() {
+    for (written, name) in [("self", "b"), ("self as c", "c")] {
+        let text = format!(
+            "pub mod a {{ pub mod b {{\n/// right\npub struct X; }} pub fn b() {{}} }}\n\
+             pub mod user {{ use crate::a::b::{{{written}}}; pub fn go(_: {name}::X) {{}} }}"
+        );
+        assert_eq!(parameter_of_go(&text).as_deref(), Some("right"));
+    }
+    let text = "pub mod a {\n/// right\npub enum E { V } }\n\
+                pub mod user { use crate::a::E::{self as F, V}; pub fn go(_: F) {} }";
+    assert_eq!(parameter_of_go(text).as_deref(), Some("right"));
+}
+
+/// Nor does it bring in the `macro_rules!` that a path of one name would mean.
+#[test]
+fn self_in_braces_brings_in_no_macro() {
+    let text = "pub mod o { pub mod dot {} }\n\
+                pub mod m { macro_rules! dot { () => {} }\nuse crate::o::*; pub use dot::{self}; }";
+    assert_eq!(import_named(&parse(text), "dot"), ["Module"]);
+}
+
+/// From another crate, `{self}` cannot be a macro or a function. So it hides a module from a glob import, and does
+/// not hide a function.
+#[test]
+fn self_in_braces_from_another_crate_is_a_module() {
+    let text = "pub mod o { pub mod fmt {\n/// wrong\npub struct X; } pub fn fmt() {} }\n\
+                pub mod user { use dep::fmt::{self}; use crate::o::*; pub fn go(_: fmt::X) {}\n\
+                pub mod inner { use super::fmt as show; } }";
+    assert_eq!(parameter_of_go(text), None);
+    assert_eq!(import_named(&parse(text), "show"), ["Function", "Import"]);
 }

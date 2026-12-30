@@ -347,7 +347,7 @@ impl VisitorState {
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the text.
-    fn crate_at(&self, byte: usize) -> Option<Home> {
+    pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         match &self.source {
             Source::File(_) => None,
             Source::Made(made) => made.crate_at(byte),

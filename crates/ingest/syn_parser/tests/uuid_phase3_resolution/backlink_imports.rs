@@ -122,11 +122,25 @@ backlink_case!(
     "IntOrFloat"
 );
 
-backlink_case!(
+// With `#[macro_export]` a macro is in the root of the crate, and its module has it only by a re-export:
+// https://doc.rust-lang.org/reference/macros-by-example.html#the-macro_export-attribute
+// So `use crate::macros::documented_macro` leads to the `pub use crate::documented_macro` there, and that to the macro.
+paranoid_tree_relation_case!(
     macro_documented_backlinks,
+    graph: &BACKLINK_FIXTURE.0,
+    tree: &BACKLINK_FIXTURE.1,
+    expected: ExpectedTreeRelation::ImportedBy {
+        source: import(&["crate", "macros"], "documented_macro"),
+        target: import(DEFAULT_IMPORTS_MODULE_PATH, "documented_macro"),
+    }
+);
+
+backlink_case_in_module!(
+    macro_documented_re_export_backlinks,
     &["crate", "macros"],
     "documented_macro",
     ItemKind::Macro,
+    &["crate", "macros"],
     "documented_macro"
 );
 
