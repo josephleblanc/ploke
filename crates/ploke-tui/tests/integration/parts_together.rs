@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ploke_core::RetrievalScope;
-use ploke_tui::app_state::scan_for_change_for_test;
+use ploke_tui::app_state::commands::WorkspaceCmd;
+use ploke_tui::app_state::{StateCommand, scan_for_change_for_test};
 
-use super::load_workspace::{Registry, load};
+use super::load_workspace::{Registry, load, load_crate, run};
 use super::rescan_equals_index::{assert_same_rows, assert_same_vectors};
 use super::search_after_indexing::Indexed;
 
@@ -106,10 +107,7 @@ impl Session {
     async fn check(&self, label: &str) {
         let fresh = self.app.with_new_state();
         fresh.index(true).await;
-        let (sender, _receiver) = tokio::sync::oneshot::channel();
-        scan_for_change_for_test(&self.app.state, &self.app.event_bus, sender)
-            .await
-            .expect("scan");
+        self.scan().await;
         assert_same_rows(label, &self.app.state.db, &fresh.state.db);
         self.app.index(false).await;
         assert_same_vectors(label, &self.app.state.db, &fresh.state.db);
@@ -126,6 +124,13 @@ impl Session {
             &fresh.state.db,
         );
         assert_eq!(words(&loaded).await, expected, "{label}, loaded");
+    }
+
+    async fn scan(&self) {
+        let (sender, _receiver) = tokio::sync::oneshot::channel();
+        scan_for_change_for_test(&self.app.state, &self.app.event_bus, sender)
+            .await
+            .expect("scan");
     }
 
     fn edit(&self, file: &str, old: &str, new: &str) {
@@ -157,7 +162,7 @@ fn write(root: &Path, file: &str, text: &str) {
 }
 
 /// The user builds the workspace, which runs the build script. ploke only reads what is saved then.
-fn build(root: &Path) {
+pub(super) fn build(root: &Path) {
     let cargo = std::env::var_os("CARGO").expect("the Cargo that runs this test");
     let done = std::process::Command::new(cargo)
         .args(["check", "--offline", "--workspace", "--target-dir"])
@@ -253,4 +258,70 @@ async fn edits_in_a_row() {
         write(&session.app.root(), &format!("{file}/src/lib.rs"), text);
     }
     session.check("undone").await;
+}
+
+/// What a session needs to follow edits is in the saved file, not only in its memory.
+#[tokio::test]
+async fn a_loaded_session_follows_edits() {
+    let mut session = Session::new().await;
+    let entry = session.registry.save(&session.app).await;
+    let loaded = session.app.with_new_state();
+    let seen = load(&loaded, &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    session.app = loaded;
+    session.edit(
+        "tools/src/lib.rs",
+        "$crate::Switch",
+        "$crate::parts::deep::Wire",
+    );
+    session.edit("lamps/src/shelves.in", "deep::Wire", "deep::Rope");
+    session.check("a macro and an included file").await;
+}
+
+/// `room` is not there while the macro that it uses, a type that it names and its own file change, and comes back as it was
+/// saved before.
+#[tokio::test]
+async fn a_member_comes_back_after_edits() {
+    let session = Session::new().await;
+    let entry = session.registry.save(&session.app).await;
+    let list = session.registry.folder.path().join("workspaces.toml");
+    let files = [&list, &entry.snapshot_file];
+    let old = files.map(|file| std::fs::read(file).expect("saved"));
+    let remove = WorkspaceCmd::WorkspaceRemove {
+        crate_ref: "room".to_string(),
+    };
+    let seen = run(&session.app, StateCommand::Workspace(remove)).await;
+    assert!(
+        seen.text.contains("Removed workspace crate 'room'"),
+        "{}",
+        seen.text
+    );
+    session.edit(
+        "tools/src/lib.rs",
+        "$crate::Switch",
+        "$crate::parts::deep::Wire",
+    );
+    session.edit(
+        "lamps/src/shelves.in",
+        "pub struct Shelf",
+        "pub struct Board; pub struct Shelf",
+    );
+    session.edit(
+        "lamps/src/lib.rs",
+        "lamp!(Lamp);",
+        "lamp!(Torch); pub use Torch as Lamp;",
+    );
+    session.scan().await;
+
+    // As another session with `room` would have left it.
+    for (file, bytes) in files.into_iter().zip(old) {
+        std::fs::write(file, bytes).expect("restored");
+    }
+    let seen = load_crate(&session.app, &entry, "room").await;
+    assert!(
+        seen.text.contains("Loaded workspace crate 'room'"),
+        "{}",
+        seen.text
+    );
+    session.check("back").await;
 }

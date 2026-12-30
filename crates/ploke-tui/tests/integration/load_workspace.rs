@@ -31,7 +31,7 @@ const OTHER_SOURCE: &str = "pub struct Kettle;\npub fn lid() {}\nimpl Kettle { p
 
 /// A registry of saved workspaces of its own, in place of the user's.
 pub(super) struct Registry {
-    folder: tempfile::TempDir,
+    pub(super) folder: tempfile::TempDir,
     before: Option<std::ffi::OsString>,
     _lock: MutexGuard<'static, ()>,
 }
@@ -84,7 +84,7 @@ pub(super) struct Seen {
     pub(super) text: String,
 }
 
-async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
+pub(super) async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
     let known: BTreeSet<Uuid> = {
         let chat = indexed.state.chat.0.read().await;
         chat.messages.keys().copied().collect()
@@ -134,7 +134,11 @@ pub(super) async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> S
     run(indexed, StateCommand::Load(command)).await
 }
 
-async fn load_crate(indexed: &Indexed, entry: &WorkspaceRegistryEntry, name: &str) -> Seen {
+pub(super) async fn load_crate(
+    indexed: &Indexed,
+    entry: &WorkspaceRegistryEntry,
+    name: &str,
+) -> Seen {
     let command = WorkspaceCmd::LoadWorkspaceCrates {
         workspace_ref: entry.workspace_id.clone(),
         crate_ref: name.to_string(),
