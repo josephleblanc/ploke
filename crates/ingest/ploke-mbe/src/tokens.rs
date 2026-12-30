@@ -34,6 +34,13 @@ pub struct Restated {
     pub is_whole: bool,
 }
 
+/// Bytes of a made text, and those of the file that they come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub made: Range<usize>,
+    pub file: Range<usize>,
+}
+
 /// Where a token was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin(u32);
@@ -171,6 +178,15 @@ impl Tokens {
         }
     }
 
+    /// The tokens of a text that no file has, or that `include!` brings from another file.
+    pub fn made(text: &str) -> Result<Self, LexError> {
+        let mut tokens = Self::written(text.parse()?, text);
+        for token in &mut tokens.table {
+            token.origin = Origin::MADE;
+        }
+        Ok(tokens)
+    }
+
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.
     /// `call` is what stands in the brackets of the outermost call.
     ///
@@ -188,6 +204,57 @@ impl Tokens {
         let words: Vec<usize> = self.indices(bytes).filter(is_word).collect();
         self.same_words(&words, call)
             .or_else(|| self.same_words(&self.without_made_attributes(&words)?, call))
+    }
+
+    /// The pieces of this made text that `call` has, in the order of this text. `call` is what stands in the
+    /// brackets of the outermost call. Words next to each other in both are one piece.
+    pub fn pieces_of(&self, call: &Self) -> Vec<Piece> {
+        let mut pieces: Vec<Piece> = Vec::new();
+        // The place in the table of `call` of the word before, if that is from the call
+        let mut before = None;
+        for (index, token) in self.table.iter().enumerate() {
+            if let TokenKind::Open(Bracket::Fragment { .. })
+            | TokenKind::Close(Bracket::Fragment { .. }) = token.kind
+            {
+                continue;
+            }
+            let Some(place) = token.origin.written() else {
+                before = None;
+                continue;
+            };
+            let is_here = |index: &usize| {
+                let token = call.table.get(*index);
+                token.is_some_and(|token| token.origin.written() == Some(place))
+            };
+            let first = call
+                .table
+                .partition_point(|token| token.origin.written() < Some(place));
+            let next = before.map(|before| before + 1).filter(is_here);
+            let found = next.unwrap_or(first);
+            // The tokens of `/// text` share one place, and it ends before the next word.
+            let end = match is_here(&(first + 1)) {
+                true => {
+                    let mut others = call.table[first..].iter();
+                    others
+                        .find_map(|token| token.origin.written().filter(|at| *at != place))
+                        .unwrap_or(place)
+                }
+                false => place + call.bytes(first..first + 1).len(),
+            };
+            let made = self.bytes(index..index + 1);
+            match pieces.last_mut() {
+                Some(last) if next.is_some() => {
+                    last.made.end = made.end;
+                    last.file.end = end;
+                }
+                _ => pieces.push(Piece {
+                    made,
+                    file: place..end,
+                }),
+            }
+            before = Some(found);
+        }
+        pieces
     }
 
     fn same_words(&self, words: &[usize], call: &Self) -> Option<Restated> {

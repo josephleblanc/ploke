@@ -150,3 +150,33 @@ fn an_item_of_the_definition_is_made() {
         &[Some("struct Lamp;"), None],
     );
 }
+
+/// What the call wrote into the result: each piece as it stands in the result and in the file. The one of a comment
+/// for documentation goes on to the next word.
+#[test]
+fn the_pieces_from_the_call_are_known() {
+    let file = "macro_rules! m { ($(#[$a:meta])* $n:ident $e:expr) => { $(#[$a])* fn $n() { on($e) } fn off() {} } }\nm! { /// One.\n a 1 + 2 }\n";
+    let inside = |start: &str, end: &str| {
+        let start = file.find(start).expect("the start") + start.len();
+        let end = file[start..].find(end).expect("the end") + start;
+        Tokens::lex(file, start..end).expect("tokens")
+    };
+    let rules = Rules::new(inside("macro_rules! m {", " }\nm!"), Edition::E2021);
+    let call = inside("\nm! {", "}\n");
+    let made = rules.expect("a macro").expand(&call, PackageIndex(0));
+    let made = made.expect("a result");
+    let pieces = made.pieces_of(&call);
+    let texts: Vec<_> = pieces
+        .iter()
+        .map(|piece| (&made.text()[piece.made.clone()], &file[piece.file.clone()]))
+        .collect();
+    let written: Vec<_> = texts
+        .iter()
+        .map(|(_, written)| written.trim_end())
+        .collect();
+    assert_eq!(written, ["/// One.", "a", "1 + 2"], "{texts:?}");
+    let ends = pieces
+        .windows(2)
+        .all(|two| two[0].made.end <= two[1].made.start);
+    assert!(ends, "{pieces:?}");
+}
