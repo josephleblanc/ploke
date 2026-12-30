@@ -5,6 +5,7 @@
 //! come before the items of traits. With none, a trait must have it, and which one is not decided here.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::*;
 use crate::parser::bodies::{Body, BodyOwnerId, BodyPlace, BodyUse, PathStart, UseKind, Wanted};
@@ -32,17 +33,35 @@ const PRELUDE_VALUES: [&str; 9] = [
     "align_of_val",
 ];
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct BodyReport {
+/// What the code of one owner names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BodyReport<'g> {
+    pub owner: BodyOwnerId,
     pub links: Vec<BodyLink>,
-    pub gaps: Vec<BodyGap>,
-    /// Those whose code cannot be read.
-    pub unread: Vec<BodyOwnerId>,
+    pub gaps: Vec<BodyGap<'g>>,
+    /// Whether the code cannot be read. Then nothing is known about its names.
+    pub is_unread: bool,
+}
+
+impl BodyReport<'_> {
+    /// Adds what the same code means in another build. A name with a link in one of them has no gap.
+    fn add_build(&mut self, other: Self) {
+        self.links.extend(other.links);
+        self.links.sort_unstable();
+        self.links.dedup();
+        self.gaps.extend(other.gaps);
+        self.gaps.sort_by_key(|gap| gap.place.start);
+        self.gaps.dedup_by_key(|gap| gap.place.start);
+        let links = &self.links;
+        self.gaps.retain(|gap| {
+            let found = links.binary_search_by_key(&gap.place.start, |link| link.place.start);
+            found.is_err()
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BodyLink {
-    pub owner: BodyOwnerId,
     pub place: BodyPlace,
     pub kind: UseKind,
     pub target: BodyTargetId,
@@ -50,11 +69,10 @@ pub struct BodyLink {
 
 /// A name in code that has no link.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BodyGap {
-    pub owner: BodyOwnerId,
+pub struct BodyGap<'g> {
     pub place: BodyPlace,
     pub kind: UseKind,
-    pub path: Vec<String>,
+    pub path: &'g [String],
     pub cause: BodyCause,
 }
 
@@ -633,7 +651,7 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
             Wanted::Value | Wanted::Constant => Namespace::Value,
         };
         let end = one.local.map(|local| local.scope);
-        let asked = (&one.path[..], namespace);
+        let asked = (code.1.path(one), namespace);
         let found = self.in_code(code, one.scope, end, asked, &mut Vec::new())?;
         let Some(found) = found else {
             let pattern = one.local.and_then(|local| local.pattern);
@@ -651,50 +669,46 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         Ok((!makes_name).then_some(found))
     }
 
-    fn report(&self) -> Result<BodyReport, SynParserError> {
-        let bodies = self.names.graph.graph.bodies.par_iter();
-        let reports = bodies.map(|body| {
-            let mut report = BodyReport::default();
+    /// One report for each of `bodies`, in the same order. `None` for code that is not in this target.
+    fn report<'g>(
+        &self,
+        bodies: &'g [Arc<Body>],
+    ) -> Result<Vec<Option<BodyReport<'g>>>, SynParserError> {
+        let reports = bodies.par_iter().map(|body| {
             let Some(site) = self.site_of_body(body)? else {
-                return Ok(report);
+                return Ok(None);
             };
-            if body.is_unread {
-                report.unread.push(body.owner);
-            }
+            let mut report = BodyReport {
+                owner: body.owner,
+                links: Vec::new(),
+                gaps: Vec::new(),
+                is_unread: body.is_unread,
+            };
             let mut all = Vec::with_capacity(body.uses.len());
             for one in &body.uses {
                 let found = self.use_in((&site, body), one, &all)?;
                 all.push(found);
             }
             for (one, found) in body.uses.iter().zip(all) {
-                let (owner, place, kind) = (body.owner, one.place, one.kind);
+                let (place, kind) = (one.place, one.kind);
                 match found {
                     None => {}
                     Some(Ok(target)) => report.links.push(BodyLink {
-                        owner,
                         place,
                         kind,
                         target,
                     }),
                     Some(Err(cause)) => report.gaps.push(BodyGap {
-                        owner,
                         place,
                         kind,
-                        path: one.path.clone(),
+                        path: body.path(one),
                         cause,
                     }),
                 }
             }
-            Ok(report)
+            Ok(Some(report))
         });
-        let reports = reports.collect::<Result<Vec<_>, SynParserError>>()?;
-        let mut all = BodyReport::default();
-        for report in reports {
-            all.links.extend(report.links);
-            all.gaps.extend(report.gaps);
-            all.unread.extend(report.unread);
-        }
-        Ok(all)
+        reports.collect()
     }
 }
 
@@ -708,11 +722,11 @@ fn holder(id: PrimaryNodeId) -> Option<Holder> {
     })
 }
 
-/// What the code of every target of a package names, with one report for each tree, in the same order.
-pub fn resolve_bodies_of_trees(
-    graph: &ParsedCodeGraph,
+/// As [`resolve_types_of_trees`], and what the code names, over all targets together. Both need the same tables of names.
+pub fn resolve_types_and_bodies<'g>(
+    graph: &'g ParsedCodeGraph,
     trees: &[ModuleTree],
-) -> Result<Vec<BodyReport>, SynParserError> {
+) -> Result<(Vec<TypeRelationReport>, Vec<BodyReport<'g>>), SynParserError> {
     let index = GraphIndex::new(graph);
     let mut items = ItemIndex {
         enums: HashMap::new(),
@@ -728,12 +742,29 @@ pub fn resolve_bodies_of_trees(
     let resolver = resolver.as_ref();
     let library_items = resolver.map(|resolver| BodyResolver::new(resolver, &items, None));
     let library_items = library_items.transpose()?;
-    let reports = trees.iter().map(|tree| match &library_items {
-        Some(own) if library.is_some_and(|library| library.root() == tree.root()) => own.report(),
-        library_items => {
-            let resolver = TypeRelationResolver::new(&index, tree, resolver);
-            BodyResolver::new(&resolver, &items, library_items.as_ref())?.report()
+    let bodies = &graph.graph.bodies;
+    let mut types = Vec::with_capacity(trees.len());
+    let mut all: Vec<Option<BodyReport>> = vec![None; bodies.len()];
+    for tree in trees {
+        let other;
+        let (names, found) = match &library_items {
+            Some(own) if library.is_some_and(|library| library.root() == tree.root()) => {
+                (own.names, own.report(bodies)?)
+            }
+            library_items => {
+                other = TypeRelationResolver::new(&index, tree, resolver);
+                let own = BodyResolver::new(&other, &items, library_items.as_ref())?;
+                (&other, own.report(bodies)?)
+            }
+        };
+        types.push(names.resolve_type_relations()?);
+        for (known, found) in all.iter_mut().zip(found) {
+            match (known, found) {
+                (Some(known), Some(found)) => known.add_build(found),
+                (known, Some(found)) => *known = Some(found),
+                (_, None) => {}
+            }
         }
-    });
-    reports.collect()
+    }
+    Ok((types, all.into_iter().flatten().collect()))
 }

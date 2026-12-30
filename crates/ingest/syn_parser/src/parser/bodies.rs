@@ -4,6 +4,8 @@
 //! in `resolve`, when all files are known. Here only the scopes inside the code count, which rustc calls ribs: a `let`, a
 //! parameter, a closure, an arm, an item or a `use` in a block. A name that is surely a local one is not kept.
 
+use std::ops::Range;
+
 use ploke_mbe::Piece;
 
 use super::nodes::{
@@ -106,7 +108,8 @@ pub struct BodyUse {
     pub place: BodyPlace,
     pub kind: UseKind,
     pub start: PathStart,
-    pub path: Vec<String>,
+    /// See [`Body::path`].
+    pub(crate) names: Range<u32>,
     pub(crate) wanted: Wanted,
     pub(crate) scope: usize,
     /// The local name that is meant if no scope further in has an item of this name.
@@ -161,6 +164,8 @@ pub(crate) struct BodyImport {
 pub struct Body {
     pub owner: BodyOwnerId,
     pub uses: Vec<BodyUse>,
+    /// The names in the paths of `uses`. Each path is a part of the list, which more than one can share.
+    pub(crate) names: Vec<String>,
     pub(crate) scopes: Vec<BodyScope>,
     /// Whether the value is a block, whose items are in the graph.
     pub(crate) has_block: bool,
@@ -169,6 +174,11 @@ pub struct Body {
 }
 
 impl Body {
+    /// The path of one of `uses`, as written.
+    pub fn path(&self, one: &BodyUse) -> &[String] {
+        &self.names[one.names.start as usize..one.names.end as usize]
+    }
+
     /// For code that cannot be read, or whose places are not known.
     pub(crate) fn unread(owner: BodyOwnerId) -> Self {
         Self {
@@ -181,6 +191,7 @@ impl Body {
         Self {
             owner,
             uses: Vec::new(),
+            names: Vec::new(),
             scopes: vec![BodyScope::default()],
             has_block: false,
             is_unread: false,

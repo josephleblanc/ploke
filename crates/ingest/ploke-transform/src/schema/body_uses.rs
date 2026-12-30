@@ -3,32 +3,31 @@
 use super::*;
 use crate::define_schema;
 
-// A name in code, and the item of the package that it leads to.
+// An item of the package that the code names.
 define_schema!(BodyLinkSchema {
-    // More than one target if the builds of the package differ.
-    "body_link" keyed_by [start, target_id],
+    "body_link" keyed_by [target_id, kind],
     // The function, method, const or static whose code it is.
     owner_id: "Uuid",
-    // In bytes from the start of the owner.
-    start: "Int",
     target_id: "Uuid",
-    end: "Int",
     // "Call", "Value", "Literal" or "Pattern".
     kind: "String",
     owner_kind: "String",
     target_kind: "String",
+    // Where the names start and end, in bytes from the start of the owner.
+    places: "[[Int; 2]]",
 });
 
-// A name in code without a link in any build, and why.
+// The names in the code of one owner that have no link in any build, each once. Without a row all have one.
 define_schema!(BodyGapSchema {
-    "body_gap" keyed_by [start],
+    "body_gap",
     owner_id: "Uuid",
-    start: "Int",
-    end: "Int",
-    // Also "MethodCall", "MacroCall", and "Body" for code that cannot be read at all.
-    kind: "String",
     owner_kind: "String",
-    path: "[String]",
-    // Such as "needs types" or "other crate".
-    cause: "String",
+    // Methods called as `x.glow()`, which need the type of `x`.
+    methods: "[String]",
+    // Macros that are called and not expanded, as written.
+    macros: "[String]",
+    // Paths, as written, that lead to other packages.
+    outside: "[[String]]",
+    // The cause, such as "of a trait", and then the path. Only "unread code" if the code cannot be read at all.
+    others: "[[String]]",
 });

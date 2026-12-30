@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use syn_parser::parser::bodies::BodyOwnerId;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyReport, BodyTargetId, resolve_bodies_of_trees,
+    BodyReport, BodyTargetId, resolve_types_and_bodies,
 };
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
@@ -19,11 +19,10 @@ fn parse_in(edition: &str, text: &str) -> ParserOutput {
     try_run_phases_and_merge(dir.path()).expect("the package parses")
 }
 
-fn report(output: &ParserOutput) -> BodyReport {
+fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
     let graph = output.merged_graph.as_ref().expect("a graph");
-    resolve_bodies_of_trees(graph, &output.module_trees)
-        .expect("bodies")
-        .remove(0)
+    let found = resolve_types_and_bodies(graph, &output.module_trees);
+    found.expect("bodies").1
 }
 
 /// The byte at which each item starts.
@@ -71,22 +70,24 @@ fn uses_in(edition: &str, text: &str) -> Vec<String> {
     let output = parse_in(edition, text);
     let starts = starts_of(&output);
     let line = |start: &usize| text[..*start].matches('\n').count() + 1;
-    let report = report(&output);
-    assert_eq!(report.unread, []);
+    let reports = reports(&output);
+    assert!(reports.iter().all(|report| !report.is_unread));
     let mut all = Vec::new();
-    for link in report.links {
-        let id = AnyNodeId::from(link.target);
-        let line = starts.get(&id).map(|start| format!("@{}", line(start)));
-        let target = format!("{}{}", link.target.kind_str(), line.unwrap_or_default());
-        all.push((link.owner, link.place, link.kind, target));
-    }
-    for gap in report.gaps {
-        all.push((
-            gap.owner,
-            gap.place,
-            gap.kind,
-            gap.cause.label().to_string(),
-        ));
+    for report in reports {
+        for link in report.links {
+            let id = AnyNodeId::from(link.target);
+            let line = starts.get(&id).map(|start| format!("@{}", line(start)));
+            let target = format!("{}{}", link.target.kind_str(), line.unwrap_or_default());
+            all.push((report.owner, link.place, link.kind, target));
+        }
+        for gap in report.gaps {
+            all.push((
+                report.owner,
+                gap.place,
+                gap.kind,
+                gap.cause.label().to_string(),
+            ));
+        }
     }
     let mut found: Vec<_> = all
         .into_iter()
@@ -295,10 +296,11 @@ static TWO: u8 = { const INNER: u8 = ONE; INNER };
 #[test]
 fn places_count_from_the_item() {
     let place = |text: &str| {
-        let report = report(&parse_in("2021", text));
-        report
-            .links
+        let output = parse_in("2021", text);
+        let reports = reports(&output);
+        reports
             .iter()
+            .flat_map(|report| &report.links)
             .map(|link| link.place)
             .collect::<Vec<_>>()
     };
@@ -329,9 +331,10 @@ make!(made, deep);
             .expect("a function")
             .id
     };
-    let mut links = report(&output).links;
-    links.sort_by_key(|link| link.place);
-    let found: Vec<_> = links.iter().map(|link| (link.owner, link.target)).collect();
+    let mut found = Vec::new();
+    for report in reports(&output) {
+        found.extend(report.links.iter().map(|link| (report.owner, link.target)));
+    }
     let made = BodyOwnerId::from(id_of("made"));
     let wanted = ["helper", "deep"].map(|name| (made, BodyTargetId::Function(id_of(name))));
     assert_eq!(found, wanted);
@@ -419,4 +422,42 @@ as_is! {
     ];
     assert_eq!(uses_in("2021", text), wanted);
     assert_eq!(uses_in("2015", text), wanted);
+}
+
+/// The library and the program both have the module, and only the program has the items that it names.
+#[test]
+fn a_link_in_one_target_is_enough() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let manifest = "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let files = [
+        ("Cargo.toml", manifest),
+        ("src/lib.rs", "mod shared;\npub fn both() {}\n"),
+        (
+            "src/main.rs",
+            "mod shared;\nfn helper() {}\npub fn both() {}\nfn main() {}\n",
+        ),
+        (
+            "src/shared.rs",
+            "pub fn go() { crate::helper(); crate::both(); crate::none(); }\n",
+        ),
+    ];
+    std::fs::create_dir(dir.path().join("src")).expect("folder");
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).expect("source file");
+    }
+    let output = try_run_phases_and_merge(dir.path()).expect("the package parses");
+    assert_eq!(output.module_trees.len(), 2);
+    let reports = reports(&output);
+    let [report] = &reports
+        .iter()
+        .filter(|one| !one.links.is_empty())
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one body with links: {reports:?}");
+    };
+    let links: Vec<_> = report.links.iter().map(|link| link.place.start).collect();
+    // `both` is another item in each of them
+    assert_eq!(links, [14, 31, 31]);
+    let gaps: Vec<_> = report.gaps.iter().map(|gap| gap.path).collect();
+    assert_eq!(gaps, [["crate", "none"]]);
 }

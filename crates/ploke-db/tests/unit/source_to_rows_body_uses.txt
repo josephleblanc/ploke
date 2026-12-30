@@ -1,3 +1,3 @@
-body_gap: cause="other crate" end=192 kind="Call" owner_id=sell@lib:39 owner_kind="Function" path=["std", "iter", "once"] start=177
-body_gap: cause="other crate" end=44 kind="Call" owner_id=TOTAL@lib:35 owner_kind="Static" path=["std", "ptr", "null"] start=30
-body_link: end=72 kind="Value" owner_id=double@shapes:7 owner_kind="Method" start=61 target_id=SIDES@shapes:3 target_kind="AssocConst"
+body_gap: outside=[["std", "iter", "once"]] owner_id=sell@lib:39 owner_kind="Function"
+body_gap: outside=[["std", "ptr", "null"]] owner_id=TOTAL@lib:35 owner_kind="Static"
+body_link: kind="Value" owner_id=double@shapes:7 owner_kind="Method" places=[[61, 72]] target_id=SIDES@shapes:3 target_kind="AssocConst"

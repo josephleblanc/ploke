@@ -3,6 +3,8 @@
 //! The order in which names become known is that of `rustc_resolve::late`: items and imports of a block hold in all of
 //! it, a `let` from the next statement on, and nothing local goes into a function, const or impl inside the code.
 
+use std::ops::Range;
+
 use proc_macro2::Span;
 use quote::ToTokens;
 use syn::spanned::Spanned as _;
@@ -107,6 +109,9 @@ enum Local {
     Wall,
 }
 
+/// How far back a name is looked for, so that long code does not take the square of its length.
+const NEAR: usize = 64;
+
 struct Reader<'a> {
     body: Body,
     /// Where the item starts.
@@ -200,10 +205,10 @@ impl<'a> Reader<'a> {
     }
 
     /// The local name that `name` means, unless a scope further in has an item of this name.
-    fn local(&self, name: &str) -> Option<LocalName> {
+    fn local(&self, name: &syn::Ident) -> Option<LocalName> {
         for local in self.locals.iter().rev() {
             match local {
-                Local::Name { name: known, of } if known == name => return Some(*of),
+                Local::Name { name: known, of } if name == known => return Some(*of),
                 Local::Name { .. } => {}
                 Local::Wall => return None,
             }
@@ -212,13 +217,13 @@ impl<'a> Reader<'a> {
     }
 
     /// Whether a scope between here and that of `local` may give the name to something else.
-    fn may_be_hidden(&self, name: &str, local: LocalName) -> bool {
+    fn may_be_hidden(&self, name: &syn::Ident, local: LocalName) -> bool {
         let mut scope = self.scope;
         while scope != local.scope {
             let own = &self.body.scopes[scope];
             let is_imported =
-                |import: &BodyImport| import.name.as_deref().is_none_or(|n| n == name);
-            if own.imports.iter().any(is_imported) || own.items.iter().any(|(n, _)| n == name) {
+                |import: &BodyImport| import.name.as_deref().is_none_or(|own| name == own);
+            if own.imports.iter().any(is_imported) || own.items.iter().any(|(own, _)| name == own) {
                 return true;
             }
             let Some(around) = own.around else {
@@ -229,19 +234,56 @@ impl<'a> Reader<'a> {
         false
     }
 
-    fn add(&mut self, place: BodyPlace, kind: UseKind, start: PathStart, path: Vec<String>) {
-        let is_call = matches!(kind, UseKind::MethodCall | UseKind::MacroCall);
-        let local = match (&path[..], start) {
-            ([name], PathStart::Names) if !is_call => self.local(name),
-            _ => None,
-        };
-        if let Some(local) = local
-            && local.pattern.is_none()
-            && !self.may_be_hidden(&path[0], local)
-        {
-            return;
+    /// The local name that `name` may mean. `Err` if it surely means that, so that no item can be meant.
+    fn local_or_item(&self, name: &syn::Ident) -> Result<Option<LocalName>, ()> {
+        match self.local(name) {
+            Some(local) if local.pattern.is_none() && !self.may_be_hidden(name, local) => Err(()),
+            local => Ok(local),
         }
-        self.push(place, kind, start, path, local);
+    }
+
+    /// Adds names to those of the body, or finds a single one that is there already.
+    /// With an empty one in front if the path starts with `::`.
+    fn names<'n>(
+        &mut self,
+        has_colons: bool,
+        names: impl IntoIterator<Item = &'n syn::Ident>,
+    ) -> Range<u32> {
+        let known = &mut self.body.names;
+        let start = known.len();
+        known.extend(has_colons.then(String::new));
+        known.extend(names.into_iter().map(syn::Ident::to_string));
+        if let [before @ .., one] = &known[..]
+            && before.len() == start
+        {
+            let near = start.saturating_sub(NEAR);
+            if let Some(same) = before[near..].iter().position(|name| name == one) {
+                known.pop();
+                let same = (near + same) as u32;
+                return same..same + 1;
+            }
+        }
+        start as u32..known.len() as u32
+    }
+
+    /// `f::<{ N + 1 }>()`: constants in arguments are left out, as types are.
+    fn names_of(
+        &mut self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+    ) -> (PathStart, Range<u32>) {
+        let (start, of) = match qself {
+            None => (PathStart::Names, None),
+            Some(qself) if qself.position > 0 => (PathStart::OfTrait, None),
+            Some(qself) => match plain_type(&qself.ty) {
+                Some(of) => (PathStart::Names, Some(of)),
+                None => (PathStart::OfType, None),
+            },
+        };
+        let has_colons = of.unwrap_or(path).leading_colon.is_some();
+        let segments = of.into_iter().chain([path]).flat_map(|path| &path.segments);
+        let names = segments.map(|segment| &segment.ident);
+        (start, self.names(has_colons, names))
     }
 
     fn push(
@@ -249,14 +291,14 @@ impl<'a> Reader<'a> {
         place: BodyPlace,
         kind: UseKind,
         start: PathStart,
-        path: Vec<String>,
+        names: Range<u32>,
         local: Option<LocalName>,
     ) {
         self.body.uses.push(BodyUse {
             place,
             kind,
             start,
-            path,
+            names,
             wanted: Wanted::Value,
             scope: self.scope,
             local,
@@ -266,35 +308,33 @@ impl<'a> Reader<'a> {
     /// The path in `Lamp { .. }`, which names a type, so no local name can be meant.
     fn braces(&mut self, qself: &Option<syn::QSelf>, path: &syn::Path, kind: UseKind) {
         let place = self.place_of_path(qself.as_ref(), path);
-        let (start, names) = start_of(qself.as_ref(), path);
+        let (start, names) = self.names_of(qself.as_ref(), path);
         self.push(place, kind, start, names, None);
         if let Some(last) = self.body.uses.last_mut() {
             last.wanted = Wanted::Type;
         }
     }
 
-    fn path(
-        &mut self,
-        qself: Option<&syn::QSelf>,
-        path: &syn::Path,
-        kind: UseKind,
-    ) {
+    fn path(&mut self, qself: Option<&syn::QSelf>, path: &syn::Path, kind: UseKind) {
         if path.is_ident("self") {
             return;
         }
+        let single = match (qself, &path.leading_colon, path.segments.len()) {
+            (None, None, 1) => Some(&path.segments[0].ident),
+            _ => None,
+        };
+        let Ok(local) = single.map_or(Ok(None), |name| self.local_or_item(name)) else {
+            return;
+        };
         let place = self.place_of_path(qself, path);
-        let (start, names) = start_of(qself, path);
-        self.add(place, kind, start, names);
+        let (start, names) = self.names_of(qself, path);
+        self.push(place, kind, start, names, local);
     }
 
     fn macro_call(&mut self, call: &syn::Macro) {
         let place = self.place(start_of_path(&call.path), call.delimiter.span().close());
-        self.add(
-            place,
-            UseKind::MacroCall,
-            PathStart::Names,
-            names_of(&call.path),
-        );
+        let (start, names) = self.names_of(None, &call.path);
+        self.push(place, UseKind::MacroCall, start, names, None);
     }
 
     /// The name that a pattern makes.
@@ -479,9 +519,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
         }
         let known = self.locals.len();
         match code {
-            syn::Expr::Path(code) => {
-                self.path(code.qself.as_ref(), &code.path, UseKind::Value)
-            }
+            syn::Expr::Path(code) => self.path(code.qself.as_ref(), &code.path, UseKind::Value),
             syn::Expr::Call(call) => {
                 let mut callee = &*call.func;
                 while let syn::Expr::Paren(inner) = callee {
@@ -498,8 +536,8 @@ impl<'ast> Visit<'ast> for Reader<'_> {
             syn::Expr::MethodCall(call) => {
                 self.visit_expr(&call.receiver);
                 let place = self.place(call.method.span(), call.method.span());
-                let name = vec![call.method.to_string()];
-                self.add(place, UseKind::MethodCall, PathStart::OfType, name);
+                let name = self.names(false, [&call.method]);
+                self.push(place, UseKind::MethodCall, PathStart::OfType, name, None);
                 call.args.iter().for_each(|code| self.visit_expr(code));
             }
             syn::Expr::Struct(code) => {
@@ -567,15 +605,12 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                 // `Off` can be a constant, which the pattern then compares with. So can `off`, but only against the
                 // naming rules of Rust, and then the graph has no link for it.
                 if is_plain && name.starts_with(char::is_uppercase) {
-                    let number = self.body.uses.len();
-                    self.add(
-                        self.place(own.ident.span(), own.ident.span()),
-                        UseKind::Pattern,
-                        PathStart::Names,
-                        vec![name.clone()],
-                    );
-                    let pattern = self.body.uses.get_mut(number).map(|own| {
-                        own.wanted = Wanted::Constant;
+                    let pattern = self.local_or_item(&own.ident).ok().map(|local| {
+                        let place = self.place(own.ident.span(), own.ident.span());
+                        let names = self.names(false, [&own.ident]);
+                        self.push(place, UseKind::Pattern, PathStart::Names, names, local);
+                        let number = self.body.uses.len() - 1;
+                        self.body.uses[number].wanted = Wanted::Constant;
                         number
                     });
                     self.bind(name, pattern);
@@ -588,11 +623,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
             }
             syn::Pat::Path(own) => self.path(own.qself.as_ref(), &own.path, UseKind::Pattern),
             syn::Pat::TupleStruct(own) => {
-                self.path(
-                    own.qself.as_ref(),
-                    &own.path,
-                    UseKind::Pattern,
-                );
+                self.path(own.qself.as_ref(), &own.path, UseKind::Pattern);
                 own.elems.iter().for_each(|inner| self.visit_pat(inner));
             }
             syn::Pat::Struct(own) => {
@@ -637,32 +668,10 @@ fn end_of_path(path: &syn::Path) -> Span {
     }
 }
 
-/// `f::<{ N + 1 }>()`: constants in arguments are left out, as types are.
-fn start_of(qself: Option<&syn::QSelf>, path: &syn::Path) -> (PathStart, Vec<String>) {
-    let names = names_of(path);
-    match qself {
-        None => (PathStart::Names, names),
-        Some(qself) if qself.position > 0 => (PathStart::OfTrait, names),
-        Some(qself) => match plain_type(&qself.ty) {
-            Some(of) => (PathStart::Names, [of, names].concat()),
-            None => (PathStart::OfType, names),
-        },
-    }
-}
-
-fn names_of(path: &syn::Path) -> Vec<String> {
-    let start = path.leading_colon.map(|_| String::new());
-    let names = path
-        .segments
-        .iter()
-        .map(|segment| segment.ident.to_string());
-    start.into_iter().chain(names).collect()
-}
-
-/// The names of `Lamp` in `<Lamp>::new`.
-fn plain_type(ty: &syn::Type) -> Option<Vec<String>> {
+/// The path of `Lamp` in `<Lamp>::new`.
+fn plain_type(ty: &syn::Type) -> Option<&syn::Path> {
     match ty {
-        syn::Type::Path(ty) if ty.qself.is_none() => Some(names_of(&ty.path)),
+        syn::Type::Path(ty) if ty.qself.is_none() => Some(&ty.path),
         syn::Type::Group(ty) => plain_type(&ty.elem),
         syn::Type::Paren(ty) => plain_type(&ty.elem),
         _ => None,

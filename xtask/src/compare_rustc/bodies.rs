@@ -14,7 +14,7 @@ use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::type_resolution_v2::bodies::resolve_bodies_of_trees;
+use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::failed;
 use super::links::{definition, end_of};
@@ -468,9 +468,8 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         let last = point(&file, start + place.end as usize)?;
         Some((name_of(&file)?, format!("{first}-{last}")))
     };
-    let reports = resolve_bodies_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
-    let report = trees.iter().zip(reports);
-    let report = report.filter(|(own, _)| own.root() == tree.root());
+    let found = resolve_types_and_bodies(&graph, std::slice::from_ref(tree));
+    let (_, reports) = found.map_err(|e| failed(&package, e))?;
     // Also the files of tests and examples
     let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
     let links = trees.iter().flat_map(|tree| tree.tree_relations());
@@ -509,16 +508,16 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             let range = start + one.place.start as usize..start + one.place.end as usize;
             let found = text.and_then(|text| text.get(range));
             code.places += 1;
-            if !found.is_some_and(|found| is_text_of(found, &one.path)) {
+            if !found.is_some_and(|found| is_text_of(found, body.path(one))) {
                 code.misplaced
-                    .push(format!("{owner} {:?} {found:?}", one.path));
+                    .push(format!("{owner} {:?} {found:?}", body.path(one)));
             }
         }
     }
-    for (_, report) in report {
+    for report in reports {
         for link in report.links {
             let id = AnyNodeId::from(link.target);
-            if let Some(place) = place_of(link.owner, link.place) {
+            if let Some(place) = place_of(report.owner, link.place) {
                 let target = names.get(&id).cloned();
                 let in_impl = of_trait.get(&id).cloned();
                 code.said.insert(place, Said::Link { target, in_impl });
@@ -527,7 +526,7 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             }
         }
         for gap in report.gaps {
-            if let Some(place) = place_of(gap.owner, gap.place) {
+            if let Some(place) = place_of(report.owner, gap.place) {
                 if gap.kind == UseKind::MacroCall {
                     code.calls.push(place);
                 } else {

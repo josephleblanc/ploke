@@ -16,11 +16,12 @@ impl Lamp {
 pub enum Mode { Off }
 pub const TOP: u8 = 1;
 pub fn go(lamp: Lamp) -> u8 {
-    lamp.glow();
+    lamp.glow().fade().glow();
     let mode = Mode::Off;
     let other = Lamp::new();
     absent::call();
     println!();
+    std::mem::drop(TOP);
     TOP
 }
 ";
@@ -36,15 +37,16 @@ fn store(db: &Database, folder: &Path, text: &str) -> usize {
 }
 
 fn rows(db: &Database, script: &str) -> Vec<String> {
-    let text = |value: &DataValue| match value {
-        DataValue::Str(text) => text.to_string(),
-        DataValue::List(names) => names
-            .iter()
-            .filter_map(DataValue::get_str)
-            .collect::<Vec<_>>()
-            .join("::"),
-        other => format!("{other:?}"),
-    };
+    fn text(value: &DataValue) -> String {
+        match value {
+            DataValue::Str(text) => text.to_string(),
+            DataValue::List(all) => {
+                let all: Vec<_> = all.iter().map(text).collect();
+                format!("[{}]", all.join(" "))
+            }
+            other => format!("{other}"),
+        }
+    }
     let rows = db.raw_query(script).expect("the query runs").rows;
     let mut rows: Vec<String> = rows
         .iter()
@@ -54,7 +56,7 @@ fn rows(db: &Database, script: &str) -> Vec<String> {
     rows
 }
 
-/// The owner, kind and target of each link, both with their names.
+/// The owner, kind and target of each link, both with their names, and how often it is named.
 fn links(db: &Database) -> Vec<String> {
     rows(
         db,
@@ -63,14 +65,14 @@ fn links(db: &Database) -> Vec<String> {
          named[id, name] := *const{id, name @ 'NOW'}
          named[id, name] := *struct{id, name @ 'NOW'}
          named[id, name] := *variant{id, name @ 'NOW'}
-         ?[owner_kind, owner, kind, target_kind, target] := *body_link{owner_id, target_id, kind, owner_kind, target_kind @ 'NOW'}, named[owner_id, owner], named[target_id, target]",
+         ?[owner_kind, owner, kind, target_kind, target, count] := *body_link{owner_id, target_id, kind, owner_kind, target_kind, places @ 'NOW'}, count = length(places), named[owner_id, owner], named[target_id, target]",
     )
 }
 
 fn gaps(db: &Database) -> Vec<String> {
     rows(
         db,
-        "?[kind, path, cause] := *body_gap{kind, path, cause @ 'NOW'}",
+        "?[owner_kind, methods, macros, outside, others] := *body_gap{owner_kind, methods, macros, outside, others @ 'NOW'}",
     )
 }
 
@@ -84,22 +86,27 @@ fn code_has_rows_that_follow_its_changes() {
 
     store(&db, folder.path(), TEXT);
     let wanted = [
-        "Function go Call Method new",
-        "Function go Value Const TOP",
-        "Function go Value Variant Off",
-        "Method new Literal Struct Lamp",
+        "Function go Call Method new 1",
+        "Function go Value Const TOP 2",
+        "Function go Value Variant Off 1",
+        "Method new Literal Struct Lamp 1",
     ];
     assert_eq!(links(&db), wanted);
-    let wanted_gaps = [
-        "Call absent::call not found",
-        "MacroCall println macro call",
-        "MethodCall glow needs types",
-    ];
+    let wanted_gaps = ["Function [fade glow] [println] [[std mem drop]] [[not found absent call]]"];
     assert_eq!(gaps(&db), wanted_gaps);
+
+    let callers = |method: &str| {
+        let script = format!(
+            "?[name] := *body_gap{{owner_id, methods @ 'NOW'}}, is_in('{method}', methods), *function{{id: owner_id, name @ 'NOW'}}"
+        );
+        rows(&db, &script)
+    };
+    assert_eq!(callers("glow"), ["go"]);
+    assert_eq!(callers("shine"), [""; 0]);
 
     // Lines above an item move it, and what its code names stays the same row
     let moved = TEXT.replace("pub const TOP", "// a comment\npub const TOP");
-    let written = "?[count(start)] := *body_link{start}";
+    let written = "?[count(owner_id)] := *body_link{owner_id}";
     let before = rows(&db, written);
     store(&db, folder.path(), &moved);
     assert_eq!(rows(&db, written), before);

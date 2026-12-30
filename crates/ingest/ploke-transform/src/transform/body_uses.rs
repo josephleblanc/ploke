@@ -1,88 +1,128 @@
 use std::collections::BTreeSet;
 
-use syn_parser::ModuleTree;
-use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::parser::bodies::BodyPlace;
-use syn_parser::resolve::type_resolution_v2::bodies::resolve_bodies_of_trees;
+use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use syn_parser::resolve::type_resolution_v2::bodies::{BodyCause, BodyLink, BodyReport};
+use syn_parser::resolve::unresolved::Cause;
 
 use super::*;
 use crate::schema::body_uses::{BodyGapSchema, BodyLinkSchema};
 
-fn offset(value: u32) -> DataValue {
-    i64::from(value).into()
+/// What the code of one owner names without a link.
+#[derive(Default)]
+struct Gaps<'g> {
+    methods: BTreeSet<&'g str>,
+    macros: BTreeSet<String>,
+    outside: BTreeSet<&'g [String]>,
+    others: BTreeSet<(&'static str, &'g [String])>,
 }
 
-/// A name with a link in one build and none in another has only the link.
+fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
+    DataValue::List(names.into_iter().map(DataValue::from).collect())
+}
+
+fn list(values: impl IntoIterator<Item = DataValue>) -> DataValue {
+    DataValue::List(values.into_iter().collect())
+}
+
 pub(super) fn transform_body_uses(
     db: &impl PutRow,
-    graph: &ParsedCodeGraph,
-    trees: &[ModuleTree],
+    reports: Vec<BodyReport>,
 ) -> Result<(), TransformError> {
-    let reports = resolve_bodies_of_trees(graph, trees).map_err(|err| {
-        TransformError::Transformation(format!("cannot tell what the code names: {err}"))
-    })?;
+    for report in reports {
+        transform_links(db, report.owner, &report.links)?;
+        transform_gaps(db, &report)?;
+    }
+    Ok(())
+}
+
+fn transform_links(
+    db: &impl PutRow,
+    owner: BodyOwnerId,
+    links: &[BodyLink],
+) -> Result<(), TransformError> {
+    let mut items: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
+    for link in links {
+        let places = items.entry((link.target, link.kind.as_str())).or_default();
+        places.push(link.place);
+    }
     let schema = &BodyLinkSchema::SCHEMA;
-    let mut linked = BTreeSet::new();
-    for link in reports.iter().flat_map(|report| &report.links) {
-        let BodyPlace { start, end } = link.place;
-        let owner = AnyNodeId::from(link.owner);
-        let target = AnyNodeId::from(link.target);
-        if !linked.insert((owner, start, Some(target))) {
-            continue;
-        }
-        linked.insert((owner, start, None));
-        let row = BTreeMap::from([
-            (schema.owner_id().to_string(), owner.to_cozo_uuid()),
-            (schema.start().to_string(), offset(start)),
-            (schema.target_id().to_string(), target.to_cozo_uuid()),
-            (schema.end().to_string(), offset(end)),
-            (schema.kind().to_string(), link.kind.as_str().into()),
-            (
-                schema.owner_kind().to_string(),
-                link.owner.kind_str().into(),
-            ),
-            (
-                schema.target_kind().to_string(),
-                link.target.kind_str().into(),
-            ),
-        ]);
-        db.put_row(schema.relation, row)?;
-    }
-    let schema = &BodyGapSchema::SCHEMA;
-    for gap in reports.iter().flat_map(|report| &report.gaps) {
-        let BodyPlace { start, end } = gap.place;
-        let owner = AnyNodeId::from(gap.owner);
-        if !linked.insert((owner, start, None)) {
-            continue;
-        }
-        let path = gap.path.iter().map(|name| name.as_str().into()).collect();
-        let row = BTreeMap::from([
-            (schema.owner_id().to_string(), owner.to_cozo_uuid()),
-            (schema.start().to_string(), offset(start)),
-            (schema.end().to_string(), offset(end)),
-            (schema.kind().to_string(), gap.kind.as_str().into()),
-            (schema.owner_kind().to_string(), gap.owner.kind_str().into()),
-            (schema.path().to_string(), DataValue::List(path)),
-            (schema.cause().to_string(), gap.cause.label().into()),
-        ]);
-        db.put_row(schema.relation, row)?;
-    }
-    // Nothing is known about such code, and without a row it would look as if it named nothing
-    let unread = reports.iter().flat_map(|report| &report.unread);
-    for owner in unread.collect::<BTreeSet<_>>() {
+    for ((target, kind), mut places) in items {
+        places.sort_unstable();
+        let place = |place: BodyPlace| {
+            let ends = [place.start, place.end];
+            list(ends.map(|byte| i64::from(byte).into()))
+        };
         let row = BTreeMap::from([
             (
                 schema.owner_id().to_string(),
-                AnyNodeId::from(*owner).to_cozo_uuid(),
+                AnyNodeId::from(owner).to_cozo_uuid(),
             ),
-            (schema.start().to_string(), offset(0)),
-            (schema.end().to_string(), offset(0)),
-            (schema.kind().to_string(), "Body".into()),
+            (
+                schema.target_id().to_string(),
+                AnyNodeId::from(target).to_cozo_uuid(),
+            ),
+            (schema.kind().to_string(), kind.into()),
             (schema.owner_kind().to_string(), owner.kind_str().into()),
-            (schema.path().to_string(), DataValue::List(Vec::new())),
-            (schema.cause().to_string(), "unread code".into()),
+            (schema.target_kind().to_string(), target.kind_str().into()),
+            (
+                schema.places().to_string(),
+                list(places.into_iter().map(place)),
+            ),
         ]);
         db.put_row(schema.relation, row)?;
     }
+    Ok(())
+}
+
+fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
+    if report.gaps.is_empty() && !report.is_unread {
+        return Ok(());
+    }
+    let mut known = Gaps::default();
+    for gap in &report.gaps {
+        match (gap.kind, &gap.cause) {
+            (UseKind::MethodCall, _) => known.methods.extend(gap.path.iter().map(String::as_str)),
+            (_, BodyCause::MacroCall) => {
+                known.macros.insert(gap.path.join("::"));
+            }
+            (_, BodyCause::Name(Cause::OtherCrate(_))) => {
+                known.outside.insert(gap.path);
+            }
+            (_, cause) => {
+                known.others.insert((cause.label(), gap.path));
+            }
+        }
+    }
+    // Nothing is known about such code, and without a row it would look as if it named nothing
+    if report.is_unread {
+        known.others.insert(("unread code", &[]));
+    }
+    let schema = &BodyGapSchema::SCHEMA;
+    let path = |path: &[String]| names(path.iter().map(String::as_str));
+    let others = known.others.into_iter().map(|(cause, path)| {
+        let path = path.iter().map(String::as_str);
+        names([cause].into_iter().chain(path))
+    });
+    let row = BTreeMap::from([
+        (
+            schema.owner_id().to_string(),
+            AnyNodeId::from(report.owner).to_cozo_uuid(),
+        ),
+        (
+            schema.owner_kind().to_string(),
+            report.owner.kind_str().into(),
+        ),
+        (schema.methods().to_string(), names(known.methods)),
+        (
+            schema.macros().to_string(),
+            names(known.macros.iter().map(String::as_str)),
+        ),
+        (
+            schema.outside().to_string(),
+            list(known.outside.into_iter().map(path)),
+        ),
+        (schema.others().to_string(), list(others)),
+    ]);
+    db.put_row(schema.relation, row)?;
     Ok(())
 }
