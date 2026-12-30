@@ -52,6 +52,8 @@ fn files(case: &str) -> TempDir {
         std::fs::write(path, text).expect("a file");
     };
     write("Cargo.toml", MANIFEST);
+    // Without a known release, no answer is whole.
+    write("rust-toolchain", "1.101.0\n");
     for file in format!("\n{files}").split("\n--- ").skip(1) {
         let (path, text) = file.split_once('\n').expect("a path");
         write(path, text);
@@ -188,7 +190,7 @@ cases! {
     extern_crate_alias Door
     include Door
     mod_in_body Door
-    foreign_fn Open["a macro call that is not expanded: println", "foreign code: "]
+    foreign_fn Open["foreign code: "]
 
     trait_const_pointer Door
     spawn_value Door
@@ -215,7 +217,7 @@ cases! {
     assoc_type_of_argument InList
     const_pointer_as_value Door
     constructor_as_value InList
-    foreign_fn_in_body Open["a macro call that is not expanded: println", "foreign code: abs"]
+    foreign_fn_in_body Open["foreign code: abs"]
     handed_generic Open["what the caller hands over: "]
     handed_function Open["what the caller hands over: "]
     handed_in_field Open["what the caller hands over: "]

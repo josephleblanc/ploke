@@ -592,14 +592,46 @@ pub(crate) fn compiler_of(workspace: &Path) -> Option<String> {
     folders.ok()?.of_compiler("rustc ")
 }
 
-/// The release of Rust of the last build in `workspace`, such as `1.101.0`.
+/// The release of Rust that `workspace` is for, such as `1.101.0`: that of the last build. Before the first one, that of a
+/// `rust-toolchain` file, if this names an exact release.
 pub(crate) fn release_of(workspace: &Path) -> Option<String> {
-    let compiler = compiler_of(workspace)?;
-    compiler.split(' ').next().map(str::to_string)
+    match compiler_of(workspace) {
+        Some(compiler) => compiler.split(' ').next().map(str::to_string),
+        None => pinned_release(&absolute(workspace)),
+    }
 }
 
-/// The compiler of the last build in `workspace`, if it has the release of Rust whose macros and derives `ploke_mbe` knows.
-/// Those of another one can make something else.
+/// What the first `rust-toolchain` file in `folder` or above it asks for. `None` for `stable`, `1.101` and a beta, which can be
+/// another release tomorrow, and for a toolchain in a folder.
+fn pinned_release(folder: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct ToolchainFile {
+        toolchain: Toolchain,
+    }
+    #[derive(Deserialize)]
+    struct Toolchain {
+        channel: Option<String>,
+    }
+    // rustup prefers the old name if both are in one folder.
+    let names = ["rust-toolchain", "rust-toolchain.toml"];
+    let mut files = folder
+        .ancestors()
+        .flat_map(|folder| names.map(|name| folder.join(name)));
+    let text = std::fs::read_to_string(files.find(|file| file.is_file())?).ok()?;
+    // The old form has only the name in it.
+    let channel = match toml::from_str::<ToolchainFile>(&text) {
+        Ok(file) => file.toolchain.channel?,
+        Err(_) => text.trim().to_string(),
+    };
+    // `1.101.0`, or `1.101.0-x86_64-unknown-linux-gnu`.
+    let (release, rest) = channel.split_once('-').unwrap_or((&channel, ""));
+    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let is_exact = release.split('.').count() == 3 && release.split('.').all(is_number);
+    (is_exact && !rest.starts_with("beta")).then(|| release.to_string())
+}
+
+/// [`release_of`] this workspace, if it is the one whose macros and derives `ploke_mbe` knows. Those of another one can make
+/// something else.
 pub(crate) fn known_rustc(workspace: &Path) -> Option<ComparedRustc> {
     ComparedRustc::find(&release_of(workspace)?)
 }

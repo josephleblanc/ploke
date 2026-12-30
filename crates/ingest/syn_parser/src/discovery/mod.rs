@@ -298,7 +298,7 @@ pub(crate) fn discover(
         let standard = match release.as_deref() {
             Some(ploke_mbe::STANDARD_RELEASE) => "true",
             Some(_) => "other",
-            None => "false",
+            None => "unknown",
         };
         let standard = standard.to_string();
         let texts = texts.chain(&compiler).chain([&standard]).cloned();
