@@ -22,6 +22,7 @@ rayon = { workspace = true }
 flume = { workspace = true }
 tokio = { workspace = true }
 dashmap = { workspace = true }
+fxhash = { workspace = true }
 
 # Data structures and algorithms
 cozo = { workspace = true }

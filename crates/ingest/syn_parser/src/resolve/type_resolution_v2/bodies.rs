@@ -351,9 +351,8 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         }
         if let Some(place) = self.module_named(site, modules)? {
             for binding in place.lookup(name, Namespace::Type, site.user, None)? {
-                let items = binding.items.into_iter().map(|(_, id)| id);
+                let mut items = binding.items.into_iter().filter_map(|(_, id)| id.item());
                 if let Some(id) = items
-                    .into_iter()
                     .find(|id| holder(*id).is_some() || matches!(id, PrimaryNodeId::TypeAlias(_)))
                 {
                     return Ok(Ok(id));
@@ -425,7 +424,10 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
             for binding in place.lookup(name, namespace, site.user, None)? {
                 is_outside |= binding.items.is_empty();
                 for (_, id) in binding.items {
-                    found.extend(self.constructor(id)?);
+                    found.extend(match id {
+                        Importable::Item(id) => self.constructor(id),
+                        Importable::Variant(id) => Some(BodyTargetId::Variant(id)),
+                    });
                 }
             }
             return Ok(match only_one(found) {
@@ -441,8 +443,8 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
     }
 
     /// The target for an item of a module.
-    fn constructor(&self, id: PrimaryNodeId) -> Result<Option<BodyTargetId>, SynParserError> {
-        Ok(match id {
+    fn constructor(&self, id: PrimaryNodeId) -> Option<BodyTargetId> {
+        match id {
             PrimaryNodeId::Function(id) => Some(BodyTargetId::Function(id)),
             PrimaryNodeId::Const(id) => Some(BodyTargetId::Const(id)),
             PrimaryNodeId::Static(id) => Some(BodyTargetId::Static(id)),
@@ -454,7 +456,7 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
                 _ => None,
             },
             _ => None,
-        })
+        }
     }
 
     /// `name` in `of` itself, not in a trait that it has.
@@ -722,7 +724,6 @@ pub fn resolve_bodies_of_trees(
         }
     }
     let library = graph.library_tree(trees);
-    let names = library.map(|library| ModuleNames::new(&index, library, None));
     let resolver = library.map(|library| TypeRelationResolver::new(&index, library, None));
     let resolver = resolver.as_ref();
     let library_items = resolver.map(|resolver| BodyResolver::new(resolver, &items, None));
@@ -730,7 +731,7 @@ pub fn resolve_bodies_of_trees(
     let reports = trees.iter().map(|tree| match &library_items {
         Some(own) if library.is_some_and(|library| library.root() == tree.root()) => own.report(),
         library_items => {
-            let resolver = TypeRelationResolver::new(&index, tree, names.as_ref());
+            let resolver = TypeRelationResolver::new(&index, tree, resolver);
             BodyResolver::new(&resolver, &items, library_items.as_ref())?.report()
         }
     });

@@ -8,12 +8,14 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn::ImplItemConst)
 
+use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
 use super::supported_syntax::BareMethod;
 use super::type_processing::{get_or_create_trait_ref, get_or_create_type, split_bounds};
+use super::written::Written;
 use crate::parser::graph::GraphAccess;
 use crate::parser::nodes::{Abi, ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
@@ -50,7 +52,7 @@ use quote::ToTokens;
 use std::ops::Range;
 use syn::spanned::Spanned;
 use syn::{
-    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, Type,
+    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait,
     visit::{self, Visit},
 };
 use tracing::{error, instrument, trace}; // Import error macro
@@ -70,7 +72,8 @@ struct FunctionItem<'a> {
     body: Option<String>,
     code: Option<&'a syn::Block>,
     span: ItemSpan,
-    tokens: proc_macro2::TokenStream,
+    /// The whole item as `TokenStream` prints it.
+    text: String,
     block: Option<ExternBlock<'a>>,
 }
 
@@ -90,7 +93,8 @@ struct StaticItem<'a> {
     is_mutable: bool,
     value: Option<String>,
     span: ItemSpan,
-    tokens: proc_macro2::TokenStream,
+    /// The whole item as `TokenStream` prints it.
+    text: String,
     /// The conditions on the `extern` block.
     block_cfgs: &'a [String],
 }
@@ -140,10 +144,58 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
+    /// Lets an item wait if there are macro calls in its types that are not expanded yet. `list`: where the items
+    /// are that `made_file` put into this one.
+    fn waits_for_types(&mut self, item: &syn::Item, list: Option<MadePlace>) -> bool {
+        if !self.state.types.are_here {
+            return false;
+        }
+        let calls = super::type_calls::in_item(item, &self.state.active_cfg);
+        if self.state.has_types_of(&calls) {
+            return false;
+        }
+        if let Some(place) = list {
+            self.state.wait_for_types(calls, place, None, None);
+            return true;
+        }
+        let scope = self.state.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return false;
+        };
+        let repeatable = match item {
+            syn::Item::Impl(item) => {
+                Some((name_impl(item, self.state), ItemKind::Impl, &item.attrs))
+            }
+            syn::Item::Const(item) if item.ident == "_" => {
+                Some(("_".to_string(), ItemKind::Const, &item.attrs))
+            }
+            _ => None,
+        };
+        let reserved = repeatable.map(|(name, kind, attributes)| {
+            let cfgs = extract_cfg_strings(attributes);
+            self.state.reserve_node_id(&name, kind, cfgs)
+        });
+        let place = MadePlace {
+            owner,
+            in_extern_block: false,
+        };
+        let range = item.span().byte_range();
+        self.state
+            .wait_for_types(calls, place, Some(range), reserved);
+        true
+    }
+
     /// Visits what a macro call made. Around a list that is not one of items stands the item that
     /// `made_file` put there.
-    pub(super) fn visit_made(&mut self, made: &syn::File, owner: MacroCallOwner) {
-        match (owner, &made.items[..]) {
+    pub(super) fn visit_made(&mut self, made: &syn::File, place: MadePlace) {
+        let is_list = matches!(
+            place.owner,
+            MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_)
+        ) || place.in_extern_block;
+        if is_list && self.waits_for_types(&made.items[0], Some(place)) {
+            return;
+        }
+        match (place.owner, &made.items[..]) {
             (MacroCallOwner::Impl(id), [syn::Item::Impl(around)]) => {
                 let items = self.impl_items(&around.items);
                 self.state.add_impl_items(id, items);
@@ -232,7 +284,7 @@ impl<'a> CodeVisitor<'a> {
             attributes: extract_attributes(item.attrs),
             docstring: extract_docstring(item.attrs),
             body: item.body,
-            tracking_hash: Some(self.state.generate_tracking_hash(&item.tokens)),
+            tracking_hash: Some(self.state.tracking_hash_of(&item.text)),
             cfgs: method_item_cfgs,
         }
         // ANCHOR_END: method_from_impl_node
@@ -257,17 +309,19 @@ impl<'a> CodeVisitor<'a> {
             //     //       to handle syn::ImplItem::Const or syn::ImplItem::Type
             match item {
                 syn::ImplItem::Fn(method) => {
-                    let span = self.state.item_span(method.span().byte_range());
+                    let written = Written::of(method);
+                    let span = self.state.item_span(written.range.clone());
+                    let has_inner = has_inner_attributes(&method.attrs);
                     methods.push(
                         self.impl_method(FunctionItem {
                             attrs: &method.attrs,
                             vis: &method.vis,
                             sig: &method.sig,
                             body: (!self.state.source.is_derived())
-                                .then(|| method.block.to_token_stream().to_string()),
+                                .then(|| written.body(&method.block, has_inner)),
                             code: Some(&method.block),
                             span,
-                            tokens: method.to_token_stream(),
+                            text: written.text,
                             block: None,
                         }),
                     );
@@ -288,7 +342,7 @@ impl<'a> CodeVisitor<'a> {
                             body: None,
                             code: None,
                             span,
-                            tokens: method.to_token_stream(),
+                            text: method.to_token_stream().to_string(),
                             block: None,
                         }));
                     }
@@ -403,17 +457,17 @@ impl<'a> CodeVisitor<'a> {
                     let attributes = extract_attributes(&method.attrs);
 
                     // Extract method body if available (trait methods may have default implementations)
-                    let body = method
-                        .default
-                        .as_ref()
-                        .map(|block| block.to_token_stream().to_string());
+                    let written = Written::of(method);
+                    let block = method.default.as_ref();
+                    let body =
+                        block.map(|block| written.body(block, has_inner_attributes(&method.attrs)));
 
                     let method_node_id = method_any_id.try_into().unwrap();
                     // Construct MethodNode directly
                     let method_node = MethodNode {
                         id: method_node_id, // Use typed ID (assuming method_typed_id is defined earlier)
                         name: method_name,
-                        span: self.state.item_span(method.span().byte_range()),
+                        span: self.state.item_span(written.range.clone()),
                         visibility: visibility.clone(), // Trait items inherit trait visibility
                         header,
                         parameters,
@@ -424,10 +478,7 @@ impl<'a> CodeVisitor<'a> {
                         attributes,
                         docstring,
                         body,
-                        tracking_hash: Some(
-                            self.state
-                                .generate_tracking_hash(&method.clone().to_token_stream()),
-                        ),
+                        tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
                         cfgs: method_item_cfgs,
                     };
                     if let Some(block) = &method.default {
@@ -542,7 +593,7 @@ impl<'a> CodeVisitor<'a> {
             attributes,
             docstring,
             body: item.body,
-            tracking_hash: Some(self.state.generate_tracking_hash(&item.tokens)),
+            tracking_hash: Some(self.state.tracking_hash_of(&item.text)),
             cfgs: item_cfgs,
         };
         self.state.code_graph.functions.push(function_node);
@@ -581,7 +632,9 @@ impl<'a> CodeVisitor<'a> {
         self.debug_new_id(&static_name, static_any_id); // Now uses trace!
 
         // Process the type (no need to push/pop scope)
+        self.state.types.of_value = static_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, item.ty);
+        self.state.types.of_value = None;
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -601,7 +654,7 @@ impl<'a> CodeVisitor<'a> {
             value: item.value,
             attributes,
             docstring,
-            tracking_hash: Some(self.state.generate_tracking_hash(&item.tokens)),
+            tracking_hash: Some(self.state.tracking_hash_of(&item.text)),
             cfgs: item_cfgs,
         };
 
@@ -639,16 +692,17 @@ impl<'a> CodeVisitor<'a> {
         name: &syn::Ident,
         attrs: &[syn::Attribute],
         visibility: VisibilityKind,
-        item: &(impl ToTokens + syn::spanned::Spanned),
+        item: &impl ToTokens,
     ) -> AssocItem {
+        let written = Written::of(item);
         AssocItem {
             name: name.to_string(),
-            span: self.state.item_span(item.span().byte_range()),
+            span: self.state.item_span(written.range.clone()),
             visibility,
             attributes: extract_attributes(attrs),
             docstring: extract_docstring(attrs),
             cfgs: self.state.with_call_cfgs(extract_cfg_strings(attrs)),
-            tracking_hash: self.state.generate_tracking_hash(&item.to_token_stream()),
+            tracking_hash: self.state.tracking_hash_of(&written.text),
         }
     }
 
@@ -1256,6 +1310,9 @@ impl<'a> CodeVisitor<'a> {
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn::Item) {
+        if self.waits_for_types(item, None) {
+            return;
+        }
         if let Some((kind, name, attributes)) = named_item(item)
             && attribute_macro(attributes).is_some()
             && super::attribute_processing::should_include_item(attributes, &self.state.active_cfg)
@@ -1360,15 +1417,17 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             self.state.code_graph.relations.push(relation);
             // Don't visit the body of the proc macro function itself with visit_item_fn
         } else {
-            let span = self.state.item_span(func.span().byte_range());
+            let written = Written::of(func);
+            let span = self.state.item_span(written.range.clone());
+            let body = written.body(&func.block, has_inner_attributes(&func.attrs));
             self.add_function(FunctionItem {
                 attrs: &func.attrs,
                 vis: &func.vis,
                 sig: &func.sig,
-                body: Some(func.block.to_token_stream().to_string()),
+                body: Some(body),
                 code: Some(&func.block),
                 span,
-                tokens: func.to_token_stream(),
+                text: written.text,
                 block: None,
             });
         }
@@ -1391,8 +1450,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 .record_macro_call(path, block_cfgs, range, CallKind::Attribute);
         }
         for item in &block.items {
-            let range = item.span().byte_range();
-            let tokens = item.to_token_stream();
+            let written = Written::of(item);
+            let range = written.range.clone();
             let Some((item, is_safe)) = super::supported_syntax::known_foreign_item(item) else {
                 // `supported_syntax` has refused the file.
                 continue;
@@ -1411,7 +1470,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         body: None,
                         code: None,
                         span,
-                        tokens,
+                        text: written.text,
                         block: Some(ExternBlock {
                             cfgs: &block_cfgs,
                             abi: &abi,
@@ -1433,7 +1492,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         is_mutable: matches!(item.mutability, syn::StaticMutability::Mut(_)),
                         value: None,
                         span,
-                        tokens,
+                        text: written.text,
                         block_cfgs: &block_cfgs,
                     });
                 }
@@ -1486,7 +1545,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&struct_name, struct_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_struct.span().byte_range());
+        let written = Written::of(item_struct);
+        let span = self.state.item_span(written.range.clone());
 
         // Push the struct's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1568,10 +1628,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             where_predicates,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_struct.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs.clone(), // Store struct's own cfgs
         };
 
@@ -1641,7 +1698,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&struct_name, struct_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_struct.span().byte_range());
+        let written = Written::of(item_struct);
+        let span = self.state.item_span(written.range.clone());
 
         // Push the struct's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1723,10 +1781,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             where_predicates,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_struct.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs.clone(), // Store struct's own cfgs
         };
 
@@ -1799,7 +1854,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&type_alias_name, type_alias_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_type.span().byte_range());
+        let written = Written::of(item_type);
+        let span = self.state.item_span(written.range.clone());
 
         // Push the type alias's base ID onto the scope stack BEFORE processing type/generics
         // Type aliases don't introduce a new CFG scope, so pass current scope cfgs
@@ -1836,10 +1892,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             where_predicates,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_type.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs,
         };
 
@@ -1899,7 +1952,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&union_name, union_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_union.span().byte_range());
+        let written = Written::of(item_union);
+        let span = self.state.item_span(written.range.clone());
 
         // Push the union's base ID onto the scope stack BEFORE processing fields/generics
         // Use helper function for logging
@@ -1979,10 +2033,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             where_predicates,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_union.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs,
         };
         // Now add the UnionField relations using fields from the created union_node
@@ -2054,7 +2105,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_new_id(&enum_name, enum_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_enum.span().byte_range());
+        let written = Written::of(item_enum);
+        let span = self.state.item_span(written.range.clone());
 
         let enum_node_id: EnumNodeId = enum_any_id.try_into().unwrap();
         // Push the enum's base ID onto the scope stack BEFORE processing its generics
@@ -2260,10 +2312,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             where_predicates,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_enum.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs.clone(),
         };
 
@@ -2300,8 +2349,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
     // Visit impl blocks
     fn visit_item_impl(&mut self, item_impl: &'ast ItemImpl) {
-        let impl_span = self.state.item_span(item_impl.span().byte_range());
-        let impl_name = name_impl(item_impl); // Use helper to generate a name for the impl block
+        let impl_span = self.state.item_span(range_of_impl(item_impl));
         #[cfg(feature = "cfg_eval")]
         {
             use crate::parser::visitor::attribute_processing::should_include_item;
@@ -2311,6 +2359,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 return; // Skip this item due to cfg
             }
         }
+        let impl_name = name_impl(item_impl, self.state); // Use helper to generate a name for the impl block
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
@@ -2504,10 +2553,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         } = item_trait;
 
         // Construct TraitNode directly
+        let written = Written::of(item_trait);
         let trait_node = TraitNode {
             id: trait_typed_id, // Use typed ID
             name: trait_name.clone(),
-            span: self.state.item_span(item_trait.span().byte_range()),
+            span: self.state.item_span(written.range.clone()),
             visibility: self.state.convert_visibility(&item_trait.vis),
             is_unsafe: unsafety.is_some(),
             is_auto: auto_token.is_some(),
@@ -2521,10 +2571,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             associated_type_bounds: Vec::new(),
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_trait.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs.clone(),
         };
 
@@ -2581,7 +2628,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         self.debug_mod_stack(); // Now uses trace!
 
-        let span = self.state.item_span(module.span().byte_range());
+        let written = Written::of(module);
+        let span = self.state.item_span(written.range.clone());
 
         self.debug_new_id(&module_name, module_any_id); // Now uses trace!
 
@@ -2622,7 +2670,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             imports: Vec::new(), // Imports added later in visit_item_use/extern_crate
             exports: Vec::new(), // Exports handled during resolution phase
             span,
-            tracking_hash: Some(self.state.generate_tracking_hash(&module.to_token_stream())),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             module_def,
             cfgs: item_cfgs,
         };
@@ -2728,8 +2776,7 @@ use statement ident: {:?}
             tracing::trace!(target: "some_target", "use statement : {:?}", self.state.current_primary_defn_scope);
             return;
         }
-        let item_clone = use_item.clone().to_token_stream().to_string();
-        tracing::trace!("use statement: {}", item_clone);
+        tracing::trace!("use statement: {}", use_item.to_token_stream());
         #[cfg(feature = "cfg_eval")]
         {
             use crate::parser::visitor::attribute_processing::should_include_item;
@@ -2986,10 +3033,13 @@ use statement ident: {:?}
 
         self.debug_new_id(&const_name, const_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_const.span().byte_range());
+        let written = Written::of(item_const);
+        let span = self.state.item_span(written.range.clone());
 
         // Process the type
+        self.state.types.of_value = const_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, &item_const.ty);
+        self.state.types.of_value = None;
 
         // Extract the value expression as a string
         let value = Some(item_const.expr.to_token_stream().to_string());
@@ -3013,10 +3063,7 @@ use statement ident: {:?}
             value,
             attributes,
             docstring,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_const.to_token_stream()),
-            ),
+            tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
             cfgs: item_cfgs,
         };
 
@@ -3053,7 +3100,8 @@ use statement ident: {:?}
             }
         }
         let static_name = item_static.ident.to_string();
-        let span = self.state.item_span(item_static.span().byte_range());
+        let written = Written::of(item_static);
+        let span = self.state.item_span(written.range.clone());
         let added = self.add_static(StaticItem {
             attrs: &item_static.attrs,
             vis: &item_static.vis,
@@ -3062,7 +3110,7 @@ use statement ident: {:?}
             is_mutable: matches!(item_static.mutability, syn::StaticMutability::Mut(_)),
             value: Some(item_static.expr.to_token_stream().to_string()),
             span,
-            tokens: item_static.to_token_stream(),
+            text: written.text,
             block_cfgs: &[],
         });
         let Some((static_id, cfgs)) = added else {
@@ -3153,7 +3201,8 @@ use statement ident: {:?}
 
         self.debug_new_id(&macro_name, macro_any_id); // Now uses trace!
 
-        let span = self.state.item_span(item_macro.span().byte_range());
+        let written = Written::of(item_macro);
+        let span = self.state.item_span(written.range.clone());
 
         let body = Some(item_macro.mac.tokens.to_string());
         let docstring = extract_docstring(&item_macro.attrs);
@@ -3162,9 +3211,7 @@ use statement ident: {:?}
         // Convert macro ID
         let typed_macro_id: crate::parser::nodes::MacroNodeId = macro_any_id.try_into().unwrap();
 
-        let hash = self
-            .state
-            .generate_tracking_hash(&item_macro.to_token_stream());
+        let hash = self.state.tracking_hash_of(&written.text);
 
         // Construct MacroNode directly
         let macro_node = MacroNode {
@@ -3209,7 +3256,23 @@ use statement ident: {:?}
 }
 
 /// Helper function to name item_impol in visit_item_impl
-fn name_impl(item_impl: &ItemImpl) -> String {
+fn has_inner_attributes(attributes: &[syn::Attribute]) -> bool {
+    let mut styles = attributes.iter().map(|attribute| attribute.style);
+    styles.any(|style| matches!(style, syn::AttrStyle::Inner(_)))
+}
+
+/// Where an impl is. Its `span()` would first make tokens of all that is in it.
+fn range_of_impl(item: &ItemImpl) -> Range<usize> {
+    let is_outer = |a: &&syn::Attribute| matches!(a.style, syn::AttrStyle::Outer);
+    let attribute = item.attrs.iter().find(is_outer);
+    let first = attribute.map(|a| a.pound_token.span);
+    let first = first.or(item.defaultness.map(|word| word.span));
+    let first = first.or(item.unsafety.map(|word| word.span));
+    let first = first.unwrap_or(item.impl_token.span);
+    first.byte_range().start..item.brace_token.span.close().byte_range().end
+}
+
+fn name_impl(item_impl: &ItemImpl, state: &VisitorState) -> String {
     // Naming:
     // `impl MyStruct { ... }`
     // `self_type_str`: `"MyStruct"`
@@ -3237,10 +3300,10 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     //         None => format!("impl {}", self_type_str),
     //     }
     // }
-    let self_type_str = type_to_string(&item_impl.self_ty);
+    let self_type_str = type_to_string(state.with_types(&item_impl.self_ty));
 
     // Get the impl's own generics (e.g., <T: Debug> in impl<T: Debug> MyType<T>)
-    let impl_generics_str = format_generics_for_name(&item_impl.generics);
+    let impl_generics_str = format_generics_for_name(&item_impl.generics, state);
 
     let mut name_parts = vec!["impl".to_string()];
 
@@ -3249,7 +3312,7 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     }
 
     if let Some((_, trait_path, _)) = &item_impl.trait_ {
-        let trait_str = trait_path.to_token_stream().to_string();
+        let trait_str = state.with_types(trait_path).to_string();
         let normalized_trait_str = trait_str
             .split_whitespace()
             .collect::<Vec<&str>>()
@@ -3263,7 +3326,7 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     name_parts.join(" ")
 }
 // Helper to format generics (params and where clause) into a canonical string
-fn format_generics_for_name(generics: &syn::Generics) -> String {
+fn format_generics_for_name(generics: &syn::Generics, state: &VisitorState) -> String {
     let mut parts = Vec::new();
 
     if !generics.params.is_empty() {
@@ -3271,7 +3334,7 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
             .params
             .iter()
             .map(|p| {
-                let s = p.to_token_stream().to_string();
+                let s = state.with_types(p).to_string();
                 s.split_whitespace().collect::<Vec<&str>>().join(" ")
             })
             .collect::<Vec<_>>()
@@ -3280,7 +3343,7 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
     }
 
     if let Some(where_clause) = &generics.where_clause {
-        let s = where_clause.to_token_stream().to_string();
+        let s = state.with_types(where_clause).to_string();
         let where_str = s.split_whitespace().collect::<Vec<&str>>().join(" ");
         parts.push(where_str);
     }
@@ -3290,9 +3353,9 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
 // This is a conceptual helper; actual resolution of "Self" is complex and
 // might not be fully possible at this stage without more context.
 // For now, we'll rely on what syn gives us for self_ty.
-fn type_to_string(ty: &Type) -> String {
+fn type_to_string(ty: proc_macro2::TokenStream) -> String {
     // Normalize whitespace and remove extra spaces from token stream
-    let s = ty.to_token_stream().to_string();
+    let s = ty.to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
@@ -3331,7 +3394,7 @@ fn named_trait_item(item: &syn::TraitItem) -> Option<(ItemKind, &syn::Ident)> {
 }
 
 /// The first attribute that is a macro.
-fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
+pub(super) fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
     let mut paths = attributes.iter().map(|attribute| {
         let path = attribute.path().segments.iter();
         path.map(|segment| segment.ident.to_string())
@@ -3341,7 +3404,7 @@ fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
 }
 
 /// The bytes between the brackets of a macro call or definition.
-fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
+pub(super) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
     let whole = brackets.span().join().byte_range();
     whole.start + 1..whole.end - 1
 }

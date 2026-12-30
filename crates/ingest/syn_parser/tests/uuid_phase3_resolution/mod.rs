@@ -8,6 +8,9 @@ pub mod module_files;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
 mod body_names;
+#[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "expand_macros")]
+mod calls_in_types;
 pub mod canon_resolver;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
@@ -18,6 +21,8 @@ mod derives;
 #[cfg(feature = "typed_type_graph")]
 pub mod every_variant;
 pub mod extern_blocks;
+#[cfg(feature = "typed_type_graph")]
+pub mod impls_of_type;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]

@@ -15,6 +15,14 @@ pub(super) fn parse(
     parse_at("", edition, files)
 }
 
+/// All nodes and links but the calls, without what depends on the text around them.
+pub(super) fn nodes(graph: &ParsedCodeGraph) -> String {
+    let mut graph = graph.graph.clone();
+    graph.macro_calls.clear();
+    let nodes = serde_json::to_value(&graph).expect("json");
+    serde_json::to_string_pretty(&without_places(nodes)).expect("json")
+}
+
 /// `below`: a way from the folder of the package to itself.
 fn parse_at(
     below: &str,
@@ -349,12 +357,6 @@ fn calls_make_items_wherever_items_can_stand() {
             for name in ["m", "nested"] {
                 let made = format!("{rules}{before}{name}! {{ {items} }}{after}\n");
                 let made = parse(edition, &[("lib.rs", &made)]).expect("parses");
-                let nodes = |graph: &ParsedCodeGraph| {
-                    let mut graph = graph.graph.clone();
-                    graph.macro_calls.clear();
-                    let nodes = serde_json::to_value(&graph).expect("json");
-                    serde_json::to_string_pretty(&without_places(nodes)).expect("json")
-                };
                 let (written, made) = (nodes(&written), nodes(&made));
                 assert_eq!(written, made, "{edition}: {before} {name}!");
             }

@@ -101,6 +101,15 @@ impl Definition {
         builds: Builds,
         marks: Marks,
     ) -> Self {
+        // It can live longer than the file, which has much else in it.
+        let (source, rules) = match source {
+            Source::File(text) => {
+                let text: Arc<str> = text[rules].into();
+                let rules = 0..text.len();
+                (Source::File(text), rules)
+            }
+            made => (made, rules),
+        };
         Self(Arc::new(Inner {
             id,
             name: name.trim_start_matches("r#").to_string(),

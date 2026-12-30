@@ -801,7 +801,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         let MacroCall {
             id,
             path,
-            owner,
+            place: made_place,
             derives_on,
             span: place,
             cfgs,
@@ -827,6 +827,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                     ("Procedural", Some(package.clone()), Some(name.clone()))
                 }
                 CallGap::Call(error) => ("Call", None, Some(error.clone())),
+                CallGap::Type(error) => ("Type", None, Some(error.clone())),
                 CallGap::Derive(error) => ("Derive", None, Some(error.clone())),
                 other => panic!("no test makes {other:?} yet"),
             };
@@ -838,6 +839,13 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ];
             all.row("macro_gap", values);
         }
+        let (stands_for, owner, made) = match *made_place {
+            CallPlace::Items(owner) => ("Items", AnyNodeId::from(owner), DataValue::Null),
+            CallPlace::Type { owner, made } => {
+                let made = made.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+                ("Type", owner.into(), made)
+            }
+        };
         let written = written.iter().map(|piece| {
             let WrittenPiece { made, file } = piece;
             let bytes = [made.start, made.end, file.start, file.end];
@@ -846,7 +854,9 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         let values = vec![
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
-            ("owner_id", node(*owner)),
+            ("place", string(stands_for)),
+            ("owner_id", node(owner)),
+            ("type_id", made),
             ("derives_on", derives_on.map_or(DataValue::Null, node)),
             ("outer_id", outer.map_or(DataValue::Null, node)),
             (
@@ -1185,6 +1195,42 @@ as_is!(1);
     assert_eq!(of_call.len(), 1);
     assert_eq!(of_call[0]["call_id"], id_of("as_is"));
     assert_eq!(of_call[0]["made_span"], DataValue::Null);
+}
+
+#[test]
+fn a_call_in_a_type_is_stored_with_the_type_it_makes() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let source = "
+macro_rules! byte { () => { u8 }; (two) => { 1 + 1 }; }
+pub struct Lamp { light: Vec<byte!()> }
+pub type Lost = byte!(two);
+";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write file");
+    std::fs::write(root.join("src/lib.rs"), source).expect("write file");
+    let tables = assert_stored(&root);
+
+    let calls = tables.of("macro_call");
+    let of_item = |table: &str| {
+        let owner = &tables.of(table)[0]["id"];
+        let call = calls.iter().find(|call| call["owner_id"] == *owner);
+        call.expect("the call")
+    };
+    assert!(calls.iter().all(|call| call["place"] == string("Type")));
+    let made = &of_item("struct")["type_id"];
+    let named = tables.of("named_type").iter();
+    let byte = named.filter(|row| row["type_id"] == *made).collect_vec();
+    assert_eq!(byte.len(), 1);
+    assert_eq!(byte[0]["path"], DataValue::List(vec![string("u8")]));
+
+    let lost = of_item("type_alias");
+    assert_eq!(lost["type_id"], DataValue::Null);
+    let gaps = tables.of("macro_gap");
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0]["call_id"], lost["id"]);
+    assert_eq!(gaps[0]["cause"], string("Type"));
 }
 
 /// `crate::Lamp` in a file that the library and the program share is an item of each.

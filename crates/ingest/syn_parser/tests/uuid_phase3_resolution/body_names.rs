@@ -336,3 +336,32 @@ make!(made, deep);
     let wanted = ["helper", "deep"].map(|name| (made, BodyTargetId::Function(id_of(name))));
     assert_eq!(found, wanted);
 }
+
+#[test]
+fn imported_variants_are_linked() {
+    for import in [
+        "use Mode::*;",
+        "use Mode::{Off, On};",
+        "use inner::again::*;",
+    ] {
+        let items = ITEMS.replace(
+            "pub mod inner {",
+            "pub mod inner { pub mod again { pub use crate::Mode::*; }",
+        );
+        let code = "fn go(a: Mode) { match a { Off => { let b = On(1); } On(c) => {} } }";
+        let mut found = uses(&format!("{items}{import}\n{code}\n"));
+        assert_eq!(found.remove(0), "Self Literal Struct@4");
+        let wanted = [
+            "Off Pattern Variant",
+            "On Call Variant",
+            "On Pattern Variant",
+        ];
+        assert_eq!(found, wanted, "{import}");
+        let inside = format!(
+            "fn go(a: Mode) {{ {import} match a {{ Off => {{ let b = On(1); }} On(c) => {{}} }} }}"
+        );
+        let mut found = uses(&format!("{items}{inside}\n"));
+        assert_eq!(found.remove(0), "Self Literal Struct@4");
+        assert_eq!(found, wanted, "in the code: {import}");
+    }
+}
