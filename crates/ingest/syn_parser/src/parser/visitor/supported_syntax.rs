@@ -345,4 +345,19 @@ mod tests {
         check_file(&syn::parse_file(source).unwrap()).unwrap();
         check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap();
     }
+
+    #[test]
+    fn only_the_last_parameter_is_variadic() {
+        for parameters in ["a: ..., u8: u8", "..., a: u8", "a: ..., ..."] {
+            let source = format!("unsafe extern \"C\" fn f({parameters}) {{}}\n");
+            assert!(syn::parse_file(&source).is_err(), "{source}");
+            let error = check_file_syn1(&syn1::parse_file(&source).unwrap()).unwrap_err();
+            assert_eq!(error.to_string(), "unsupported type: `...`", "{source}");
+        }
+        for parameters in ["a: ...", "a: ...,", "u: u8, ...", "u: u8, ...,"] {
+            let source = format!("unsafe extern \"C\" fn f({parameters}) {{}}\n");
+            check_file(&syn::parse_file(&source).unwrap()).expect("edition 2021");
+            check_file_syn1(&syn1::parse_file(&source).unwrap()).expect("edition 2015");
+        }
+    }
 }

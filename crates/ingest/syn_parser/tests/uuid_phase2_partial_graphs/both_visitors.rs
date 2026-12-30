@@ -119,6 +119,35 @@ fn first_difference(new: &str, old: &str) -> String {
     )
 }
 
+/// The number of nodes, and each one that differs.
+fn compare(
+    name: &str,
+    root: &Path,
+    later: &[ParsedCodeGraph],
+    first: &[ParsedCodeGraph],
+) -> (usize, Vec<String>) {
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    assert_eq!(later.len(), first.len(), "{name}: number of files");
+    for (new, old) in later.iter().zip(first) {
+        let file = new.file_path.strip_prefix(root).unwrap().display();
+        let (new, old) = (printed(&new.graph), printed(&old.graph));
+        compared += new.len();
+        if new.len() != old.len() {
+            differences.push(format!(
+                "{name}/{file}: {} and {} nodes",
+                new.len(),
+                old.len()
+            ));
+        }
+        let unlike = new.iter().zip(&old).filter(|(new, old)| new != old);
+        differences.extend(
+            unlike.map(|(new, old)| format!("{name}/{file}: {}", first_difference(new, old))),
+        );
+    }
+    (compared, differences)
+}
+
 #[test]
 fn edition_2015_gives_the_same_graph() {
     let mut differences = Vec::new();
@@ -141,23 +170,9 @@ fn edition_2015_gives_the_same_graph() {
         std::fs::write(root.join("Cargo.toml"), old).expect("manifest");
         let first = parsed(&root);
 
-        assert_eq!(later.len(), first.len(), "{name}: number of files");
-        for (new, old) in later.iter().zip(&first) {
-            let file = new.file_path.strip_prefix(&root).unwrap().display();
-            let (new, old) = (printed(&new.graph), printed(&old.graph));
-            compared += new.len();
-            if new.len() != old.len() {
-                differences.push(format!(
-                    "{name}/{file}: {} and {} nodes",
-                    new.len(),
-                    old.len()
-                ));
-            }
-            let unlike = new.iter().zip(&old).filter(|(new, old)| new != old);
-            differences.extend(
-                unlike.map(|(new, old)| format!("{name}/{file}: {}", first_difference(new, old))),
-            );
-        }
+        let (count, unlike) = compare(&name, &root, &later, &first);
+        compared += count;
+        differences.extend(unlike);
     }
     assert!(compared > 1000, "only {compared} nodes compared");
     let count = differences.len();
@@ -166,4 +181,81 @@ fn edition_2015_gives_the_same_graph() {
         "{count} differences:\n{}",
         differences.join("\n")
     );
+}
+
+/// The words in front of items, `...`, methods without a body and what no parser can name, in the file and made by a macro.
+const RARE: &str = r#"
+/// Docs.
+#[allow(unused)]
+unsafe impl Sync for Pointer {}
+pub struct Pointer(*const u8);
+impl !Send for Pointer {}
+impl Pointer {
+    pub const unsafe extern "system" fn all(&self) {}
+    async fn later(self: &Self) {}
+    unsafe extern "C" fn rest(&self, ...) {}
+    /// Docs.
+    #[signal(name = "Changed")]
+    #[cfg(unix)]
+    pub async fn changed<T: Copy>(&self, to: &T) -> u8;
+    #[cfg(windows)]
+    fn off(&self);
+    fn empty(&self) { ; }
+    /// Docs.
+    #[given(later)]
+    pub const LIMIT: u8;
+}
+auto trait Quiet {}
+pub unsafe trait Danger { unsafe fn risk(&self); fn safe(&self) {} }
+extern fn plain() {}
+unsafe extern "C" fn named(first: u8, rest: ...) { unsafe extern "C" { safe fn inner(); } inner() }
+unsafe extern "C" fn unnamed(first: u8, #[cfg(windows)] rest: ...) {}
+const VALUE: u8 = { unsafe extern "C" { safe static HIDDEN: u8; } 1 };
+/// Docs.
+#[link(name = "m")]
+unsafe extern "C" {
+    /// Docs.
+    pub safe fn abs(value: i32) -> i32;
+    pub unsafe fn free(memory: *mut u8, ...);
+    #[cfg(unix)]
+    safe static LIMIT: i32;
+}
+trait Short = Quiet + Send;
+"#;
+
+/// How often a part of the graph has this text.
+fn count(files: &[ParsedCodeGraph], text: &str) -> usize {
+    let nodes = files.iter().flat_map(|file| printed(&file.graph));
+    nodes.filter(|node| node.contains(text)).count()
+}
+
+#[test]
+fn rare_words_give_the_same_graph() {
+    let made = format!("macro_rules! make {{ () => {{ {RARE} }} }}\nmod made {{ make!(); }}\n");
+    for (source, calls) in [(RARE.to_string(), 0), (made, 1)] {
+        let place = tempfile::tempdir().expect("folder");
+        let root = place.path();
+        std::fs::create_dir(root.join("src")).expect("folder");
+        std::fs::write(root.join("src/lib.rs"), source).expect("source file");
+        let read = |edition: &str| {
+            let manifest = format!(
+                "[package]\nname = \"rare\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n"
+            );
+            std::fs::write(root.join("Cargo.toml"), manifest).expect("manifest");
+            parsed(root)
+        };
+        let (later, first) = (read("2021"), read("2015"));
+        let (compared, differences) = compare("rare", root, &later, &first);
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
+        assert!(compared > 20, "only {compared} nodes compared");
+        assert_eq!(count(&later, "outcome: Expanded"), calls);
+        for (text, expected) in [
+            ("unread item UnreadItem", 2),
+            ("name: \"changed\"", 1),
+            ("name: \"abs\"", 1),
+            ("name: \"off\"", 0),
+        ] {
+            assert_eq!(count(&later, text), expected, "{text}, {calls} calls");
+        }
+    }
 }
