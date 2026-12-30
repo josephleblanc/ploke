@@ -167,7 +167,7 @@ impl<'a> Impls<'a> {
     }
 
     /// Adds all methods of this impl of the trait of `std` at `path`.
-    fn all_of(&self, id: ImplNodeId, path: &str, running: &mut Running) {
+    pub(super) fn all_of(&self, id: ImplNodeId, path: &str, running: &mut Running) {
         let methods = self.links.impl_nodes[&id].methods.iter();
         running.add(methods.map(|method| {
             let runs = Runs::One(AssocId::Method(method.id));

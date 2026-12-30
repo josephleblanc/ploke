@@ -41,6 +41,7 @@ use super::{
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod drops;
 mod handed;
 mod known;
 mod lower;
@@ -826,6 +827,7 @@ impl<'a> Impls<'a> {
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
+            Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
         }
     }
 

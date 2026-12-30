@@ -213,6 +213,7 @@ mod string {
 }
 
 mod ops {
+    #[partial]
     trait Drop {
         fn drop(&mut self);
     }
@@ -1228,6 +1229,8 @@ impl<T: cmp::PartialOrd + ?Sized> cmp::PartialOrd for boxed::Box<T> {}
 impl<T: cmp::Ord + ?Sized> cmp::Ord for boxed::Box<T> {}
 impl<T: hash::Hash + ?Sized> hash::Hash for boxed::Box<T> {}
 impl<T: hash::Hasher + ?Sized> hash::Hasher for boxed::Box<T> {}
+impl<T: ?Sized> ops::Drop for boxed::Box<T> {}
+shared! { impl<T: ?Sized> ops::Drop for N<T> {} }
 impl<T: ?Sized> ops::Drop for boxed::Box<T> {}
 impl<T: ?Sized> ops::Deref for boxed::Box<T> {
     type Target = T;
