@@ -1,4 +1,3 @@
-use ploke_error::DomainError;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -109,22 +108,11 @@ pub async fn batch_prompt_search(
     }
 }
 
+/// The event that `load_db` sends shows an error to the user.
 pub async fn load_db(state: &Arc<AppState>, event_bus: &Arc<EventBus>, workspace_ref: String) {
-    if let Err(e) = database::load_db(state, event_bus, workspace_ref).await {
-        match e {
-            ploke_error::Error::Fatal(_) => e.emit_fatal(),
-            ploke_error::Error::Warning(_) | ploke_error::Error::Internal(_) => e.emit_warning(),
-            ploke_error::Error::Domain(DomainError::Ui { message }) => {
-                add_msg_immediate_sysinfo_unpinned(state, event_bus, Uuid::new_v4(), message).await;
-            }
-            _ => {
-                tracing::error!(
-                    "Received unexpected error kind, expected Error/DomainError, got: {e}"
-                );
-                todo!("These should never happen.")
-            }
-        }
-    }
+    let _ = database::load_db(state, event_bus, workspace_ref)
+        .await
+        .inspect_err(|e| e.emit_warning());
 }
 
 pub async fn load_workspace_crates(
@@ -133,44 +121,38 @@ pub async fn load_workspace_crates(
     workspace_ref: String,
     crate_ref: String,
 ) {
-    if let Err(e) =
-        database::load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
-    {
-        match e {
-            ploke_error::Error::Fatal(_) => e.emit_fatal(),
-            ploke_error::Error::Warning(_) | ploke_error::Error::Internal(_) => e.emit_warning(),
-            _ => {
-                todo!("These should never happen.")
-            }
-        }
+    let command = format!("Loading crate '{crate_ref}' from '{workspace_ref}'");
+    let loaded = database::load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await;
+    show_failure(state, event_bus, &command, loaded).await;
+}
+
+async fn show_failure(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    command: &str,
+    result: Result<(), ploke_error::Error>,
+) {
+    if let Err(e) = result {
+        e.emit_error();
+        let message = format!("{command} failed: {e}");
+        add_msg_immediate_sysinfo_unpinned(state, event_bus, Uuid::new_v4(), message).await;
     }
 }
 
 pub async fn workspace_status(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
-    let _ = database::workspace_status(state, event_bus)
-        .await
-        .inspect_err(|e| {
-            e.emit_error();
-            tracing::error!("Error in WorkspaceStatus:\n{e}");
-        });
+    let result = database::workspace_status(state, event_bus).await;
+    show_failure(state, event_bus, "Workspace status", result).await;
 }
 
 pub async fn workspace_update(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
-    let _ = database::workspace_update(state, event_bus)
-        .await
-        .inspect_err(|e| {
-            e.emit_error();
-            tracing::error!("Error in WorkspaceUpdate:\n{e}");
-        });
+    let result = database::workspace_update(state, event_bus).await;
+    show_failure(state, event_bus, "Workspace update", result).await;
 }
 
 pub async fn workspace_remove(state: &Arc<AppState>, event_bus: &Arc<EventBus>, crate_ref: String) {
-    let _ = database::workspace_remove(state, event_bus, crate_ref)
-        .await
-        .inspect_err(|e| {
-            e.emit_error();
-            tracing::error!("Error in WorkspaceRemove:\n{e}");
-        });
+    let command = format!("Removing crate '{crate_ref}'");
+    let result = database::workspace_remove(state, event_bus, crate_ref).await;
+    show_failure(state, event_bus, &command, result).await;
 }
 
 pub async fn scan_for_change(

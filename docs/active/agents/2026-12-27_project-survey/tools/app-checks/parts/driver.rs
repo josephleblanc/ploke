@@ -413,7 +413,7 @@ impl Session {
         let parts = found.parts.into_iter().filter(|part| part.type_context.is_some());
         let mut names: Vec<_> = parts.map(|part| part.canon_path.0).collect();
         names.sort();
-        names.insert(0, format!("off: {}", rag.type_context_degraded()));
+        names.insert(0, format!("off: {}", rag.type_context_gap().expect("the types").is_some()));
         Ok(names)
     }
 
