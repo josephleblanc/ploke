@@ -287,20 +287,26 @@ async fn a_cancelled_run_is_reported_as_cancelled_also_after_another() {
     assert_eq!(left(&task.db), all);
 }
 
-/// A run that found fewer items than it counted at the start was reported as cancelled, and made no keyword index.
 #[tokio::test]
-async fn a_run_completes_though_items_are_deleted_during_it() {
+async fn a_run_during_which_items_are_deleted_fails_and_says_why() {
     let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
     let (control, run, reports) = paused(&task).await;
     let before = left(&task.db).len();
     let script = "?[id, at] := *function { id, at } :rm function { id, at }";
     let deleted = task.db.raw_query_mut(script);
     deleted.expect("the functions are deleted");
-    assert!(left(&task.db).len() < before);
+    let deleted = before - left(&task.db).len();
+    assert!(deleted > 0);
     control
         .send(IndexerCommand::Resume)
         .expect("the run hears it");
-    run.await.expect("no panic").expect("the run ends");
-    assert_eq!(last(reports).await, IndexStatus::Completed);
+    run.await.expect("no panic").expect_err("the run fails");
+    let detail = format!("{deleted} items were deleted while indexing ran; run `/index` again");
+    assert_eq!(last(reports).await, IndexStatus::Failed(detail));
+
+    // The rest was embedded, so that nothing is missing in the next one.
+    let (result, status) = self::run(&task).await;
+    result.expect("the next run ends");
+    assert_eq!(status, IndexStatus::Completed);
     assert_eq!(left(&task.db), BTreeSet::new());
 }

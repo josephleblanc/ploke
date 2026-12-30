@@ -668,11 +668,16 @@ impl IndexerTask {
             );
         }
 
-        tracing::debug!(
-            "Indexing completed: {} of {}",
-            state.recent_processed,
-            state.num_not_proc
-        );
+        let missing = num_not_proc.saturating_sub(state.recent_processed);
+        if missing > 0 {
+            let detail =
+                format!("{missing} items were deleted while indexing ran; run `/index` again");
+            tracing::warn!("{detail}");
+            state.status = IndexStatus::Failed(detail.clone());
+            state.errors.push(detail.clone());
+            progress_tx.send(state)?;
+            return Err(EmbedError::State(detail));
+        }
         state.status = IndexStatus::Completed;
         progress_tx.send(state)?;
         Ok(())
