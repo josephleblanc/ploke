@@ -1621,6 +1621,11 @@ impl Database {
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError> {
         self.ensure_active_embedding_relation()?;
+        // Tables keep history: the same row again would be one more. A row that cannot be read is written anew.
+        if matches!(self.get_active_embedding_set_meta(crate_name), Ok(Some(now)) if now == *embedding_set)
+        {
+            return Ok(());
+        }
 
         let mut params = BTreeMap::new();
         params.insert("crate_name".to_string(), cozo::DataValue::from(crate_name));
@@ -4206,6 +4211,51 @@ mod tests {
             restored.rel_name(),
             "round-tripped rel_name should match"
         );
+        Ok(())
+    }
+
+    /// Tables keep history, so writing the same set again would add a row for each `/index` and each `/save db`.
+    #[test]
+    fn a_set_that_is_written_again_adds_no_row() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let of_provider = |provider: &str, dims| {
+            EmbeddingSet::new(
+                EmbeddingProviderSlug::new_from_str(provider),
+                EmbeddingModelId::new_from_str("test/model"),
+                EmbeddingShape::new_dims_default(dims),
+            )
+        };
+        // The second has the vector table of the first, and is another set all the same
+        let sets = [
+            of_provider("openrouter", 768),
+            of_provider("openai", 768),
+            of_provider("openai", 512),
+        ];
+        let with_history = |table: &str, id: &str| -> Result<usize, DbError> {
+            let rows = db.raw_query(&format!("?[{id}, at] := *{table}{{ {id}, at }}"))?;
+            Ok(rows.rows.len())
+        };
+        for set in &sets {
+            assert!(!db.is_embedding_set_row_present(set)?, "{set:?}");
+            for _ in 0..3 {
+                db.put_embedding_set(set)?;
+                assert!(db.is_embedding_set_row_present(set)?, "{set:?}");
+                assert_eq!(db.get_embedding_rel_name(set.hash_id())?, *set.rel_name());
+            }
+        }
+        // With the default set
+        assert_eq!(with_history("embedding_set", "id")?, 4);
+        assert_eq!(db.list_embedding_sets()?.len(), 4);
+
+        for (set, rows) in [(&sets[0], 1), (&sets[0], 1), (&sets[1], 2), (&sets[0], 3)] {
+            db.put_active_embedding_set_meta("lamps", set)?;
+            assert_eq!(with_history(ACTIVE_EMBEDDING_SET_REL, "crate_name")?, rows);
+            assert_eq!(
+                db.get_active_embedding_set_meta("lamps")?,
+                Some(set.clone())
+            );
+        }
         Ok(())
     }
 

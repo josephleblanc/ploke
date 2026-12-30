@@ -371,29 +371,9 @@ not embedded[id]
     }
 
     fn is_embedding_set_row_present(&self, embedding_set: &EmbeddingSet) -> Result<bool, DbError> {
-        let mut params = BTreeMap::new();
-        params.insert(
-            "embedding_set_id".into(),
-            cozo::DataValue::from(embedding_set.hash_id.into_inner() as i64),
-        );
-
-        let get_rel_name_script =
-            "?[rel_name] := *embedding_set{id: $embedding_set_id, rel_name @ 'NOW'}";
-        let result = self
-            .run_script(
-                get_rel_name_script,
-                params,
-                cozo::ScriptMutability::Immutable,
-            )
-            .map_err(|e| DbError::Cozo(e.to_string()))?;
-
-        let is_present = result
-            .rows
-            .first()
-            .and_then(|row| row.first())
-            .map(|v| v.get_str().is_some())
-            .unwrap_or(false);
-        Ok(is_present)
+        let found = self.get_rel_name_by_id(embedding_set.hash_id)?;
+        let name = found.rows.first().and_then(|row| row.first());
+        Ok(name.and_then(|name| name.get_str()) == Some(embedding_set.rel_name.as_ref()))
     }
 
     fn is_embedding_id_present(&self, embedding_set_id: EmbeddingSetId) -> Result<bool, DbError> {
@@ -905,6 +885,10 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         Ok(())
     }
     fn put_embedding_set(&self, embedding_set: &EmbeddingSet) -> Result<(), PlokeError> {
+        // Tables keep history: the same row again would be one more
+        if self.is_embedding_set_row_present(embedding_set)? {
+            return Ok(());
+        }
         let script_put = embedding_set.script_put();
         let db_result = self
             .run_script(&script_put, BTreeMap::new(), ScriptMutability::Mutable)
@@ -1016,7 +1000,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     fn get_rel_name_by_id(&self, embedding_set_id: EmbeddingSetId) -> Result<NamedRows, DbError> {
         let params = BTreeMap::from([(
             "embedding_set_name".into(),
-            cozo::DataValue::from(embedding_set_id.into_inner() as i64),
+            cozo::DataValue::from(embedding_set_id.to_string()),
         )]);
 
         let get_rel_name_script = format!(
