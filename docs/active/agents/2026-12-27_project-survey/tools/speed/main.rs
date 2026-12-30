@@ -171,6 +171,13 @@ async fn ask<T>(repeats: usize, f: impl AsyncFn() -> T) -> (Value, T) {
     (out, last.unwrap())
 }
 
+/// `prepare.sh` lets the made-up embeddings of each version follow this too, and leaves out the vector index if CMP_NO_INDEX is set.
+fn vector_size() -> u32 { std::env::var("CMP_DIMS").map_or(384, |n| n.parse().expect("a number")) }
+fn made_up_set() -> ploke_core::embeddings::EmbeddingSet {
+    use ploke_core::embeddings::*;
+    EmbeddingSet::new(EmbeddingProviderSlug::new_from_str("local"), EmbeddingModelId::new_from_str("made-up"), EmbeddingShape::new_dims_default(vector_size()))
+}
+
 // ---- plans ---------------------------------------------------------------------------------
 type Item = (&'static str, &'static str, &'static str, &'static str); // name, kind, module, file
 type Edit = (&'static str, &'static str, &'static str); // file, text that it holds once, function found by the new word
@@ -260,6 +267,7 @@ fn drain<T: Clone>(r: &mut broadcast::Receiver<T>) -> Vec<T> {
 impl App {
     fn new(folder: &Path, search_index: bool) -> Self {
         let db = Arc::new(Database::init_with_schema().expect("schema"));
+        if vector_size() != 384 { db.set_active_set(made_up_set()).expect("a set"); }
         let embedder = Arc::new(EmbeddingRuntime::from_shared_set(Arc::clone(&db.active_embedding_set), EmbeddingProcessor::new_mock()));
         let io_handle = IoManagerHandle::new();
         let bm25 = bm25_service::start(Arc::clone(&db), 0.0).expect("bm25");
@@ -401,6 +409,16 @@ impl App {
         let (cost, hits) = ask(repeats, async || self.hits(plan.terms, 12).await).await;
         out["keyword"] = cost; out["keyword"]["hits"] = json!(self.names(&hits));
         let seeds: Vec<Uuid> = hits.iter().map(|h| h.0).collect();
+        // By meaning. Each text is another one, so each has another vector.
+        if self.state.indexer_task.is_some() {
+            let asked = std::cell::Cell::new(0);
+            let rag = self.state.rag.as_ref().unwrap();
+            let (cost, found) = ask(40, async || {
+                asked.set(asked.get() + 1);
+                rag.search(&format!("what glows {}", asked.get()), 12, RetrievalScope::LoadedWorkspace).await.map(|h| h.len()).map_err(|e| e.to_string())
+            }).await;
+            out["meaning"] = cost; out["meaning"]["found"] = json!(found);
+        }
         let (cost, found) = ask(repeats, async || self.related(&seeds)).await;
         out["related"] = cost; out["related"]["seeds"] = json!(seeds.len()); out["related"]["found"] = json!([found.0, found.1]);
         if self.state.indexer_task.is_some() {
@@ -535,6 +553,23 @@ impl App {
         }
         json!(out)
     }
+    /// Bytes that each column of a table takes in memory: what a table of only this column holds more than one of nulls.
+    fn column_bytes(&self, table: &str) -> Value {
+        let all = self.state.db.export_relations([table].into_iter()).expect("rows").remove(table).expect("the table");
+        let held = |value: &dyn Fn(&Vec<DataValue>) -> DataValue| {
+            let fresh = Database::init_with_schema().expect("schema");
+            fresh.run_script(":create probe {n: Int => v}", BTreeMap::new(), ScriptMutability::Mutable).expect("a table");
+            let rows = all.rows.iter().zip(0i64..).map(|(row, n)| vec![DataValue::from(n), value(row)]).collect();
+            let rows = cozo::NamedRows::new(vec!["n".into(), "v".into()], rows);
+            let before = LIVE.load(Relaxed);
+            fresh.import_relations(BTreeMap::from([("probe".to_string(), rows)])).expect("rows");
+            LIVE.load(Relaxed).wrapping_sub(before) as i64
+        };
+        let nulls = held(&|_| DataValue::Null);
+        let columns = all.headers.iter().enumerate();
+        let columns: BTreeMap<_, _> = columns.map(|(i, name)| (name.clone(), held(&|row| row[i].clone()) - nulls)).collect();
+        json!({"rows": all.rows.len(), "bytes": columns})
+    }
     fn stored(&self) -> Value {
         let kept = db_kept_rows(&self.state.db);
         let file = tempfile::tempdir().unwrap();
@@ -601,7 +636,7 @@ async fn main() {
     let plan = plan(name);
     let repeats = if ["ploke", "ash", "syn", "tokio"].contains(&name.as_str()) { 7 } else { 21 };
     COUNT.store(counts, Relaxed);
-    let mut out = json!({"version": env!("CARGO_PKG_NAME"), "what": what, "mode": mode, "plan": name, "base_mb": held("VmRSS:") as f64 / 1e6});
+    let mut out = json!({"version": env!("CARGO_PKG_NAME"), "what": what, "mode": mode, "plan": name, "dims": vector_size(), "no_index": std::env::var_os("CMP_NO_INDEX").is_some(), "base_mb": held("VmRSS:") as f64 / 1e6});
     match what.as_str() {
         "stages" => {
             let m = Meter::start();
@@ -751,6 +786,7 @@ async fn main() {
             out["tables"] = app.table_bytes();
             out["rows"] = app.rows();
             out["repeats"] = app.repeats();
+            out["columns"] = json!({"macro_call": app.column_bytes("macro_call")});
             drop(app);
             if name != "ploke" && name != "ash" {
                 let app = App::new(&root, true);

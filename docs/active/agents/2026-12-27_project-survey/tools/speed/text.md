@@ -99,17 +99,37 @@ only takes modules, `use` lines, macro definitions and macro calls. (3) Import t
 
 ### d. What merged adds to that
 
-Found by comparing `36d9916a0` (lanes types, items, links, app, review, values, truth, related, derives) with nomon. Only `ploke` and `ash` lose clearly in time: they have the most derives.
+Found by comparing nomon with `36d9916a0`, `5f04faa39`, `b1b8e59d9` and with `515700b61`, which is `b1b8e59d9` with the lanes `cache` and `pace` (column `fast`). The packages with many derives lose, `ploke` and `ash`.
 
-| | nomon | merged | Cause |
-|---|---|---|---|
-| `ploke`: first index without vectors | 5.3 s | 12.3 s | 4.9 s more in parsing, about 2 s more after it |
-| `ploke`: made items | 5,130 | 29,670 | The impls of built-in derives and their methods |
-| `ploke`: graph in memory | 141 MB | 220 MB | `type_user` +13, `type_use` +12, `macro_call` +7, `named_type` +6, `crate_ids` +6, and others |
-| `ash`: graph in memory | 81 MB | 122 MB | The same: `type_user` +11, `type_use` +5 |
+| `ploke` | nomon | wren | `36d9916a0` | `5f04faa39` | `b1b8e59d9` | `515700b61` |
+|---|---|---|---|---|---|---|
+| First index without vectors, s | 5.4 | 9.4 | 12.3 | 13.7 | 13.6 | 8.8 |
+| Scan of the largest crate, s | 2.8 | 3.4 | 4.7 | 6.5 | 6.0 | 4.9 |
+| Scan of a small crate, ms | 15 | 312 | 17 | 498 | 491 | 507 |
+| Edges of an item, ms | 13 | 634 | 13 | 622 | 548 | 568 |
+| Peak memory, MB | 463 | 455 | 703 | 771 | 768 | 781 |
+| Graph in memory, MB | 141 | 155 | 220 | 238 | 238 | 248 |
 
-**Parsing.** The name of a derive is looked up in the dependencies, as that of a macro is. Each crate of a workspace does that for itself. Counted with a line of output in a copy of both versions, for one index of `ploke`: nomon
-reads a dependency 20 times (504 files), merged 123 times (2,566 files). `serde_core`, `serde` and `serde_derive` are read 16 times each. Summed over threads, all reads take 7.8 s (nomon 0.7), of which these three take 4.5 s. The first proposal of
-part c, to keep what was read, for all crates of a workspace and between scans, removes this too, and is worth the most.
+**Parsing, repaired in `515700b61`.** The name of a derive is looked up in the dependencies, as that of a macro is, and each crate of a workspace did that for itself. Counted with a line of output in a copy, for one index of `ploke`: nomon
+read a dependency 20 times (504 files), `36d9916a0` 123 times (2,566 files), of these `serde_core`, `serde` and `serde_derive` 16 times each. Parsing and merging the files took 3.2 s in nomon's version, 8.1 s in `b1b8e59d9`, 3.3 s in `515700b61`.
+In `objc2-quartz-core` the scan after an edit went from 4.7 to 2.2 s. What is left there is the expansion of its own 8,473 calls (1.7 s).
 
-**`type_user`** is the price of the fast question about related types (`ploke`: 42 s in nomon's version, 22 ms in wren's, 8 ms in merged). It is smaller than the three mirror tables of wren's version together (13 against 25 MB).
+**Gaps, open.** `macro_calls::gaps` reads all macro calls that are not expanded, 4,172 in `ploke`, in 0.41 to 0.44 s. The tool for edges calls it for each question (three quarters of its 0.55 s), and each scan does so once in `users_to_read_again` (0.40 of 0.5 s for a small crate). `ash` has almost none, and its
+edges take 13 ms. Proposal: `gaps_in` starts from the item and goes down; `users_to_read_again` asks only for the causes `NotInPackage` and `Unreadable`, since it skips the others after loading them.
+
+**More rows.** `ploke` has 1,058,486 rows in `b1b8e59d9`, nomon's version 608,053 (1.74 times). Impls: 3,621 to 18,100, nearly all from derives. Mean of 3 runs of a copy with timers, `ploke`, ms:
+
+| | nomon | `515700b61` |
+|---|---|---|
+| First index: make rows | 916 | 2,303 |
+| First index: compare with the stored crate | 425 | 840 |
+| First index: import into the database | 882 | 1,655 |
+| First index: links between packages | - | 150 |
+| Scan of the largest crate: make rows | 415 | 1,064 |
+| Scan of the largest crate: compare | 1,279 | 2,263 |
+| Scan of the largest crate: links between packages | - | 43 |
+| Scan of the largest crate: `users_to_read_again` | - | 412 |
+
+@@ROWS@@
+
+**`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).

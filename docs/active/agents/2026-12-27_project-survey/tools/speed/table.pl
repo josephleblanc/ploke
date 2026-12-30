@@ -1,15 +1,17 @@
-# table.pl <jsonl>... : the table in Markdown, medians of all runs. The last two columns: how much more merged and fast need
-# than the better of nomon and wren. SPREAD=1 adds the lowest and highest value, SUMMARY=1 the main lines only, ONLY="nomon fast" those versions.
+# table.pl <jsonl>... : the table in Markdown, medians of all runs. The last column: how much more merged needs
+# than the better of nomon and wren. ONLY with another name of `prepare.sh` adds a column for it. SPREAD=1 adds the lowest and highest value, SUMMARY=1 the main lines only, ONLY="nomon merged" those versions.
 use JSON::PP; use strict; use warnings; no warnings 'uninitialized'; my (%d, @order, %seen, %rows, %bytes, %groups, %repeats);
-my @V = grep{ my $v=$_; !$ENV{ONLY} || grep{$_ eq $v}split " ",$ENV{ONLY} } qw(start nomon wren merged fast);
+my @V = split " ",$ENV{ONLY}||"start nomon wren merged"; my @W = grep{!/^(start|nomon|wren)$/}@V; my @to = map{"$_ to the better"}@W;
 sub put { my ($p,$k,$v,$x)=@_; return unless defined $x; push @order,[$p,$k] unless $seen{$p}{$k}++; push @{$d{$p}{$k}{$v}},$x }
 my @code=qw(const enum function macro module static struct trait type_alias union method assoc_const assoc_type);
 for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unless /^\{/; my $j=eval{decode_json($_)} or next;
   (my $v=$j->{version})=~s/^cmp-//; my ($p,$what,$mode)=@$j{qw(plan what mode)};
+  # Runs with another setting are packages of their own in the table.
+  $p.=", vectors of $j->{dims}" if ($j->{dims}||384)!=384; $p.=", no vector index" if $j->{no_index};
   if ($what=~/^(actions|store)$/ && $mode eq 'time') {
     my $i=$j->{index}; my $s=$i->{spans}; my ($r,$b)=($s->{'Indexer::run'},$s->{process_batch}//$s->{embed_batch});
     if ($what eq 'actions') { put($p,'index until search ready, ms',$v,$r->{to});
-      put($p,'- collect items, ms',$v,$b->{to}-$r->{from}-$b->{ms}); put($p,'- vectors, ms',$v,$b->{ms}); put($p,'- keyword index, ms',$v,$r->{to}-$b->{to});
+      my $c=$s->{next_batch}{ms}; put($p,'- collect items, ms',$v,$c); put($p,'- vectors, ms',$v,$b->{to}-$r->{from}-$c); put($p,'- keyword index, ms',$v,$r->{to}-$b->{to});
       put($p,'index, CPU ms',$v,$i->{cpu_ms});
     } else { put($p,'index without vectors, ms',$v,$i->{ms}); put($p,'- keyword index, ms',$v,$j->{keyword_index}{ms}) }
     put($p,'index: peak memory, MB',$v,$i->{peak_mb}); put($p,'index: memory at rest, MB',$v,$i->{rest_mb});
@@ -17,7 +19,7 @@ for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unles
       if ($e->{unseen}) { put($p,"$k until search is current, ms",$v,'unseen'); next }
       put($p,"$k until search is current, ms",$v,$e->{scan}{ms}+($e->{refresh}{spans}{'Indexer::run'}{to}//$e->{keyword_index}{ms}));
       put($p,"- $k: scan, ms",$v,$e->{scan}{ms}); }
-    for my $q (['lookup','lookup'],['edges_tool','edges'],['near_small','neighbours, small file'],['near_large','neighbours, large file'],['related','related types of 12 hits'],['keyword','keyword search'],['all_gaps','(part) all gaps']) {
+    for my $q (['lookup','lookup'],['edges_tool','edges'],['near_small','neighbours, small file'],['near_large','neighbours, large file'],['related','related types of 12 hits'],['keyword','keyword search'],['meaning','search by meaning'],['all_gaps','(part) all gaps']) {
       put($p,"question: $q->[1], ms",$v,$j->{questions}{$q->[0]}{ms}) if $j->{questions} }
     put($p,'saved file'.($what eq 'store'?' without vectors':'').', MB',$v,$j->{stored}{backup_mb});
   } elsif ($what eq 'stages') { for (qw(parse link store)) { put($p,"step: $_, ms",$v,$j->{$_}{ms}) if $mode eq 'time';
@@ -34,16 +36,16 @@ for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unles
       else { put($p,"after $n edits: live memory, MB",$v,$e->{held}{live_mb}) } } }
 }}
 sub med { my @x=@{$_[0]||[]}; return undef unless @x; return 'unseen' if grep{$_ eq 'unseen'}@x; @x=sort{$a<=>$b}@x; @x%2?$x[$#x/2]:($x[$#x/2]+$x[@x/2])/2 }
-# How much more merged and fast need than nomon or wren, whichever needs less. Not for a version that has no answer.
+# How much more the versions of the last columns need than nomon or wren, whichever needs less. Not for a version that has no answer.
 sub better { my $x=shift; my ($low)=sort{$a<=>$b}grep{defined&&$_ ne 'unseen'&&$_>0}map{med($x->{$_})}qw(nomon wren);
-  map{my $m=med($x->{$_}); !defined $m||$m eq 'unseen'||!$low?'-':sprintf('%+.0f%%',100*($m/$low-1))}qw(merged fast) }
+  map{my $m=med($x->{$_}); !defined $m||$m eq 'unseen'||!$low?'-':sprintf('%+.0f%%',100*($m/$low-1))}@W }
 sub num { my $n=shift; return '-' unless defined $n; return $n if $n eq 'unseen'; abs($n)>=1000?do{my$t=sprintf('%.0f',$n);1 while $t=~s/^(-?\d+)(\d{3})/$1,$2/;$t}:abs($n)>=100?sprintf('%.0f',$n):abs($n)>=1?sprintf('%.1f',$n):sprintf('%.3f',$n) }
 sub cell { my $x=shift; my $m=num(med($x)); return $m unless $ENV{SPREAD}&&@{$x||[]}>1&&$m ne 'unseen'; my @s=sort{$a<=>$b}@$x; "$m (".num($s[0])."-".num($s[-1]).")" }
-my @all=qw(semver petgraph syn tokio serde serde_core anstream toml_edit objc2-quartz-core ash ploke); my %plans=map{$_=>1}map{$_->[0]}@order;
+my %plans=map{$_=>1}map{$_->[0]}@order; my @all=map{my $n=$_; grep{/^\Q$n\E(,|$)/}sort keys %plans}qw(semver petgraph syn tokio serde serde_core anstream toml_edit objc2-quartz-core ash ploke);
 if ($ENV{SUMMARY}) { for my $m (["index until search ready, ms","index without vectors, ms"],["edit until search is current, ms"],["index: peak memory, MB"],["index: memory at rest, MB"],["space: graph in memory, MB"],["space: graph in a file, MB"],["space: code items"]) {
-    print "\n**$m->[0]**\n\n| ".join(" | ","",@V,"merged to the better","fast to the better")." |\n|---".("|---"x(@V+2))."|\n";
+    print "\n**$m->[0]**\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
     for my $p (grep{$plans{$_}}@all) { my ($k)=grep{$d{$p}{$_}}@$m or next; my $x=$d{$p}{$k}; my @c=better($x); print "| `$p`",($k=~/without/?" without vectors":"")," | ",join(" | ",(map{cell($x->{$_})}@V),@c)," |\n" } } exit }
-for my $p (grep{$plans{$_}}@all) { print "\n### `$p`\n\n| ".join(" | ","",@V,"merged to the better","fast to the better")." |\n|---".("|---"x(@V+2))."|\n";
+for my $p (grep{$plans{$_}}@all) { print "\n### `$p`\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
   for (grep{$_->[0] eq $p}@order) { my $k=$_->[1]; my $x=$d{$p}{$k}; my $cmp=join " | ",better($x);
     print "| $k | ",join(' | ',(map{cell($x->{$_})}@V),$cmp)," |\n" }
   if (my $t=$bytes{$p}) { my %all; for my $v (keys %$t) { $all{$_}{$v}=$t->{$v}{$_} for grep{$t->{$v}{$_}[1]=~/^-?\d+$/}keys %{$t->{$v}} }
