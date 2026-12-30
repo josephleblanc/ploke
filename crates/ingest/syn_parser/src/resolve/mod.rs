@@ -1,6 +1,7 @@
 mod assoc_types;
 mod error;
 pub mod id_resolver;
+pub mod impls;
 mod logging;
 pub(crate) mod module_files;
 pub mod module_tree;
