@@ -197,6 +197,123 @@ An outsider's first question would be "why not read rustc's own result (MIR)?" I
 done and correct. The price is a compiler of a fixed version, its memory, and running macros
 before the check. If that is refused, 11 becomes the most important item on this list.
 
+# Part 2: compared with what we do
+
+Written after reading the designs. **In short: the design is that of the textbooks nearly everywhere,
+and the testing against rustc is better than in most published tools. What was found late are
+two orders of work (signatures, build features) and one question about the question itself: we ask
+"what does this function reach?" where the check needs only "does it step outside wrongly?"**
+
+## 2.1 The table
+
+*same*; *reason* = different with a good reason; *no reason* = different without one; *missing*.
+
+| Point of part 1 | What we do | |
+|---|---|---|
+| 0 Inputs equal the build | Members are read with their own default features, the build turns on more | **no reason** (4) |
+| 1, 2 Parse, names, macros | Fixpoint for each package, links between packages after it, marks for what is missing | same |
+| 3 Signatures first | Yes for our packages and `std`; not yet for the other packages | **missing** (3) |
+| 4 Impl table complete, or a mark | `All` or `AtLeast` with the cause | same |
+| "None" only from complete layers | A third state, *withheld*: rustc knows this type, we do not. It decides nothing | same; the best answer to this trap that I know |
+| 5 Types in a body | rustc's way: expected types inwards, open questions in a list, closures last | same, begun |
+| E Hidden types of `impl Trait` | A question of its own | same |
+| 6 Hidden calls | No lowered form; a list of *sites* from the tree, each kind named, an error if a part was not visited | reason: rustc's form needs all types first |
+| Drops | Every type of which the body has a value, no scopes | reason: a forgotten scope rule would hide a door |
+| 7 Summary with holes, frozen code | Steps, and pairs (own parameter, item of a trait); a file for each package | same |
+| 7 The same for our own generics | One version for each set of types (proposal) | **no reason** (6) |
+| 7 One form of summary | Three: rows `body`, `Facts` of the check, records of `std` | **no reason**, shrinking (7) |
+| G Who is behind `dyn` | All impls first, later only types that become this `dyn` | same (CHA, then RTA) |
+| Mention = use | Closures: maker charged **and** caller open. `dyn`, `Drop`: caller only | **no reason** (2) |
+| No points-to | None | same |
+| 9 Groups, backwards search | Tarjan's groups, one pass | same |
+| 9 What is asked | What each function reaches, through all others | **missing**: the local form (1) |
+| Updates: when to type again | "An edit stays in its body", but no key says when that holds | **missing** (5) |
+| `std`: where to draw the line | 181 foreign names judged by hand, compiled code shows that the list of doors is whole | reason: better than my 1.4, which only trusts |
+| Code that runs in the build, `unsafe`, `Cargo.toml` | B1 to B4, U1, R7: refused, protected or recorded once. Not built | same |
+| Superset test against rustc | MIR, machine code, small programs that were run | same, stronger than 1.5 |
+
+## 2.2 What to change, most important first
+
+**1. Check only the step that leaves unprotected code.** *Missing.* If every unprotected function is
+checked, a call from one to another needs no answer: the other one is checked too. A door can
+only be reached by some *first step* from unprotected code to (a) a door, (b) an outside
+function that reaches one, (c) a protected function that is not an entry point. So each
+function is judged by its own steps. This is how effect systems check purity (memory), and
+part 1 did not see it either. It stands in `design-bodies-independent.md` ("Calls between
+editable functions need no walk"). It was not taken over, and I found no reason why.
+- *An open call shrinks too:* `x.area()` with unknown `x` matters only if some function
+  called `area` is (a), (b) or (c). The same for `*x`, `?`, `T::area()`: is there any bad impl of that item?
+- *Cost now:* one open call spoils all functions above it: 32,236 of 34,849 pieces are "can't
+  tell". How many have an open call *of their own* is not in the documents; `check-reach` has it.
+- *Cost later:* types of our own code would have to be complete before anything is allowed, and
+  each edit needs the whole graph. Locally, an edit needs its own bodies.
+- *A hint of the size:* my text search finds 134,099 `.name(` in `crates/` without test folders.
+  6,605 (5%) share a name with the list, 5,728 of them only with `get` and `join`, free functions there.
+  Not counted: outside functions that *lead to* a door. Of those in packages 52% do if methods are joined
+  by name, 2% without methods. **So types inside outside packages are worth more than the last ones in ours.**
+- *Condition:* no piece may be missing, and all are checked. *Cheap:* yes, a second verdict from the
+  same `Facts`. The present one stays for "show the way".
+
+**2. Charge the one who makes a value, not also the one who runs it.** *No reason.* A closure, a
+function pointer, a `dyn` or a value with a `Drop` was made somewhere. If making counts as using,
+as in rustc's collector, then the call through a pointer needs no answer. `design-call-graph.md`
+plans it so. `check-reach` charges the maker of a closure or function value and leaves the caller open
+as well; for `dyn` and `Drop` it has only the caller. The design for `std` keeps the caller open too.
+- *The reason given* (`design-runs-independent.md`, way C): the wrong function gets the blame. That
+  matters for a message, not for refusing a child: if unprotected code made it, the child is refused.
+- *Cost now:* up to 101 of 1,457 functions of `std` stay open for this. *Later:* "everything that
+  logs runs every logger", one bad `dyn Error` spoils each `io::Error`, and sets of all that became a `dyn` have to be kept.
+- *Condition, for the owner:* protected code that hands out such a value has opened a door with it.
+  Each such place must be named like an entry point. `unsafe` stays refused.
+- *Cheap* now; not after those sets are built.
+
+**3. Signatures of all packages before types in bodies.** *Missing, planned as step 1.* 57% of the
+method calls wait for it. Cheap: the form exists for `std`. Until then, numbers about types in bodies say little.
+
+**4. Read what is built.** *No reason.* 185 functions, 723 methods and 811 impls are compiled and not
+in the graph; two of four test programs were "clear" wrongly. It is a gap now, which costs 644
+pieces, and it changes signatures, so it comes *before* 3 is measured. Cheap; waits for the owner (question 26).
+
+**5. A key for "type this body again".** *Missing.* Types of all bodies are estimated at 24 to 50 s of one
+core, one body at 2 ms. The independent design had it: a fingerprint of the signatures and impls
+that a package shows; the same key, the same types. Even one for each package is enough at first.
+Cheap while no types are stored, and it belongs into the package files of 3.
+
+**6. Do not build versions for each caller yet.** `design-parameters-by-caller.md` compares six ways, but
+not the holes that the outside code gets. Holes give each caller its own answer too, with 2,937
+summaries in place of 8,381 versions for `ploke`. And after 1, `T::area()` asks only for bad impls. It aims at
+641 of 3,734 functions; measure what 1 leaves of them. Nothing is built, so nothing is lost.
+
+**7. One form for "what a function does".** The step from text to tree is under way. Then let `Facts`
+and the records share one `Step`. Now it costs doubts that are judged twice (repairs 1 and 2 in the
+gap list); later two formats and two walkers.
+
+## 2.3 Leave alone
+
+- One body at a time, only from signatures, in parallel. Unification in rustc's order.
+- `Answer`, gaps with a cause, *withheld*, "nothing in silence". These are the invariants of 1.4.
+- No points-to analysis, no following of values, no control flow for drops.
+- Steps and not bodies for outside code; a file named by the hash of its inputs, made by the parent.
+- Groups for cycles. Panic and allocator as edges that a program has once (683 to 40 functions of `std`).
+- Derives as text that equals rustc's, recorded answers for procedural macros, and all the judges.
+
+## 2.4 Expensive to turn back in some weeks
+
+1. **What "clear" means.** Lists, reports, test programs and the owner's reading grow around it. Settle 1 and 2 first.
+2. **The form of the package files**, once `std` and 500 packages are written and judged in it.
+3. Sets for `dyn` and versions for each caller, if built. Types stored without a key (5).
+
+Cheap to turn back: IDs in bodies (private, 1.1 s and 114 MB), how a body is typed, `check-reach` itself.
+
+## 2.5 Least sure
+
+- How many outside functions still lead to a door once their bodies have types. Findings 1 and 2 gain
+  much if it is near the 2%, little if near the 52%. **Cheapest test:** the machine code that `--binary` reads
+  has the true answer for the outside functions in `ploke`. Take the names of the bad ones, and count
+  the calls of ours with these names. No new analysis is needed.
+- I built and ran nothing, and read code only in `xtask/src/reach` and parts of the type step. Findings 1
+  and 2 are arguments. They have to pass the test programs before anybody relies on them.
+
 # Sources
 
 All opened on 2026-12-30. Free to read.
