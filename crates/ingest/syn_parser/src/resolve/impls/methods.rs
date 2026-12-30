@@ -461,6 +461,14 @@ fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
     path
 }
 
+/// Whether nothing is known of this type, or of the one behind this reference.
+fn is_anything(own: &Ty) -> bool {
+    match own {
+        Ty::Reference(_, inner) => is_anything(inner),
+        own => matches!(own, Ty::Open(_)),
+    }
+}
+
 /// Whether a value of this type, or behind this reference, has no other type. Not so for `T`, `impl Shape` and `dyn Shape`.
 fn is_concrete(own: &Ty) -> bool {
     match own {
@@ -815,9 +823,12 @@ impl<'a> Impls<'a> {
             return Ok(self.with_names(found, site, &steps, &[]));
         }
 
-        let candidates = self.candidates(site, &mut solver, &steps.types, &mut search)?;
+        // Of a type of which nothing is known, the list would have each method with this name, which is what its end says.
+        let known = steps.types.iter().take_while(|step| !is_anything(step));
+        let known = &steps.types[..known.count()];
+        let candidates = self.candidates(site, &mut solver, known, &mut search)?;
         search.has_all_foreign(&candidates, self);
-        for (at, step) in steps.types.iter().enumerate() {
+        for (at, step) in known.iter().enumerate() {
             let mut by: Vec<Adjust> = vec![Adjust::Deref; at];
             if at > 0
                 && matches!(step, Ty::Slice(_))
@@ -909,8 +920,11 @@ impl<'a> Impls<'a> {
         for key in bounds.filter(|key| matches!(key, TraitKey::Outside { .. })) {
             add(false, self.path_of(key));
         }
+        // If nothing is known of a type, its end says more than all imported names that can be a trait.
+        let is_open = steps.types.iter().any(is_anything);
         for doubt in &site.unread {
             match doubt {
+                Doubt::Names(_) if is_open => {}
                 Doubt::Names(path) => add(false, path.clone()),
                 doubt => gaps.push(doubt.clone()),
             }
