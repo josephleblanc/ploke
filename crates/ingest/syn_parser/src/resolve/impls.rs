@@ -47,16 +47,19 @@ mod methods;
 mod scopes;
 mod solve;
 mod ty;
+mod written;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod, Reach, Runs,
-    Steps,
+    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
+    Runs, Unlisted,
 };
+
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
+pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImplKey {
@@ -515,7 +518,7 @@ impl<'a> Impls<'a> {
             let functions = graph.functions().iter();
             impls.functions.extend(functions.map(|n| (n.id, n)));
             for node in graph.traits() {
-                impls.methods.add_trait(node.id, &node.methods);
+                impls.methods.add_trait(node);
             }
         }
         let nodes = graphs.iter().flat_map(|graph| graph.impls());
@@ -542,17 +545,8 @@ impl<'a> Impls<'a> {
                 assoc,
             };
             if let Some(of_trait) = &def.of_trait {
-                for method in &node.methods {
-                    let is_known = match &of_trait.key {
-                        TraitKey::Own(_) => true,
-                        TraitKey::Std(id) => impls.links.known.method(*id, &method.name).is_some(),
-                        TraitKey::Outside { .. } => false,
-                    };
-                    if !is_known {
-                        let key = of_trait.key.clone();
-                        impls.methods.add_foreign(node.id, method, key);
-                    }
-                }
+                let known = impls.links.known;
+                impls.methods.add_foreign(node, &of_trait.key, known);
             }
             impls.places.insert(node.id, impls.own.len());
             impls.index(&def);
@@ -801,7 +795,7 @@ impl<'a> Impls<'a> {
             Doubt::Consts(..) => "constants".to_string(),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
             Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
-                let missed = self.links.unlinked.get(id);
+                let missed = id.and_then(|id| self.links.unlinked.get(&id));
                 let missed = missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside));
                 format!("trait without one path: {missed:?}")
             }
@@ -818,6 +812,7 @@ impl<'a> Impls<'a> {
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
+            Doubt::NothingFits => "nothing fits".to_string(),
         }
     }
 

@@ -12,7 +12,7 @@ use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens;
 
 use super::{
-    ImplDef, ImplKey,
+    ImplDef, ImplKey, Missing,
     ty::{Arg, AssocOf, Const, Goal, Leaf, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::resolve::unresolved::BUILTIN_TYPES;
@@ -229,6 +229,20 @@ impl KnownType {
             Some(alias) => alias.replace(&|leaf| put_in(&self.params, &args, &leaf)),
             None => Ty::Item(TypeKey::Std(self.key), args),
         })
+    }
+
+    /// The same, where `missing` says what the parameters after `args` are.
+    pub(super) fn with_missing(&self, mut args: Vec<Arg>, missing: Missing) -> Option<Ty> {
+        for param in self.params.iter().skip(args.len()) {
+            if missing == Missing::Default && param.default.is_some() {
+                break;
+            }
+            args.push(match param.is_const {
+                true => Arg::Const(Const::Written("_".to_string())),
+                false => Arg::Type(Ty::Open(None)),
+            });
+        }
+        self.with(args)
     }
 
     pub(super) fn parts_with(&self, args: &[Arg]) -> Vec<Ty> {

@@ -6,7 +6,6 @@
 //!
 //! Items, types and code are three worlds of IDs: no ID here is a `NodeId` or `TypeId`. Only the lowering can make one, when
 //! it has seen that syntax, so a [`MethodCallId`] is proof of a method call. How they are made is in [`ids`] alone.
-
 //!
 //! Each walk over the tree is a `match` without a last arm for the rest, so that a new kind cannot be forgotten.
 
@@ -95,7 +94,6 @@ impl<I: Copy + Ord, T, P> List<I, T, P> {
 }
 
 /// The code of one owner.
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
     pub owner: BodyOwnerId,
@@ -107,14 +105,12 @@ pub struct Code {
     /// The attributes in the code that can change it in a way that is not in the tree: macros, those of nightly Rust, and
     /// those that nothing here knows. Also in code that a `cfg` leaves out.
     pub attributes: Vec<BodyPlace>,
-
     pub exprs: List<ExprId, Expr, ExprPlace>,
     pub pats: List<PatId, Pat, BodyPlace>,
     pub locals: List<LocalId, Local>,
     pub types: List<TypeRefId, TypeRef>,
     pub blocks: List<BlockId, Block, BodyPlace>,
     pub paths: List<PathId, Path, BodyPlace>,
-
     pub calls: List<CallId, Call>,
     pub method_calls: List<MethodCallId, MethodCall>,
     pub operators: List<OperatorId, Operator>,
@@ -141,7 +137,6 @@ impl Code {
             root: Root::Unread,
             unread: Vec::new(),
             attributes: Vec::new(),
-
             exprs: List::default(),
             pats: List::default(),
             locals: List::default(),
@@ -333,7 +328,6 @@ pub enum Expr {
     Operator(OperatorId),
     /// `&&` and `||`, which are part of the language and call nothing.
     Lazy(LazyOp, ExprId, ExprId),
-
     /// `Lamp { on: true, ..rest }`
     Struct {
         path: PathId,
@@ -449,7 +443,6 @@ pub enum Literal {
     Bytes,
     CText,
     Byte(u8),
-
     Char(char),
     /// `0x10u8` has the digits `16`.
     Int {
@@ -502,7 +495,6 @@ pub enum Pat {
         has_end: bool,
     },
     Typed(PatId, TypeRefId),
-
     /// `_`
     Wild,
     /// `..`
@@ -609,7 +601,6 @@ pub struct Item {
     pub name: Option<Name>,
     /// Each adds an impl.
     pub derives: Box<[PathId]>,
-
     pub generics: Generics,
     pub kind: ItemKind,
 }
@@ -629,7 +620,6 @@ pub enum ItemKind {
     },
     Enum(Box<[Variant]>),
     Union(Box<[Field]>),
-
     /// A type alias, also in a trait or impl, where it can have no type.
     Type {
         ty: Option<TypeRefId>,
@@ -673,7 +663,6 @@ pub struct Variant {
 pub struct Function {
     pub is_async: bool,
     pub params: Box<[Param]>,
-
     pub output: Option<TypeRefId>,
     pub body: Option<ExprId>,
 }
@@ -714,10 +703,8 @@ impl Code {
             unread,
             attributes,
             exprs,
-
             pats,
             locals: _,
-
             types: _,
             blocks,
             paths,

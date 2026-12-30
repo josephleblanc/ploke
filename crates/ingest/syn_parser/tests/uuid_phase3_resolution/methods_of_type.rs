@@ -3,15 +3,16 @@
 
 use std::process::Command;
 
+use ploke_core::Answer;
 use syn_parser::{
     parser::{
         ParsedCodeGraph,
         graph::GraphAccess,
-        nodes::{ItemSpan, TypeDefNode},
+        nodes::{ItemSpan, MethodNode, TypeDefNode},
     },
     resolve::impls::{
-        CodeOwner, Declared, FieldLookup, Goal, Impls, Lookup, Method, Runs, TraitKey, TraitRef,
-        Ty, impls_of_trees,
+        Arg, AssocId, Candidates, CodeOwner, Declared, Doubt, FieldLookup, Goal, Impls, Method,
+        Runs, TraitKey, TraitRef, Ty, Unlisted, impls_of_trees,
     },
 };
 
@@ -87,16 +88,20 @@ fn check(lib: &str, asked: &[&str]) {
             let outputs = methods.iter().map(|method| shown(&graph, &method.output));
             outputs.collect::<Vec<_>>().join(" ")
         };
-        let answer = match impls
-            .method(&site, &ty_of_ask, name, &[])
-            .expect("an answer")
-        {
-            Lookup::One(method) => shown(&graph, &method.output),
-            Lookup::OneOf { methods, .. } => format!("one of {}", text(&methods)),
-            Lookup::Unknown { methods, .. } => format!("? {}", text(&methods)).trim().to_string(),
-            Lookup::Outside(_) => "outside".to_string(),
-            Lookup::None => "none".to_string(),
+        let found = impls.method(&site, &ty_of_ask, name, &[]);
+        let answer = match found.expect("an answer") {
+            Answer::All(all) => match (all.one(), &all.methods[..]) {
+                (Some(method), _) => shown(&graph, &method.output),
+                (None, []) => "outside".to_string(),
+                (None, methods) => format!("one of {}", text(methods)),
+            },
+            Answer::AtLeast(some) if some.gaps() == [Doubt::NothingFits] => "none".to_string(),
+            Answer::AtLeast(some) => {
+                let found = text(&some.found.methods);
+                format!("? {found}").trim().to_string()
+            }
         };
+
         let listed = expected.split('/').next().expect("an answer");
         if answer != listed {
             wrong.push(format!("{line}, ploke says {answer}"));
@@ -232,8 +237,25 @@ use a::One as _; use b::*; pub struct Four;";
     );
 }
 
+type Meant = Answer<Candidates, Doubt>;
+
+fn is_open(found: &Meant) -> bool {
+    match found {
+        Answer::All(_) => false,
+        Answer::AtLeast(some) => some.gaps() != [Doubt::NothingFits],
+    }
+}
+
+/// The method, if it is the only one and nothing is missing.
+fn one(found: &Meant) -> Option<&Method> {
+    match found {
+        Answer::All(all) => all.one(),
+        Answer::AtLeast(_) => None,
+    }
+}
+
 /// The answer for `x.name()` in the root of the library, and the header of the impl with the method that runs.
-fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
+fn lookup(lib: &str, ty: &str, name: &str) -> (String, Meant) {
     let lib = format!("{lib} pub struct PlokeAsk({ty});");
     let (graph, trees) = parse(&lib);
     let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
@@ -247,16 +269,14 @@ fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
         .type_at(&site, node.fields[0].type_id)
         .expect("a type");
     let found = impls.method(&site, &ty, name, &[]).expect("an answer");
-    let runs = match &found {
-        Lookup::One(method) => match method.runs {
-            Runs::One(id) => Some(id),
-            _ => None,
-        },
+    let runs = match one(&found).map(|method| &method.runs) {
+        Some(Runs::One(id)) => Some(*id),
         _ => None,
     };
+
     let mut homes = graph.impls().iter().filter(|node| {
         let mut methods = node.methods.iter();
-        methods.any(|method| Some(method.id) == runs)
+        methods.any(|method| Some(AssocId::Method(method.id)) == runs)
     });
     let header = homes.next().map(|node| match node.span {
         ItemSpan::Written { place, .. } => lib[place.range()]
@@ -273,21 +293,12 @@ fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
 #[test]
 fn what_a_macro_can_make() {
     let lib = "pub struct Lamp; pub trait Tr { fn a(&self); } impl<T> Tr for T { fn a(&self) {} } http::items!(Lamp);";
-    assert!(matches!(lookup(lib, "Lamp", "a").1, Lookup::Unknown { .. }));
+    assert!(is_open(&lookup(lib, "Lamp", "a").1));
     // It can also make a trait whose method takes `self`, which is before `&self`.
-    assert!(matches!(
-        lookup(lib, "fn(u8)", "a").1,
-        Lookup::Unknown { .. }
-    ));
+    assert!(is_open(&lookup(lib, "fn(u8)", "a").1));
     // Here `Tr` is at the first place, and only `std` can give a `fn` a method of its own.
-    assert!(matches!(
-        lookup(lib, "&'static fn(u8)", "a").1,
-        Lookup::One(_)
-    ));
-    assert!(matches!(
-        lookup(lib, "&'static Lamp", "a").1,
-        Lookup::Unknown { .. }
-    ));
+    assert!(one(&lookup(lib, "&'static fn(u8)", "a").1).is_some());
+    assert!(is_open(&lookup(lib, "&'static Lamp", "a").1));
 }
 
 /// The trait is not in the package, but the method that runs is.
@@ -297,33 +308,36 @@ fn impls_of_foreign_traits() {
     let used = format!("use http::Shine; {lib}");
     let (header, found) = lookup(&used, "&'static Lamp", "shine");
     assert_eq!(header, "impl http::Shine for Lamp");
-    let Lookup::One(method) = found else {
-        panic!("one method");
-    };
+    let method = one(&found).expect("one method");
     assert_eq!(
         method.declared,
         Declared::Outside(["http", "Shine", "shine"].map(String::from).to_vec())
     );
     assert_eq!(method.output, Ty::Builtin("u8"));
     // `http` can have an impl for every type, so this can be one of its methods, but not ours.
-    assert!(matches!(
-        lookup(&used, "Dark", "shine").1,
-        Lookup::Outside(_)
-    ));
+    assert_eq!(
+        outside_names(&lookup(&used, "Dark", "shine").1),
+        "of http::Shine"
+    );
+
     // Another name of the same trait: what runs can be ours.
     let other = format!("use http::prelude::Shine; {lib}");
-    assert!(matches!(
-        lookup(&other, "Lamp", "shine").1,
-        Lookup::Unknown { .. }
-    ));
+    assert!(is_open(&lookup(&other, "Lamp", "shine").1));
     // `http` can have an impl for `&Lamp`, but that comes after ours.
-    assert!(matches!(lookup(&used, "Lamp", "shine").1, Lookup::One(_)));
-    assert!(matches!(
-        lookup(&used, "&'static &'static Lamp", "shine").1,
-        Lookup::Unknown { .. }
-    ));
+    assert!(one(&lookup(&used, "Lamp", "shine").1).is_some());
+    assert!(is_open(&lookup(&used, "&'static &'static Lamp", "shine").1));
     // Not in scope
-    assert_eq!(lookup(lib, "Lamp", "shine").1, Lookup::None);
+    assert_nothing_fits(&lookup(lib, "Lamp", "shine").1);
+}
+
+/// A call that is written means something. So this is no complete answer, which would say that the call runs nothing.
+#[track_caller]
+fn assert_nothing_fits(found: &Meant) {
+    let Answer::AtLeast(some) = found else {
+        panic!("{found:?} is complete");
+    };
+    assert_eq!(some.found, Candidates::default());
+    assert_eq!(some.gaps(), [Doubt::NothingFits]);
 }
 
 /// `Lamp::name` and `<T as Tr>::name` have no steps: the type is that of the impl, and there is no `self`.
@@ -358,14 +372,18 @@ pub struct A(Lamp); pub struct B(Gen<u16>); pub struct C(Gen<bool>); pub fn ask<
         let found = impls
             .item(&site, &type_of(of), of_trait, name, &[])
             .expect("an answer");
-        match found {
-            Lookup::One(method) => match method.output {
+        match one(&found) {
+            Some(method) => match &method.output {
                 Ty::Param(_) => "T".to_string(),
-                output => shown(&graph, &output),
+                output => shown(&graph, output),
             },
-            other => format!("{other:?}"),
+            None => {
+                assert_nothing_fits(&found);
+                "None".to_string()
+            }
         }
     };
+
     assert_eq!(item("A", None, "new"), "u8");
     assert_eq!(item("A", None, "both"), "u8");
     assert_eq!(item("A", Some(&make), "both"), "u16");
@@ -377,22 +395,114 @@ pub struct A(Lamp); pub struct B(Gen<u16>); pub struct C(Gen<bool>); pub fn ask<
     assert_eq!(item("T", None, "make"), "T");
 }
 
+/// What `Asked::name` is, as the text of each item that it can mean. A `_` in the type stands for arguments that nobody wrote.
+fn items(lib: &str, asked: &str, name: &str) -> (bool, Vec<String>) {
+    let lib = format!("{lib} pub struct PlokeAsk({asked});");
+    let (graph, trees) = parse(&lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
+        _ => None,
+    });
+    let node = asks.next().expect("the question");
+    let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
+    let ty = impls.type_at(&site, node.fields[0].type_id);
+    let ty = ty.expect("a type");
+    let found = impls.item(&site, &ty, None, name, &[]).expect("an answer");
+    let Answer::All(all) = found else {
+        panic!("{asked}::{name}: {found:?}");
+    };
+    let (is_one, methods) = (all.one().is_some(), all.methods);
+
+    let mut homes: Vec<(AssocId, &str)> = Vec::new();
+    let text = |span: ItemSpan| match span {
+        ItemSpan::Written { place, .. } => &lib[place.range()],
+        ItemSpan::Made { .. } => panic!("no macros here"),
+    };
+    let of_traits = graph.traits().iter();
+    let of_traits = of_traits.map(|node| (&node.methods, &node.assoc_consts));
+    let of_impls = graph.impls().iter();
+    let of_impls = of_impls.map(|node| (&node.methods, &node.assoc_consts));
+    for (methods, consts) in of_traits.chain(of_impls) {
+        let methods = methods.iter();
+        homes.extend(methods.map(|own| (AssocId::Method(own.id), text(own.span))));
+        let consts = consts.iter();
+        homes.extend(consts.map(|own| (AssocId::Const(own.id), text(own.span))));
+    }
+    let mut all: Vec<_> = methods
+        .iter()
+        .map(|method| {
+            let Runs::One(id) = method.runs else {
+                panic!("{asked}::{name}: {method:?}");
+            };
+            let home = homes.iter().find(|(own, _)| *own == id);
+            home.expect("a home").1.to_string()
+        })
+        .collect();
+    all.sort_unstable();
+    (is_one, all)
+}
+
+/// A const is found as a function is: that of the type first, then those of traits, with the default of the trait.
+#[test]
+fn consts_of_a_type() {
+    let lib = "pub struct Lamp; pub struct Dark; pub struct Gen<T>(T); pub trait Tr { const A: u8 = 1; const B: u8 = 2; }
+impl Tr for Lamp { const A: u8 = 3; const B: u8 = 4; } impl Lamp { pub const B: u8 = 5; } impl Tr for Dark { const B: u8 = 6; }
+impl Gen<u8> { pub const C: u8 = 7; } impl Gen<u16> { pub const C: u8 = 8; }";
+    let one = |asked: &str, name: &str| {
+        let (is_one, mut all) = items(lib, asked, name);
+        assert!(is_one, "{asked}::{name}: {all:?}");
+        all.remove(0)
+    };
+    assert_eq!(one("Lamp", "A"), "const A: u8 = 3;");
+    assert_eq!(one("Lamp", "B"), "pub const B: u8 = 5;");
+    assert_eq!(one("Dark", "A"), "const A: u8 = 1;");
+    assert_eq!(one("Dark", "B"), "const B: u8 = 6;");
+    assert_eq!(one("Gen<u16>", "C"), "pub const C: u8 = 8;");
+    let (is_one, all) = items(lib, "Gen<_>", "C");
+    assert_eq!(
+        (is_one, &all[..]),
+        (
+            false,
+            &["pub const C: u8 = 7;", "pub const C: u8 = 8;"].map(String::from)[..]
+        )
+    );
+}
+
+/// `Gen::new()` for a `Gen<T>`: nobody wrote what `T` is, also not in what the function is asked for.
+#[test]
+fn arguments_that_nobody_wrote() {
+    let lib = "pub struct Gen<T>(T); pub struct Two<T, U>(T, U); pub trait Tr { fn of() -> u8; } impl<T> Gen<T> { pub fn new() {} }
+impl Gen<u8> { pub fn only() {} } impl Tr for Two<u8, u16> { fn of() -> u8 { 1 } } impl Tr for Two<u8, u8> { fn of() -> u8 { 2 } }";
+    let text = |all: &[&str]| all.iter().map(|text| text.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        items(lib, "Gen<_>", "new"),
+        (true, text(&["pub fn new() {}"]))
+    );
+    assert_eq!(
+        items(lib, "Gen<_>", "only"),
+        (true, text(&["pub fn only() {}"]))
+    );
+    assert_eq!(
+        items(lib, "Two<_, u16>", "of"),
+        (true, text(&["fn of() -> u8 { 1 }"]))
+    );
+}
+
 /// `http` is another package. A name that is used as a type is not that of a trait, which could have the method.
+
 #[test]
 fn names_of_other_packages() {
     let answer = |uses: &str| {
         let lib = "pub struct Lamp; pub trait Tr { fn a(&self); } impl Tr for Lamp { fn a(&self) {} } use http::Method;";
         lookup(&format!("{lib} {uses}"), "Lamp", "a").1
     };
-    let Lookup::Unknown { methods, because } = answer("") else {
+    let Answer::AtLeast(some) = answer("") else {
         panic!("`Method` can be a trait");
     };
-    assert_eq!((methods.len(), because.len()), (1, 1));
-    assert!(matches!(answer("pub fn f(x: Method) {}"), Lookup::One(_)));
-    assert!(matches!(
-        answer("pub fn f<T: Method>(x: T) {}"),
-        Lookup::Unknown { .. }
-    ));
+    assert_eq!((some.found.methods.len(), some.gaps().len()), (1, 1));
+    assert!(one(&answer("pub fn f(x: Method) {}")).is_some());
+    assert!(is_open(&answer("pub fn f<T: Method>(x: T) {}")));
 }
 
 /// A method that `std` gives to `Vec` with `&self` comes before one of our trait for `&Vec<_>` too.
@@ -466,13 +576,13 @@ impl Lamp { pub fn into(&self) -> Out3 { Out3 } }";
             .expect("a type");
         impls.method(&site, &ty, name, &[]).expect("an answer")
     };
-    assert!(matches!(answer("Q", "is"), Lookup::Unknown { .. }));
+    assert!(is_open(&answer("Q", "is")));
+
     // `Into::into` takes `self`, so it is before `&self`. rustc asks for the type that it gives, and takes no other method.
     assert_eq!(outside_names(&answer("R", "into")), "of std::convert::Into");
     // Two impls fit, so which one runs is open, but not which method it is.
-    let Lookup::One(method) = answer("R", "a") else {
-        panic!("one method");
-    };
+    let found = answer("R", "a");
+    let method = one(&found).expect("one method");
     assert!(matches!(method.runs, Runs::Open(_)));
 }
 
@@ -512,13 +622,14 @@ pub struct Q1(Gen<Lamp>); pub struct Q2(&'static Box<Lamp>); mod m { pub struct 
         let ty = impls.type_at(&site, id).expect("a type");
         match impls.field(&site, &ty, name).expect("an answer") {
             FieldLookup::One { ty, by } => format!("{} {}", shown(&graph, &ty), by.len()),
-            other => format!("{other:?}"),
+            FieldLookup::Unknown(because) => format!("{because:?}"),
         }
     };
     assert_eq!(field("Q1", "inner"), "Lamp 0");
+
     assert_eq!(field("Q2", "glow"), "u8 2");
-    assert_eq!(field("Q3", "inner"), "None");
-    assert_eq!(field("Q1", "missing"), "None");
+    assert_eq!(field("Q3", "inner"), "[NothingFits]");
+    assert_eq!(field("Q1", "missing"), "[NothingFits]");
 }
 
 /// What can run in `fn ask`, where the type of `x` is known only by a bound, or is `dyn`. Each method is named by the header
@@ -563,7 +674,20 @@ impl http::Shine for Lamp { fn shine(&self) {} }";
             "impl std::fmt::Write for Lamp, outside, above",
         ),
         // Nothing of the package has these.
-        ("T: Iterator", "T", "map", "not ours"),
+        ("T: Iterator", "T", "map", "outside, above"),
+        // An `async` block has no impl, and its code can be ours.
+        (
+            "T",
+            "std::pin::Pin<&mut dyn Future<Output = u8>>",
+            "poll",
+            "outside, without an impl, above",
+        ),
+        (
+            "T: Future<Output = u8>",
+            "std::pin::Pin<&mut T>",
+            "poll",
+            "outside, without an impl, above",
+        ),
         ("T", "Vec<Lamp>", "len", "not ours"),
         (
             "T: http::Shine",
@@ -601,10 +725,14 @@ impl http::Shine for Lamp { fn shine(&self) {} }";
 }
 
 /// `a, b of C, D`: types and traits, and `?` with a reason if there can be more.
-fn outside_names(found: &Lookup) -> String {
-    let Lookup::Outside(of) = found else {
-        panic!("{found:?} is not outside");
+fn outside_names(found: &Meant) -> String {
+    let (all, gaps) = match found {
+        Answer::All(all) => (all, 0),
+        Answer::AtLeast(some) => (&some.found, some.gaps().len()),
     };
+    assert_eq!(all.methods, []);
+    let of = all.outside.as_ref().expect("a method outside");
+
     let text = |paths: &[Vec<String>]| {
         let paths = paths.iter().map(|path| path.join("::"));
         paths.collect::<Vec<_>>().join(", ")
@@ -613,9 +741,13 @@ fn outside_names(found: &Lookup) -> String {
     if !of.traits.is_empty() {
         all = format!("{all} of {}", text(&of.traits));
     }
-    if !of.because.is_empty() {
+    if of.is_any_impl {
+        all += ", any impl";
+    }
+    if gaps > 0 {
         all += " ?";
     }
+
     all.trim().to_string()
 }
 
@@ -659,7 +791,11 @@ fn names_of_methods_outside() {
     let found = impls
         .method(&site, &ty, "write_all", &[])
         .expect("an answer");
-    assert_eq!(outside_names(&found), "of std::io::Write");
+    // Any impl of `Write` can be meant, also one of whoever calls.
+    let method = one(&found).expect("one method");
+    let path = ["std", "io", "Write", "write_all"].map(String::from);
+    assert_eq!(method.declared, Declared::Outside(path.to_vec()));
+    assert!(matches!(method.runs, Runs::Open(_)));
 }
 
 /// `<T as http::Shine>::shine` can be that of `Lamp`, and `<Bulb as http::Shine>::shine` is not in the package.
@@ -685,15 +821,11 @@ pub fn ask<T: http::Shine>(x: T, y: Bulb, z: Lamp) {} pub struct Has<T: http::Sh
         let found = impls.item(&site, &ty.expect("a type"), of_trait, "shine", &[]);
         found.expect("an answer")
     };
-    assert!(matches!(answer(0), Lookup::Unknown { .. }));
+    assert!(is_open(&answer(0)));
     assert_eq!(outside_names(&answer(1)), "of http::Shine");
-    assert!(matches!(
-        answer(2),
-        Lookup::One(Method {
-            runs: Runs::One(_),
-            ..
-        })
-    ));
+    let found = answer(2);
+    let method = one(&found).expect("one method");
+    assert!(matches!(method.runs, Runs::One(_)));
 }
 
 fn can_run(lib: &str, name: &str) -> String {
@@ -705,13 +837,19 @@ fn can_run(lib: &str, name: &str) -> String {
     let ty = impls.type_at(&site, ask.parameters[0].type_id);
     let ty = ty.expect("a type");
     let found = impls.method(&site, &ty, name, &[]).expect("an answer");
-    let methods = match &found {
-        Lookup::Outside(_) => return "not ours".to_string(),
-        Lookup::One(method) => std::slice::from_ref(method),
-        Lookup::OneOf { methods, .. } | Lookup::Unknown { methods, .. } => &methods[..],
-        Lookup::None => panic!("{name} is a method"),
+    let all = match &found {
+        Answer::All(all) => all,
+        Answer::AtLeast(some) => &some.found,
     };
-    let reach = impls.reach(&methods[0]);
+    let Some(method) = all.methods.first() else {
+        assert!(all.outside.is_some(), "{name} is a method: {found:?}");
+        return "not ours".to_string();
+    };
+    let (methods, gaps) = match impls.reach(method) {
+        Answer::All(methods) => (methods, Vec::new()),
+        Answer::AtLeast(some) => (some.found.clone(), some.gaps().to_vec()),
+    };
+
     let header = |span: ItemSpan| {
         let ItemSpan::Written { place, .. } = span else {
             panic!("no macros here");
@@ -722,17 +860,74 @@ fn can_run(lib: &str, name: &str) -> String {
     let of_traits = graph.traits().iter().map(|node| (node.span, &node.methods));
     let of_impls = graph.impls().iter().map(|node| (node.span, &node.methods));
     let homes: Vec<_> = of_traits.chain(of_impls).collect();
-    let mut all: Vec<String> = reach
-        .methods
+    let mut all: Vec<String> = methods
         .iter()
         .map(|id| {
             let mut homes = homes.iter();
-            let home = homes.find(|(_, methods)| methods.iter().any(|own| own.id == *id));
+            let is_it = |own: &MethodNode| AssocId::Method(own.id) == *id;
+            let home = homes.find(|(_, methods)| methods.iter().any(is_it));
+
             header(home.expect("a home").0)
         })
         .collect();
-    all.extend(reach.can_be_outside.then(|| "outside".to_string()));
-    all.extend(reach.can_be_above.then(|| "above".to_string()));
-    all.extend(reach.because.iter().map(|doubt| impls.reason(doubt)));
+    let mut doubts = Vec::new();
+    for gap in gaps {
+        match gap {
+            Unlisted::Outside => all.push("outside".to_string()),
+            Unlisted::WithoutImpl => all.push("without an impl".to_string()),
+            Unlisted::Above => all.push("above".to_string()),
+            Unlisted::Doubt(doubt) => doubts.push(impls.reason(&doubt)),
+        }
+    }
+    all.extend(doubts);
     all.join(", ")
+}
+
+/// A call of what a value holds runs an impl of ours if there is one, and otherwise the code of a closure, a function or an
+/// `async` block, which have no impl. So the list is never complete, also not in a package that nobody uses.
+#[test]
+fn closures_and_async_blocks_have_no_impl() {
+    let lib = "pub fn ask(x: impl Fn(u8), y: &dyn FnMut(u8), z: Box<dyn Future<Output = u8>>, w: impl Shape) {}
+trait Shape {} pub fn give() { ask(|_| (), &mut |_| (), Box::new(async { 1 }), 1u8) }
+struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<u8> { todo!() } }";
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    let reach = |at: usize, name: &str| {
+        let ty = impls.type_at(&site, ask.parameters[at].type_id);
+        let ty = match ty.expect("a type") {
+            Ty::Reference(_, inner) => *inner,
+            Ty::Item(_, args) => match &args[0] {
+                Arg::Type(ty) => ty.clone(),
+                Arg::Const(_) => panic!("a type"),
+            },
+            ty => ty,
+        };
+        let (Ty::Opaque(_, goals) | Ty::Object(goals)) = &ty else {
+            panic!("{ty:?} has no bounds");
+        };
+        let key = goals.iter().find_map(|goal| match goal {
+            Goal::Has(_, of) => Some(of.key.clone()),
+            _ => None,
+        });
+
+        let method = Method {
+            declared: Declared::Outside(vec![name.to_string()]),
+            runs: Runs::Open(key.expect("a trait")),
+            by: Vec::new(),
+            output: Ty::Open(None),
+        };
+        impls.reach(&method)
+    };
+    for (at, name, count) in [(0, "call", 0), (1, "call_mut", 0), (2, "poll", 1)] {
+        let Answer::AtLeast(some) = reach(at, name) else {
+            panic!("{name} is complete");
+        };
+        assert_eq!(some.found.len(), count, "{name}");
+        assert!(some.gaps().contains(&Unlisted::WithoutImpl), "{name}");
+    }
+    // For a trait of ours without an impl there is no value, so nothing runs.
+    assert_eq!(reach(3, "a"), Answer::All(Vec::new()));
 }

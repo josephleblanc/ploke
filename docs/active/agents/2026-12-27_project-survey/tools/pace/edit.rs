@@ -376,6 +376,73 @@ fn edits(db: &Database, known: &KnownPackages, root: &Path, file: &Path, out: &s
     }
     std::fs::write(out, all).unwrap();
 }
+/// One edit after the other, each undone before the next: how many files, item hashes and rows it changes.
+/// `CASES` has lines of `name | file | old text | new text`; no old text puts the new one in front.
+fn cases(db: &Database, known: &KnownPackages, root: &Path, list: &str) {
+    let rows = || {
+        let mut all: std::collections::BTreeMap<String, std::collections::HashSet<String>> =
+            Default::default();
+        let ids = "?[id, root_path] := *crate_context { id, root_path @ 'NOW' }";
+        let ids = db.run_script(ids, Default::default(), cozo::ScriptMutability::Immutable);
+        for id in ids.unwrap().rows {
+            let cozo::DataValue::Uuid(key) = &id[0] else {
+                panic!()
+            };
+            if Path::new(id[1].get_str().unwrap()) != root {
+                continue;
+            }
+            for table in ploke_transform::transform::rows_of_crate(db, key.0).unwrap() {
+                let of_table = all.entry(table.table.clone()).or_default();
+                of_table.extend(table.rows.iter().map(|row| format!("{row:?}")));
+            }
+        }
+        all
+    };
+    scan(db, known, root, &mut String::new());
+    let first = rows();
+    println!(
+        "rows of the package {}",
+        first.values().map(|rows| rows.len()).sum::<usize>()
+    );
+    for case in std::fs::read_to_string(list).unwrap().lines() {
+        let [name, file, old, new] = case.split(" | ").collect::<Vec<_>>()[..] else {
+            panic!("{case}")
+        };
+        let (old, new) = (old.replace("\\n", "\n"), new.replace("\\n", "\n"));
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&old), "{name}");
+        std::fs::write(&path, text.replacen(&old, &new, 1)).unwrap();
+        let mut line = String::new();
+        let change = scan(db, known, root, &mut line);
+        let after = rows();
+        let mut tables = Vec::new();
+        for (table, now) in &after {
+            let new = now.difference(&first[table]).count();
+            let gone = first[table].difference(now).count();
+            if new + gone > 0 {
+                tables.push((new.max(gone), table.as_str(), new, gone));
+            }
+        }
+        tables.sort_by(|a, b| b.cmp(a));
+        let all: usize = tables.iter().map(|table| table.0).sum();
+        let tables: Vec<_> = tables
+            .iter()
+            .map(|(_, table, new, gone)| format!("{table} +{new} -{gone}"))
+            .collect();
+        println!(
+            "== {name}: files {}, hashes of items {}, items removed {}, written {}, rows that differ {all}\n   {}\n   {line}",
+            change.files.len(),
+            change.items.len(),
+            change.removed.len(),
+            change.rows,
+            tables.join(", ")
+        );
+        std::fs::write(&path, text).unwrap();
+        scan(db, known, root, &mut String::new());
+        assert!(rows() == first, "{name}: undone");
+    }
+}
 /// What each table takes: its rows are written into another database.
 fn tables(db: &Database) {
     let rows = db.run_script(
@@ -424,6 +491,9 @@ fn main() {
     println!("{line} {}", resident());
     if std::env::var("TABLES").is_ok() {
         return tables(&db);
+    }
+    if let Ok(list) = std::env::var("CASES") {
+        return cases(&db, &known, &root, &list);
     }
     if let Ok(out) = std::env::var("EDITS") {
         return edits(&db, &known, &root, &file, &out);

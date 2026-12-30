@@ -120,10 +120,11 @@ impl Impls {
     fn site_with(&self, site, traits, outside) -> CodeSite  // the same inside of a block with `use` lines
     fn type_at(&self, site, id) -> Ty                       // a type in a signature or header
     fn self_type(&self, site) -> Option<&Ty>
-    fn steps(&self, site, ty) -> Steps                      // `T`, `*T`, ..
-    fn method(&self, site, ty, name, args) -> Lookup        // `x.name::<args>()` [6]
-    fn item(&self, site, ty, of_trait, name, args) -> Lookup    // `Lamp::name`, `T::name`, `<T as Tr>::name` [7]
-    fn reach(&self, method: &Method) -> Reach               // all that a call of it can run
+    fn steps(&self, site, ty) -> Answer<Vec<Ty>, Doubt>     // `T`, `*T`, ..
+    fn method(&self, site, ty, name, args) -> Answer<Candidates, Doubt>         // `x.name::<args>()` [6]
+    fn item(&self, site, ty, of_trait, name, args) -> Answer<Candidates, Doubt> // `Lamp::name`, `T::name`, `<T as Tr>::name` [7]
+    fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted>          // all that a call of it can run
+
     fn field(&self, site, ty, name) -> FieldLookup          // `x.name`, `x.0` [4]
     fn function_output(&self, id, args) -> Ty               // [3]
     fn method_output(&self, id, subject, args) -> Ty        // [3]
@@ -131,27 +132,33 @@ impl Impls {
     fn hold(&self, known, goals) / holds(&self, known, ty, of_trait)
 }
 
-enum Lookup {
-    One(Method),                    // exactly this one
-    OneOf { methods, because },     // one of these, and nothing else can be meant
-    Unknown { methods, because },   // not complete: `methods` is only what was seen
-    Outside(OutsideMethod),         // no method of this package is declared or runs [1]
-    None,                           // the compiler would refuse it: the type that was given, or ploke, is wrong
+struct Candidates {                 // one of these is meant. `Answer::All`: nothing else can be, and it is never empty
+    methods: Vec<Method>,
+    outside: Option<OutsideMethod>, // one that this package neither declares nor has [1]
+    undecided: Vec<Doubt>,          // what decides which of them it is
 }
+// The gap `Doubt::NothingFits`: the compiler would refuse it, so the type that was given, or ploke, is wrong
+
 struct Method {
     declared: Declared,             // Here(MethodNodeId) or Outside(["std", "clone", "Clone", "clone"]) [2]
     runs: Runs,                     // One(MethodNodeId), Outside, or Open(trait) for `T: Shape` and `dyn Shape`
     by: Vec<Adjust>,                // Deref, Reference { is_mutable }, Slice
     output: Ty,                     // with everything put in that is known; `Ty::Open(None)` for what only the arguments decide
 }
-struct Reach { methods, can_be_outside, can_be_above, because }     // complete if `because` is empty
-struct OutsideMethod { types, traits, because }                     // `Box<Command>.spawn`: std::boxed::Box, std::process::Command
+enum Unlisted {                     // why `reach` is not complete
+    Doubt(Doubt), Outside,          // something cannot be read; one of `std` or of another package
+    Above,                          // an impl in a package that uses this one: ask those members as well
+    WithoutImpl,                    // `Future` and `Fn` of `async` blocks, closures and functions
+}
+struct OutsideMethod { types, traits, is_any_impl }                 // `Box<Command>.spawn`: std::boxed::Box, std::process::Command
 ```
 
+
 **For the check of protected code**, no answer is a likely one:
-- `One` and `OneOf` are complete as to which method is *named*. What *runs* is `reach`. `can_be_above` says that a package which uses this one can have an impl too; ask those members as well.
-- A list of forbidden functions is compared with `types` and `traits` of `OutsideMethod`. If `because` is not empty, the call is unknown.
-- `Unknown` and `None` are unknown.
+- `Candidates` says which method is *named*. What *runs* is `reach`.
+- A list of forbidden functions is compared with `types` and `traits` of `OutsideMethod`.
+- `x.poll()` and `x()` for `x: T`, `impl` or `dyn` can run an `async` block or closure of ours, which no impl lists. Until lane `calls` lists those, `reach` is never complete there.
+
 
 **Before `reach`, one answer was wrong**, found while it was written: `x.clone()` for `x: T, T: Clone` was "none of ours runs", although `impl Clone for Lamp` can. The same for `dyn std::fmt::Write`, for bounds with a trait of another package, and for a default method where a macro call in the impl can make another. The comparison with rustc asks about types without parameters, so it did not see this. The tests `what_can_run` and `paths_with_foreign_traits` do.
 

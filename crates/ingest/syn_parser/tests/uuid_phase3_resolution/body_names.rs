@@ -2,17 +2,22 @@
 
 use std::collections::HashMap;
 
-use syn_parser::parser::bodies::BodyOwnerId;
+use ploke_core::Answer;
+use syn_parser::parser::bodies::{BodyOwnerId, UseKind};
+
+use syn_parser::parser::code::Root;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
+
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyReport, BodyTargetId, resolve_types_and_bodies,
+    BodyCause, BodyReport, BodyTargetId, CodeUse, How, Lead, LeadTo, resolve_types_and_bodies,
 };
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let manifest =
-        format!("[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+    let manifest = format!(
+        "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nderive_more = \"1\"\nserde = \"1\"\n"
+    );
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
@@ -65,43 +70,59 @@ fn starts_of(output: &ParserOutput) -> HashMap<AnyNodeId, usize> {
     starts.into_iter().collect()
 }
 
-/// Every use in code, in order: its text, kind, and the kind and line of the target, or the cause why there is none.
-fn uses_in(edition: &str, text: &str) -> Vec<String> {
+fn parts<'u>(one: &'u CodeUse<'_>) -> (&'u [Lead], &'u [BodyCause]) {
+    match &one.leads {
+        Answer::All(found) => (found, &[]),
+        Answer::AtLeast(more) => (&more.found, more.gaps()),
+    }
+}
+
+/// Every use in code that `is_asked`, in order: its text, kind and what it leads to, items as their kind and line. `any` is
+/// for the items of all impls of a trait, `or` for one of several, and `?` for why there can be more.
+fn uses_of(edition: &str, text: &str, is_asked: impl Fn(UseKind) -> bool) -> Vec<String> {
     let output = parse_in(edition, text);
     let starts = starts_of(&output);
     let line = |start: &usize| text[..*start].matches('\n').count() + 1;
-    let reports = reports(&output);
-    assert!(reports.iter().all(|report| !report.is_unread));
     let mut all = Vec::new();
-    for report in reports {
-        for link in report.links {
-            let id = AnyNodeId::from(link.target);
-            let line = starts.get(&id).map(|start| format!("@{}", line(start)));
-            let target = format!("{}{}", link.target.kind_str(), line.unwrap_or_default());
-            all.push((report.owner, link.place, link.kind, target));
-        }
-        for gap in report.gaps {
-            all.push((
-                report.owner,
-                gap.place,
-                gap.kind,
-                gap.cause.label().to_string(),
-            ));
+    for report in reports(&output) {
+        assert_ne!(report.code.root, Root::Unread);
+        let start = starts[&AnyNodeId::from(report.owner)];
+        for one in report.uses.iter().filter(|one| is_asked(one.kind)) {
+            let (found, gaps) = parts(one);
+            let mut leads: Vec<String> = Vec::new();
+            for lead in found {
+                let to = match &lead.to {
+                    LeadTo::Item(id) => {
+                        let place = starts.get(&AnyNodeId::from(*id));
+                        let line = place.map(|start| format!("@{}", line(start)));
+                        format!("{}{}", id.kind_str(), line.unwrap_or_default())
+                    }
+                    LeadTo::Outside(path) => path.join("::"),
+                    LeadTo::Std(path) => path.to_string(),
+                    LeadTo::InCode => "in the code".to_string(),
+                    LeadTo::Foreign(name) => format!("extern {name}"),
+                };
+                leads.push(match lead.how {
+                    How::One => to,
+                    How::OneOf => format!("or {to}"),
+                    How::AnyImpl => format!("any {to}"),
+                });
+            }
+            leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));
+            let from = start + one.place.start as usize;
+            let written = &text[from..start + one.place.end as usize];
+            let kind = one.kind.as_str();
+            all.push((from, format!("{written} {kind} {}", leads.join(", "))));
         }
     }
-    let mut found: Vec<_> = all
-        .into_iter()
-        .map(|(owner, place, kind, target)| {
-            let start = starts[&AnyNodeId::from(owner)];
-            let (from, to) = (start + place.start as usize, start + place.end as usize);
-            (
-                from,
-                format!("{} {} {target}", &text[from..to], kind.as_str()),
-            )
-        })
-        .collect();
-    found.sort();
-    found.into_iter().map(|(_, line)| line).collect()
+    all.sort();
+    all.into_iter().map(|(_, line)| line).collect()
+}
+
+fn uses_in(edition: &str, text: &str) -> Vec<String> {
+    uses_of(edition, text, |kind| {
+        !matches!(kind, UseKind::Operator | UseKind::Type | UseKind::Impl)
+    })
 }
 
 fn uses(text: &str) -> Vec<String> {
@@ -156,30 +177,33 @@ fn names_of_items_lead_to_them() {
         ("let a = Lamp::SIZE;", "Lamp::SIZE Value AssocConst@9"),
         (
             "<Lamp as Shape>::area();",
-            "<Lamp as Shape>::area Call Method@12",
+            "<Lamp as Shape>::area Call Method@15",
         ),
-        ("Shape::area();", "Shape::area Call Method@12"),
+        ("Lamp::area();", "Lamp::area Call Method@15"),
+        ("T::area();", "T::area Call any Method@12"),
+        ("Shape::area();", "Shape::area Call any Method@12"),
     ] {
-        let found = below_items(&format!("fn go(lamp: Lamp) {{ {code} }}"));
+        let found = below_items(&format!("fn go<T: Shape>(lamp: Lamp) {{ {code} }}"));
+
         assert_eq!(found, [wanted], "{code}");
     }
 }
 
-// `area` is an item of a trait, and which one needs the traits of `Lamp`.
 #[test]
+
 fn what_needs_types_is_a_gap_with_its_cause() {
     for (code, wanted) in [
-        ("lamp.glow();", "glow MethodCall needs types"),
-        ("T::area();", "T::area Call needs types"),
-        ("Lamp::area();", "Lamp::area Call of a trait"),
-        ("missing();", "missing Call not found"),
+        ("lamp.glow();", "glow MethodCall ? needs types"),
+        ("<fn()>::area();", "<fn()>::area Call ? needs types"),
+        ("missing();", "missing Call ? not found"),
+        ("Lamp::missing();", "Lamp::missing Call ? no such item"),
     ] {
         let found = below_items(&format!("fn go<T: Shape>(lamp: Lamp) {{ {code} }}"));
         assert_eq!(found, [wanted], "{code}");
     }
     let found = below_items("fn go() { println!(\"{}\", helper()); }");
     assert_eq!(found.len(), 1);
-    assert!(found[0].ends_with("MacroCall macro call"), "{found:?}");
+    assert!(found[0].ends_with("MacroCall ? macro call"), "{found:?}");
 }
 
 #[test]
@@ -207,14 +231,19 @@ fn local_names_hide_items() {
 #[test]
 fn a_call_of_a_value_is_a_gap() {
     for (code, wanted) in [
-        ("run();", vec!["run Call a value"]),
-        ("let helper = || 1; helper();", vec!["helper Call a value"]),
-        ("(desk.run)();", vec!["run Call a value"]),
-        ("(desk.0)();", vec!["( Call a value"]),
+        ("run();", vec!["run Call ? a value"]),
+        (
+            "let helper = || 1; helper();",
+            vec!["helper Call ? a value"],
+        ),
+        ("(desk.run)();", vec!["run Call ? a value"]),
+        ("(desk.0)();", vec!["( Call ? a value"]),
         (
             "helper()();",
-            vec!["helper Call Function@1", "( Call a value"],
+            vec!["helper Call Function@1", "( Call ? a value"],
         ),
+        // What the constant holds runs.
+        ("TOP();", vec!["TOP Call Const@2, ? a value"]),
     ] {
         let found = below_items(&format!("fn go(run: fn(), desk: Desk) {{ {code} }}"));
         assert_eq!(found, wanted, "{code}");
@@ -230,13 +259,16 @@ fn go() { Command::new(1); process::exit(1); std::fs::write(1, 2); drop(1); let 
 ";
     let output = parse_in("2021", code);
     let mut paths = Vec::new();
-    for gap in reports(&output).iter().flat_map(|report| &report.gaps) {
-        let BodyCause::Outside(all) = &gap.cause else {
-            panic!("{gap:?}")
+    for one in reports(&output).iter().flat_map(|report| &report.uses) {
+        let ([lead], []) = parts(one) else {
+            panic!("{one:?}")
         };
-        assert_eq!(all.len(), 1);
-        paths.push(format!("{} {}", gap.kind.as_str(), all[0].join("::")));
+        let LeadTo::Outside(path) = &lead.to else {
+            panic!("{one:?}")
+        };
+        paths.push(format!("{} {}", one.kind.as_str(), path.join("::")));
     }
+
     let wanted = [
         "Call std::process::Command::new",
         "Call std::process::exit",
@@ -268,7 +300,8 @@ fn a_pattern_can_be_a_constant() {
 #[test]
 fn items_and_imports_in_code_come_first() {
     let found = below_items("fn go() { helper(); fn helper() {} }");
-    assert_eq!(found, ["helper Call in the body"]);
+    assert_eq!(found, ["helper Call in the code"]);
+
     let found = below_items("fn go() { use inner::deep as helper; helper(); }");
     assert_eq!(found, ["helper Call Function@18"]);
     let found = below_items("fn go() { deep(); use inner::*; }");
@@ -295,7 +328,7 @@ fn twice() -> u8 { Self::area() }
     let wanted = [
         "Self Call Struct@1",
         "Self::new Call Method@3",
-        "Self::area Call Method@7",
+        "Self::area Call any Method@7",
         "Self::new Call Method@3",
         "Self::twice Call Method@12",
         "Self::area Call Method@11",
@@ -318,7 +351,7 @@ pub fn new() {}
 }
 fn go() { Lamp::new(); }
 ";
-    assert_eq!(uses(text), ["Lamp::new Call several"]);
+    assert_eq!(uses(text), ["Lamp::new Call or Method@3, or Method@6"]);
 }
 
 #[test]
@@ -344,8 +377,8 @@ fn places_count_from_the_item() {
         let reports = reports(&output);
         reports
             .iter()
-            .flat_map(|report| &report.links)
-            .map(|link| link.place)
+            .flat_map(|report| &report.uses)
+            .map(|one| one.place)
             .collect::<Vec<_>>()
     };
     let text = "fn helper() {}\nfn go() { helper(); }\n";
@@ -377,10 +410,17 @@ make!(made, deep);
     };
     let mut found = Vec::new();
     for report in reports(&output) {
-        found.extend(report.links.iter().map(|link| (report.owner, link.target)));
+        for one in &report.uses {
+            found.push((report.owner, parts(one).0.to_vec()));
+        }
     }
+
     let made = BodyOwnerId::from(id_of("made"));
-    let wanted = ["helper", "deep"].map(|name| (made, BodyTargetId::Function(id_of(name))));
+    let wanted = ["helper", "deep"].map(|name| {
+        let to = LeadTo::Item(BodyTargetId::Function(id_of(name)));
+        (made, vec![Lead { how: How::One, to }])
+    });
+
     assert_eq!(found, wanted);
 }
 
@@ -435,7 +475,7 @@ pub trait Shape { fn area(a: byte!()) { helper(); } }
         helper,
         "Lamp::first Call Method@4",
         helper,
-        "None Value outside",
+        "None Value std::prelude::v1::None",
         helper,
     ];
     assert_eq!(uses_in("2021", text), wanted);
@@ -468,9 +508,10 @@ as_is! {
     assert_eq!(uses_in("2015", text), wanted);
 }
 
-/// The library and the program both have the module, and only the program has the items that it names.
+/// The library and the program both have the module, and only the program has all items that it names. Both can run, so
+/// what is not known in the library stays.
 #[test]
-fn a_link_in_one_target_is_enough() {
+fn what_is_missing_in_one_target_stays() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest = "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     let files = [
@@ -494,14 +535,170 @@ fn a_link_in_one_target_is_enough() {
     let reports = reports(&output);
     let [report] = &reports
         .iter()
-        .filter(|one| !one.links.is_empty())
+        .filter(|one| !one.uses.is_empty())
         .collect::<Vec<_>>()[..]
     else {
-        panic!("one body with links: {reports:?}");
+        panic!("one body with uses: {reports:?}");
     };
-    let links: Vec<_> = report.links.iter().map(|link| link.place.start).collect();
+    let counts = report.uses.iter().map(|one| {
+        let (found, gaps) = parts(one);
+        (one.path.join("::"), found.len(), gaps.len())
+    });
+    let counts: Vec<_> = counts.collect();
+    let count = |name: &str, found, gaps| (format!("crate::{name}"), found, gaps);
     // `both` is another item in each of them
-    assert_eq!(links, [14, 31, 31]);
-    let gaps: Vec<_> = report.gaps.iter().map(|gap| gap.path).collect();
-    assert_eq!(gaps, [["crate", "none"]]);
+    let wanted = [
+        count("helper", 1, 1),
+        count("both", 2, 0),
+        count("none", 0, 2),
+    ];
+    assert_eq!(counts, wanted);
+}
+
+/// Bounds and arguments that nobody wrote do not hide what a type has. `G: Copy` says nothing of the `T` of `Gen::new()`.
+#[test]
+fn types_that_are_not_written_in_full() {
+    let items = "\
+pub struct Gen<T>(T);
+impl<T: Copy + Shape> Gen<T> {
+pub fn new() {}
+}
+pub trait Shape { type Out: Shape;
+fn area() -> u8;
+}
+";
+    for (code, wanted) in [
+        ("Gen::new();", "Gen::new Call Method@3"),
+        ("G::Out::area();", "G::Out::area Call any Method@6"),
+        (
+            "<G as Shape>::Out::area();",
+            "<G as Shape>::Out::area Call any Method@6",
+        ),
+        ("<G::Out>::area();", "<G::Out>::area Call any Method@6"),
+        (
+            "<G::Out as Shape>::area();",
+            "<G::Out as Shape>::area Call any Method@6",
+        ),
+        ("H::area();", "H::area Call ? no such item"),
+    ] {
+        let found = uses(&format!(
+            "{items}pub fn go<G: Copy + Shape, H>() {{ {code} }}\n"
+        ));
+        assert_eq!(found, [wanted], "{code}");
+    }
+}
+
+/// What an inner block may have does not hide what is around it, and the other way round.
+#[test]
+fn a_name_that_may_come_from_two_places_has_both() {
+    for (code, wanted) in [
+        (
+            "{ use std::fs::*; helper(); }",
+            "helper Call or std::fs::helper, or Function@1",
+        ),
+        (
+            "fn helper() {} { use std::fs::*; helper(); }",
+            "helper Call or std::fs::helper, or in the code",
+        ),
+        (
+            "let helper = 1; { use std::fs::*; helper(); }",
+            "helper Call std::fs::helper, ? a value",
+        ),
+        (
+            "make!(helper); helper();",
+            "helper Call Function@1, ? macro in the body?",
+        ),
+        (
+            "use std::fs::*; use crate::inner::deep; deep();",
+            "deep Call Function@18",
+        ),
+    ] {
+        let mut found = below_items(&format!("fn go() {{ {code} }}"));
+        found.retain(|one| !one.contains("MacroCall"));
+        assert_eq!(found, [wanted], "{code}");
+    }
+}
+
+/// An impl in the code says what `Self` is, and the names around an item do not hold in it.
+#[test]
+fn items_in_code_have_their_own_names() {
+    let code = "\
+struct Desk; trait Low { fn low(); }
+impl Desk { fn new() { Self::two(); Desk::new(); Self::three(); } fn two() {} }
+impl Low for Desk { fn low() {} }
+impl Low for Lamp { fn low() { Self::new(); Self::low(); } }
+let helper = 1;
+fn own<T>() { helper(); T::area(); }";
+    let found = below_items(&format!("fn go<T: Shape>() {{ {code} }}"));
+    let wanted = [
+        "Self::two Call in the code",
+        "Desk::new Call in the code",
+        "Self::three Call ? in the body",
+        "Self::new Call Method@8",
+        "Self::low Call in the code",
+        "helper Call Function@1",
+        "T::area Call ? needs types",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// Types and operators are uses as well. `a + b` runs an impl of a trait of `std`, if the types are not built in.
+#[test]
+fn types_and_operators_are_uses() {
+    let text = format!("{ITEMS}fn go() {{ let a: Lamp = b + *c; let d: Vec<Mode> = 1 as Out; }}\n");
+    let is_asked = |kind| matches!(kind, UseKind::Operator | UseKind::Type);
+    let found = uses_of("2021", &text, is_asked);
+    let wanted = [
+        "Lamp Type Struct@4",
+        "+ Operator any std::ops::Add::add",
+        "* Operator any std::ops::Deref::deref, any std::ops::DerefMut::deref_mut",
+        "Vec<Mode> Type std::prelude::v1::Vec",
+        "Mode Type Enum",
+        "Out Type ? not found",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// It runs wherever the type or trait is used, and nothing there names this function.
+#[test]
+fn an_impl_in_code_names_what_it_is_for() {
+    let code = "\
+fn go() {
+    impl Drop for Lamp { fn drop(&mut self) { helper() } }
+    impl Shape for &[Mode] { fn area() -> u8 { 1 } }
+    struct Own; impl Unit { fn own(_: Own) {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::Impl
+    });
+    let wanted = [
+        "Drop Impl std::prelude::v1::Drop",
+        "Lamp Impl Struct@4",
+        "Shape Impl Trait",
+        "Mode Impl Enum",
+        "Unit Impl Struct@5",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The code of the others is not in the tree, and nothing else says so.
+#[test]
+fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
+    let code = "\
+use derive_more::Debug;
+fn go() {
+    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::MacroCall
+    });
+    let wanted = [
+        "serde::Serialize MacroCall ? macro call",
+        "Debug MacroCall ? macro call",
+        "Parser MacroCall ? macro call",
+    ];
+    assert_eq!(found, wanted);
 }

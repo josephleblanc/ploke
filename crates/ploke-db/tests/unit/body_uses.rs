@@ -65,19 +65,35 @@ fn links(db: &Database) -> Vec<String> {
          named[id, name] := *const{id, name @ 'NOW'}
          named[id, name] := *struct{id, name @ 'NOW'}
          named[id, name] := *variant{id, name @ 'NOW'}
-         ?[owner_kind, owner, kind, target_kind, target, count] := *body_link{owner_id, target_id, kind, owner_kind, target_kind, places @ 'NOW'}, count = length(places), named[owner_id, owner], named[target_id, target]",
+         ?[owner_kind, owner, kind, how, target, count] := *body{owner_id, owner_kind, links @ 'NOW'}, link in links,
+             kind = get(link, 0), how = get(link, 1), target_id = get(link, 2), count = length(get(link, 3)),
+             named[owner_id, owner], named[target_id, target]",
+    )
+}
+
+/// The way back: each target with its owner.
+fn users(db: &Database) -> Vec<String> {
+    rows(
+        db,
+        "named[id, name] := *method{id, name @ 'NOW'}
+         named[id, name] := *const{id, name @ 'NOW'}
+         named[id, name] := *struct{id, name @ 'NOW'}
+         named[id, name] := *variant{id, name @ 'NOW'}
+         ?[target, owner_kind] := *body_user{target_id, owner_id, owner_kind @ 'NOW'}, named[target_id, target]",
     )
 }
 
 fn gaps(db: &Database) -> Vec<String> {
-    rows(
-        db,
-        "?[owner_kind, methods, macros, others] := *body_gap{owner_kind, methods, macros, others @ 'NOW'}",
-    )
+    let script =
+        "?[owner_kind, kind, cause, detail, path] := *body{owner_kind, gaps @ 'NOW'}, gap in gaps,
+        kind = get(gap, 0), cause = get(gap, 1), detail = get(gap, 2), path = get(gap, 3)";
+    rows(db, script)
 }
 
 fn outside(db: &Database) -> Vec<String> {
-    let script = "?[owner_kind, kind, paths] := *body_outside{owner_kind, names @ 'NOW'}, name in names, kind = get(name, 0), paths = get(name, 1)";
+    let script =
+        "?[owner_kind, kind, how, path] := *body{owner_kind, outside @ 'NOW'}, name in outside,
+        kind = get(name, 0), how = get(name, 1), path = get(name, 2)";
     rows(db, script)
 }
 
@@ -91,29 +107,34 @@ fn code_has_rows_that_follow_its_changes() {
 
     store(&db, folder.path(), TEXT);
     let wanted = [
-        "Function go Call Method new 1",
-        "Function go Value Const TOP 2",
-        "Function go Value Variant Off 1",
-        "Method new Literal Struct Lamp 1",
+        "Function go Call One new 1",
+        "Function go Value One Off 1",
+        "Function go Value One TOP 2",
+        "Method new Literal One Lamp 1",
     ];
     assert_eq!(links(&db), wanted);
-    let wanted_gaps = ["Function [fade glow] [println] [[not found absent::call]]"];
+    let wanted_users = [
+        "Lamp Method",
+        "Off Function",
+        "TOP Function",
+        "new Function",
+    ];
+    assert_eq!(users(&db), wanted_users);
+    let wanted_gaps = [
+        "Function Call Name not found absent::call",
+        "Function MacroCall MacroCall null println",
+        "Function MethodCall NeedsTypes null fade",
+        "Function MethodCall NeedsTypes null glow",
+    ];
     assert_eq!(gaps(&db), wanted_gaps);
-    let wanted_outside = ["Function Call [[std mem drop]]"];
-    assert_eq!(outside(&db), wanted_outside);
-
-    let callers = |method: &str| {
-        let script = format!(
-            "?[name] := *body_gap{{owner_id, methods @ 'NOW'}}, is_in('{method}', methods), *function{{id: owner_id, name @ 'NOW'}}"
-        );
-        rows(&db, &script)
-    };
-    assert_eq!(callers("glow"), ["go"]);
-    assert_eq!(callers("shine"), [""; 0]);
+    assert_eq!(outside(&db), ["Function Call One [std mem drop]"]);
+    // `TOP` names nothing, and is known to.
+    let empty = "?[owner_kind] := *body{owner_kind, links: [], outside: [], gaps: [] @ 'NOW'}";
+    assert_eq!(rows(&db, empty), ["Const"]);
 
     // Lines above an item move it, and what its code names stays the same row
     let moved = TEXT.replace("pub const TOP", "// a comment\npub const TOP");
-    let written = "?[count(owner_id)] := *body_link{owner_id}";
+    let written = "?[count(owner_id)] := *body{owner_id}";
     let before = rows(&db, written);
     store(&db, folder.path(), &moved);
     assert_eq!(rows(&db, written), before);
@@ -124,5 +145,6 @@ fn code_has_rows_that_follow_its_changes() {
         &TEXT.replace("let other = Lamp::new();", ""),
     );
     assert_eq!(links(&db), wanted[1..]);
+    assert_eq!(users(&db), wanted_users[..3]);
     assert_eq!(gaps(&db), wanted_gaps);
 }

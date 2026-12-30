@@ -57,7 +57,7 @@ pub enum UnresolvedTypeSource {
     Macro(MacroTypeId),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Cause {
     /// A type of the language itself, such as `u8`.
     Builtin,
@@ -921,6 +921,28 @@ impl<'a> ModuleNames<'a> {
             Cause::NotFound { .. } => None,
             cause => Some(cause),
         }
+    }
+
+    /// Whether all is known that `module` takes in with `*`: modules and enums of this package, with no macro calls left.
+    pub(super) fn knows_globs(&self, module: ModuleNodeId) -> bool {
+        let mut seen = FxHashSet::default();
+        let mut open = vec![self.at(module).definition()];
+        while let Some(place) = open.pop() {
+            if place.names.index.with_macros.contains(&place.module) {
+                return false;
+            }
+            for &glob in place.globs() {
+                match place.names.read_by(glob) {
+                    _ if !seen.insert(glob) => {}
+                    Some(inner) => open.push(inner.definition()),
+                    None if place.names.target_of(glob).sources_of(glob).is_empty() => {
+                        return false;
+                    }
+                    None => {}
+                }
+            }
+        }
+        true
     }
 
     fn explain_import(&self, import: &ImportNode) -> Cause {

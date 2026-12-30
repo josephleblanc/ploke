@@ -11,7 +11,7 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{CodeOwner, Declared, Doubt, Lookup, Method, impls_of_trees};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method, impls_of_trees};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
@@ -290,46 +290,41 @@ fn questions(
                 let answer = impls.method(&site, &ty, name, &[]).map_err(|e| error(&e))?;
                 slowest.push((one.elapsed(), number, *name));
                 counts.asked += 1;
-                let methods = match &answer {
-                    Lookup::One(method) => std::slice::from_ref(method),
-                    Lookup::OneOf { methods, .. } | Lookup::Unknown { methods, .. } => methods,
-                    Lookup::Outside(_) | Lookup::None => &[],
+                let (all, gaps) = match &answer {
+                    ploke_core::Answer::All(all) => (all, &[][..]),
+                    ploke_core::Answer::AtLeast(some) => (&some.found, some.gaps()),
                 };
-                let mut ids = methods.iter().filter_map(|method| match method.declared {
-                    Declared::Here(id) => Some(id),
-                    Declared::Outside(_) => None,
-                });
+                let mut ids = all
+                    .methods
+                    .iter()
+                    .filter_map(|method| match method.declared {
+                        Declared::Here(AssocId::Method(id)) => Some(id),
+                        Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
+                    });
                 // rustc is asked about the package without its tests.
                 if ids.any(|id| in_tests.contains(&id)) {
                     counts.in_tests += 1;
                     continue;
                 }
                 let place = |method: &Method| match &method.declared {
-                    Declared::Here(id) => places.get(id).cloned(),
-                    Declared::Outside(_) => None,
+                    Declared::Here(AssocId::Method(id)) => places.get(id).cloned(),
+                    Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
                 };
-                let some = |methods: &[Method], because: &[Doubt], is_all| Answer::Some {
-                    methods: methods.iter().map(place).collect(),
-                    is_all,
-                    cause: because
-                        .first()
-                        .map(|doubt| impls.reason(doubt))
-                        .unwrap_or_default(),
+                let because = gaps.iter().chain(&all.undecided).next();
+                let some = || Answer::Some {
+                    methods: all.methods.iter().map(place).collect(),
+                    is_all: gaps.is_empty(),
+                    cause: because.map(|doubt| impls.reason(doubt)).unwrap_or_default(),
                 };
-                let (answer, to) = match &answer {
-                    Lookup::One(method) => (Answer::One(place(method)), &mut found),
-                    Lookup::OneOf { methods, because } => {
-                        (some(methods, because, true), &mut found)
-                    }
-                    Lookup::Unknown { methods, because } if methods.is_empty() => {
-                        (some(methods, because, false), &mut rest)
-                    }
-                    Lookup::Unknown { methods, because } => {
-                        (some(methods, because, false), &mut found)
-                    }
-                    Lookup::Outside(_) => (Answer::One(None), &mut rest),
-                    Lookup::None => (Answer::None, &mut rest),
+                let is_outside = all.methods.is_empty() && all.outside.is_some();
+                let (answer, to) = match (all.one(), gaps) {
+                    (Some(method), []) => (Answer::One(place(method)), &mut found),
+                    (None, [Doubt::NothingFits]) => (Answer::None, &mut rest),
+                    _ if is_outside => (Answer::One(None), &mut rest),
+                    _ if all.methods.is_empty() => (some(), &mut rest),
+                    _ => (some(), &mut found),
                 };
+
                 // For `Lamp.missing()` the name alone settles it, and rustc would refuse the call.
                 let is_common = STANDARD.contains(name);
                 if matches!(answer, Answer::One(None)) && !is_common {

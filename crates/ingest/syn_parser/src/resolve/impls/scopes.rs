@@ -118,6 +118,17 @@ impl<'a> Scopes<'a> {
         Ok((scope.0, &self.traits[scope]))
     }
 
+    /// The same inside of the block that is the value of a const or static.
+    pub(super) fn inside(
+        &self,
+        id: InitializerId,
+    ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
+        let (module, around) = self.of(PrimaryNodeId::from(id).into())?;
+        // Without items in the block, the traits are those around it.
+        let own = self.traits.get(&(module, Some(id)));
+        Ok((module, own.unwrap_or(around)))
+    }
+
     /// Whether code in `user` may name something in `home` with this visibility.
     pub(super) fn is_visible(
         &self,
