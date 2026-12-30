@@ -409,6 +409,24 @@ fn an_item_knows_its_users_in_all_members() {
 }
 
 #[test]
+fn a_use_of_a_variant_counts_for_its_enum() {
+    let folder = workspace();
+    let root = folder.path();
+    let modes = r#"
+pub mod modes { pub enum Mode { Off, On } }
+pub mod by_name { use super::modes::Mode::Off; }
+pub mod by_glob { use super::modes::Mode::*; }
+"#;
+    write(root, "app/src/lib.rs", &format!("{APP}{modes}"));
+    let db = index(root);
+    let expected = [
+        "app 0.1.0 glob crate::by_glob",
+        "app 0.1.0 use crate::by_name",
+    ];
+    assert_eq!(users(&db, "enum crate::modes::Mode"), lines(&expected));
+}
+
+#[test]
 fn an_item_knows_what_it_uses_of_other_members() {
     let folder = workspace();
     let db = index(folder.path());

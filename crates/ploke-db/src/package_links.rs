@@ -293,6 +293,10 @@ owner[owner, role, depth] := name[id], *type_user{ target_id: id, role, owner_id
 
 import[id] := asked[item], *syntax_edge{ source_id: item, target_id: id, relation_kind @ 'NOW' },
     relation_kind == "ImportedBy"
+# `use Mode::Off` uses the enum
+import[id] := asked[item], *syntax_edge{ source_id: item, target_id: variant, relation_kind: inside @ 'NOW' },
+    inside == "EnumVariant", *syntax_edge{ source_id: variant, target_id: id, relation_kind @ 'NOW' },
+    relation_kind == "VariantImportedBy"
 import[id] := name[id], *import{ id @ 'NOW' }
 # In a package, a `use` of a whole module leads to each item in it
 named[id] := import[id], *import{ id, is_glob @ 'NOW' }, is_glob == false
