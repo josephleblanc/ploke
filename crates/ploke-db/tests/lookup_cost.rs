@@ -158,7 +158,8 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
 fn finding_an_item_costs_the_same_in_a_larger_crate() {
     let small = costs(20);
     let large = costs(80);
-    // `crate_context` is read twice for what packages share or use of each other, and it lists the files.
+    // `crate_context` is read twice for what packages share or use of each other. That is no search through the code: it
+    // has one row for each loaded package. But the row lists the files, so each read costs a little more here.
     // The path of a file is two. Reading any table whole is more for each file, since each has a row in all of them.
     let grown = small.iter().filter(|(what, cost)| {
         let reads = match what.as_str() {
