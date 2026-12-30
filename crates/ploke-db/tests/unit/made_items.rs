@@ -25,12 +25,16 @@ as_is! { pub fn written() {} }
 
 /// A database with the package, and the file `src/lib.rs`.
 fn stored() -> (tempfile::TempDir, Database, PathBuf) {
+    stored_from(SOURCE)
+}
+
+fn stored_from(source: &str) -> (tempfile::TempDir, Database, PathBuf) {
     let folder = tempfile::tempdir().expect("a folder");
     let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     fs::create_dir(folder.path().join("src")).expect("src");
     fs::write(folder.path().join("Cargo.toml"), manifest).expect("manifest");
     let file = folder.path().join("src/lib.rs");
-    fs::write(&file, SOURCE).expect("lib.rs");
+    fs::write(&file, source).expect("lib.rs");
     let mut output = try_run_phases_and_merge(folder.path()).expect("parsed");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
@@ -118,4 +122,39 @@ fn pages_have_made_and_written_items() {
         names.sort();
         assert_eq!(names, ["desk", "floor", "wall", "written"], "{size}");
     }
+}
+
+/// Its text is the same for every type, so it would only be in the way of what is searched for.
+#[test]
+fn the_method_of_a_derive_is_stored_and_not_searched() {
+    let source = "#[derive(Debug)] pub struct Lamp;\n\
+        impl Lamp { pub fn glow(&self) {} }\n\
+        pub trait Shine { fn shine(&self); fn dim(&self) {} }\n";
+    let (_folder, db, _file) = stored_from(source);
+    let rows = |query: &str| {
+        let rows = db.raw_query(query).expect("a result").rows.into_iter();
+        let text = |value: &cozo::DataValue| value.get_str().expect("a text").to_string();
+        let rows: Vec<_> = rows
+            .map(|row| row.iter().map(text).collect::<Vec<_>>().join(" "))
+            .collect();
+        rows
+    };
+    let methods = rows("?[name] := *method{ name @ 'NOW' }");
+    assert_eq!(methods, ["dim", "fmt", "glow", "shine"]);
+    let causes = rows(
+        "?[path, item, method] := *macro_call{ id: call, path, derives_on @ 'NOW' }, \
+         *struct{ id: derives_on, name: item @ 'NOW' }, *item_of_call{ item_id, call_id: call @ 'NOW' }, \
+         *method{ id: item_id, name: method @ 'NOW' }",
+    );
+    assert_eq!(causes, ["Debug Lamp fmt"]);
+
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    let page = db.get_rel_with_cursor(NodeType::Method, 100, Uuid::nil());
+    let page = page.expect("a page").into_items();
+    let mut names: Vec<_> = page.map(|item| item.name().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["dim", "glow", "shine"]);
+    // With the struct, the trait and the module of the file.
+    assert_eq!(db.count_pending_embeddings().expect("a count"), 6);
 }

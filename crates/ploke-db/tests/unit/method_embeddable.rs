@@ -177,7 +177,14 @@ fn pending_counts_include_associated_items() {
         assert!(count > 0, "the fixture has rows in {table}");
         expected += count;
     }
-    assert_eq!(pending, expected);
+    // But for the methods of derives
+    let rows = db.raw_query(
+        "?[id] := *method{ id @ 'NOW' }, *item_of_call{ item_id: id, call_id @ 'NOW' }, \
+         *macro_call{ id: call_id, derives_on @ 'NOW' }, derives_on != null",
+    );
+    let derived = rows.expect("should query ids").rows.len();
+    assert_eq!(derived, 3, "`Debug` twice and `Clone`");
+    assert_eq!(pending, expected - derived);
 }
 
 /// Helper function to check if a DataValue is a string with expected content

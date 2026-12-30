@@ -39,7 +39,7 @@ fn write_files(folder: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+pub(super) fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
     output(files).extract_merged_graph().expect("a graph")
 }
 
