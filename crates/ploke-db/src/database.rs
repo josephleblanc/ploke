@@ -558,10 +558,7 @@ impl Database {
             return Ok(());
         }
         for table in self.list_embedding_vector_relations()? {
-            let index = VectorIndex::of(self, &table);
-            if index.exists()? {
-                index.leave(items)?;
-            }
+            VectorIndex::of(self, &table).leave(items)?;
         }
         Ok(())
     }
@@ -600,6 +597,18 @@ impl Database {
             .into_iter()
             .map(WorkspaceRow::from_values)
             .collect())
+    }
+
+    /// The row of the open workspace. More than one is an error; only [`Self::keep_only_workspace`] may meet several.
+    fn only_workspace_row(&self) -> Result<Option<WorkspaceRow>, DbError> {
+        let mut rows = self.workspace_rows()?;
+        if rows.len() > 1 {
+            return Err(DbError::QueryExecution(format!(
+                "expected at most one workspace_metadata row, found {}",
+                rows.len()
+            )));
+        }
+        Ok(rows.pop())
     }
 
     /// `at` is `ASSERT` or `RETRACT`.
@@ -809,17 +818,20 @@ impl Database {
             return Ok(false);
         };
         let exported = WorkspaceRow::from_values(exported.clone());
-        let root = exported.root()?;
-        for mut row in self.workspace_rows()? {
-            if row.root()? == root {
-                for member in exported.roots_in(WorkspaceRow::MEMBERS)? {
-                    row.move_to(WorkspaceRow::MEMBERS, &member)?;
-                }
-                self.put_workspace_row(row, "ASSERT")?;
-                return Ok(true);
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            self.put_workspace_row(exported, "ASSERT")?;
+            return Ok(true);
+        };
+        let members = exported.roots_in(WorkspaceRow::MEMBERS)?;
+        if members.is_empty() {
+            return Err(DbError::QueryExecution(
+                "exported workspace metadata had no member".into(),
+            ));
         }
-        self.put_workspace_row(exported, "ASSERT")?;
+        for member in members {
+            row.move_to(WorkspaceRow::MEMBERS, &member)?;
+        }
+        self.put_workspace_row(row, "ASSERT")?;
         Ok(true)
     }
 
@@ -883,21 +895,20 @@ impl Database {
         &self,
         removed_root_path: &str,
     ) -> Result<bool, DbError> {
-        let mut was_member = false;
-        for mut row in self.workspace_rows()? {
-            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
-            if !members.contains(removed_root_path) {
-                continue;
-            }
-            was_member = true;
-            if members.len() == 1 {
-                self.put_workspace_row(row, "RETRACT")?;
-            } else {
-                row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
-                self.put_workspace_row(row, "ASSERT")?;
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            return Ok(false);
+        };
+        let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+        if !members.contains(removed_root_path) {
+            return Ok(false);
         }
-        Ok(was_member)
+        if members.len() == 1 {
+            self.put_workspace_row(row, "RETRACT")?;
+        } else {
+            row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
+            self.put_workspace_row(row, "ASSERT")?;
+        }
+        Ok(true)
     }
 
     /// Read-only access via closure (keeps lock scope tiny).
@@ -1576,11 +1587,32 @@ impl Database {
     }
 
     /// Write a Cozo backup of the current database to `path`, without vector indices: they are made from the embeddings.
+    ///
+    /// Cozo can only write all tables, and SQLite keeps the space of removed ones. So a database with an index is written
+    /// to a file beside `path` first, and copied from there without the index.
     pub fn write_backup_to_path(&self, path: impl AsRef<std::path::Path>) -> Result<(), DbError> {
-        self.db
-            .backup_db(path.as_ref())
+        let path = path.as_ref();
+        let names = self
+            .relations_vec()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
-        remove_indices(&cozo::new_cozo_sqlite(path)?)
+        if !names
+            .iter()
+            .any(|name| name.contains(':') || is_index_table(name))
+        {
+            return Ok(self.db.backup_db(path)?);
+        }
+        let mut whole = path.as_os_str().to_owned();
+        whole.push(format!(".{}", Uuid::new_v4()));
+        let copy = || -> Result<(), DbError> {
+            self.db.backup_db(&whole)?;
+            let saved = cozo::new_cozo_sqlite(&whole)?;
+            remove_indices(&saved)?;
+            Ok(saved.backup_db(path)?)
+        };
+        let copied = copy();
+        let removed = std::fs::remove_file(&whole);
+        copied?;
+        removed.map_err(|error| DbError::Cozo(format!("{}: {error}", Path::new(&whole).display())))
     }
 
     /// Ensure the relation used to persist the active embedding set for a crate exists.
@@ -1899,16 +1931,17 @@ impl Database {
         root: &Path,
         members: &[PathBuf],
     ) -> Result<Vec<String>, DbError> {
+        // Before the crates, since none is removed while there are several workspaces.
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) != root {
+                self.put_workspace_row(row, "RETRACT")?;
+            }
+        }
         let mut removed = Vec::new();
         for row in self.list_crate_context_rows()? {
             if !members.iter().any(|member| *member == *row.root_path) {
                 self.remove_namespace(row.namespace).await?;
                 removed.push(row.name);
-            }
-        }
-        for row in self.workspace_rows()? {
-            if Path::new(&row.root()?) != root {
-                self.put_workspace_row(row, "RETRACT")?;
             }
         }
         Ok(removed)
@@ -3491,6 +3524,36 @@ mod tests {
         let expected: Vec<_> = rows(&db).into_keys().collect();
         assert_eq!(saved.relations_vec()?, expected);
         assert_eq!(items_in_index(&db)?.len(), 1);
+        Ok(())
+    }
+
+    /// SQLite keeps the space of removed rows in the file, so an index that was removed from it would still take its size.
+    #[test]
+    fn a_vector_index_takes_no_space_in_a_saved_file() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let item = |place: usize| {
+            let mut vector = vec![0.5; set.dims() as usize];
+            // Cozo takes a minute for 100 vectors that are all equally far from each other
+            vector[place] = 1.0 + place as f32;
+            (Uuid::new_v4(), vector)
+        };
+        db.update_embeddings_batch((0..100).map(item).collect())?;
+        let dir = tempfile::tempdir().unwrap();
+        let saved_size = |name: &str| -> Result<u64, PlokeError> {
+            let file = dir.path().join(name);
+            db.write_backup_to_path(&file)?;
+            Ok(std::fs::metadata(file).unwrap().len())
+        };
+        let without = saved_size("without")?;
+        crate::create_index_for_set(&db, &set)?;
+        let with = saved_size("with")?;
+
+        let page = 4096;
+        assert!(with <= without + 2 * page, "{without} -> {with} bytes");
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 2, "a file is left behind");
         Ok(())
     }
 

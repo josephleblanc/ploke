@@ -14,7 +14,7 @@ use crate::{
     multi_embedding::{
         db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt},
         schema::{EmbeddingSetExt, EmbeddingVector},
-        vector_index::VectorIndex,
+        vector_index::{VectorIndex, nearest_items},
     },
     result::get_pos,
 };
@@ -25,6 +25,7 @@ pub(crate) const HNSW_TARGET: &str = "hnsw-index";
 #[derive(Debug, Clone, Copy)]
 pub struct KindSearch {
     pub ty: NodeType,
+    /// A setting of the vector index, which a search does not use now.
     pub ef: usize,
     pub max_hits: usize,
 }
@@ -209,16 +210,20 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
         k: usize,
         radius: Option<f64>,
     ) -> Result<Vec<Vec<SearchHit>>, ploke_error::Error> {
-        let mut params = BTreeMap::new();
-        params.insert("k".into(), DataValue::from(k as i64));
-        params.insert("vector_query".into(), Self::vec_to_param(vector_query));
-        params.insert(
-            "embedding_set_id".into(),
-            DataValue::from(embedding_set.hash_id().into_inner() as i64),
-        );
-        if let Some(radius) = radius {
-            params.insert("radius".into(), DataValue::Num(Num::Float(radius)));
-        }
+        let query = Self::vec_to_param(vector_query);
+        let near = match nearest_items(self, embedding_set, query, k, radius) {
+            Ok(near) => near.into_iter(),
+            Err(err) if !self.is_relation_registered(&embedding_set.rel_name)? => {
+                let warning = ploke_error::WarningError::PlokeDb(err.to_string());
+                return Err(ploke_error::Error::Warning(warning));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let near = near.map(|(id, distance)| {
+            let id = DataValue::Uuid(UuidWrapper(id));
+            DataValue::List(vec![id, DataValue::from(distance)])
+        });
+        let mut params = BTreeMap::from([("near".to_string(), DataValue::List(near.collect()))]);
         let scope_filter_clause = if let Some(namespace) = scope.namespace_filter() {
             params.insert(
                 "scope_namespace".into(),
@@ -229,29 +234,14 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
             ""
         };
 
-        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
-        let radius_setting = if radius.is_some() {
-            "radius: $radius,"
-        } else {
-            ""
-        };
-        let index_rules = kinds
-            .iter()
-            .map(|kind| kind.ef.max(k))
-            .unique()
-            .map(|ef| {
-                let settings = format!("ef: {ef}, {radius_setting}");
-                index.rule_of_nearest(&format!("from_index_{ef}"), &settings)
-            })
-            .join("");
         let hit_rules = kinds
             .iter()
             .map(|kind| {
-                let (rel, ef) = (kind.ty.relation_str(), kind.ef.max(k));
+                let rel = kind.ty.relation_str();
                 format!(
                     r#"
 hit[id, distance, kind] :=
-    from_index_{ef}[id, distance],
+    near[id, distance],
     *{rel}{{ id @ 'NOW' }},
     kind = '{rel}'
 "#
@@ -260,7 +250,7 @@ hit[id, distance, kind] :=
             .join("");
         let script = format!(
             r#"
-{index_rules}
+near[id, distance] <- $near
 {hit_rules}
 wanted[id] := hit[id, distance, kind]
 {ABOVE_WANTED_RULES}
@@ -275,21 +265,11 @@ wanted[id] := hit[id, distance, kind]
         );
         debug!(target: "cozo-script", hnsw_script = %script);
 
-        let query_result = match self.run_script(&script, params, ScriptMutability::Immutable) {
-            Ok(rows) => Ok(QueryResult::from(rows)),
-            Err(err) => {
-                if !self.is_hnsw_index_registered(embedding_set)? {
-                    Err(ploke_error::Error::Warning(
-                        ploke_error::WarningError::PlokeDb(err.to_string()),
-                    ))
-                } else {
-                    Err(DbError::Cozo(err.to_string()).into())
-                }
-            }
-        };
+        let rows = self.run_script(&script, params, ScriptMutability::Immutable);
+        let query_result = QueryResult::from(rows.map_err(DbError::from)?);
         debug!(hnsw_query_result = ?query_result);
         let mut found = vec![Vec::new(); kinds.len()];
-        for row in query_result?.row_refs() {
+        for row in query_result.row_refs() {
             let relation = row.get::<String>("kind")?;
             let hit = SearchHit {
                 id: row.get("id")?,
@@ -417,8 +397,10 @@ mod tests {
     };
 
     use super::*;
+    use crate::multi_embedding::vector_index::tests::assert_index_follows;
     use cozo::{NamedRows, UuidWrapper};
     use ploke_core::CrateId;
+    use ploke_core::embeddings::{EmbeddingModelId, EmbeddingProviderSlug, EmbeddingShape};
     use ploke_error::Error;
     use ploke_test_utils::WS_FIXTURE_01_CANONICAL;
     use syn_parser::utils::LogStyle;
@@ -918,26 +900,116 @@ mod tests {
         Ok(())
     }
 
-    /// The items that the index alone finds for a vector, with a distance of nearly 0.
+    /// The items that a search finds for a vector, with a distance of nearly 0.
     fn equal_items(db: &Database, set: &EmbeddingSet, vector: &[f64]) -> BTreeSet<Uuid> {
-        let index = VectorIndex::of(db, set.rel_name.as_ref());
-        let rule = index.rule_of_nearest("near", "ef: 160, radius: 0.01,");
         let query = vector.iter().map(|part| *part as f32).collect();
-        let params = BTreeMap::from([
-            ("k".to_string(), DataValue::from(160)),
-            (
-                "vector_query".to_string(),
-                <Database as HnswExt>::vec_to_param(query),
-            ),
-            (
-                "embedding_set_id".to_string(),
-                DataValue::from(set.hash_id().into_inner() as i64),
-            ),
-        ]);
-        let script = format!("{rule}\n?[node_id] := near[node_id, distance]");
-        let found = db.run_script(&script, params, ScriptMutability::Immutable);
-        let rows = found.expect("the index is searched").rows;
-        rows.iter().map(|row| to_uuid(&row[0]).unwrap()).collect()
+        let query = <Database as HnswExt>::vec_to_param(query);
+        let found = nearest_items(db, set, query, 160, Some(0.01)).expect("a search");
+        found.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// Made-up vectors: all apart from each other, or about 24 around each of several points.
+    struct MadeUp {
+        seed: u64,
+        dims: usize,
+        points: Vec<Vec<f64>>,
+    }
+
+    impl MadeUp {
+        fn new(dims: usize, points: usize) -> Self {
+            let mut made = Self {
+                seed: 88_172_645_463_325_252,
+                dims,
+                points: Vec::new(),
+            };
+            made.points = (0..points).map(|_| made.random()).collect();
+            made
+        }
+
+        fn number(&mut self) -> f64 {
+            self.seed ^= self.seed << 13;
+            self.seed ^= self.seed >> 7;
+            self.seed ^= self.seed << 17;
+            (self.seed >> 40) as f64 / (1_u64 << 24) as f64 - 0.5
+        }
+
+        fn random(&mut self) -> Vec<f64> {
+            (0..self.dims).map(|_| self.number()).collect()
+        }
+
+        fn vector(&mut self) -> Vec<f64> {
+            let mut own = self.random();
+            if !self.points.is_empty() {
+                let place = ((self.number() + 0.5) * self.points.len() as f64) as usize;
+                let parts = own.iter_mut().zip(&self.points[place]);
+                parts.for_each(|(part, point)| *part = *part / 4.0 + point);
+            }
+            own
+        }
+    }
+
+    /// Edits `count` items several times, and searches `searches` of them by their own vector after each edit.
+    fn assert_found_after_edits(count: usize, grouped: bool, indexed: bool, searches: usize) {
+        let db = Database::init_with_schema().expect("a database");
+        db.setup_multi_embedding().expect("tables");
+        let set = EmbeddingSet::new(
+            EmbeddingProviderSlug::new_from_str("test"),
+            EmbeddingModelId::new_from_str("made up"),
+            EmbeddingShape::new_dims_default(64),
+        );
+        db.put_embedding_set(&set).expect("the set");
+        db.ensure_embedding_relation(&set).expect("a table");
+        let mut made = MadeUp::new(64, if grouped { count.div_ceil(24) } else { 0 });
+        let ids: Vec<_> = (1..=count as u128).map(Uuid::from_u128).collect();
+        let mut current: BTreeMap<Uuid, Vec<f64>> = BTreeMap::new();
+        let mut write = |ids: &[Uuid], current: &mut BTreeMap<Uuid, Vec<f64>>| {
+            let vectors: Vec<_> = ids.iter().map(|id| (*id, made.vector())).collect();
+            for part in vectors.chunks(200) {
+                EmbeddingExt::update_embeddings_batch(&db, part.to_vec(), &set).expect("written");
+            }
+            current.extend(vectors);
+        };
+        let check = |step: &str, current: &BTreeMap<Uuid, Vec<f64>>| {
+            let some = current.iter().step_by(current.len().div_ceil(searches));
+            let lost = some.filter(|(id, vector)| equal_items(&db, &set, vector) != [**id].into());
+            let (lost, kind) = (lost.count(), if grouped { "grouped" } else { "random" });
+            assert_eq!(lost, 0, "{count} {kind} vectors, {step}: items not found");
+        };
+        let third = |from: usize| ids.iter().skip(from).step_by(3).copied().collect_vec();
+
+        write(&ids, &mut current);
+        if indexed {
+            db.create_embedding_index(&set).expect("an index");
+        }
+        check("as written", &current);
+        for id in ids.iter().step_by(ids.len().div_ceil(20)) {
+            write(&[*id], &mut current);
+        }
+        check("single items edited", &current);
+        for from in 0..3 {
+            write(&third(from), &mut current);
+            check("a third edited", &current);
+        }
+        let gone: BTreeSet<_> = third(1).into_iter().collect();
+        let rows = db.retracted_search_rows(&gone).expect("the rows");
+        db.import_relations(rows).expect("retracted");
+        db.leave_index(&gone).expect("left");
+        current.retain(|id, _| !gone.contains(id));
+        check("a third deleted", &current);
+    }
+
+    #[test]
+    fn every_item_is_found_after_edits() {
+        for grouped in [false, true] {
+            for (count, indexed, searches) in [
+                (20, true, 20),
+                (60, true, 60),
+                (300, false, 300),
+                (20_000, false, 5),
+            ] {
+                assert_found_after_edits(count, grouped, indexed, searches);
+            }
+        }
     }
 
     /// Cozo links equal vectors to each other only, 64 at most for each. When every item had a place of its own in
@@ -975,31 +1047,85 @@ mod tests {
         Ok(())
     }
 
-    /// The index holds what the current embeddings give, whichever way it came about.
-    fn assert_index_follows(db: &Database, set: &EmbeddingSet, step: &str) {
-        let table = set.rel_name.as_ref();
-        let read = |script: String| -> BTreeSet<Vec<DataValue>> {
-            let rows = db.raw_query(&script).expect("rows").rows;
-            rows.into_iter().collect()
+    /// Saved, opened and put in the place of another database with an index of its own.
+    #[tokio::test]
+    async fn a_loaded_database_finds_every_item() -> Result<(), Error> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        db.put_embedding_set(&set)?;
+        let vector = |place: usize| {
+            let mut vector = vec![0.1; set.dims() as usize];
+            vector[place] = 1.0;
+            vector
         };
-        let current = read(format!(
-            "?[node_id, vector] := *{table}{{ node_id, vector @ 'NOW' }}"
-        ));
-        for by in ["items", "places"] {
-            let held = read(format!(
-                "?[node_id, vector] := *{table}_distinct_{by}{{ node_id, vector_id }}, *{table}_distinct{{ vector_id, vector }}"
-            ));
-            assert_eq!(held, current, "{step}, {by}");
+        // Groups of 200, 1, 1 and 90 items with equal vectors
+        let groups = [200, 1, 1, 90].map(|size| (0..size).map(|_| Uuid::new_v4()).collect());
+        let groups: [BTreeSet<Uuid>; 4] = groups;
+        for (place, group) in groups.iter().enumerate() {
+            let items = group.iter().map(|id| (*id, vector(place))).collect();
+            EmbeddingExt::update_embeddings_batch(&db, items, &set)?;
         }
-        let vectors = read(format!("?[vector] := *{table}{{ vector @ 'NOW' }}"));
-        let distinct = read(format!("?[vector] := *{table}_distinct{{ vector }}"));
-        assert_eq!(distinct, vectors, "{step}");
-        let ids = read(format!("?[id] := *{table}_distinct{{ vector_id: id }}"));
-        assert_eq!(ids.len(), vectors.len(), "{step}");
-        let indexed = read(format!(
-            "?[id] := *{table}_distinct:hnsw_idx{{ layer: 0, fr_vector_id: id }}"
-        ));
-        assert_eq!(indexed, ids, "{step}");
+        db.create_embedding_index(&set)?;
+
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        let loaded = Database::init_with_schema()?;
+        loaded.setup_multi_embedding()?;
+        loaded.ensure_embedding_relation(&set)?;
+        let other = vec![(Uuid::new_v4(), vector(0))];
+        EmbeddingExt::update_embeddings_batch(&loaded, other, &set)?;
+        loaded.create_embedding_index(&set)?;
+        loaded
+            .replace_tables(&Database::open_backup(&file)?)
+            .await?;
+        assert!(!loaded.is_hnsw_index_registered(&set)?);
+        loaded.create_embedding_index(&set)?;
+        for (place, group) in groups.iter().enumerate() {
+            assert_eq!(equal_items(&loaded, &set, &vector(place)), *group);
+        }
+        assert_index_follows(&loaded, &set, "loaded");
+        Ok(())
+    }
+
+    /// Every write is in the index afterwards, whenever it came while the index was made or removed.
+    #[test]
+    fn writes_while_the_index_is_made_are_in_it() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&set)?;
+        let write = |items: std::ops::Range<u128>, value: f64| {
+            let vector = vec![value; set.dims() as usize];
+            let items = items.map(|id| (Uuid::from_u128(id), vector.clone()));
+            EmbeddingExt::update_embeddings_batch(&db, items.collect(), &set)
+        };
+        write(1000..1200, 0.1)?;
+        for round in 0..20_u128 {
+            let made = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|threads| {
+                let writer = threads.spawn(|| {
+                    let mut step = 0;
+                    while step < 8 || !made.load(std::sync::atomic::Ordering::Relaxed) {
+                        let first = 1000 + (step * 7 + round) % 200;
+                        write(first..first + 3, step as f64 / 100.0).expect("written");
+                        let item = [Uuid::from_u128(first + 1)].into();
+                        let gone = db.retracted_search_rows(&item).expect("the rows");
+                        db.import_relations(gone).expect("retracted");
+                        db.leave_index(&item).expect("left");
+                        step += 1;
+                    }
+                });
+                VectorIndex::of(&db, set.rel_name.as_ref())
+                    .remove()
+                    .expect("removed");
+                db.create_embedding_index(&set).expect("an index");
+                made.store(true, std::sync::atomic::Ordering::Relaxed);
+                writer.join().expect("the writer");
+            });
+            assert_index_follows(&db, &set, &format!("round {round}"));
+        }
+        Ok(())
     }
 
     #[test]
