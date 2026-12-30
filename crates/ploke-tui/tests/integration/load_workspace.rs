@@ -30,14 +30,14 @@ use super::search_after_indexing::{Indexed, SHOP, SOURCE, shown};
 const OTHER_SOURCE: &str = "pub struct Kettle;\npub fn lid() {}\nimpl Kettle { pub fn boil(&self) -> &'static str { \"samovar\" } }\n";
 
 /// A registry of saved workspaces of its own, in place of the user's.
-struct Registry {
-    folder: tempfile::TempDir,
+pub(super) struct Registry {
+    pub(super) folder: tempfile::TempDir,
     before: Option<std::ffi::OsString>,
     _lock: MutexGuard<'static, ()>,
 }
 
 impl Registry {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let lock = crate::workspace_registry_env_lock().lock().await;
         let folder = tempfile::tempdir().expect("a folder for the registry");
         let before = std::env::var_os(PLOKE_WORKSPACE_REGISTRY_PATH_ENV);
@@ -51,7 +51,7 @@ impl Registry {
     }
 
     /// Saves the workspace as `/save db` does and gives its entry.
-    async fn save(&self, indexed: &Indexed) -> WorkspaceRegistryEntry {
+    pub(super) async fn save(&self, indexed: &Indexed) -> WorkspaceRegistryEntry {
         let seen = run(indexed, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
         assert_eq!(seen.done, Some(true), "{}", seen.text);
         self.entry(indexed)
@@ -79,12 +79,12 @@ impl Drop for Registry {
 }
 
 /// What a command showed: whether it reported success or failure, and every message.
-struct Seen {
-    done: Option<bool>,
-    text: String,
+pub(super) struct Seen {
+    pub(super) done: Option<bool>,
+    pub(super) text: String,
 }
 
-async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
+pub(super) async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
     let known: BTreeSet<Uuid> = {
         let chat = indexed.state.chat.0.read().await;
         chat.messages.keys().copied().collect()
@@ -125,7 +125,7 @@ async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
 }
 
 /// `/load workspace <name>`. The workspace that is open is refused by its name, so this takes the ID.
-async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
+pub(super) async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
     let command = LoadCmd {
         kind: LoadKind::Workspace,
         name: Some(entry.workspace_id.clone()),
@@ -134,7 +134,11 @@ async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
     run(indexed, StateCommand::Load(command)).await
 }
 
-async fn load_crate(indexed: &Indexed, entry: &WorkspaceRegistryEntry, name: &str) -> Seen {
+pub(super) async fn load_crate(
+    indexed: &Indexed,
+    entry: &WorkspaceRegistryEntry,
+    name: &str,
+) -> Seen {
     let command = WorkspaceCmd::LoadWorkspaceCrates {
         workspace_ref: entry.workspace_id.clone(),
         crate_ref: name.to_string(),

@@ -4,18 +4,20 @@
 //! in what those offer (`exported_name`), and either the item or the cause is stored. The links of a crate follow from the
 //! rows of that crate and of those it depends on. So they are made again for the crates that were stored, and, if what one
 //! of these offers has changed, for all that depend on it, also through others.
+//! The hashes of the files that have the macros of other crates are brought up to date here too.
 
 use std::collections::HashMap;
 
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema,
+    OutsideLinkSchema, OutsideNameSchema, OutsideSourceSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
-pub(super) const LINK_TABLES: [&str; 2] = [
+pub(super) const LINK_TABLES: [&str; 3] = [
     OutsideLinkSchema::SCHEMA.relation,
+    OutsideSourceSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
 ];
 
@@ -60,7 +62,36 @@ pub fn link_packages(
     for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
         rows += link_crate(db, &packages, &mut offers, *user)?;
     }
-    Ok(rows)
+    Ok(rows + update_macro_files(db, changes)?)
+}
+
+/// A macro can stay as it is in a file that changes. The crates that use it are not read again then, and this brings
+/// their hash of the file up to date.
+fn update_macro_files(
+    db: &Db<MemStorage>,
+    changes: &[CrateChange],
+) -> Result<usize, TransformError> {
+    let files: BTreeSet<_> = changes.iter().flat_map(|one| one.files.keys()).collect();
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let files = files.into_iter().copied().collect();
+    let columns = "namespace, macro_id, package_root, macro_hash, file_path, file_hash, call_ids";
+    let script = format!(
+        "changed[file] <- $ids
+         ?[{columns}, at] := changed[file], *file_mod {{ owner_id: file, file_path, file_hash @ 'NOW' }},
+            *used_macro {{ namespace, macro_id, package_root, macro_hash, file_path, file_hash: before, call_ids @ 'NOW' }},
+            before != file_hash, *macro {{ id: macro_id, tracking_hash: macro_hash @ 'NOW' }}, at = 'ASSERT'"
+    );
+    let rows = query(db, &script, ids_param(&files))?;
+    let count = rows.len();
+    if count > 0 {
+        let script = format!("?[{columns}, at] <- $rows :put used_macro");
+        let rows = DataValue::List(rows.into_iter().map(DataValue::List).collect());
+        let params = BTreeMap::from([("rows".to_string(), rows)]);
+        db.run_script(&script, params, ScriptMutability::Mutable)?;
+    }
+    Ok(count)
 }
 
 /// The crates that depend on one of `crates`, also through others.
@@ -94,9 +125,8 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let [links, gaps] = LINK_TABLES;
-    let names = OutsideNameSchema::SCHEMA.relation;
-    let stored = StoredCrates::read_tables(db, user, &[names, links, gaps])?;
+    let names = [OutsideNameSchema::SCHEMA.relation];
+    let stored = StoredCrates::read_tables(db, user, &[&names[..], &LINK_TABLES].concat())?;
     let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
@@ -129,6 +159,15 @@ fn link_crate(
         {
             Ok(found) => {
                 for item in found {
+                    if !matches!(wanted, Wanted::Anything) {
+                        let row = vec![
+                            uuid_value(user),
+                            uuid_value(item.id),
+                            uuid_value(source),
+                            kind.as_str().into(),
+                        ];
+                        add(OutsideSourceSchema::SCHEMA.relation, row, 3);
+                    }
                     let row = vec![
                         uuid_value(source),
                         uuid_value(item.id),
