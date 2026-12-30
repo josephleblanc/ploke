@@ -558,7 +558,6 @@ pub struct After;
 // ---- derives ----
 
 #[test]
-#[ignore = "lane derives"]
 fn a_derive_makes_its_impl() {
     for edition in EDITIONS {
         let stored = Stored::library(

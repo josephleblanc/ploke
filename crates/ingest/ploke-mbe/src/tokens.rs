@@ -163,9 +163,9 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// The tokens of a file that `include!` puts in the place of a call. To the file with the call they are made.
-    pub fn of_included(file: &str) -> Result<Self, LexError> {
-        let mut tokens = Self::lex(file, 0..file.len())?;
+    /// The tokens of a text that no file has, such as the impl of a derive, or that `include!` brings from another file.
+    pub fn made(text: &str) -> Result<Self, LexError> {
+        let mut tokens = Self::written(text.parse()?, text);
         for token in &mut tokens.table {
             token.origin = Origin::MADE;
         }
@@ -523,7 +523,12 @@ impl Tokens {
             let ends = (first..).take_while(is_fragment_end).count();
             first + ends
         };
-        first_at(bytes.start)..first_at(bytes.end)
+        // `$v` for a visibility that is not there belongs to what is before it
+        let mut end = first_at(bytes.end);
+        while self.fragment_kind(end).is_some() && self.table[end].end as usize == end + 1 {
+            end += 2;
+        }
+        first_at(bytes.start)..end
     }
 
     /// The table index right after the token tree that starts here. Characters that belong together,
@@ -776,8 +781,13 @@ impl Writer {
     }
 
     pub(crate) fn package(&mut self, package: PackageIndex) {
-        self.separate(TokenKind::Ident, "crate");
-        let index = self.tokens.push(TokenKind::Crate(package), 0, "crate");
+        self.word(TokenKind::Crate(package), "crate");
+    }
+
+    /// A token that stands in no text.
+    pub(crate) fn word(&mut self, kind: TokenKind, text: &str) {
+        self.separate(kind, text);
+        let index = self.tokens.push(kind, 0, text);
         self.tokens.table[index].origin = Origin::MADE;
     }
 

@@ -63,6 +63,25 @@ With what build scripts told Cargo (2026-12-30, see `discovery/build_script.rs`)
 What is left: `rustix` needs the `cfg`s of its build script; all it lacks is in or behind `backend`. `itertools` has `(A, ignore_ident!(B, A))` as the type of impls, so the same 106 items are missing under one name and extra under another (calls in types, step 12).
 `reqwest` has all that rustc has, with what `pin_project!` of its dependency makes; its extra items are in `h3_client`, whose file starts with `#![cfg(feature = "http3")]` (files under such a condition are parked). `tokio` and `rayon-core` lack only what `thread_local!` makes (step 10).
 
+## With built-in derives, 2026-12-30
+
+After step 10, for the nine built-in derives. "Derived" is as above. "Missing" and "extra" are as before, but `reqwest` has 94 extra: 10 derived impls on types of `h3_client`.
+
+| Crate | derived, missing before | now |
+|---|---|---|
+| anyhow-1.0.100 | 4 | 0 |
+| hyper-1.7.0 | 18 | 0 |
+| indexmap-2.14.0 | 42 | 7 |
+| itertools-0.14.0 | 277 | 8 |
+| petgraph-0.8.3 | 640 | 49 |
+| rayon-core-1.13.0 | 64 | 8 |
+| reqwest-0.13.3 | 131 | 9 |
+| rustix-1.1.2 | 111 | 97 |
+| semver-1.0.27 | 77 | 14 |
+| tokio-1.52.3 | 61 | 5 |
+
+What is left is `StructuralPartialEq`, `TrivialClone` and the hidden method in `Eq`, which only the compiler uses, and in `rustix` also derives on types that are missing themselves.
+
 ## Why
 
 - **Macros (F34)** cause almost all of "missing". `reqwest` has nearly its whole library inside one macro call, `if_hyper!`. `syn` writes its node types with `ast_struct!`, and its `Debug` and `Clone`

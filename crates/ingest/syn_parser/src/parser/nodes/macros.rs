@@ -29,13 +29,15 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand.
+/// A macro call where an item could stand, or an entry of a `#[derive(..)]` on one.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
     pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub owner: MacroCallOwner,
+    /// Of a derive: the item that it is on. The impl that it makes follows from that item.
+    pub derives_on: Option<DeriveInputId>,
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
     /// The call that made this one.
@@ -105,6 +107,7 @@ impl CallGap {
             Self::Late => "Late",
             Self::Definition(_) => "Definition",
             Self::Call(_) => "Call",
+            Self::Derive(_) => "Derive",
             Self::Items(_) => "Items",
             Self::Include(_) => "Include",
             Self::BuildScript(_) => "BuildScript",
@@ -128,6 +131,7 @@ impl CallGap {
             Self::Unreadable { package, error } => (Some(package.as_str()), Some(error.into())),
             Self::Definition(error)
             | Self::Call(error)
+            | Self::Derive(error)
             | Self::Items(error)
             | Self::Include(error)
             | Self::BuildScript(error) => (None, Some(error.into())),
@@ -167,6 +171,8 @@ pub enum CallGap {
     Definition(String),
     #[error("the call does not fit the macro: {0}")]
     Call(String),
+    #[error("the derive makes no impl: {0}")]
+    Derive(String),
     #[error("what the macro makes is not a list of items: {0}")]
     Items(String),
     #[error("the file that is included cannot be read: {0}")]

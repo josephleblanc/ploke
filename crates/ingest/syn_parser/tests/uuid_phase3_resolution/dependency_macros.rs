@@ -36,7 +36,7 @@ fn output(files: &[(&str, &str)]) -> ParserOutput {
     try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
 }
 
-fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+pub(super) fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
     output(files).extract_merged_graph().expect("a graph")
 }
 

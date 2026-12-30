@@ -36,7 +36,8 @@ use links::{Links, Name};
 use signatures::{Printer, signature};
 
 const SAVED: &str = "tests/rustc_items";
-/// Ends the line of an item that a built-in derive wrote. ploke does not expand derives.
+/// Ends the line of an item that a built-in derive wrote. ploke leaves out the traits `StructuralPartialEq` and
+/// `TrivialClone` and the hidden method of `Eq`, which only the compiler uses.
 const DERIVED: &str = " (derived)";
 
 /// How often each item occurs. An item is its kind and path, such as `fn crate::a::b`, and then its signature.
@@ -988,10 +989,15 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
             ));
         }
     }
+    let derives = graph.macro_calls().iter();
+    let derives = derives.filter(|call| call.derives_on.is_some());
+    let derives: HashSet<_> = derives.map(|call| call.id).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
+        let is_derived = node.span.call().is_some_and(|call| derives.contains(&call));
+        let derived = if is_derived { DERIVED } else { "" };
         let trait_name = node.trait_type.map(|id| {
             let sign = if node.is_negative { "!" } else { "" };
             format!("{sign}{} for ", stored_label(id.into(), types))
@@ -1008,7 +1014,7 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
             ("type", printer.ty(node.self_type)),
         ]);
         let rest = printer.item(None, &node.generic_params, &node.where_predicates);
-        add(format!("impl {path}::{label}{own}{rest}"));
+        add(format!("impl {path}::{label}{derived}{own}{rest}"));
         named.push((None, node.span, node.id.as_any(), printer.take_paths()));
         let own = node.trait_type.is_none();
         for (kind, name, signature, span, paths) in associated(
@@ -1018,7 +1024,9 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
             &|_| Vec::new(),
             &only_in_tests,
         ) {
-            add(format!("{kind} {path}::{label}::{name}{signature}"));
+            add(format!(
+                "{kind} {path}::{label}::{name}{derived}{signature}"
+            ));
             named.push((None, span, node.id.as_any(), paths));
         }
     }
