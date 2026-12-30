@@ -8,14 +8,15 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    ManifestKind, SkippedTarget,
+    KnownPackages, ManifestKind, ParseWorkspaceConfig, SkippedTarget,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
+    parse_crate_with_packages, parse_workspace_with_packages,
+    try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
 
@@ -181,12 +182,14 @@ pub fn run_parse(
 ) -> Result<Vec<SkippedTarget>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
-    run_parse_resolved(db, &resolved)
+    run_parse_resolved(db, &KnownPackages::default(), &resolved)
 }
 
-#[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+/// `known`: what earlier scans have read of the packages that these depend on.
+#[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_resolved(
     db: Arc<Database>,
+    known: &KnownPackages,
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<SkippedTarget>, SynParserError> {
     use syn_parser::utils::LogStyle;
@@ -200,14 +203,18 @@ pub fn run_parse_resolved(
 
     let changes = match resolved.kind {
         IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(&db, &resolved.focused_root);
+            let change = parse_and_store_crate(&db, known, &resolved.focused_root);
             vec![change.map_err(|err| match err {
                 StoreCrateError::Parse(err) => err,
                 StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
             })?]
         }
         IndexTargetKind::Workspace => {
-            let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
+            let parsed_workspace = parse_workspace_with_packages(
+                &resolved.workspace_root,
+                &ParseWorkspaceConfig::default(),
+                known,
+            )?;
             db.store_workspace(parsed_workspace).map_err(|err| {
                 SynParserError::InternalState(format!(
                     "Failed to transform parsed workspace: {err}"
@@ -242,7 +249,11 @@ pub enum StoreCrateError {
 }
 
 /// Parses the crate at `root` and makes the rows of the database equal to it.
-pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, StoreCrateError> {
+pub fn parse_and_store_crate(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
         let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
             root,
@@ -256,7 +267,7 @@ pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, 
         let compilation_units = parser_output.extract_compilation_units();
         Ok(db.store_crate_with_units(graphs, compilation_units)?)
     } else {
-        let mut parser_output = try_run_phases_and_merge(root)?;
+        let mut parser_output = parse_crate_with_packages(root, known)?;
         let merged = parser_output.extract_merged_graph().ok_or_else(|| {
             SynParserError::InternalState("Missing parsed code graph".to_string())
         })?;

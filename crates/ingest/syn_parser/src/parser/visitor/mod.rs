@@ -1535,6 +1535,16 @@ pub fn analyze_files_parallel(
     discovery_output: &DiscoveryOutput, // Takes output from Phase 1
     _num_workers: usize, // May not be directly used if relying on rayon's default pool size
 ) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
+    let known = expand::KnownPackages::default();
+    let scan = known.scan();
+    analyze_files(discovery_output, &scan)
+}
+
+/// [`analyze_files_parallel`] as a part of a scan that can know packages already.
+pub(crate) fn analyze_files(
+    discovery_output: &DiscoveryOutput,
+    scan: &expand::Scan,
+) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
     // Adjust error type if needed
 
     log::debug!(target: "crate_context",
@@ -1551,18 +1561,9 @@ pub fn analyze_files_parallel(
         }
     };
     let contexts = &discovery_output.crate_contexts;
-    // The packages of one workspace have the same versions of others.
-    let packages: HashMap<_, _> = contexts
-        .values()
-        .map(expand::Packages::lock_file_of)
-        .map(|file| (file.clone(), expand::Packages::new(file)))
-        .collect();
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
         let contexts = contexts.values().par_bridge();
-        let parse = |context| {
-            let lock_file = expand::Packages::lock_file_of(context);
-            parse_package(context, &packages[&lock_file])
-        };
+        let parse = |context| parse_package(context, &scan.packages_of(context));
         contexts.flat_map(parse).collect()
     });
 

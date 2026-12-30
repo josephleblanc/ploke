@@ -150,7 +150,7 @@ async fn index_fixture(fixture_path: PathBuf) -> Result<(Database, i64), TestErr
     let db_clone = Arc::clone(&db_arc);
     let resolved_clone = resolved.clone();
 
-    tokio::task::spawn_blocking(move || run_parse_resolved(db_clone, &resolved_clone))
+    tokio::task::spawn_blocking(move || run_parse_resolved(db_clone, &Default::default(), &resolved_clone))
         .await
         .map_err(|e| {
             TestError::Other(Box::new(std::io::Error::new(

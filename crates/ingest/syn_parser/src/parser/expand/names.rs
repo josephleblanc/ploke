@@ -839,6 +839,12 @@ impl Names {
         search.answer(found.filter(|way| !matches!(way, Way::Closed(Elsewhere::NotAsked))))
     }
 
+    /// The packages that a name here was found to lead to.
+    pub(super) fn found_packages(&self) -> impl Iterator<Item = Number> {
+        let found = self.dependencies.values();
+        found.filter_map(|dependency| dependency.found.get()?.as_ref().ok().copied())
+    }
+
     /// The package that a name in the text means.
     fn way_to(&self, dependency: &Dependency, packages: &Packages) -> Way {
         if !self.asks_others {

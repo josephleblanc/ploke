@@ -107,7 +107,11 @@ pub async fn index_workspace(
     };
 
     if needs_parse {
-        match run_parse_resolved(Arc::clone(&state.db), &resolved) {
+        match run_parse_resolved(
+            Arc::clone(&state.db),
+            state.system.known_packages(),
+            &resolved,
+        ) {
             Ok(skipped_targets) => {
                 tracing::info!(
                     "Parse of target {} successful",

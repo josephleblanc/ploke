@@ -48,7 +48,8 @@ mod words;
 use names::{Answer, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, Names};
 use packages::Needed;
-pub(crate) use packages::{AsDependency, Packages};
+pub use packages::KnownPackages;
+pub(crate) use packages::{AsDependency, Packages, Scan};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
 

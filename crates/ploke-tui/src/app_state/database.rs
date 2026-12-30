@@ -1378,7 +1378,7 @@ async fn scan_for_change_target(
         );
         let parse_started = Instant::now();
         let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parse_and_store_crate(&state.db, &crate_path)
+            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path)
         }))
         .unwrap_or_else(|payload| {
             let detail = payload
