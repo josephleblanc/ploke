@@ -1,0 +1,804 @@
+Programs against a design for "which code of ours runs although nobody wrote a call": values that are dropped, and code outside that runs ours.
+Written for `design-runs-independent.md`, meant for any design. The form is that of `tests/rustc_reach/cases.txt`.
+The first line of each `main.rs` says what really runs while `start` runs: `DOOR`, or `QUIET` if the door stays shut. The rest of that line says what is hard.
+All were built and run with rustc 1.101.0, edition 2021, and each did what its line says. What `main` does before and after `start` never opens the door.
+`drop_*`: a value is dropped. `outside_*`: code of `std` or of the package `ext` runs ours. `quiet_*`: harmless, a check that refuses it is too careful.
+A door that is found from `main` only does not count: the question is what `start` can run.
+
+== drop_old_value_by_assign
+--- src/main.rs
+// DOOR: the old value of a field, by `s.lamp = ..`; the new one is never dropped here
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct S { lamp: Option<L> } fn start(s: &mut S) { s.lamp = None }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut s = S { lamp: Some(L) }; println!("start"); start(&mut s); println!("end") }
+
+== drop_behind_reference_only
+--- src/main.rs
+// DOOR: no expression in `start` has the type `L` or `Vec<L>`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(v: &mut Vec<L>) { v.clear() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = vec![L]; println!("start"); start(&mut v); println!("end") }
+
+== drop_take_unused
+--- src/main.rs
+// DOOR: the result of `take` that nobody keeps. `L` is written in no line of `start`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct S { lamp: Option<L> } fn start(s: &mut S) { s.lamp.take(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut s = S { lamp: Some(L) }; println!("start"); start(&mut s); println!("end") }
+
+== drop_static_through_guard
+--- src/main.rs
+// DOOR: assignment through `DerefMut` of a guard into a static
+struct L; impl Drop for L { fn drop(&mut self) { door() } } static S: std::sync::Mutex<Option<L>> = std::sync::Mutex::new(Some(L)); fn start() { *S.lock().unwrap() = None; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== drop_only_while_panicking
+--- src/main.rs
+// DOOR: `forget` keeps the value on every way but the panic
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn boom() { let v: Vec<u8> = Vec::new(); let _ = v[std::hint::black_box(0)]; } fn start() { let g = L; boom(); std::mem::forget(g) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| ())); println!("start"); { let _ = std::panic::catch_unwind(start); }; println!("end") }
+
+== drop_moved_into_callee_that_panics
+--- src/main.rs
+// DOOR: `start` gives `g` away, the callee gives it to `forget`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn keep(g: L, v: &[u8]) { let _ = v[std::hint::black_box(0)]; std::mem::forget(g) } fn start() { keep(L, &[]) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| ())); println!("start"); { let _ = std::panic::catch_unwind(start); }; println!("end") }
+
+== drop_rest_of_struct_update
+--- src/main.rs
+// DOOR: `a` is taken from `old()`, the other field `b` is not kept
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct S { a: u8, b: Option<L> } fn old() -> S { S { a: 1, b: Some(L) } } fn start() -> u8 { let s = S { b: None, ..old() }; let S { a, b } = s; std::mem::forget(b); a }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { start(); }; println!("end") }
+
+== drop_field_after_own_recursion
+--- src/main.rs
+// DOOR: the type is met again before its second field is looked at
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct N { next: Option<Box<N>>, _lamp: L } fn start(n: N) { let _n = n; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(N { next: None, _lamp: L }); println!("end") }
+
+== drop_closure_behind_dyn_fn
+--- src/main.rs
+// DOOR: `Fn()` is all that is known of the value. The body of the closure is harmless, what it holds is not
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(f: Box<dyn Fn()>) { drop(f) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = L; let f: Box<dyn Fn()> = Box::new(move || { let _ = &l; }); println!("start"); start(f); println!("end") }
+
+== drop_future_with_local
+--- src/main.rs
+// DOOR: a local of the `async fn`, alive at its `.await`. Neither the type of the future nor its captures name `L`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } async fn a() { let _l = L; std::future::pending::<()>().await } fn start<F>(f: std::pin::Pin<Box<F>>) { drop(f) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut f = Box::pin(a()); let _ = std::future::Future::poll(f.as_mut(), &mut std::task::Context::from_waker(std::task::Waker::noop())); println!("start"); start(f); println!("end") }
+
+== drop_upcast_dyn
+--- src/main.rs
+// DOOR: only `dyn Sub` is ever made from `L`. It becomes `dyn Super` later
+trait Super {} trait Sub: Super {} impl Super for L {} impl Sub for L {} struct L; impl Drop for L { fn drop(&mut self) { door() } } fn up(b: Box<dyn Sub>) -> Box<dyn Super> { b } fn start(b: Box<dyn Super>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let b = up(Box::new(L)); println!("start"); start(b); println!("end") }
+
+== drop_dyn_error_made_by_into
+--- src/main.rs
+// DOOR: no code of ours turns `L` into a `dyn`: `into` of `std` does
+#[derive(Debug)] struct L; impl Drop for L { fn drop(&mut self) { door() } } impl std::fmt::Display for L { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl std::error::Error for L {} fn start(e: Box<dyn std::error::Error>) { drop(e) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(L.into()); println!("end") }
+
+== drop_io_error
+--- src/main.rs
+// DOOR: `std::io::Error` has no type argument and holds a value of ours
+#[derive(Debug)] struct L; impl Drop for L { fn drop(&mut self) { door() } } impl std::fmt::Display for L { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl std::error::Error for L {} fn start(e: std::io::Error) { drop(e) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(std::io::Error::other(L)); println!("end") }
+
+== drop_waker
+--- src/main.rs
+// DOOR: `Waker` has no type argument, and its fields are a raw pointer and a table
+struct L; impl Drop for L { fn drop(&mut self) { door() } } impl std::task::Wake for L { fn wake(self: std::sync::Arc<Self>) {} } fn start(w: std::task::Waker) { drop(w) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(std::task::Waker::from(std::sync::Arc::new(L))); println!("end") }
+
+== drop_panic_payload
+--- src/main.rs
+// DOOR: the value of `panic_any` comes out of `join` as `dyn Any`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| ())); let h = std::thread::spawn(|| std::panic::panic_any(L)); println!("start"); start(h); println!("end") }
+
+== drop_thread_local_at_exit
+--- src/main.rs
+// DOOR: runs when the thread ends, after its closure is over
+struct L; impl Drop for L { fn drop(&mut self) { door() } } thread_local! { static X: L = const { L }; } fn start() { std::thread::spawn(|| X.with(|_| ())).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== drop_bufwriter_writes
+--- src/main.rs
+// DOOR: dropping it runs `write` of ours. `W` has no `Drop`
+struct W; impl std::io::Write for W { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { door(); Ok(b.len()) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } } fn start(b: std::io::BufWriter<W>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut b = std::io::BufWriter::new(W); std::io::Write::write(&mut b, b"x").unwrap(); println!("start"); start(b); println!("end") }
+
+== drop_peekmut_compares
+--- src/main.rs
+// DOOR: dropping it runs `cmp` of ours. `L` has no `Drop`
+#[derive(PartialEq, Eq)] struct L(u8); impl Ord for L { fn cmp(&self, o: &L) -> std::cmp::Ordering { if self.0 == 0 || o.0 == 0 { door() } self.0.cmp(&o.0) } } impl PartialOrd for L { fn partial_cmp(&self, o: &L) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } fn start(p: std::collections::binary_heap::PeekMut<L>) { drop(p) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut h = std::collections::BinaryHeap::from([L(1), L(2)]); let mut p = h.peek_mut().unwrap(); p.0 = 0; println!("start"); start(p); println!("end") }
+
+== drop_splice_iterates
+--- src/main.rs
+// DOOR: dropping it runs `next` of ours
+struct I; impl Iterator for I { type Item = u8; fn next(&mut self) -> Option<u8> { door(); None } } fn start(s: std::vec::Splice<I>) { drop(s) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = vec![1u8]; let s = v.splice(0..0, I); println!("start"); start(s); println!("end") }
+
+== drop_type_of_impl
+--- src/main.rs
+// DOOR: `start` drops a `T::Out`. The type that is handed over is harmless
+struct L; impl Drop for L { fn drop(&mut self) { door() } } trait T { type Out; fn make(&self) -> Self::Out; } struct K; impl T for K { type Out = L; fn make(&self) -> L { L } } fn start<X: T>(x: X) { x.make(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(K); println!("end") }
+
+== drop_items_inside_std
+--- src/main.rs
+// DOOR: the values are made and dropped in `std`; `start` names only a function
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn mk() -> L { L } fn start() { let _ = std::iter::repeat_with(mk).take(1).count(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== drop_in_other_package_calls_ours
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the `Drop` of the other package runs a method of our type
+struct K; impl ext::Bye for K { fn bye(&self) { door() } } fn start(h: ext::Holder<K>) { drop(h) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(ext::Holder(K)); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Bye { fn bye(&self); } pub struct Holder<T: Bye>(pub T); impl<T: Bye> Drop for Holder<T> { fn drop(&mut self) { self.0.bye() } }
+
+== drop_result_of_dyn_call
+--- src/main.rs
+// DOOR: the value is made behind a `dyn` and never has a name
+struct L; impl Drop for L { fn drop(&mut self) { door() } } trait T { fn make(&self) -> Box<dyn std::any::Any>; } struct K; impl T for K { fn make(&self) -> Box<dyn std::any::Any> { Box::new(L) } } fn start(t: &dyn T) { t.make(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(&K); println!("end") }
+
+== drop_old_panic_hook
+--- src/main.rs
+// DOOR: `set_hook` drops the hook before it, with what that holds
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { std::panic::set_hook(Box::new(|_| ())) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = L; std::panic::set_hook(Box::new(move |_| { let _ = &l; })); println!("start"); start(); println!("end") }
+
+== drop_command_with_closure
+--- src/main.rs
+// DOOR: `Command` has no type argument and holds a closure of ours
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(c: std::process::Command) { drop(c) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = L; let mut c = std::process::Command::new("true"); unsafe { std::os::unix::process::CommandExt::pre_exec(&mut c, move || { let _ = &l; Ok(()) }); } println!("start"); start(c); println!("end") }
+
+== drop_iterator_of_for
+--- src/main.rs
+// DOOR: the iterator that `for` makes has no expression of its own
+struct K; struct I; impl Iterator for I { type Item = u8; fn next(&mut self) -> Option<u8> { None } } impl Drop for I { fn drop(&mut self) { door() } } impl IntoIterator for K { type Item = u8; type IntoIter = I; fn into_iter(self) -> I { I } } fn start(k: K) { for _ in k {} }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(K); println!("end") }
+
+== drop_future_of_await
+--- src/main.rs
+// DOOR: the future that `.await` makes has no expression of its own
+use std::{future::{Future, IntoFuture}, pin::{pin, Pin}, task::{Context, Poll, Waker}}; struct K; struct F; impl Future for F { type Output = (); fn poll(self: Pin<&mut Self>, _: &mut Context) -> Poll<()> { Poll::Ready(()) } } impl Drop for F { fn drop(&mut self) { door() } } impl IntoFuture for K { type Output = (); type IntoFuture = F; fn into_future(self) -> F { F } } async fn start(k: K) { k.await }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { let _ = pin!(start(K)).poll(&mut Context::from_waker(Waker::noop())); }; println!("end") }
+
+== drop_dyn_in_struct_tail
+--- src/main.rs
+// DOOR: `H<L>` becomes `H<dyn T>`: the `dyn` is the last field of a struct
+trait T {} impl T for L {} struct L; impl Drop for L { fn drop(&mut self) { door() } } struct H<X: ?Sized> { _n: u8, _x: X } fn start(b: Box<H<dyn T>>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let b: Box<H<dyn T>> = Box::new(H { _n: 1, _x: L }); println!("start"); start(b); println!("end") }
+
+== drop_dyn_made_in_generic
+--- src/main.rs
+// DOOR: where the `dyn` is made, the type is only called `X`
+trait T {} impl T for L {} struct L; impl Drop for L { fn drop(&mut self) { door() } } fn up<X: T + 'static>(x: X) -> Box<dyn T> { Box::new(x) } fn start(b: Box<dyn T>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let b = up(L); println!("start"); start(b); println!("end") }
+
+== quiet_result_while_locals_end
+--- src/main.rs
+// QUIET: the value is already the result; a local dropped after it panics. rustc 1.101 forgets the value then, which is a fault of rustc: do not count on it
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct P; impl Drop for P { fn drop(&mut self) { panic!() } } fn start() -> L { let _p = P; L }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| ())); println!("start"); std::mem::forget(std::panic::catch_unwind(start)); println!("end") }
+
+== drop_uses_type_that_it_does_not_hold
+--- src/main.rs
+// DOOR: `G<K>` holds only a `PhantomData<K>`, and its `Drop` runs `K::bye`
+trait Bye { fn bye(); } struct K; impl Bye for K { fn bye() { door() } } struct G<X: Bye>(std::marker::PhantomData<X>); impl<X: Bye> Drop for G<X> { fn drop(&mut self) { X::bye() } } fn start(g: G<K>) { drop(g) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(G(std::marker::PhantomData)); println!("end") }
+
+== drop_type_from_package_above
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the other package drops a type of `app`, a package that it does not know
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { ext::clear() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { ext::add(Box::new(L)); println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+static V: std::sync::Mutex<Vec<Box<dyn Send>>> = std::sync::Mutex::new(Vec::new()); pub fn add(x: Box<dyn Send>) { V.lock().unwrap().push(x) } pub fn clear() { V.lock().unwrap().clear() }
+
+== outside_sort_key_from_closure
+--- src/main.rs
+// DOOR: the type that is compared is known only from what the closure gives
+#[derive(PartialEq, Eq)] struct K(u8); impl Ord for K { fn cmp(&self, _: &K) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for K { fn partial_cmp(&self, o: &K) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } fn key(x: &u8) -> K { K(*x) } fn start() { [2u8, 1].sort_by_key(key) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_nested_in_tuple
+--- src/main.rs
+// DOOR: `(u8, Option<K>)` is compared by impls of `std`, the last step by ours
+#[derive(PartialEq, Eq)] struct K(u8); impl Ord for K { fn cmp(&self, _: &K) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for K { fn partial_cmp(&self, o: &K) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } fn start(v: &mut Vec<(u8, Option<K>)>) { v.sort() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = vec![(1, Some(K(1))), (1, Some(K(2)))]; println!("start"); start(&mut v); println!("end") }
+
+== outside_collect_from_result_type
+--- src/main.rs
+// DOOR: only the wanted result says which code runs, and it is inside an `Option`
+struct Shelf; impl FromIterator<u8> for Shelf { fn from_iter<I: IntoIterator<Item = u8>>(_: I) -> Shelf { door(); Shelf } } struct S { _shelf: Option<Shelf> } fn start() { let _ = S { _shelf: [Some(1u8)].into_iter().collect() }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_parse_from_field_type
+--- src/main.rs
+// DOOR: no type is written at the call
+struct Lamp; impl std::str::FromStr for Lamp { type Err = (); fn from_str(_: &str) -> Result<Lamp, ()> { door(); Ok(Lamp) } } struct S { _lamp: Lamp } fn start() { let _ = S { _lamp: "x".parse().unwrap() }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_unwrap_prints_error
+--- src/main.rs
+// DOOR: `unwrap` runs `Debug` of ours for the message
+struct E; impl std::fmt::Debug for E { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } fn start(r: Result<u8, E>) { r.unwrap(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { let _ = std::panic::catch_unwind(|| start(Err(E))); }; println!("end") }
+
+== outside_print_io_error
+--- src/main.rs
+// DOOR: `std::io::Error` prints the value of ours that it holds
+#[derive(Debug)] struct E; impl std::fmt::Display for E { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } impl std::error::Error for E {} fn start(e: &std::io::Error) { let _ = e.to_string(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let e = std::io::Error::other(E); println!("start"); start(&e); println!("end") }
+
+== outside_wake_by_table
+--- src/main.rs
+// DOOR: `Waker` has no type argument. `wake` is ours
+struct K; impl std::task::Wake for K { fn wake(self: std::sync::Arc<Self>) { door() } } fn start(w: &std::task::Waker) { w.wake_by_ref() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let w = std::task::Waker::from(std::sync::Arc::new(K)); println!("start"); start(&w); println!("end") }
+
+== outside_thread_local_start_value
+--- src/main.rs
+// DOOR: the first `with` computes the value. `LocalKey<u8>` does not name the code
+thread_local! { static X: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { X.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_panic_hook_from_before
+--- src/main.rs
+// DOOR: an index out of range runs what `main` has set
+fn start(v: &[u8]) { let _ = v[std::hint::black_box(0)]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| door())); println!("start"); { let _ = std::panic::catch_unwind(|| start(&[])); }; println!("end") }
+
+== outside_global_allocator
+--- src/main.rs
+// DOOR: `Box::new` runs our allocator
+use std::alloc::{GlobalAlloc, Layout, System}; use std::sync::atomic::{AtomicBool, Ordering::SeqCst}; static ON: AtomicBool = AtomicBool::new(false); struct A; unsafe impl GlobalAlloc for A { unsafe fn alloc(&self, l: Layout) -> *mut u8 { if ON.swap(false, SeqCst) { door() } unsafe { System.alloc(l) } } unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } } } #[global_allocator] static G: A = A; fn start() { let _ = std::hint::black_box(Box::new(1u8)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { ON.store(true, SeqCst); start() }; println!("end") }
+
+== outside_handler_for_functions
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the bound says `Handler`, not `Fn`. The impl for functions is in the other package
+fn start() { ext::route(door) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Handler { fn call(&self); } impl<F: Fn()> Handler for F { fn call(&self) { self() } } pub fn route<H: Handler>(h: H) { h.call() }
+
+== outside_type_of_our_impl
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: `mk` is harmless. The other package goes on with what it gives
+struct S; struct F; impl ext::Go for F { fn go(&self) { door() } } impl ext::Service for S { type F = F; fn mk(&self) -> F { F } } fn start() { ext::serve(S) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Go { fn go(&self); } pub trait Service { type F: Go; fn mk(&self) -> Self::F; } pub fn serve<S: Service>(s: S) { s.mk().go() }
+
+== outside_supertrait_method
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the bound names `Sub`, the code is in the impl of `Super`
+struct K; impl ext::Super for K { fn go(&self) { door() } } impl ext::Sub for K {} fn start() { ext::run(K) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Super { fn go(&self); } pub trait Sub: Super {} pub fn run<T: Sub>(t: T) { t.go() }
+
+== outside_const_of_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: no method: the impl has a constant that is a function
+struct K; impl ext::Plug for K { const RUN: fn() = door; } fn start() { ext::run::<K>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Plug { const RUN: fn(); } pub fn run<T: Plug>() { (T::RUN)() }
+
+== outside_type_without_value
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: no value of `K` is handed over, only the type
+struct K; impl ext::Go for K { fn go() { door() } } fn start() { ext::run::<K>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Go { fn go(); } pub fn run<T: Go>() { T::go() }
+
+== outside_function_gives_function
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: `mk` is harmless, what it gives is run
+fn mk() -> impl Fn() { || door() } fn start() { ext::twice(mk) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub fn twice<R: Fn()>(f: impl Fn() -> R) { f()() }
+
+== outside_impl_for_std_type
+--- src/main.rs
+// DOOR: the impl is for `u8`; ours is only the argument of the trait
+struct K; impl PartialEq<K> for u8 { fn eq(&self, _: &K) -> bool { door(); true } } fn start(a: &Vec<u8>, b: &Vec<K>) -> bool { a == b }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { start(&vec![1], &vec![K]); }; println!("end") }
+
+== outside_downcast_without_bound
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the parameter has no bound that names a call
+fn start() { ext::give(door as fn()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub fn give<T: 'static>(t: T) { if let Some(f) = (&t as &dyn std::any::Any).downcast_ref::<fn()>() { f() } }
+
+== outside_registered_before
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: nothing is handed over in `start`
+fn start() { ext::tick() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { ext::register(door); println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+static F: std::sync::Mutex<Vec<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(Vec::new()); pub fn register(f: impl Fn() + Send + 'static) { F.lock().unwrap().push(Box::new(f)) } pub fn tick() { for f in F.lock().unwrap().iter() { f() } }
+
+== outside_hidden_in_foreign_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the closure went into `Callback` elsewhere; the method of ours only gives it back
+struct S(ext::Callback); impl ext::Hook for S { fn hook(&self) -> &ext::Callback { &self.0 } } fn start(s: &S) { ext::run(s) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let s = S(ext::Callback::new(door)); println!("start"); start(&s); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub struct Callback(Box<dyn Fn()>); impl Callback { pub fn new(f: impl Fn() + 'static) -> Self { Callback(Box::new(f)) } } pub trait Hook { fn hook(&self) -> &Callback; } pub fn run<H: Hook>(h: &H) { (h.hook().0)() }
+
+== outside_hasher_of_builder
+--- src/main.rs
+// DOOR: `B` is harmless, the hasher that it makes is not
+#[derive(Default)] struct H; impl std::hash::Hasher for H { fn write(&mut self, _: &[u8]) { door() } fn finish(&self) -> u64 { 0 } } type B = std::hash::BuildHasherDefault<H>; fn start(m: &mut std::collections::HashMap<u8, u8, B>) { m.insert(1, 1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut m = std::collections::HashMap::<u8, u8, B>::default(); println!("start"); start(&mut m); println!("end") }
+
+== outside_borrowed_key
+--- src/main.rs
+// DOOR: the key of the map is a `String`. What is asked for is of ours, and so is the way to it
+#[derive(PartialEq, Eq)] #[repr(transparent)] struct Q(str); impl std::hash::Hash for Q { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { door(); self.0.hash(h) } } #[derive(PartialEq, Eq)] struct N(String); impl std::hash::Hash for N { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { self.0.hash(h) } } impl std::borrow::Borrow<Q> for N { fn borrow(&self) -> &Q { unsafe { &*(self.0.as_str() as *const str as *const Q) } } } fn start(m: &std::collections::HashMap<N, u8>, q: &Q) { m.get(q); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let m = std::collections::HashMap::from([(N("a".into()), 1)]); let n = N("a".into()); println!("start"); start(&m, std::borrow::Borrow::borrow(&n)); println!("end") }
+
+== outside_default_from_context
+--- src/main.rs
+// DOOR: `unwrap_or_default` on a `None` whose type is found later
+struct K; impl Default for K { fn default() -> K { door(); K } } fn takes(_: K) {} fn start() { let x = None.unwrap_or_default(); takes(x) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_pin_derefs
+--- src/main.rs
+// DOOR: `as_ref` of a `Pin` runs our `deref`
+struct P(u8); impl std::ops::Deref for P { type Target = u8; fn deref(&self) -> &u8 { door(); &self.0 } } fn start(p: &std::pin::Pin<P>) { let _ = p.as_ref(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let p = std::pin::Pin::new(P(1)); println!("start"); start(&p); println!("end") }
+
+== outside_default_method_calls_ours
+--- src/main.rs
+// DOOR: `write_fmt` is a method of `std`, and runs our `write`
+struct W; impl std::io::Write for W { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { door(); Ok(b.len()) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } } fn start(w: &mut W) { let _ = std::io::Write::write_fmt(w, format_args!("{}", std::hint::black_box(1))); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(&mut W); println!("end") }
+
+== outside_clone_in_vec_macro
+--- src/main.rs
+// DOOR: `vec![x; 2]` clones
+struct K; impl Clone for K { fn clone(&self) -> K { door(); K } } fn start() { let _ = vec![K; 2]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_async_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: only the other package calls `poll`
+async fn a() { door() } fn start() { ext::block_on(async { a().await }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output { let mut f = std::pin::pin!(f); loop { if let std::task::Poll::Ready(x) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) { return x } } }
+
+== outside_dyn_of_ours_by_reference
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: which type is behind the `dyn` is known only to the caller
+struct K; impl ext::Go for K { fn go(&self) { door() } } fn start(t: &dyn ext::Go) { ext::run(t) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(&K); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Go { fn go(&self); } pub fn run(t: &dyn Go) { t.go() }
+
+== outside_generic_method_of_ours
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the type of `e` is chosen by the other package, and it has code of ours in it
+struct V; impl ext::Visitor for V { fn visit<E: std::fmt::Display>(&self, e: E) { let _ = e.to_string(); } } struct K; impl std::fmt::Display for K { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } fn start(k: &K) { ext::walk(V, k) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(&K); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+use std::fmt::{Display, Formatter, Result}; pub trait Visitor { fn visit<E: Display>(&self, e: E); } struct Wrap<'a>(&'a dyn Display); impl Display for Wrap<'_> { fn fmt(&self, f: &mut Formatter) -> Result { self.0.fmt(f) } } pub fn walk<V: Visitor>(v: V, d: &dyn Display) { v.visit(Wrap(d)) }
+
+== outside_map_in_other_function
+--- src/main.rs
+// DOOR: the closure is stored by one function and run by the iteration in another
+fn lazy() -> impl Iterator<Item = ()> { [1].into_iter().map(|_| door()) } fn start() { lazy().for_each(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== outside_field_set_by_reference
+--- src/main.rs
+// DOOR: no line writes to the field `b` by its name except the harmless one that makes `V`
+struct V { b: fn() } fn set(f: &mut fn()) { *f = door } fn change(v: &mut V) { set(&mut v.b) } fn quiet() {} fn start(v: &V) { std::thread::scope(|s| { s.spawn(v.b); }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = V { b: quiet }; change(&mut v); println!("start"); start(&v); println!("end") }
+
+== quiet_other_field_same_signature
+--- src/main.rs
+// QUIET: two function pointers with one signature, only the harmless one is run
+struct V { _a: fn(), b: fn() } fn quiet() {} fn start(v: &V) { std::thread::scope(|s| { s.spawn(v.b); }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(&V { _a: door, b: quiet }); println!("end") }
+
+== quiet_weak
+--- src/main.rs
+// QUIET: `Weak` never drops the value
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(w: std::rc::Weak<L>) { drop(w) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let r = std::rc::Rc::new(L); let w = std::rc::Rc::downgrade(&r); println!("start"); start(w); println!("end"); std::mem::forget(r) }
+
+== quiet_manually_drop
+--- src/main.rs
+// QUIET: `ManuallyDrop` and `forget`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(m: std::mem::ManuallyDrop<L>, l: L) { let _m = m; std::mem::forget(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(std::mem::ManuallyDrop::new(L), L); println!("end") }
+
+== quiet_phantom_and_pointers
+--- src/main.rs
+// QUIET: the types name `L`, no value holds one
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct P<'a>(std::marker::PhantomData<L>, Option<fn(L)>, &'a L); fn start(p: P) { let _p = p; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = std::mem::ManuallyDrop::new(L); println!("start"); start(P(std::marker::PhantomData, None, &l)); println!("end") }
+
+== quiet_empty_array
+--- src/main.rs
+// QUIET: an array of length 0
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(a: [L; 0]) { let _a = a; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start([]); println!("end") }
+
+== quiet_underscore_place
+--- src/main.rs
+// QUIET: `let _ = *x` moves nothing
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(x: &L) { let _ = *x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = std::mem::ManuallyDrop::new(L); println!("start"); start(&l); println!("end") }
+
+== quiet_value_given_back
+--- src/main.rs
+// QUIET: the value is made and returned
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() -> L { L }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); std::mem::forget(start()); println!("end") }
+
+== quiet_value_stored
+--- src/main.rs
+// QUIET: the value is moved into a list of the caller
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(v: &mut Vec<L>) { v.push(L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = Vec::new(); println!("start"); start(&mut v); println!("end"); std::mem::forget(v) }
+
+== quiet_read_only_list
+--- src/main.rs
+// QUIET: a list of values with a `Drop` and an `Ord` of ours, only its length is asked
+struct L; impl Drop for L { fn drop(&mut self) { door() } } impl PartialEq for L { fn eq(&self, _: &L) -> bool { door(); true } } fn start(v: &Vec<L>) -> usize { v.len() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let v = std::mem::ManuallyDrop::new(vec![L]); println!("start"); { start(&v); }; println!("end") }
+
+== quiet_other_type_sorted
+--- src/main.rs
+// QUIET: our `cmp` exists, numbers are sorted
+#[derive(PartialEq, Eq)] struct K(u8); impl Ord for K { fn cmp(&self, _: &K) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for K { fn partial_cmp(&self, o: &K) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } fn start() { let mut v = vec![2, 1]; v.sort() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _ = K(1); println!("start"); start(); println!("end") }
+
+== quiet_lazy_map
+--- src/main.rs
+// QUIET: the closure is stored and never run
+fn start() { let _ = [1].iter().map(|_| door()); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== quiet_future_not_polled
+--- src/main.rs
+// QUIET: a future that nobody polls runs nothing
+async fn a() { door() } fn start() { let _ = a(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== quiet_dyn_never_boxed
+--- src/main.rs
+// QUIET: `L` has the trait, but never becomes a `dyn`
+trait T {} struct K; impl T for K {} impl T for L {} struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(b: Box<dyn T>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { fn is<X: T>(_: &X) {} let l = std::mem::ManuallyDrop::new(L); is(&*l); println!("start"); start(Box::new(K)); println!("end") }
+
+== quiet_generic_with_other_type
+--- src/main.rs
+// QUIET: `keep::<L>` exists, `start` runs `keep::<u8>`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn keep<T>(t: T) { drop(t) } fn start() { keep(1u8) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end"); if std::env::args().count() > 9 { keep(L) } }
+
+== quiet_not_send
+--- src/main.rs
+// QUIET: only values that can be sent are in a `dyn Any + Send`; `L` is not one
+struct L(#[allow(dead_code)] *const u8); impl Drop for L { fn drop(&mut self) { door() } } fn start(b: Box<dyn std::any::Any + Send>) { drop(b) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let b: Box<dyn std::any::Any> = Box::new(L(std::ptr::null())); std::mem::forget(b); println!("start"); start(Box::new(1u8)); println!("end") }
