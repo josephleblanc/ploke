@@ -628,8 +628,13 @@ impl<'a> Lowering<'a> {
             && let Some(number) = self.code.macro_calls.find(call)
             && let Some(own) = self.made.statements.remove(&number)
         {
-            *is_value = false;
             made = own;
+            // `f!();` can end in another call, whose statements were made without the `;`
+            if !std::mem::replace(is_value, false)
+                && let Some(Statement::Expr { is_value, .. }) = made.last_mut()
+            {
+                *is_value = false;
+            }
         }
         all.push(statement);
         for statement in made {

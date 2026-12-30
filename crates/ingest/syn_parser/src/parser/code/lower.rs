@@ -1174,7 +1174,16 @@ impl<'a> Lowering<'a> {
                         });
                     }
                 }
-                syn::Stmt::Item(item) => items.extend(self.item(item)),
+                syn::Stmt::Item(item) => {
+                    let found = self.item(item);
+                    // `loop {} fn glow() {}`
+                    if found.is_some()
+                        && let Some(Statement::Expr { is_value, .. }) = statements.last_mut()
+                    {
+                        *is_value = false;
+                    }
+                    items.extend(found);
+                }
                 syn::Stmt::Expr(code, end) => {
                     if self.is_active(attributes_of(code)) {
                         statements.push(Statement::Expr {
