@@ -60,6 +60,8 @@ and validated before it is copied or staged.
   `ploke-transform/src/schema/data_format.rs`), and an import refuses a file with another number or none. This also finds rows
   that changed their meaning while the columns stayed. A backup made before does not import. The test `the_data_format_is_known`
   says when they have to be made again.
+- 2026-12-30: `type_use` and `type_contains` got `is_tilde_const`, `function_type` got `param_names` and `variadic_name`, and `macro_type` got
+  `brackets`. `workspace_metadata` got `left_out`, the members that were unloaded. A backup made before does not import. Not made again yet: this is done once after the merge of the two branches.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
