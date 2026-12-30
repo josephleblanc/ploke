@@ -1,0 +1,4 @@
+# Throwaway tools for docs/active/agents/2026-12-30_generated-code.md. A workspace of its own: not part of ploke.
+[workspace]
+resolver = "2"
+members = ["inventory", "instrument", "expansions", "imports"]

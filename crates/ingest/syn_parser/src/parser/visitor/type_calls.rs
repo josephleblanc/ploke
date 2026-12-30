@@ -11,6 +11,7 @@ use quote::ToTokens;
 use super::ActiveCfg;
 use super::attribute_processing as attributes;
 use super::attribute_processing_syn1 as attributes_syn1;
+use super::rustversion::Decided;
 use super::supported_syntax::{BareMethod, known_foreign_item, tilde_const_bound};
 use crate::parser::utils::unread;
 
@@ -214,14 +215,20 @@ impl<'ast> syn1::visit::Visit<'ast> for Finder<'_> {
 /// Calls in the types of an item. Modules and macro calls have none, and only what is in them can.
 macro_rules! calls_in_item {
     ($name:ident, $syn:ident, $attributes:ident) => {
-        pub(super) fn $name(item: &$syn::Item, active: &ActiveCfg) -> Vec<TypeCall> {
+        pub(super) fn $name(
+            item: &$syn::Item,
+            active: &ActiveCfg,
+            decided: &Decided,
+        ) -> Vec<TypeCall> {
             use $syn::Item;
             let own = match item {
                 Item::Const(item) => &item.attrs,
                 Item::Enum(item) => &item.attrs,
                 Item::Fn(item) => &item.attrs,
                 // An attribute macro replaces the block, so nothing in it is visited.
-                Item::ForeignMod(item) if $attributes::unclear_attribute(&item.attrs).is_none() => {
+                Item::ForeignMod(item)
+                    if $attributes::unclear_attribute(&item.attrs, decided).is_none() =>
+                {
                     &item.attrs
                 }
                 Item::Impl(item) => &item.attrs,

@@ -260,13 +260,14 @@ impl Run<'_> {
         let table = |out: &mut String, title: &str, counts: Counts| -> std::fmt::Result {
             writeln!(
                 out,
-                "\n{title:<34}{:>8}{:>11}{:>12}{:>9}",
-                "clear", "forbidden", "can't tell", "allowed"
+                "\n{title:<34}{:>8}{:>11}{:>12}{:>9}{:>9}",
+                "clear", "forbidden", "can't tell", "allowed", "all"
             )?;
             for (name, [clear, forbidden, open, allowed]) in counts {
+                let all = clear + forbidden + open + allowed;
                 writeln!(
                     out,
-                    "  {name:<32}{clear:>8}{forbidden:>11}{open:>12}{allowed:>9}"
+                    "  {name:<32}{clear:>8}{forbidden:>11}{open:>12}{allowed:>9}{all:>9}"
                 )?;
             }
             Ok(())
@@ -276,6 +277,15 @@ impl Run<'_> {
             out,
             "All pieces of code",
             self.counts(|piece| Some(part(piece).to_string())),
+        )?;
+        table(
+            out,
+            "Written code, no tests",
+            self.counts(|piece| {
+                piece
+                    .is_counted()
+                    .then(|| "all, as counted below".to_string())
+            }),
         )?;
         table(
             out,

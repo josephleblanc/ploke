@@ -65,6 +65,10 @@ impl<'a> CodeSite<'a> {
     pub(super) fn place(&self) -> &Place<'a> {
         &self.place
     }
+
+    pub(super) fn known(&self) -> &[Goal] {
+        &self.known
+    }
 }
 
 /// What happens to `x` before the call.

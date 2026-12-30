@@ -12,6 +12,7 @@
 #   asks the system:          HashMap::new and RandomState (/dev/urandom), thread::available_parallelism (cgroup files)
 #   opens /dev/null:          os::unix::io::StdioExt::take_fd
 # These are not `clear`: they were not read, so they are `can't tell`.
+# A second count by another worker found 78 in 3,352: these 72, five functions of the allocation error, and `__gcov_fork`.
 #
 # Paths of outside packages are as the code writes them. A package can offer the same function under another path; add both.
 

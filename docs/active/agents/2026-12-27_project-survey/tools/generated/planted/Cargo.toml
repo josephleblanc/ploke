@@ -1,0 +1,4 @@
+# Macros written to defeat each way. They do nothing worse than start `true` and write into their own target folder.
+[workspace]
+resolver = "2"
+members = ["evil", "user"]

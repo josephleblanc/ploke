@@ -431,8 +431,27 @@ pub(super) enum Meant {
         /// The crate that `$crate` in it means.
         home: Home,
     },
+    BuiltIn(BuiltIn),
     /// Something that has no definition to expand.
     Elsewhere(Elsewhere),
+}
+
+/// A macro of the compiler that this crate expands itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BuiltIn {
+    Include,
+    CfgSelect,
+}
+
+impl BuiltIn {
+    /// `name`: that in the standard library, whatever the call says.
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "include" => Some(Self::Include),
+            "cfg_select" => Some(Self::CfgSelect),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -774,7 +793,7 @@ impl Names {
                         made.extend(words.into_iter().flatten());
                     }
                 }
-                Answer::Found(Meant::Elsewhere(_)) | Answer::Unknown => {}
+                Answer::Found(Meant::BuiltIn(_) | Meant::Elsewhere(_)) | Answer::Unknown => {}
                 Answer::Needs(more) => needs.extend(more),
             }
         }
@@ -834,7 +853,10 @@ impl Names {
             && question.kind == NameKind::Bang
             && STANDARD.contains(&plain(name))
         {
-            return Some(Meant::Elsewhere(Elsewhere::Standard("std".to_string())));
+            return Some(match BuiltIn::from_name(plain(name)) {
+                Some(built_in) => Meant::BuiltIn(built_in),
+                None => Meant::Elsewhere(Elsewhere::Standard("std".to_string())),
+            });
         }
         let who = (question.module.target, question.builds.shown());
         let mut search = Search::new(self, packages, who, &Trail::of(question));
@@ -863,7 +885,9 @@ impl Names {
         match self.find(packages, question) {
             Answer::Found(Meant::Elsewhere(Elsewhere::Derive(derive))) => Ok(derive),
             Answer::Found(Meant::Elsewhere(elsewhere)) => Err(elsewhere),
-            Answer::Found(Meant::Macro { .. }) => unreachable!("no `macro_rules!` is a derive"),
+            Answer::Found(Meant::Macro { .. } | Meant::BuiltIn(_)) => {
+                unreachable!("no `name!` is a derive")
+            }
             Answer::Unknown | Answer::Needs(_) => {
                 in_prelude().ok_or_else(|| match self.fallback(packages, question) {
                     Some(Meant::Elsewhere(elsewhere)) => elsewhere,
@@ -1110,6 +1134,12 @@ impl<'a> Search<'a> {
                 Way::Closed(Elsewhere::Standard(_)) if self.trail.kind == NameKind::Derive => {
                     let derive = BuiltinDerive::from_name(name)?;
                     Some(Meant::Elsewhere(Elsewhere::Derive(derive)))
+                }
+                Way::Closed(Elsewhere::Standard(package)) if self.trail.kind == NameKind::Bang => {
+                    Some(match BuiltIn::from_name(name) {
+                        Some(built_in) => Meant::BuiltIn(built_in),
+                        None => Meant::Elsewhere(Elsewhere::Standard(package)),
+                    })
                 }
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };
