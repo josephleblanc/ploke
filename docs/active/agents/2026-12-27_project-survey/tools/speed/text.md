@@ -96,3 +96,20 @@ After each edit the dependencies are read again: the scan takes 3.4 s in `objc2-
 **Proposal.** (1) Keep what was read of a package from a registry between scans, by folder and features: its files do not change. That takes the cost away from every scan but the first. (2) Read dependencies with a visitor that
 only takes modules, `use` lines, macro definitions and macro calls. (3) Import the tables of a crate one after the other in one transaction, and drop the rows of each once it is written. Whether Cozo's
 `multi_transaction` keeps this as fast has to be tried.
+
+### d. What merged adds to that
+
+Found by comparing `36d9916a0` (lanes types, items, links, app, review, values, truth, related, derives) with nomon. Only `ploke` and `ash` lose clearly in time: they have the most derives.
+
+| | nomon | merged | Cause |
+|---|---|---|---|
+| `ploke`: first index without vectors | 5.3 s | 12.3 s | 4.9 s more in parsing, about 2 s more after it |
+| `ploke`: made items | 5,130 | 29,670 | The impls of built-in derives and their methods |
+| `ploke`: graph in memory | 141 MB | 220 MB | `type_user` +13, `type_use` +12, `macro_call` +7, `named_type` +6, `crate_ids` +6, and others |
+| `ash`: graph in memory | 81 MB | 122 MB | The same: `type_user` +11, `type_use` +5 |
+
+**Parsing.** The name of a derive is looked up in the dependencies, as that of a macro is. Each crate of a workspace does that for itself. Counted with a line of output in a copy of both versions, for one index of `ploke`: nomon
+reads a dependency 20 times (504 files), merged 123 times (2,566 files). `serde_core`, `serde` and `serde_derive` are read 16 times each. Summed over threads, all reads take 7.8 s (nomon 0.7), of which these three take 4.5 s. The first proposal of
+part c, to keep what was read, for all crates of a workspace and between scans, removes this too, and is worth the most.
+
+**`type_user`** is the price of the fast question about related types (`ploke`: 42 s in nomon's version, 22 ms in wren's, 8 ms in merged). It is smaller than the three mirror tables of wren's version together (13 against 25 MB).

@@ -9,4 +9,5 @@ for p in serde anstream toml_edit objc2-quartz-core; do r actions time $p 1; don
 r store time ploke 1
 export VERSIONS=merged
 for p in semver petgraph syn tokio serde; do r space counts $p 1; r stages counts $p 1; done
+for p in ash objc2-quartz-core ploke; do r space counts $p 1; done
 r history time semver 1

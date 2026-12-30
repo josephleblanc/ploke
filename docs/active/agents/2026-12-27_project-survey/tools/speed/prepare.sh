@@ -9,7 +9,8 @@ git -C "$root" archive "$commit" -- Cargo.toml Cargo.lock crates proc_macros fix
   ':!crates/ploke-egui' ':!crates/ploke-eval' ':!crates/ploke-selection-score' | tar x -C "$to/$name"
 echo "$commit" > "$drv/commit"
 batch=; grep -rq 'fn expand_type_contexts' "$to/$name/crates/ploke-db/src" && batch='"batch"'
-causes=; grep -rq "pub async fn read_all_snippets" "$to/$name/crates/ingest/ploke-embed/src" && grep -rq "enum ItemText" "$to/$name/crates/ploke-core/src" && causes=1
+# `causes` takes apart how nomon lists items, which later versions no longer do.
+causes=; [ "$name" = nomon ] && causes=1
 cp "$to/$name/Cargo.lock" "$drv/Cargo.lock"
 cat > "$drv/Cargo.toml" <<T
 [package]
@@ -50,4 +51,4 @@ uuid = "1"
 graph_builder = { git = "https://github.com/josephleblanc/graph", package = "graph_builder" }
 T
 [ -n "$causes" ] && sed -i "s|^default = .*|default = [${batch:+$batch, }\"causes\"]|" "$drv/Cargo.toml"
-echo "$name $commit batch=[$batch]"
+echo "$name $commit batch=[$batch] causes=[$causes]"
