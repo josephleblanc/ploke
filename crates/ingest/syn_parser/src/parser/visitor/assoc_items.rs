@@ -1,15 +1,18 @@
 //! Associated consts and types, for the visitors of both `syn` versions.
 
 use ploke_core::{ItemKind, TrackingHash};
+use syn::punctuated::Punctuated;
+use syn::{Token, TypeParamBound};
 
 use super::calculate_cfg_hash_bytes;
 use super::state::VisitorState;
-use super::type_processing::get_or_create_type;
+use super::type_processing::{get_or_create_type, split_bounds};
 use crate::parser::nodes::{
     AssocConstNode, AssocConstNodeId, AssocTypeNode, AssocTypeNodeId, AssociatedItemNodeId,
     Attribute, GeneratesAnyNodeId, ImplNodeId, ItemSpan, MethodNode, TraitNodeId,
 };
 use crate::parser::relations::SyntacticRelation;
+use crate::parser::type_nodes::Bound;
 use crate::parser::types::{AssociatedTypeBound, VisibilityKind};
 
 /// What an associated const and an associated type have in common.
@@ -38,6 +41,21 @@ impl AssocItems {
         let types = self.types.iter().map(|node| node.id.into());
         methods.chain(consts).chain(types)
     }
+}
+
+/// The bounds of the type with this number in a trait, for the list of the trait.
+pub(super) fn listed_bounds(
+    index: usize,
+    name: &str,
+    bounds: Vec<Bound>,
+) -> impl Iterator<Item = AssociatedTypeBound> {
+    let bounds = bounds.into_iter().enumerate();
+    bounds.map(move |(bound_index, bound)| AssociatedTypeBound {
+        associated_type_index: index,
+        associated_type_name: name.to_string(),
+        bound_index,
+        bound,
+    })
 }
 
 impl VisitorState {
@@ -104,34 +122,37 @@ impl VisitorState {
         }
     }
 
-    /// Call this while the `impl` or `trait` is the current scope.
+    /// Call this while the `impl` or `trait` is the current scope. Also returns the traits in `bounds`, which see the
+    /// parameters of the type: `U` in `type Out<U>: Into<U>`.
     pub(super) fn assoc_type(
         &mut self,
         item: AssocItem,
         generics: &syn::Generics,
+        bounds: &Punctuated<TypeParamBound, Token![+]>,
         ty: Option<&syn::Type>,
-        lifetimes: Vec<String>,
-    ) -> AssocTypeNode {
+    ) -> (AssocTypeNode, Vec<Bound>) {
         let id = self.assoc_id(&item, ItemKind::AssocType);
         let id: AssocTypeNodeId = id.try_into().expect("the kind gives the type of the ID");
         self.current_assoc_defn_scope.push(id.into());
+        let bounds = split_bounds(self, bounds);
         let type_id = ty.map(|ty| get_or_create_type(self, ty));
         let generic_params = self.process_generics(generics);
         let where_predicates = self.process_where_predicates(generics);
         self.current_assoc_defn_scope.pop();
-        AssocTypeNode {
+        let node = AssocTypeNode {
             id,
             name: item.name,
             span: item.span,
             visibility: item.visibility,
             type_id,
             generic_params,
-            lifetimes,
+            lifetimes: bounds.lifetimes,
             where_predicates,
             attributes: item.attributes,
             docstring: item.docstring,
             tracking_hash: Some(item.tracking_hash),
             cfgs: item.cfgs,
-        }
+        };
+        (node, bounds.traits)
     }
 }

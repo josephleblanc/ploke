@@ -24,7 +24,10 @@ pub struct FunctionNode {
     #[expected(text)]
     pub span: ItemSpan,
     pub visibility: VisibilityKind,
+    pub header: FnHeader,
     pub parameters: Vec<ParamData>,
+    /// `...` after the parameters. A pattern that is not just a name gives no name, as in [`ParamData`].
+    pub variadic: Option<Variadic>,
     #[expected(return_type_is_some: bool = Option::is_some)]
     pub return_type: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,
@@ -79,6 +82,32 @@ impl HasAttributes for FunctionNode {
 // impl FunctionNode {
 //     /// Validates the function node structure
 // }
+
+/// What stands before `fn`. rustc: `FnHeader`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
+pub struct FnHeader {
+    pub is_const: bool,
+    pub is_async: bool,
+    /// Whether a call needs `unsafe`, as for `unsafe fn`, and for each function of an `extern` block that is not
+    /// `safe`.
+    pub is_unsafe: bool,
+    /// A function of an `extern` block has that of the block.
+    pub abi: Abi,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub enum Abi {
+    Rust,
+    /// `extern` alone, which means `extern "C"`.
+    ExternDefault,
+    Named(String),
+}
+
+/// The `...` of `fn f(_: u8, ...)` or `fn f(_: u8, rest: ...)`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
+pub struct Variadic {
+    pub name: Option<String>,
+}
 
 // Represents a parameter in a function
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]

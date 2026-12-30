@@ -22,6 +22,7 @@ use crate::utils::logging::LOG_TARGET_MOD_TREE_BUILD;
 
 use super::unique;
 use super::*;
+use ploke_core::PackagePath;
 use thiserror::Error; // Add thiserror
 
 #[derive(Error, Debug, Clone, PartialEq)]
@@ -355,6 +356,7 @@ impl ParsedCodeGraph {
         let types = &mut merged.graph.type_graph;
         types.retain(|node| !unnamed_types.contains(&node.id()));
         merged.take_module_paths(&trees);
+        merged.list_modules_without_file(&trees)?;
         unique::check_unique(&merged)?;
 
         let index = GraphIndex::new(&merged);
@@ -423,6 +425,56 @@ impl ParsedCodeGraph {
                 module.set_path(&in_tree.path);
             }
         }
+    }
+
+    /// rustc stops at a `mod name;` that has no file. Here the rest of the package counts, and the module is listed.
+    fn list_modules_without_file(&mut self, trees: &[ModuleTree]) -> Result<(), SynParserError> {
+        let links = trees.iter().flat_map(|tree| tree.tree_relations());
+        let with_file: HashSet<_> = links
+            .filter_map(|link| match *link.rel() {
+                SyntacticRelation::ResolvesToDefinition { source, .. }
+                | SyntacticRelation::CustomPath { source, .. } => Some(source),
+                _ => None,
+            })
+            .collect();
+        let parents: HashMap<_, _> = self
+            .relations()
+            .iter()
+            .filter_map(|relation| match *relation {
+                SyntacticRelation::Contains { source, target } => Some((target, source)),
+                _ => None,
+            })
+            .collect();
+        let modules: HashMap<_, _> = self.modules().iter().map(|node| (node.id, node)).collect();
+        let context = self.crate_context.as_ref();
+        let package = &context
+            .ok_or(ParsedGraphError::MissingCrateContext)?
+            .root_path;
+        let mut items = Vec::new();
+        for module in self.modules() {
+            if module.is_file_based() || module.is_inline() || with_file.contains(&module.id) {
+                continue;
+            }
+            let around = |id: ModuleNodeId| parents.get(&id.to_pid()).copied();
+            let mut outer = std::iter::successors(around(module.id), |id| around(*id));
+            let file = outer.find_map(|id| modules.get(&id)?.file_path());
+            let (Some(owner), Some(file)) = (around(module.id), file) else {
+                return Err(SynParserError::InternalState(format!(
+                    "`mod {};` ({}) is in no file",
+                    module.name, module.id
+                )));
+            };
+            items.push(UnreadItem {
+                text: format!("mod {} ;", module.name),
+                file: PackagePath::new(package, file)?.as_path().to_path_buf(),
+                owner: MacroCallOwner::Module(owner),
+                span: module.span,
+                cfgs: module.cfgs.clone(),
+                cause: UnreadCause::NoFile,
+            });
+        }
+        self.graph.unread_items.extend(items);
+        Ok(())
     }
 
     /// Lists the file modules that are not in `reached` and, separately, what is defined in them.
@@ -752,6 +804,9 @@ impl ParsedCodeGraph {
         self.graph
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
+        self.graph
+            .unread_items
+            .retain(|item| !pruned_item_ids.contains(&item.owner.into()));
 
         let mut removed = HashSet::new();
         let mut keep = |id: AnyNodeId| {
@@ -1018,6 +1073,10 @@ impl GraphAccess for ParsedCodeGraph {
 
     fn foreign_types(&self) -> &[ForeignType] {
         &self.graph.foreign_types
+    }
+
+    fn unread_items(&self) -> &[UnreadItem] {
+        &self.graph.unread_items
     }
 
     // Removed prune_items method to keep ParsedCodeGraph immutable for now.

@@ -14,9 +14,9 @@ use crate::parser::{
     graph::{GraphAccess, GraphNode},
     nodes::{
         AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, MacroCallOwner,
-        MacroTypeId, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitRefId,
-        TypeDefNode,
+        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
+        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
+        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId, TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -54,10 +54,12 @@ pub enum Cause {
     Builtin,
     /// Defined in another crate, which is not parsed. Names of the standard prelude are in `std`.
     OtherCrate(String),
-    /// Depends on the type of something: `T::Item`, `<T as Trait>::Out`, or `Self` in a trait.
+    /// Depends on the type of something: `T::Item` or `<T as Trait>::Out`.
     NeedsTypes,
     /// `N` in `Array<N>` is a constant parameter. The link to it is not made yet.
     ConstParam(GenericParamNodeId),
+    /// `Self` in this trait: a type parameter that every trait has, and that the graph has no node for.
+    TraitSelf(TraitNodeId),
     /// A macro call in place of a type. What it expands to is not known.
     Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -84,6 +86,7 @@ impl Cause {
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
             Cause::ConstParam(_) => "const parameter",
+            Cause::TraitSelf(_) => "trait `Self`",
             Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",
@@ -160,7 +163,13 @@ pub(crate) struct GraphIndex<'a> {
     pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
     items: HashMap<PrimaryNodeId, Named<'a>>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
+    /// Each `macro_rules!`. Unlike other items, it is not named by the path of its module.
+    macro_rules: HashMap<MacroNodeId, &'a MacroNode>,
+    /// Where each macro call stands.
+    call_spans: HashMap<MacroCallNodeId, ItemSpan>,
     with_macros: HashSet<ModuleNodeId>,
+    /// The names of primitive types that an item or import of the package has too.
+    shadowed: HashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
 }
@@ -209,6 +218,8 @@ impl<'a> GraphIndex<'a> {
             add(node.id.into(), node, Namespaces::NONE);
         }
         let imports = graph.use_statements().iter().map(|n| (n.id, n)).collect();
+        let macro_rules = graph.macros().iter();
+        let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
         let with_macros = graph
             .macro_calls()
             .iter()
@@ -224,6 +235,8 @@ impl<'a> GraphIndex<'a> {
         let params_of_owner = params_of_owners(graph);
         let params = params_of_owner.values().copied().flatten();
         let types = graph.type_graph().iter();
+        let names = items.values().map(|item| item.name);
+        let calls = graph.macro_calls().iter();
         let context = graph.crate_context.as_ref();
         Self {
             graph,
@@ -231,8 +244,11 @@ impl<'a> GraphIndex<'a> {
             impls: graph.impls().iter().map(|n| (n.id, n)).collect(),
             generic_params: params.map(|param| (param.id, param)).collect(),
             params_of_owner,
+            shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
             items,
             imports,
+            macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
+            call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_macros,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
@@ -240,6 +256,14 @@ impl<'a> GraphIndex<'a> {
                 Some(library.name.replace('-', "_"))
             }),
         }
+    }
+}
+
+impl GraphIndex<'_> {
+    /// Whether `name` is a primitive type and nothing in the package has that name, so that there is nothing
+    /// to look up.
+    pub(super) fn is_plain_primitive(&self, name: &str) -> bool {
+        BUILTIN_TYPES.contains(&name) && !self.shadowed.contains(name)
     }
 }
 
@@ -285,10 +309,15 @@ enum Scope {
 }
 
 /// The names that each module of a tree declares or imports.
+///
+/// As in rustc, a `macro_rules!` with `#[macro_export]` is a name of the root, whatever is around it. Without the
+/// attribute it is a name of no module, and only what comes after it in the text can name it.
 pub(crate) struct ModuleNames<'a> {
     index: &'a GraphIndex<'a>,
     tree: &'a ModuleTree,
     names: HashMap<Scope, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+    /// Each `macro_rules!` by its name, exported or not, for [`Self::macro_before`].
+    macro_rules: HashMap<&'a str, Vec<&'a MacroNode>>,
     globs: HashMap<Scope, Vec<ImportNodeId>>,
     /// The module of the file for each `mod name;`.
     definitions: HashMap<ModuleNodeId, ModuleNodeId>,
@@ -306,6 +335,7 @@ impl<'a> ModuleNames<'a> {
         library: Option<&'a ModuleNames<'a>>,
     ) -> Self {
         let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
+        let mut macro_rules: HashMap<_, Vec<&'a MacroNode>> = HashMap::new();
         let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
         let mut homes = HashMap::new();
         let mut definitions = HashMap::new();
@@ -321,7 +351,19 @@ impl<'a> ModuleNames<'a> {
             };
             homes.insert(*target, *source);
             let scope = tree.initializer_of(*target);
-            let scope = scope.map_or(Scope::Module(*source), Scope::Block);
+            let mut scope = scope.map_or(Scope::Module(*source), Scope::Block);
+            if let PrimaryNodeId::Macro(id) = target
+                && let Some(node) = index.macro_rules.get(id)
+            {
+                macro_rules
+                    .entry(node.name.as_str())
+                    .or_default()
+                    .push(*node);
+                if !node.is_exported() {
+                    continue;
+                }
+                scope = Scope::Module(tree.root());
+            }
             if let PrimaryNodeId::Import(id) = target
                 && index.imports.get(id).is_some_and(|import| import.is_glob)
             {
@@ -340,6 +382,7 @@ impl<'a> ModuleNames<'a> {
             index,
             tree,
             names,
+            macro_rules,
             globs,
             definitions,
             homes,
@@ -368,6 +411,104 @@ impl<'a> ModuleNames<'a> {
             block: place.names.tree.initializer_of(item),
             ..place
         }
+    }
+
+    /// The `macro_rules!` that `import`, whose path is only `name`, gets from the order of the text: the last one
+    /// before it that reaches a module or block around it.
+    pub(super) fn macro_before(&self, import: &ImportNode, name: &str) -> Option<PrimaryNodeId> {
+        let macros = self.macro_rules.get(name)?.iter();
+        let id = import.id.into();
+        let around: Vec<_> =
+            std::iter::successors(self.scope_of(id), |scope| self.scope_around(*scope)).collect();
+        let position = self.position(id, import.span);
+        let before = macros
+            .map(|node| (self.position(node.id.into(), node.span), node.id.into()))
+            .filter(|(own, id)| *own < position && self.reaches(*id, &around));
+        before.max().map(|(_, id)| id)
+    }
+
+    /// The module or block that has `item`. The root of the crate is in none.
+    fn scope_of(&self, item: PrimaryNodeId) -> Option<Scope> {
+        let module = *self.homes.get(&item)?;
+        let block = self.tree.initializer_of(item);
+        Some(block.map_or(Scope::Module(module), Scope::Block))
+    }
+
+    /// What is around `scope`. For the module of a file, that is where its `mod name;` stands.
+    fn scope_around(&self, scope: Scope) -> Option<Scope> {
+        self.scope_of(match scope {
+            Scope::Module(id) => self.tree.declaration_of(id).unwrap_or(id).into(),
+            Scope::Block(id) => id.into(),
+        })
+    }
+
+    /// Where `item` with this `span` stands in the text of the crate, with each file in the place of its `mod name;`
+    /// and what a macro call makes in the place of the call: the start of each of these on the way from the root, then
+    /// that of the item.
+    ///
+    /// What one call makes comes before what is word for word in its argument, though it may be the other way round.
+    fn position(&self, item: PrimaryNodeId, span: ItemSpan) -> Vec<usize> {
+        let mut starts = self.starts_from_end(span);
+        let mut scope = self.scope_of(item);
+        while let Some(own) = scope {
+            if let Scope::Module(id) = own
+                && let Some(line) = self.tree.declaration_of(id)
+                && let Some(line) = self.tree.modules().get(&line)
+            {
+                starts.extend(self.starts_from_end(line.span));
+            }
+            scope = self.scope_around(own);
+        }
+        starts.reverse();
+        starts
+    }
+
+    /// The start of `span` in what a call made, that of the call, and so on, up to the one in the file.
+    fn starts_from_end(&self, mut span: ItemSpan) -> Vec<usize> {
+        let mut starts = Vec::new();
+        loop {
+            match span {
+                ItemSpan::Written { place, .. } => {
+                    starts.push(place.range().start);
+                    return starts;
+                }
+                ItemSpan::Made { call, start, .. } => {
+                    starts.push(start as usize);
+                    span = self.index.call_spans[&call];
+                }
+            }
+        }
+    }
+
+    /// Whether the macro `item` is known after the end of its module, if need be, up to one of `scopes`.
+    fn reaches(&self, item: PrimaryNodeId, scopes: &[Scope]) -> bool {
+        let mut scope = self.scope_of(item);
+        while let Some(own) = scope {
+            if scopes.contains(&own) {
+                return true;
+            }
+            scope = match own {
+                Scope::Module(id) if self.has_macro_use(id) => self.scope_around(own),
+                Scope::Module(_) | Scope::Block(_) => None,
+            };
+        }
+        false
+    }
+
+    /// Whether a module has `#[macro_use]`, on its `mod name;` or inside.
+    fn has_macro_use(&self, module: ModuleNodeId) -> bool {
+        let nodes = [Some(module), self.tree.declaration_of(module)];
+        let nodes = nodes.iter().flatten();
+        let nodes = nodes.filter_map(|id| self.tree.modules().get(id));
+        let mut attributes = nodes.flat_map(|node| {
+            let inside = match &node.module_def {
+                ModuleKind::FileBased { file_attrs, .. } => &file_attrs[..],
+                ModuleKind::Inline { .. } | ModuleKind::Declaration { .. } => &[],
+            };
+            node.attributes.iter().chain(inside)
+        });
+        // The second is an old name of the first, which rustc still takes.
+        attributes.any(|attribute| matches!(&attribute.name[..], "macro_use" | "macro_escape"))
     }
 
     /// The names of the target that has `import`: this one, or else the library.
@@ -450,6 +591,13 @@ impl<'a> ModuleNames<'a> {
                 items: vec![(self, id)],
             }));
         };
+        if namespace != Namespace::Type
+            && self
+                .import(import_id)
+                .is_some_and(|import| import.is_self_import)
+        {
+            return Ok(None);
+        }
         let names = self.target_of(import_id);
         let sources = names.sources_of(import_id);
         let is_linked = !sources.is_empty();
@@ -476,13 +624,21 @@ impl<'a> ModuleNames<'a> {
         let PrimaryNodeId::Import(id) = id else {
             return false;
         };
-        let names = self.target_of(id);
-        let root = names.import(id).and_then(|import| {
+        self.target_of(id).tree.are_imports_settled()
+            && !self.is_from_std(id.into())
+            && !self.import(id).is_some_and(|import| import.is_self_import)
+    }
+
+    /// Whether `id` is an import from the standard library.
+    pub(super) fn is_from_std(&self, id: PrimaryNodeId) -> bool {
+        let PrimaryNodeId::Import(id) = id else {
+            return false;
+        };
+        let root = self.import(id).and_then(|import| {
             let mut names = import.source_path().iter();
             names.find(|name| !name.is_empty())
         });
-        let is_std = root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
-        names.tree.are_imports_settled() && !is_std
+        root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"))
     }
 
     /// Whether `id`, an item or import of this target, may be named in `user`.
@@ -629,6 +785,14 @@ impl<'a> ModuleNames<'a> {
             || self.index.graph.is_dependency(name)
             || self.index.own_library.as_deref() == Some(name)
     }
+}
+
+/// Whether paths go on inside `id`. As in rustc, only then may `self` in braces stand for it.
+pub(super) fn has_own_names(id: PrimaryNodeId) -> bool {
+    matches!(
+        id,
+        PrimaryNodeId::Module(_) | PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)
+    )
 }
 
 /// A module as one target sees it. A file can belong to two targets, so the module alone does not say in

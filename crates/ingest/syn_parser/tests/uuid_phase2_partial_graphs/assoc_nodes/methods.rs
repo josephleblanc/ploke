@@ -15,7 +15,7 @@ use crate::common::{AssocOwner, AssocParanoidArgs, PARSED_FIXTURE_CRATE_NODES};
 use lazy_static::lazy_static;
 use std::collections::HashMap;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::ExpectedMethodNode;
+use syn_parser::parser::nodes::{ExpectedFnHeader, ExpectedMethodNode};
 use syn_parser::parser::types::VisibilityKind;
 
 pub const LOG_TEST_ASSOC_METHOD: &str = "log_test_assoc_method";
@@ -533,6 +533,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_SimpleStruct::new",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "new",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -549,6 +551,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_SimpleStruct::private_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "private_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -565,6 +569,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_SimpleStruct::public_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "public_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -581,6 +587,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_PrivateStruct::get_secret_len",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_secret_len",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -597,6 +605,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_GenericStruct_T::get_value_ref",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_value_ref",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -613,6 +623,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_GenericStruct_T_Debug::print_value",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "print_value",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -629,6 +641,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inherent_GenericStruct_str::get_str_len",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_str_len",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -645,6 +659,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_SimpleTrait_for_SimpleStruct::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -662,6 +678,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_PrivateTrait_for_SimpleStruct::private_trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "private_trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -678,6 +696,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_SimpleTrait_for_GenericStruct::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -695,6 +715,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_GenericTrait_for_GenericStruct::generic_trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "generic_trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -711,6 +733,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_SimpleTrait_for_i32::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -728,6 +752,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_AssocTrait_for_SimpleStruct::create_output",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "create_output",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -744,6 +770,8 @@ lazy_static! {
         m.insert(
             "crate::impls::impl_SimpleTrait_for_ref_SimpleStruct::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -761,6 +789,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inner::inherent_SimpleStruct::method_in_module",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "method_in_module",
                 visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
                 attributes: vec![],
@@ -780,6 +810,8 @@ lazy_static! {
         m.insert(
             "crate::impls::inner::impl_SimpleTrait_for_InnerStruct::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -797,6 +829,8 @@ lazy_static! {
         m.insert(
             "crate::impls::trait_SimpleTrait::trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "trait_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -813,6 +847,8 @@ lazy_static! {
         m.insert(
             "crate::impls::trait_PrivateTrait::private_trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "private_trait_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -829,6 +865,8 @@ lazy_static! {
         m.insert(
             "crate::impls::trait_GenericTrait::generic_trait_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "generic_trait_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -845,6 +883,8 @@ lazy_static! {
         m.insert(
             "crate::impls::trait_AssocTrait::create_output",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "create_output",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -861,6 +901,8 @@ lazy_static! {
         m.insert(
             "crate::traits::SimpleTrait::required_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "required_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -877,6 +919,8 @@ lazy_static! {
         m.insert(
             "crate::traits::InternalTrait::default_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "default_method",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -893,6 +937,8 @@ lazy_static! {
         m.insert(
             "crate::traits::CrateTrait::crate_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "crate_method",
                 visibility: VisibilityKind::Crate,
                 attributes: vec![],
@@ -909,6 +955,8 @@ lazy_static! {
         m.insert(
             "crate::traits::DocumentedTrait::documented_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "documented_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -925,6 +973,8 @@ lazy_static! {
         m.insert(
             "crate::traits::GenericTrait::process",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "process",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -941,6 +991,8 @@ lazy_static! {
         m.insert(
             "crate::traits::LifetimeTrait::get_ref",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_ref",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -957,6 +1009,8 @@ lazy_static! {
         m.insert(
             "crate::traits::ComplexGenericTrait::complex_process",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "complex_process",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -973,6 +1027,8 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocTypeTrait::generate",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "generate",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -989,6 +1045,8 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocTypeWithBounds::generate_bounded",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "generate_bounded",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1005,6 +1063,8 @@ lazy_static! {
         m.insert(
             "crate::traits::AssocConstTrait::get_id",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_id",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1021,6 +1081,8 @@ lazy_static! {
         m.insert(
             "crate::traits::SuperTrait::super_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "super_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1037,6 +1099,8 @@ lazy_static! {
         m.insert(
             "crate::traits::MultiSuperTrait::multi_super_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "multi_super_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1053,6 +1117,8 @@ lazy_static! {
         m.insert(
             "crate::traits::GenericSuperTrait::generic_super_method",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "generic_super_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1069,6 +1135,8 @@ lazy_static! {
         m.insert(
             "crate::traits::AttributedTrait::calculate",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "calculate",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1085,6 +1153,11 @@ lazy_static! {
         m.insert(
             "crate::traits::UnsafeTrait::unsafe_method",
             ExpectedMethodNode {
+                header: ExpectedFnHeader {
+                    is_unsafe: true,
+                    ..plain_header()
+                },
+                variadic: None,
                 name: "unsafe_method",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1101,6 +1174,8 @@ lazy_static! {
         m.insert(
             "crate::traits::SelfUsageTrait::returns_self",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "returns_self",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1117,6 +1192,8 @@ lazy_static! {
         m.insert(
             "crate::traits::SelfUsageTrait::takes_self",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "takes_self",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1133,6 +1210,8 @@ lazy_static! {
         m.insert(
             "crate::traits::SelfInAssocBound::get_related",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "get_related",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1149,6 +1228,8 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::InnerSecretTrait::secret_op",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "secret_op",
                 visibility: VisibilityKind::Inherited,
                 attributes: vec![],
@@ -1165,6 +1246,8 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::InnerPublicTrait::public_inner_op",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "public_inner_op",
                 visibility: VisibilityKind::Public,
                 attributes: vec![],
@@ -1181,6 +1264,8 @@ lazy_static! {
         m.insert(
             "crate::traits::inner::SuperGraphNodeTrait::super_visible_op",
             ExpectedMethodNode {
+                header: plain_header(),
+                variadic: None,
                 name: "super_visible_op",
                 visibility: VisibilityKind::Restricted(vec!["super".to_string()]),
                 attributes: vec![],

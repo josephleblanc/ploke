@@ -22,12 +22,17 @@ pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
+mod new_words;
+mod signatures;
 mod state;
 mod supported_syntax;
 mod type_processing;
 mod type_processing_syn1;
+#[cfg(test)]
+mod type_round_trip;
 
 pub use code_visitor::CodeVisitor;
+use new_words::NewWords;
 pub use state::VisitorState;
 
 #[cfg(feature = "validate")]
@@ -560,6 +565,10 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         call.span = remap_span_to_original(call.span, insertion_points);
     }
 
+    for item in &mut graph.unread_items {
+        item.span = remap_span_to_original(item.span, insertion_points);
+    }
+
     for node in &mut graph.foreign_types {
         node.span = remap_span_to_original(node.span, insertion_points);
         normalize_rewritten_name(&mut node.name);
@@ -699,8 +708,28 @@ fn undecided_names(
     conditions.iter().flat_map(names).collect()
 }
 
+/// Also returns the words that `syn` 1 does not know, which are not in the file.
+fn parse_file_syn1(content: &str) -> Result<(syn1::File, NewWords), syn::Error> {
+    let parse = |content: &str| {
+        syn1::parse_file(content).map_err(|e| {
+            syn::Error::new(
+                proc_macro2::Span::call_site(),
+                format!("syn1 parse error: {}", e),
+            )
+        })
+    };
+    let (known, new_words) = NewWords::blank(content, false);
+    let file = parse(&known)?;
+    let file = match blank_cut_prefix(&known, file.shebang.as_deref()) {
+        Some(blanked) => parse(&blanked)?,
+        None => file,
+    };
+    Ok((file, new_words))
+}
+
 /// Analyze a file using syn1 (for Rust 2015 edition)
 fn open_file_syn1(
+    (mut file, new_words): (syn1::File, NewWords),
     file_content: String,
     file_path: PathBuf,
     package_path: PackagePath,
@@ -710,19 +739,6 @@ fn open_file_syn1(
 ) -> Result<OpenFile, syn::Error> {
     use super::nodes::ModuleKind;
 
-    // Parse with syn1
-    let parse = |content: &str| {
-        syn1::parse_file(content).map_err(|e| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                format!("syn1 parse error: {}", e),
-            )
-        })
-    };
-    let mut file = parse(&file_content)?;
-    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
-        file = parse(&blanked)?;
-    }
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file_syn1(&file)?;
@@ -735,6 +751,7 @@ fn open_file_syn1(
         active_cfg,
         file_content.as_str().into(),
     );
+    state.new_words = new_words;
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1
@@ -1000,12 +1017,24 @@ pub(crate) fn visit_made_items(
 ) -> Result<(), syn::Error> {
     let state = &mut file.state;
     let active_cfg = Arc::clone(&state.active_cfg);
-    let conditions = if package.edition == cargo_toml::Edition::E2015 {
-        let made = made_file_syn1(text, place);
-        let mut made =
-            made.map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?;
+    let made_syn1 = match package.edition {
+        cargo_toml::Edition::E2015 => {
+            let (known, new_words) = NewWords::blank(text, place.in_extern_block);
+            match made_file_syn1(&known, place) {
+                Ok(made) => Some((made, new_words)),
+                // As in `open_file`.
+                Err(_) if made_file(text, place).is_ok() => None,
+                Err(error) => {
+                    return Err(syn::Error::new(proc_macro2::Span::call_site(), error));
+                }
+            }
+        }
+        _ => None,
+    };
+    let conditions = if let Some((mut made, new_words)) = made_syn1 {
         cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
         let conditions = supported_syntax::check_file_syn1(&made)?;
+        state.new_words = new_words;
         let mut visitor = code_visitor_syn1::CodeVisitor::new(state);
         visitor.visit_made(&made, place.owner);
         conditions
@@ -1051,18 +1080,25 @@ fn open_file(
 
     // Check edition for dual-syn dispatch
     if crate_context.edition == cargo_toml::Edition::E2015 {
-        // Use syn1 for Rust 2015 edition (handles bare trait objects)
-        return open_file_syn1(
-            file_content,
-            file_path,
-            package_path,
-            crate_namespace,
-            logical_module_path,
-            crate_context,
-        );
+        match parse_file_syn1(&file_content) {
+            // `syn` 1 does not know syntax that came to all editions later, such as `impl Tr + use<T>`.
+            Err(_) if syn::parse_file(&file_content).is_ok() => {}
+            // Use syn1 for Rust 2015 edition (handles bare trait objects)
+            parsed => {
+                return open_file_syn1(
+                    parsed?,
+                    file_content,
+                    file_path,
+                    package_path,
+                    crate_namespace,
+                    logical_module_path,
+                    crate_context,
+                );
+            }
+        }
     }
 
-    // Use syn2 for Rust 2018+ editions
+    // Use syn2 for Rust 2018+ editions, and for what only it can read
     let (mut file, mut legacy_rewrite) =
         try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
@@ -1632,7 +1668,11 @@ pub(crate) fn read_macros(
     });
     let mut expansion = expand::Expansion::new(package, packages, Some(as_dependency));
     let mut opened = open_package(package, roots.collect(), Some(&mut expansion));
-    expansion.finish(&mut opened.files)
+    let mut names = expansion.finish(&mut opened.files);
+    if let Some(error) = opened.errors.first() {
+        names.note_error(error.to_string());
+    }
+    names
 }
 
 struct OpenPackage {

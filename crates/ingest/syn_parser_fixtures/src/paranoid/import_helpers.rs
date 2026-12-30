@@ -121,6 +121,12 @@ pub fn find_import_node_paranoid<'a>(
         syn_parser::parser::nodes::ImportKind::UseStatement(_) => {
             if import_node.is_glob {
                 import_node.visible_name.clone()
+            } else if import_node.is_self_import && import_node.original_name.is_some() {
+                format!(
+                    "{}::self::{}",
+                    import_node.source_path.join("::"),
+                    import_node.visible_name
+                )
             } else if import_node.is_self_import {
                 format!("{}::{{self}}", import_node.source_path.join("::"))
             } else if import_node.original_name.is_some() {

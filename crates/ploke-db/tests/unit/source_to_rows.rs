@@ -13,6 +13,14 @@ use uuid::Uuid;
 
 pub type Row = BTreeMap<String, DataValue>;
 
+/// `~const `, or nothing.
+fn tilde_const(row: &Row) -> &'static str {
+    match row["is_tilde_const"].get_bool().unwrap() {
+        true => "~const ",
+        false => "",
+    }
+}
+
 /// `for<'a> `, or nothing.
 fn for_names(row: &Row) -> String {
     let names = row["for_lifetimes"].get_slice().unwrap().iter();
@@ -163,7 +171,8 @@ impl Tables {
                 other => panic!("unknown polarity `{other}`"),
             };
             format!(
-                "{mark}{}{}",
+                "{}{mark}{}{}",
+                tilde_const(bound),
                 for_names(bound),
                 self.show(&bound["child_type_id"])
             )
@@ -207,7 +216,7 @@ impl Tables {
                 format!("{}{}", qualifier.unwrap_or_default(), path.join("::"))
             }
         };
-        let parts = |kind: &str| {
+        let all_parts = |kind: &str| {
             let parts = self.with("type_contains", "parent_type_id", id);
             let parts = parts.filter(|part| text(&part["kind"]) == kind);
             let parts: BTreeMap<_, _> = parts
@@ -218,8 +227,9 @@ impl Tables {
                     )
                 })
                 .collect();
-            parts.into_values().collect::<Vec<_>>().join(", ")
+            parts.into_values().collect::<Vec<_>>()
         };
+        let parts = |kind: &str| all_parts(kind).join(", ");
         let mutable = |other: &'static str| match row["is_mutable"].get_bool().unwrap() {
             true => "mut ",
             false => other,
@@ -257,12 +267,20 @@ impl Tables {
                 let words = [word("is_unsafe"), word("is_extern"), &abi, "fn"];
                 let words: Vec<_> = words.into_iter().filter(|word| !word.is_empty()).collect();
                 let words = words.join(" ");
-                let (params, output) = (parts("FunctionParam"), parts("FunctionReturn"));
-                let more = match row["is_variadic"].get_bool().unwrap() {
-                    true => ", ...",
-                    false => "",
+                let name = |name: &DataValue| match name {
+                    DataValue::Null => String::new(),
+                    name => format!("{}: ", text(name)),
                 };
-                format!("{names}{words}({params}{more}) {output}")
+                let mut params = all_parts("FunctionParam");
+                let given = row["param_names"].get_slice().unwrap();
+                for (param, given) in params.iter_mut().zip(given) {
+                    *param = name(given) + param.as_str();
+                }
+                if row["is_variadic"].get_bool().unwrap() {
+                    params.push(name(&row["variadic_name"]) + "...");
+                }
+                let (params, output) = (params.join(", "), parts("FunctionReturn"));
+                format!("{names}{words}({params}) {output}")
                     .trim()
                     .to_string()
             }
@@ -278,7 +296,19 @@ impl Tables {
             }
             "impl_trait_type" => format!("impl {}", self.bounds(row, id)),
             "paren_type" => format!("({})", self.show(&row["inner_type"])),
-            "macro_type" => format!("{}!({})", text(&row["name"]), text(&row["tokens"])),
+            "macro_type" => {
+                let [open, close] = match text(&row["brackets"]).as_str() {
+                    "Paren" => ["(", ")"],
+                    "Brace" => ["{", "}"],
+                    "Bracket" => ["[", "]"],
+                    other => panic!("unknown brackets `{other}`"),
+                };
+                format!(
+                    "{}!{open}{}{close}",
+                    text(&row["name"]),
+                    text(&row["tokens"])
+                )
+            }
             _ => panic!("the text of a `{table}` is not known here"),
         }
     }
@@ -454,6 +484,23 @@ fn stored_source(edition: &str, source: &str) -> Database {
     stored(dir.path())
 }
 
+/// Every use of a type outside of generic parameters: its role, `?` or not, and the type.
+fn uses(db: &Database) -> Vec<String> {
+    let tables = Tables::read(db);
+    let uses = tables.of("type_use").iter();
+    let mut uses: Vec<_> = uses
+        .filter(|row| !text(&row["role"]).contains("GenericParam"))
+        .map(|row| {
+            let mark = row["polarity"].get_str().unwrap_or("-");
+            let ty = tables.show(&row["root_type_id"]);
+            let front = format!("{}{}", tilde_const(row), for_names(row));
+            format!("{} {mark} {front}{ty}", text(&row["role"]))
+        })
+        .collect();
+    uses.sort();
+    uses
+}
+
 #[test]
 fn what_is_written_around_a_bound_is_stored() {
     let source = "
@@ -465,17 +512,7 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
     _: Box<dyn for<'w> Fn(&'w T)>,
 ) -> impl Lit + use<'a, T, F> where for<'z> &'z T: Lit { todo!() }
 ";
-    let tables = Tables::read(&stored_source("2021", source));
-    let uses = tables.of("type_use").iter();
-    let mut uses: Vec<_> = uses
-        .filter(|row| !text(&row["role"]).contains("GenericParam"))
-        .map(|row| {
-            let mark = row["polarity"].get_str().unwrap_or("-");
-            let ty = tables.show(&row["root_type_id"]);
-            format!("{} {mark} {}{ty}", text(&row["role"]), for_names(row))
-        })
-        .collect();
-    uses.sort();
+    let uses = uses(&stored_source("2021", source));
     let expected = [
         "FunctionParam - Box<dyn Lit + 'a>",
         "FunctionParam - Box<dyn for<'w> Fn(&'w T)>",
@@ -488,6 +525,36 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
         "WherePredicateSubject - for<'z> &'z T",
     ];
     assert_eq!(uses, expected);
+}
+
+/// Names, brackets and `~const` are stored in every edition.
+#[test]
+fn small_words_in_types_are_stored() {
+    let source = "
+pub fn pointers(_: fn(a: u8, u8, _: u8), _: unsafe extern \"C\" fn(u8, rest: ...), _: fn(u8)) {}
+pub fn macros(_: m!(a), _: m![a], _: m!{a}) {}
+pub const fn bounds<T: ~const Lit + ?Sized, U>(_: &T) where U: Copy + ~const for<'x> Of<'x> {}
+";
+    let expected = [
+        "FunctionParam - &T",
+        "FunctionParam - fn(a: u8, u8, _: u8)",
+        "FunctionParam - fn(u8)",
+        "FunctionParam - m![a]",
+        "FunctionParam - m!(a)",
+        "FunctionParam - m!{a}",
+        "FunctionParam - unsafe extern \"C\" fn(u8, rest: ...)",
+        "GenericBound Maybe Sized",
+        "GenericBound Positive ~const Lit",
+        "WherePredicateBound Positive Copy",
+        "WherePredicateBound Positive ~const for<'x> Of<'x>",
+        "WherePredicateSubject - U",
+    ];
+    for edition in ["2015", "2021"] {
+        let uses = uses(&stored_source(edition, source));
+        let mut expected = expected.to_vec();
+        expected.sort();
+        assert_eq!(uses, expected, "{edition}");
+    }
 }
 
 #[test]
