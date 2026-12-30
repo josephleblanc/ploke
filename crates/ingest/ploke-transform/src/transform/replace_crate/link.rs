@@ -10,15 +10,18 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::schema::packages::{
-    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OPEN_CAUSES,
+    OpenNameAtSchema, OpenNameSchema, OpenTotalSchema, OutsideGapSchema, OutsideLinkSchema,
+    OutsideNameSchema, OutsideUserSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
-pub(super) const LINK_TABLES: [&str; 3] = [
+pub(super) const LINK_TABLES: [&str; 5] = [
     OutsideLinkSchema::SCHEMA.relation,
     OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
+    OpenNameAtSchema::SCHEMA.relation,
+    OpenTotalSchema::SCHEMA.relation,
 ];
 
 /// The tables that say what a crate offers.
@@ -125,7 +128,10 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let names = [OutsideNameSchema::SCHEMA.relation];
+    let names = [
+        OutsideNameSchema::SCHEMA.relation,
+        OpenNameSchema::SCHEMA.relation,
+    ];
     let stored = StoredCrates::read_tables(db, user, &[&names[..], &LINK_TABLES].concat())?;
     let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
@@ -144,6 +150,22 @@ fn link_crate(
         })?;
         let known = sources.entry(first_id(&key)?).or_insert((kind, Vec::new()));
         known.1.push(path);
+    }
+    let mut open = OpenNames::default();
+    let names = table_named(OpenNameSchema::SCHEMA.relation)?;
+    for (key, vals) in stored.rows(db, names)? {
+        let [_, source] = &key[..] else {
+            unreachable!("`open_name` has two keys")
+        };
+        let schema = OpenNameSchema::SCHEMA;
+        let kind = names.text(&vals, schema.kind())?;
+        let path = names.names(&vals, schema.path())?;
+        let path = path.ok_or_else(|| {
+            TransformError::Database("a row of `open_name` without a path".to_string())
+        })?;
+        open.name(source, &kind, &path);
+        let cause = names.text(&vals, schema.cause())?;
+        open.count([""].into(), &cause, None);
     }
     for (source, (kind, paths)) in sources {
         let wanted = Wanted::of(&kind)?;
@@ -172,6 +194,17 @@ fn link_crate(
             }
             Err(gap) => {
                 let (cause, detail, reached) = gap.columns();
+                if OPEN_CAUSES.contains(&cause) {
+                    let source = uuid_value(source);
+                    for path in &paths {
+                        open.name(&source, &kind, path);
+                    }
+                    let packages = paths.iter().filter_map(|path| path.first());
+                    let packages = packages.map(String::as_str).collect();
+                    // The other causes have the path here, and that is another one for each name
+                    let is_package = ["NotStored", "MaybeFromGlob"].contains(&cause);
+                    open.count(packages, cause, detail.as_deref().filter(|_| is_package));
+                }
                 if let Some(item) = reached {
                     add(OutsideUserSchema::SCHEMA.relation, way_back(item), 3);
                 }
@@ -184,6 +217,15 @@ fn link_crate(
                 add(OutsideGapSchema::SCHEMA.relation, row, 1);
             }
         }
+    }
+    for (name, source) in open.names {
+        let row = vec![uuid_value(user), name.into(), source];
+        add(OpenNameAtSchema::SCHEMA.relation, row, 3);
+    }
+    for ([package, cause, detail], count) in open.totals {
+        let row = [package, cause, detail].map(DataValue::from);
+        let row = [&[uuid_value(user)], &row[..], &[count.into()]].concat();
+        add(OpenTotalSchema::SCHEMA.relation, row, 4);
     }
 
     let mut writes = BTreeMap::new();
@@ -204,6 +246,29 @@ fn link_crate(
     count += stored.push_changes(lists, &mut writes);
     db.import_relations(writes)?;
     Ok(count)
+}
+
+/// The rows of `open_name_at` and `open_total` for one crate, without the crate.
+#[derive(Default)]
+struct OpenNames {
+    names: BTreeSet<(String, DataValue)>,
+    totals: BTreeMap<[String; 3], i64>,
+}
+
+impl OpenNames {
+    fn name(&mut self, source: &DataValue, kind: &str, path: &[String]) {
+        let count = if kind == "Import" { 2 } else { 1 };
+        for name in path.iter().rev().take(count) {
+            self.names.insert((name.clone(), source.clone()));
+        }
+    }
+
+    fn count(&mut self, packages: BTreeSet<&str>, cause: &str, detail: Option<&str>) {
+        for package in packages {
+            let total = [package, cause, detail.unwrap_or_default()].map(str::to_string);
+            *self.totals.entry(total).or_default() += 1;
+        }
+    }
 }
 
 fn table_named(name: &str) -> Result<&'static Table, TransformError> {

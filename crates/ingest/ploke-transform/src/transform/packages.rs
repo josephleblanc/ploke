@@ -4,15 +4,17 @@ use itertools::Itertools;
 use ploke_core::IdTrait as _;
 use syn_parser::discovery::CrateContext;
 use syn_parser::discovery::derive_crate_namespace;
+use syn_parser::parser::nodes::ImportNode;
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
 use syn_parser::resolve::unresolved::outside::{
     DependencyKind, ExportTo, Exports, MoreNames, OutsidePath, PackageSource,
 };
-use syn_parser::resolve::unresolved::{Importable, UnresolvedTypeSource};
+use syn_parser::resolve::unresolved::{Cause, Importable, UnresolvedTypeSource};
 
 use super::*;
 use crate::schema::packages::{
-    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideNameSchema,
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OpenNameSchema,
+    OutsideNameSchema,
 };
 use crate::schema::primary_nodes::*;
 use crate::schema::secondary_nodes::VariantNodeSchema;
@@ -227,6 +229,87 @@ impl OutsideNames {
                 ]);
                 db.put_row(schema.relation, row)?;
             }
+        }
+        Ok(())
+    }
+}
+
+/// The cause in `open_name`, or `None` if it is known that the name leads to no item of a loaded package, or if
+/// `macro_gap` tells of it.
+fn open_cause(cause: &Cause) -> Option<&'static str> {
+    match cause {
+        Cause::MaybeFromMacro { .. } => Some("MaybeFromMacro"),
+        Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
+        Cause::Ambiguous(_) => Some("Ambiguous"),
+        Cause::NotFound { .. } => Some("NotFound"),
+        Cause::Missed(_) | Cause::ThroughImport(_) => Some("Missed"),
+        Cause::Builtin
+        | Cause::OtherCrate(_)
+        | Cause::NeedsTypes
+        | Cause::UnlinkedTraits(_)
+        | Cause::NoAssocType
+        | Cause::ConstParam(_)
+        | Cause::TraitSelf(_)
+        | Cause::HeaderSelf(_)
+        | Cause::Macro
+        | Cause::InsideItem(_)
+        | Cause::OtherKind(_) => None,
+    }
+}
+
+/// The names of all targets that stay in the package and have no link.
+#[derive(Default)]
+pub(super) struct OpenNames(BTreeMap<(uuid::Uuid, &'static str), (&'static str, Vec<String>)>);
+
+impl OpenNames {
+    pub(super) fn add(
+        &mut self,
+        imports: &[ImportNode],
+        tree: &ModuleTree,
+        report: &TypeRelationReport,
+    ) -> Result<(), TransformError> {
+        for unresolved in tree.unresolved_imports() {
+            let cause = open_cause(&unresolved.cause);
+            let Some(cause) = cause.filter(|_| unresolved.outside.is_empty()) else {
+                continue;
+            };
+            let import = imports.iter().find(|import| import.id == unresolved.import);
+            let import = import.ok_or_else(|| {
+                TransformError::Transformation(format!("no import {}", unresolved.import))
+            })?;
+            let key = (import.id.as_any().uuid(), "Import");
+            self.0.insert(key, (cause, import.source_path().to_vec()));
+        }
+        for unresolved in &report.unresolved {
+            let cause = open_cause(&unresolved.cause);
+            let Some(cause) = cause.filter(|_| unresolved.outside.is_empty()) else {
+                continue;
+            };
+            let key = match unresolved.source {
+                UnresolvedTypeSource::Ordinary(id) => (id.uuid(), "Ordinary"),
+                UnresolvedTypeSource::Trait(id) => (id.uuid(), "Trait"),
+                UnresolvedTypeSource::Macro(_) => continue,
+            };
+            self.0.insert(key, (cause, unresolved.path.clone()));
+        }
+        Ok(())
+    }
+
+    pub(super) fn transform(
+        self,
+        db: &impl PutRow,
+        namespace: uuid::Uuid,
+    ) -> Result<(), TransformError> {
+        let schema = &OpenNameSchema::SCHEMA;
+        for ((source, kind), (cause, path)) in self.0 {
+            let row = BTreeMap::from([
+                (schema.namespace().to_string(), cozo_uuid(namespace)),
+                (schema.source_id().to_string(), cozo_uuid(source)),
+                (schema.kind().to_string(), kind.into()),
+                (schema.cause().to_string(), cause.into()),
+                (schema.path().to_string(), cozo_path(&path)),
+            ]);
+            db.put_row(schema.relation, row)?;
         }
         Ok(())
     }

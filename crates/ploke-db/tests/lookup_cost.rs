@@ -10,11 +10,12 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use ploke_core::Answer;
 use ploke_db::Database;
 use ploke_db::helpers::{
     assoc_owner, find_item_texts, graph_resolve_edges, graph_resolve_exact, keep_modules_at,
 };
-use ploke_db::macro_calls::{gaps_at, made_by, outdated_users, uses_of};
+use ploke_db::macro_calls::{gaps_at, gaps_in, made_by, outdated_users, uses_of};
 use ploke_db::neighbors::neighbors;
 use ploke_db::package_links::{users_of, uses_of as uses_of_others};
 use syn_parser::try_run_phases_and_merge;
@@ -69,7 +70,10 @@ fn write_crate(root: &Path, files: usize) {
              pub const SIZE{index}: u32 = 1;\n\
              pub static TOTAL{index}: u32 = 1;\n\
              pub trait Shine{index} {{ const WATTS: u32; type Color; fn shine(&self); }}\n\
-             macro_rules! make{index} {{ () => {{}} }}\n"
+             macro_rules! make{index} {{ () => {{}} }}\n\
+             pub fn open(_: gone::Other{index}, _: made::Hidden{index}) {{}}\n\
+             pub mod made {{ absent!(Hidden{index}); }}\n\
+             #[derive(gone::Thing)] #[gone::wrap] pub struct Derived{index};\n"
         );
         fs::create_dir_all(root.join("src/others")).expect("folder");
         write(&format!("src/others/m{index}.rs"), &text);
@@ -117,9 +121,17 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
             graph_resolve_edges(&db, table, &file, &path, name).expect("edges");
         });
         count(format!("users {name}"), &mut || {
-            let users = users_of(&db, found[0].id).expect("users");
-            assert_eq!(users.known.len(), usize::from(name == "Wanted"));
+            let Answer::AtLeast(users) = users_of(&db, found[0].id).expect("users") else {
+                panic!("code in bodies is not recorded")
+            };
+            assert_eq!(users.found.len(), usize::from(name == "Wanted"));
         });
+        // For a module, all calls are looked at
+        if table != "module" {
+            count(format!("gaps in {name}"), &mut || {
+                gaps_in(&db, found[0].id).expect("gaps");
+            });
+        }
         count(format!("uses of others {name}"), &mut || {
             uses_of_others(&db, found[0].id).expect("uses");
         });

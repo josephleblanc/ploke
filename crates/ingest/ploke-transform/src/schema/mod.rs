@@ -63,7 +63,8 @@ use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema};
 use itertools::Itertools;
 use macro_calls::{
-    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+    GapAtSchema, IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema,
+    UsedMacroSchema,
 };
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
@@ -115,6 +116,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     MacroNodeSchema::create_and_insert_schema(db)?;
     MacroCallSchema::create_and_insert_schema(db)?;
     MacroGapSchema::create_and_insert_schema(db)?;
+    GapAtSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
     UsedMacroSchema::create_and_insert_schema(db)?;
     IncludedFileSchema::create_and_insert_schema(db)?;

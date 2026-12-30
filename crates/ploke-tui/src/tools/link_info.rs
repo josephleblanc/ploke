@@ -5,9 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ploke_core::Answer;
 use ploke_db::package_links::{
-    Dependency, ModulePlace, PackageLinks, PackageUsers, UseKind, Users, Uses, addresses_of,
-    package_links, users_of, uses_of,
+    Dependency, ModulePlace, PackageLinks, PackageUsers, UseKind, UserGap, Users, Uses,
+    addresses_of, package_links, users_of, uses_of,
 };
 use ploke_db::{Database, DbError};
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,7 @@ pub struct NoLink {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsersInfo {
-    /// What is not recorded.
+    /// Whether these are all users, or at least these.
     pub note: String,
     /// Items that name it in an impl, field or signature.
     pub users: usize,
@@ -68,6 +69,9 @@ pub struct UsersInfo {
     /// Those that name something that is called like it, where it is not known what that is. They are in no count above.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub possible: Vec<PossibleUsers>,
+    /// What else can hide users. Empty only if these are all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,10 +131,9 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-const CALLS_NOTE: &str =
-    "Only `use` lines are recorded. Search the text for its name to find calls and paths.";
-const BODIES_NOTE: &str =
-    "Code in the bodies of functions is not recorded. Search the text for its name to find that.";
+const ALL_NOTE: &str = "These are all users.";
+const CALLS_NOTE: &str = "At least these: for a function, constant or static, only `use` lines are recorded. Search the text for its name to find calls and paths.";
+const AT_LEAST_NOTE: &str = "At least these: there can be more, see `possible` and `missing`. Search the text for its name to find those.";
 
 impl LinkInfo {
     pub(super) fn find(
@@ -159,7 +162,7 @@ impl LinkInfo {
         });
         let note = match kind {
             NodeKind::Function | NodeKind::Const | NodeKind::Static => CALLS_NOTE,
-            _ => BODIES_NOTE,
+            _ => AT_LEAST_NOTE,
         };
         let used_by = match kind.is_assoc() {
             true => None,
@@ -175,10 +178,19 @@ impl LinkInfo {
     }
 }
 
-fn users_info(db: &Database, users: Users, note: &str, root: &Path) -> Result<UsersInfo, DbError> {
-    let Users { known, possible } = users;
+/// `open_note` is for users that are not all.
+fn users_info(
+    db: &Database,
+    users: Answer<Users, UserGap>,
+    open_note: &str,
+    root: &Path,
+) -> Result<UsersInfo, DbError> {
+    let (known, gaps, note) = match &users {
+        Answer::All(found) => (found, &[][..], ALL_NOTE),
+        Answer::AtLeast(at_least) => (&at_least.found, at_least.gaps(), open_note),
+    };
     let count = |users: &PackageUsers| users.items.len() + users.imports.len();
-    let mut users: Vec<_> = known.into_iter().collect();
+    let mut users: Vec<_> = known.iter().collect();
     users.sort_by_key(|(_, users)| std::cmp::Reverse(count(users)));
     let mut names_left = NAMES;
     let mut packages = Vec::new();
@@ -209,12 +221,18 @@ fn users_info(db: &Database, users: Users, note: &str, root: &Path) -> Result<Us
             glob_imports: users.globs.len(),
         });
     }
-    let possible = possible.into_iter().map(|(cause, users)| {
+    let mut possible = Vec::new();
+    let mut missing = Vec::new();
+    for gap in gaps {
+        let UserGap::Names { cause, users } = gap else {
+            missing.push(gap.to_string());
+            continue;
+        };
         let items = users.values().flat_map(|users| users.items.keys());
         let imports = users.values().flat_map(|users| &users.imports);
         let count = items.clone().count();
         let first: BTreeSet<_> = items.take(FIRST).copied().collect();
-        Ok(PossibleUsers {
+        possible.push(PossibleUsers {
             cause: cause.to_string(),
             users: count,
             imports: imports.clone().count(),
@@ -224,15 +242,15 @@ fn users_info(db: &Database, users: Users, note: &str, root: &Path) -> Result<Us
                 .take(FIRST)
                 .map(|place| shown(place, root))
                 .collect(),
-        })
-    });
-    let possible = possible.collect::<Result<_, DbError>>()?;
+        });
+    }
     Ok(UsersInfo {
         note: note.to_string(),
         users: users.iter().map(|(_, users)| users.items.len()).sum(),
         imports: users.iter().map(|(_, users)| users.imports.len()).sum(),
         packages,
         possible,
+        missing,
     })
 }
 

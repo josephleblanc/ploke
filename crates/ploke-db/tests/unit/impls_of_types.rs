@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use ploke_db::macro_calls::gaps_in;
 use ploke_db::neighbors::{ItemAddress, neighbors};
-use ploke_db::package_links::{UseKind, users_of, uses_of};
+use ploke_db::package_links::{UseKind, uses_of};
 use ploke_db::{Database, to_uuid};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -102,7 +102,7 @@ fn an_impl_for_an_alias_is_one_of_the_type() {
     assert_eq!(used, ["Shine"]);
 
     // Its own methods are not users of a type, wherever they are
-    let users = users_of(&db, target).expect("users").known;
+    let users = super::links_between_packages::found_users(&db, target);
     let users = users.into_values().flat_map(|users| users.items);
     let (mut impls, mut others) = (0, BTreeSet::new());
     for (id, kinds) in users {

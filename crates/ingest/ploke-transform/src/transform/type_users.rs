@@ -1,10 +1,10 @@
 //! Who uses an item in its types: the rows of `type_user`.
 //!
-//! They are made from the rows of `type_use`, `type_contains`, `type_relation` and `outside_name` of the same crate and
-//! from nothing else, so the two directions cannot say different things.
+//! They are made from the rows of `type_use`, `type_contains`, `type_relation`, `outside_name` and `open_name` of the same
+//! crate and from nothing else, so the two directions cannot say different things.
 //!
 //! A type that leads to another package has its users under its own ID, since its item is only known after all crates are
-//! stored. `outside_user` leads from the item to the type.
+//! stored. `outside_user` leads from the item to the type. So has a type in `open_name`, whose item is not known.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -15,7 +15,7 @@ use crate::error::TransformError;
 use crate::schema::edges::{
     TypeContainmentKind, TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema,
 };
-use crate::schema::packages::OutsideNameSchema;
+use crate::schema::packages::{OpenNameSchema, OutsideNameSchema};
 
 /// How near a use of an item is.
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +55,10 @@ impl TypeLinks {
         let schema = OutsideNameSchema::SCHEMA;
         for [source] in parsed.values(schema.relation, [schema.source_id()])? {
             named.insert(source.clone(), vec![source]);
+        }
+        let schema = OpenNameSchema::SCHEMA;
+        for [source] in parsed.values(schema.relation, [schema.source_id()])? {
+            named.entry(source.clone()).or_default().push(source);
         }
         Ok(Self { inside, named })
     }
