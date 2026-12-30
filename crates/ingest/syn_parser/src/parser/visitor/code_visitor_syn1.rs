@@ -3508,6 +3508,7 @@ use statement ident: {:?}
                 is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
                 is_exported,
                 calls_own,
+                std: None,
             },
         );
 

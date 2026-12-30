@@ -1,0 +1,68 @@
+//! The same for `std`.
+
+extern crate alloc as alloc_crate;
+
+pub use alloc_crate::{boxed, slice, vec};
+pub use core::{array, clone, cmp, future, iter, marker, mem, num, ops, option, ptr, result, str};
+
+pub mod alloc {
+    pub use alloc_crate::alloc::*;
+}
+
+pub mod process {
+    use crate::{io, path::Path, sys::Pid};
+    pub struct Command {
+        inner: Pid,
+    }
+    pub struct Child {
+        pub id: u32,
+        handle: Pid,
+    }
+    impl Command {
+        pub fn new<S: AsPath>(program: S) -> Command { loop {} }
+        pub fn spawn(&mut self) -> io::Result<Child> { loop {} }
+    }
+    pub trait AsPath {
+        fn as_path(&self) -> &Path;
+    }
+}
+
+mod sys {
+    pub struct Pid(i32);
+}
+
+pub mod path {
+    pub struct Path {
+        inner: [u8],
+    }
+    impl Path {
+        pub fn exists(&self) -> bool { true }
+    }
+}
+
+pub mod io {
+    pub struct Error {
+        code: i32,
+    }
+    pub type Result<T> = crate::result::Result<T, Error>;
+}
+
+pub mod prelude {
+    pub mod v1 {
+        pub use core::prelude::rust_2024::*;
+        pub use alloc_crate::{boxed::Box, vec::Vec};
+    }
+    pub mod rust_2015 {
+        pub use super::v1::*;
+    }
+    pub mod rust_2018 {
+        pub use super::v1::*;
+    }
+    pub mod rust_2021 {
+        pub use super::v1::*;
+    }
+    pub mod rust_2024 {
+        pub use super::v1::*;
+        pub use core::future::IntoFuture;
+    }
+}

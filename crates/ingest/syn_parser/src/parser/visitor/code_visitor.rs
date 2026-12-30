@@ -11,11 +11,11 @@
 use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing::{
-    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive, unclear_attribute,
+    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
-use super::supported_syntax::BareMethod;
+use super::supported_syntax::{BareMethod, MacroItem, StdItem};
 use super::type_processing::{get_or_create_trait_ref, get_or_create_type, split_bounds};
 use super::written::Written;
 use crate::parser::graph::GraphAccess;
@@ -39,7 +39,7 @@ use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacr
 use ploke_core::ItemKind;
 use ploke_mbe::DeriveInput;
 
-use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, Step};
+use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, StdMacro, Step};
 use crate::parser::nodes::AttributeInputId;
 use crate::parser::relations::*;
 use crate::parser::types::*;
@@ -1089,7 +1089,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(attribute) = unclear_attribute(attributes, &self.state.decided) else {
+        let Some(attribute) = self.state.unclear_attribute(attributes) else {
             return false;
         };
         if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
@@ -1148,7 +1148,7 @@ impl<'a> CodeVisitor<'a> {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match unclear_attribute(attrs, &self.state.decided) {
+        let (path, kind) = match self.state.unclear_attribute(attrs) {
             Some(attribute) => {
                 let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
@@ -1364,7 +1364,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && unclear_attribute(attributes, &self.state.decided).is_some()
+            && self.state.unclear_attribute(attributes).is_some()
             && super::attribute_processing::should_include_item(attributes, &self.state.active_cfg)
         {
             if self.is_renamed(kind, name, attributes, &[], item) {
@@ -1377,6 +1377,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             | Mod(_) | Static(_) | Struct(_) | Trait(_) | Type(_) | Union(_) | Use(_) => {
                 visit::visit_item(self, item)
             }
+            Verbatim(tokens) if self.state.active_cfg.is_std() => match StdItem::read(tokens) {
+                Some(StdItem::Macro(item)) => self.define_macro_item(tokens, item),
+                Some(StdItem::Intrinsic(function)) => self.visit_item_fn(&function),
+                None => unreachable!("`supported_syntax` refuses it"),
+            },
             // Plain tokens, or `trait Name = Bounds;`, which only nightly Rust has.
             _ => self.state.record_unread_item(item),
         }
@@ -1497,7 +1502,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(attribute) = unclear_attribute(&block.attrs, &self.state.decided) {
+        if let Some(attribute) = self.state.unclear_attribute(&block.attrs) {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
@@ -3246,19 +3251,98 @@ use statement ident: {:?}
         //     return; // Reconsider this later if we only want exported/explicitly pub macros
         // }
 
-        let macro_name = item_macro
-            .ident
-            .as_ref()
-            .map(|ident| ident.to_string())
-            .unwrap_or_else(|| "unnamed_macro".to_string());
+        let name = item_macro.ident.as_ref().expect("it is no call");
+        let std = self.state.active_cfg.is_std().then(|| StdMacro {
+            is_built_in: is_built_in(&item_macro.attrs),
+            item: None,
+            has_own_names: false,
+        });
+        self.define_macro(MacroDefinition {
+            tokens: item_macro,
+            attrs: &item_macro.attrs,
+            name,
+            visibility,
+            body: item_macro.mac.tokens.to_string(),
+            rules: inside(&item_macro.mac.delimiter),
+            marks: Marks {
+                is_sure: self.state.unclear_attribute(&item_macro.attrs).is_none(),
+                is_exported,
+                calls_own,
+                std,
+            },
+        });
+        // Do NOT recurse into the macro body with visit::visit_item_macro
+    }
+}
 
+/// `#[rustc_builtin_macro]`
+fn is_built_in(attributes: &[syn::Attribute]) -> bool {
+    let mut paths = attributes.iter().map(syn::Attribute::path);
+    paths.any(|path| path.is_ident("rustc_builtin_macro"))
+}
+
+struct MacroDefinition<'a, T> {
+    /// The whole item.
+    tokens: &'a T,
+    attrs: &'a [syn::Attribute],
+    name: &'a syn::Ident,
+    visibility: VisibilityKind,
+    body: String,
+    /// By their bytes.
+    rules: Range<usize>,
+    marks: Marks,
+}
+
+impl CodeVisitor<'_> {
+    /// `macro name { .. }` in the standard library.
+    fn define_macro_item(&mut self, tokens: &proc_macro2::TokenStream, item: MacroItem) {
+        if !super::attribute_processing::should_include_item(&item.attrs, &self.state.active_cfg) {
+            return;
+        }
+        let visibility = self.state.convert_visibility(&item.vis);
+        self.define_macro(MacroDefinition {
+            tokens,
+            attrs: &item.attrs,
+            name: &item.name,
+            visibility: visibility.clone(),
+            body: item.body,
+            rules: item.rules,
+            marks: Marks {
+                is_sure: true,
+                is_exported: false,
+                calls_own: false,
+                std: Some(StdMacro {
+                    is_built_in: is_built_in(&item.attrs),
+                    item: Some(visibility),
+                    // `#[rustc_macro_transparency = "semiopaque"]` gives it the names of a `macro_rules!`.
+                    has_own_names: !item
+                        .attrs
+                        .iter()
+                        .any(|attribute| attribute.path().is_ident("rustc_macro_transparency")),
+                }),
+            },
+        });
+    }
+
+    fn define_macro<T: ToTokens + syn::spanned::Spanned>(
+        &mut self,
+        definition: MacroDefinition<T>,
+    ) {
+        let MacroDefinition {
+            tokens,
+            attrs,
+            name,
+            visibility,
+            body,
+            rules,
+            marks,
+        } = definition;
+        let macro_name = name.to_string();
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
-        let item_cfgs =
-            self.state
-                .with_call_cfgs(super::attribute_processing::extract_cfg_strings(
-                    &item_macro.attrs,
-                ));
+        let item_cfgs = self
+            .state
+            .with_call_cfgs(super::attribute_processing::extract_cfg_strings(attrs));
         let provisional_effective_cfgs: Vec<String> = scope_cfgs
             .iter()
             .cloned()
@@ -3277,12 +3361,11 @@ use statement ident: {:?}
 
         self.debug_new_id(&macro_name, macro_any_id); // Now uses trace!
 
-        let written = Written::of(item_macro);
+        let written = Written::of(tokens);
         let span = self.state.item_span(written.range.clone());
 
-        let body = Some(item_macro.mac.tokens.to_string());
-        let docstring = extract_docstring(&item_macro.attrs);
-        let attributes = extract_attributes(&item_macro.attrs);
+        let docstring = extract_docstring(attrs);
+        let attributes = extract_attributes(attrs);
 
         // Convert macro ID
         let typed_macro_id: crate::parser::nodes::MacroNodeId = macro_any_id.try_into().unwrap();
@@ -3298,14 +3381,14 @@ use statement ident: {:?}
             kind: MacroKind::DeclarativeMacro,
             attributes,
             docstring,
-            body,
+            body: Some(body),
             tracking_hash: Some(hash),
             cfgs: item_cfgs,
         };
 
         // Add the macro node to the graph
         self.state.code_graph.macros.push(macro_node);
-        self.record_attributes(typed_macro_id, &item_macro.attrs, &[]);
+        self.record_attributes(typed_macro_id, attrs, &[]);
 
         // Add the Contains relation
         let contains_relation = SyntacticRelation::Contains {
@@ -3314,21 +3397,14 @@ use statement ident: {:?}
         };
         self.state.code_graph.relations.push(contains_relation);
 
-        let rules = inside(&item_macro.mac.delimiter);
         self.state.define_macro(
             typed_macro_id,
-            &item_macro.ident.as_ref().unwrap().to_string(),
+            &name.to_string(),
             hash,
             rules,
             &provisional_effective_cfgs,
-            Marks {
-                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
-                is_exported,
-                calls_own,
-            },
+            marks,
         );
-
-        // Do NOT recurse into the macro body with visit::visit_item_macro
     }
 }
 
@@ -3471,7 +3547,7 @@ fn named_trait_item(item: &syn::TraitItem) -> Option<(ItemKind, &syn::Ident)> {
 }
 
 /// The bytes between the brackets of a macro call or definition.
-pub(super) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
+pub(in crate::parser) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
     let whole = brackets.span().join().byte_range();
     whole.start + 1..whole.end - 1
 }

@@ -10,6 +10,7 @@
 mod bodies;
 mod impls;
 mod links;
+mod made;
 mod methods;
 pub mod reach;
 mod signatures;
@@ -57,6 +58,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
         ["--bodies", ref packages @ ..] => list_bodies(packages),
+        ["--made", ref packages @ ..] => list_made(packages),
         ["--record-bodies", ref packages @ ..] => {
             let packages = chosen(packages)?;
             packages
@@ -67,7 +69,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -229,6 +231,50 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
             show(outside.collect()),
         ));
     }
+    counts.iter().for_each(|line| eprintln!("{line}"));
+    Ok(())
+}
+
+/// Prints each call in a macro call that rustc does not have, each call of rustc that ploke has no name for, and at the end
+/// the counts. Builds the packages.
+fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut counts = Vec::new();
+    for package in chosen(packages)? {
+        let place = workplace(&package)?;
+        let flags =
+            "-Zunpretty=mir -Zmir-opt-level=0 -Zmir-include-spans=on -Ztrim-diagnostic-paths=no";
+        let rustc = place.read(flags, |mut printed| {
+            let mut text = String::new();
+            let read = std::io::Read::read_to_string(&mut printed, &mut text);
+            read.map_err(|e| failed("rustc", e))?;
+            Ok(crate::reach::mir::read(&text))
+        })?;
+        // ploke reads there which compiler built it, and what build scripts have said
+        let built = place.work.path().join("target");
+        std::os::unix::fs::symlink(&built, place.copy.join("target"))
+            .map_err(|e| failed(built.display(), e))?;
+        let ploke = bodies::of_ploke(&place.copy)?;
+        let found = made::compare(&ploke.functions, &rustc);
+        for (sign, all) in [("extra", &found.extra), ("missing", &found.missing)] {
+            for (name, places) in all {
+                println!("{package}\t{sign}\t{}\t{name}\t{}", places.len(), places[0]);
+            }
+        }
+        let count = |all: &BTreeMap<String, Vec<String>>| all.values().map(Vec::len).sum::<usize>();
+        counts.push(format!(
+            "{package:<20} {:>9} {:>7} {:>6} {:>6} {:>7} {:>7}",
+            found.functions,
+            found.unknown,
+            found.same,
+            count(&found.extra),
+            found.calls,
+            count(&found.missing),
+        ));
+    }
+    eprintln!(
+        "{:<20} {:>9} {:>7} {:>6} {:>6} {:>7} {:>7}",
+        "crate", "functions", "unknown", "same", "extra", "calls", "missing"
+    );
     counts.iter().for_each(|line| eprintln!("{line}"));
     Ok(())
 }
@@ -465,7 +511,8 @@ impl Workplace {
     fn rustc(&self, print: &str) -> Command {
         let mut command = Command::new("cargo");
         command
-            .args(["rustc", "--lib", "--", print])
+            .args(["rustc", "--lib", "--"])
+            .args(print.split(' '))
             .current_dir(&self.copy)
             .env("RUSTC_WORKSPACE_WRAPPER", &self.wrapper)
             .env_remove("RUSTC_BOOTSTRAP")

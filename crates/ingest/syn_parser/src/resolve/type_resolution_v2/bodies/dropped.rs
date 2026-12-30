@@ -137,7 +137,7 @@ impl Walk<'_> {
             }
             Expr::Macro(call) => match code[*call].made {
                 Expanded::Expr(made) => self.given(made),
-                Expanded::Not => self.seen.gaps.push(BodyCause::MacroCall),
+                Expanded::Not(_) => self.seen.gaps.push(BodyCause::MacroCall),
                 Expanded::Pat(_) | Expanded::Type(_) | Expanded::Statements => {}
             },
             _ => self.value(id, false),
@@ -309,7 +309,7 @@ impl Walk<'_> {
             Expr::Macro(call) => {
                 match code[*call].made {
                     Expanded::Expr(made) => self.value(made, is_kept),
-                    Expanded::Not => self.seen.gaps.push(BodyCause::MacroCall),
+                    Expanded::Not(_) => self.seen.gaps.push(BodyCause::MacroCall),
                     Expanded::Pat(_) | Expanded::Type(_) | Expanded::Statements => {}
                 }
                 false
@@ -450,7 +450,8 @@ impl Walk<'_> {
             }
             Pat::Macro(call) => match self.code[*call].made {
                 Expanded::Pat(made) => self.pat(made),
-                Expanded::Expr(_) | Expanded::Type(_) | Expanded::Statements | Expanded::Not => {}
+                Expanded::Expr(_) | Expanded::Type(_) | Expanded::Statements | Expanded::Not(_) => {
+                }
             },
             Pat::Wild | Pat::Rest | Pat::Unread => {}
         }
@@ -506,7 +507,7 @@ impl Walk<'_> {
             }
             TypeRef::Macro(call) => match self.code[*call].made {
                 Expanded::Type(made) => self.ty(made),
-                Expanded::Expr(_) | Expanded::Pat(_) | Expanded::Statements | Expanded::Not => {}
+                Expanded::Expr(_) | Expanded::Pat(_) | Expanded::Statements | Expanded::Not(_) => {}
             },
             TypeRef::Never | TypeRef::Infer | TypeRef::Unread => {}
         }

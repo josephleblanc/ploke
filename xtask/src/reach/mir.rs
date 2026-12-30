@@ -18,11 +18,11 @@ use crate::compare_rustc::failed;
 const FOLDER: &str = "target/reach-mir";
 
 /// A function as rustc sees it.
-pub(super) struct Body {
-    pub(super) name: String,
-    pub(super) file: String,
-    pub(super) line: usize,
-    pub(super) calls: Vec<String>,
+pub(crate) struct Body {
+    pub(crate) name: String,
+    pub(crate) file: String,
+    pub(crate) line: usize,
+    pub(crate) calls: Vec<String>,
     /// An overflow, an index or a division that is checked while it runs.
     can_panic: bool,
 }
@@ -202,7 +202,7 @@ pub(super) fn bodies(package: &str) -> Result<Vec<Body>, XtaskError> {
     Ok(read(&text))
 }
 
-fn read(text: &str) -> Vec<Body> {
+pub(crate) fn read(text: &str) -> Vec<Body> {
     let mut bodies = Vec::new();
     let mut types: HashMap<&str, &str> = HashMap::new();
     let mut now: Option<Body> = None;

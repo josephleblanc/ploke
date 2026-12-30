@@ -473,7 +473,7 @@ impl<'a> Impls<'a> {
             By::Bound => {
                 method.runs = Runs::Open(of_trait.key.clone());
                 // Where one of our impls does not have it, the default runs, as below.
-                let is_left_out = self.of_trait(&of_trait.key).any(|def| match def.key {
+                let is_left_out = self.own_of_trait(&of_trait.key).any(|def| match def.key {
                     ImplKey::Own(id) => {
                         let own = &self.links.impl_nodes[&id].methods;
                         !own.iter().any(|own| own.name == name)
@@ -694,7 +694,7 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'static str, &'t [Arg])> {
+    fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'a str, &'t [Arg])> {
         let known = self.links.known;
         match ty {
             Ty::Item(TypeKey::Std(id), args) => Some((&known.type_of(*id).path, args)),

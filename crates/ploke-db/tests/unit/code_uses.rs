@@ -708,3 +708,60 @@ pub fn many(a: Lamp, b: serde::It) { a.glow(); b.glow(); b.new(); serde::glow();
         assert!(compared > 5, "only {compared}");
     }
 }
+
+/// Macros write `$crate` of another package like this.
+#[test]
+fn a_path_that_starts_with_colons_leads_to_the_item_of_a_member() {
+    let folder = workspace();
+    let text = "\
+mod core_lib { pub mod light { pub fn glow() {} } }
+pub fn by_colons() { ::core_lib::light::glow(); }
+pub fn renamed() { ::renamed::shine_on(); }
+pub fn of_std() { ::std::process::exit(1); }
+pub fn nowhere() { ::nothing::glow(); }
+";
+    write_member(folder.path(), "app", text);
+    let db = index(folder.path());
+    let of = |name: &str| {
+        let (found, gaps) = parts(uses_of(&db, id(&db, "function", name)));
+        let items = found.iter().map(|one| match &one.target {
+            Target::Item(id) => {
+                let found = addresses_of(&db, &BTreeSet::from([*id])).expect("an address");
+                format!("{:?}", found[id])
+            }
+            Target::Std(path) => path.join("::"),
+        });
+        (items.collect::<Vec<_>>(), gaps.len())
+    };
+    let (by_colons, gaps) = of("by_colons");
+    assert!(
+        by_colons.len() == 1 && by_colons[0].contains("/core/src/lib.rs"),
+        "{by_colons:?}"
+    );
+    assert_eq!(gaps, 0);
+    assert_eq!(of("renamed"), (by_colons, 0));
+    assert_eq!(of("of_std"), (vec!["std::process::exit".to_string()], 0));
+    assert_eq!(of("nowhere"), (vec![], 1));
+}
+
+/// The threads of a program have 2 MB of stack for this, which is enough for some 100 levels in a debug build.
+#[test]
+fn deeply_nested_code_is_read_stored_and_asked() {
+    const DEPTH: usize = 600;
+    let folder = workspace();
+    let (open, close) = ("run(".repeat(DEPTH), ")".repeat(DEPTH));
+    let blocks = format!("{}deepest();{}", "{ ".repeat(DEPTH), " }".repeat(DEPTH));
+    let text = format!(
+        "pub fn run(a: u8) -> u8 {{ a }}\npub fn deepest() {{}}\n\
+         pub fn calls() -> u8 {{ {open}1{close} }}\npub fn blocks() {{ {blocks} }}\n"
+    );
+    write_member(folder.path(), "app", &text);
+    let db = index(folder.path());
+    let of = |name: &str| parts(uses_of(&db, id(&db, "function", name)));
+    let (calls, gaps) = of("calls");
+    assert_eq!(used(&db, &calls), [format!("run Call {DEPTH}")]);
+    assert_eq!(gaps, []);
+    let (blocks, gaps) = of("blocks");
+    assert_eq!(used(&db, &blocks), ["deepest Call 1"]);
+    assert_eq!(gaps, []);
+}

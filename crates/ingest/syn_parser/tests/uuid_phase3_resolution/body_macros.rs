@@ -1,0 +1,379 @@
+//! What macro calls in the code of functions make.
+
+use std::path::Path;
+
+use ploke_core::Answer;
+use syn_parser::ParserOutput;
+use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statement};
+
+use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
+
+use super::body_names::{parse_with, reports, uses_of_parsed};
+
+/// Cargo writes this in a build. ploke only expands the macros of the standard library that it knows.
+fn build_with(release: &str) -> impl Fn(&Path) {
+    let stdout = format!("rustc {release} (4fe83d837 2026-12-22)\\n");
+    let info = format!(r#"{{"outputs":{{"1":{{"stdout":"{stdout}"}}}}}}"#);
+    move |folder: &Path| {
+        std::fs::create_dir_all(folder.join("target")).expect("folder");
+        std::fs::write(folder.join("target/.rustc_info.json"), &info).expect("file");
+    }
+}
+
+fn parse(text: &str) -> ParserOutput {
+    parse_with("2021", text, build_with("1.101.0"))
+}
+
+/// What the code below the first line uses, without operators and types.
+fn uses(text: &str) -> Vec<String> {
+    let is_asked = |kind| !matches!(kind, UseKind::Operator | UseKind::Type | UseKind::Impl);
+    uses_of_parsed(&parse(text), text, is_asked)
+}
+
+fn codes(output: &ParserOutput) -> Vec<&Code> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    graph.graph.codes.iter().map(|code| &**code).collect()
+}
+
+fn statements(code: &Code) -> &[Statement] {
+    match code.root {
+        Root::Code(root) => match code[root] {
+            Expr::Block(_, block) => &code[block].statements,
+            _ => panic!("{code:?}"),
+        },
+        _ => panic!("{code:?}"),
+    }
+}
+
+/// Why calls are not expanded.
+fn gaps(output: &ParserOutput) -> Vec<NotExpanded> {
+    let calls = codes(output);
+    let calls = calls.iter().flat_map(|code| code.macro_calls.iter());
+    let gaps = calls.filter_map(|(_, call)| match call.made {
+        Expanded::Not(why) => Some(why),
+        _ => None,
+    });
+    gaps.collect()
+}
+
+#[test]
+fn a_made_expression_is_a_part_of_the_code() {
+    let text = "\
+pub fn helper() -> u8 { 1 }
+macro_rules! twice { ($e:expr) => { $e + $e + helper() }; }
+fn go() -> u8 { twice!(helper()) }";
+    let wanted = [
+        "twice!(helper()) Call Function@1",
+        "helper Call Function@1",
+        "helper Call Function@1",
+    ];
+    assert_eq!(uses(text), wanted);
+}
+
+/// `$e:expr` goes in as one expression.
+#[test]
+fn an_expression_stays_whole() {
+    let text = "macro_rules! twice { ($e:expr) => { $e * 2 }; }\nfn go() -> u8 { twice!(1 + 2) }";
+    let output = parse(text);
+    let codes = codes(&output);
+    let made = codes[0]
+        .macro_calls
+        .iter()
+        .find_map(|(_, call)| match call.made {
+            Expanded::Expr(made) => Some(made),
+            _ => None,
+        });
+    let Expr::Operator(outer) = codes[0][made.expect("an expression")] else {
+        panic!("{:?}", codes[0]);
+    };
+    let kind = format!("{:?}", codes[0][outer].kind);
+    assert_eq!(kind, "Math(Mul)");
+}
+
+#[test]
+fn a_made_local_and_a_written_one_are_different() {
+    let text = "\
+pub fn x() {}
+macro_rules! hide { ($e:expr) => {{ let x = 1; $e }}; }
+macro_rules! show { ($x:ident, $e:expr) => {{ let $x = 1; $e }}; }
+macro_rules! own { ($e:expr) => {{ let x = $e; x(); }}; }
+fn a() { hide!(x()) }
+fn b() { show!(x, x()) }
+fn c() { own!(1) }
+fn d() { let x = 1; hide!(x()) }";
+    let wanted = [
+        "x Call Function@1",
+        "x Call ? a value",
+        "own!(1) Call ? a value",
+        "x Call ? a value",
+    ];
+    assert_eq!(uses(text), wanted);
+}
+
+#[test]
+fn a_macro_in_the_code_sees_the_locals_above_it() {
+    let text = "\
+pub fn f() {}
+fn go() {
+let f = 1;
+macro_rules! run { () => { f() }; }
+run!();
+{ let f = 2; run!(); }
+}
+fn other() { macro_rules! run { () => { f() }; } let f = 1; run!(); }";
+    let wanted = [
+        "run!() Call ? a value",
+        "run!() Call ? a value",
+        "run!() Call Function@1",
+    ];
+    assert_eq!(uses(text), wanted);
+}
+
+#[test]
+fn made_statements_stand_in_the_block_of_the_call() {
+    let text = "\
+pub fn helper() {}
+macro_rules! make { ($name:ident) => { let $name = 1; use std::process::exit; fn inner() { helper() } helper(); }; }
+fn go() { make!(helper_two); helper_two(); exit(1); inner(); }";
+    let wanted = [
+        "make!(helper_two) Call Function@1",
+        "make!(helper_two) Call Function@1",
+        "helper_two Call ? a value",
+        "exit Call std::process::exit",
+        "inner Call in the code",
+    ];
+    assert_eq!(uses(text), wanted);
+}
+
+/// The end of a statement decides when a value is dropped, so a made block stays one.
+#[test]
+fn a_made_block_stays_a_block() {
+    let text = "\
+macro_rules! make { ($e:expr) => { { let kept = $e; } }; }
+fn go() { make!(1); let after = 2; }";
+    let output = parse(text);
+    let codes = codes(&output);
+    let kinds = statements(codes[0]).iter().cloned().map(|one| match one {
+        Statement::Let { .. } => "let",
+        Statement::Expr { code, is_value } => match (&codes[0][code], is_value) {
+            (Expr::Macro(_), false) => "call",
+            (Expr::Block(..), false) => "block",
+            _ => "other",
+        },
+        Statement::Macro(_) => "macro",
+    });
+    assert_eq!(kinds.collect::<Vec<_>>(), ["call", "block", "let"]);
+}
+
+#[test]
+fn the_last_made_value_is_that_of_the_block() {
+    let text = "\
+macro_rules! two { () => { let a = 1; a }; }
+fn with_end() { two! {}; }
+fn go() -> u8 { two! {} }";
+    let output = parse(text);
+    let values = codes(&output).into_iter().map(|code| {
+        let is_value = |one: &Statement| matches!(one, Statement::Expr { is_value: true, .. });
+        statements(code).iter().map(is_value).collect::<Vec<_>>()
+    });
+    let wanted = [vec![false, false, false], vec![false, false, true]];
+    assert_eq!(values.collect::<Vec<_>>(), wanted);
+}
+
+#[test]
+fn patterns_and_types_are_made_too() {
+    let text = "\
+pub struct Lamp;
+pub const TOP: u8 = 1;
+macro_rules! top { () => { TOP | 5 }; }
+macro_rules! lamp { () => { Lamp }; }
+fn go() { match 1 { top!() => {} _ => {} } let a: lamp!(); }";
+    let found = uses(text);
+    assert!(
+        found.contains(&"top!() Pattern Const@2".to_string()),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn macros_of_std_run_what_they_make() {
+    let text = "\
+pub fn helper() -> u8 { 1 }
+fn go() { let x = 1; let a = vec![helper()]; print!(\"{x}\"); assert!(helper() == 1); }";
+    let output = parse(text);
+    assert_eq!(gaps(&output), []);
+    let found = uses(text).join("\n");
+    assert!(found.contains("helper Call Function@1"), "{found}");
+    assert!(found.contains("Call std::io::_print"), "{found}");
+    assert!(found.contains("Call core::panicking::panic"), "{found}");
+}
+
+/// The rules are those of one release.
+#[test]
+fn macros_of_another_std_are_not_guessed() {
+    let text = "fn go() { println!(\"a\"); }";
+    for add in [build_with("1.90.0"), build_with("1.101.0-nightly")] {
+        let output = parse_with("2021", text, add);
+        assert_eq!(gaps(&output), [NotExpanded::Standard]);
+    }
+    assert_eq!(
+        gaps(&parse_with("2021", text, |_| {})),
+        [NotExpanded::Standard]
+    );
+}
+
+/// `{x}` in a text is the `x` where the text was written.
+#[test]
+fn a_name_in_a_format_text_is_that_of_who_wrote_it() {
+    let text = "\
+pub fn x() {}
+macro_rules! show { ($text:literal) => {{ let x = 1; format!($text) }}; }
+macro_rules! own { () => {{ let x = 1; format!(\"{x}\") }}; }
+fn go() { show!(\"{x}\"); }
+fn other() { own!(); }";
+    let found = uses(text);
+    let values: Vec<_> = found
+        .iter()
+        .filter(|line| line.contains(" Value Function@1"))
+        .collect();
+    assert_eq!(values, ["show!(\"{x}\") Value Function@1"], "{found:?}");
+}
+
+#[test]
+fn a_name_means_the_macro_that_rustc_finds() {
+    let text = "\
+pub fn one() {}
+pub fn two() {}
+#[macro_export] macro_rules! first { () => { $crate::one() }; }
+#[macro_export] macro_rules! second { () => { $crate::two() }; }
+fn a() { use crate::second as first; first!(); }
+fn b() { { use crate::second as other; other!(); } }
+fn c() { use std::println as print; print!(); }
+fn d() { crate::second!(); std::panic!(); }
+macro_rules! println { () => { one() }; }
+fn e() { println!(); }
+fn f() { macro_rules! println { () => { two() }; } println!(); }";
+    let found = uses(text);
+    let calls: Vec<_> = found
+        .iter()
+        .filter(|line| line.contains("Function@"))
+        .collect();
+    let wanted = [
+        // The text above comes before a `use`
+        "first!() Call Function@1",
+        "other!() Call Function@2",
+        "crate::second!() Call Function@2",
+        "println!() Call Function@1",
+        "println!() Call Function@2",
+    ];
+    assert_eq!(calls, wanted, "{found:?}");
+    let print = "print!() Call std::io::_print".to_string();
+    assert!(found.contains(&print), "{found:?}");
+}
+
+#[test]
+fn a_macro_that_a_call_defines_holds_after_it() {
+    let text = "\
+pub fn one() {}
+macro_rules! define { ($name:ident) => { macro_rules! $name { () => { one() }; } }; }
+fn go() { define!(run); run!(); }
+fn other() { missing!(run); run!(); }";
+    let output = parse(text);
+    assert_eq!(gaps(&output), [NotExpanded::NotFound, NotExpanded::Unsure]);
+    assert!(uses(text).contains(&"run!() Call Function@1".to_string()));
+}
+
+#[test]
+fn what_is_not_expanded_has_its_cause() {
+    let text = "\
+macro_rules! one { (1) => { 1 }; }
+macro_rules! forever { () => { forever!() }; }
+macro_rules! wrong { () => { let }; }
+fn a() { missing!(); }
+fn b() { one!(2); }
+fn c() { forever!(); }
+fn d() { wrong!(); }
+fn e() { std::thread_local!(); }";
+    let wanted = [
+        NotExpanded::NotFound,
+        NotExpanded::Call,
+        NotExpanded::TooLarge,
+        NotExpanded::Result,
+        NotExpanded::Standard,
+    ];
+    assert_eq!(gaps(&parse(text)), wanted);
+}
+
+/// A place in what a call makes is that of the words in the file, or that of the call.
+#[test]
+fn places_count_from_the_item_also_if_a_macro_passes_it_on() {
+    let text = "\
+pub fn helper() -> u8 { 1 }
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+macro_rules! same { ($e:expr) => { $e }; }
+as_is! {
+    /* a note */ fn go()   { same!( helper( ) ); }
+}";
+    assert_eq!(uses(text), ["helper Call Function@1"]);
+}
+
+/// The words of a macro that makes an item are its own, too. Those that only one has written keep their IDs.
+#[test]
+fn a_made_function_tells_its_locals_from_the_words_of_the_caller() {
+    let text = "\
+pub fn x() {}
+macro_rules! make { ($name:ident, $e:expr) => { fn $name(x: u8) { $e; x(); let y = 1; y(); } }; }
+macro_rules! again { ($name:ident, $e:expr) => { make!($name, { let x = 2; $e }); }; }
+macro_rules! show { ($e:expr) => { $e }; }
+macro_rules! nested { ($name:ident, $e:expr) => { fn $name(x: u8) { show!($e); show!(x()); show!(x()) } }; }
+make!(a, x());
+again!(b, x());
+make!(c, show!(x()));
+nested!(d, x());";
+    let output = parse(text);
+    let mut codes = 0;
+    for report in reports(&output) {
+        let calls = report.uses.iter().filter(|one| one.kind == UseKind::Call);
+        // `x` of the caller is the function, and the others are locals
+        let is_function = calls.map(|one| match &one.leads {
+            Answer::All(found) => matches!(found[..], [Lead { how: How::One, .. }]),
+            Answer::AtLeast(_) => false,
+        });
+        let is_function: Vec<_> = is_function.collect();
+        if !is_function.is_empty() {
+            assert_eq!(is_function, [true, false, false], "{report:?}");
+            codes += 1;
+        }
+    }
+    assert_eq!(codes, 4);
+}
+
+/// `f!()` before a `}` has to be a value, but at the end of what a macro made it can also make statements.
+#[test]
+fn a_call_at_the_end_of_made_statements_can_make_statements() {
+    let text = "\
+pub fn helper() {}
+macro_rules! outer { ($e:expr) => { inner!($e) }; }
+macro_rules! inner { ($e:expr) => { let a = $e; a; helper() }; }
+fn go() { outer!(helper()); }
+fn with_value() { outer!(helper()) }";
+    let output = parse(text);
+    assert_eq!(gaps(&output), [NotExpanded::Result]);
+    let mut found = uses(text);
+    found.sort();
+    let wanted = [
+        "helper Call Function@1",
+        "outer!(helper()) Call Function@1",
+        "outer!(helper()) MacroCall ? macro call",
+    ];
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn a_format_text_can_name_self() {
+    let text = "\
+struct Lamp;
+impl Lamp { fn show(&self) { print!(\"{self:?}\"); } }";
+    assert_eq!(gaps(&parse(text)), []);
+}

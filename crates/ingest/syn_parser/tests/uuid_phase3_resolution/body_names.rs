@@ -1,6 +1,7 @@
 //! What the names in the code of functions, consts and statics lead to.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use ploke_core::Answer;
 use syn_parser::parser::bodies::{BodyOwnerId, UseKind};
@@ -14,6 +15,11 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
+    parse_with(edition, text, |_| {})
+}
+
+/// `add` puts more into the folder of the package.
+pub(super) fn parse_with(edition: &str, text: &str, add: impl Fn(&Path)) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest = format!(
         "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nderive_more = \"1\"\nserde = \"1\"\n"
@@ -21,10 +27,11 @@ pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
+    add(dir.path());
     try_run_phases_and_merge(dir.path()).expect("the package parses")
 }
 
-fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
+pub(super) fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let found = resolve_types_and_bodies(graph, &output.module_trees);
     found.expect("bodies").1.bodies
@@ -80,11 +87,18 @@ fn parts<'u>(one: &'u CodeUse<'_>) -> (&'u [Lead], &'u [BodyCause]) {
 /// Every use in code that `is_asked`, in order: its text, kind and what it leads to, items as their kind and line. `any` is
 /// for the items of all impls of a trait, `or` for one of several, and `?` for why there can be more.
 fn uses_of(edition: &str, text: &str, is_asked: impl Fn(UseKind) -> bool) -> Vec<String> {
-    let output = parse_in(edition, text);
-    let starts = starts_of(&output);
+    uses_of_parsed(&parse_in(edition, text), text, is_asked)
+}
+
+pub(super) fn uses_of_parsed(
+    output: &ParserOutput,
+    text: &str,
+    is_asked: impl Fn(UseKind) -> bool,
+) -> Vec<String> {
+    let starts = starts_of(output);
     let line = |start: &usize| text[..*start].matches('\n').count() + 1;
     let mut all = Vec::new();
-    for report in reports(&output) {
+    for report in reports(output) {
         assert_ne!(report.code.root, Root::Unread);
         let start = starts[&AnyNodeId::from(report.owner)];
         for one in report.uses.iter().filter(|one| is_asked(one.kind)) {
@@ -277,6 +291,45 @@ fn go() { Command::new(1); process::exit(1); std::fs::write(1, 2); drop(1); let 
         "Value std::prelude::v1::String::from",
     ];
     assert_eq!(paths, wanted);
+}
+
+/// From edition 2018 on, `::name` is a package and never a module of this one.
+#[test]
+fn a_path_that_starts_with_colons_leads_to_a_package() {
+    let text = "\
+pub fn helper() {}
+extern crate self as own;
+mod std { pub mod fs { pub fn write() {} } }
+mod serde { pub fn to() {} }
+mod absent { pub fn to() {} }
+fn go() {
+::std::fs::write();
+::core::mem::drop(1);
+::serde::to();
+::renamed::to();
+::own::helper();
+::absent::to();
+std::fs::write();
+}";
+    let rename = |folder: &Path| {
+        let manifest = folder.join("Cargo.toml");
+        let known = std::fs::read_to_string(&manifest).expect("manifest");
+        let more = "renamed = { package = \"itoa\", version = \"1\" }\n";
+        std::fs::write(manifest, known + more).expect("manifest");
+    };
+    for edition in ["2018", "2021", "2024"] {
+        let output = parse_with(edition, text, rename);
+        let wanted = [
+            "::std::fs::write Call std::fs::write",
+            "::core::mem::drop Call core::mem::drop",
+            "::serde::to Call serde::to",
+            "::renamed::to Call renamed::to",
+            "::own::helper Call Function@1",
+            "::absent::to Call absent::to",
+            "std::fs::write Call Function@3",
+        ];
+        assert_eq!(uses_of_parsed(&output, text, |_| true), wanted, "{edition}");
+    }
 }
 
 #[test]
@@ -704,4 +757,117 @@ fn go() {
         "Parser MacroCall ? macro call",
     ];
     assert_eq!(found, wanted);
+}
+
+/// Modules and built-in types share some names. A path leads through the module if that has the next name, and else into the
+/// type. rustc's MIR gives the same functions and consts.
+#[test]
+fn a_module_with_the_name_of_a_built_in_type() {
+    let shape = "pub trait Shape { fn area(); } impl Shape for str { fn area() {} } impl Shape for f32 { fn area() {} } impl Shape for u8 { fn area() {} }\n";
+    let calls = "str::from_utf8(b); let a = f32::consts::PI; let a = f32::MAX; f32::is_nan(1.0); f32::area(); <str as Shape>::area(); <f32 as Shape>::area();";
+    let of_modules = [
+        "str::from_utf8 Call std::str::from_utf8",
+        "f32::consts::PI Value std::f32::consts::PI",
+        "f32::MAX Value std::f32::MAX",
+        "f32::is_nan Call std::primitive::f32::is_nan",
+        "f32::area Call Method@1, ? doubt",
+        "<str as Shape>::area Call Method@1",
+        "<f32 as Shape>::area Call Method@1",
+    ];
+    let lib = "mod lib { pub use std::str; pub use std::f32; }";
+    for text in [
+        format!("use std::str; use std::f32; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use std::str; use std::f32; {calls} }}"),
+        format!("use std::{{f32, str}}; fn go(b: &[u8]) {{ {{ {calls} }} }}"),
+        format!("use crate::lib::*; {lib} fn go(b: &[u8]) {{ {calls} }}"),
+        format!("use crate::lib::{{str, f32}}; {lib} fn go(b: &[u8]) {{ {calls} }}"),
+        format!("{lib} fn go(b: &[u8]) {{ use crate::lib::{{str, f32}}; {calls} }}"),
+        format!("{lib} fn go(b: &[u8]) {{ use crate::lib::*; {calls} }}"),
+    ] {
+        assert_eq!(uses(&format!("{shape}{text}")), of_modules, "{text}");
+    }
+
+    let calls = "u8::mine(); let a = u8::MAX; u8::area(); <u8 as Shape>::area();";
+    let of_type = [
+        "u8::MAX Value std::primitive::u8::MAX",
+        "u8::area Call Method@1, ? doubt",
+        "<u8 as Shape>::area Call Method@1",
+    ];
+    let own = "mod u8 { pub fn mine() {} }";
+    for text in [
+        format!("\n\n{own} fn go() {{ {calls} }}"),
+        format!("use inner::*; mod inner {{\n\npub {own} }} fn go() {{ {calls} }}"),
+        format!("fn go() {{ use inner::u8; {calls} }} mod inner {{\n\npub {own} }}"),
+    ] {
+        let found = uses(&format!("{shape}{text}"));
+        assert_eq!(found[0], "u8::mine Call Function@4", "{text}");
+        assert_eq!(found[1..], of_type, "{text}");
+    }
+    let found = uses(&format!("{shape}fn go() {{ {own} {calls} }}"));
+    // Open: a module in a function does not say which names it surely does not have.
+    let open = [
+        "u8::mine Call in the code",
+        "u8::MAX Value ? in the body",
+        "u8::area Call ? in the body",
+        "<u8 as Shape>::area Call Method@1",
+    ];
+    assert_eq!(found, open);
+
+    // Open: another package is not read, so the import can be for a macro, a module or a type.
+    let text = "use serde::str; fn go(b: &[u8]) { let a: &str = b; str::from_utf8(b); }";
+    let found = uses_of("2021", text, |_| true);
+    let either = [
+        "str Type or serde::str",
+        "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8",
+    ];
+    assert_eq!(found, either);
+
+    // Open: what a macro call that is not expanded makes in the module could be `MAX`.
+    let text =
+        "use inner::*; mod inner { pub mod u8 { other::make!(); } } fn go() { let a = u8::MAX; }";
+    assert_eq!(uses(text), ["u8::MAX Value ? macro?"]);
+
+    let found = uses("fn go(b: &[u8]) { str::from_utf8(b); let a = f32::MAX; }");
+    let of_types = [
+        "str::from_utf8 Call std::primitive::str::from_utf8",
+        "f32::MAX Value std::primitive::f32::MAX",
+    ];
+    assert_eq!(found, of_types);
+}
+
+/// `super` in a module that stands in a function is the module of the function: blocks do not count.
+#[test]
+fn super_in_a_module_in_code() {
+    let code = "\
+fn go() {
+    mod one {
+        use super::*;
+        pub fn f() { helper(); super::helper(); self::g(); super::inner::deep() }
+        pub fn g() {}
+        pub mod two { pub fn f() { super::g(); super::super::helper(); super::super::missing() } }
+    }
+    one::two::f();
+    one::helper()
+}
+";
+    let calls = |found: Vec<String>| -> Vec<String> {
+        let calls = found.into_iter().filter(|one| one.contains(" Call "));
+        calls.collect()
+    };
+    let wanted = [
+        "helper Call Function@1",
+        "super::helper Call Function@1",
+        "self::g Call in the code",
+        "super::inner::deep Call Function@18",
+        "super::g Call in the code",
+        "super::super::helper Call Function@1",
+        "super::super::missing Call ? not found",
+        "one::two::f Call in the code",
+        "one::helper Call Function@1",
+    ];
+    assert_eq!(calls(below_items(code)), wanted);
+    // In a module of the file, `super` is not the one around that
+    let text = format!("fn helper() {{}}\nmod below {{\n{ITEMS}{code}}}\n");
+    let below = wanted.map(|one| one.replace("@18", "@20").replace("@1", "@3"));
+    assert_eq!(calls(uses(&text)), below);
 }

@@ -130,7 +130,27 @@ fn table() -> &'static Table {
     })
 }
 
+/// The release of Rust whose rules these are. Another one can have others, also for the same call.
+pub const STANDARD_RELEASE: &str = "1.101.0";
+
 impl StandardMacro {
+    /// Whether code can call it without a path or `use`.
+    pub fn is_in_prelude(name: &str) -> bool {
+        !matches!(
+            name,
+            "addr_of"
+                | "addr_of_mut"
+                | "pin"
+                | "ready"
+                | "panic_2015"
+                | "panic_2021"
+                | "unreachable_2015"
+                | "unreachable_2021"
+                | "assert_2015"
+                | "assert_2021"
+        )
+    }
+
     /// The macro with this name in `package`. `edition`: that of the code or macro that wrote the call.
     pub fn find(package: StandardCrate, name: &str, edition: Edition) -> Option<Self> {
         let is_old = edition < Edition::E2021;

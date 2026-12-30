@@ -2,10 +2,9 @@
 //!
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
-use std::collections::{HashMap, HashSet};
-
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
+use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
 use syn::visit::Visit;
 
@@ -15,11 +14,21 @@ use crate::parser::visitor::attribute_processing::{can_change_code, should_inclu
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
+mod made;
+pub(in crate::parser) use made::{BlockImport, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode};
+use made::{Made, Stands};
+
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
 
 pub(in crate::parser) struct Lowering<'a> {
     code: Code,
     ids: Maker,
+    /// The macro calls so far, for the expansion.
+    open: OpenCode,
+    /// The last of [`OpenCode::links`] at this place.
+    here: Link,
+    /// For code that a macro call has made.
+    made: Made,
     /// The number of each expression so far.
     numbers: HashMap<ExprId, usize>,
     /// Where the item starts.
@@ -35,6 +44,9 @@ impl<'a> Lowering<'a> {
         Self {
             code: Code::unread(owner),
             ids: Maker::new(owner, start, code),
+            open: OpenCode::default(),
+            here: Link::default(),
+            made: Made::default(),
             numbers: HashMap::new(),
             start,
             active_cfg,
@@ -50,9 +62,15 @@ impl<'a> Lowering<'a> {
         active_cfg: &'a ActiveCfg,
         inputs: &Inputs,
         block: &syn::Block,
-    ) -> Code {
+        item: Option<MadeItem>,
+    ) -> (Code, OpenCode) {
         let code = quote::quote!(#inputs #block);
         let mut lowering = Self::new(owner, start, active_cfg, code);
+        let end = block.brace_token.span.close().byte_range().end;
+        lowering.stand_in(item, end, |declared| {
+            inputs.iter().for_each(|input| declared.visit_fn_arg(input));
+            declared.visit_block(block);
+        });
         let mut attributes = Attributes(Vec::new());
         inputs
             .iter()
@@ -71,13 +89,24 @@ impl<'a> Lowering<'a> {
         start: usize,
         active_cfg: &'a ActiveCfg,
         value: &syn::Expr,
-    ) -> Code {
+        item: Option<MadeItem>,
+    ) -> (Code, OpenCode) {
         let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
+        let end = value.span().byte_range().end;
+        lowering.stand_in(item, end, |declared| declared.visit_expr(value));
         let mut attributes = Attributes(Vec::new());
         attributes.visit_expr(value);
         lowering.attributes(attributes);
         let root = match value {
             syn::Expr::Block(value) => {
+                // The macros and imports among the items are not in the tree
+                let changes_names = |one: &syn::Stmt| match one {
+                    syn::Stmt::Item(item) => made::changes_names(item),
+                    _ => false,
+                };
+                if value.block.stmts.iter().any(changes_names) {
+                    lowering.link(LinkKind::Unknown);
+                }
                 let statements = value.block.stmts.iter();
                 let code = statements.filter(|one| !matches!(one, syn::Stmt::Item(_)));
                 let braces = value.block.brace_token.span;
@@ -91,8 +120,13 @@ impl<'a> Lowering<'a> {
         lowering.finish(root)
     }
 
-    fn finish(mut self, root: Root) -> Code {
+    fn finish(mut self, root: Root) -> (Code, OpenCode) {
         self.code.root = root;
+        self.sort();
+        (self.code, self.open)
+    }
+
+    fn sort(&mut self) {
         let code = &mut self.code;
         code.exprs.finish();
         code.pats.finish();
@@ -108,7 +142,6 @@ impl<'a> Lowering<'a> {
         code.macro_rules.finish();
         code.names.finish();
         code.hidden.finish();
-        self.code
     }
 
     fn is_active(&self, attributes: &[syn::Attribute]) -> bool {
@@ -116,7 +149,8 @@ impl<'a> Lowering<'a> {
     }
 
     fn attributes(&mut self, found: Attributes) {
-        self.code.attributes = found.0.into_iter().map(|span| self.at(span)).collect();
+        let places: Vec<_> = found.0.into_iter().map(|span| self.at(span)).collect();
+        self.code.attributes.extend(places);
     }
 
     /// `at` is all of the part.
@@ -192,7 +226,9 @@ impl<'a> Lowering<'a> {
     }
 
     fn label(&mut self, label: &Option<syn::Label>) -> Option<Name> {
-        label.as_ref().map(|label| self.name(&label.name.ident))
+        label
+            .as_ref()
+            .map(|label| self.local_name(&label.name.ident))
     }
 
     fn at(&self, span: Span) -> BodyPlace {
@@ -261,7 +297,11 @@ impl<'a> Lowering<'a> {
         let mut names = Vec::with_capacity(path.segments.len());
         let mut args = Vec::new();
         for (at, segment) in path.segments.iter().enumerate() {
-            names.push(self.name(&segment.ident));
+            // A local name, if it is the only one
+            names.push(match (qself, path.segments.len()) {
+                (None, 1) if path.leading_colon.is_none() => self.local_name(&segment.ident),
+                _ => self.name(&segment.ident),
+            });
             match &segment.arguments {
                 syn::PathArguments::None => {}
                 syn::PathArguments::AngleBracketed(own) => {
@@ -362,7 +402,7 @@ impl<'a> Lowering<'a> {
             syn::Type::ImplTrait(ty) => TypeRef::Impl(self.traits(&ty.bounds)),
             syn::Type::Never(_) => TypeRef::Never,
             syn::Type::Infer(_) => TypeRef::Infer,
-            syn::Type::Macro(ty) => TypeRef::Macro(self.call_of_macro(&ty.mac)),
+            syn::Type::Macro(ty) => TypeRef::Macro(self.call_of_macro(&ty.mac, Stands::Type)),
             other => {
                 self.unread(other.span());
                 TypeRef::Unread
@@ -408,7 +448,7 @@ impl<'a> Lowering<'a> {
             }
             syn::Expr::Group(own) => return self.expr(&own.expr),
             syn::Expr::Lit(own) => return self.literal(&own.lit),
-            syn::Expr::Macro(own) => return self.macro_call(&own.mac),
+            syn::Expr::Macro(own) => return self.macro_call(&own.mac, Stands::Expr),
             syn::Expr::Block(own) => {
                 let label = self.label(&own.label);
                 let kind = label.map_or(BlockKind::Plain, BlockKind::Labeled);
@@ -724,7 +764,10 @@ impl<'a> Lowering<'a> {
                 (Expr::Return(value), sign, whole)
             }
             syn::Expr::Break(own) => {
-                let label = own.label.as_ref().map(|label| self.name(&label.ident));
+                let label = own
+                    .label
+                    .as_ref()
+                    .map(|label| self.local_name(&label.ident));
                 let value = self.maybe(own.expr.as_ref());
                 let sign = self.at(own.break_token.span);
                 let whole = match (value, &own.label) {
@@ -735,7 +778,10 @@ impl<'a> Lowering<'a> {
                 (Expr::Break { label, value }, sign, whole)
             }
             syn::Expr::Continue(own) => {
-                let label = own.label.as_ref().map(|label| self.name(&label.ident));
+                let label = own
+                    .label
+                    .as_ref()
+                    .map(|label| self.local_name(&label.ident));
                 let sign = own.continue_token.span;
                 let end = own.label.as_ref().map_or(sign, |label| label.span());
                 (
@@ -796,20 +842,21 @@ impl<'a> Lowering<'a> {
         (self.at(signs.open()), whole)
     }
 
-    fn call_of_macro(&mut self, call: &syn::Macro) -> MacroCallId {
+    fn call_of_macro(&mut self, call: &syn::Macro, stands: Stands) -> MacroCallId {
+        self.note_call(call, stands);
         let path = self.path(None, &call.path);
         self.keep_at(
             self.place_of_macro(call),
             MacroCall {
                 path,
-                made: Expanded::Not,
+                made: Expanded::Not(NotExpanded::NotReached),
             },
         )
     }
 
-    fn macro_call(&mut self, call: &syn::Macro) -> ExprId {
+    fn macro_call(&mut self, call: &syn::Macro, stands: Stands) -> ExprId {
         let place = self.place_of_macro(call);
-        let call = self.call_of_macro(call);
+        let call = self.call_of_macro(call, stands);
         self.add(Expr::Macro(call), place, place)
     }
 
@@ -869,7 +916,7 @@ impl<'a> Lowering<'a> {
         let (pat, place) = match pat {
             syn::Pat::Paren(own) => return self.pat(&own.pat),
             syn::Pat::Ident(own) => {
-                let name = self.name(&own.ident);
+                let name = self.local_name(&own.ident);
                 let (is_ref, is_mut) = (own.by_ref.is_some(), own.mutability.is_some());
                 let inner = own.subpat.as_ref().map(|(_, inner)| self.pat(inner));
                 let is_plain = !is_ref && !is_mut && inner.is_none();
@@ -957,7 +1004,7 @@ impl<'a> Lowering<'a> {
             syn::Pat::Wild(own) => (Pat::Wild, self.at(own.underscore_token.span)),
             syn::Pat::Rest(own) => (Pat::Rest, self.sign(&own.dot2_token.spans)),
             syn::Pat::Macro(own) => (
-                Pat::Macro(self.call_of_macro(&own.mac)),
+                Pat::Macro(self.call_of_macro(&own.mac, Stands::Pat(self.from))),
                 self.place_of_macro(&own.mac),
             ),
             other => {
@@ -988,7 +1035,7 @@ impl<'a> Lowering<'a> {
     fn params(&mut self, inputs: &Inputs, has_types: bool) -> Box<[Param]> {
         let params = inputs.iter().filter_map(|input| match input {
             syn::FnArg::Receiver(own) => {
-                let name = self.word("self");
+                let name = self.local_word("self", own.self_token.span);
                 let place = self.at(own.self_token.span);
                 let local = Local {
                     name,
@@ -1019,9 +1066,46 @@ impl<'a> Lowering<'a> {
         all: impl IntoIterator<Item = &'s syn::Stmt>,
         braces: proc_macro2::extra::DelimSpan,
     ) -> BlockId {
+        let around = self.here;
+        let first_call = self.open.calls.len();
+        let all: Vec<&syn::Stmt> = all.into_iter().collect();
+        let Parts {
+            items,
+            imports,
+            statements,
+            made_names,
+        } = self.statements(&all, true);
+        self.here = around;
+
+        let block = Block {
+            items: items.into(),
+            imports: imports.into(),
+            statements: statements.into(),
+            made_names: made_names.into(),
+        };
+        let (start, end) = (self.at(braces.open()).start, self.at(braces.close()));
+        let id = self.ids.part(BodyPlace { start, ..end });
+        self.stand_in_block(first_call, self.code.blocks.len());
+        self.code.blocks.push(id, block, end);
+        id
+    }
+
+    /// `has_end`: a `}` comes after them, and not the end of what a macro made.
+    fn statements(&mut self, all: &[&syn::Stmt], has_end: bool) -> Parts {
         let mut statements = Vec::new();
         let (mut items, mut imports, mut made_names) = (Vec::new(), Vec::new(), Vec::new());
+        // They hold in all of the block
         for statement in all {
+            if let syn::Stmt::Item(syn::Item::Use(own)) = statement
+                && self.is_active(&own.attrs)
+            {
+                let has_colons = own.leading_colon.is_some();
+                self.imports(&own.tree, has_colons, &mut Vec::new(), &mut imports);
+            }
+        }
+        self.link_block(all);
+        for (number, statement) in all.iter().enumerate() {
+            let is_last = number + 1 == all.len();
             match statement {
                 syn::Stmt::Local(own) => {
                     if !self.is_active(&own.attrs) {
@@ -1044,24 +1128,20 @@ impl<'a> Lowering<'a> {
                         other: self.maybe(other.map(|(_, other)| other)),
                     });
                 }
-                syn::Stmt::Item(syn::Item::Use(own)) => {
-                    if self.is_active(&own.attrs) {
-                        let has_colons = own.leading_colon.is_some();
-                        self.imports(&own.tree, has_colons, &mut Vec::new(), &mut imports);
-                    }
-                }
+                syn::Stmt::Item(syn::Item::Use(_)) => {}
                 syn::Stmt::Item(syn::Item::Macro(own)) => {
                     if self.is_active(&own.attrs) {
                         self.words(own.mac.tokens.clone(), &mut made_names);
                         statements.push(match &own.ident {
                             None => Statement::Expr {
-                                code: self.macro_call(&own.mac),
+                                code: self.statement_call(&own.mac, !is_last),
                                 is_value: false,
                             },
-                            Some(name) => {
+                            Some(macro_name) => {
                                 let id = self.ids.apart(self.at(own.span()));
-                                let name = self.name(name);
+                                let name = self.name(macro_name);
                                 self.code.macro_rules.push(id, MacroRules { name }, ());
+                                self.link_rules(id, macro_name, &own.mac);
                                 Statement::Macro(id)
                             }
                         });
@@ -1079,27 +1159,27 @@ impl<'a> Lowering<'a> {
                 syn::Stmt::Macro(own) => {
                     if self.is_active(&own.attrs) {
                         self.words(own.mac.tokens.clone(), &mut made_names);
-                        statements.push(Statement::Expr {
-                            code: self.macro_call(&own.mac),
-                            is_value: own.semi_token.is_none(),
-                        });
+                        let is_value = own.semi_token.is_none();
+                        // As in rustc, `f!()` before the `}` is an expression, and `f! {}` is not
+                        let is_brace = matches!(own.mac.delimiter, syn::MacroDelimiter::Brace(_));
+                        let is_expr = is_value && is_last && has_end && !is_brace;
+                        let code = match is_expr {
+                            true => self.macro_call(&own.mac, Stands::Expr),
+                            false => self.statement_call(&own.mac, !is_value || !is_last),
+                        };
+                        statements.push(Statement::Expr { code, is_value });
                     }
                 }
             }
         }
         let mut seen = HashSet::new();
         made_names.retain(|name| seen.insert(*name));
-
-        let block = Block {
-            items: items.into(),
-            imports: imports.into(),
-            statements: statements.into(),
-            made_names: made_names.into(),
-        };
-        let (start, end) = (self.at(braces.open()).start, self.at(braces.close()));
-        let id = self.ids.part(BodyPlace { start, ..end });
-        self.code.blocks.push(id, block, end);
-        id
+        Parts {
+            items,
+            imports,
+            statements,
+            made_names,
+        }
     }
 
     fn words(&mut self, tokens: TokenStream, found: &mut Vec<Name>) {
@@ -1347,7 +1427,11 @@ impl<'a> Lowering<'a> {
                     return ItemKind::Unread;
                 };
                 let items: Vec<_> = items.iter().cloned().map(syn::Stmt::Item).collect();
-                ItemKind::Module(lowering.block_of(&items, braces.span))
+                let around = lowering.here;
+                lowering.link(LinkKind::Module);
+                let block = lowering.block_of(&items, braces.span);
+                lowering.here = around;
+                ItemKind::Module(block)
             }),
             syn::Item::ForeignMod(own) => self.is_active(&own.attrs).then(|| {
                 let names = own.items.iter().filter_map(|item| self.foreign_name(item));
@@ -1456,6 +1540,14 @@ impl<'a> Lowering<'a> {
     }
 }
 
+/// What stands in a block. See [`Block`].
+struct Parts {
+    items: Vec<Item>,
+    imports: Vec<Import>,
+    statements: Vec<Statement>,
+    made_names: Vec<Name>,
+}
+
 /// Finds the attributes that can change code, wherever they are.
 struct Attributes(Vec<Span>);
 
@@ -1556,12 +1648,15 @@ mod tests {
         let cfg = ActiveCfg::of_package(&Default::default(), &Default::default()).expect("a cfg");
         let code: syn::ItemFn = syn::parse_str(text).expect("a function");
         let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
-        Lowering::function(owner.into(), 0, &cfg, &code.sig.inputs, &code.block)
+        let (inputs, block) = (&code.sig.inputs, &code.block);
+        Lowering::function(owner.into(), 0, &cfg, inputs, block, None).0
     }
 
     #[test]
     fn a_macro_in_the_code_is_a_statement_at_its_place() {
-        let code = lowered("fn f() { let a = 1; macro_rules! m { () => { a } } m!(); macro_rules! m { () => {} } }");
+        let code = lowered(
+            "fn f() { let a = 1; macro_rules! m { () => { a } } m!(); macro_rules! m { () => {} } }",
+        );
         let Root::Code(root) = code.root else {
             panic!("a body");
         };
@@ -1580,6 +1675,10 @@ mod tests {
     #[test]
     fn no_written_name_is_hidden() {
         let code = lowered("fn f(a: u8) { let b = a; 'c: loop { break 'c; } }");
-        assert!(code.names.iter().all(|(name, _)| code.hidden(name).is_none()));
+        assert!(
+            code.names
+                .iter()
+                .all(|(name, _)| code.hidden(name).is_none())
+        );
     }
 }

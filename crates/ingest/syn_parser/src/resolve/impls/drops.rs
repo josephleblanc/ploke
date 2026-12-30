@@ -72,6 +72,8 @@ impl<'a> Impls<'a> {
                 Ty::Array(_, Const::Written(length)) if length == "0" => {}
                 Ty::Array(inner, _) | Ty::Slice(inner) => next.push((**inner).clone()),
                 Ty::Tuple(parts) => next.extend(parts.iter().cloned()),
+                // rustc has looked at each field, also those of other packages: `struct NodeId(Uuid)`.
+                Ty::Item(TypeKey::Own(_), _) if self.is_copy(solver, &ty)? => {}
                 Ty::Item(TypeKey::Own(id), args) => {
                     self.own_drop(*id, &mut running);
                     if !matches!(self.links.def(*id)?, TypeDefNode::Union(_)) {
@@ -89,7 +91,7 @@ impl<'a> Impls<'a> {
                         self.unless_copy(solver, ty, &mut running)?;
                     }
                 },
-                Ty::Param(_) | Ty::Opaque(OpaqueId::Written(_), _) => {
+                Ty::Param(_) | Ty::Opaque(OpaqueId::Written(_) | OpaqueId::Std(_), _) => {
                     self.unless_copy(solver, ty, &mut running)?;
                 }
                 Ty::Var(_)
@@ -101,8 +103,8 @@ impl<'a> Impls<'a> {
         Ok(Answer::new(running.methods, running.gaps))
     }
 
-    /// Nobody can write a `Drop` for a type with `Copy`, nor for one that holds something with a `Drop`.
-    fn unless_copy(&self, solver: &mut Solver<'_, 'a>, ty: Ty, running: &mut Running) -> Found<()> {
+    /// A type with `Copy` has no `Drop`, and holds nothing that has one.
+    fn is_copy(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<bool> {
         let copy = TraitRef {
             key: self.trait_of_std("marker", "Copy"),
             args: Vec::new(),
@@ -110,7 +112,11 @@ impl<'a> Impls<'a> {
         let mark = solver.mark();
         let is_copy = solver.prove(vec![Goal::Has(ty.clone(), copy)])? == Eval::Yes;
         solver.undo(mark);
-        if !is_copy {
+        Ok(is_copy)
+    }
+
+    fn unless_copy(&self, solver: &mut Solver<'_, 'a>, ty: Ty, running: &mut Running) -> Found<()> {
+        if !self.is_copy(solver, &ty)? {
             running.doubt([Doubt::Dropped(ty)]);
         }
         Ok(())
@@ -119,7 +125,7 @@ impl<'a> Impls<'a> {
     /// The `Drop` of a type of the package. Rust allows just one for all `Lamp<_>`, so the arguments do not matter.
     fn own_drop(&self, id: OrdinaryTypeDefId, running: &mut Running) {
         let mut has_one = false;
-        for def in self.of_trait(&self.trait_of_std("ops", "Drop")) {
+        for def in self.own_of_trait(&self.trait_of_std("ops", "Drop")) {
             let ImplKey::Own(of) = def.key else {
                 continue;
             };
@@ -177,22 +183,37 @@ impl<'a> Impls<'a> {
             running.doubt([Doubt::Dropped(ty)]);
             return Ok(());
         }
-        next.extend(of.parts_with(args));
+        let parts = of.parts_with(args);
         let of_trait = TraitRef {
             key: self.trait_of_std("ops", "Drop"),
             args: Vec::new(),
         };
-        for def in self.of_trait(&of_trait.key) {
+        for def in self.of_trait(&of_trait.key, &ty) {
             if !matches!(def.key, ImplKey::Std(_)) {
                 continue;
             }
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
+                // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
+                let mut is_pointer = |part: &Ty| match part {
+                    Ty::Pointer(..) => true,
+                    Ty::Item(TypeKey::Std(id), _) => {
+                        self.links.known.type_of(*id).path == "ptr::NonNull"
+                    }
+                    _ => false,
+                };
+                if args.is_empty() && parts.iter().any(|part| part.any(&mut is_pointer)) {
+                    running.doubt([Doubt::Dropped(ty.clone())]);
+                }
                 self.through(solver, asks, running)?;
+                next.append(&mut running.made);
                 next.extend(args.iter().filter_map(|arg| match arg {
                     Arg::Type(ty) => Some(ty.clone()),
                     Arg::Const(_) => None,
                 }));
             }
+        }
+        if !of.is_union {
+            next.extend(parts);
         }
         Ok(())
     }
