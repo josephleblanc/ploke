@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
+use ploke_core::Answer;
 use ploke_db::Database;
+
 use ploke_transform::transform::outside_links;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Lookup, Member, Runs};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Member, Runs};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::{ParsedCodeGraph, parse_workspace, try_run_phases_and_merge};
 
@@ -126,8 +128,12 @@ fn impls_of_other_members_count() {
         let ty = impls
             .type_at(&site, node.fields[0].type_id)
             .expect("a type");
-        match impls.method(&site, &ty, name, &[]).expect("an answer") {
-            Lookup::One(method) => {
+        let found = impls.method(&site, &ty, name, &[]).expect("an answer");
+        match &found {
+            Answer::AtLeast(some) if *some.gaps() == [Doubt::NothingFits] => "nothing".to_string(),
+            Answer::All(all) if all.one().is_some() => {
+                let method = all.one().expect("one");
+
                 let of_impls = [&app, &core].into_iter().flat_map(|own| own.graph.impls());
                 let of_traits = [&app, &core].into_iter().flat_map(|own| own.graph.traits());
                 let mut homes = of_impls.map(|node| (AnyNodeId::from(node.id), &node.methods));
@@ -159,8 +165,8 @@ fn impls_of_other_members_count() {
     assert_eq!(method("Lamps", "glow"), "trait, here");
     assert_eq!(method("Lamps", "clone"), "impl, std");
     // Private in the other member
-    assert_eq!(method("Lamps", "hidden"), "None");
+    assert_eq!(method("Lamps", "hidden"), "nothing");
     // No trait of the other member is in scope here.
-    assert_eq!(method("Holder", "shine"), "None");
+    assert_eq!(method("Holder", "shine"), "nothing");
     assert_eq!(method("Holder", "dim"), "impl, here");
 }

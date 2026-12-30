@@ -464,14 +464,14 @@ impl<'a> TypeRelationResolver<'a> {
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
         }
-        Ok(self.names.explain(module, path, None, |id| match source {
+        self.names.explain(module, path, None, |id| match source {
             UnresolvedTypeSource::Ordinary(_) => {
                 self.prove_ordinary_target(id.as_any()).is_some()
                     || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
             }
             UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
             UnresolvedTypeSource::Macro(_) => false,
-        }))
+        })
     }
 
     /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
@@ -680,7 +680,11 @@ impl<'a> TypeRelationResolver<'a> {
     }
 
     /// Why `import`, whose path starts in `base`, leads nowhere.
-    pub(super) fn explain_unlinked(&self, base: ModuleNodeId, import: &ImportNode) -> Cause {
+    pub(super) fn explain_unlinked(
+        &self,
+        base: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Result<Cause, SynParserError> {
         self.names
             .explain(base, import.source_path(), Some(import.id), |id| {
                 !import.is_self_import || has_own_names(id)

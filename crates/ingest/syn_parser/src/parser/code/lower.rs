@@ -105,7 +105,9 @@ impl<'a> Lowering<'a> {
         code.operators.finish();
         code.loops.finish();
         code.macro_calls.finish();
+        code.macro_rules.finish();
         code.names.finish();
+        code.hidden.finish();
         self.code
     }
 
@@ -796,7 +798,13 @@ impl<'a> Lowering<'a> {
 
     fn call_of_macro(&mut self, call: &syn::Macro) -> MacroCallId {
         let path = self.path(None, &call.path);
-        self.keep_at(self.place_of_macro(call), MacroCall { path })
+        self.keep_at(
+            self.place_of_macro(call),
+            MacroCall {
+                path,
+                made: Expanded::Not,
+            },
+        )
     }
 
     fn macro_call(&mut self, call: &syn::Macro) -> ExprId {
@@ -1045,12 +1053,18 @@ impl<'a> Lowering<'a> {
                 syn::Stmt::Item(syn::Item::Macro(own)) => {
                     if self.is_active(&own.attrs) {
                         self.words(own.mac.tokens.clone(), &mut made_names);
-                        if own.ident.is_none() {
-                            statements.push(Statement::Expr {
+                        statements.push(match &own.ident {
+                            None => Statement::Expr {
                                 code: self.macro_call(&own.mac),
                                 is_value: false,
-                            });
-                        }
+                            },
+                            Some(name) => {
+                                let id = self.ids.apart(self.at(own.span()));
+                                let name = self.name(name);
+                                self.code.macro_rules.push(id, MacroRules { name }, ());
+                                Statement::Macro(id)
+                            }
+                        });
                     }
                 }
                 syn::Stmt::Item(item) => items.extend(self.item(item)),
@@ -1528,4 +1542,44 @@ fn attributes_of(code: &syn::Expr) -> &[syn::Attribute] {
         Let Lit Loop Macro Match MethodCall Paren Path Range RawAddr Reference Repeat Return Struct Try TryBlock Tuple
         Unary Unsafe While Yield
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::TestIds as _;
+    use crate::parser::nodes::FunctionNodeId;
+
+    fn lowered(text: &str) -> Code {
+        let cfg = ActiveCfg::of_package(&Default::default(), &Default::default()).expect("a cfg");
+        let code: syn::ItemFn = syn::parse_str(text).expect("a function");
+        let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
+        Lowering::function(owner.into(), 0, &cfg, &code.sig.inputs, &code.block)
+    }
+
+    #[test]
+    fn a_macro_in_the_code_is_a_statement_at_its_place() {
+        let code = lowered("fn f() { let a = 1; macro_rules! m { () => { a } } m!(); macro_rules! m { () => {} } }");
+        let Root::Code(root) = code.root else {
+            panic!("a body");
+        };
+        let Expr::Block(_, block) = code[root] else {
+            panic!("a block");
+        };
+        let kinds = code[block].statements.iter().map(|one| match one {
+            Statement::Let { .. } => "let",
+            Statement::Expr { .. } => "code",
+            Statement::Macro(id) => code.text(code[*id].name),
+        });
+        assert_eq!(kinds.collect::<Vec<_>>(), ["let", "m", "code", "m"]);
+        assert_eq!(code.macro_rules.len(), 2);
+    }
+
+    #[test]
+    fn no_written_name_is_hidden() {
+        let code = lowered("fn f(a: u8) { let b = a; 'c: loop { break 'c; } }");
+        assert!(code.names.iter().all(|(name, _)| code.hidden(name).is_none()));
+    }
 }

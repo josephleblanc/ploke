@@ -582,6 +582,19 @@ impl TargetKind {
     }
 }
 
+/// As in the messages of Cargo: `bin`.
+impl std::fmt::Display for TargetKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Lib => "lib",
+            Self::Bin => "bin",
+            Self::Test => "test",
+            Self::Example => "example",
+            Self::Bench => "bench",
+        })
+    }
+}
+
 /// A discovered target root emitted for a crate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct TargetSpec {
@@ -622,6 +635,9 @@ pub struct CrateContext {
     pub files: Vec<PathBuf>,
     /// Enumerated Cargo target roots discovered for this crate.
     pub targets: Vec<TargetSpec>,
+    /// Targets whose root file is also that of one in `targets`. They are not read.
+    #[serde(skip)]
+    pub same_root: Vec<TargetSpec>,
     /// Parsed features from Cargo.toml.
     #[allow(unused_variables, reason = "Useful later for resolving features")]
     pub features: Features,

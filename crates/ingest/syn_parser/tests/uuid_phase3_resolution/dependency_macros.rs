@@ -628,11 +628,7 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
     assert_eq!(files.collect::<Vec<_>>(), [lock]);
 }
 
-/// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
-/// `ExpandedForFirstMount`, but the second module lacks what is written in the file too. It needs nodes for each
-/// place where a file is mounted, and so other IDs.
 #[test]
-#[ignore = "a file has nodes for one module only"]
 fn a_file_that_is_mounted_twice_is_in_both_modules() {
     let lib = format!(
         "{}#[path = \"twice.rs\"]\nmod left;\n{}#[path = \"twice.rs\"]\nmod right;\n",
@@ -962,6 +958,47 @@ fn a_scan_that_knows_packages_sees_a_new_build() {
             assert_eq!(gaps(&graph), []);
             let made = format!("lib.rs crate::{made}");
             assert_eq!(functions(&graph), names(&[&made]));
+        }
+    }
+}
+
+/// Nor does the text of a download say which compiler the next build has.
+#[test]
+fn a_scan_that_knows_packages_sees_another_compiler() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let root = dir.path().canonicalize().expect("a folder");
+    let load = "home/registry/src/index/load-0.1.0";
+    let library = format!(
+        "#[rustversion::before(1.80)]\n{}#[rustversion::since(1.80)]\n{}",
+        exported("load", "in_old"),
+        exported("load", "in_new")
+    );
+    write_files(
+        &root,
+        &[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nload = \"0.1\"\n",
+            ),
+            ("app/src/lib.rs", "load::load! {}\n"),
+            (
+                &format!("{load}/Cargo.toml"),
+                "load 2021\n[dependencies]\nrustversion = \"1\"\n",
+            ),
+            (&format!("{load}/src/lib.rs"), &library),
+            (&format!("{load}/.cargo-ok"), ""),
+        ],
+    );
+    let known = KnownPackages::in_home(root.join("home"));
+    for (minor, made) in [(79, "in_old"), (80, "in_new")] {
+        let said =
+            format!(r#"{{"outputs":{{"1":{{"stdout":"rustc 1.{minor}.0 (0 2024-06-10)\n"}}}}}}"#);
+        write_files(&root, &[("app/target/.rustc_info.json", &said)]);
+        for _ in 0..2 {
+            let output = parse_crate_with_packages(&root.join("app"), &known);
+            let graph = output.expect("parses").extract_merged_graph();
+            let made = format!("lib.rs crate::{made}");
+            assert_eq!(functions(&graph.expect("a graph")), names(&[&made]));
         }
     }
 }

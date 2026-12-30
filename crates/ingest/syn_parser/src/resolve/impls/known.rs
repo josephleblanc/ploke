@@ -70,19 +70,20 @@ const MORE_PATHS: &str = "collections::hash_map::HashMap=collections::HashMap \
 
 static KNOWN: LazyLock<Known> = LazyLock::new(|| Known::read(include_str!("std_items.rs")));
 
-/// How an item is called.
+/// The library in front of the path of an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ItemPath {
-    /// `std`, or the package that has the item if it has no public path in `std`.
-    pub(super) library: String,
-    /// The names after it: `vec::Vec`.
-    pub(super) names: String,
-    pub(super) is_public: bool,
+pub(super) enum Home {
+    /// Others can use it by this path, from `std` if that has it.
+    Public(String),
+    /// Nobody else can name it. The path is the place where it is.
+    Private(String),
 }
 
 pub(super) struct KnownType {
     key: StdId,
-    pub(super) path: ItemPath,
+    /// The names after the library: `vec::Vec`.
+    pub(super) path: String,
+    pub(super) home: Home,
     params: Vec<Param>,
     /// What the type asks of its parameters. The file does not say it.
     asks: Vec<Goal>,
@@ -169,7 +170,8 @@ struct AssocType {
 }
 
 pub(super) struct KnownTrait {
-    pub(super) path: ItemPath,
+    pub(super) path: String,
+    pub(super) home: Home,
     params: Vec<Param>,
     above: Vec<Goal>,
     methods: Vec<KnownFn>,
@@ -189,9 +191,9 @@ pub(super) struct Known {
     pub(super) impls: Vec<ImplDef>,
     /// Those of each impl, in the same order. The file does not have them.
     items: Vec<Items>,
-    functions: Vec<(ItemPath, KnownFn)>,
+    functions: Vec<(Home, String, KnownFn)>,
     /// Consts and statics.
-    consts: Vec<(ItemPath, KnownConst)>,
+    consts: Vec<(Home, String, KnownConst)>,
     type_paths: HashMap<String, StdId>,
     trait_paths: HashMap<String, StdId>,
     /// The names in each module. The file has none.
@@ -331,17 +333,6 @@ fn put_in(params: &[Param], args: &[Arg], leaf: &Leaf<'_>) -> Option<Arg> {
     args.get(at).cloned()
 }
 
-impl ItemPath {
-    /// One in `std`.
-    fn public(names: String) -> Self {
-        Self {
-            library: "std".to_string(),
-            names,
-            is_public: true,
-        }
-    }
-}
-
 impl KnownType {
     /// The type with these arguments. `None` if their number is not right.
     pub(super) fn with(&self, args: Vec<Arg>) -> Option<Ty> {
@@ -420,7 +411,8 @@ impl Known {
                     let id = StdId(known.traits.len() as u32);
                     known.trait_paths.insert(path.clone(), id);
                     known.traits.push(KnownTrait {
-                        path: ItemPath::public(path),
+                        path,
+                        home: Home::Public("std".to_string()),
                         params: Vec::new(),
                         above: Vec::new(),
                         methods: Vec::new(),
@@ -482,7 +474,8 @@ impl Known {
         self.type_paths.insert(path.clone(), key);
         self.types.push(KnownType {
             key,
-            path: ItemPath::public(path),
+            path,
+            home: Home::Public("std".to_string()),
             params: Vec::new(),
             asks: Vec::new(),
             alias: None,
@@ -726,7 +719,13 @@ impl Known {
         (of_trait, equal)
     }
 
-    fn declaring(&self, of_trait: &TraitRef, subject: &Ty, name: &str) -> Option<TraitRef> {
+    /// `of_trait` or the supertrait of it that has the associated type `name`.
+    pub(super) fn declaring(
+        &self,
+        of_trait: &TraitRef,
+        subject: &Ty,
+        name: &str,
+    ) -> Option<TraitRef> {
         let TraitKey::Std(id) = of_trait.key else {
             return None;
         };
@@ -917,6 +916,10 @@ impl Known {
         self.trait_paths[path]
     }
 
+    pub(super) fn type_named(&self, path: &str) -> StdId {
+        self.type_paths[path]
+    }
+
     /// The traits whose methods code can use without a `use`.
     pub(super) fn prelude_traits(&self) -> impl Iterator<Item = TraitKey> {
         let paths = PRELUDE.split_whitespace();
@@ -977,7 +980,7 @@ impl Known {
             return false;
         };
         let path = &self.traits[id.0 as usize].path;
-        ["ops::Fn", "ops::FnMut", "ops::FnOnce"].contains(&path.names.as_str())
+        ["ops::Fn", "ops::FnMut", "ops::FnOnce"].contains(&path.as_str())
     }
 
     pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
@@ -997,21 +1000,22 @@ impl Known {
 
     pub(super) fn is_deref(&self, key: &TraitKey) -> bool {
         let names = ["ops::Deref", "ops::DerefMut"];
-        matches!(key, TraitKey::Std(id) if names.contains(&&self.trait_of(*id).path.names[..]))
+        matches!(key, TraitKey::Std(id) if names.contains(&&self.trait_of(*id).path[..]))
     }
 
-    /// What a method takes as `self`, and what it gives.
+    /// The path of a method, what it takes as `self`, and what it gives.
     pub(super) fn method_with(
         &self,
         id: StdId,
         at: usize,
         args: &[Arg],
         subject: &Ty,
-    ) -> (Option<Ty>, Ty) {
+    ) -> (String, Option<Ty>, Ty) {
         let of = &self.traits[id.0 as usize];
         let method = &of.methods[at];
         let put = |leaf: Leaf<'_>| of.value(id, args, subject, &leaf);
         (
+            format!("{}::{}", of.path, method.name),
             method
                 .receiver
                 .as_ref()
@@ -1028,7 +1032,7 @@ impl Known {
             Ty::Item(TypeKey::Std(id), args) => self.with_own_method(ty, name).or_else(|| {
                 // `slice::into_vec(self: Box<[T]>)`, `Path::into_path_buf(self: Box<Path>)`
                 match args.first() {
-                    Some(Arg::Type(inner)) if self.type_of(*id).path.names == "boxed::Box" => match inner
+                    Some(Arg::Type(inner)) if self.type_of(*id).path == "boxed::Box" => match inner
                     {
                         Ty::Slice(_) | Ty::Builtin("str") | Ty::Object(_) => {
                             self.with_own_method(inner, name)
@@ -1046,7 +1050,7 @@ impl Known {
     /// The name of a type to which `std` may give functions, such as `Rc::downgrade`.
     pub(super) fn with_own_functions(&self, ty: &Ty) -> Option<&str> {
         Some(match ty {
-            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path.names,
+            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path,
             Ty::Builtin(name) => name,
             Ty::Slice(_) | Ty::Array(..) | Ty::Pointer(..) | Ty::Object(_) => "a built-in type",
             _ => return None,
@@ -1066,13 +1070,12 @@ impl Known {
             // `dyn Any` and `dyn Error`
             Ty::Object(_) if ["is", "downcast_ref", "downcast_mut"].contains(&name) => "dyn",
             Ty::Item(TypeKey::Std(id), _)
-                if ["boxed::Box", "rc::Rc", "sync::Arc"]
-                    .contains(&&self.type_of(*id).path.names[..])
+                if ["boxed::Box", "rc::Rc", "sync::Arc"].contains(&&self.type_of(*id).path[..])
                     && !OF_POINTERS.contains(&name) =>
             {
                 return None;
             }
-            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path.names,
+            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path,
             Ty::Builtin(name) => name,
             Ty::Slice(_) => "slice",
             Ty::Array(..) => "array",
@@ -1083,7 +1086,7 @@ impl Known {
 
     /// Whether a type has public fields.
     pub(super) fn has_fields(&self, id: StdId) -> bool {
-        let path = &self.type_of(id).path.names;
+        let path = &self.type_of(id).path;
         path.starts_with("ops::Range") || path == "cmp::Reverse"
     }
 
@@ -1093,6 +1096,22 @@ impl Known {
 
     pub(super) fn declares(&self, id: StdId, name: &str) -> bool {
         self.traits[id.0 as usize].assoc.contains_key(name)
+    }
+
+    /// Whether the trait or one above it does.
+    pub(super) fn can_declare(&self, id: StdId, name: &str) -> bool {
+        let mut above = self.traits[id.0 as usize].above.iter();
+        self.declares(id, name)
+            || above.any(|goal| match goal {
+                Goal::Has(
+                    _,
+                    TraitRef {
+                        key: TraitKey::Std(id),
+                        ..
+                    },
+                ) => self.can_declare(*id, name),
+                _ => false,
+            })
     }
 
     pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {
@@ -1129,6 +1148,14 @@ impl KnownTrait {
             }
             leaf => put_in(&self.params, args, leaf),
         }
+    }
+
+    pub(super) fn method_names(&self) -> impl Iterator<Item = &str> {
+        self.methods.iter().map(|method| method.name.as_str())
+    }
+
+    pub(super) fn assoc_names(&self) -> impl Iterator<Item = &str> {
+        self.assoc.keys().map(String::as_str)
     }
 
     pub(super) fn params_len(&self) -> usize {

@@ -153,7 +153,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.types.are_here {
             return false;
         }
-        let calls = super::type_calls::in_item(item, &self.state.active_cfg);
+        let calls = super::type_calls::in_item(item, &self.state.active_cfg, &self.state.decided);
         if self.state.has_types_of(&calls) {
             return false;
         }
@@ -1098,6 +1098,7 @@ impl<'a> CodeVisitor<'a> {
         let range = item.span().byte_range();
         let kind = CallKind::Attribute {
             path_start: attribute.bytes.start,
+            index: attribute.index,
             on: None,
         };
         self.state
@@ -1143,15 +1144,22 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
-        if refused_derive(attrs).is_some() {
+        if refused_derive(attrs, &self.state.decided).is_some() {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
         let (path, kind) = match self.state.unclear_attribute(attrs) {
             Some(attribute) => {
-                let path_start = attribute.bytes.start;
+                let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
-                (attribute.names, CallKind::Attribute { path_start, on })
+                (
+                    attribute.names,
+                    CallKind::Attribute {
+                        path_start,
+                        on,
+                        index,
+                    },
+                )
             }
             None => (path, kind),
         };
@@ -1490,7 +1498,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&block.abi));
-        if refused_derive(&block.attrs).is_some() {
+        if refused_derive(&block.attrs, &self.state.decided).is_some() {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
@@ -1498,6 +1506,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
+                index: attribute.index,
                 on: None,
             };
             return self

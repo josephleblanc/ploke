@@ -754,9 +754,17 @@ mod tests {
     #[tokio::test]
     async fn a_crate_can_be_removed_and_imported_without_loss() {
         let package = package();
+        // Only a package that a workspace lists can be exported.
+        write(
+            package.path(),
+            "Cargo.toml",
+            &format!("{MANIFEST}[workspace]\n"),
+        );
         let db = Database::init_with_schema().expect("database");
         db.setup_multi_embedding().expect("embedding tables");
-        store(&db, package.path()).expect("stored");
+        let parsed = syn_parser::parse_workspace(package.path(), None);
+        db.store_workspace(parsed.expect("the workspace parses"))
+            .expect("stored");
         let namespace = namespace(&db);
         let before = stored_rows(&db, namespace);
         let tables = before

@@ -73,9 +73,23 @@ pub enum UseKind {
     Operator,
     /// A type or trait that is written in the code.
     Type,
+    /// The type or trait that an `impl` in the code is for. It can run wherever that is used.
+    Impl,
 }
 
 impl UseKind {
+    pub const ALL: [Self; 9] = [
+        Self::Call,
+        Self::Value,
+        Self::Literal,
+        Self::Pattern,
+        Self::MethodCall,
+        Self::MacroCall,
+        Self::Operator,
+        Self::Type,
+        Self::Impl,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Call => "Call",
@@ -86,6 +100,7 @@ impl UseKind {
             Self::MacroCall => "MacroCall",
             Self::Operator => "Operator",
             Self::Type => "Type",
+            Self::Impl => "Impl",
         }
     }
 }

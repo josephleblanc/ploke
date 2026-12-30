@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::super::{Member, OutsideLinks};
 use crate::{
-    parser::nodes::{AnyNodeId, AnyTypeId, AsAnyNodeId, EnumNode, ModuleNodeId, PrimaryNodeId, VariantNodeId},
+    parser::nodes::{
+        AnyNodeId, AnyTypeId, AsAnyNodeId, EnumNode, ModuleNodeId, PrimaryNodeId, VariantNodeId,
+    },
     resolve::unresolved::{
         Importable, UnresolvedTypeSource,
         outside::{ExportTo, Exports, MoreNames},
@@ -80,7 +82,9 @@ impl<'e> Shelf<'e> {
         };
         for exports in exports {
             let library = exports.library.iter();
-            shelf.roots.extend(library.map(|(name, root)| (&name[..], *root)));
+            shelf
+                .roots
+                .extend(library.map(|(name, root)| (&name[..], *root)));
             for export in &exports.names {
                 let names = shelf.names.entry(export.module).or_default();
                 names.entry(&export.name).or_default().push(&export.to);
@@ -135,7 +139,10 @@ impl<'e> Shelf<'e> {
         if let Some(node) = self.enums.get(&id) {
             let mut variants = node.variants.iter();
             let found = variants.find(|own| own.name == name);
-            return found.map(|own| Named::Variant(own.id)).into_iter().collect();
+            return found
+                .map(|own| Named::Variant(own.id))
+                .into_iter()
+                .collect();
         }
         let PrimaryNodeId::Module(module) = id else {
             return Vec::new();
@@ -208,7 +215,12 @@ impl<'e> Shelf<'e> {
             names.extend(node.variants.iter().map(|own| &own.name[..]));
         }
         if let PrimaryNodeId::Module(module) = id {
-            names.extend(self.names.get(&module).into_iter().flat_map(|own| own.keys()));
+            names.extend(
+                self.names
+                    .get(&module)
+                    .into_iter()
+                    .flat_map(|own| own.keys()),
+            );
             for target in self.globs_of(module, &mut Open::new()) {
                 self.add_names(target, names, seen);
             }
@@ -225,7 +237,10 @@ impl<'e> Shelf<'e> {
                     UnresolvedTypeSource::Trait(id) => id.into(),
                     UnresolvedTypeSource::Macro(_) => continue,
                 };
-                paths.entry(source.uuid()).or_default().extend(&missed.outside);
+                paths
+                    .entry(source.uuid())
+                    .or_default()
+                    .extend(&missed.outside);
             }
             for (import, path) in target.scopes.names_outside() {
                 let source = AnyNodeId::from(import).uuid();

@@ -1,9 +1,10 @@
 #[cfg(feature = "cfg_eval")]
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
+use crate::parser::visitor::rustversion::Decided;
 use quote::ToTokens;
 use syn::parse::Parser;
 
-use crate::parser::nodes::Attribute;
+use crate::parser::nodes::{Attribute, AttributeState};
 
 // --- Functions for Item-Level (Outer) Attributes ---
 
@@ -39,6 +40,7 @@ pub(crate) fn extract_docstring(attrs: &[syn::Attribute]) -> Option<String> {
 /// Parses a single syn::Attribute into our custom Attribute struct.
 /// Uses the `attr.meta` field for structured parsing of different attribute forms.
 fn parse_attribute(attr: &syn::Attribute) -> Attribute {
+    let state = state_of(&AttributePath::of(attr).names);
     match &attr.meta {
         // Case 1: Simple path attribute, e.g., #[test]
         syn::Meta::Path(path) => Attribute {
@@ -46,6 +48,7 @@ fn parse_attribute(attr: &syn::Attribute) -> Attribute {
             name: path.to_token_stream().to_string(),
             args: Vec::new(),
             value: None,
+            state,
         },
         // Case 2: List attribute, e.g., #[derive(Debug, Clone)]
         syn::Meta::List(list) => {
@@ -76,6 +79,7 @@ fn parse_attribute(attr: &syn::Attribute) -> Attribute {
                 name,
                 args,
                 value: None,
+                state,
             }
         }
         // Case 3: Name-value attribute, e.g., #[must_use = "reason"], #[path = "file.rs"]
@@ -97,17 +101,21 @@ fn parse_attribute(attr: &syn::Attribute) -> Attribute {
                 name,
                 args: Vec::new(), // NameValue attributes don't have list-style args
                 value,
+                state,
             }
         }
     }
 }
 
+/// Those that a node keeps. It has the others as `docstring` and `cfgs`.
+fn kept(attrs: &[syn::Attribute]) -> impl Iterator<Item = &syn::Attribute> {
+    let is_kept =
+        |attr: &&syn::Attribute| !attr.path().is_ident("doc") && !attr.path().is_ident("cfg");
+    attrs.iter().filter(is_kept)
+}
+
 pub(crate) fn extract_attributes(attrs: &[syn::Attribute]) -> Vec<Attribute> {
-    attrs
-        .iter()
-        .filter(|attr| !attr.path().is_ident("doc") && !attr.path().is_ident("cfg")) // Skip doc AND cfg comments
-        .map(parse_attribute)
-        .collect()
+    kept(attrs).map(parse_attribute).collect()
 }
 
 /// Whether an item with these attributes exists in the active configuration.
@@ -173,7 +181,7 @@ const BUILT_IN: [&str; 50] = [
 ];
 
 /// The others, without those that begin with `rustc_`. Nearly all of them are only in nightly Rust.
-const UNSTABLE: [&str; 41] = [
+const UNSTABLE: [&str; 45] = [
     "allow_internal_unsafe",
     "allow_internal_unstable",
     "cfi_encoding",
@@ -182,6 +190,7 @@ const UNSTABLE: [&str; 41] = [
     "const_continue",
     "coroutine",
     "coverage",
+    "custom_mir",
     "default_lib_allocator",
     "export_stable",
     "ffi_const",
@@ -189,6 +198,7 @@ const UNSTABLE: [&str; 41] = [
     "force_target_feature",
     "fundamental",
     "instrument_fn",
+    "lang",
     "linkage",
     "loop_match",
     "macro_escape",
@@ -202,7 +212,9 @@ const UNSTABLE: [&str; 41] = [
     "optimize",
     "panic_runtime",
     "patchable_function_entry",
+    "pattern_complexity_limit",
     "pin_v2",
+    "prelude_import",
     "profiler_runtime",
     "reexport_test_harness_main",
     "register_attribute_tool",
@@ -229,6 +241,18 @@ fn is_unstable(name: &str) -> bool {
     UNSTABLE.contains(&name) || name.starts_with("rustc_")
 }
 
+/// What the name of an attribute says. `Unknown` can still be a helper or a macro, and a macro can have the name of one in
+/// the prelude: `Names` tells.
+fn state_of(path: &[String]) -> AttributeState {
+    match path {
+        _ if is_unclear(path) => AttributeState::Unclear,
+        [_, _, ..] if is_reserved(path) => AttributeState::Tool,
+        _ if is_reserved(path) => AttributeState::Inert,
+        _ if is_standard_macro(path) => state_of_standard(path),
+        _ => AttributeState::Unknown,
+    }
+}
+
 /// The attribute macros in the prelude. Another one of the same name hides them, as after `use tokio::test;`.
 const STANDARD_MACROS: [&str; 7] = [
     "alloc_error_handler",
@@ -252,6 +276,14 @@ fn is_reserved(path: &[String]) -> bool {
     }
 }
 
+/// What an attribute macro of `core` or `std` does, by the last name of its path.
+pub(crate) fn state_of_standard(path: &[String]) -> AttributeState {
+    match path.last().map(String::as_str) {
+        Some("global_allocator") => AttributeState::Inert,
+        _ => AttributeState::Unclear,
+    }
+}
+
 /// Whether this is an attribute macro of the prelude, if no other one of the name is in scope.
 pub(crate) fn is_standard_macro(path: &[String]) -> bool {
     matches!(path, [name] if STANDARD_MACROS.contains(&name.as_str()))
@@ -262,6 +294,8 @@ pub(crate) fn is_standard_macro(path: &[String]) -> bool {
 pub(crate) struct AttributePath {
     /// Its names. The first one is empty for `::name`.
     pub(crate) names: Vec<String>,
+    /// Its place among those that a node keeps.
+    pub(crate) index: usize,
     /// What is in the brackets, by its place in the text.
     pub(crate) bytes: std::ops::Range<usize>,
 }
@@ -274,6 +308,7 @@ impl AttributePath {
         let names = path.segments.iter().map(|name| name.ident.to_string());
         Self {
             names: start.chain(names).collect(),
+            index: 0,
             bytes: attribute.meta.span().byte_range(),
         }
     }
@@ -286,36 +321,54 @@ pub(crate) fn can_change_code(attribute: &syn::Attribute) -> bool {
     names == ["derive_const"] || !is_reserved(&names) || is_unclear(&names)
 }
 
-/// The attributes that can be macros, or that a macro reads, such as `#[serde(..)]`.
+/// The attributes that a node keeps, each with its place among them.
+fn paths_of_kept(attributes: &[syn::Attribute]) -> impl Iterator<Item = AttributePath> + '_ {
+    let paths = kept(attributes).enumerate();
+    paths.map(|(index, attribute)| AttributePath {
+        index,
+        ..AttributePath::of(attribute)
+    })
+}
 
-pub(crate) fn possible_macros(
-    attributes: &[syn::Attribute],
-) -> impl Iterator<Item = AttributePath> + '_ {
-    let paths = attributes.iter().map(AttributePath::of);
-    paths.filter(|path| !is_reserved(&path.names))
+/// The places of those that `rustversion` has decided, and that leave the item as it is written.
+pub(crate) fn decided_attributes(attributes: &[syn::Attribute], decided: &Decided) -> Vec<usize> {
+    let paths = paths_of_kept(attributes).filter(|path| decided.is_done(path.bytes.start));
+    paths.map(|path| path.index).collect()
+}
+
+/// The attributes that can be macros, or that a macro reads, such as `#[serde(..)]`.
+pub(crate) fn possible_macros<'a>(
+    attributes: &'a [syn::Attribute],
+    decided: &'a Decided,
+) -> impl Iterator<Item = AttributePath> + 'a {
+    let paths = paths_of_kept(attributes);
+    paths.filter(|path| !is_reserved(&path.names) && !decided.is_done(path.bytes.start))
 }
 
 /// The first attribute that is a macro. It gets the item, and what it makes is not known.
-fn attribute_macro(attributes: &[syn::Attribute]) -> Option<AttributePath> {
-    possible_macros(attributes).find(|path| !is_standard_macro(&path.names))
+fn attribute_macro(attributes: &[syn::Attribute], decided: &Decided) -> Option<AttributePath> {
+    possible_macros(attributes, decided).find(|path| !is_standard_macro(&path.names))
 }
 
 /// The attribute that leaves open whether something without a node is there as it is written: a macro, or an attribute
 /// of rustc that [`is_unclear`].
-pub(crate) fn unclear_attribute(attributes: &[syn::Attribute]) -> Option<AttributePath> {
+pub(crate) fn unclear_attribute(
+    attributes: &[syn::Attribute],
+    decided: &Decided,
+) -> Option<AttributePath> {
     let mut paths = attributes.iter().map(AttributePath::of);
-    attribute_macro(attributes).or_else(|| paths.find(|path| is_unclear(&path.names)))
+    attribute_macro(attributes, decided).or_else(|| paths.find(|path| is_unclear(&path.names)))
 }
 
 /// The first `#[derive(..)]`, by its place, on something that is not a type. rustc refuses it, unless a macro stands
 /// before it: that one gets the derive with the item, and can take it away.
-pub(crate) fn refused_derive(attributes: &[syn::Attribute]) -> Option<usize> {
+pub(crate) fn refused_derive(attributes: &[syn::Attribute], decided: &Decided) -> Option<usize> {
     let is_derive = |attribute: &syn::Attribute| {
         let path = attribute.path();
         path.is_ident("derive") || path.is_ident("derive_const")
     };
     let place = attributes.iter().position(is_derive)?;
-    attribute_macro(&attributes[..place])
+    attribute_macro(&attributes[..place], decided)
         .is_none()
         .then_some(place)
 }

@@ -24,6 +24,7 @@ pub use workspace::{
     try_parse_manifest,
 };
 
+use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{ActiveCfg, AskedFeatures};
 use itertools::Itertools as _;
 use tracing::{Level, instrument};
@@ -115,14 +116,14 @@ pub fn run_discovery_phase_with_target(
             .unwrap_or(crate_root_path);
         let (cfg, build_script) =
             with_script(cfg, build_script, package, crate_root_path, builds_in);
+        let (cfg, compiler) = with_versions(cfg, &dependencies, &dev_dependencies, builds_in);
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
         let examples_path = crate_root_path.join("examples");
         let benches_path = crate_root_path.join("benches");
         let mut files_set: HashSet<PathBuf> = HashSet::new();
-        let mut target_specs =
-            collect_targets_from_cargo_manifest(&manifest, crate_root_path, package);
+        let target_specs = collect_targets_from_cargo_manifest(&manifest, crate_root_path, package);
 
         for spec in &target_specs {
             if spec.root.is_file() {
@@ -164,11 +165,12 @@ pub fn run_discovery_phase_with_target(
             collect_rs_files_under(&benches_path, &mut files_set, &mut non_fatal_errors);
         }
 
-        target_specs = dedup_targets_by_root(target_specs);
+        let (mut target_specs, mut same_root) = dedup_targets_by_root(target_specs);
 
         if let Some(selector) = selected_target {
             target_specs
                 .retain(|target| target.kind == selector.kind && target.name == selector.name);
+            same_root.retain(|target| target_specs.iter().any(|kept| kept.root == target.root));
         }
 
         // Ensure we found enough context to proceed. Tests/examples/benches-only crates are valid.
@@ -262,6 +264,7 @@ pub fn run_discovery_phase_with_target(
         // Who changes one of these does not change a file of this crate.
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
+        let texts = texts.chain(&compiler);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
@@ -274,6 +277,7 @@ pub fn run_discovery_phase_with_target(
             workspace_path: located_workspace_path,
             files, // Clone needed for module mapping below
             targets: target_specs,
+            same_root,
             features, // Add the parsed features
             library_names,
             packages: None,
@@ -443,6 +447,25 @@ fn with_script(
     (cfg.with_script(&found), Some(found))
 }
 
+/// With the compiler of the last build, if the package can have conditions like `#[rustversion::since(1.46)]`. Also gives
+/// what that compiler said of itself.
+fn with_versions(
+    cfg: ActiveCfg,
+    normal: &Dependencies,
+    dev: &DevDependencies,
+    builds_in: &Path,
+) -> (ActiveCfg, Option<String>) {
+    let all = normal.inner_map().iter().chain(dev.inner_map());
+    let named = all.filter(|(key, spec)| spec.package().unwrap_or(key) == "rustversion");
+    let mut names = named.map(|(key, _)| key.replace('-', "_")).peekable();
+    if names.peek().is_none() {
+        return (cfg, None);
+    }
+    let compiler = build_script::compiler_of(builds_in);
+    let versions = Versions::new(names, compiler.as_deref());
+    (cfg.with_versions(versions), compiler)
+}
+
 /// The library of a package that another one depends on, with the features that it is asked for. `files` has
 /// only the root of the library, and nothing says whether the package has changed. `None` if it has no library.
 /// `builds_in`: the workspace of the other one.
@@ -479,6 +502,7 @@ pub(crate) fn library_context(
     } = Tables::of(&manifest, package, root)?;
     let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
     let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
+    let (cfg, _) = with_versions(cfg, &dependencies, &dev_dependencies, builds_in);
     Ok(Some(CrateContext {
         id: CrateId::from_root_path(root),
         name: package.name().to_string(),
@@ -488,6 +512,7 @@ pub(crate) fn library_context(
         workspace_path: None,
         files: vec![library.root.clone()],
         targets,
+        same_root: Vec::new(),
         library_names: Default::default(),
         packages: None,
         unread_files: Vec::new(),
@@ -607,29 +632,35 @@ fn collect_rs_files_under(
     }
 }
 
-fn dedup_targets_by_root(targets: Vec<TargetSpec>) -> Vec<TargetSpec> {
+/// One target for each root file, and the others.
+fn dedup_targets_by_root(targets: Vec<TargetSpec>) -> (Vec<TargetSpec>, Vec<TargetSpec>) {
     let mut best_by_root: HashMap<PathBuf, TargetSpec> = HashMap::new();
+    let mut others = Vec::new();
     for target in targets {
         match best_by_root.entry(target.root.clone()) {
             Entry::Vacant(v) => {
                 v.insert(target);
             }
             Entry::Occupied(mut o) => {
-                if target_precedence_key(&target) < target_precedence_key(o.get()) {
-                    o.insert(target);
-                }
+                let is_better = target_precedence_key(&target) < target_precedence_key(o.get());
+                others.push(match is_better {
+                    true => o.insert(target),
+                    false => target,
+                });
             }
         }
     }
 
     let mut deduped: Vec<TargetSpec> = best_by_root.into_values().collect();
-    deduped.sort_by(|a, b| {
-        a.kind
-            .cmp(&b.kind)
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.root.cmp(&b.root))
-    });
-    deduped
+    for targets in [&mut deduped, &mut others] {
+        targets.sort_by(|a, b| {
+            a.kind
+                .cmp(&b.kind)
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.root.cmp(&b.root))
+        });
+    }
+    (deduped, others)
 }
 
 fn target_precedence_key(target: &TargetSpec) -> (u8, &str) {

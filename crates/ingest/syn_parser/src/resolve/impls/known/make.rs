@@ -10,16 +10,14 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks,
-        def_id,
+        ImplDef, ImplKey, Impls, Member, OutsideLinks, def_id,
         lower::{Asks, Place, internal, params_of, predicates_of},
         ty::{
             Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
             TypeKey,
         },
     },
-    AssocType, Code, Field, ItemPath, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
-    Param,
+    AssocType, Code, Field, Home, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType, Param,
     names::{Named, Shelf},
     tree::{NamedItem, Tree},
 };
@@ -200,7 +198,10 @@ impl<'i, 'a> Maker<'i, 'a> {
         };
         let known = impls.links.known;
         for path in ["marker::Sized", "future::Future"] {
-            let full: Vec<_> = format!("std::{path}").split("::").map(str::to_string).collect();
+            let full: Vec<_> = format!("std::{path}")
+                .split("::")
+                .map(str::to_string)
+                .collect();
             let own = shelf.at(&full).into_iter().find_map(|named| match named {
                 Named::Type(PrimaryNodeId::Trait(id)) => maker.numbers.traits.get(&id).copied(),
                 _ => None,
@@ -219,25 +220,30 @@ impl<'i, 'a> Maker<'i, 'a> {
         };
         for (graph, _) in self.sources {
             for node in graph.defined_types() {
-                let path = paths.of(node.any_id())?;
-                known.types.push(self.type_def(node, path)?);
+                let named = paths.of(node.any_id())?;
+                known.types.push(self.type_def(node, named)?);
             }
             for node in graph.traits() {
-                let path = paths.of(node.id.into())?;
-                known.traits.push(self.trait_def(node, path)?);
+                let named = paths.of(node.id.into())?;
+                known.traits.push(self.trait_def(node, named)?);
             }
             for node in graph.functions() {
-                let path = paths.of(node.id.into())?;
-                known.functions.push((path, self.free_function(node)?));
+                let (home, path) = paths.of(node.id.into())?;
+                let function = self.free_function(node)?;
+                known.functions.push((home, path, function));
             }
             let place = Place::of(&[], &[]);
             for node in graph.consts() {
-                let path = paths.of(node.id.into())?;
-                known.consts.push((path, constant!(self, node, &place)));
+                let (home, path) = paths.of(node.id.into())?;
+                known
+                    .consts
+                    .push((home, path, constant!(self, node, &place)));
             }
             for node in graph.statics() {
-                let path = paths.of(node.id.into())?;
-                known.consts.push((path, constant!(self, node, &place)));
+                let (home, path) = paths.of(node.id.into())?;
+                known
+                    .consts
+                    .push((home, path, constant!(self, node, &place)));
             }
         }
         for def in &self.impls.own {
@@ -254,7 +260,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                 items.consts.push(self.constant(own, &place)?);
             }
             known.items.push(items);
-            known.impls.push(self.impl_def(def, known.impls.len() as u32)?);
+            known
+                .impls
+                .push(self.impl_def(def, known.impls.len() as u32)?);
         }
         known.params = self.params.borrow().len() as u32;
         known.open = self.open.into_inner();
@@ -269,7 +277,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             TraitKey::Std(id) => match self.of_language.get(id) {
                 Some(id) => TraitKey::Std(*id),
                 None => {
-                    let path = &self.impls.links.known.trait_of(*id).path.names;
+                    let path = &self.impls.links.known.trait_of(*id).path;
                     self.note(format!("trait of the file {path}"));
                     TraitKey::Outside {
                         id: None,
@@ -323,7 +331,7 @@ impl<'i, 'a> Maker<'i, 'a> {
                 Ty::Item(TypeKey::Std(self.numbers.types[id]), self.args(args)?)
             }
             Ty::Item(TypeKey::Std(id), _) => {
-                let path = &self.impls.links.known.type_of(*id).path.names;
+                let path = &self.impls.links.known.type_of(*id).path;
                 self.note(format!("type of the file {path}"));
                 Ty::Open(None)
             }
@@ -472,7 +480,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         fields.collect()
     }
 
-    fn type_def(&self, node: &'a TypeDefNode, path: ItemPath) -> Made<KnownType> {
+    fn type_def(&self, node: &'a TypeDefNode, (home, path): (Home, String)) -> Made<KnownType> {
         let id = def_id(node);
         let place = self.impls.links.in_def(id)?;
         let params = params_of(node);
@@ -491,6 +499,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok(KnownType {
             key: self.numbers.types[&id],
             path,
+            home,
             params: self.params(params, &place)?,
             asks: self.asks(params, predicates_of(node), &place)?,
             alias,
@@ -500,7 +509,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         })
     }
 
-    fn trait_def(&self, node: &'a TraitNode, path: ItemPath) -> Made<KnownTrait> {
+    fn trait_def(&self, node: &'a TraitNode, (home, path): (Home, String)) -> Made<KnownTrait> {
         let links = &self.impls.links;
         let place = links.in_trait(node.id)?;
         let (Some(own), Some(of_trait)) = (&place.self_type, &place.of_trait) else {
@@ -519,11 +528,15 @@ impl<'i, 'a> Maker<'i, 'a> {
             );
         }
         let methods = node.methods.iter().map(|own| self.method(own, &place));
-        let consts = node.assoc_consts.iter().map(|own| self.constant(own, &place));
+        let consts = node
+            .assoc_consts
+            .iter()
+            .map(|own| self.constant(own, &place));
         Ok(KnownTrait {
             path,
+            home,
             params: self.params(&node.generic_params, &place)?,
-            above: self.goals(&links.supertraits(of_trait, own, 0)?)?,
+            above: self.goals(&links.supertraits(of_trait, own)?)?,
             methods: methods.collect::<Made<_>>()?,
             consts: consts.collect::<Made<_>>()?,
             assoc,
@@ -560,11 +573,15 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     fn function(&self, node: &Written<'a>, place: &Place<'a>) -> Made<KnownFn> {
         let is_async = node.header.is_async;
-        let output = self.impls.output_of(node.id, place, node.output, is_async)?;
+        let output = self
+            .impls
+            .output_of(node.id, place, node.output, is_async)?;
         let (own, others): (Vec<_>, Vec<_>) =
             node.parameters.iter().partition(|param| param.is_self);
         let types = |params: Vec<&ParamData>| {
-            let types = params.into_iter().map(|param| self.written(param.type_id, place));
+            let types = params
+                .into_iter()
+                .map(|param| self.written(param.type_id, place));
             types.collect::<Made<Vec<_>>>()
         };
         Ok(KnownFn {
@@ -620,14 +637,16 @@ fn hidden_for(attributes: &[Attribute]) -> Made<Vec<String>> {
 }
 
 fn is_unstable(attributes: &[Attribute]) -> bool {
-    attributes.iter().any(|attribute| attribute.name == "unstable")
+    attributes
+        .iter()
+        .any(|attribute| attribute.name == "unstable")
 }
 
 /// The path of each item, by its ID in the graph.
-struct Paths(HashMap<AnyNodeId, ItemPath>);
+struct Paths(HashMap<AnyNodeId, (Home, String)>);
 
 impl Paths {
-    fn of(&self, id: AnyNodeId) -> Made<ItemPath> {
+    fn of(&self, id: AnyNodeId) -> Made<(Home, String)> {
         let path = self.0.get(&id).cloned();
         path.ok_or_else(|| internal(format!("{id} is in no module")))
     }
@@ -680,11 +699,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                         if path.starts_with("prelude::") {
                             continue;
                         }
-                        paths.entry(named.id()).or_insert_with(|| ItemPath {
-                            library: library.to_string(),
-                            names: path.clone(),
-                            is_public: true,
-                        });
+                        paths
+                            .entry(named.id())
+                            .or_insert_with(|| (Home::Public(library.to_string()), path.clone()));
                     }
                     names.insert(name, items);
                 }
@@ -696,19 +713,35 @@ impl<'i, 'a> Maker<'i, 'a> {
     }
 
     /// An item without a public path is called by the place where it is.
-    fn add_private(&self, paths: &mut HashMap<AnyNodeId, ItemPath>) -> Made<()> {
+    fn add_private(&self, paths: &mut HashMap<AnyNodeId, (Home, String)>) -> Made<()> {
         for (graph, trees) in self.sources {
             let library = graph.library_tree(trees);
             let library = library.ok_or_else(|| internal("a package without a library"))?;
             let context = graph.crate_context();
             let context = context.ok_or_else(|| internal("a package without a name"))?;
-            let types = graph.defined_types().iter().map(|node| (node.any_id(), node.name()));
-            let traits = graph.traits().iter().map(|node| (node.id.into(), &node.name[..]));
+            let types = graph
+                .defined_types()
+                .iter()
+                .map(|node| (node.any_id(), node.name()));
+            let traits = graph
+                .traits()
+                .iter()
+                .map(|node| (node.id.into(), &node.name[..]));
             let functions = graph.functions().iter();
             let functions = functions.map(|node| (node.id.into(), &node.name[..]));
-            let consts = graph.consts().iter().map(|node| (node.id.into(), &node.name[..]));
-            let statics = graph.statics().iter().map(|node| (node.id.into(), &node.name[..]));
-            let items = types.chain(traits).chain(functions).chain(consts).chain(statics);
+            let consts = graph
+                .consts()
+                .iter()
+                .map(|node| (node.id.into(), &node.name[..]));
+            let statics = graph
+                .statics()
+                .iter()
+                .map(|node| (node.id.into(), &node.name[..]));
+            let items = types
+                .chain(traits)
+                .chain(functions)
+                .chain(consts)
+                .chain(statics);
             for (id, name) in items {
                 if paths.contains_key(&id) {
                     continue;
@@ -718,14 +751,8 @@ impl<'i, 'a> Maker<'i, 'a> {
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
                 let names = module.path.iter().skip(1).map(String::as_str);
                 let names: Vec<_> = names.chain([name]).collect();
-                paths.insert(
-                    id,
-                    ItemPath {
-                        library: context.name.clone(),
-                        names: names.join("::"),
-                        is_public: false,
-                    },
-                );
+                let home = Home::Private(context.name.clone());
+                paths.insert(id, (home, names.join("::")));
             }
         }
         Ok(())

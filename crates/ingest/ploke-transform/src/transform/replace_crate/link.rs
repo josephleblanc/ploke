@@ -16,11 +16,13 @@ mod code;
 use super::*;
 #[cfg(feature = "body_uses")]
 use crate::schema::body_uses::{
-    BodyOutsideGapSchema, BodyOutsideLinkSchema, BodyOutsideSchema, ExportedMemberSchema,
+    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema,
 };
+
 use crate::schema::packages::{
-    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OPEN_CAUSES,
+    OpenNameAtSchema, OpenNameSchema, OpenTotalSchema, OutsideGapSchema, OutsideLinkSchema,
+    OutsideNameSchema, OutsideUserSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
@@ -28,17 +30,20 @@ pub(super) const LINK_TABLES: &[&str] = &[
     OutsideLinkSchema::SCHEMA.relation,
     OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
+    OpenNameAtSchema::SCHEMA.relation,
+    OpenTotalSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideLinkSchema::SCHEMA.relation,
+    BodyOutsideSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideGapSchema::SCHEMA.relation,
+    BodyOutsideUserSchema::SCHEMA.relation,
 ];
 
 /// The tables with what a crate names of others.
 const SOURCE_TABLES: &[&str] = &[
     OutsideNameSchema::SCHEMA.relation,
+    OpenNameSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideSchema::SCHEMA.relation,
+    BodySchema::SCHEMA.relation,
 ];
 
 /// The tables that say what a crate offers.
@@ -169,6 +174,22 @@ fn link_crate(
         let known = sources.entry(first_id(&key)?).or_insert((kind, Vec::new()));
         known.1.push(path);
     }
+    let mut open = OpenNames::default();
+    let names = table_named(OpenNameSchema::SCHEMA.relation)?;
+    for (key, vals) in stored.rows(db, names)? {
+        let [_, source] = &key[..] else {
+            unreachable!("`open_name` has two keys")
+        };
+        let schema = OpenNameSchema::SCHEMA;
+        let kind = names.text(&vals, schema.kind())?;
+        let path = names.names(&vals, schema.path())?;
+        let path = path.ok_or_else(|| {
+            TransformError::Database("a row of `open_name` without a path".to_string())
+        })?;
+        open.name(source, &kind, &path);
+        let cause = names.text(&vals, schema.cause())?;
+        open.count([""].into(), &cause, None);
+    }
     for (source, (kind, paths)) in sources {
         let wanted = Wanted::of(&kind)?;
         let way_back = |item| vec![uuid_value(user), uuid_value(item), uuid_value(source)];
@@ -197,6 +218,17 @@ fn link_crate(
             }
             Err(gap) => {
                 let (cause, detail, reached) = gap.columns();
+                if OPEN_CAUSES.contains(&cause) {
+                    let source = uuid_value(source);
+                    for path in &paths {
+                        open.name(&source, &kind, path);
+                    }
+                    let packages = paths.iter().filter_map(|path| path.first());
+                    let packages = packages.map(String::as_str).collect();
+                    // The other causes have the path here, and that is another one for each name
+                    let is_package = ["NotStored", "MaybeFromGlob"].contains(&cause);
+                    open.count(packages, cause, detail.as_deref().filter(|_| is_package));
+                }
                 if let Some(item) = reached {
                     add(OutsideUserSchema::SCHEMA.relation, way_back(item), 3);
                 }
@@ -209,6 +241,15 @@ fn link_crate(
                 add(OutsideGapSchema::SCHEMA.relation, row, 1);
             }
         }
+    }
+    for (name, source) in open.names {
+        let row = vec![uuid_value(user), name.into(), source];
+        add(OpenNameAtSchema::SCHEMA.relation, row, 3);
+    }
+    for ([package, cause, detail], count) in open.totals {
+        let row = [package, cause, detail].map(DataValue::from);
+        let row = [&[uuid_value(user)], &row[..], &[count.into()]].concat();
+        add(OpenTotalSchema::SCHEMA.relation, row, 4);
     }
     #[cfg(feature = "body_uses")]
     code::link_code(db, packages, offers, user, &stored, &mut add)?;
@@ -233,6 +274,29 @@ fn link_crate(
     Ok(count)
 }
 
+/// The rows of `open_name_at` and `open_total` for one crate, without the crate.
+#[derive(Default)]
+struct OpenNames {
+    names: BTreeSet<(String, DataValue)>,
+    totals: BTreeMap<[String; 3], i64>,
+}
+
+impl OpenNames {
+    fn name(&mut self, source: &DataValue, kind: &str, path: &[String]) {
+        let count = if kind == "Import" { 2 } else { 1 };
+        for name in path.iter().rev().take(count) {
+            self.names.insert((name.clone(), source.clone()));
+        }
+    }
+
+    fn count(&mut self, packages: BTreeSet<&str>, cause: &str, detail: Option<&str>) {
+        for package in packages {
+            let total = [package, cause, detail.unwrap_or_default()].map(str::to_string);
+            *self.totals.entry(total).or_default() += 1;
+        }
+    }
+}
+
 /// Where the names of a stored crate lead, for questions about its impls and those of the members that it uses.
 pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, TransformError> {
     let (links, gaps) = (
@@ -248,7 +312,7 @@ pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, Tr
     let gaps = table_named(gaps)?;
     for (key, vals) in stored.rows(db, gaps)? {
         let cause = gaps.text(&vals, OutsideGapSchema::SCHEMA.cause())?;
-        if cause == Gap::StandardLibrary.columns().0 {
+        if cause == Gap::StandardLibrary(BTreeSet::new()).columns().0 {
             found.of_std.insert(first_id(&key)?);
         }
     }
@@ -362,7 +426,10 @@ impl Packages {
         stored
             .map(|dependency| dependency.id)
             .ok_or(match is_named {
-                false if ["std", "core", "alloc"].contains(&name) => Gap::StandardLibrary,
+                false if ["std", "core", "alloc"].contains(&name) => {
+                    Gap::StandardLibrary(BTreeSet::new())
+                }
+
                 _ => Gap::NotStored(missing),
             })
     }
@@ -491,8 +558,8 @@ impl Wanted {
 /// Why a path leads to no item of another package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Gap {
-    /// `std`, `core` or `alloc`, which are not read.
-    StandardLibrary,
+    /// `std`, `core` or `alloc`, which are not read, with the full paths that can be meant.
+    StandardLibrary(BTreeSet<Vec<String>>),
     /// The package is not in the database, or in another version.
     NotStored(String),
     NoLibrary(String),
@@ -519,7 +586,8 @@ enum Gap {
 impl Gap {
     fn columns(self) -> (&'static str, Option<String>, Option<Uuid>) {
         match self {
-            Self::StandardLibrary => ("StandardLibrary", None, None),
+            Self::StandardLibrary(_) => ("StandardLibrary", None, None),
+
             Self::NotStored(package) => ("NotStored", Some(package), None),
             Self::NoLibrary(package) => ("NoLibrary", Some(package), None),
             Self::NotExported(path) => ("NotExported", Some(path), None),
@@ -592,10 +660,24 @@ impl Lookup<'_> {
         if let Some(missing) = missing {
             return Ok(Err(Gap::MaybeFromGlob(missing)));
         }
-        // No glob import has the name, so it is that of the prelude.
-        let of_std = gaps.contains(&Gap::StandardLibrary);
-        let first = gaps.into_iter().next().unwrap_or(Gap::Ambiguous);
-        Ok(Err(if of_std { Gap::StandardLibrary } else { first }))
+        // rustc does not call a name missing either while a macro there is open. It is of `std` or not there only if no
+        // other place can have it.
+        let rank = |gap: &Gap| match gap {
+            Gap::MaybeFromMacro(_) => 0,
+            Gap::MaybeFromFeature(_) => 1,
+            Gap::StandardLibrary(_) => 2,
+            _ => 3,
+        };
+        let of_std = gaps.iter().filter_map(|gap| match gap {
+            Gap::StandardLibrary(paths) => Some(paths),
+            _ => None,
+        });
+        let of_std: BTreeSet<_> = of_std.flatten().cloned().collect();
+        let first = gaps.into_iter().min_by_key(rank);
+        Ok(Err(match first {
+            Some(Gap::StandardLibrary(_)) => Gap::StandardLibrary(of_std),
+            first => first.unwrap_or(Gap::Ambiguous),
+        }))
     }
 
     /// The items at `path`, which is written in the crate `user`.
@@ -616,6 +698,10 @@ impl Lookup<'_> {
         };
         let package = match self.packages.named(user, name) {
             Ok(package) => package,
+            Err(Gap::StandardLibrary(_)) => {
+                let path = BTreeSet::from([path.to_vec()]);
+                return Ok(Err(Gap::StandardLibrary(path)));
+            }
             Err(gap) => return Ok(Err(gap)),
         };
         if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
@@ -699,20 +785,24 @@ impl Lookup<'_> {
         let globs = more.into_iter().flatten();
         let globs = globs.map(|glob| [&glob, std::slice::from_ref(name), rest].concat());
         let globs = globs.collect_vec();
+        let mut of_std = None;
         if !globs.is_empty() {
             match self.first_of(package, &globs)? {
                 Err(Gap::NotStored(missing) | Gap::MaybeFromGlob(missing)) => {
                     return Ok(Err(Gap::MaybeFromGlob(missing)));
                 }
                 Err(Gap::NotExported(_)) => {}
+                Err(Gap::StandardLibrary(paths)) => of_std = Some(paths),
                 found => return Ok(found),
             }
         }
         let path = path.join("::");
-        Ok(Err(if self.packages.with_less.contains(&package) {
-            Gap::MaybeFromFeature(path)
-        } else if has_macros {
+        Ok(Err(if has_macros {
             Gap::MaybeFromMacro(path)
+        } else if self.packages.with_less.contains(&package) {
+            Gap::MaybeFromFeature(path)
+        } else if let Some(paths) = of_std {
+            Gap::StandardLibrary(paths)
         } else {
             Gap::NotExported(path)
         }))

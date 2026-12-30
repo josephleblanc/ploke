@@ -108,9 +108,7 @@ pub(super) fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)
         .map(|call| {
             let gap = match &call.outcome {
                 CallOutcome::Expanded => None,
-                CallOutcome::ExpandedForFirstMount
-                | CallOutcome::ExpandedUnsure
-                | CallOutcome::ExpandedVersionGuess => {
+                CallOutcome::ExpandedUnsure | CallOutcome::ExpandedVersionGuess => {
                     panic!("{:?} is {:?}", call.path, call.outcome)
                 }
                 CallOutcome::Gap(gap) => Some(gap.clone()),
@@ -457,9 +455,8 @@ fn an_item_that_an_attribute_macro_renames_can_be_made_twice() {
     }
 }
 
-/// The graph has one set of nodes for a file, so one of two meanings is left out. That has to be said.
 #[test]
-fn a_file_of_two_targets_says_where_they_differ() {
+fn a_file_of_two_targets_has_the_macros_of_each() {
     let make = |name: &str| format!("macro_rules! make {{ () => {{ fn {name}() {{}} }} }}\n");
     let same = "#[macro_use] mod macros; mod shared;\n";
     let shared = "make! {}\nboth! {}\nmacro_rules! own { () => { fn own() {} } }\nown! {}\n";
@@ -485,20 +482,14 @@ fn a_file_of_two_targets_says_where_they_differ() {
         .iter()
         .map(|(name, text)| (*name, text.as_str()))
         .collect();
-    let graph = parse("2021", &files).expect("parses");
     let expected = [
         "main.rs crate::main",
         "shared.rs crate::shared::both",
         "shared.rs crate::shared::first",
+        "shared.rs crate::shared::other",
         "shared.rs crate::shared::own",
     ];
-    assert_eq!(functions(&graph), names(&expected));
-    let differs = |name: &str| {
-        let mut calls = graph.macro_calls().iter();
-        let call = calls.find(|call| call.path == [name]).expect("the call");
-        call.outcome == CallOutcome::ExpandedForFirstMount
-    };
-    assert_eq!(["make", "both", "own"].map(differs), [true, false, false]);
+    assert_eq!(made(&files), names(&expected));
 }
 
 #[test]
@@ -650,6 +641,17 @@ pub(super) fn made_with(
     (functions(&graph), calls)
 }
 
+/// The names of the functions, if each call is expanded without a doubt.
+pub(super) fn made(files: &[(&str, &str)]) -> BTreeSet<String> {
+    let graph = parse("2021", files).expect("parses");
+    let gaps: Vec<_> = outcomes(&graph)
+        .into_iter()
+        .filter(|(_, gap)| gap.is_some())
+        .collect();
+    assert_eq!(gaps, []);
+    functions(&graph)
+}
+
 pub(super) fn makes(name: &str, function: &str) -> String {
     format!("macro_rules! {name} {{ () => {{ fn {function}() {{}} }} }}\n")
 }
@@ -671,7 +673,6 @@ fn a_shared_file_gives_each_target_its_own_macros_back() {
         ("../tests/b.rs", &test("b")),
         ("../tests/common/mod.rs", &makes("shared", "shared")),
     ];
-    let (functions, unsure) = made_with(&files, CallOutcome::ExpandedForFirstMount);
     let expected = [
         "a.rs crate::a",
         "a.rs crate::only_a",
@@ -680,12 +681,11 @@ fn a_shared_file_gives_each_target_its_own_macros_back() {
         "b.rs crate::only_b",
         "b.rs crate::shared",
     ];
-    assert_eq!(functions, names(&expected));
-    assert!(unsure.is_empty(), "{unsure:?}");
+    assert_eq!(made(&files), names(&expected));
 }
 
 #[test]
-fn a_file_below_a_shared_one_says_where_targets_differ() {
+fn a_file_below_a_shared_one_has_the_macros_of_each_target() {
     let files = [
         ("lib.rs", &*format!("{}mod a;\n", makes("make", "from_lib"))),
         (
@@ -695,21 +695,24 @@ fn a_file_below_a_shared_one_says_where_targets_differ() {
         ("a.rs", "mod b;\n"),
         ("a/b.rs", "make! {}\n"),
     ];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["make"]);
+    let expected = [
+        "b.rs crate::a::b::from_lib",
+        "b.rs crate::a::b::from_main",
+        "main.rs crate::main",
+    ];
+    assert_eq!(made(&files), names(&expected));
 }
 
-/// The graph has one set of nodes for the file, and here the test build comes first.
 #[test]
-fn a_file_with_two_places_in_a_target_says_where_they_differ() {
+fn a_file_with_two_places_in_a_target_has_the_macros_of_each() {
     let lib = [
         makes("make", "real"),
         format!("#[cfg(test)] {}", makes("make", "fake")),
         "#[cfg(test)] #[path = \"x.rs\"] mod x_test;\nmod x;\n".to_string(),
     ];
     let files = [("lib.rs", &*lib.concat()), ("x.rs", "make! {}\n")];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["make"]);
+    let expected = ["x.rs crate::x::real", "x.rs crate::x_test::fake"];
+    assert_eq!(made(&files), names(&expected));
 }
 
 /// Checked with `rustc -Zunpretty=expanded`, with and without `--cfg test`.
@@ -803,7 +806,7 @@ fn a_file_above_an_absent_one_waits_for_the_file_between() {
 
 /// The rest of `x.rs` is the same for both `mod` lines, but only one of them has its `cfg(test)` macro.
 #[test]
-fn a_definition_in_the_file_can_differ_between_two_mounts() {
+fn a_definition_in_the_file_can_count_for_one_of_two_lines() {
     let file = format!(
         "{}#[cfg(test)] {}make! {{}}\n",
         makes("make", "real"),
@@ -811,12 +814,12 @@ fn a_definition_in_the_file_can_differ_between_two_mounts() {
     );
     let lib = "#[cfg(test)] #[path = \"x.rs\"] mod x_test;\nmod x;\n";
     let files = [("lib.rs", lib), ("x.rs", &file)];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["make"]);
+    let expected = ["x.rs crate::x::real", "x.rs crate::x_test::fake"];
+    assert_eq!(made(&files), names(&expected));
 }
 
 #[test]
-fn what_follows_from_a_call_that_differs_differs_too() {
+fn what_follows_from_a_call_is_that_of_the_target() {
     let def = |name: &str| {
         format!(
             "macro_rules! def {{ () => {{ {} }} }}\n",
@@ -835,8 +838,15 @@ fn what_follows_from_a_call_that_differs_differs_too() {
         ("a.rs", &a),
         ("a/b.rs", "make! {}\n"),
     ];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["def", "make", "make"]);
+    let expected = [
+        "a.rs crate::a::from_lib",
+        "a.rs crate::a::from_main",
+        "a.rs crate::a::own",
+        "b.rs crate::a::b::from_lib",
+        "b.rs crate::a::b::from_main",
+        "main.rs crate::main",
+    ];
+    assert_eq!(made(&files), names(&expected));
 }
 
 /// The file `x.rs` is the module only for the library, so its macros are there only for the library.
@@ -853,8 +863,12 @@ fn a_target_does_not_have_what_a_call_makes_for_another_one() {
         ("a.rs", "on! { #[macro_use] mod x; }\nmake! {}\n"),
         ("a/x.rs", &makes("make", "from_x")),
     ];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["make", "on"]);
+    let expected = [
+        "a.rs crate::a::from_main",
+        "a.rs crate::a::from_x",
+        "main.rs crate::main",
+    ];
+    assert_eq!(made(&files), names(&expected));
 }
 
 /// The first one keeps or drops the item, and ploke does not know which.
@@ -896,9 +910,9 @@ fn what_follows_from_a_call_that_is_not_sure_is_not_sure() {
     assert_eq!(unsure, ["def", "make", "make"]);
 }
 
-/// One program has another `make`, a later one is only not sure.
+/// One program has another `make`, and only the last one is not sure.
 #[test]
-fn that_a_call_differs_counts_more_than_that_it_is_not_sure() {
+fn a_doubt_of_one_program_is_not_one_of_the_others() {
     let same = "#[path = \"../macros.rs\"] #[macro_use] mod macros;\n";
     let end = "#[path = \"../a.rs\"] mod a;\nfn main() {}\n";
     let other = makes("make", "other");
@@ -911,8 +925,16 @@ fn that_a_call_differs_counts_more_than_that_it_is_not_sure() {
         ("macros.rs", &makes("make", "made")),
         ("a.rs", "make! {}\n"),
     ];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["make"]);
+    let (functions, unsure) = made_with(&files, CallOutcome::ExpandedUnsure);
+    assert_eq!(unsure, ["make"]);
+    let expected = [
+        "a.rs crate::a::made",
+        "a.rs crate::a::other",
+        "b1.rs crate::main",
+        "b2.rs crate::main",
+        "b3.rs crate::main",
+    ];
+    assert_eq!(functions, names(&expected));
 }
 
 #[test]
@@ -929,8 +951,10 @@ fn a_target_does_not_follow_a_mod_line_that_it_does_not_have() {
             "#[path = \"../src/shared.rs\"] mod shared;\n",
         ),
     ];
-    let (_, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert!(differs.is_empty(), "{differs:?}");
+    let graph = parse("2021", &files).expect("parses");
+    assert_eq!(functions(&graph), names(&["y.rs crate::shared::y::made"]));
+    let calls = outcomes(&graph).into_iter().map(|(_, gap)| gap);
+    assert_eq!(calls.collect::<Vec<_>>(), [None, Some(CallGap::NotFound)]);
 }
 
 #[test]
@@ -1004,9 +1028,10 @@ fn a_call_that_a_target_does_not_have_is_the_same_for_it() {
         ),
         ("shared.rs", shared),
     ];
-    let (functions, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(functions, names(&["shared.rs crate::shared::made"]));
-    assert!(differs.is_empty(), "{differs:?}");
+    let graph = parse("2021", &files).expect("parses");
+    assert_eq!(functions(&graph), names(&["shared.rs crate::shared::made"]));
+    let calls = outcomes(&graph).into_iter().map(|(_, gap)| gap);
+    assert_eq!(calls.collect::<Vec<_>>(), [None, Some(CallGap::NotFound)]);
 }
 
 #[test]
@@ -1167,10 +1192,9 @@ struct Lamp;
     assert_eq!(texts(&graph.graph, lib), names(&expected));
 }
 
-/// Rust accepts this, since each target takes one of the two `mod` lines out. The graph has both, so each file
-/// waits for the other one.
+/// Each target takes one of the two `mod` lines out, so in each of them the files have an order.
 #[test]
-fn files_that_wait_for_each_other_say_so() {
+fn files_that_lead_to_each_other_in_different_targets_are_expanded() {
     let choice = |on: &str, off: &str| {
         format!(
             "macro_rules! {on} {{ ($($t:tt)*) => {{ $($t)* }} }}\nmacro_rules! {off} {{ ($($t:tt)*) => {{}} }}\n"
@@ -1186,11 +1210,12 @@ fn files_that_wait_for_each_other_say_so() {
         ("f.rs", f),
         ("g.rs", g),
     ];
-    let graph = parse("2021", &files).expect("parses");
-    let gap = |name: &str| (name.to_string(), Some(CallGap::Circular));
-    let gaps: Vec<_> = outcomes(&graph)
-        .into_iter()
-        .filter(|(_, gap)| gap.is_some())
-        .collect();
-    assert_eq!(gaps, [gap("ff"), gap("gg")]);
+    let expected = [
+        "f.rs crate::f::ff",
+        "f.rs crate::g::f::ff",
+        "g.rs crate::f::g::gg",
+        "g.rs crate::g::gg",
+        "main.rs crate::main",
+    ];
+    assert_eq!(made(&files), names(&expected));
 }

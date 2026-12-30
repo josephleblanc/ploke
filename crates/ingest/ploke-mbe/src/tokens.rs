@@ -23,6 +23,8 @@ pub struct Token {
     /// Where it ends in the text. For an opening bracket: the place of its closing bracket in the table.
     end: u32,
     pub origin: Origin,
+    /// Which calls have made it. The caller of [`crate::Rules::expand_in`] says what the number stands for.
+    pub context: Context,
     pub kind: TokenKind,
 }
 
@@ -53,6 +55,17 @@ impl Origin {
     pub fn written(self) -> Option<usize> {
         (self != Self::MADE).then_some(self.0 as usize)
     }
+}
+
+/// Whose word a word is: that of the one who wrote the code, or that of a macro call. `x` of one is not `x` of the other.
+///
+/// As `SyntaxContext` in rustc: a number for the calls that a token went through.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Context(pub u32);
+
+impl Context {
+    /// No macro has made it.
+    pub const ROOT: Self = Self(0);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -456,6 +469,7 @@ impl Tokens {
             at,
             end: self.text.len() as u32,
             origin: Origin(origin as u32),
+            context: Context::ROOT,
             kind,
         });
         self.table.len() - 1
@@ -469,6 +483,7 @@ impl Tokens {
             at,
             end: self.text.len() as u32,
             origin,
+            context: Context::ROOT,
             kind: TokenKind::Close(bracket),
         });
     }
@@ -489,8 +504,8 @@ impl Tokens {
         self.table.get(index)
     }
 
-    /// The crate that `$crate` means, or that has the macro called here, if one of them stands at this byte.
-    pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
+    /// The token at this byte of the text. Brackets without a text are none.
+    pub fn token_at(&self, byte: usize) -> Option<&Token> {
         let after = self
             .table
             .partition_point(|token| token.at as usize <= byte);
@@ -505,10 +520,13 @@ impl Tokens {
         };
         let mut here = self.table[..after].iter().rev().skip_while(is_fragment);
         let token = here.next()?;
-        match token.kind {
-            TokenKind::Crate(package) | TokenKind::Own(package) => {
-                (byte < token.end as usize).then_some(package)
-            }
+        (byte < self.text_end(token)).then_some(token)
+    }
+
+    /// The crate that `$crate` means, or that has the macro called here, if one of them stands at this byte.
+    pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
+        match self.token_at(byte)?.kind {
+            TokenKind::Crate(package) | TokenKind::Own(package) => Some(package),
             _ => None,
         }
     }
@@ -605,6 +623,16 @@ impl Tokens {
     /// The tokens in these bytes of the text, such as those between the brackets of a call.
     pub fn part(&self, bytes: Range<usize>) -> Self {
         self.slice(self.indices(bytes))
+    }
+
+    /// The same, with this text as the one that they come from.
+    pub fn part_from_here(&self, bytes: Range<usize>) -> Self {
+        let indices = self.indices(bytes);
+        let mut part = self.slice(indices.clone());
+        for (token, own) in part.table.iter_mut().zip(&self.table[indices]) {
+            token.origin = Origin(own.at);
+        }
+        part
     }
 
     fn indices(&self, bytes: Range<usize>) -> Range<usize> {
@@ -855,6 +883,7 @@ impl Writer {
                 at: moved(token.at),
                 end,
                 origin: origin.unwrap_or(token.origin),
+                context: token.context,
                 kind: token.kind,
             });
         }
@@ -893,6 +922,20 @@ impl Writer {
         self.tokens.table[index].origin = Origin::MADE;
     }
 
+    /// The same, for a word that somebody wrote elsewhere.
+    pub(crate) fn word_from(
+        &mut self,
+        kind: TokenKind,
+        text: &str,
+        origin: Option<Origin>,
+        context: Context,
+    ) {
+        self.word(kind, text);
+        let word = self.tokens.table.last_mut().expect("it was just written");
+        word.origin = origin.unwrap_or(Origin::MADE);
+        word.context = context;
+    }
+
     /// Two tokens from different places do not become one.
     fn separate(&mut self, next: TokenKind, text: &str) {
         let Some(last) = self.tokens.table.last_mut() else {
@@ -906,6 +949,25 @@ impl Writer {
         if !is_after_open && !is_before_close && !text.starts_with([',', ';']) {
             self.tokens.text.push(' ');
         }
+    }
+
+    /// Gives the tokens from this one on the context that `fresh` makes of theirs.
+    pub(crate) fn mark_context(&mut self, first: usize, fresh: &mut dyn FnMut(Context) -> Context) {
+        let mut known = None;
+        for token in &mut self.tokens.table[first..] {
+            token.context = match known {
+                Some((old, new)) if old == token.context => new,
+                _ => {
+                    let new = fresh(token.context);
+                    known = Some((token.context, new));
+                    new
+                }
+            };
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.tokens.len()
     }
 
     /// Marks the names of the calls `name!` among the last tokens as macros of this package.

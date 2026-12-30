@@ -15,8 +15,9 @@ use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let manifest =
-        format!("[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+    let manifest = format!(
+        "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nderive_more = \"1\"\nserde = \"1\"\n"
+    );
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
@@ -120,7 +121,7 @@ fn uses_of(edition: &str, text: &str, is_asked: impl Fn(UseKind) -> bool) -> Vec
 
 fn uses_in(edition: &str, text: &str) -> Vec<String> {
     uses_of(edition, text, |kind| {
-        !matches!(kind, UseKind::Operator | UseKind::Type)
+        !matches!(kind, UseKind::Operator | UseKind::Type | UseKind::Impl)
     })
 }
 
@@ -507,8 +508,8 @@ as_is! {
     assert_eq!(uses_in("2015", text), wanted);
 }
 
-/// The library and the program both have the module, and only the program has all items that it names. Both can run, so
-/// what is not known in the library stays.
+/// The library and the program both have the module, and only the program has all items that it names. The body is one in
+/// each of them, so what is not known in the library stays.
 #[test]
 fn what_is_missing_in_one_target_stays() {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -532,25 +533,28 @@ fn what_is_missing_in_one_target_stays() {
     let output = try_run_phases_and_merge(dir.path()).expect("the package parses");
     assert_eq!(output.module_trees.len(), 2);
     let reports = reports(&output);
-    let [report] = &reports
-        .iter()
-        .filter(|one| !one.uses.is_empty())
-        .collect::<Vec<_>>()[..]
-    else {
-        panic!("one body with uses: {reports:?}");
-    };
-    let counts = report.uses.iter().map(|one| {
-        let (found, gaps) = parts(one);
-        (one.path.join("::"), found.len(), gaps.len())
+    let with_uses = reports.iter().filter(|one| !one.uses.is_empty());
+    let counts = with_uses.map(|report| {
+        let counts = report.uses.iter().map(|one| {
+            let (found, gaps) = parts(one);
+            (one.path.join("::"), found.len(), gaps.len())
+        });
+        counts.collect::<Vec<_>>()
     });
-    let counts: Vec<_> = counts.collect();
+    let mut counts: Vec<_> = counts.collect();
+    counts.sort_by_key(|uses| uses[0].1);
     let count = |name: &str, found, gaps| (format!("crate::{name}"), found, gaps);
-    // `both` is another item in each of them
-    let wanted = [
-        count("helper", 1, 1),
-        count("both", 2, 0),
-        count("none", 0, 2),
+    let library = [
+        count("helper", 0, 1),
+        count("both", 1, 0),
+        count("none", 0, 1),
     ];
+    let program = [
+        count("helper", 1, 0),
+        count("both", 1, 0),
+        count("none", 0, 1),
+    ];
+    let wanted = [library, program];
     assert_eq!(counts, wanted);
 }
 
@@ -654,6 +658,50 @@ fn types_and_operators_are_uses() {
         "Vec<Mode> Type std::prelude::v1::Vec",
         "Mode Type Enum",
         "Out Type ? not found",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// It runs wherever the type or trait is used, and nothing there names this function.
+#[test]
+fn an_impl_in_code_names_what_it_is_for() {
+    let code = "\
+fn go() {
+    impl Drop for Lamp { fn drop(&mut self) { helper() } }
+    impl Shape for &[Mode] { fn area() -> u8 { 1 } }
+    struct Own; impl Unit { fn own(_: Own) {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::Impl
+    });
+    let wanted = [
+        "Drop Impl std::prelude::v1::Drop",
+        "Lamp Impl Struct@4",
+        "Shape Impl Trait",
+        "Mode Impl Enum",
+        "Unit Impl Struct@5",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The code of the others is not in the tree, and nothing else says so.
+#[test]
+fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
+    let code = "\
+use derive_more::Debug;
+fn go() {
+    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::MacroCall
+    });
+    let wanted = [
+        "serde::Serialize MacroCall ? macro call",
+        "Debug MacroCall ? macro call",
+        "Parser MacroCall ? macro call",
     ];
     assert_eq!(found, wanted);
 }

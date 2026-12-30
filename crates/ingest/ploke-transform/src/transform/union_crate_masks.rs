@@ -79,7 +79,7 @@ pub fn compare_union_crate_and_structural_masks(
     keys.retain(|key| {
         skipped_targets
             .iter()
-            .all(|target| target.root != key.target_root)
+            .all(|target| target.has_same_root() || target.root != key.target_root)
     });
     let slices = build_structural_compilation_unit_slices(parsed_for_masks.clone(), &keys)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;

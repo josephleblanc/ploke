@@ -36,7 +36,6 @@ mod arc_str;
 
 pub mod rag_types;
 pub mod workspace;
-pub mod workspace_glob;
 
 #[cfg(feature = "json")]
 pub mod tool_descriptions;
@@ -210,8 +209,9 @@ mod ids {
         /// * `item_kind` - The kind of item (e.g., `ItemKind::Function`, `ItemKind::Struct`).
         ///   Used for disambiguation (e.g., function `foo` vs struct `foo`).
         /// * `parent_scope_id` - The `NodeId` of the immediate parent scope (e.g., the module
-        ///   containing a function, or the struct containing a field). `None` for top-level
-        ///   items within a file (like the root module itself).
+        ///   containing a function, or the struct containing a field). `None` for the root module of a
+        ///   file. If several `mod` lines lead to the file, it is a module for each, and all but the first have
+        ///   the module of their line here. Which one is the first can change, and with it who has the ID.
         ///
         /// # Returns
         /// A `NodeId::Synthetic` variant containing a UUIDv5 hash derived from the inputs.

@@ -663,7 +663,8 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.types.are_here {
             return false;
         }
-        let calls = super::type_calls::in_item_syn1(item, &self.state.active_cfg);
+        let calls =
+            super::type_calls::in_item_syn1(item, &self.state.active_cfg, &self.state.decided);
         if self.state.has_types_of(&calls) {
             return false;
         }
@@ -1225,7 +1226,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(attribute) = unclear_attribute(attributes) else {
+        let Some(attribute) = unclear_attribute(attributes, &self.state.decided) else {
             return false;
         };
         if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
@@ -1234,6 +1235,7 @@ impl<'a> CodeVisitor<'a> {
         let range = item.span().byte_range();
         let kind = CallKind::Attribute {
             path_start: attribute.bytes.start,
+            index: attribute.index,
             on: None,
         };
         self.state
@@ -1312,15 +1314,22 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
-        if refused_derive(attrs).is_some() {
+        if refused_derive(attrs, &self.state.decided).is_some() {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match unclear_attribute(attrs) {
+        let (path, kind) = match unclear_attribute(attrs, &self.state.decided) {
             Some(attribute) => {
-                let path_start = attribute.bytes.start;
+                let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
-                (attribute.names, CallKind::Attribute { path_start, on })
+                (
+                    attribute.names,
+                    CallKind::Attribute {
+                        path_start,
+                        on,
+                        index,
+                    },
+                )
             }
             None => (path, kind),
         };
@@ -1525,7 +1534,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && unclear_attribute(attributes).is_some()
+            && unclear_attribute(attributes, &self.state.decided).is_some()
             && super::attribute_processing_syn1::should_include_item(
                 attributes,
                 &self.state.active_cfg,
@@ -1654,14 +1663,15 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&convert_abi_syn1_to_syn2(&block.abi)));
-        if refused_derive(&block.attrs).is_some() {
+        if refused_derive(&block.attrs, &self.state.decided).is_some() {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(attribute) = unclear_attribute(&block.attrs) {
+        if let Some(attribute) = unclear_attribute(&block.attrs, &self.state.decided) {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
+                index: attribute.index,
                 on: None,
             };
             return self
@@ -3495,7 +3505,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: unclear_attribute(&item_macro.attrs).is_none(),
+                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
                 is_exported,
                 calls_own,
                 std: None,

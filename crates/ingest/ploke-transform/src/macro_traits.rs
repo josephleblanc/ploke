@@ -55,6 +55,7 @@ where
             ),
             (schema.value().to_string(), value),
             (schema.args().to_string(), DataValue::List(args)),
+            (schema.state().to_string(), attr.state.as_str().into()),
         ]);
         attr_params
     }

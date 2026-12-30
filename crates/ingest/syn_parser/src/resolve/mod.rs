@@ -6,6 +6,7 @@ mod logging;
 pub(crate) mod module_files;
 pub mod module_tree;
 mod path_resolver;
+pub(crate) mod readings;
 mod relation_indexer;
 pub mod type_resolution_v2;
 pub mod unresolved;

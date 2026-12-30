@@ -41,9 +41,11 @@ use super::{
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod handed;
 mod known;
 mod lower;
 mod methods;
+mod operation;
 mod scopes;
 mod solve;
 mod ty;
@@ -52,9 +54,10 @@ mod written;
 pub use known::StdRecord;
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, AssocId, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod,
-    Reach, Runs, Steps,
+    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
+    Runs, Unlisted,
 };
+pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
@@ -146,7 +149,7 @@ pub struct Impls<'a> {
 pub fn known_traits() -> Vec<(String, usize)> {
     let traits = known::known().traits.iter();
     traits
-        .map(|of| (of.path.names.clone(), of.params_len()))
+        .map(|of| (of.path.clone(), of.params_len()))
         .collect()
 }
 
@@ -169,7 +172,7 @@ fn can_be_std(ty: &Ty) -> bool {
 pub fn known_types() -> Vec<(String, Vec<bool>)> {
     let types = known::known().types.iter().filter(|of| !of.is_alias());
     types
-        .map(|of| (of.path.names.clone(), of.params_are_const()))
+        .map(|of| (of.path.clone(), of.params_are_const()))
         .collect()
 }
 
@@ -562,25 +565,27 @@ impl<'a> Impls<'a> {
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,
-                CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on } => match on {
-                    Some(AttributeInputId::Impl(id)) => {
-                        impls.unread.in_impls.insert(id, call.id);
-                        continue;
+                CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+                    match on {
+                        Some(AttributeInputId::Impl(id)) => {
+                            impls.unread.in_impls.insert(id, call.id);
+                            continue;
+                        }
+                        Some(
+                            AttributeInputId::Struct(_)
+                            | AttributeInputId::Enum(_)
+                            | AttributeInputId::Union(_)
+                            | AttributeInputId::Trait(_),
+                        ) => {
+                            let item = on.expect("just matched").as_any();
+                            impls.unread.on_items.entry(item).or_default().push(call.id);
+                            continue;
+                        }
+                        None | Some(AttributeInputId::Module(_)) => owner,
+                        // An attribute on a function or a method, such as `#[instrument]`
+                        Some(_) => continue,
                     }
-                    Some(
-                        AttributeInputId::Struct(_)
-                        | AttributeInputId::Enum(_)
-                        | AttributeInputId::Union(_)
-                        | AttributeInputId::Trait(_),
-                    ) => {
-                        let item = on.expect("just matched").as_any();
-                        impls.unread.on_items.entry(item).or_default().push(call.id);
-                        continue;
-                    }
-                    None | Some(AttributeInputId::Module(_)) => owner,
-                    // An attribute on a function or a method, such as `#[instrument]`
-                    Some(_) => continue,
-                },
+                }
             };
             if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
                 && call
@@ -678,16 +683,25 @@ impl<'a> Impls<'a> {
     /// `goals` with what they say about supertraits.
     fn with_supertraits(&self, goals: Vec<Goal>) -> Result<Vec<Goal>, SynParserError> {
         let mut all: Vec<Goal> = Vec::new();
-        let mut next = goals;
-        next.reverse();
-        while let Some(goal) = next.pop() {
+        // Each with the number of the goal that has it as a supertrait.
+        let mut above: Vec<Option<usize>> = Vec::new();
+        let mut next: Vec<_> = goals.into_iter().rev().map(|goal| (goal, None)).collect();
+        while let Some((goal, below)) = next.pop() {
             if all.contains(&goal) {
                 continue;
             }
             if let Goal::Has(ty, of_trait) = &goal {
-                next.extend(self.links.supertraits(of_trait, ty, all.len())?);
+                // rustc refuses a trait that is above itself (E0391).
+                let mut line = std::iter::successors(below, |at| above[*at]);
+                let is_circle = line
+                    .any(|at| matches!(&all[at], Goal::Has(_, other) if other.key == of_trait.key));
+                if !is_circle {
+                    let more = self.links.supertraits(of_trait, ty)?.into_iter();
+                    next.extend(more.map(|goal| (goal, Some(all.len()))));
+                }
             }
             all.push(goal);
+            above.push(below);
         }
         Ok(all)
     }
@@ -732,7 +746,7 @@ impl<'a> Impls<'a> {
         {
             let of = self.links.known.trait_of(id);
             if of.is_partial {
-                add(Doubt::Partial(of.path.names.clone()));
+                add(Doubt::Partial(of.path.clone()));
             }
             for part in std::iter::once(ty).chain(args) {
                 part.any(&mut |part| {
@@ -740,7 +754,7 @@ impl<'a> Impls<'a> {
                         Ty::Item(TypeKey::Std(id), _) => {
                             let of = self.links.known.type_of(*id);
                             if of.is_partial && !is_deref {
-                                add(Doubt::Partial(of.path.names.clone()));
+                                add(Doubt::Partial(of.path.clone()));
                             }
                         }
                         // `impl Read for Arc<File>`
@@ -768,7 +782,7 @@ impl<'a> Impls<'a> {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
             Ty::Item(TypeKey::Std(id), args)
                 if matches!(
-                    &self.links.known.type_of(*id).path.names[..],
+                    &self.links.known.type_of(*id).path[..],
                     "boxed::Box" | "pin::Pin"
                 ) =>
             {
@@ -812,6 +826,7 @@ impl<'a> Impls<'a> {
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
+            Doubt::NothingFits => "nothing fits".to_string(),
         }
     }
 

@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cargo_toml::{Dependency, Manifest, Workspace};
+use glob::glob;
 use itertools::Itertools;
-use ploke_core::workspace_glob::expand_simple_workspace_member;
 use serde::{Deserialize, Serialize};
 
 use crate::discovery::DiscoveryError;
@@ -224,7 +224,40 @@ pub fn try_parse_manifest(
     kind: ManifestKind,
 ) -> Result<WorkspaceManifestMetadata, DiscoveryError> {
     let manifest = read_manifest(target_dir, kind)?;
-    WorkspaceManifestMetadata::new(target_dir, &manifest)
+    let metadata = WorkspaceManifestMetadata::new(target_dir, &manifest)?;
+    // Cargo looks at them only in the folder of the workspace.
+    if let (ManifestKind::WorkspaceRoot, Some(workspace), Some(found)) =
+        (kind, &manifest.workspace, &metadata.workspace)
+    {
+        check_default_members(&target_dir.normalize(), workspace, &found.members)?;
+    }
+    Ok(metadata)
+}
+
+/// Each package that `default-members` names has to be a member, or one that `members` lists and `exclude` leaves out.
+fn check_default_members(
+    root: &Path,
+    workspace: &Workspace,
+    members: &[PathBuf],
+) -> Result<(), DiscoveryError> {
+    for pattern in &workspace.default_members {
+        for folder in listed_folders(root, std::slice::from_ref(pattern))? {
+            let package = folder.normalize();
+            if members.contains(&package) {
+                continue;
+            }
+            let is_left_out = excludes(root, workspace, &package)
+                && listed_folders(root, &workspace.members)?.contains(&package);
+            if !is_left_out {
+                return Err(DiscoveryError::DefaultMember {
+                    workspace_path: root.to_path_buf(),
+                    pattern: pattern.clone(),
+                    package,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn read_manifest(target_dir: &Path, kind: ManifestKind) -> Result<Manifest, DiscoveryError> {
@@ -280,10 +313,8 @@ fn member_roots(
     workspace: &Workspace,
 ) -> Result<Vec<PathBuf>, DiscoveryError> {
     let root = &root.normalize();
-    let listed = workspace
-        .members
-        .iter()
-        .flat_map(|member| expand_simple_workspace_member(root, Path::new(member)))
+    let listed = listed_folders(root, &workspace.members)?
+        .into_iter()
         .chain(has_package.then(|| root.to_path_buf()));
     let mut open: Vec<_> = listed.map(|path| (path.normalize(), None)).collect();
     let mut found = BTreeSet::new();
@@ -305,6 +336,34 @@ fn member_roots(
         found.insert(package);
     }
     Ok(found.into_iter().collect())
+}
+
+/// The folders that the patterns of `members` lead to, as Cargo finds them (`members_paths` in its `workspace.rs`).
+/// A pattern that finds nothing is taken as the name of a folder, so that the missing manifest is told. One that finds
+/// only files gives no member.
+fn listed_folders(root: &Path, patterns: &[String]) -> Result<Vec<PathBuf>, DiscoveryError> {
+    let mut folders = Vec::new();
+    for pattern in patterns {
+        let whole = root.join(pattern);
+        let refused = |message: String| DiscoveryError::MemberPattern {
+            workspace_path: root.to_path_buf(),
+            pattern: pattern.clone(),
+            message,
+        };
+        let text = whole
+            .to_str()
+            .ok_or_else(|| refused("the path is not UTF-8".to_string()))?;
+        let found = glob(text)
+            .map_err(|e| refused(e.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| refused(e.to_string()))?;
+        if found.is_empty() {
+            folders.push(whole);
+        } else {
+            folders.extend(found.into_iter().filter(|path| path.is_dir()));
+        }
+    }
+    Ok(folders)
 }
 
 /// The folders of the packages that `manifest` names by path, in any of its dependency tables.
@@ -441,10 +500,7 @@ impl WorkspaceMetaBuilder {
             });
         }
 
-        let mut members_final: Vec<PathBuf> = members_list
-            .into_iter()
-            .flat_map(|s| expand_simple_workspace_member(path.as_path(), Path::new(&s)))
-            .collect();
+        let mut members_final = listed_folders(&path, &members_list)?;
         members_final.sort();
         members_final.dedup();
 
@@ -696,13 +752,17 @@ mod members {
         paths.map(|path| path.display().to_string()).collect()
     }
 
-    /// What Cargo says about the same folder.
-    fn cargo_members(root: &TempDir) -> Vec<String> {
-        let output = std::process::Command::new(env!("CARGO"))
+    fn cargo_metadata(root: &TempDir) -> std::process::Output {
+        std::process::Command::new(env!("CARGO"))
             .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
             .current_dir(root.path().join("ws"))
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    /// What Cargo says about the same folder.
+    fn cargo_members(root: &TempDir) -> Vec<String> {
+        let output = cargo_metadata(root);
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{text}");
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -739,7 +799,6 @@ mod members {
     }
 
     #[test]
-    #[ignore = "one `*`, in the last part, is all that is expanded; the rest needs the `glob` crate that Cargo uses"]
     fn globs_are_those_of_cargo() {
         let packages = |members| [("two", ""), ("lib/a/one", ""), ("", members)];
         let expected = ["ws", "ws/lib/a/one", "ws/two"];
@@ -747,6 +806,122 @@ mod members {
         check(&packages(stars), &expected);
         let others = "[workspace]\nmembers = [\"lib/a/o?e\", \"tw[a-z]\"]\n";
         check(&packages(others), &expected);
+        let not = "[workspace]\nmembers = [\"lib/a/[!x]ne\", \"[!l]*o\"]\n";
+        check(&packages(not), &expected);
+        let twice = "[workspace]\nmembers = [\"lib/*/one\", \"l*/a/one\", \"./tw?\"]\n";
+        check(&packages(twice), &expected);
+    }
+
+    #[test]
+    fn two_stars_reach_any_depth() {
+        check(
+            &[
+                ("", "[workspace]\nmembers = [\"crates/**/core\"]\n"),
+                ("crates/core", ""),
+                ("crates/a/core", ""),
+                ("crates/a/b/core", ""),
+                ("crates/a/other", ""),
+            ],
+            &[
+                "ws",
+                "ws/crates/a/b/core",
+                "ws/crates/a/core",
+                "ws/crates/core",
+            ],
+        );
+    }
+
+    #[test]
+    fn pattern_that_leads_outside_is_followed() {
+        let outside = "workspace = \"../ws\"\n";
+        check(
+            &[
+                ("", "[workspace]\nmembers = [\"../side-*\"]\n"),
+                ("../side-a", outside),
+                ("../side-b", outside),
+            ],
+            &["side-a", "side-b", "ws"],
+        );
+    }
+
+    /// `exclude` leaves out what a pattern finds, but is not a pattern itself.
+    #[test]
+    fn exclude_is_taken_as_written() {
+        let packages = |manifest| [("", manifest), ("lib/old", ""), ("lib/new", "")];
+        let folder = "[workspace]\nmembers = [\"l?b/*\"]\nexclude = [\"lib/old\"]\n";
+        check(&packages(folder), &["ws", "ws/lib/new"]);
+        let pattern = "[workspace]\nmembers = [\"l?b/*\"]\nexclude = [\"lib/o*\"]\n";
+        check(&packages(pattern), &["ws", "ws/lib/new", "ws/lib/old"]);
+    }
+
+    /// They say what is built if nothing is named, not who is a member.
+    #[test]
+    fn default_members_add_no_member() {
+        let manifest = "[workspace]\nmembers = [\"lib/*\"]\ndefault-members = [\"lib/n?w\"]\n";
+        let packages = [("", manifest), ("lib/old", ""), ("lib/new", "")];
+        check(&packages, &["ws", "ws/lib/new", "ws/lib/old"]);
+    }
+
+    /// One that `exclude` leaves out is allowed if `members` lists it.
+    #[test]
+    fn default_members_have_to_be_members() {
+        fn packages(manifest: &str) -> [(&str, &str); 3] {
+            [("", manifest), ("lib/old", ""), ("lib/new", "")]
+        }
+        let excluded = "[workspace]\nmembers = [\"lib/*\"]\nexclude = [\"lib/old\"]\ndefault-members = [\"lib/old\"]\n";
+        check(&packages(excluded), &["ws", "ws/lib/new"]);
+        for (default, named) in [
+            ("lib/old", "lib/old"),
+            ("lib/o?d", "lib/old"),
+            ("lib/none", "lib/none"),
+            ("lib/***", "lib/***"),
+        ] {
+            let manifest = format!(
+                "[workspace]\nmembers = [\"lib/new\"]\nexclude = [\"lib/old\"]\ndefault-members = [\"lib/new\", \"{default}\"]\n"
+            );
+            let root = write(&packages(&manifest));
+            assert!(!cargo_metadata(&root).status.success(), "Cargo takes it");
+            let path = root.path().join("ws");
+            let error = try_parse_manifest(&path, ManifestKind::WorkspaceRoot).unwrap_err();
+            assert!(error.to_string().contains(named), "{default}: {error}");
+            // For a member alone, Cargo does not look at them, and neither does ploke.
+            locate_workspace_manifest(&path.join("lib/new")).unwrap();
+        }
+    }
+
+    /// Files are passed over, and so is a pattern that finds only files.
+    #[test]
+    fn files_that_a_pattern_finds_are_no_members() {
+        let root = write(&[
+            ("", "[workspace]\nmembers = [\"lib/*\", \"notes/*\"]\n"),
+            ("lib/a", ""),
+        ]);
+        fs::write(root.path().join("ws/lib/README.md"), "").unwrap();
+        fs::create_dir(root.path().join("ws/notes")).unwrap();
+        fs::write(root.path().join("ws/notes/today.md"), "").unwrap();
+        assert_eq!(found(&root), ["ws", "ws/lib/a"]);
+        assert_eq!(cargo_members(&root), ["ws", "ws/lib/a"]);
+    }
+
+    /// The error names the folder without a manifest, or the pattern.
+    #[test]
+    fn patterns_that_cargo_refuses_are_errors() {
+        for (pattern, folder, named) in [
+            ("lib/no*", "lib/a", "lib/no*/Cargo.toml"),
+            ("lib/**/none", "lib/a", "lib/**/none/Cargo.toml"),
+            ("lib/*", "lib/empty", "lib/empty/Cargo.toml"),
+            ("lib/***", "lib/a", "lib/***"),
+            ("lib/[a", "lib/a", "lib/[a"),
+        ] {
+            let manifest = format!("[workspace]\nmembers = [\"{pattern}\"]\n");
+            let root = write(&[("", &manifest), ("lib/b", "")]);
+            fs::create_dir_all(root.path().join("ws").join(folder)).unwrap();
+            let output = cargo_metadata(&root);
+            assert!(!output.status.success(), "Cargo takes {pattern}");
+            let path = root.path().join("ws");
+            let error = try_parse_manifest(&path, ManifestKind::WorkspaceRoot).unwrap_err();
+            assert!(error.to_string().contains(named), "{pattern}: {error}");
+        }
     }
 
     /// Cargo takes the spelling before the edition 2024.

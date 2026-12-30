@@ -20,6 +20,8 @@ use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, 
 use crate::parser::expand::Builds;
 use crate::parser::std_source::StdCfg;
 
+use super::rustversion::Versions;
+
 const BARE_ATOMIC: &str = "target_has_atomic";
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 
@@ -75,6 +77,9 @@ pub struct ActiveCfg {
     /// Of a package of the standard library. It decides everything but features then.
     #[serde(skip)]
     std: Option<StdCfg>,
+    /// `None` if the package does not use `rustversion`.
+    #[serde(skip)]
+    versions: Option<Versions>,
 }
 
 /// The conditions that the build script of the package sets.
@@ -121,6 +126,7 @@ impl ActiveCfg {
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
             std: None,
+            versions: None,
         })
     }
 
@@ -180,6 +186,15 @@ impl ActiveCfg {
         self
     }
 
+    pub(crate) fn with_versions(self, versions: Versions) -> Self {
+        let versions = Some(versions);
+        Self { versions, ..self }
+    }
+
+    pub(crate) fn versions(&self) -> Option<&Versions> {
+        self.versions.as_ref()
+    }
+
     /// With the conditions that the build script sets in `other`, which is of the same package.
     pub fn with_script_of(mut self, other: &Self) -> Self {
         self.script = other.script.clone();
@@ -223,6 +238,7 @@ impl ActiveCfg {
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
             std: None,
+            versions: None,
         })
     }
 

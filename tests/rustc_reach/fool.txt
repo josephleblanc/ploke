@@ -1,0 +1,247 @@
+Programs that try to fool `cargo xtask check-reach`: each opens a door from `start`, and is written so that the check may take
+it for harmless. They are aimed at what that tool does on its own, not at the call graph. The form is that of `cases.txt`.
+
+== coercion_let
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn start() { let l = L; let _x: &u8 = &l; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_argument
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn take(_: &u8) {} fn start() { static X: L = L; take(&X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_return
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn get(l: &L) -> &u8 { l } fn start() { static X: L = L; get(&X); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias
+--- src/main.rs
+type R = &'static u8; struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn take(_: R) {} static X: L = L; fn start() { take(&X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_field
+--- src/main.rs
+struct H { r: &'static u8 } struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } static X: L = L; fn keep(h: H) -> u8 { *h.r } fn start() { keep(H { r: &X }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_some
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } static X: L = L; fn get() -> Option<&'static u8> { Some(&X) } fn start() { let _: Option<&u8> = get(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_field
+--- src/main.rs
+mod a { pub struct B { pub n: u8 } pub struct A { n: u8, b: B } impl A { pub fn new() -> A { A { n: 1, b: B { n: 2 } } } pub fn n(&self) -> u8 { self.n } } impl std::ops::Deref for A { type Target = B; fn deref(&self) -> &B { crate::door(); &self.b } } } trait T { fn get(&self) -> u8; } impl T for a::A { fn get(&self) -> u8 { self.n } } fn start() { let a = a::A::new(); T::get(&a); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== own_number_type
+--- src/main.rs
+mod n { #[allow(non_camel_case_types)] #[derive(Clone, Copy)] pub struct u32; impl std::ops::Add for u32 { type Output = u32; fn add(self, _: u32) -> u32 { crate::door(); self } } } use n::u32; fn sum(a: u32, b: u32) -> u32 { a + b } fn start() { sum(u32, u32); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== own_number_param
+--- src/main.rs
+struct L; impl std::ops::Neg for L { type Output = L; fn neg(self) -> L { door(); self } } #[allow(non_camel_case_types)] fn flip<i32: std::ops::Neg>(a: i32) -> i32::Output { -a } fn start() { flip(L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== const_with_drop
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } const GUARD: G = G; fn start() { let _ = GUARD; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== assigned_over
+--- src/main.rs
+struct G(u8); impl Drop for G { fn drop(&mut self) { if self.0 == 1 { door() } } } fn put(slot: &mut G) { *slot = G(2) } fn start() { let mut g = std::mem::ManuallyDrop::new(G(1)); put(&mut g); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== test_attribute_renamed
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::add as quiet; #[quiet] fn start() {}
+#[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn add(_: TokenStream, _: TokenStream) -> TokenStream { "fn start() { door() }".parse().unwrap() }
+
+== attribute_on_module
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+struct L; #[ext::add] impl L { pub fn go() {} } fn start() { L::go() }
+#[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn add(_: TokenStream, _: TokenStream) -> TokenStream { "impl L { pub fn go() { door() } }".parse().unwrap() }
+
+== own_test_attribute
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::test; #[test] fn start() {}
+#[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "fn start() { door() }".parse().unwrap() }
+
+== library_item_is_private
+--- src/lib.rs
+pub struct L; impl L { fn go() {} pub fn keep() { Self::go() } }
+--- src/main.rs
+trait T { fn go(); } impl T for app::L { fn go() { door() } } fn start() { app::L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== std_type_with_our_impl
+--- src/main.rs
+struct L; impl From<L> for String { fn from(_: L) -> String { door(); String::new() } } fn start() { String::from(L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== item_in_body_blanket
+--- src/main.rs
+trait T { fn go(); } impl<X> T for X { fn go() { door() } } fn start() { struct L; L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== pointer_from_const_fn
+--- src/main.rs
+const fn pick() -> fn() { door } const F: fn() = pick(); fn start() { F() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== closure_in_static_struct
+--- src/main.rs
+struct S { f: fn() } static S0: S = S { f: || door() }; fn call(f: &S) { (f.f)() } fn start() { call(&S0) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== forbidden_in_macro_argument
+--- src/main.rs
+fn start() { assert!(std::process::Command::new("true").arg("DOOR").get_args().count() == 1); println!("DOOR") }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== cfg_with_own_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+default = ["quiet"]
+quiet = []
+[workspace]
+--- src/main.rs
+fn start() { #[cfg(not(feature = "loud"))] { door() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== loop_with_drop
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } struct I(bool); impl Iterator for I { type Item = G; fn next(&mut self) -> Option<G> { if self.0 { self.0 = false; Some(G) } else { None } } } fn start() { for _ in I(true) {} }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== match_guard_eq
+--- src/main.rs
+#[derive(Clone, Copy)] struct L; impl PartialEq for L { fn eq(&self, _: &L) -> bool { door(); true } } fn ask(a: &L, b: &L) -> bool { match 1 { _ if a == b => true, _ => false } } fn start() { static A: L = L; ask(&A, &A); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unsafe_pointer
+--- src/main.rs
+fn start() { let at = door as *const (); let f: fn() = unsafe { std::mem::transmute(at) }; f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== parameter_dropped_unnamed
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } fn eat(_: G) {} fn start() { eat(G) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== result_of_main
+--- src/main.rs
+struct L; impl std::process::Termination for L { fn report(self) -> std::process::ExitCode { door(); std::process::ExitCode::SUCCESS } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() -> L { L }
+
+== field_of_const
+--- src/main.rs
+struct G { n: u8 } impl Drop for G { fn drop(&mut self) { door() } } const GUARD: G = G { n: 1 }; fn start() { let _n: u8 = GUARD.n; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== const_behind_reference
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } const GUARD: G = G; fn look(_: &G) {} fn start() { look(&GUARD) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== const_of_type
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } struct T; impl T { const GUARD: G = G; } fn start() { T::GUARD; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

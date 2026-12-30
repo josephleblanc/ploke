@@ -156,6 +156,9 @@ pub enum Doubt {
     Local(String),
     /// The question leads to longer and longer ones.
     TooDeep,
+    /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked
+    /// about the wrong type.
+    NothingFits,
 }
 
 pub(super) enum Leaf<'t> {

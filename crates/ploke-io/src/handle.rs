@@ -465,11 +465,6 @@ impl IoManagerHandle {
 fn doubt_note(call: &CallPlace) -> String {
     match call.doubt {
         None => String::new(),
-        Some(CallDoubt::OtherTarget) => format!(
-            "// In another target or in the tests, `{}!` means something else, so this item can be \
-             different there.\n",
-            call.path
-        ),
         Some(CallDoubt::UnreadFile) => format!(
             "// Not certain: a file that is not read can define another `{}!`.\n",
             call.path

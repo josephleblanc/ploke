@@ -288,7 +288,8 @@ fn check(db: &Database, all: &[Expected]) {
             &expected.module,
             item.name(),
         );
-        let found: Vec<_> = found.expect("the lookup").iter().map(printed).collect();
+        let found = found.expect("the lookup");
+        let found: Vec<_> = found.iter().map(|one| printed(one.text())).collect();
         assert!(
             found.contains(&printed(item)),
             "looked up: {} in {found:?}",
@@ -325,11 +326,17 @@ fn queries_give_the_values_of_the_rows() {
     check(&db, &expected(&Tables::read(&db)));
 }
 
-/// The kind and the paths of each name in `body_outside`, whose third part is its places.
+/// What a column of `body` has for each name, whose last part is its places.
 fn without_places(names: &DataValue) -> Vec<&[DataValue]> {
     let names = names.get_slice().expect("names").iter();
     let names = names.map(|name| match name.get_slice() {
-        Some([kind_and_paths @ .., _]) if kind_and_paths.len() == 2 => kind_and_paths,
+        Some([rest @ .., DataValue::List(places)])
+            if places
+                .iter()
+                .all(|place| matches!(place, DataValue::List(_))) =>
+        {
+            rest
+        }
         _ => panic!("a name in another form: {name:?}"),
     });
     names.collect()
@@ -354,7 +361,10 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
             });
             let shown: Vec<_> = shown
                 .map(|(column, value)| match (&table[..], &column[..]) {
-                    ("body_outside", "names") => format!("{column}={:?}", without_places(value)),
+                    ("body", "links" | "outside" | "gaps") => {
+                        format!("{column}={:?}", without_places(value))
+                    }
+
                     _ => format!("{column}={value}"),
                 })
                 .collect();

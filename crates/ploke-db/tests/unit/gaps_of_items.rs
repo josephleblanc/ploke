@@ -203,3 +203,46 @@ fn the_gaps_in_an_item_are_those_below_it() {
     // `Trunk`, its impl and `lift`, and `turn` in the trait and in the impl. Not `close`: what is on a type changes no impl.
     assert_eq!(inside_one, 5);
 }
+
+/// What rustc itself does to an item has no call and so no gap. It is found from the item.
+#[test]
+fn an_item_knows_the_attributes_that_can_change_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let manifest = "[package]\nname = \"house\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(root, "Cargo.toml", manifest);
+    let lib = "#[cfg_accessible(core::mem)] pub mod room;\n\
+        #[inline] #[test] fn open() {}\n\
+        pub struct Lamp;\npub type Al = Lamp;\n\
+        #[cfg_accessible(core::ptr)] impl Al { #[inline] pub fn glow(&self) {} }\n\
+        #[derive(gone::Thing)] #[case(1)] #[rustfmt::skip] pub struct Many;\n";
+    write(root, "src/lib.rs", lib);
+    let room = "pub mod deep { #[bench] pub fn sit() {} }\n#[inline] pub fn stand() {}\n";
+    write(root, "src/room.rs", room);
+    let db = Database::init_with_schema().expect("database");
+    super::links_between_packages::store(&db, root);
+    let found = |table: &str, name: &str| {
+        let script = format!("?[id] := *{table}{{ id, name @ 'NOW' }}, name == '{name}'");
+        let rows = db.raw_query(&script).expect("items").rows;
+        let id = to_uuid(&rows[0][0]).expect("an ID");
+        let open = gaps_in(&db, id).expect("gaps").attributes.into_iter();
+        let open = open.map(|found| (found.name, found.state.as_str(), found.on == id));
+        let mut open: Vec<_> = open.collect();
+        open.sort_unstable();
+        open
+    };
+    let one = |name: &str, state, is_own| vec![(name.to_string(), state, is_own)];
+    let around = one("cfg_accessible", "Unclear", false);
+    assert_eq!(found("function", "open"), one("test", "Unclear", true));
+    assert_eq!(found("struct", "Lamp"), around);
+    assert_eq!(found("method", "glow"), around);
+    assert_eq!(found("function", "stand"), around);
+    // It can belong to the derive, which nobody could read
+    assert_eq!(found("struct", "Many"), one("case", "Unknown", true));
+    let sit = [one("bench", "Unclear", true), around].concat();
+    assert_eq!(found("function", "sit"), sit);
+    assert_eq!(
+        found("type_alias", "Al"),
+        one("cfg_accessible", "Unclear", false)
+    );
+}

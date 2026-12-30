@@ -421,3 +421,107 @@ fn main() { start() }
 #[derive(PartialEq, Eq)] struct L(u8); impl Ord for L { fn cmp(&self, _: &L) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for L { fn partial_cmp(&self, o: &L) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } fn start() { let _ = std::collections::BTreeSet::from([L(1), L(2)]); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== impl_method_in_other_fn
+--- src/main.rs
+struct G; #[allow(dead_code)] fn other() { impl G { fn go(&self) { door() } } } fn start() { G.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== impl_trait_in_other_fn
+--- src/main.rs
+trait T { fn go(&self); } struct S; #[allow(dead_code)] fn other() { impl T for S { fn go(&self) { door() } } } fn start() { let b: &dyn T = &S; b.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== impl_for_alias_in_other_fn
+--- src/main.rs
+struct G; type A = G; #[allow(dead_code)] fn other() { impl Drop for A { fn drop(&mut self) { door() } } } fn start() { let _g = G; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== assoc_type_of_argument
+--- src/main.rs
+trait Go { fn go(); } trait T { type D: Go; } struct L; impl Go for L { fn go() { door() } } struct K; impl T for K { type D = L; } fn g<X: T>() { <X::D as Go>::go() } fn start() { g::<K>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== const_pointer_as_value
+--- src/main.rs
+struct L; impl L { const F: fn() = door; } fn start() { let f = L::F; f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== constructor_as_value
+--- src/main.rs
+struct L(#[allow(dead_code)] u8); impl Drop for L { fn drop(&mut self) { door() } } fn start() { let _v: Vec<_> = [1].into_iter().map(L).collect(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== foreign_fn_in_body
+--- src/main.rs
+fn start() { extern "C" { fn abs(x: i32) -> i32; } unsafe { abs(1); } println!("DOOR") }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== handed_generic
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start<T>(t: T) { drop(t) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(L) }
+
+== handed_function
+--- src/main.rs
+fn start(f: fn()) { std::thread::spawn(f).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(door) }
+
+== handed_in_field
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door() } } struct H(#[allow(dead_code)] Box<dyn std::any::Any>); fn start(h: H) { drop(h) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(H(Box::new(L))) }
+
+== dyn_in_static
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door() } } static V: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>> = std::sync::Mutex::new(Vec::new()); fn start() { V.lock().unwrap().clear() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { V.lock().unwrap().push(Box::new(L)); start() }
+
+== own_dyn_in_static
+--- src/main.rs
+trait T: Send {} struct L; impl T for L {} impl Drop for L { fn drop(&mut self) { door() } } static V: std::sync::Mutex<Vec<Box<dyn T>>> = std::sync::Mutex::new(Vec::new()); fn start() { V.lock().unwrap().clear() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { V.lock().unwrap().push(Box::new(L)); start() }
+
+== function_in_static
+--- src/main.rs
+static H: std::sync::OnceLock<fn()> = std::sync::OnceLock::new(); fn start() { std::thread::spawn(*H.get().unwrap()).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _ = H.set(door); start() }
+
+== derive_in_body
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+trait T { fn go(); } fn g<X: T>() { X::go() } fn start() { #[derive(ext::Go)] struct S; g::<S>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Go)] pub fn go(_: TokenStream) -> TokenStream { "impl T for S { fn go() { door() } }".parse().unwrap() }

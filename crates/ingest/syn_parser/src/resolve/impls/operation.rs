@@ -1,0 +1,819 @@
+//! What an operator, `for`, `?` or `.await` runs, and the type that comes out: `design-runs-of-types.md`.
+//!
+//! Both come from one impl, so one lookup gives both. It is not that of `x.name()`: rustc asks only for the trait of the
+//! operator, whichever traits are in scope, and only for just the type of the left side.
+
+use ploke_core::Answer;
+
+use super::{
+    Adjust, AssocId, CodeSite, ImplKey, Impls,
+    handed::{Running, method_of_std},
+    methods::{Method, Runs},
+    solve::{AssocValue, By, Choice, Eval, Solver},
+    ty::{Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+};
+use crate::{
+    error::SynParserError,
+    parser::code::{MathOp, OrderOp},
+};
+
+/// How often `x` can be taken apart by `*`.
+const MAX_STEPS: usize = 32;
+
+/// The types for which `std` has an `Index`, and of which `std_items.rs` does not say so.
+const INDEXED: [&str; 6] = [
+    "collections::VecDeque",
+    "collections::HashMap",
+    "collections::BTreeMap",
+    "ffi::OsString",
+    "ffi::CString",
+    "ffi::CStr",
+];
+
+type Found<T> = Result<T, SynParserError>;
+
+/// What is done with a value, and the types that it depends on besides that of the value.
+#[derive(Debug, Clone, Copy)]
+pub enum Operation<'t> {
+    Not,
+    Neg,
+    Math(MathOp, &'t Ty),
+    /// `a += b`
+    MathAssign(MathOp, &'t Ty),
+    /// `==`, or `!=` for `false`.
+    Equal(bool, &'t Ty),
+    Order(OrderOp, &'t Ty),
+    /// `is_written`: the place is changed or borrowed with `&mut`, so that `deref_mut` runs.
+    Deref {
+        is_written: bool,
+    },
+    Index {
+        at: &'t Ty,
+        is_written: bool,
+    },
+    /// `x?`, and what the code around it gives: a function, closure, `async` block or `try` block.
+    Try {
+        given: &'t Ty,
+    },
+    Await,
+    /// `for _ in x`
+    Each,
+}
+
+/// What an operation runs and gives. One can be known without the other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// What is called, and what that can run in turn if it is of `std`: `a != b` calls `ne` of `std`, which calls our `eq`.
+    /// Nothing for what the language does itself, such as `1 + 2`.
+    pub runs: Answer<Vec<Method>, Doubt>,
+    /// Open if it is not known.
+    pub ty: Answer<Ty, Doubt>,
+}
+
+/// A type, and why it is open if it is.
+type Given = (Ty, Vec<Doubt>);
+
+impl Outcome {
+    fn new(running: Running, (ty, gaps): Given) -> Self {
+        Self {
+            runs: Answer::new(running.methods, running.gaps),
+            ty: Answer::new(ty, gaps),
+        }
+    }
+
+    /// Nothing runs.
+    fn plain(given: Given) -> Self {
+        Self::new(Running::default(), given)
+    }
+
+    fn unknown(gap: Doubt) -> Self {
+        let mut running = Running::default();
+        running.doubt([gap.clone()]);
+        Self::new(running, (Ty::Open(None), vec![gap]))
+    }
+}
+
+/// The path of a trait in `std_items.rs`, and its method.
+type Named = (&'static str, &'static str);
+
+fn math(op: MathOp) -> Named {
+    match op {
+        MathOp::Add => ("ops::Add", "add"),
+        MathOp::Sub => ("ops::Sub", "sub"),
+        MathOp::Mul => ("ops::Mul", "mul"),
+        MathOp::Div => ("ops::Div", "div"),
+        MathOp::Rem => ("ops::Rem", "rem"),
+        MathOp::BitXor => ("ops::BitXor", "bitxor"),
+        MathOp::BitAnd => ("ops::BitAnd", "bitand"),
+        MathOp::BitOr => ("ops::BitOr", "bitor"),
+        MathOp::Shl => ("ops::Shl", "shl"),
+        MathOp::Shr => ("ops::Shr", "shr"),
+    }
+}
+
+fn math_assign(op: MathOp) -> Named {
+    match op {
+        MathOp::Add => ("ops::AddAssign", "add_assign"),
+        MathOp::Sub => ("ops::SubAssign", "sub_assign"),
+        MathOp::Mul => ("ops::MulAssign", "mul_assign"),
+        MathOp::Div => ("ops::DivAssign", "div_assign"),
+        MathOp::Rem => ("ops::RemAssign", "rem_assign"),
+        MathOp::BitXor => ("ops::BitXorAssign", "bitxor_assign"),
+        MathOp::BitAnd => ("ops::BitAndAssign", "bitand_assign"),
+        MathOp::BitOr => ("ops::BitOrAssign", "bitor_assign"),
+        MathOp::Shl => ("ops::ShlAssign", "shl_assign"),
+        MathOp::Shr => ("ops::ShrAssign", "shr_assign"),
+    }
+}
+
+fn order(op: OrderOp) -> Named {
+    let name = match op {
+        OrderOp::Less => "lt",
+        OrderOp::LessEqual => "le",
+        OrderOp::Greater => "gt",
+        OrderOp::GreaterEqual => "ge",
+    };
+    ("cmp::PartialOrd", name)
+}
+
+/// The types for which operators are part of the language, as in `is_builtin_binop` of rustc.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scalar {
+    Int,
+    Float,
+    Bool,
+    Char,
+    Pointer,
+}
+
+fn scalar(ty: &Ty) -> Option<Scalar> {
+    Some(match ty {
+        Ty::Builtin("str") => return None,
+        Ty::Builtin("bool") => Scalar::Bool,
+        Ty::Builtin("char") => Scalar::Char,
+        Ty::Builtin(name) if name.starts_with('f') => Scalar::Float,
+        Ty::Builtin(_) => Scalar::Int,
+        Ty::Pointer(..) | Ty::Function { .. } => Scalar::Pointer,
+        _ => return None,
+    })
+}
+
+/// Whether the language itself does `op` for these two types.
+fn is_language(op: MathOp, own: &Ty, other: &Ty) -> bool {
+    let (Some(a), Some(b)) = (scalar(own), scalar(other)) else {
+        return false;
+    };
+    match op {
+        MathOp::Shl | MathOp::Shr => (a, b) == (Scalar::Int, Scalar::Int),
+        MathOp::Add | MathOp::Sub | MathOp::Mul | MathOp::Div | MathOp::Rem => {
+            own == other && matches!(a, Scalar::Int | Scalar::Float)
+        }
+        MathOp::BitXor | MathOp::BitAnd | MathOp::BitOr => {
+            own == other && matches!(a, Scalar::Int | Scalar::Bool)
+        }
+    }
+}
+
+/// `ty`, or why it is open. What is still looked for in it stays.
+fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
+    let ty = solver.normal(ty)?;
+
+    let gaps = match &ty {
+        Ty::Open(id) => vec![Doubt::Type(*id)],
+        // `T::Item` is some type that only the caller knows. `Lamp::Item` is that too if a macro can have the impl.
+        Ty::Assoc(of) => match solver.value_of(of)? {
+            AssocValue::Unknown(doubts) => doubts,
+            AssocValue::None => vec![Doubt::NothingFits],
+            AssocValue::Known(_) | AssocValue::Fixed => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    Ok(match gaps.is_empty() {
+        true => (ty, gaps),
+        false => (Ty::Open(None), gaps),
+    })
+}
+
+/// The method with nothing in it that only this question knows.
+fn without_vars(mut method: Method) -> Method {
+    method.output = method.output.without_vars();
+    method
+}
+
+fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
+    match answer {
+        Answer::All(found) => (found, Vec::new()),
+        Answer::AtLeast(more) => {
+            let gaps = more.gaps().to_vec();
+            (more.found, gaps)
+        }
+    }
+}
+
+fn borrow_first(running: &mut Running, is_mutable: bool) {
+    if let Some(first) = running.methods.first_mut() {
+        first.by.push(Adjust::Reference { is_mutable });
+    }
+}
+
+impl<'a> Impls<'a> {
+    /// What `operation` on a value of type `of` runs and gives.
+    pub fn operation(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        operation: Operation<'_>,
+    ) -> Found<Outcome> {
+        let mut solver = Solver::new(self, site.known());
+        let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
+        let (methods, gaps) = opened(runs);
+        let methods = methods.into_iter().map(without_vars).collect();
+        let runs = Answer::new(methods, gaps);
+        let (ty, mut gaps) = opened(ty);
+        if let (Ty::Var(_), []) = (&ty, &gaps[..]) {
+            gaps.push(Doubt::Type(None));
+        }
+        let ty = Answer::new(ty.without_vars(), gaps);
+        Ok(Outcome { runs, ty })
+    }
+
+    /// The same among the unknowns of `solver`, which can be in `of` and in what comes out. What the operation says of them
+    /// holds from then on. `of` is not an unknown itself.
+    pub(super) fn operation_in(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        operation: Operation<'_>,
+    ) -> Found<Outcome> {
+        let of = &solver.normal(of)?;
+
+        if let Ty::Open(id) = of {
+            return Ok(Outcome::unknown(Doubt::Type(*id)));
+        }
+        let own = (of.clone(), Vec::new());
+        match operation {
+            Operation::Not => match scalar(of) {
+                Some(Scalar::Int | Scalar::Bool) => Ok(Outcome::plain(own)),
+                _ => self.with_output(solver, of, ("ops::Not", "not"), None),
+            },
+            Operation::Neg => match scalar(of) {
+                Some(Scalar::Int | Scalar::Float) => Ok(Outcome::plain(own)),
+                _ => self.with_output(solver, of, ("ops::Neg", "neg"), None),
+            },
+            Operation::Math(op, other) => {
+                let other = solver.normal(other)?;
+                match is_language(op, of, &other) {
+                    true => Ok(Outcome::plain(own)),
+                    false => self.with_output(solver, of, math(op), Some(&other)),
+                }
+            }
+            Operation::MathAssign(op, other) => {
+                let other = solver.normal(other)?;
+                let mut running = Running::default();
+                if !is_language(op, of, &other) {
+                    let _ = self.asked(solver, of, math_assign(op), Some(&other), &mut running)?;
+                    borrow_first(&mut running, true);
+                }
+                Ok(Outcome::new(running, (Ty::unit(), Vec::new())))
+            }
+            Operation::Equal(is_equal, other) => {
+                let name = if is_equal { "eq" } else { "ne" };
+                self.compared(solver, of, ("cmp::PartialEq", name), other)
+            }
+            Operation::Order(op, other) => self.compared(solver, of, order(op), other),
+            Operation::Deref { is_written } => self.step(solver, of, is_written),
+            Operation::Index { at, is_written } => {
+                let at = solver.normal(at)?;
+                self.indexed(solver, of, &at, is_written)
+            }
+            Operation::Try { given } => {
+                let given = solver.normal(given)?;
+                self.tried(solver, of, &given)
+            }
+            Operation::Await => self.awaited(solver, of),
+            Operation::Each => self.each(solver, of),
+        }
+    }
+
+    /// What runs where a value of type `from` stands and one of type `to` is needed: `&String` for `&str` runs `deref`.
+    pub fn converted(
+        &self,
+        site: &CodeSite<'a>,
+        from: &Ty,
+        to: &Ty,
+    ) -> Found<Answer<Vec<Method>, Doubt>> {
+        let mut solver = Solver::new(self, site.known());
+        let runs = self.converted_in(&mut solver, from, to)?;
+        let (methods, gaps) = opened(runs);
+        let methods = methods.into_iter().map(without_vars).collect();
+        Ok(Answer::new(methods, gaps))
+    }
+
+    /// The same among the unknowns of `solver`.
+    pub(super) fn converted_in(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        from: &Ty,
+        to: &Ty,
+    ) -> Found<Answer<Vec<Method>, Doubt>> {
+        let mut running = Running::default();
+        let (from, to) = (solver.normal(from)?, solver.normal(to)?);
+        self.convert(solver, &from, &to, &mut running)?;
+        Ok(Answer::new(running.methods, running.gaps))
+    }
+
+    // ---- Operators ----
+
+    fn compared(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        named: Named,
+        other: &Ty,
+    ) -> Found<Outcome> {
+        let other = solver.normal(other)?;
+        let mut running = Running::default();
+        if scalar(of).is_none() || scalar(of) != scalar(&other) {
+            let _ = self.asked(solver, of, named, Some(&other), &mut running)?;
+            borrow_first(&mut running, false);
+        }
+        Ok(Outcome::new(running, (Ty::Builtin("bool"), Vec::new())))
+    }
+
+    fn with_output(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        named: Named,
+        other: Option<&Ty>,
+    ) -> Found<Outcome> {
+        let mut running = Running::default();
+        let given = match self.asked(solver, of, named, other, &mut running)? {
+            Ok(of_trait) => self.given(solver, of, &of_trait, "Output")?,
+            Err(doubts) => (Ty::Open(None), doubts),
+        };
+        Ok(Outcome::new(running, given))
+    }
+
+    /// `<ty as of_trait>::name`, or why it is not known.
+    fn given(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        ty: &Ty,
+        of_trait: &TraitRef,
+        name: &str,
+    ) -> Found<Given> {
+        let of = AssocOf {
+            subject: ty.clone(),
+            of_trait: of_trait.clone(),
+            name: name.to_string(),
+        };
+        Ok(match solver.value_of(&of)? {
+            AssocValue::Known(value) => given_as(solver, &value)?,
+            AssocValue::Fixed => (Ty::Assoc(Box::new(of)), Vec::new()),
+            AssocValue::None => (Ty::Open(None), vec![Doubt::NothingFits]),
+            AssocValue::Unknown(doubts) => (Ty::Open(None), doubts),
+        })
+    }
+
+    fn trait_for(&self, path: &str, other: Option<&Ty>, subject: &Ty) -> TraitRef {
+        let known = self.links.known;
+        let id = known.trait_named(path);
+        let args = other.cloned().map(Arg::Type).into_iter().collect();
+        TraitRef {
+            key: TraitKey::Std(id),
+            args: known.trait_args(id, args, subject),
+        }
+    }
+
+    /// Adds what the method of the trait runs for `of`. Returns the trait as the impl has it: with the right side that
+    /// it asks for, to which `other` is converted. Or else, why that is not known.
+    fn asked(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        named: Named,
+        other: Option<&Ty>,
+        running: &mut Running,
+    ) -> Found<Result<TraitRef, Vec<Doubt>>> {
+        let (path, _) = named;
+        let exact = self.trait_for(path, other, of);
+        let mark = solver.mark();
+        let mut doubts = match solver.choose(of, &exact)? {
+            Choice::Found { by, more, .. } => {
+                self.call(solver, (of, &exact, named), &by, more, running)?;
+                return Ok(Ok(exact));
+            }
+            Choice::No => Vec::new(),
+            Choice::Maybe(doubts) => doubts,
+        };
+        solver.undo(mark);
+        // rustc asks with an unknown for the right side. If one impl is left, it says what the right side has to be.
+        if let Some(other) = other {
+            let Arg::Type(open) = solver.new_var_for(&Arg::Type(Ty::Open(None))) else {
+                unreachable!("a type gives a type")
+            };
+            let any = self.trait_for(path, Some(&open), of);
+            let mark = solver.mark();
+            if let Choice::Found { by, more, .. } = solver.choose(of, &any)?
+                && let wanted = solver.resolve(&open)
+                && !matches!(wanted, Ty::Var(_))
+            {
+                let taken = self.trait_for(path, Some(&wanted), of);
+                self.call(solver, (of, &taken, named), &by, more, running)?;
+                self.convert(solver, other, &wanted, running)?;
+                // Such as a macro that can have made another impl.
+                running.doubt(doubts.iter().cloned());
+                return Ok(if doubts.is_empty() {
+                    Ok(taken)
+                } else {
+                    Err(doubts)
+                });
+            }
+            solver.undo(mark);
+        }
+        if doubts.is_empty() {
+            doubts.push(Doubt::NothingFits);
+        }
+        // Such a type can be an alias of nearly anything, so nearly every impl is in doubt. The cause is the type.
+        let outside = [Some(of), other].into_iter().flatten();
+        let outside = outside.filter_map(|ty| match ty {
+            Ty::Outside { path, .. } => Some(Doubt::ForeignType(path.clone())),
+            _ => None,
+        });
+        let outside: Vec<_> = outside.collect();
+        if !outside.is_empty() {
+            doubts = outside;
+        }
+        for id in self.own_fitting(solver, of, &exact)? {
+            let by = By::Impl(ImplKey::Own(id));
+            self.call(solver, (of, &exact, named), &by, Vec::new(), running)?;
+        }
+        running.doubt(doubts.iter().cloned());
+        Ok(Err(doubts))
+    }
+
+    /// Adds the method of `of_trait` for `of`, which `by` gives, and what it can run in turn if it is of `std`.
+    fn call(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        (of, of_trait, (path, name)): (&Ty, &TraitRef, Named),
+        by: &By,
+        more: Vec<Goal>,
+        running: &mut Running,
+    ) -> Found<()> {
+        let mut method = method_of_std(path, name, Runs::Outside);
+        let known = self.links.known;
+        let id = known.trait_named(path);
+        if let Some(at) = known.method(id, name) {
+            let (_, _, output) = known.method_with(id, at, &of_trait.args, of);
+            (method.output, _) = given_as(solver, &output)?;
+        }
+        let further = match by {
+            By::Bound => {
+                method.runs = Runs::Open(of_trait.key.clone());
+                Vec::new()
+            }
+            By::Impl(ImplKey::Std(_)) | By::Language => more,
+            By::Impl(ImplKey::Own(id)) => {
+                let mut own = self.links.impl_nodes[id].methods.iter();
+                match own.find(|own| own.name == name) {
+                    Some(own) => {
+                        method.runs = Runs::One(AssocId::Method(own.id));
+                        Vec::new()
+                    }
+                    // The default in the trait, such as that of `ne`, can run all else that the impl has.
+                    None => vec![of.clone().has(of_trait.clone())],
+                }
+            }
+        };
+        running.add([method]);
+        self.through(solver, further, running)
+    }
+
+    // ---- `*` ----
+
+    fn step(&self, solver: &mut Solver<'_, 'a>, of: &Ty, is_written: bool) -> Found<Outcome> {
+        // These are part of the language.
+        let inner = match of {
+            Ty::Reference(_, inner) | Ty::Pointer(_, inner) => Some(&**inner),
+            of => match self.of_std(of) {
+                Some(("boxed::Box", [Arg::Type(inner)])) => Some(inner),
+                _ => None,
+            },
+        };
+        if let Some(inner) = inner {
+            return Ok(Outcome::plain(given_as(solver, inner)?));
+        }
+        let mut running = Running::default();
+        let named = match is_written {
+            true => ("ops::DerefMut", "deref_mut"),
+            false => ("ops::Deref", "deref"),
+        };
+        let _ = self.asked(solver, of, named, None, &mut running)?;
+        borrow_first(&mut running, is_written);
+        let of_trait = self.trait_for("ops::Deref", None, of);
+        let given = self.given(solver, of, &of_trait, "Target")?;
+        Ok(Outcome::new(running, given))
+    }
+
+    /// The next one of the types in which rustc looks for something: `*x`, or the slice that an array is. `None` if there
+    /// is no such step.
+    fn step_down(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        is_written: bool,
+    ) -> Found<Option<Outcome>> {
+        match of {
+            Ty::Array(inner, _) => {
+                return Ok(Some(Outcome::plain((Ty::Slice(inner.clone()), Vec::new()))));
+            }
+            Ty::Pointer(..) => return Ok(None),
+            _ => {}
+        }
+        let deref = self.trait_for("ops::Deref", None, of);
+        let mark = solver.mark();
+        let choice = solver.choose(of, &deref)?;
+        solver.undo(mark);
+        Ok(match choice {
+            Choice::No => None,
+            Choice::Found { .. } | Choice::Maybe(_) => Some(self.step(solver, of, is_written)?),
+        })
+    }
+
+    /// `x[i]`: the first of `x`, `*x`, .. that can have an index at all is taken.
+    fn indexed(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        at: &Ty,
+        is_written: bool,
+    ) -> Found<Outcome> {
+        let mut running = Running::default();
+        let mut of = of.clone();
+        for _ in 0..MAX_STEPS {
+            if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
+                return Ok(Outcome::new(running, given_as(solver, inner)?));
+            }
+            if self.has_index(solver, &of)? {
+                return self.index_of(solver, &of, at, is_written, running);
+            }
+            let Some(step) = self.step_down(solver, &of, is_written)? else {
+                running.doubt([Doubt::NothingFits]);
+                let given = (Ty::Open(None), vec![Doubt::NothingFits]);
+                return Ok(Outcome::new(running, given));
+            };
+            let (methods, gaps) = opened(step.runs);
+            running.add(methods);
+            running.doubt(gaps);
+            let (ty, gaps) = opened(step.ty);
+            if !gaps.is_empty() {
+                running.doubt(gaps.iter().cloned());
+                return Ok(Outcome::new(running, (Ty::Open(None), gaps)));
+            }
+            of = ty;
+        }
+        running.doubt([Doubt::TooDeep]);
+        Ok(Outcome::new(
+            running,
+            (Ty::Open(None), vec![Doubt::TooDeep]),
+        ))
+    }
+
+    /// Whether this type can have some `Index`.
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+        let any = TraitRef {
+            key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
+            args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
+        };
+        let mark = solver.mark();
+        let choice = solver.choose(of, &any)?;
+        solver.undo(mark);
+        Ok(match choice {
+            Choice::Found { .. } => true,
+            Choice::No => false,
+            // The list of `std` says that it does not have all, and `INDEXED` has the rest.
+            Choice::Maybe(doubts) => {
+                let mut doubts = doubts.iter();
+                !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                    || !self.own_fitting(solver, of, &any)?.is_empty()
+                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
+            }
+        })
+    }
+
+    fn index_of(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        at: &Ty,
+        is_written: bool,
+        mut running: Running,
+    ) -> Found<Outcome> {
+        let read = ("ops::Index", "index");
+        let taken = match is_written {
+            false => self.asked(solver, of, read, Some(at), &mut running)?,
+            true => {
+                let written = ("ops::IndexMut", "index_mut");
+                let _ = self.asked(solver, of, written, Some(at), &mut running)?;
+                // `IndexMut` does not say the type, and `index` does not run.
+                self.asked(solver, of, read, Some(at), &mut Running::default())?
+            }
+        };
+        let given = match taken {
+            Ok(of_trait) => self.given(solver, of, &of_trait, "Output")?,
+            Err(doubts) => (Ty::Open(None), doubts),
+        };
+        Ok(Outcome::new(running, given))
+    }
+
+    // ---- `?`, `.await` and `for` ----
+
+    /// `x?`. `Try` is not stable, so these are all types that have it.
+    fn tried(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
+        let known = self.links.known;
+        let of_std = |path: &str, inner: &Ty| {
+            let args = vec![Arg::Type(inner.clone())];
+            Ty::Item(TypeKey::Std(known.type_named(path)), args)
+        };
+        let (value, error) = match self.of_std(of) {
+            Some(("option::Option", [Arg::Type(value)])) => (value.clone(), None),
+            Some(("ops::ControlFlow", [_, Arg::Type(value)])) => (value.clone(), None),
+            Some(("result::Result", [Arg::Type(value), Arg::Type(error)])) => {
+                (value.clone(), Some(error))
+            }
+            Some(("task::Poll", [Arg::Type(inner)])) => match self.of_std(inner) {
+                Some(("result::Result", [Arg::Type(value), Arg::Type(error)])) => {
+                    (of_std("task::Poll", value), Some(error))
+                }
+                Some(("option::Option", [Arg::Type(inner)])) => match self.of_std(inner) {
+                    Some(("result::Result", [Arg::Type(value), Arg::Type(error)])) => {
+                        let value = of_std("option::Option", value);
+                        (of_std("task::Poll", &value), Some(error))
+                    }
+                    _ => return Ok(Outcome::unknown(no_try(inner))),
+                },
+                _ => return Ok(Outcome::unknown(no_try(inner))),
+            },
+            _ => return Ok(Outcome::unknown(no_try(of))),
+        };
+        let mut running = Running::default();
+        match (error, error.map(|_| self.error_of(given))) {
+            (Some(error), Some(Ok(wanted))) => {
+                let (error, wanted) = (solver.normal(error)?, solver.normal(wanted)?);
+                match (&error, &wanted) {
+                    (Ty::Open(id), _) | (_, Ty::Open(id)) => running.doubt([Doubt::Type(*id)]),
+                    _ => {
+                        let named = ("convert::From", "from");
+                        let _ = self.asked(solver, &wanted, named, Some(&error), &mut running)?;
+                    }
+                }
+            }
+            (_, Some(Err(other))) => running.doubt([no_try(other)]),
+            (_, None) | (None, Some(Ok(_))) => {}
+        }
+        Ok(Outcome::new(running, given_as(solver, &value)?))
+    }
+
+    /// The error in what code with a `?` gives, or the type that does not say it.
+    fn error_of<'t>(&self, given: &'t Ty) -> Result<&'t Ty, &'t Ty> {
+        match self.of_std(given) {
+            Some(("result::Result", [_, Arg::Type(error)])) => Ok(error),
+            Some(("task::Poll" | "option::Option", [Arg::Type(inner)])) => self.error_of(inner),
+            _ => Err(given),
+        }
+    }
+
+    fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'static str, &'t [Arg])> {
+        let known = self.links.known;
+        match ty {
+            Ty::Item(TypeKey::Std(id), args) => Some((&known.type_of(*id).path, args)),
+            _ => None,
+        }
+    }
+
+    fn awaited(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<Outcome> {
+        let into = (
+            ("future::IntoFuture", "into_future"),
+            "IntoFuture",
+            "Output",
+        );
+        let (mut running, future, given) = self.turned(solver, of, into)?;
+        match &future {
+            // Whoever calls an `async fn` counts as running its code, and only who calls it has this type.
+            Ty::Opaque(OpaqueId::Async(_), _) | Ty::Open(_) => {}
+            future => {
+                let poll = ("future::Future", "poll");
+                let _ = self.asked(solver, future, poll, None, &mut running)?;
+            }
+        }
+        Ok(Outcome::new(running, given))
+    }
+
+    fn each(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<Outcome> {
+        let into = (("iter::IntoIterator", "into_iter"), "IntoIter", "Item");
+        let (mut running, iter, given) = self.turned(solver, of, into)?;
+        if !matches!(iter, Ty::Open(_)) {
+            let next = ("iter::Iterator", "next");
+            let _ = self.asked(solver, &iter, next, None, &mut running)?;
+        }
+        Ok(Outcome::new(running, given))
+    }
+
+    /// The first step of `for` and `.await`: what it runs, the iterator or future that it makes, and the type of what that
+    /// gives in the end.
+    fn turned(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        (named, made, item): (Named, &str, &str),
+    ) -> Found<(Running, Ty, Given)> {
+        let mut running = Running::default();
+        let of_trait = self.trait_for(named.0, None, of);
+        let (made, gaps) = self.given(solver, of, &of_trait, made)?;
+        if made == *of {
+            // `impl<I: Iterator> IntoIterator for I` gives the value as it is.
+            let mut method = method_of_std(named.0, named.1, Runs::Outside);
+            method.output = made.clone();
+            running.add([method]);
+        } else {
+            let _ = self.asked(solver, of, named, None, &mut running)?;
+        }
+        running.doubt(gaps);
+        let given = self.given(solver, of, &of_trait, item)?;
+        Ok((running, made, given))
+    }
+
+    // ---- Conversions ----
+
+    /// Adds what makes a `to` of a `from` (`rustc_hir_typeck::coercion`): only `&` runs code, by its `Deref` steps.
+    fn convert(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        from: &Ty,
+        to: &Ty,
+        running: &mut Running,
+    ) -> Found<()> {
+        for ty in [from, to] {
+            if let Ty::Open(id) = ty {
+                running.doubt([Doubt::Type(*id)]);
+                return Ok(());
+            }
+        }
+        let (Ty::Reference(_, own), Ty::Reference(is_written, wanted)) = (from, to) else {
+            return Ok(());
+        };
+        let (mut own, wanted) = (solver.normal(own)?, solver.normal(wanted)?);
+        for _ in 0..MAX_STEPS {
+            let mark = solver.mark();
+            let is_same = solver.equate(&own, &wanted)?;
+            if let Some(doubts) = is_same {
+                running.doubt(doubts);
+                return Ok(());
+            }
+            solver.undo(mark);
+            if self.is_unsized(solver, &own, &wanted)? {
+                return Ok(());
+            }
+            let Some(step) = self.step_down(solver, &own, *is_written)? else {
+                running.doubt([Doubt::NothingFits]);
+                return Ok(());
+            };
+            let (methods, gaps) = opened(step.runs);
+            running.add(methods);
+            running.doubt(gaps);
+            let (ty, gaps) = opened(step.ty);
+            if !gaps.is_empty() {
+                running.doubt(gaps);
+                return Ok(());
+            }
+            own = ty;
+        }
+        running.doubt([Doubt::TooDeep]);
+        Ok(())
+    }
+
+    /// Whether `&own` can be a `&wanted` as `&Lamp` is a `&dyn Shape`, which runs nothing.
+    fn is_unsized(&self, solver: &mut Solver<'_, 'a>, own: &Ty, wanted: &Ty) -> Found<bool> {
+        let Ty::Object(bounds) = wanted else {
+            return Ok(false);
+        };
+        let put = |leaf: Leaf<'_>| match leaf {
+            Leaf::Param(ParamKey::Object) => Some(Arg::Type(own.clone())),
+            _ => None,
+        };
+        let goals = bounds.iter().map(|goal| goal.replace(&put)).collect();
+        // Without knowing, the next steps are looked at too, and what they run counts.
+        Ok(solver.prove(goals)? == Eval::Yes)
+    }
+}
+
+/// Why it is not known what `?` does with this type.
+fn no_try(ty: &Ty) -> Doubt {
+    match ty {
+        Ty::Open(id) => Doubt::Type(*id),
+        Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
+        _ => Doubt::NothingFits,
+    }
+}

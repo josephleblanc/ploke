@@ -2,7 +2,8 @@
 //!
 //! Two things are looked through, because a path does not name them:
 //! - A `mod foo;` line and the file it leads to are one module.
-//! - The items of an `impl` belong to its type, or to the module if the type is not an item here.
+//! - The items of an `impl` belong to its type, or to the module if the type is not an item here. An impl for an alias is one of
+//!   the type behind it.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,6 +11,7 @@ use std::{
 };
 
 use cozo::{DataValue, UuidWrapper};
+use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE, TYPES_OF_IMPLS};
 use uuid::Uuid;
 
 use crate::{
@@ -54,8 +56,8 @@ focus[id] := id = $id, not is_line[id]
 line_of[line] := focus[file], *file_mod{owner_id: file, declared_by @ 'NOW'}, line in declared_by
 own_impl[owner, mod_id] := outer_of_focus[_, owner], *impl{id: owner, module_id: mod_id @ 'NOW'}
 # The type of an impl, if it is an item here
-own_type[owner, ty] := own_impl[owner, _], *impl{id: owner, self_type @ 'NOW'},
-  *type_relation{source_id: self_type, target_id: ty, target_kind @ 'NOW'}, target_kind != 'GenericParam'
+headed[owner] := own_impl[owner, _]
+own_type[owner, ty] := type_of_impl[owner, ty]
 
 is_impl[owner] := own_impl[owner, _]
 is_typed[owner] := own_type[owner, _]
@@ -74,7 +76,8 @@ impl_here[outer, owner, self_type] := contained[outer, owner], *impl{id: owner, 
 has_type[owner] := impl_here[_, owner, self_type],
   *type_relation{source_id: self_type, target_id: ty, target_kind @ 'NOW'}, target_kind != 'GenericParam'
 # The impls whose items count as inside `outer`
-impl_in[outer, owner] := around[outer], *type_user{target_id: outer, role: 'ImplSelf', owner_id: owner, depth @ 'NOW'}, depth == 0
+typed[outer] := around[outer]
+impl_in[outer, owner] := impl_of[outer, owner]
 impl_in[outer, owner] := impl_here[outer, owner, _], not has_type[owner]
 leads_on[line] := file_of_line[line, _]
 inside[outer, id] := contained[outer, id], not leads_on[id]
@@ -249,6 +252,9 @@ pub fn neighbors(db: &Database, id: Uuid) -> Result<Neighbors, DbError> {
         &item_rules(),
         ABOVE_WANTED_RULES,
         ADDRESS_RULES,
+        TYPES_OF_IMPLS,
+        IMPLS_OF_TYPES,
+        SAME_PACKAGE,
         RULES,
         COMPUTE_ONCE,
     ]

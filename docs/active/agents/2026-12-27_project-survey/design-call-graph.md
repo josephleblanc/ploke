@@ -1,7 +1,7 @@
 # Design: the call graph
 
 2026-12-30, branch `wren/m-calls`. Earlier texts are in the history of this file. What the check of protected code still cannot see is
-in [protection-gaps](../2026-12-30_protection-gaps.md).
+in [protection-gaps](../2026-12-30_protection-gaps.md). The next step, types of expressions, is [design-types-in-code](design-types-in-code.md).
 
 **In the database today:** links for all names in code (tables `body_*`), read from a flat list of names. The list says `name` for
 `x.name()`, but not what `x` is, so types cannot be worked out from it. That was my mistake: I chose the tables by measuring, and did not
@@ -114,8 +114,8 @@ A foreign function, inline assembly and `transmute` to a function are not open c
 
 **Every answer** is `ploke_core::Answer`: `All`, or `AtLeast` with what is missing. A function that returns one has a test in which something is missing.
 
-Goes against this today, and is replaced with the lookup: `uses_of` and `users_of` give a second list that a caller can ignore, and `Reach` and
-`Lookup::OneOf` in `resolve/impls` have their doubts beside the list.
+A written call that fits nothing is the gap `NothingFits`, not an empty list: the code compiles, so ploke has a fault there.
+
 
 ## Compared with the two other designs
 
@@ -146,13 +146,32 @@ three.
 
 ## Tables
 
-Owner, target, and how the target is meant (runs, only named, any impl, one of a list) are the key; the kind and the places are the value. One list
-of gaps with kind, cause, limit, path and place. One table from the item of a trait to the items of impls. One that starts with the target.
-Forms, rows and bytes: to be added here before that step.
+Measured on ploke (43,471 items that can have code), release, all links and gaps with their places:
+
+| | One row for each item (built) | A row for each link and gap |
+|---|---|---|
+| Rows | 122,000 | 390,000 |
+| Saved file, these tables only | 66 MB | 100 MB |
+| What an item names | 0.16 ms | 0.33 ms |
+| Who names an item, by the links | 0.25 ms | 0.16 ms |
+| All links and gaps, for a check of everything | 0.45 s | 0.65 s |
+
+**What decides is not the size.** With one row, what is missing stands beside what was found, so it cannot be read without it. With rows, "no gap" and "nobody
+looked" are both "no row", and each query has to ask a second table. The price: Cozo cannot ask for one link inside a list by itself; `ploke-db/src/code_uses.rs`
+reads it in Rust.
+
+- **`body`**: for **every** item that can have code: what it leads to here, the full paths outside, and the gaps, each with its places. How a target is meant is
+  in the link: this one, one of several, or any impl of the item of a trait. Where there is no Rust code to read, the row says why: foreign, made by a derive, not readable.
+- **`body_outside`**: where the paths outside end. Apart from `body`, since it changes when the other package does. A path that was not looked up is an error when read.
+- **`body_user`, `body_outside_user`**: the way back, IDs only.
+- **From the item of a trait to those of its impls** there is no table: `type_user` (role `ImplTrait`) and `syntax_edge` have it, and are joined when asked.
+- **Reading** gives `Answer`: complete, or at least this much with the gaps. `users_of` counts everything that can hide a user, so it is complete only in a small package.
+- **Older databases:** the app and `import_from_backup` refuse them by their format. `create_new_backup_default` does not look at the format, and `ploke-eval` opens its
+  starting databases with it. There every question about code is an error, since the tables are missing, and all other tables are as before.
+
 
 **Rows for expressions** do not exist. Rows that point at one, such as for the arguments of a call, can use its ID. A row for each would be 924,000 rows
 for ploke, or 264,000 for calls only. To follow a single call through edits is not a goal (the owner).
-
 
 ## What it makes harder later
 

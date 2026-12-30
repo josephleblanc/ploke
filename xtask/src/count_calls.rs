@@ -1,23 +1,23 @@
-//! `cargo xtask count-calls [dir]`: what is known of each call that is written in a package or workspace.
+//! `cargo xtask count-calls [dir] [--uses <file>]`: what is known of each call that is written in a package or workspace.
 //!
 //! What may run has to be known for every call before code can be kept away from a function, so a call that is not known
 //! counts as one that may reach anything. Calls that nobody writes, such as `Drop` and operators, are not counted.
+//!
+//! `--uses` writes one line for each use in code, to compare two versions of ploke.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::Path;
 
-use cozo::DataValue;
 use itertools::Itertools;
 use ploke_core::Answer;
-use ploke_db::{Database, DbError};
-use ploke_transform::schema::body_uses::STANDARD_LIBRARY;
+use ploke_db::code_uses::{Cause, Target, uses_of_all};
+use ploke_db::package_links::LinkGap;
+use ploke_db::{Database, DbError, to_uuid};
+use ploke_transform::schema::body_uses::Meant;
 use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::parser::code::Root;
-use syn_parser::parser::graph::GraphAccess;
-use syn_parser::resolve::type_resolution_v2::bodies::{
-    How, Lead, LeadTo, resolve_types_and_bodies,
-};
+use syn_parser::resolve::type_resolution_v2::bodies::{CodeUse, LeadTo, resolve_types_and_bodies};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -38,68 +38,72 @@ const CALLS: &str = "calls";
 const VALUES: &str = "functions that are named and not called";
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
-    let dir = args.first().map_or(".", String::as_str);
+    let (dir, uses) = match &args[..] {
+        [] => (".", None),
+        [dir] => (&dir[..], None),
+        [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
+        _ => {
+            return Err(XtaskError::new(
+                "Usage: cargo xtask count-calls [dir] [--uses <file>]",
+            ));
+        }
+    };
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
     let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
 
     let mut counts = Counts::new();
-    let (mut macros, mut unread) = (0, 0);
-    let mut of_traits: HashSet<String> = HashSet::new();
+    let mut lines = Vec::new();
     for package in &parsed.crates {
         let output = &package.parser_output;
         let Some(graph) = &output.merged_graph else {
             return Err(failed(&package.crate_context.name, "no graph"));
         };
-        for node in graph.traits() {
-            of_traits.extend(node.methods.iter().map(|item| item.name.clone()));
-            of_traits.extend(node.assoc_consts.iter().map(|item| item.name.clone()));
-        }
         let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
             .map_err(|e| failed(&package.crate_context.name, e))?;
-        for body in code.bodies {
-            unread += usize::from(body.code.root == Root::Unread);
-            for one in &body.uses {
-                let group = match one.kind {
-                    UseKind::MacroCall => {
-                        macros += 1;
-                        continue;
-                    }
-                    UseKind::Call | UseKind::MethodCall => CALLS,
-                    UseKind::Value => VALUES,
-                    UseKind::Literal | UseKind::Pattern | UseKind::Operator | UseKind::Type => {
-                        continue;
-                    }
+        if uses.is_some() {
+            for body in &code.bodies {
+                let owner = body.owner;
+                let line = |one: &CodeUse<'_>| {
+                    let CodeUse {
+                        place,
+                        kind,
+                        path,
+                        leads,
+                    } = one;
+                    format!(
+                        "{owner:?} {}..{} {kind:?} {} {leads:?}",
+                        place.start,
+                        place.end,
+                        path.join("::")
+                    )
                 };
-                let (outcome, cause) = match &one.leads {
-                    _ if one.kind == UseKind::MethodCall => (Outcome::Unknown, "`x.name()`"),
-                    Answer::AtLeast(more) => (Outcome::Unknown, more.gaps()[0].label()),
-                    Answer::All(found) => match &found[..] {
-                        [Lead { how, to }] => match (how, to) {
-                            // Counted from the database, where the packages are linked
-                            (_, LeadTo::Outside(_)) if group == CALLS => continue,
-                            (How::AnyImpl, _) => (Outcome::OneOf, "of each impl of a trait"),
-                            (_, LeadTo::Item(id)) => (Outcome::One, id.kind_str()),
-                            (_, LeadTo::InCode) => (Outcome::One, "in the code itself"),
-                            (_, LeadTo::Foreign(_)) => (Outcome::Outside, "foreign function"),
-                            (_, LeadTo::Outside(_) | LeadTo::Std(_)) => continue,
-                        },
-                        _ => (Outcome::OneOf, "one of a list"),
-                    },
-                };
-                if group == VALUES && !["Function", "Method"].contains(&cause) {
-                    continue;
-                }
-                *counts
-                    .entry((group, outcome, cause.to_string()))
-                    .or_default() += 1;
+                lines.extend(body.uses.iter().map(line));
             }
         }
+        // These have no row: what such an item does belongs to the function around it.
+        let uses = code.bodies.iter().flat_map(|body| &body.uses);
+        let inner = uses.filter(|one| match &one.leads {
+            Answer::All(found) => {
+                one.kind == UseKind::Call
+                    && !found.is_empty()
+                    && found.iter().all(|lead| lead.to == LeadTo::InCode)
+            }
+            Answer::AtLeast(_) => false,
+        });
+        let key = (CALLS, Outcome::One, "in the code itself".to_string());
+        *counts.entry(key).or_default() += inner.count();
+    }
+
+    if let Some(file) = uses {
+        lines.sort_unstable();
+        std::fs::write(file, lines.join("\n") + "\n").map_err(|e| failed(file, e))?;
     }
 
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
     db.store_workspace(parsed).map_err(|e| failed(dir, e))?;
-    let may_be_of_trait =
-        count_outside(&db, &of_traits, &mut counts).map_err(|e| failed("the database", e))?;
+    let functions = functions(&db).map_err(|e| failed("the database", e))?;
+    let macros =
+        count_stored(&db, &functions, &mut counts).map_err(|e| failed("the database", e))?;
 
     for (group, all) in &counts.iter().chunk_by(|((group, ..), _)| *group) {
         let all = all.collect_vec();
@@ -117,83 +121,91 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             println!("  {outcome:?} {sum} ({share:.1}%): {}", causes.format(", "));
         }
     }
-    println!(
-        "of the calls outside, {may_be_of_trait} have a type in the path and the name of an item of a trait here, which may be meant"
-    );
     println!("macro calls in code that are not expanded: {macros}");
-    println!("items with code that cannot be read: {unread}");
+
     Ok(())
 }
 
-/// Adds the calls that lead out of a package, and returns how many of them an item of a trait here may answer.
-fn count_outside(
+fn functions(db: &Database) -> Result<BTreeSet<Target>, DbError> {
+    let script = "?[id] := *function{ id @ 'NOW' }\n?[id] := *method{ id @ 'NOW' }";
+    let rows = db.raw_query(script)?.rows;
+    rows.iter()
+        .map(|row| Ok(Target::Item(to_uuid(&row[0])?)))
+        .collect()
+}
+
+/// Returns the number of macro calls.
+fn count_stored(
     db: &Database,
-    of_traits: &HashSet<String>,
+    functions: &BTreeSet<Target>,
     counts: &mut Counts,
 ) -> Result<usize, DbError> {
-    let names_of = |value: &DataValue| -> Vec<String> {
-        let names = value.get_slice().unwrap_or_default().iter();
-        names
-            .map(|name| name.get_str().unwrap_or_default().to_string())
-            .collect()
-    };
-    let gaps =
-        db.raw_query("?[owner, names] := *body_outside_gap{owner_id: owner, names @ 'NOW'}")?;
-    let mut causes = BTreeMap::new();
-    for row in &gaps.rows {
-        for name in row[1].get_slice().unwrap_or_default() {
-            if let [cause, path] = &names_of(name)[..] {
-                causes.insert((row[0].clone(), path.clone()), cause.clone());
+    let mut macros = 0;
+    for (_, answer) in uses_of_all(db)? {
+        let (uses, gaps) = match answer {
+            Answer::All(uses) => (uses, Vec::new()),
+            Answer::AtLeast(more) => {
+                let gaps = more.gaps().to_vec();
+                (more.found, gaps)
             }
-        }
-    }
-    let values = db.raw_query(
-        "?[sum(count)] := *body_outside_link{kind: 'Value', target_kind, places @ 'NOW'}, \
-         is_in(target_kind, ['Function', 'Method']), count = length(places)",
-    )?;
-    let values = values.rows.first().and_then(|row| row[0].get_float());
-    let key = (VALUES, Outcome::One, "in another member".to_string());
-    counts.insert(key, values.unwrap_or_default() as usize);
-    let mut may_be_of_trait = 0;
-    let found = db.raw_query("?[owner, names] := *body_outside{owner_id: owner, names @ 'NOW'}")?;
-    for row in &found.rows {
-        for name in row[1].get_slice().unwrap_or_default() {
-            let Some([kind, paths, places]) = name.get_slice() else {
-                return Err(DbError::Cozo(format!("cannot read the name {name:?}")));
+        };
+        // One place can have several meanings, and a gap beside what is known.
+        let mut places: BTreeMap<(&'static str, usize, usize), Vec<(Outcome, &str)>> =
+            BTreeMap::new();
+        let mut add = |group, all: &[Range<usize>], found: (Outcome, &'static str)| {
+            for place in all {
+                let found_here = places.entry((group, place.start, place.end)).or_default();
+                found_here.push(found);
+            }
+        };
+        for one in uses {
+            let group = match (one.kind, &one.target) {
+                (UseKind::Call, _) => CALLS,
+                (UseKind::Value, target) if functions.contains(target) => VALUES,
+                _ => continue,
             };
-            if kind.get_str() != Some("Call") {
-                continue;
-            }
-            let paths = paths
-                .get_slice()
-                .unwrap_or_default()
+            let found = match (one.how, &one.target) {
+                (Meant::AnyImpl, _) => (Outcome::OneOf, "of each impl of a trait"),
+                (_, Target::Std(_)) => (Outcome::Outside, "standard library"),
+                (_, Target::Item(_)) => (Outcome::One, "an item"),
+            };
+            add(group, &one.places, found);
+        }
+        for gap in &gaps {
+            let found = match (gap.kind, &gap.cause) {
+                (Some(UseKind::MacroCall), _) => {
+                    macros += gap.places.len();
+                    continue;
+                }
+                (Some(UseKind::MethodCall), _) => (Outcome::Unknown, "`x.name()`"),
+                (Some(UseKind::Call), Cause::Outside(LinkGap::NotLoaded(_))) => {
+                    (Outcome::Outside, "other packages")
+                }
+                (Some(UseKind::Call), Cause::Inside(cause, _)) => {
+                    (Outcome::Unknown, cause.as_str())
+                }
+                (Some(UseKind::Call), Cause::OfTrait) => {
+                    (Outcome::Unknown, "of a trait, in another package")
+                }
+                (Some(UseKind::Call), Cause::Outside(_) | Cause::ThroughAlias) => {
+                    (Outcome::Unknown, "not found in another package")
+                }
+                _ => continue,
+            };
+            add(CALLS, &gap.places, found);
+        }
+        for ((group, ..), found) in places {
+            let unknown = found
                 .iter()
-                .map(names_of)
-                .collect_vec();
-            let places = places.get_slice().unwrap_or_default().len();
-            let of_library = match &paths[..] {
-                [path] => STANDARD_LIBRARY.contains(&&path[0][..]),
-                _ => false,
+                .find(|(outcome, _)| *outcome == Outcome::Unknown);
+            let (outcome, cause) = match (unknown, &found[..]) {
+                (Some(unknown), _) => *unknown,
+                (None, [one]) => *one,
+                (None, _) => (Outcome::OneOf, "one of a list"),
             };
-            let gap = causes.get(&(row[0].clone(), paths[0].join("::")));
-            let (outcome, cause) = match gap.map(String::as_str) {
-                _ if of_library => (Outcome::Outside, "standard library"),
-                Some("StandardLibrary") => (Outcome::Outside, "standard library"),
-                Some("NotStored") => (Outcome::Outside, "other packages"),
-                Some(cause) => (Outcome::Unknown, cause),
-                None => (Outcome::One, "in another member"),
-            };
-            if outcome == Outcome::Outside
-                && let [.., of, name] = &paths[0][..]
-                && of.starts_with(char::is_uppercase)
-                && of_traits.contains(name)
-            {
-                may_be_of_trait += places;
-            }
-            *counts
-                .entry((CALLS, outcome, cause.to_string()))
-                .or_default() += places;
+            let key = (group, outcome, cause.to_string());
+            *counts.entry(key).or_default() += 1;
         }
     }
-    Ok(may_be_of_trait)
+    Ok(macros)
 }

@@ -100,6 +100,8 @@ parts! {
     11 ForId: loops, For, ();
     /// `name!(..)`, also in patterns and types.
     12 MacroCallId: macro_calls, MacroCall, BodyPlace;
+    /// `macro_rules! name { .. }`. It is in no other ID: what is around it has its tokens.
+    13 MacroRulesId: macro_rules, MacroRules, ();
 }
 
 /// These calls are expressions, and have the ID of their expression.
@@ -183,6 +185,13 @@ impl Maker {
             self.parts.splice(inside, [(place, id)]);
         }
         I::new(id)
+    }
+
+    /// An ID for a part that is not in the IDs around it.
+    pub(super) fn apart<I: Made>(&mut self, place: BodyPlace) -> I {
+        let mut input = vec![RECIPE, I::TAG];
+        self.tokens.write(place.start, place.end, &mut input);
+        I::new(self.number(Uuid::new_v5(&self.owner, &input)))
     }
 
     /// The same word always has the same ID.

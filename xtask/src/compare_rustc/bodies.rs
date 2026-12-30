@@ -475,9 +475,12 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         let last = point(&file, start + place.end as usize)?;
         Some((name_of(&file)?, format!("{first}-{last}")))
     };
-    let found = resolve_types_and_bodies(&graph, std::slice::from_ref(tree));
+    let found = resolve_types_and_bodies(&graph, &trees);
     let (_, code) = found.map_err(|e| failed(&package, e))?;
-    let reports = code.bodies;
+    // rustc was asked about the library only
+    let reports = code.bodies.into_iter();
+    let reports = reports.filter(|report| file_of(report.owner.into()).is_some());
+
     // Also the files of tests and examples
     let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
     let links = trees.iter().flat_map(|tree| tree.tree_relations());
@@ -533,7 +536,7 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         for one in report.uses {
             let label = match (one.kind, &one.leads) {
                 // The types of other code are not compared, and rustc has no path for an operator.
-                (UseKind::Type | UseKind::Operator, _) => continue,
+                (UseKind::Type | UseKind::Impl | UseKind::Operator, _) => continue,
                 (UseKind::MethodCall, _) => Err("method call"),
                 (_, Answer::All(found)) => only_item(found),
                 // The constant is known, and what it holds is not.
