@@ -25,10 +25,10 @@ Every answer is one of three: applies, applies under conditions, never applies. 
 
     impl_head { impl_id, at => self_key, trait_key, is_negative }
 
-`self_key` is the outermost layer after aliases are followed: the ID of a struct, enum, union or trait (`dyn`), or a word (`u8`, `&`, `&mut`, `[]`, `(2)`, `fn(1)`), or `*` for blanket impls, or `?` if the source does not say. `trait_key` is the ID of the trait, a path outside (`std::fmt::Display`), or nothing. `type_impl` (only items, no aliases, no blanket) is replaced by it.
+`self_key` is the outermost layer after aliases are followed: the ID of a struct, enum, union or trait (`dyn`), or a word (`u8`, `&`, `&mut`, `[]`, `(2)`, `fn(1)`), or `*` for blanket impls, or `?` if the source does not say. `trait_key` is the ID of the trait, a path outside (`std::fmt::Display`), or nothing. The rows of `type_user` with the role `ImplSelf` say which items a header names; this one says what it is for.
 Both keys need a table for the other direction, as in [design-item-lookup.md](design-item-lookup.md): an index of Cozo is ruled out by time travel.
 
-**Worked out when asked**, in Rust: read the rows with the key of the type, `*` and `?`; unify each header; then try the conditions. The cost follows the impls of this type and the blanket impls, not the crate. Nothing that depends on two items is stored, so nothing can be out of date.
+**Worked out when asked**, in Rust: read the rows with the key of the type, `*` and `?`; unify each header; then try the conditions. The cost follows the impls of this type and the blanket impls, not the crate. Only one thing stored depends on two items: the key of a header that goes through an alias (step 3).
 
 **Conditions** are solved by the same question for the type in the condition, with a list of what is being asked, so that a cycle ends. The result is "holds", "fails" (the trait is in the workspace, and no impl fits) or "not known". A bound of `std` that is written nowhere (`Sized`, `Copy` of `u8`) comes from a short table in the source, taken from rustc, for primitive types. Associated types are replaced by what the chosen impl gives.
 
@@ -51,12 +51,12 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 
 ## Checking against rustc
 
-`rustdoc` writes the impls of each type as JSON, blanket ones and auto traits included, and has solved the conditions. On the copy of a package that `compare-rustc --record` makes, whose dependencies are there:
+`rustdoc` writes the impls of each type as JSON, blanket ones and auto traits included, and has solved the conditions. On a copy of the package with an empty `[workspace]` added and without `Cargo.lock`:
 
-    RUSTC_BOOTSTRAP=1 cargo rustdoc --lib --offline -- -Z unstable-options --output-format json --document-private-items --document-hidden-items
+    RUSTC_BOOTSTRAP=1 cargo rustdoc --lib -- -Z unstable-options --output-format json --document-private-items --document-hidden-items
 
-`index[type].inner.struct.impls` lists the impls; each has `for`, `trait`, `blanket_impl`, `is_synthetic` and a `span`. The span is the join: file, line and column of the impl in both. Rules: every impl of rustdoc whose span is in the package must be in ours (**missing = fault**); each of ours that rustdoc lacks must have a condition that fails (**extra = fault from step 2 on**).
-**Tried with the prototype** (`cargo run --release -p syn_parser --example impls_of_types -- <package> --rustdoc <file.json>`, default features, but `serde` and `rand` for `num-bigint`):
+`index[type].inner.struct.impls` lists the impls; each has `for`, `trait`, `blanket_impl`, `is_synthetic` and a `span`. The join is the file and the line where the impl ends. Derived impls (`automatically_derived`) have the place of the derive and those made by a macro that of the call, so both are left out. An impl for `&Lamp` is listed with `Lamp`. Rules: every impl of rustdoc whose span is in the package must be in ours (**missing = fault**); each of ours that rustdoc lacks must have a condition that fails (**extra = fault from step 2 on**).
+**Tried with the prototype** at `2c859b219` (`cargo run --release -p syn_parser --example impls_of_types -- <package> --rustdoc <file.json>`, default features, but `serde` and `rand` for `num-bigint`):
 
 | Package | Types | Impls | Pairs | without condition or doubt | with conditions | with doubts | Index | One type | In both | Only rustdoc | Only ours, condition open | Only ours, no reason |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -66,7 +66,7 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 | indexmap, num-bigint, semver | 67 | 1,856 | 1,040 | 824 | 124 | 0 | 2.9 ms | 1 to 5 us | 527 | 0 | 14 | 0 |
 | ploke, 28 crates | 4,424 | 3,730 | 22,175 | 7,434 | 10,129 | 4,538 | 18 ms | below 3 us | not run | | | |
 
-Not compared: impls from derives (629), of `std` and other packages, and those made by a macro, to which rustdoc gives the place of the call. In `syn` 220 types come from macros too.
+Not compared: impls from derives (629), of `std` and other packages, and those made by a macro, to which rustdoc gives the place of the call. In `syn` 220 types come from macros too. With the derived impls that ploke now makes (`8e5e438d8`) the last four columns are the same.
 The open conditions are nearly all of blanket impls (`impl<T: Shine> Show for T`), which is why step 2 comes next. A doubt is one name that counts for every type: `Either` in `rayon` (3 impls), two records in `ploke-eval`, both brought in by an import whose end is in another package. The paths into other packages of lane `deps` settle these. `serde_core` has 59 such names, all of `std` through `use crate::lib::*`.
 
 For method calls, `-Zunpretty=thir-tree` or MIR names the chosen method of each call, as the call graph plans. The lists are saved once, as `tests/rustc_items` is.
