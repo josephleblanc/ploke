@@ -179,10 +179,21 @@ pub fn run_discovery_phase_with_target(
         }
 
         // Convert HashSet to Vec for further processing
-        let files: Vec<PathBuf> = files_set.into_iter().collect();
-
-        let mut files = files;
+        let has_name = |file: &PathBuf| {
+            let inside = file.strip_prefix(&crate_root_path).unwrap_or(file);
+            inside.to_str().is_some()
+        };
+        let (mut files, mut unnamed_files): (Vec<PathBuf>, Vec<PathBuf>) =
+            files_set.into_iter().partition(has_name);
         files.sort();
+        unnamed_files.sort();
+        let unnamed_files = unnamed_files.iter().map(|file| file.display().to_string());
+        let unnamed_files = unnamed_files.collect_vec();
+        // Cargo makes no target of such a file, but `cargo_toml` does, with a path that does not exist.
+        target_specs.retain(|target| {
+            let shown = target.root.display().to_string();
+            target.root.is_file() || !unnamed_files.contains(&shown)
+        });
 
         let located_workspace_path: Option<PathBuf> = if let Some(workspace_path) = workspace_root {
             let metadata = cached_workspaces.iter().find(|w| {
@@ -262,6 +273,8 @@ pub fn run_discovery_phase_with_target(
         // Who changes one of these does not change a file of this crate.
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
+        // The user is told about each new one.
+        let texts = texts.chain(&unnamed_files);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
@@ -277,6 +290,7 @@ pub fn run_discovery_phase_with_target(
             features, // Add the parsed features
             library_names,
             unread_files: Vec::new(),
+            unnamed_files,
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -489,6 +503,7 @@ pub(crate) fn library_context(
         targets,
         library_names: Default::default(),
         unread_files: Vec::new(),
+        unnamed_files: Vec::new(),
         features,
         dependencies,
         dev_dependencies,

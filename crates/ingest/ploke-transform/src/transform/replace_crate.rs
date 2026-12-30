@@ -58,6 +58,8 @@ pub struct CrateChange {
     pub build_script_problem: Option<String>,
     /// See `CrateContext::unread_files`. Other crates of the workspace have the same.
     pub unread_files: Vec<UnreadFile>,
+    /// See `CrateContext::unnamed_files`.
+    pub unnamed_files: Vec<String>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
     /// See `ParsedCodeGraph::unused_files`.

@@ -32,7 +32,10 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let script = change.build_script_problem.clone();
     let unread = change.unread_files.iter().map(format_unread_file);
     let unused = change.unused_files.iter().map(format_unused_file);
+    let unnamed = change.unnamed_files.iter();
+    let unnamed = unnamed.map(|path| format_unnamed_file(path));
     let others = script.into_iter().chain(unread).chain(unused);
+    let others = others.chain(unnamed);
     targets.chain(items).chain(others).collect()
 }
 
@@ -50,6 +53,12 @@ fn format_unused_file(file: &UnparsedFile) -> String {
         "Left out {path}, because no `mod` line leads to it and it is no list of Rust items.\nReason: {error}\nThis is right for a file that `include!` reads as a value. Else add a `mod` line and correct the file.",
         path = file.path.display(),
         error = file.error,
+    )
+}
+
+fn format_unnamed_file(path: &str) -> String {
+    format!(
+        "Left out {path}, because its name is not UTF-8.\nNo `mod` line can name it, so Rust does not read it either. Rename it if it belongs to the crate."
     )
 }
 
@@ -233,5 +242,49 @@ mod lost;
             table.display()
         );
         assert!(messages[4].starts_with(&unused), "{}", messages[4]);
+    }
+
+    /// Whether such a file could be read makes no difference: Rust has no way to name it.
+    #[cfg(unix)]
+    #[test]
+    fn the_user_is_told_about_a_file_without_a_usable_name() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let folder = tempfile::tempdir().expect("a folder");
+        let root = folder.path();
+        let manifest = "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        for name in ["src", "tests"] {
+            std::fs::create_dir_all(root.join(name)).expect("a folder");
+        }
+        std::fs::write(root.join("Cargo.toml"), manifest).expect("a file");
+        std::fs::write(root.join("src/lib.rs"), "pub fn found() {}\n").expect("a file");
+        let named = |bytes: &[u8]| root.join(std::ffi::OsStr::from_bytes(bytes));
+        std::fs::write(named(b"src/caf\xe9.rs"), "pub fn lost() {}\n").expect("a file");
+        std::fs::write(named(b"tests/t\xe9.rs"), "pub fn broken( {}\n").expect("a file");
+        std::fs::create_dir_all(root.join("src/bin")).expect("a folder");
+        std::fs::write(named(b"src/bin/b\xe9.rs"), "fn main() {}\n").expect("a file");
+        let db = Database::init_with_schema().expect("a database");
+        let read = || parse_and_store_crate(&db, &Default::default(), root);
+        let messages = format_left_out(&read().expect("the package is stored"));
+        let told = [
+            "src/bin/b\u{fffd}.rs",
+            "src/caf\u{fffd}.rs",
+            "tests/t\u{fffd}.rs",
+        ]
+        .map(|name| {
+            let file = root.join(name);
+            format!(
+                "Left out {}, because its name is not UTF-8.",
+                file.display()
+            )
+        });
+        assert_eq!(messages.len(), 3, "{messages:#?}");
+        for (message, told) in messages.iter().zip(&told) {
+            assert!(message.starts_with(told), "{message}");
+        }
+
+        let is_current = || crate::parser::is_crate_current(&db, root).expect("an answer");
+        assert!(is_current());
+        std::fs::write(named(b"src/n\xe9.rs"), "").expect("a file");
+        assert!(!is_current(), "the user is told about a new one");
     }
 }

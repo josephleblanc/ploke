@@ -639,6 +639,9 @@ pub struct CrateContext {
     /// Files that say which packages the build has and could not be read. Parsing finds them.
     #[serde(skip)]
     pub unread_files: Vec<UnreadFile>,
+    /// `.rs` files whose name is not UTF-8, as it can be shown. No target, `mod` line or `#[path]` can name them, so they
+    /// are not in `files`.
+    pub unnamed_files: Vec<String>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,

@@ -169,6 +169,7 @@ pub fn compare_parsed_graph(
     let build_script_problem = parsed_graph.build_script_problem();
     let context = parsed_graph.crate_context.as_ref();
     let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
+    let unnamed_files = context.map_or_else(Vec::new, |context| context.unnamed_files.clone());
     let unread_items = parsed_graph.graph.unread_items.clone();
     let unused_files = parsed_graph.unused_files();
     let parsed = ParsedRows::new()?;
@@ -177,6 +178,7 @@ pub fn compare_parsed_graph(
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
     update.change.unread_files = unread_files;
+    update.change.unnamed_files = unnamed_files;
     update.change.unread_items = unread_items;
     update.change.unused_files = unused_files;
     Ok(update)
