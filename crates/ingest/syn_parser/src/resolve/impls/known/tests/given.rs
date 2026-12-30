@@ -1,4 +1,8 @@
 //! What a function of `std` runs of ours. The calls are run, and each method of ours that says so has to be in the answer.
+//!
+//! It needs the source of `std` of just this toolchain, `rust-src-<version>.tar.xz` of `static.rust-lang.org/dist`. The git
+//! repository is not enough, as `vendor` is missing there:
+//! `PLOKE_RUST_LIBRARY=<unpacked>/rust-src/lib/rustlib/src/rust/library cargo test -p syn_parser --lib -- --ignored what_`
 
 use super::super::super::StdCall;
 use super::*;
@@ -401,6 +405,9 @@ fn what_std_runs_of_what_it_is_given() {
         library += &format!("fn call{at}{code}\n");
     }
     with_types_and(("2021", &record), &library, &[], |impls, _| {
+        let mut named = Vec::new();
+        let mut open = Vec::new();
+        let mut quiet = 0;
         let mut found = Vec::new();
         for (at, (path, _, _)) in CALLS.iter().enumerate() {
             let node = impls
@@ -449,14 +456,25 @@ fn what_std_runs_of_what_it_is_given() {
             let mut names: Vec<_> = names.collect();
             names.sort();
             names.dedup();
-            if gaps.is_empty() {
-                let is_known = |own: &&&str| {
-                    names
-                        .iter()
-                        .any(|name| name == **own || *name == format!("any {own}"))
-                };
-                let missed: Vec<_> = ran[at].iter().filter(|own| !is_known(own)).collect();
-                assert!(missed.is_empty(), "{path:?}: {missed:?} ran");
+            let has = |start: &str, own: &str| {
+                let name = format!("{start}{own}");
+                names.contains(&name)
+            };
+            if ran[at].iter().all(|own| has("", own)) {
+                let is_whole =
+                    gaps.is_empty() && !names.iter().any(|name| name.starts_with("any "));
+                match ran[at].is_empty() {
+                    true => quiet += 1,
+                    false => named.push((path.join("::"), is_whole)),
+                }
+            } else {
+                let missed = |own: &&&str| !has("", own) && !has("any ", own);
+                let missed: Vec<_> = ran[at].iter().filter(missed).collect();
+                assert!(
+                    missed.is_empty() || !gaps.is_empty(),
+                    "{path:?}: {missed:?} ran"
+                );
+                open.push(path.join("::"));
             }
             let gaps: Vec<_> = gaps
                 .iter()
@@ -477,5 +495,10 @@ fn what_std_runs_of_what_it_is_given() {
             .filter(|(a, b)| a != b)
             .collect();
         assert!(differ.is_empty(), "{differ:#?}");
+        // Named in the answer, with nothing open beside it or with more; and those of which only that is known that more can run.
+        let (whole, more): (Vec<_>, Vec<_>) =
+            named.into_iter().partition(|(_, is_whole)| *is_whole);
+        println!("more: {more:?}, open: {open:?}");
+        assert_eq!([whole.len(), more.len(), open.len(), quiet], [32, 1, 3, 19]);
     });
 }
