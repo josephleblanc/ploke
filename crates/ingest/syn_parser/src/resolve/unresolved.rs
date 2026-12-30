@@ -12,7 +12,7 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, EnumNode,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, CallPlace, EnumNode,
         EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind,
         ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner,
         MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
@@ -301,7 +301,7 @@ impl<'a> GraphIndex<'a> {
             add(node.id.into(), node, Namespaces::NONE);
         }
         let imports = graph.use_statements().iter().map(|n| (n.id, n)).collect();
-        let enums: HashMap<_, _> = graph
+        let enums: FxHashMap<_, _> = graph
             .defined_types()
             .iter()
             .filter_map(|node| match node {
@@ -321,12 +321,15 @@ impl<'a> GraphIndex<'a> {
                 CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
                 _ => false,
             })
-            .filter_map(|call| match call.owner {
-                MacroCallOwner::Module(module) => Some(module),
-                // Only the block sees what is defined there.
-                MacroCallOwner::Impl(_)
-                | MacroCallOwner::Trait(_)
-                | MacroCallOwner::Initializer(_) => None,
+            .filter_map(|call| match call.place {
+                CallPlace::Items(MacroCallOwner::Module(module)) => Some(module),
+                // Only the block sees what is defined there, and a type defines nothing.
+                CallPlace::Items(
+                    MacroCallOwner::Impl(_)
+                    | MacroCallOwner::Trait(_)
+                    | MacroCallOwner::Initializer(_),
+                )
+                | CallPlace::Type { .. } => None,
             })
             .collect();
         let generics = generics_of_owners(graph);

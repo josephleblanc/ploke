@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use syn_parser::parser::nodes::{AsAnyNodeId, MacroCallOwner, TypeDefNode};
+use syn_parser::parser::nodes::{AsAnyNodeId, CallPlace, MacroCallOwner, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 use syn_parser::{GraphAccess, ParsedCodeGraph, resolve::module_tree::ModuleTree};
@@ -145,13 +145,14 @@ const _: () = { #[wasm_bindgen] extern "C" { fn js(); } };
             .macro_calls()
             .iter()
             .map(|call| {
-                let owner = match call.owner {
-                    MacroCallOwner::Module(id) => {
+                let owner = match call.place {
+                    CallPlace::Items(MacroCallOwner::Module(id)) => {
                         graph.get_module_checked(id).unwrap().name.as_str()
                     }
-                    MacroCallOwner::Impl(_) => "impl",
-                    MacroCallOwner::Trait(_) => "trait",
-                    MacroCallOwner::Initializer(_) => "const",
+                    CallPlace::Items(MacroCallOwner::Impl(_)) => "impl",
+                    CallPlace::Items(MacroCallOwner::Trait(_)) => "trait",
+                    CallPlace::Items(MacroCallOwner::Initializer(_)) => "const",
+                    CallPlace::Type { .. } => "type",
                 };
                 format!("{} in {owner}", call.path.join("::"))
             })

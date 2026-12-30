@@ -97,6 +97,15 @@ pub struct Gap {
     around: BTreeSet<Uuid>,
     /// The type with the `#[derive(..)]`, if it is one. That makes impls only.
     pub derives_on: Option<Uuid>,
+    /// It stands for a type, so no item is missing: the type of one is not known.
+    pub is_type: bool,
+}
+
+impl Gap {
+    /// Whether an item with a name, other than a method of a type, can be missing because of it.
+    pub fn hides_items(&self) -> bool {
+        self.derives_on.is_none() && !self.is_type
+    }
 }
 
 /// One place in a file where a macro is used.
@@ -355,9 +364,10 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
         }
         last -= 1;
     }
-    // A derive makes no item of a module, and it can make a method of a type, which is on the path like a module
+    // A derive or a type makes no item of a module, and it can be why a type lacks a method. A type is on the path like
+    // a module
     let is_in_type = path.len() > last;
-    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.derives_on.is_none()));
+    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.hides_items()));
     Ok(gaps)
 }
 
@@ -392,7 +402,7 @@ is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
 module_of[id, module] := owner_of[id, module], is_module[module]
 module_of[id, module] := owner_of[id, owner], not is_module[owner], outer_of[owner, module]
 all_around[id, collect(outer)] := around[id, outer]
-?[id, name, cause, package, detail, path, outer, derives_on] := gap[id], *macro_call{{ id, path: name, derives_on @ 'NOW' }},
+?[id, name, cause, package, detail, path, outer, derives_on, place] := gap[id], *macro_call{{ id, path: name, derives_on, place @ 'NOW' }},
     *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
     module_of[id, module], *module{{ id: module, path @ 'NOW' }}, all_around[id, outer]
 {COMPUTE_ONCE}
@@ -417,6 +427,7 @@ all_around[id, collect(outer)] := around[id, outer]
                 DataValue::Null => None,
                 id => Some(to_uuid(id)?),
             },
+            is_type: row[8].get_str() == Some("Type"),
         });
     }
     gaps.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));

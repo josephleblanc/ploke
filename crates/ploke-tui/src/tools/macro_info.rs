@@ -448,9 +448,9 @@ pub(super) async fn search_note(
     root: &Path,
     search: &str,
 ) -> Result<Option<String>, Error> {
-    // A search for an item is not for the impl of a derive
+    // A search for an item is not for the impl of a derive or for a type
     let mut gaps = gaps(&state.db)?;
-    gaps.retain(|gap| gap.derives_on.is_none());
+    gaps.retain(Gap::hides_items);
     if gaps.is_empty() {
         return Ok(None);
     }

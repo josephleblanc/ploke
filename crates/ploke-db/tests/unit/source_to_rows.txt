@@ -181,7 +181,7 @@ syntax_edge: relation_kind="VariantImportedBy" source_id=Mode@lib:28.Off source_
 trait: docstring="Has sides." id=Shape@shapes:1 is_auto=false is_unsafe=false methods=[area@shapes:6, double@shapes:7] module_id=shapes@shapes:1 name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
 trait: id=Shade@lib:49 is_auto=false is_unsafe=false methods=[over@lib:54] module_id=crate@lib:1 name="Shade" span="pub trait Shade " to "L; W];\n}" tracking_hash=some vis_kind="public"
 type_alias: docstring="Many lamps." id=Lamps@lib:31 module_id=crate@lib:1 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp<'a, 'a>> vis_kind="public"
-type_alias: id=Byte@place:4 module_id=placed@place:1 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=byte!() vis_kind="public"
+type_alias: id=Byte@place:4 module_id=placed@place:1 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=u8 vis_kind="public"
 type_argument: kind="AssocType" name="Item" position=0 segment=0 type_id=Iterator<Item = u8>
 type_argument: kind="AssocType" name="Unit" position=0 segment=0 type_id=Form<Unit = u8>
 type_argument: kind="FunctionParam" position=0 segment=0 type_id=Fn(u8) -> u8
@@ -300,7 +300,7 @@ type_use: id=MethodReturn of glow@lib:20 is_tilde_const=false owner_id=glow@lib:
 type_use: id=MethodReturn of over@lib:54 is_tilde_const=false owner_id=over@lib:54 role="MethodReturn" root_type_id=[L; W]
 type_use: id=StaticType of TOTAL@lib:35 is_tilde_const=false owner_id=TOTAL@lib:35 role="StaticType" root_type_id=*const u8
 type_use: id=TraitSuper of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="TraitSuper" root_type_id=Sized
-type_use: id=TypeAliasTarget of Byte@place:4 is_tilde_const=false owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=byte!()
+type_use: id=TypeAliasTarget of Byte@place:4 is_tilde_const=false owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=u8
 type_use: id=TypeAliasTarget of Lamps@lib:31 is_tilde_const=false owner_id=Lamps@lib:31 role="TypeAliasTarget" root_type_id=Vec<Lamp<'a, 'a>>
 type_use: id=TypeAliasTarget of Unit@lib:25 is_tilde_const=false owner_id=Unit@lib:25 role="TypeAliasTarget" root_type_id=(u8, u16)
 type_use: id=WhereGenericParamBound of sell@lib:39.F is_tilde_const=false owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send
@@ -385,8 +385,9 @@ item_of_call: call_id=Debug@lib:10 item_id=fmt@lib:10 made_span=[140, 234]
 item_of_call: call_id=Debug@lib:10 item_id=impl@lib:10 made_span=[0, 236]
 item_of_call: call_id=PartialEq@lib:10 item_id=eq@lib:10 made_span=[148, 208]
 item_of_call: call_id=PartialEq@lib:10 item_id=impl@lib:10 made_span=[0, 210]
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 item_ids=[fmt@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" span="Debug"
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 item_ids=[eq@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" span="PartialEq"
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 item_ids=[fmt@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" place="Items" span="Debug"
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 item_ids=[eq@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" place="Items" span="PartialEq"
+macro_call: id=byte@place:4 macro_id=byte@place:3 made_text="u8" outcome="Expanded" owner_id=Byte@place:4 path="byte" place="Type" span="byte!()" type_id=u8
 method: id=eq@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="eq" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
 method: id=fmt@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="fmt" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
 param: function_id=eq@lib:10 is_mutable=false is_self=false name="other" param_index=1 type_id=&Self
@@ -464,3 +465,4 @@ type_use_param_slot: param_index=0 type_use_id=MethodParam of eq@lib:10
 type_use_param_slot: param_index=0 type_use_id=MethodParam of fmt@lib:10
 type_use_param_slot: param_index=1 type_use_id=MethodParam of eq@lib:10
 type_use_param_slot: param_index=1 type_use_id=MethodParam of fmt@lib:10
+used_macro: call_ids=[byte@place:4] file_hash=some file_path="ROOT/src/odd/place.rs" macro_hash=some macro_id=byte@place:3 namespace=fixture_lamps package_root="ROOT"
