@@ -13,6 +13,7 @@ mod report;
 mod source;
 mod spread;
 mod stored;
+mod unread_features;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -121,6 +122,8 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         guard.lines,
         after.text()
     );
+    let unread = unread_features::read(&db)?;
+    println!("\n{}", unread_features::text(&unread));
     println!("\n==== What the list changes, in written code without tests ====\n");
     let difference = report::difference(&before, &after);
     for (old, new, count) in &difference {
@@ -142,7 +145,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
             .iter()
             .map(|(old, new, count)| json!({ "before": old.label(), "after": new.label(), "count": count }))
             .collect();
-        let all = json!({ "unprotected": before.json(), "protected": after.json(), "difference": difference });
+        let all = json!({ "unprotected": before.json(), "protected": after.json(), "difference": difference, "unread_features": unread });
         let text = serde_json::to_string_pretty(&all).map_err(|e| failed(file.display(), e))?;
         std::fs::write(file, text + "\n").map_err(|e| failed(file.display(), e))?;
     }
