@@ -5,7 +5,6 @@
 //! that, or a fragment and a token could go on, the call has no single meaning.
 
 use std::ops::Range;
-use std::rc::Rc;
 
 use syn::parse::{ParseBuffer, ParseStream, Parser};
 
@@ -22,29 +21,65 @@ pub(crate) enum Bound {
 }
 
 /// One way to read the call so far.
+#[derive(Clone, Copy)]
 struct Way {
     step: usize,
-    bound: Rc<Vec<Bound>>,
+    /// The last entry of [`Log`] that belongs to it.
+    last: Option<usize>,
 }
 
 impl Way {
-    fn bind(&mut self, name: usize, depth: usize, bound: Bound) {
-        let mut list = Rc::make_mut(&mut self.bound);
-        for level in 0..depth {
-            let place = if level == 0 { name } else { list.len() - 1 };
-            let Bound::Many(inner) = &mut list[place] else {
-                unreachable!("a name in a repetition has a list");
-            };
-            list = inner;
-        }
-        list.push(bound);
+    fn at(self, step: usize) -> Self {
+        Self { step, ..self }
+    }
+}
+
+/// What all ways have bound. Ways that have parted share the entries before, so nothing is copied for a new one:
+/// a list of a thousand tokens parts at each of them.
+#[derive(Default)]
+struct Log(Vec<Entry>);
+
+struct Entry {
+    before: Option<usize>,
+    name: usize,
+    depth: usize,
+    bound: Bound,
+}
+
+impl Log {
+    fn bind(&mut self, way: &mut Way, name: usize, depth: usize, bound: Bound) {
+        let before = way.last.replace(self.0.len());
+        self.0.push(Entry {
+            before,
+            name,
+            depth,
+            bound,
+        });
     }
 
-    fn at(&self, step: usize) -> Self {
-        Self {
-            step,
-            bound: Rc::clone(&self.bound),
+    fn bound_by(mut self, way: Way) -> Vec<Bound> {
+        let mut places = Vec::new();
+        let mut next = way.last;
+        while let Some(place) = next {
+            places.push(place);
+            next = self.0[place].before;
         }
+        let mut all = Vec::new();
+        for place in places.into_iter().rev() {
+            let Entry {
+                name, depth, bound, ..
+            } = &mut self.0[place];
+            let mut list = &mut all;
+            for level in 0..*depth {
+                let place = if level == 0 { *name } else { list.len() - 1 };
+                let Bound::Many(inner) = &mut list[place] else {
+                    unreachable!("a name in a repetition has a list");
+                };
+                list = inner;
+            }
+            list.push(std::mem::replace(bound, Bound::Many(Vec::new())));
+        }
+        all
     }
 }
 
@@ -100,6 +135,7 @@ fn try_rules<'r>(
             argument,
             package,
             at: 0,
+            log: Log::default(),
             input: input.map(|input| vec![input.fork()]),
         };
         match run.finish() {
@@ -129,6 +165,7 @@ struct Run<'a, 'b> {
     package: PackageIndex,
     /// The next token of the call.
     at: usize,
+    log: Log,
     /// The same place for `syn`, for each open bracket.
     input: Option<Vec<ParseBuffer<'b>>>,
 }
@@ -137,7 +174,7 @@ impl Run<'_, '_> {
     fn finish(mut self) -> Result<Vec<Bound>, Miss> {
         let mut ways = vec![Way {
             step: 0,
-            bound: Rc::new(Vec::new()),
+            last: None,
         }];
         loop {
             let mut after_token = Vec::new();
@@ -155,10 +192,7 @@ impl Run<'_, '_> {
             if self.at == self.argument.len() {
                 return match done.len() {
                     0 => Err(Miss::NextRule(self.at)),
-                    1 => {
-                        let way: Way = done.remove(0);
-                        Ok(Rc::unwrap_or_clone(way.bound))
-                    }
+                    1 => Ok(self.log.bound_by(done[0])),
                     _ => Err(self.two_ways()),
                 };
             }
@@ -172,7 +206,7 @@ impl Run<'_, '_> {
                 (0, 1) => {
                     let (mut way, name, depth): (Way, usize, usize) = at_fragment.remove(0);
                     let piece = self.read_fragment(self.rule.names[name].kind)?;
-                    way.bind(name, depth, Bound::One(piece));
+                    self.log.bind(&mut way, name, depth, Bound::One(piece));
                     way.step += 1;
                     ways = vec![way];
                 }
@@ -189,7 +223,7 @@ impl Run<'_, '_> {
 
     /// Goes on with one way until it needs the next token.
     fn follow(
-        &self,
+        &mut self,
         mut way: Way,
         ways: &mut Vec<Way>,
         after_token: &mut Vec<Way>,
@@ -223,7 +257,8 @@ impl Run<'_, '_> {
                 after,
             } => {
                 for name in names.clone() {
-                    way.bind(name, *depth, Bound::Many(Vec::new()));
+                    let list = Bound::Many(Vec::new());
+                    self.log.bind(&mut way, name, *depth, list);
                 }
                 if *repeat != Repeat::OneOrMore {
                     ways.push(way.at(*after));
