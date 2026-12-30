@@ -4,7 +4,8 @@ use crate::parser::nodes::{
     AnyGenericParamId, AssociatedItemNodeId, ConstGenericParamNodeId, EnumNodeId, FieldNodeId,
     GenericParamOwnerId, ImplNodeId, ImportNodeId, InitializerId, ModuleNodeId,
     OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StructNodeId,
-    TraitNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
+    TraitNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId, UnionNodeId,
+    VariantNodeId,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -24,7 +25,7 @@ pub enum RelationConversionError {
 ///
 /// ```text
 /// Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-/// Trait    ⊆ TraitRefId    × TraitTypeTargetId
+/// Trait    ⊆ TypeSourceId         × TraitTypeTargetId
 /// ```
 ///
 /// The relation is constructed only after the resolver has proven both endpoint
@@ -40,9 +41,10 @@ pub enum TypeRelation {
         target: OrdinaryTypeTargetId,
     },
     /// Trait-position resolution, such as `impl Display for T`,
-    /// `trait T: Display`, or a bound `U: Display`.
+    /// `trait T: Display`, or a bound `U: Display`, or a trait object without `dyn`, such as
+    /// `Box<Display>` before edition 2021. Only in the last one is the source a [`TypeSourceId::Named`].
     Trait {
-        source: TraitRefId,
+        source: TypeSourceId,
         target: TraitTypeTargetId,
     },
 }

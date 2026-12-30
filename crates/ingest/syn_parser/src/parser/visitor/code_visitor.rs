@@ -705,6 +705,14 @@ impl<'a> CodeVisitor<'a> {
 
         match tree {
             syn::UseTree::Path(path) => {
+                let start = path.ident.span().byte_range().start;
+                if base_path.is_empty()
+                    && path.ident != "crate"
+                    && self.state.crate_at(start).is_some()
+                {
+                    // `$crate` of another crate, in braces, where the text has its name without `::`.
+                    base_path.push(String::new());
+                }
                 // Push the current segment onto the path and recurse.
                 base_path.push(path.ident.to_string());
                 // The result of the recursive call is the result for this path segment.
@@ -2900,27 +2908,6 @@ use statement ident: {:?}
             target: typed_import_id,
         };
         self.state.code_graph.relations.push(module_import_relation);
-        // TODO: Figure out what the heck this is all about
-        let _type_id = {
-            // 1. Construct a representative syn::Type for the external crate.
-            //    Using just the crate name as the path is simplest.
-            let syn_type_path = syn::parse_str::<syn::TypePath>(&crate_name).unwrap_or_else(|_| {
-                // Fallback if crate_name isn't a valid path segment (highly unlikely)
-                eprintln!(
-                    "Warning: Could not parse extern crate name '{}' as a TypePath.",
-                    crate_name
-                );
-                syn::parse_str::<syn::TypePath>("__invalid_extern_crate_name__").unwrap()
-            });
-            let syn_type = syn::Type::Path(syn_type_path);
-
-            // 2. Use the standard function to get/create the TypeId and register the TypeNode.
-            //    This handles caching and ensures the TypeNode is added to type_graph.
-            //    The synthetic ID will be based on hashing "crate_name".
-            get_or_create_type(self.state, &syn_type)
-        };
-
-        // RelationKind::Uses removed. The TypeId generated here was not meaningful.
 
         // Continue visiting
         visit::visit_item_extern_crate(self, extern_crate);
