@@ -948,3 +948,26 @@ impl<I: Iterator> Lamp<I> { fn name(&self) -> <Self as Iterator>::Item where I::
         ],
     );
 }
+
+#[test]
+fn a_method_of_a_hidden_type() {
+    // Of these traits only `Clone` is in scope.
+    let (graph, trees) = parse(
+        "use std::fmt; mod inner { pub trait Shape { fn area(&self) -> u8; } }
+pub fn ask(x: impl fmt::Debug, y: impl fmt::Display + Clone, z: impl inner::Shape) { x.fmt(todo!()); y.fmt(todo!()); y.clone(); z.area(); }",
+    );
+    let mut impls = impls_of_trees(&graph, &trees).expect("impls");
+    let impls = impls.remove(0);
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    for (at, name) in [(0, "fmt"), (1, "fmt"), (1, "clone"), (2, "area")] {
+        let ty = impls.type_at(&site, ask.parameters[at].type_id);
+        let ty = ty.expect("a type");
+        let found = impls.method(&site, &ty, name, &[]);
+        match found.expect("an answer") {
+            Answer::All(found) => assert!(found.one().is_some(), "{name}: {found:?}"),
+            open => panic!("{name} of {ty:?}: {open:?}"),
+        }
+    }
+}

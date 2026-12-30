@@ -485,6 +485,14 @@ const WITHOUT_IMPL: [&str; 7] = [
     "AsyncFnOnce",
 ];
 
+/// The bounds of an `impl Shape` name it without its bounds.
+fn is_same_type(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Opaque(a, _), Ty::Opaque(b, _)) => a == b,
+        _ => a == b,
+    }
+}
+
 /// Whether both are the same trait of another package. The key also has the place that names it.
 fn is_one_path(a: &TraitKey, b: &TraitKey) -> bool {
     match (a, b) {
@@ -774,7 +782,17 @@ impl<'a> Impls<'a> {
         let mut solver = Solver::new(self, &site.known);
         let steps = self.steps_in(&mut solver, ty)?;
         if let Some(found) = by_name {
-            return Ok(self.with_names(found, site, &steps, &[]));
+            // `x: impl fmt::Debug` has `x.fmt()` though nothing in scope does.
+            let mut has_it = false;
+            for step in &steps.types {
+                let bounds = solver.bounds_about(step)?;
+                has_it |= bounds.iter().any(|goal| {
+                    matches!(goal, Goal::Has(_, of) if self.trait_method(&of.key, search.name).is_some())
+                });
+            }
+            if !has_it {
+                return Ok(self.with_names(found, site, &steps, &[]));
+            }
         }
 
         let candidates = self.candidates(site, &mut solver, &steps.types, &mut search)?;
@@ -1235,7 +1253,7 @@ impl<'a> Impls<'a> {
             bounds.extend(
                 site.known
                     .iter()
-                    .filter(|goal| matches!(goal, Goal::Has(ty, _) if ty == step))
+                    .filter(|goal| matches!(goal, Goal::Has(ty, _) if is_same_type(ty, step)))
                     .cloned(),
             );
             let mut seen: Vec<TraitRef> = Vec::new();
@@ -1243,13 +1261,13 @@ impl<'a> Impls<'a> {
                 let Goal::Has(ty, of_trait) = goal else {
                     continue;
                 };
-                if ty == *step
+                if is_same_type(&ty, step)
                     && !seen.contains(&of_trait)
                     && let Some(method) = self.trait_method(&of_trait.key, name)
                 {
                     seen.push(of_trait.clone());
                     found.push(Candidate::Bound(ty, of_trait, method));
-                } else if ty == *step && !seen.contains(&of_trait) {
+                } else if is_same_type(&ty, step) && !seen.contains(&of_trait) {
                     let same = self.foreign_methods(name, |key| is_one_path(key, &of_trait.key));
                     if let Some(Candidate::Foreign(id, node, key)) = same.into_iter().next() {
                         found.push(Candidate::ForeignBound(ty, id, node, key));
