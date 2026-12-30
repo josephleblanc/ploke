@@ -295,3 +295,74 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     }
     check(&db, root, [&of_lamps(), &of_room()]);
 }
+
+/// `[lib] name` gives a library another name than its package has. Its macros are found by that name, and so are its items.
+#[test]
+#[ignore = "only the macros of such a library are found: `is_dependency` and `dependency.name` have the name of the package"]
+fn a_library_with_a_name_of_its_own_is_linked() {
+    let folder = workspace();
+    let root = folder.path();
+    let file = "tools/Cargo.toml";
+    let manifest = std::fs::read_to_string(root.join(file)).expect("the manifest");
+    write(root, file, &(manifest + "[lib]\nname = \"kit\"\n"));
+    write(
+        root,
+        "lamps/src/lib.rs",
+        "use kit::Switch;\nkit::lamp!(Lamp);\npub struct Desk { pub switch: Switch }\n",
+    );
+    write(root, "room/src/lib.rs", "");
+    let switch = "struct crate::Switch";
+    let expected = rows(&[
+        ("kit::Switch", "Import", switch),
+        ("kit::Switch", "Ordinary", switch),
+        ("kit::parts::Bulb", "Ordinary", BULB),
+        ("kit::parts::Shine", "Trait", "trait crate::Shine"),
+    ]);
+    assert_same(outcomes_of(&index(root), "lamps"), expected);
+}
+
+/// As in `serde`: one name is a trait, and a derive that comes from another member under the name of its attribute.
+#[test]
+fn a_trait_and_the_derive_of_its_name_are_both_linked() {
+    let folder = workspace();
+    let root = folder.path();
+    let manifest = |name: &str, rest: &str| {
+        let text = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &text);
+    };
+    manifest("make", "[lib]\nproc-macro = true\n");
+    let make = "#[proc_macro_derive(Shiny, attributes(shiny))]\n\
+        pub fn derive_shiny(_: proc_macro::TokenStream) -> proc_macro::TokenStream { loop {} }\n";
+    write(root, "make/src/lib.rs", make);
+    manifest("shop", "[dependencies]\nmake = { path = \"../make\" }\n");
+    write(
+        root,
+        "shop/src/lib.rs",
+        "pub use make::Shiny;\npub trait Shiny {}\n",
+    );
+    manifest("lamps", "[dependencies]\nshop = { path = \"../shop\" }\n");
+    let lamps = "use shop::Shiny;\n#[derive(Shiny, Clone)]\npub struct Lamp<T: Shiny>(T);\n";
+    write(root, "lamps/src/lib.rs", lamps);
+    write(root, "room/src/lib.rs", "");
+
+    let db = index(root);
+    let expected = rows(&[
+        ("shop::Shiny", "Import", "trait crate::Shiny"),
+        ("shop::Shiny", "Import", "macro derive_shiny"),
+        ("shop::Shiny", "Trait", "trait crate::Shiny"),
+    ]);
+    assert_same(outcomes_of(&db, "lamps"), expected);
+    // Only the other derive makes an impl.
+    assert_eq!(impls(&db, "lamps"), ["::core::clone::Clone for Lamp"]);
+    let gaps = db.raw_query(
+        "?[cause, package, name] := *macro_gap { cause, package, detail: name @ 'NOW' }",
+    );
+    let gaps = gaps.expect("gaps").rows;
+    let gaps: Vec<_> = gaps
+        .iter()
+        .map(|row| row.iter().map(text).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(gaps, [["Procedural", "make 0.1.0", "Shiny"]]);
+}

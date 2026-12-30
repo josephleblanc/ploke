@@ -220,6 +220,20 @@ impl MacroNode {
     pub fn is_exported(&self) -> bool {
         self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
     }
+
+    /// The name by which other crates use the macro. For a derive that is `Name` in `#[proc_macro_derive(Name, ..)]`, and
+    /// not the name of its function. `None` if the attribute has no name, which rustc refuses.
+    pub fn name_for_users(&self) -> Option<&str> {
+        let MacroKind::ProcedureMacro {
+            kind: ProcMacroKind::Derive,
+        } = self.kind
+        else {
+            return Some(&self.name);
+        };
+        let mut attributes = self.attributes.iter();
+        let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive")?;
+        derive.args.first().map(String::as_str)
+    }
 }
 
 impl GraphNode for MacroNode {
