@@ -61,6 +61,8 @@ pub enum CallDoubt {
     OtherTarget,
     /// A file that is not read can define a macro of the same name.
     UnreadFile,
+    /// The macro is of a package that the build can have in another version.
+    OtherVersion,
 }
 
 impl ItemText {
