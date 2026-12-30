@@ -150,6 +150,39 @@ pub fn locate_workspace_manifest(
     Ok((path, metadata))
 }
 
+/// The folder of the workspace that Cargo builds a package in, which has the `Cargo.lock`. The package itself if it
+/// is in none. A lock file in the folder of a member does not count, and neither does one above a package that its
+/// workspace excludes.
+pub(crate) fn workspace_folder(package: &Path) -> PathBuf {
+    let manifest_in = |folder: &Path| read_manifest(folder, ManifestKind::AncestorWorkspace);
+    let own = manifest_in(package).ok().and_then(|own| own.package);
+    if let Some(named) = own.and_then(|own| own.workspace) {
+        return package.join(named).normalize();
+    }
+    let has_it = |folder: &&Path| {
+        let manifest = folder
+            .join("Cargo.toml")
+            .is_file()
+            .then(|| manifest_in(folder));
+        let Some(Ok(Some(workspace))) = manifest.map(|found| found.map(|found| found.workspace))
+        else {
+            return false;
+        };
+        *folder == package || !excludes(folder, &workspace, package)
+    };
+    let found = package.ancestors().find(has_it);
+    found.unwrap_or(package).to_path_buf()
+}
+
+/// Whether `exclude` leaves a package out. What `members` lists too stays in.
+fn excludes(root: &Path, workspace: &Workspace, package: &Path) -> bool {
+    let lists = |folders: &[String]| {
+        let mut folders = folders.iter().map(|folder| root.join(folder).normalize());
+        folders.any(|folder| package.starts_with(folder))
+    };
+    lists(&workspace.exclude) && !lists(&workspace.members)
+}
+
 fn nearest_workspace_manifest(crate_root: &Path) -> Result<(PathBuf, Manifest), DiscoveryError> {
     let mut current_dir = Some(crate_root);
     let target_crate_path = crate_root.to_path_buf();
@@ -247,10 +280,6 @@ fn member_roots(
     workspace: &Workspace,
 ) -> Result<Vec<PathBuf>, DiscoveryError> {
     let root = &root.normalize();
-    let lists = |folders: &[String], package: &Path| {
-        let mut folders = folders.iter().map(|folder| root.join(folder).normalize());
-        folders.any(|folder| package.starts_with(folder))
-    };
     let listed = workspace
         .members
         .iter()
@@ -259,9 +288,7 @@ fn member_roots(
     let mut open: Vec<_> = listed.map(|path| (path.normalize(), None)).collect();
     let mut found = BTreeSet::new();
     while let Some((package, user)) = open.pop() {
-        let is_excluded =
-            lists(&workspace.exclude, &package) && !lists(&workspace.members, &package);
-        if is_excluded || found.contains(&package) {
+        if excludes(root, workspace, &package) || found.contains(&package) {
             continue;
         }
         let manifest =

@@ -1167,7 +1167,7 @@ impl ModuleTree {
     }
 }
 // Extension trait for Path normalization
-pub(crate) trait PathNormalize {
+pub trait PathNormalize {
     fn normalize(&self) -> PathBuf;
 }
 

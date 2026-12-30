@@ -59,7 +59,8 @@ pub async fn run(
     };
     progress_tx.send(state.clone())?;
 
-    while let Some(batch) = indexer_task.next_batch(num_not_proc).await? {
+    let mut pending = indexer_task.db.list_pending()?.into_iter();
+    while let Some(batch) = indexer_task.next_batch(&mut pending)? {
         // time::sleep(Duration::from_millis(500)).await;
         // state.recent_processed = 0;
         let node_count = batch.iter().fold(0, |acc, b| acc + b.v.len());

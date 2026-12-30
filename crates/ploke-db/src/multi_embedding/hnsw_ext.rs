@@ -14,6 +14,7 @@ use crate::{
     multi_embedding::{
         db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt},
         schema::{EmbeddingSetExt, EmbeddingVector},
+        vector_index::VectorIndex,
     },
     result::get_pos,
 };
@@ -101,46 +102,12 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
     fn create_embedding_index(&self, embedding_set: &EmbeddingSet) -> Result<(), DbError> {
         self.ensure_embedding_relation(embedding_set)?;
 
-        let rel_name = embedding_set.rel_name.as_ref().replace('-', "_");
-        let hnsw_suffix = HNSW_SUFFIX;
-
-        let hnsw_index_rel_name = embedding_set.hnsw_rel_name();
-        let dim = embedding_set.dims();
-
         // Only skip creation if the HNSW index relation already exists.
-        if self
-            .is_hnsw_index_registered(embedding_set)
-            .map_err(|e| DbError::Cozo(e.to_string()))?
-        {
+        if self.is_hnsw_index_registered(embedding_set)? {
             return Ok(());
         }
-        tracing::info!(target: "cozo-script",
-            "create new relation: '{hnsw_index_rel_name}'\nrel_name = '{rel_name}'\nhnsw_suffix = '{hnsw_suffix}'",
-        );
-        let script = format!(
-            r#"
-::hnsw create {hnsw_index_rel_name} {{
-    fields: [vector],
-    dim: {dim},
-    dtype: F32,
-    m: 32,
-    ef_construction: 200,
-    distance: L2
-}}
-"#
-        );
-
-        tracing::debug!(target: "cozo-script", "create_embedding_index script:\n{script}");
-
-        self.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)
-            .map(|_| ())
-            .map_err(|err| {
-                tracing::error!(
-                    target: "cozo-script",
-                    "create_embedding_index error: {err}; script:\n{script}"
-                );
-                DbError::Cozo(err.to_string())
-            })
+        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
+        index.create(embedding_set.dims())
     }
 
     fn hnsw_neighbors_for_type(
@@ -151,7 +118,6 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
         ef: usize,
     ) -> Result<Vec<(Uuid, String, DataValue)>, ploke_error::Error> {
         let rel_name = node_type.relation_str();
-        let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
 
         let mut params = BTreeMap::new();
         params.insert("k".into(), DataValue::from(k as i64));
@@ -161,30 +127,21 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
             DataValue::from(embedding_set.hash_id().into_inner() as i64),
         );
 
+        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
+        let near = index.rule_of_neighbors("near", "ef: $ef,");
         let script = format!(
             r#"
+{near}
 ?[result_id, name, distance] :=
-    *{embed_rel}{{ node_id: id, vector: v, embedding_set_id: set_id @ 'NOW' }},
-    set_id = $embedding_set_id,
-    ~{embed_rel}{hnsw_suffix}{{ node_id: result_id, embedding_set_id: idx_set |
-        query: v,
-        k: $k,
-        ef: $ef,
-        bind_distance: distance
-    }},
-    idx_set = $embedding_set_id,
+    near[result_id, distance],
     *{rel_name}{{ id: result_id, name @ 'NOW' }}
-"#,
-            embed_rel = embed_rel,
-            hnsw_suffix = HNSW_SUFFIX,
-            rel_name = rel_name,
+"#
         );
 
         tracing::debug!(
             target: "cozo-script",
             script = %script,
             rel = %rel_name,
-            embed_rel = %embed_rel,
             k,
             ef,
             set_id = embedding_set.hash_id().into_inner()
@@ -196,7 +153,7 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
                     target: "cozo-script",
                     "hnsw_neighbors_for_type error: {err}; script:\n{script}"
                 );
-                if err.to_string().contains("hnsw_idx") {
+                if !self.is_hnsw_index_registered(embedding_set)? {
                     Err(ploke_error::Error::Warning(
                         ploke_error::WarningError::PlokeDb(err.to_string()),
                     ))
@@ -272,29 +229,19 @@ impl HnswExt for cozo::Db<cozo::MemStorage> {
             ""
         };
 
-        let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
-        let radius_clause = if radius.is_some() {
-            ",\n        radius: $radius,"
+        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
+        let radius_setting = if radius.is_some() {
+            "radius: $radius,"
         } else {
-            ","
+            ""
         };
         let index_rules = kinds
             .iter()
             .map(|kind| kind.ef.max(k))
             .unique()
             .map(|ef| {
-                format!(
-                    r#"
-from_index_{ef}[node_id, distance] :=
-    ~{embed_rel}{HNSW_SUFFIX}{{ node_id, embedding_set_id: set_id |
-        query: vec($vector_query),
-        k: $k,
-        ef: {ef}{radius_clause}
-        bind_distance: distance
-    }},
-    set_id = $embedding_set_id
-"#
-                )
+                let settings = format!("ef: {ef}, {radius_setting}");
+                index.rule_of_nearest(&format!("from_index_{ef}"), &settings)
             })
             .join("");
         let hit_rules = kinds
@@ -331,7 +278,7 @@ wanted[id] := hit[id, distance, kind]
         let query_result = match self.run_script(&script, params, ScriptMutability::Immutable) {
             Ok(rows) => Ok(QueryResult::from(rows)),
             Err(err) => {
-                if err.to_string().contains("hnsw_idx") {
+                if !self.is_hnsw_index_registered(embedding_set)? {
                     Err(ploke_error::Error::Warning(
                         ploke_error::WarningError::PlokeDb(err.to_string()),
                     ))
@@ -465,7 +412,7 @@ pub(crate) use tests::init_tracing_once;
 mod tests {
     use std::{
         cell::RefCell,
-        collections::{BTreeMap, HashSet},
+        collections::{BTreeMap, BTreeSet, HashSet},
         sync::{Arc, Once},
     };
 
@@ -762,27 +709,7 @@ mod tests {
             .map_err(DbError::from)?;
 
         // Create the HNSW index and query neighbors.
-        // Create HNSW index manually to capture parse errors.
-        let rel_name_index = embedding_set.rel_name.as_ref().replace('-', "_");
-        let index_script = format!(
-            r#"
-::hnsw create {rel_name}{hnsw_suffix} {{
-    fields: [vector],
-    dim: {dim},
-    dtype: F32,
-    m: 32,
-    ef_construction: 200,
-    distance: L2
-}}
-"#,
-            rel_name = rel_name_index,
-            hnsw_suffix = HNSW_SUFFIX,
-            dim = embedding_set.dims()
-        );
-        db.run_script(&index_script, BTreeMap::new(), ScriptMutability::Mutable)
-            .unwrap_or_else(|e| {
-                panic!("failed to create hnsw index: {e}\nscript:\n{index_script}")
-            });
+        db.create_embedding_index(&embedding_set)?;
 
         let db_res = db.is_hnsw_index_registered(&embedding_set)?;
         info!(is_hnsw_index_registered_after = ?db_res);
@@ -793,7 +720,6 @@ mod tests {
 
         // Manually run the neighbors script to surface parser errors directly.
         let rel_name = NodeType::Function.relation_str();
-        let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
         let mut params = BTreeMap::new();
         params.insert("k".into(), DataValue::from(2i64));
         params.insert("ef".into(), DataValue::from(10i64));
@@ -801,23 +727,15 @@ mod tests {
             "embedding_set_id".into(),
             DataValue::from(embedding_set.hash_id().into_inner() as i64),
         );
+        let near = VectorIndex::of(&db, embedding_set.rel_name.as_ref())
+            .rule_of_neighbors("near", "ef: $ef,");
         let script = format!(
             r#"
+{near}
 ?[result_id, name, distance] :=
-    *{embed_rel}{{ node_id: id, vector: v, embedding_set_id: set_id @ 'NOW' }},
-    set_id = $embedding_set_id,
-    ~{embed_rel}{hnsw_suffix}{{ node_id: result_id, embedding_set_id: idx_set |
-        query: v,
-        k: $k,
-        ef: $ef,
-        bind_distance: distance
-    }},
-    idx_set = $embedding_set_id,
+    near[result_id, distance],
     *{rel_name}{{ id: result_id, name @ 'NOW' }}
-"#,
-            embed_rel = embed_rel,
-            hnsw_suffix = HNSW_SUFFIX,
-            rel_name = rel_name
+"#
         );
         let rows = match db.run_script(&script, params, ScriptMutability::Immutable) {
             Ok(r) => r,
@@ -851,44 +769,7 @@ mod tests {
         db.create_embedding_index(&embedding_set)?;
         tracing::info!(target: "cozo-script", "invoke hnsw_neighbors_for_type");
 
-        let neighbors = match db.hnsw_neighbors_for_type(NodeType::Function, &embedding_set, 2, 10)
-        {
-            Ok(n) => n,
-            Err(err) => {
-                // Mirror the method's script so failures print a runnable query.
-                let rel_name = NodeType::Function.relation_str();
-                let embed_rel = embedding_set.rel_name.as_ref().replace('-', "_");
-                let mut params = BTreeMap::new();
-                params.insert("k".into(), DataValue::from(2i64));
-                params.insert("ef".into(), DataValue::from(10i64));
-                params.insert(
-                    "embedding_set_id".into(),
-                    DataValue::from(embedding_set.hash_id().into_inner() as i64),
-                );
-                let script = format!(
-                    r#"
-?[result_id, name, distance] :=
-    *{embed_rel}{{ node_id: id, vector: v, embedding_set_id: set_id @ 'NOW' }},
-    set_id = $embedding_set_id,
-    ~{embed_rel}{hnsw_suffix}{{ node_id: result_id, embedding_set_id: idx_set |
-        query: v,
-        k: $k,
-        ef: $ef,
-        bind_distance: distance
-    }},
-    idx_set = $embedding_set_id,
-    *{rel_name}{{ id: result_id, name @ 'NOW' }}
-"#,
-                    embed_rel = embed_rel,
-                    hnsw_suffix = HNSW_SUFFIX,
-                    rel_name = rel_name
-                );
-                let manual = db.run_script(&script, params, ScriptMutability::Immutable);
-                panic!(
-                    "hnsw_neighbors_for_type failed: {err:?}\nscript:\n{script}\nmanual run result: {manual:?}"
-                );
-            }
-        };
+        let neighbors = db.hnsw_neighbors_for_type(NodeType::Function, &embedding_set, 2, 10)?;
 
         let seeded: HashSet<Uuid> = seeded_ids.into_iter().collect();
         assert!(
@@ -1037,6 +918,143 @@ mod tests {
         Ok(())
     }
 
+    /// The items that the index alone finds for a vector, with a distance of nearly 0.
+    fn equal_items(db: &Database, set: &EmbeddingSet, vector: &[f64]) -> BTreeSet<Uuid> {
+        let index = VectorIndex::of(db, set.rel_name.as_ref());
+        let rule = index.rule_of_nearest("near", "ef: 160, radius: 0.01,");
+        let query = vector.iter().map(|part| *part as f32).collect();
+        let params = BTreeMap::from([
+            ("k".to_string(), DataValue::from(160)),
+            (
+                "vector_query".to_string(),
+                <Database as HnswExt>::vec_to_param(query),
+            ),
+            (
+                "embedding_set_id".to_string(),
+                DataValue::from(set.hash_id().into_inner() as i64),
+            ),
+        ]);
+        let script = format!("{rule}\n?[node_id] := near[node_id, distance]");
+        let found = db.run_script(&script, params, ScriptMutability::Immutable);
+        let rows = found.expect("the index is searched").rows;
+        rows.iter().map(|row| to_uuid(&row[0]).unwrap()).collect()
+    }
+
+    /// Cozo links equal vectors to each other only, 64 at most for each. When every item had a place of its own in
+    /// the index, a larger group was an island: what was added near it got no link that led to it.
+    #[test]
+    fn equal_vectors_do_not_hide_other_items() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let set = db.with_active_set(|set| set.clone())?;
+        let dims = set.dims() as usize;
+        let own_vector = |place: usize| {
+            let mut vector = vec![0.1; dims];
+            vector[place] = 1.0;
+            vector
+        };
+        let equal: BTreeSet<_> = (0..200).map(|_| Uuid::new_v4()).collect();
+        let others: Vec<_> = (0..5).map(|at| (Uuid::new_v4(), own_vector(at))).collect();
+        let write = |vectors: Vec<(Uuid, Vec<f64>)>| {
+            EmbeddingExt::update_embeddings_batch(&db, vectors, &set)
+        };
+        let check = |step: &str| {
+            assert_eq!(equal_items(&db, &set, &vec![0.1; dims]), equal, "{step}");
+            for (id, vector) in &others {
+                assert_eq!(equal_items(&db, &set, vector), [*id].into(), "{step}");
+            }
+        };
+
+        db.create_embedding_index(&set)?;
+        write(equal.iter().map(|id| (*id, vec![0.1; dims])).collect())?;
+        write(others.clone())?;
+        check("written to an index");
+
+        VectorIndex::of(&db, set.rel_name.as_ref()).remove()?;
+        db.create_embedding_index(&set)?;
+        check("indexed at once");
+        Ok(())
+    }
+
+    /// The index holds what the current embeddings give, whichever way it came about.
+    fn assert_index_follows(db: &Database, set: &EmbeddingSet, step: &str) {
+        let table = set.rel_name.as_ref();
+        let read = |script: String| -> BTreeSet<Vec<DataValue>> {
+            let rows = db.raw_query(&script).expect("rows").rows;
+            rows.into_iter().collect()
+        };
+        let current = read(format!(
+            "?[node_id, vector] := *{table}{{ node_id, vector @ 'NOW' }}"
+        ));
+        for by in ["items", "places"] {
+            let held = read(format!(
+                "?[node_id, vector] := *{table}_distinct_{by}{{ node_id, vector_id }}, *{table}_distinct{{ vector_id, vector }}"
+            ));
+            assert_eq!(held, current, "{step}, {by}");
+        }
+        let vectors = read(format!("?[vector] := *{table}{{ vector @ 'NOW' }}"));
+        let distinct = read(format!("?[vector] := *{table}_distinct{{ vector }}"));
+        assert_eq!(distinct, vectors, "{step}");
+        let ids = read(format!("?[id] := *{table}_distinct{{ vector_id: id }}"));
+        assert_eq!(ids.len(), vectors.len(), "{step}");
+        let indexed = read(format!(
+            "?[id] := *{table}_distinct:hnsw_idx{{ layer: 0, fr_vector_id: id }}"
+        ));
+        assert_eq!(indexed, ids, "{step}");
+    }
+
+    #[test]
+    fn a_vector_stays_as_long_as_an_item_has_it() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let set = db.with_active_set(|set| set.clone())?;
+        db.create_embedding_index(&set)?;
+        let [a, b, c] = [1, 2, 3].map(Uuid::from_u128);
+        let write = |items: &[(Uuid, f64)]| {
+            let vector = |value| vec![value; set.dims() as usize];
+            let items = items.iter().map(|(id, value)| (*id, vector(*value)));
+            EmbeddingExt::update_embeddings_batch(&db, items.collect(), &set)
+        };
+        let found = |value: f64| equal_items(&db, &set, &vec![value; set.dims() as usize]);
+
+        write(&[(a, 0.5), (b, 0.5)])?;
+        assert_index_follows(&db, &set, "one vector for two items");
+        assert_eq!(found(0.5), [a, b].into());
+
+        write(&[(a, 0.7), (c, 0.7)])?;
+        assert_index_follows(&db, &set, "an item changes its vector");
+        assert_eq!((found(0.5), found(0.7)), ([b].into(), [a, c].into()));
+
+        write(&[(a, 0.7)])?;
+        assert_index_follows(&db, &set, "the same again");
+
+        write(&[(b, 0.7)])?;
+        assert_index_follows(&db, &set, "nobody has the first vector now");
+        assert_eq!((found(0.5), found(0.7)), ([].into(), [a, b, c].into()));
+        Ok(())
+    }
+
+    #[test]
+    fn an_item_is_not_found_by_a_vector_that_was_replaced() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.create_embedding_index(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let rows = db
+            .raw_query("?[id] := *function{ id @ 'NOW' } :limit 1")?
+            .rows;
+        let id = to_uuid(&rows[0][0])?;
+        db.update_embeddings_batch(vec![(id, vec![0.1; dims])])?;
+        db.update_embeddings_batch(vec![(id, vec![0.9; dims])])?;
+
+        let search = |query: f32| {
+            let scope = RetrievalScope::LoadedWorkspace;
+            let (function, query) = (NodeType::Function, vec![query; dims]);
+            db.search_similar_for_set(&embedding_set, function, scope, query, 3, 10, 3, Some(0.5))
+        };
+        assert_eq!(search(0.9)?.len(), 1);
+        assert_eq!(search(0.1)?.len(), 0);
+        Ok(())
+    }
+
     #[test]
     fn search_similar_for_set_specific_crate_scope_filters_before_limit() -> Result<(), Error> {
         let db = load_workspace_fixture_db()?;
@@ -1046,20 +1064,11 @@ mod tests {
         let [(root_id, root_namespace), (nested_id, nested_namespace)] =
             workspace_fixture_function_rows(&db)?;
 
-        let exact_match = embedding_set
-            .new_vector_with_node(root_id, vec![0.0; embedding_set.dims() as usize])
-            .into_cozo_datavalue();
-        let in_scope_match = embedding_set
-            .new_vector_with_node(nested_id, vec![0.1; embedding_set.dims() as usize])
-            .into_cozo_datavalue();
-        let mut params = BTreeMap::new();
-        params.insert(
-            "updates".to_string(),
-            DataValue::List(vec![exact_match, in_scope_match]),
-        );
-        let put_vectors = embedding_set.script_put_vector_with_param_batch();
-        db.run_script(&put_vectors, params, ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        let dims = embedding_set.dims() as usize;
+        db.update_embeddings_batch(vec![
+            (root_id, vec![0.0; dims]),
+            (nested_id, vec![0.1; dims]),
+        ])?;
         db.create_embedding_index(&embedding_set)?;
 
         let unscoped = db.search_similar_for_set(
