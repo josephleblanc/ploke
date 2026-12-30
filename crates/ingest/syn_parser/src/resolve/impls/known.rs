@@ -20,6 +20,7 @@ use crate::resolve::unresolved::BUILTIN_TYPES;
 
 mod file;
 mod index;
+mod items;
 mod make;
 mod names;
 mod stored;
@@ -40,7 +41,7 @@ const PRELUDE: &str = "marker::Copy marker::Send marker::Sized marker::Sync mark
     iter::DoubleEndedIterator iter::ExactSizeIterator iter::FromIterator future::Future future::IntoFuture";
 
 /// `ints! { impl Debug for N {} }` stands for one impl for each of these types.
-const LISTS: [(&str, &str); 12] = [
+const LISTS: [(&str, &str); 13] = [
     (
         "bits",
         "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize bool",
@@ -56,6 +57,7 @@ const LISTS: [(&str, &str); 12] = [
         "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize",
     ),
     ("floats", "f16 f32 f64 f128"),
+    ("shown_floats", "f16 f32 f64"),
     (
         "numbers",
         "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f16 f32 f64 f128",
@@ -289,6 +291,9 @@ pub(super) struct Known {
     /// The name of each parameter, by the number in [`ParamKey::Std`].
     params: List<String>,
 }
+
+/// The release of Rust that `std_items.rs` describes.
+pub(super) const RELEASE: &str = "1.101.0";
 
 pub(super) fn known() -> &'static Known {
     &KNOWN

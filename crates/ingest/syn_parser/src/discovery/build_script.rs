@@ -592,10 +592,16 @@ pub(crate) fn compiler_of(workspace: &Path) -> Option<String> {
     folders.ok()?.of_compiler("rustc ")
 }
 
+/// The release of Rust of the last build in `workspace`, such as `1.101.0`.
+pub(crate) fn release_of(workspace: &Path) -> Option<String> {
+    let compiler = compiler_of(workspace)?;
+    compiler.split(' ').next().map(str::to_string)
+}
+
 /// The compiler of the last build in `workspace`, if it has the release of Rust whose macros and derives `ploke_mbe` knows.
 /// Those of another one can make something else.
 pub(crate) fn known_rustc(workspace: &Path) -> Option<ComparedRustc> {
-    ComparedRustc::find(&compiler_of(workspace)?)
+    ComparedRustc::find(&release_of(workspace)?)
 }
 
 /// `$CARGO_HOME`, or `.cargo` in the home folder.

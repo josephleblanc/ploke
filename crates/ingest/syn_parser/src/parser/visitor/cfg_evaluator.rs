@@ -400,11 +400,7 @@ fn enabled_features(
                 queue.push("default");
             }
         }
-        AskedFeatures::All => {
-            let optional = dependencies.names().map(String::as_str);
-            let optional = optional.filter(|name| has_implicit_feature(table, dependencies, name));
-            queue.extend(table.keys().map(String::as_str).chain(optional));
-        }
+        AskedFeatures::All => queue.extend(all_features(table, dependencies).map(String::as_str)),
     }
     while let Some(name) = queue.pop() {
         if !enabled.insert(name.to_string()) {
@@ -431,10 +427,10 @@ fn enabled_features(
 pub(crate) fn all_features<'a>(
     table: &'a Features,
     dependencies: &'a Dependencies,
-) -> impl Iterator<Item = String> + 'a {
+) -> impl Iterator<Item = &'a String> {
     let optional = dependencies.names();
     let optional = optional.filter(|name| has_implicit_feature(table, dependencies, name));
-    table.keys().chain(optional).map(|name| name.to_string())
+    table.keys().chain(optional)
 }
 
 /// An optional dependency is also a feature, unless the feature table refers to it with `dep:`.

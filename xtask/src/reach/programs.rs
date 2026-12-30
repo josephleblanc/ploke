@@ -135,7 +135,7 @@ fn in_file(
         let folder = tempfile::tempdir().map_err(|e| failed(name, e))?;
         write_case(folder.path(), files).map_err(|e| failed(name, e))?;
         let target = folder.path().join("target");
-        let built = std::fs::create_dir_all(&target);
+        let built = std::fs::create_dir(&target);
         let built = built.and_then(|()| std::fs::write(target.join(".rustc_info.json"), BUILT));
         built.map_err(|e| failed(name, e))?;
         let opens_door = *truth

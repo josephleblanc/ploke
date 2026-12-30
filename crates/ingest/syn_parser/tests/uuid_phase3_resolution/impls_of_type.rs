@@ -795,3 +795,20 @@ pub struct Ask0 where Gen<Lamp>: Shine; pub struct Ask1 where Both<Lamp>: Shine;
         );
     }
 }
+
+/// Why `Unit` is not known is kept for all questions. The unknowns of the question that found it mean nothing in the next one.
+#[test]
+fn a_kept_reason_has_no_unknowns_of_another_question() {
+    let lib = "pub trait Shine {} pub trait Shape { type Unit; }
+impl<I, T> Shape for I where I: http::Give<Item = T>, T: Shine { type Unit = T; }
+pub struct Ask where <http::Uri as Shape>::Unit: Shine;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let OrdinaryTypeDefId::Struct(id) = item(&graph, "Ask") else {
+        panic!("not a struct");
+    };
+    let goals = impls.asked_by(id.into()).expect("bounds");
+    let first = impls.hold(&[], &goals).expect("an answer");
+    assert!(first.is_err(), "{first:?}");
+    assert_eq!(impls.hold(&[], &goals).expect("an answer"), first);
+}

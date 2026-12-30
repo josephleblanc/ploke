@@ -480,7 +480,15 @@ impl Meant {
         }
         let name = definition.name();
         let known = match kind {
-            NameKind::Bang => BuiltIn::from_name(name).map(Self::BuiltIn),
+            NameKind::Bang => {
+                let standard = || {
+                    Self::Elsewhere(Elsewhere::StandardMacro {
+                        package: "core".to_string(),
+                        name: name.to_string(),
+                    })
+                };
+                Some(BuiltIn::from_name(name).map_or_else(standard, Self::BuiltIn))
+            }
             NameKind::Derive => BuiltinDerive::from_name(name)
                 .map(|derive| Self::Elsewhere(Elsewhere::Derive(derive))),
             NameKind::Attribute => None,

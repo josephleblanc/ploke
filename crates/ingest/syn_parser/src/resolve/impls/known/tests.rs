@@ -11,12 +11,12 @@ use super::super::{
     solve::Solver,
     ty::{Arg, Const},
 };
-use super::{Home, Known, KnownType, Unfit, stored::VERSION};
+use super::{Home, Known, KnownType, Unfit, file::FORM};
 use crate::{
     parser::{
         graph::GraphAccess,
         std_source::{
-            StdSource, StdVersion,
+            LINKED, StdSource, StdVersion,
             md5::md5,
             tests::{small, whole},
         },
@@ -25,11 +25,14 @@ use crate::{
 };
 
 mod given;
+mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
         ("core", include_str!("small/core.rs")),
         ("alloc", include_str!("small/alloc.rs")),
+        ("libc", include_str!("small/libc.rs")),
+        ("hashbrown", include_str!("small/hashbrown.rs")),
         ("std", include_str!("small/std.rs")),
     ])
 }
@@ -40,14 +43,20 @@ static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
 });
 
 fn record_of(source: &StdSource) -> StdRecord {
-    let packages = ["core", "alloc", "std"].map(|name| {
+    let names = source.packages().expect("the manifest of `std`");
+    // One that the reader takes in, and that is not in `small`, would change files without giving them another name.
+    let linked = names.iter().filter(|name| LINKED.contains(name));
+    assert_eq!(linked.count(), LINKED.len(), "{names:?}");
+    let packages = names.into_iter().map(|name| {
         let package = source.read(name);
         package.unwrap_or_else(|error| panic!("{error}")).output
     });
-    let sources = packages.each_ref().map(|output| {
+    let packages: Vec<_> = packages.collect();
+    let sources = packages.iter().map(|output| {
         let graph = output.merged_graph.as_ref().expect("a graph");
         (graph, &output.module_trees[..])
     });
+    let sources: Vec<_> = sources.collect();
     StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -65,7 +74,7 @@ fn with_types_and(
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = format!(
-        "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nother = \"1\""
+        "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nother = \"1\"\nhashbrown = \"0.15\""
     );
     std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
     let asks = types.iter().enumerate();
@@ -352,6 +361,49 @@ fn traits_with_impls_of_the_compiler_stay_open() {
     });
 }
 
+/// What is in a `HashMap` is a type of `hashbrown`. Code can only name that of the package that it asks for itself.
+#[test]
+fn a_package_inside_of_std_is_read_but_has_no_name() {
+    let library = "use std::collections::HashMap;\n\
+        pub fn held<T>() where HashMap<u8, *const u8>: Send {}\npub fn free<T>() where HashMap<u8, u8>: Send {}";
+    with_types(
+        "2021",
+        library,
+        &["hashbrown::HashMap<u8, u8>"],
+        |impls, types| {
+            let holds = |name: &str| {
+                let own = impls.functions.values().find(|node| node.name == name);
+                let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+                impls.hold(&[], &site.expect("a site").known()[1..])
+            };
+            assert!(matches!(holds("held"), Ok(Ok(false))));
+            assert!(matches!(holds("free"), Ok(Ok(true))));
+            assert!(!matches!(types[0], Ty::Item(..)), "{:?}", types[0]);
+        },
+    );
+}
+
+/// The macro of `libc` writes the derive with its path.
+#[test]
+fn a_type_of_libc_inside_of_std_is_known() {
+    let library = "use std::{process::Command, time::SystemTime};\n\
+        pub fn sent() where SystemTime: Send {}\npub fn copied() where SystemTime: Copy {}\n\
+        pub fn started() where Command: Send {}";
+    with_types("2021", library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            let site = site.expect("a site");
+            impls.hold(&[], site.known())
+        };
+        assert!(matches!(holds("sent"), Ok(Ok(true))), "{:?}", holds("sent"));
+        assert!(matches!(holds("copied"), Ok(Ok(true))));
+        // A `pid_t`, which is a `c_int` of `core` under its other name
+        let started = holds("started");
+        assert!(matches!(started, Ok(Ok(true))), "{started:?}");
+    });
+}
+
 /// `PhantomData<T>` has no field, but is `Send` only if `T` is.
 #[test]
 fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
@@ -369,17 +421,15 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
     });
 }
 
-/// If this fails, the record of the same source has another content or form than before. Then files that were made before
-/// must not be used any more: increase `VERSION` in `stored.rs`, and put the new sum here. If only the small source in
-/// `small/` has changed, the version stays.
+/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
+/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
+/// each kind of type.
 #[test]
-fn a_record_of_another_form_has_another_version() {
-    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
-    let sum: String = md5(&bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_eq!((VERSION, &sum[..]), (3, "a3954a53f140d0e8d2100940dbe003df"));
+fn a_record_of_another_form_has_another_name() {
+    let mut all = include_bytes!("stored.rs").to_vec();
+    all.extend(SMALL.0.to_bytes().expect("only items of `std`"));
+    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(FORM, sum);
 }
 
 #[test]
@@ -407,12 +457,13 @@ fn a_file_that_does_not_fit_is_not_used() {
     assert!(again.is_ok());
 
     // One bit, a part that is missing, and the file of another version under this name
-    let path = cache.join(format!("1.2.3-abc-x86-{VERSION}"));
+    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
     let good = std::fs::read(&path).expect("the file");
     let mut changed = good.clone();
     *changed.last_mut().expect("a byte") ^= 1;
-    let other = String::from_utf8_lossy(&good[..20]).replace("1.2.3", "1.2.4");
-    let other = [other.as_bytes(), &good[20..]].concat();
+    let other = String::from_utf8_lossy(&good[..60]).replace("1.2.3", "1.2.4");
+    let other = [other.as_bytes(), &good[60..]].concat();
+    assert!(other != good);
     for bad in [
         &changed[..],
         &good[..good.len() - 1],

@@ -192,14 +192,6 @@ fn read_uses(list: &DataValue) -> Result<Vec<Use<'_>>, TransformError> {
     uses.collect()
 }
 
-/// `["str", "len"]` in `std::primitive::str::len`, which is meant if no glob import brings in a `str` that has a `len`.
-fn in_built_in(path: &[String]) -> Option<&[String]> {
-    match path {
-        [std, primitive, names @ ..] if std == "std" && primitive == "primitive" => Some(names),
-        _ => None,
-    }
-}
-
 fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {
     let path = one.to.get_slice().ok_or_else(|| unreadable("a path"))?;
     let path = path.iter().map(|name| name.get_str().map(str::to_string));

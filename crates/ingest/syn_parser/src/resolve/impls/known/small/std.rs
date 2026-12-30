@@ -9,6 +9,12 @@ pub mod alloc {
     pub use alloc_crate::alloc::*;
 }
 
+pub mod collections {
+    pub struct HashMap<K, V> {
+        base: hashbrown::HashMap<K, V>,
+    }
+}
+
 pub mod process {
     use crate::{io, path::Path, sys::Pid};
     pub struct Command {
@@ -28,7 +34,16 @@ pub mod process {
 }
 
 mod sys {
-    pub struct Pid(i32);
+    pub struct Pid(libc::pid_t);
+    #[derive(Copy, Clone)]
+    pub struct Time {
+        t: libc::timespec,
+    }
+}
+
+pub mod time {
+    #[derive(Copy, Clone)]
+    pub struct SystemTime(crate::sys::Time);
 }
 
 pub mod path {

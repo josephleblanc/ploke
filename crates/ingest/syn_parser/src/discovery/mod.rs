@@ -265,8 +265,15 @@ pub fn run_discovery_phase_with_target(
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
         let texts = texts.chain(&compiler);
-        let is_known = build_script::known_rustc(builds_in).is_some().to_string();
-        let texts = texts.chain([&is_known]);
+        // The macros and the list of `std` are those of one release. What is stored names another one only as another.
+        let release = build_script::release_of(builds_in);
+        let standard = match release.as_deref() {
+            Some(ploke_mbe::STANDARD_RELEASE) => "true",
+            Some(_) => "other",
+            None => "false",
+        };
+        let standard = standard.to_string();
+        let texts = texts.chain([&standard]);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
@@ -285,6 +292,7 @@ pub fn run_discovery_phase_with_target(
             packages: None,
             unread_files: Vec::new(),
             features_in_build: None,
+            release,
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -520,6 +528,7 @@ pub(crate) fn library_context(
         packages: None,
         unread_files: Vec::new(),
         features_in_build: None,
+        release: build_script::release_of(builds_in),
         features,
         dependencies,
         dev_dependencies,

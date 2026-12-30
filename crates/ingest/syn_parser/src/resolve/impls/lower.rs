@@ -23,7 +23,7 @@ use crate::{
         },
         types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
     },
-    resolve::unresolved::{BUILTIN_TYPES, UnresolvedType},
+    resolve::unresolved::{BUILTIN_TYPES, Cause, UnresolvedType},
 };
 
 /// Something that has to be worked out for something else. rustc refuses an item that needs itself for that (E0391), so in
@@ -410,7 +410,13 @@ impl<'a> Links<'a> {
         let Some(missed) = self.unlinked.get(&any) else {
             return Ok(Ty::Open(Some(any.into())));
         };
-        if matches!(missed.cause, crate::resolve::unresolved::Cause::Builtin) {
+        let is_built_in = match (&missed.cause, &missed.outside[..]) {
+            (Cause::Builtin, _) => true,
+            // Its own path alone is left: no other package has a type of this name.
+            (Cause::MaybeBuiltin, [_]) => true,
+            _ => false,
+        };
+        if is_built_in {
             let name = node.path.last().map(String::as_str);
             let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
             return Ok(name.map_or(Ty::Open(Some(any.into())), Ty::Builtin));
