@@ -7,7 +7,7 @@
 //! with versions that are not on disk. Then it is the highest version on disk that the manifest takes, and what
 //! its macros make is marked as a guess.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,6 +56,13 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
+
+/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnreadFile {
+    pub path: PathBuf,
+    pub error: String,
+}
 
 /// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
 /// holds this. It has the packages of the last scan only, so another workspace replaces them.
@@ -185,7 +192,7 @@ impl Root {
 pub(crate) struct Packages {
     cargo_home: Option<PathBuf>,
     root: Root,
-    lock: OnceLock<Lock>,
+    lock: OnceLock<Result<Lock, UnreadFile>>,
     build: OnceLock<Build>,
     /// By name, those of the registries.
     on_disk: OnceLock<HashMap<String, Vec<(Version, PathBuf)>>>,
@@ -335,7 +342,7 @@ impl Package {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Dependency {
     pub kind: DependencyKind,
-    /// In the source: `md_5`, or the new name if the manifest gives one.
+    /// In the source: `md5`, the name of the library, or the new name if the manifest gives one.
     pub name: String,
     /// In its own manifest: `md-5`.
     pub package: String,
@@ -644,7 +651,7 @@ impl Packages {
     ) -> Option<&Locked> {
         let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
         let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
-        self.lock().find(name, dependent, takes)
+        self.lock().as_ref().ok()?.find(name, dependent, takes)
     }
 
     pub(super) fn has_lock(&self) -> bool {
@@ -667,7 +674,8 @@ impl Packages {
         let mut reached = HashSet::new();
         while let Some(package) = open.pop() {
             if !reached.contains(&package) {
-                open.extend(self.lock().needs_of(&package.0, &package.1));
+                let lock = self.lock().iter();
+                open.extend(lock.flat_map(|lock| lock.needs_of(&package.0, &package.1)));
                 reached.insert(package);
             }
         }
@@ -706,6 +714,25 @@ impl Packages {
         })
     }
 
+    /// `library_names` of `context` for the dependencies without a `path`.
+    pub(crate) fn library_names(&self, context: &CrateContext) -> BTreeMap<String, String> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map().iter();
+        let all = normal.chain(context.dev_dependencies.inner_map());
+        // A name that the manifest gives counts for all.
+        let own = all.filter(|(_, spec)| spec.package().is_none() && spec.path().is_none());
+        let names = own.filter_map(|(key, spec)| {
+            let source = self.source_of(key, spec, &dependent)?;
+            let name = self.build().library(&source.folder)?;
+            (name != key.replace('-', "_")).then(|| (key.clone(), name.to_string()))
+        });
+        names.collect()
+    }
+
     /// What the manifest of `context` depends on.
     pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
         let dependent = Dependent {
@@ -724,7 +751,7 @@ impl Packages {
             let folder = folder.filter(|source| !source.is_guess);
             Dependency {
                 kind,
-                name: name.replace('-', "_"),
+                name: context.name_in_source(name),
                 package: package.to_string(),
                 requirement: spec.requirement().map(str::to_string),
                 locked: locked.map(|locked| locked.version.clone()),
@@ -743,12 +770,25 @@ impl Packages {
         all
     }
 
-    fn lock(&self) -> &Lock {
+    fn lock(&self) -> &Result<Lock, UnreadFile> {
         self.lock.get_or_init(|| {
-            let text = self.root.lock_file.as_ref().map(std::fs::read_to_string);
-            let lock = text.and_then(|text| toml::from_str(&text.ok()?).ok());
-            Lock::with_index(lock.unwrap_or_default())
+            let Some(path) = &self.root.lock_file else {
+                return Ok(Lock::default());
+            };
+            let unread = |error: String| UnreadFile {
+                path: path.clone(),
+                error,
+            };
+            let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
+            let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;
+            Ok(lock.with_index())
         })
+    }
+
+    /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
+    pub(crate) fn unread_files(&self) -> Vec<UnreadFile> {
+        let lock = self.lock().as_ref().err().into_iter();
+        lock.chain(&self.build().unread).cloned().collect()
     }
 
     fn on_disk(&self) -> &HashMap<String, Vec<(Version, PathBuf)>> {

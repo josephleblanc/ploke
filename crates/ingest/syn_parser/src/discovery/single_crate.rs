@@ -16,12 +16,13 @@
 use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::build_script::{BuildScript, ScriptGap, absolute};
+use crate::parser::UnreadFile;
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -632,6 +633,12 @@ pub struct CrateContext {
         reason = "Useful later for resolving dev dependencies"
     )]
     pub dev_dependencies: DevDependencies,
+    /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
+    /// Discovery has those with a `path`, parsing adds the others.
+    pub library_names: BTreeMap<String, String>,
+    /// Files that say which packages the build has and could not be read. Parsing finds them.
+    #[serde(skip)]
+    pub unread_files: Vec<UnreadFile>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
@@ -649,6 +656,12 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// How the source names the dependency that has this key in the manifest.
+    pub fn name_in_source(&self, key: &str) -> String {
+        let library = self.library_names.get(key).cloned();
+        library.unwrap_or_else(|| key.replace('-', "_"))
+    }
+
     /// Adds files that discovery does not list.
     pub(crate) fn read_also(&mut self, files: impl IntoIterator<Item = PathBuf>) {
         let mut files: Vec<_> = files.into_iter().collect();
