@@ -12,7 +12,7 @@ use syn_parser::resolve::unresolved::outside::{
 
 use super::*;
 use crate::schema::packages::{
-    DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideNameSchema,
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideNameSchema,
 };
 use crate::schema::primary_nodes::*;
 
@@ -66,6 +66,22 @@ pub(super) fn transform_dependencies(
             (
                 schema.is_optional().to_string(),
                 dependency.is_optional.into(),
+            ),
+            (
+                schema.features().to_string(),
+                cozo_path(&dependency.features),
+            ),
+        ]);
+        db.put_row(schema.relation, row)?;
+    }
+    let schema = &CrateFeatureSchema::SCHEMA;
+    for feature in context.features().keys() {
+        let row = BTreeMap::from([
+            (schema.owner_id().to_string(), cozo_uuid(context.namespace)),
+            (schema.name().to_string(), feature.as_str().into()),
+            (
+                schema.is_on().to_string(),
+                context.cfg.has_feature(feature).into(),
             ),
         ]);
         db.put_row(schema.relation, row)?;

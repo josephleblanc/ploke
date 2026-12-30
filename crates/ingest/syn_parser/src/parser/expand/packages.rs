@@ -113,6 +113,8 @@ pub struct Dependency {
     /// Where its source is on this machine. `None` if it is not there.
     pub folder: Option<PathBuf>,
     pub is_optional: bool,
+    /// The features that are asked for.
+    pub features: Vec<String>,
 }
 
 /// Those of build scripts are not kept: no build script is parsed.
@@ -272,6 +274,7 @@ impl Packages {
                 },
                 folder: self.folder_of(package, spec, &dependent),
                 is_optional: spec.is_optional() == Some(true),
+                features: spec.features().unwrap_or_default().to_vec(),
             }
         });
         let mut all: Vec<_> = all.collect();

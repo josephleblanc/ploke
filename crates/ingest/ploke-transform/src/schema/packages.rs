@@ -1,6 +1,6 @@
 //! What packages have to do with each other.
 //!
-//! `dependency`, `exported_name`, `exported_more` and `outside_name` are made from one package alone. The links between
+//! `dependency`, `crate_feature`, `exported_name`, `exported_more` and `outside_name` are made from one package alone. The links between
 //! packages, `outside_link` and `outside_gap`, follow from them: see `transform/replace_crate/link.rs`.
 
 use super::*;
@@ -26,6 +26,17 @@ define_schema!(DependencySchema {
     // Where its source is on this machine. Null if it is not there.
     folder: "String?",
     is_optional: "Bool",
+    // The features that are asked for.
+    features: "[String]",
+});
+
+// The features that a crate has. What one that is off would bring is not in the graph. Cargo builds a package with all
+// features that others ask for, ploke reads it with its default ones.
+define_schema!(CrateFeatureSchema {
+    "crate_feature" keyed_by [name],
+    owner_id: "Uuid",
+    name: "String",
+    is_on: "Bool",
 });
 
 // The names of a library that other packages can use: those that are `pub` all the way from the root. One row is the
@@ -88,6 +99,7 @@ define_schema!(OutsideGapSchema {
 
 pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), TransformError> {
     DependencySchema::create_and_insert_schema(db)?;
+    CrateFeatureSchema::create_and_insert_schema(db)?;
     ExportedNameSchema::create_and_insert_schema(db)?;
     ExportedMoreSchema::create_and_insert_schema(db)?;
     OutsideNameSchema::create_and_insert_schema(db)?;

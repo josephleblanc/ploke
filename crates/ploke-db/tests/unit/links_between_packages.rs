@@ -27,13 +27,15 @@ pub mod prelude { pub use crate::light::*; pub use crate::hidden::Cord; }
 #[macro_export]
 macro_rules! light { () => {}; }
 pub mod twice { pub struct Twin; pub fn Twin() {} }
+#[cfg(feature = "extra")]
+pub struct Extra;
 "#;
 
 /// Names of `core-lib` go through this package.
 const MIDDLE: &str = r#"
 pub use core_lib;
 pub use core_lib::light::Color as Hue;
-pub mod all { pub use core_lib::prelude::*; }
+pub mod all { pub use core_lib::prelude::*; pub use core_lib::Extra; }
 pub mod other { pub use serde::*; pub struct Own; }
 pub type Alias = core_lib::Lantern;
 "#;
@@ -49,6 +51,7 @@ use core_lib::light::Wick;
 use core_lib::light::Color::Red;
 use core_lib::light::Absent;
 use renamed::other::Unknown;
+use renamed::all::Extra;
 use serde::Serialize;
 mod inner { pub use core_lib::Shade; }
 use inner::Shade;
@@ -244,6 +247,11 @@ fn expected() -> BTreeSet<(String, String, String)> {
         ("core_lib::light::Color::Red", "Import", "InsideItem"),
         ("renamed::other::Unknown", "Import", "MaybeFromGlob serde"),
         ("serde::Serialize", "Import", "NotStored serde"),
+        (
+            "renamed::all::Extra",
+            "Import",
+            "NotExported core_lib::Extra",
+        ),
         ("serde::Value", "Ordinary", "NotStored serde"),
         // A glob import could have brought these.
         ("core_lib::prelude::Vec", "Ordinary", "StandardLibrary"),
@@ -366,6 +374,23 @@ fn links_follow_when_a_member_is_stored_again() {
     assert_same(outcomes(&db), now);
     assert_like_new(&db, root);
 
+    // `core` gets a feature that is off, and `app` sees that through the one in the middle.
+    let manifest = fs::read_to_string(root.join("core/Cargo.toml")).expect("the manifest");
+    write(
+        root,
+        "core/Cargo.toml",
+        &format!("{manifest}\n[features]\nextra = []\n"),
+    );
+    store(&db, &root.join("core"));
+    let extra = "MaybeFromFeature core_lib::Extra".to_string();
+    let extra = (
+        "renamed::all::Extra".to_string(),
+        "Import".to_string(),
+        extra,
+    );
+    assert!(outcomes(&db).contains(&extra));
+    assert_like_new(&db, root);
+
     // One in the middle changes.
     write(
         root,
@@ -451,4 +476,42 @@ fn the_manifest_says_what_depends_on_what() {
     let serde = rows.iter().filter(|row| text(&row[2]) == "serde");
     assert!(serde.clone().all(|row| text(&row[5]) == "no"));
     assert_eq!(serde.count(), 2);
+}
+
+/// ploke reads a package with its default features. A name that another one brings must not look as if it did not exist.
+#[test]
+fn a_name_behind_a_feature_that_is_off_has_its_own_cause() {
+    let folder = workspace();
+    let root = folder.path();
+    let user = format!("{APP}use core_lib::Extra;\n");
+    write(root, "app/src/lib.rs", &user);
+    let extra = |cause: &str| {
+        let gap = format!("{cause} core_lib::Extra");
+        ("core_lib::Extra".to_string(), "Import".to_string(), gap)
+    };
+    assert!(outcomes(&index(root)).contains(&extra("NotExported")));
+
+    let edit = |file: &str, old: &str, new: &str| {
+        let text = fs::read_to_string(root.join(file)).expect("a manifest");
+        assert!(text.contains(old), "{text}");
+        write(root, file, &text.replace(old, new));
+    };
+    edit(
+        "core/Cargo.toml",
+        "[dependencies]\n",
+        "[features]\nextra = []\n[dependencies]\n",
+    );
+    assert!(outcomes(&index(root)).contains(&extra("MaybeFromFeature")));
+
+    edit(
+        "core/Cargo.toml",
+        "extra = []",
+        "default = [\"extra\"]\nextra = []",
+    );
+    let linked = (
+        "core_lib::Extra".into(),
+        "Import".into(),
+        "struct crate::Extra".into(),
+    );
+    assert!(outcomes(&index(root)).contains(&linked));
 }

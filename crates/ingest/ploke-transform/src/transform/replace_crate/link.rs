@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::schema::packages::{
-    DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema, OutsideLinkSchema,
-    OutsideNameSchema,
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
+    OutsideLinkSchema, OutsideNameSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
@@ -20,10 +20,25 @@ pub(super) const LINK_TABLES: [&str; 2] = [
 ];
 
 /// The tables that say what a crate offers.
-pub(super) const OFFER_TABLES: [&str; 2] = [
+const OFFER_TABLES: [&str; 2] = [
     ExportedNameSchema::SCHEMA.relation,
     ExportedMoreSchema::SCHEMA.relation,
 ];
+
+/// The tables that the links of other crates depend on. A `pub use` leads on through the dependencies.
+const SEEN_BY_OTHERS: [&str; 4] = [
+    ExportedNameSchema::SCHEMA.relation,
+    ExportedMoreSchema::SCHEMA.relation,
+    DependencySchema::SCHEMA.relation,
+    CrateFeatureSchema::SCHEMA.relation,
+];
+
+/// Whether `writes` can change where the names of other crates lead.
+pub(super) fn is_seen_by_others(writes: &BTreeMap<String, NamedRows>) -> bool {
+    SEEN_BY_OTHERS
+        .iter()
+        .any(|table| writes.contains_key(*table))
+}
 
 /// Brings the links between packages up to date after `changes`. Returns how many rows were written.
 pub fn link_packages(
@@ -32,20 +47,20 @@ pub fn link_packages(
 ) -> Result<usize, TransformError> {
     let packages = Packages::read(db)?;
     let mut to_link: BTreeSet<Uuid> = BTreeSet::new();
-    let mut offering: Vec<Uuid> = Vec::new();
+    let mut changed_offers: Vec<Uuid> = Vec::new();
     for change in changes {
         to_link.extend(&change.crates);
-        if change.has_new_offers {
-            offering.extend(&change.crates);
+        if change.is_seen_by_others {
+            changed_offers.extend(&change.crates);
         }
     }
-    let mut seen: BTreeSet<Uuid> = offering.iter().copied().collect();
-    while let Some(changed) = offering.pop() {
+    let mut seen: BTreeSet<Uuid> = changed_offers.iter().copied().collect();
+    while let Some(changed) = changed_offers.pop() {
         for (user, dependencies) in &packages.dependencies {
             let mut dependencies = dependencies.iter();
             if dependencies.any(|dependency| dependency.id == changed) && seen.insert(*user) {
                 to_link.insert(*user);
-                offering.push(*user);
+                changed_offers.push(*user);
             }
         }
     }
@@ -63,7 +78,9 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let stored = StoredCrates::read(db, &BTreeSet::from([user]))?;
+    let [links, gaps] = LINK_TABLES;
+    let names = OutsideNameSchema::SCHEMA.relation;
+    let stored = StoredCrates::read_tables(db, user, &[names, links, gaps])?;
     let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
@@ -150,6 +167,8 @@ struct Packages {
     /// Folder and version by namespace.
     roots: BTreeMap<Uuid, (PathBuf, String)>,
     dependencies: BTreeMap<Uuid, Vec<Dependency>>,
+    /// Those with a feature that was off when they were read.
+    with_less: BTreeSet<Uuid>,
 }
 
 struct Dependency {
@@ -190,9 +209,18 @@ impl Packages {
                 folder: optional(schema.folder())?.map(PathBuf::from),
             });
         }
+        let table = table_named(CrateFeatureSchema::SCHEMA.relation)?;
+        let is_on = table.val_index(CrateFeatureSchema::SCHEMA.is_on())?;
+        let mut with_less = BTreeSet::new();
+        for (key, vals) in table.all_rows(db)? {
+            if vals[is_on] == DataValue::Bool(false) {
+                with_less.insert(first_id(&key)?);
+            }
+        }
         Ok(Self {
             roots,
             dependencies,
+            with_less,
         })
     }
 
@@ -248,7 +276,7 @@ struct Item {
 
 impl Offers {
     fn read(db: &Db<MemStorage>, namespace: Uuid) -> Result<Self, TransformError> {
-        let stored = StoredCrates::read(db, &BTreeSet::from([namespace]))?;
+        let stored = StoredCrates::read_tables(db, namespace, &OFFER_TABLES)?;
         let mut offers = Self::default();
         let schema = ExportedNameSchema::SCHEMA;
         let table = table_named(schema.relation)?;
@@ -336,6 +364,8 @@ enum Gap {
     NotExported(String),
     /// The module has no such name. It has a glob import from this package, which is not stored.
     MaybeFromGlob(String),
+    /// There is no such name. The package has features that were off when it was read, and one may bring it.
+    MaybeFromFeature(String),
     /// The module has no such name. It has a macro call that is not expanded.
     MaybeFromMacro(String),
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -355,6 +385,7 @@ impl Gap {
             Self::NoLibrary(package) => ("NoLibrary", Some(package), None),
             Self::NotExported(path) => ("NotExported", Some(path), None),
             Self::MaybeFromGlob(package) => ("MaybeFromGlob", Some(package), None),
+            Self::MaybeFromFeature(path) => ("MaybeFromFeature", Some(path), None),
             Self::MaybeFromMacro(path) => ("MaybeFromMacro", Some(path), None),
             Self::InsideItem(id) => ("InsideItem", None, Some(id)),
             Self::OtherKind(id) => ("OtherKind", None, Some(id)),
@@ -482,7 +513,7 @@ impl Lookup<'_> {
         }])))
     }
 
-    /// A name that `module` does not list.
+    /// A name that `module` of `package` does not list.
     fn through_globs(
         &mut self,
         package: Uuid,
@@ -506,9 +537,13 @@ impl Lookup<'_> {
                 found => return Ok(found),
             }
         }
-        Ok(Err(match has_macros {
-            true => Gap::MaybeFromMacro(path.join("::")),
-            false => Gap::NotExported(path.join("::")),
+        let path = path.join("::");
+        Ok(Err(if self.packages.with_less.contains(&package) {
+            Gap::MaybeFromFeature(path)
+        } else if has_macros {
+            Gap::MaybeFromMacro(path)
+        } else {
+            Gap::NotExported(path)
         }))
     }
 }

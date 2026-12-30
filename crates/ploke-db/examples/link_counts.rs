@@ -10,6 +10,8 @@ use cozo::DataValue;
 use ploke_db::Database;
 use ploke_transform::transform::{CrateChange, link_packages};
 use syn_parser::parse_workspace;
+use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
+use syn_parser::resolve::unresolved::outside::dependencies_of;
 
 fn text(value: &DataValue) -> String {
     match value {
@@ -20,6 +22,41 @@ fn text(value: &DataValue) -> String {
     }
 }
 
+/// The crate, module and name of every item.
+fn places(db: &Database) -> BTreeMap<uuid::Uuid, String> {
+    let mut places = BTreeMap::new();
+    for table in [
+        "struct",
+        "enum",
+        "union",
+        "trait",
+        "type_alias",
+        "function",
+        "const",
+        "static",
+        "macro",
+        "module",
+    ] {
+        let (name, home) = match table {
+            "module" => ("name = ''", "module: id"),
+            _ => ("*item { id, name, module_id @ 'NOW' }", "module: module_id"),
+        };
+        let name = name.replace("item", table);
+        let home = home.split_once(": ").expect("a column").1;
+        let script = format!(
+            "?[id, crate, path, name] := {name}, *module {{ id: {home}, path @ 'NOW' }}, *module_at {{ module_id: {home}, namespace @ 'NOW' }}, *crate_context {{ id: namespace, name: crate @ 'NOW' }}"
+        );
+        for row in db.raw_query(&script).expect("items").rows {
+            let DataValue::Uuid(id) = &row[0] else {
+                panic!("an ID")
+            };
+            let place = format!("{} {}::{}", text(&row[1]), text(&row[2]), text(&row[3]));
+            places.insert(id.0, place);
+        }
+    }
+    places
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let workspace = args.first().expect("a workspace folder");
@@ -27,6 +64,25 @@ fn main() {
     let start = Instant::now();
     let parsed = parse_workspace(&workspace, None).expect("the workspace parses");
     eprintln!("parse {} ms", start.elapsed().as_millis());
+    let start = Instant::now();
+    for found in &parsed.crates {
+        dependencies_of(&found.crate_context);
+    }
+    eprintln!("dependencies {} ms", start.elapsed().as_millis());
+    let start = Instant::now();
+    for found in &parsed.crates {
+        let output = &found.parser_output;
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        exports_of_library(graph, &output.module_trees).expect("exports");
+    }
+    eprintln!("exports {} ms", start.elapsed().as_millis());
+    let start = Instant::now();
+    for found in &parsed.crates {
+        let output = &found.parser_output;
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        resolve_types_of_trees(graph, &output.module_trees).expect("types");
+    }
+    eprintln!("types {} ms", start.elapsed().as_millis());
     let db = Database::init_with_schema().expect("a database");
     let start = Instant::now();
     let changes = db.store_workspace(parsed).expect("stored");
@@ -60,7 +116,7 @@ fn main() {
     // The packages that are stored, by the name that each user gives them
     let script = "of_crate[id, crate, user] := *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name',
             id in ids, *crate_context { id: crate, name: user @ 'NOW' }
-        end[id, how, what] := *outside_link { source_id: id, target_id, target_table: how @ 'NOW' }, what = to_string(target_id)
+        end[id, how, what] := *outside_link { source_id: id, target_id, target_table: how @ 'NOW' }, what = target_id
         end[id, how, what] := *outside_gap { source_id: id, cause: how, detail @ 'NOW' }, what = coalesce(detail, '')
         ?[user, kind, path, how, what, id, is_member] := of_crate[id, crate, user],
             *outside_name { source_id: id, kind, path @ 'NOW' }, end[id, how, what],
@@ -69,10 +125,18 @@ fn main() {
             *outside_name { source_id: id, kind, path @ 'NOW' }, end[id, how, what],
             name = get(path, 0), not member[crate, name], is_member = 'other'
         member[crate, name] := *dependency { owner_id: crate, name, package_id @ 'NOW' }, *crate_context { id: package_id @ 'NOW' }";
+    let places = places(&db);
     let rows = db.raw_query(script).expect("names").rows;
     let mut counts: BTreeMap<_, usize> = BTreeMap::new();
     for row in rows {
-        let row: Vec<_> = row.iter().map(text).collect();
+        let show = |value: &DataValue| match value {
+            DataValue::Uuid(id) => places
+                .get(&id.0)
+                .cloned()
+                .unwrap_or_else(|| id.0.to_string()),
+            _ => text(value),
+        };
+        let row: Vec<_> = row.iter().map(show).collect();
         if args.iter().any(|arg| arg == "--list") {
             println!("{}", row.join("\t"));
         }
