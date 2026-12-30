@@ -88,8 +88,8 @@ fn compare_one(package: &str) -> Result<Counts, XtaskError> {
     let mut parsed = parsed.map_err(|error| failed(package, error))?;
     let graph = parsed.extract_merged_graph();
     let graph = graph.ok_or_else(|| failed(package, "no graph"))?;
-    let ploke = impls_of(&graph).map_err(|error| failed(package, error))?;
-    let causes = Causes::of(&graph);
+    let (ploke, unknown) = impls_of(&graph).map_err(|error| failed(package, error))?;
+    let causes = Causes::of(&graph, unknown);
 
     let mut counts = Counts::default();
     for (header, texts) in &rustc {
@@ -128,7 +128,8 @@ struct Causes {
 }
 
 impl Causes {
-    fn of(graph: &ParsedCodeGraph) -> Self {
+    /// `gaps` are those of impls that are in the graph without their code.
+    fn of(graph: &ParsedCodeGraph, mut gaps: HashMap<String, String>) -> Self {
         let types = graph.defined_types().iter();
         let names: HashMap<_, _> = types
             .map(|node| (node.any_id(), node.name().to_string()))
@@ -152,8 +153,9 @@ impl Causes {
             TypeDefNode::TypeAlias(_) => false,
         };
         let with_test_part = graph.defined_types().iter().filter(has_test_part);
+        gaps.extend(derives);
         Self {
-            gaps: derives.collect(),
+            gaps,
             with_test_part: with_test_part.map(|node| node.name().to_string()).collect(),
             types: names.into_values().collect(),
         }
@@ -170,26 +172,32 @@ impl Causes {
     }
 }
 
-/// Those whose code is in the graph. For `Debug` that is a gap, but the text is there.
-fn impls_of(graph: &ParsedCodeGraph) -> Result<Impls, String> {
+/// Those whose code is in the graph, and why it is missing for others. For `Debug` that is a gap, but the text is there.
+fn impls_of(graph: &ParsedCodeGraph) -> Result<(Impls, HashMap<String, String>), String> {
     let calls = graph.macro_calls().iter();
     let calls: HashMap<_, _> = calls.map(|call| (call.id, call)).collect();
     let mut impls = Impls::new();
+    let mut unknown = HashMap::new();
     for node in graph.impls() {
-        match node.derived_by {
-            Some(DerivedBy::Compiler(DerivedCode::Known | DerivedCode::HandsOver)) => {}
-            Some(DerivedBy::Compiler(why)) => return Err(format!("a derive has the gap {why:?}")),
-            _ => continue,
-        }
+        let Some(DerivedBy::Compiler(code)) = node.derived_by else {
+            continue;
+        };
         let call = node.span.call().and_then(|call| calls.get(&call));
         let text = call.and_then(|call| call.made_text.as_deref());
         let text = text.ok_or("a derive has no text")?;
-        add_impl(
-            syn::parse_str(text).map_err(|error| error.to_string())?,
-            &mut impls,
-        );
+        let item = syn::parse_str(text).map_err(|error| error.to_string())?;
+        match code {
+            DerivedCode::Known | DerivedCode::HandsOver => add_impl(item, &mut impls),
+            DerivedCode::OtherDerive => {
+                let why = code.why_unknown().expect("it is not known");
+                unknown.insert(header(&item), format!("gap: {why}"));
+            }
+            DerivedCode::OtherCompiler => {
+                return Err("ploke does not know what this rustc writes".to_string());
+            }
+        }
     }
-    Ok(impls)
+    Ok((impls, unknown))
 }
 
 /// Those that rustc has made, also of items in the block of a const.
