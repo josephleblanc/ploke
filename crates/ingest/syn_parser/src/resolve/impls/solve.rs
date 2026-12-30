@@ -566,7 +566,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         let is_shared = self.is_general && self.of_vars.is_empty() && {
             !goal.has(&mut |part| !is_same_everywhere(part))
-                && !of_trait.args.iter().any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
+                && !of_trait
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
         };
         if is_shared {
             let settled = self.impls.shared.settled.read().expect("no panic");
@@ -1183,9 +1186,7 @@ impl Goal {
         };
         match self {
             Goal::Has(ty, of) => ty.any(is) || in_trait(of, is),
-            Goal::Equal(of, ty) => {
-                ty.any(is) || of.subject.any(is) || in_trait(&of.of_trait, is)
-            }
+            Goal::Equal(of, ty) => ty.any(is) || of.subject.any(is) || in_trait(&of.of_trait, is),
             Goal::Unknown(_) => false,
         }
     }

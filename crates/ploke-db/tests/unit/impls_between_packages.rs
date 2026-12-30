@@ -56,7 +56,10 @@ fn parse(root: &Path) -> Package {
     Package { graph, trees }
 }
 
-fn struct_named<'a>(graph: &'a ParsedCodeGraph, name: &str) -> &'a syn_parser::parser::nodes::StructNode {
+fn struct_named<'a>(
+    graph: &'a ParsedCodeGraph,
+    name: &str,
+) -> &'a syn_parser::parser::nodes::StructNode {
     let mut types = graph.defined_types().iter().filter_map(|node| match node {
         TypeDefNode::Struct(node) if node.name == name => Some(node),
         _ => None,
@@ -73,8 +76,13 @@ fn impls_of_other_members_count() {
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
         std::fs::write(file, text).expect("write file");
     };
-    write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"core\"]\n");
-    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"core\"]\n",
+    );
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
     write("core/Cargo.toml", &package("core-lib"));
     write("core/src/lib.rs", CORE);
     let depends = "[dependencies]\ncore-lib = { path = \"../core\" }\n";
@@ -86,16 +94,26 @@ fn impls_of_other_members_count() {
 
     let (app, core) = (parse(&root.join("app")), parse(&root.join("core")));
     let read = |package: &'_ Package| {
-        let id = package.graph.crate_context.as_ref().expect("a context").namespace;
+        let id = package
+            .graph
+            .crate_context
+            .as_ref()
+            .expect("a context")
+            .namespace;
         outside_links(&db, id).expect("links")
     };
     let app_member = Member::read(&app.graph, &app.trees, read(&app)).expect("a member");
     let core_member = Member::read(&core.graph, &core.trees, read(&core)).expect("a member");
     let impls = app_member.impls(&[&core_member]).expect("impls").remove(0);
 
-    for (names, expected) in [(&["Yes1", "Yes2", "Yes3", "Yes4"][..], true), (&["No1", "No2", "No3"][..], false)] {
+    for (names, expected) in [
+        (&["Yes1", "Yes2", "Yes3", "Yes4"][..], true),
+        (&["No1", "No2", "No3"][..], false),
+    ] {
         for name in names {
-            let goals = impls.asked_by(struct_named(&app.graph, name).id.into()).expect("a question");
+            let goals = impls
+                .asked_by(struct_named(&app.graph, name).id.into())
+                .expect("a question");
             let answer = impls.hold(&[], &goals).expect("an answer");
             assert_eq!(answer, Ok(expected), "{name}");
         }
@@ -105,7 +123,9 @@ fn impls_of_other_members_count() {
     let method = |of: &str, name: &str| {
         let node = struct_named(&app.graph, of);
         let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
-        let ty = impls.type_at(&site, node.fields[0].type_id).expect("a type");
+        let ty = impls
+            .type_at(&site, node.fields[0].type_id)
+            .expect("a type");
         match impls.method(&site, &ty, name, &[]).expect("an answer") {
             Lookup::One(method) => {
                 let of_impls = [&app, &core].into_iter().flat_map(|own| own.graph.impls());

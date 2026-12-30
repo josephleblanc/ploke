@@ -11,8 +11,8 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
-use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::impls::{CodeOwner, Declared, Doubt, Lookup, Method, impls_of_trees};
+use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
     ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, write_questions,
@@ -40,8 +40,22 @@ const FORMS: [&str; 7] = [
 
 /// Names that also traits and types of `std` have.
 const STANDARD: [&str; 16] = [
-    "clone", "next", "fmt", "to_string", "into", "eq", "iter", "len", "as_ref", "borrow", "deref",
-    "to_owned", "into_iter", "try_into", "map", "get",
+    "clone",
+    "next",
+    "fmt",
+    "to_string",
+    "into",
+    "eq",
+    "iter",
+    "len",
+    "as_ref",
+    "borrow",
+    "deref",
+    "to_owned",
+    "into_iter",
+    "try_into",
+    "map",
+    "get",
 ];
 
 /// The bytes of a method, or of the macro call that made it.
@@ -119,7 +133,10 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     let units = vec!["()"; 40].join(", ");
     let for_rustc = |at: usize| {
         let Question { ty, name, .. } = &questions[at];
-        format!("fn ploke_ask{at}(x: {}) {{ x.{name}({units}); }}", with_std(&types[*ty].1))
+        format!(
+            "fn ploke_ask{at}(x: {}) {{ x.{name}({units}); }}",
+            with_std(&types[*ty].1)
+        )
     };
     let helper = "extern crate std as ploke_std;";
     let all = (0..questions.len()).collect_vec();
@@ -141,7 +158,11 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
         let taken = match codes.into_iter().collect_vec()[..] {
             ["E0061"] => {
                 let places = errors[0].method.iter();
-                Some(places.map(|(file, byte)| (file, added.original(file, *byte))).collect_vec())
+                Some(
+                    places
+                        .map(|(file, byte)| (file, added.original(file, *byte)))
+                        .collect_vec(),
+                )
             }
             ["E0599"] | ["E0624"] => None,
             _ => {
@@ -153,14 +174,18 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
             // "Outside" only says that it is none of the package.
             (own, None) => own.is_none() && matches!(asked.answer, Answer::One(_)),
             (None, Some(taken)) => !taken.iter().any(|(file, _)| file.starts_with(&copy)),
-            (Some((own, range)), Some(taken)) => {
-                taken.iter().any(|(file, byte)| *file == own && range.contains(byte))
-            }
+            (Some((own, range)), Some(taken)) => taken
+                .iter()
+                .any(|(file, byte)| *file == own && range.contains(byte)),
         };
         let is_right = match &asked.answer {
             Answer::One(method) => is_same(method),
             Answer::None => taken.is_none(),
-            Answer::Some { methods, is_all, cause } => {
+            Answer::Some {
+                methods,
+                is_all,
+                cause,
+            } => {
                 let of_cause = counts.unknown.entry(cause.clone()).or_default();
                 of_cause.push(text.clone());
                 let has_it = methods.iter().any(is_same);
@@ -173,7 +198,9 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
         };
         if !is_right {
             let taken = taken.map(|places| {
-                let mut places = places.iter().map(|(file, byte)| format!("{}:{byte}", file.display()));
+                let mut places = places
+                    .iter()
+                    .map(|(file, byte)| format!("{}:{byte}", file.display()));
                 places.join(" in ")
             });
             let answer = match &asked.answer {
@@ -183,7 +210,9 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
                 Answer::Some { methods, .. } => format!("one of {methods:?}"),
             };
             let taken = taken.unwrap_or("none".to_string());
-            counts.wrong.push(format!("{text}\tploke {answer}\trustc {taken}"));
+            counts
+                .wrong
+                .push(format!("{text}\tploke {answer}\trustc {taken}"));
             continue;
         }
         match &asked.answer {
@@ -198,7 +227,8 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
 }
 
 fn with_std(ty: &str) -> String {
-    ty.replace("<::std::", "<ploke_std::").replace(" ::std::", " ploke_std::")
+    ty.replace("<::std::", "<ploke_std::")
+        .replace(" ::std::", " ploke_std::")
 }
 
 fn with_graph<T>(
@@ -249,8 +279,12 @@ fn questions(
                 continue;
             };
             let number: usize = number.parse().map_err(|e| error(&e))?;
-            let site = impls.site(CodeOwner::Item(node.id.into())).map_err(|e| error(&e))?;
-            let ty = impls.type_at(&site, node.fields[0].type_id).map_err(|e| error(&e))?;
+            let site = impls
+                .site(CodeOwner::Item(node.id.into()))
+                .map_err(|e| error(&e))?;
+            let ty = impls
+                .type_at(&site, node.fields[0].type_id)
+                .map_err(|e| error(&e))?;
             for name in names.iter().skip(number % step).step_by(step) {
                 let one = Instant::now();
                 let answer = impls.method(&site, &ty, name, &[]).map_err(|e| error(&e))?;
@@ -277,7 +311,10 @@ fn questions(
                 let some = |methods: &[Method], because: &[Doubt], is_all| Answer::Some {
                     methods: methods.iter().map(place).collect(),
                     is_all,
-                    cause: because.first().map(|doubt| impls.reason(doubt)).unwrap_or_default(),
+                    cause: because
+                        .first()
+                        .map(|doubt| impls.reason(doubt))
+                        .unwrap_or_default(),
                 };
                 let (answer, to) = match &answer {
                     Lookup::One(method) => (Answer::One(place(method)), &mut found),
@@ -298,7 +335,11 @@ fn questions(
                 if matches!(answer, Answer::One(None)) && !is_common {
                     continue;
                 }
-                to.push(Question { ty: number, name: name.to_string(), answer });
+                to.push(Question {
+                    ty: number,
+                    name: name.to_string(),
+                    answer,
+                });
             }
         }
         counts.micros = start.elapsed().as_micros() / counts.asked.max(1) as u128;
@@ -319,7 +360,10 @@ fn questions(
 /// The methods that are only there for the tests of the package.
 fn in_tests(graph: &ParsedCodeGraph) -> HashSet<MethodNodeId> {
     let of_impls = graph.impls().iter().map(|node| (&node.cfgs, &node.methods));
-    let of_traits = graph.traits().iter().map(|node| (&node.cfgs, &node.methods));
+    let of_traits = graph
+        .traits()
+        .iter()
+        .map(|node| (&node.cfgs, &node.methods));
     let is_test = |cfgs: &[String]| cfgs.iter().any(|cfg| cfg == "test");
     let methods = of_impls.chain(of_traits).flat_map(|(cfgs, methods)| {
         let methods = methods.iter();
@@ -335,8 +379,14 @@ fn methods(
     added: &Added,
 ) -> HashMap<MethodNodeId, Place> {
     let parents = parents(tree);
-    let of_impls = graph.impls().iter().map(|node| (AnyNodeId::from(node.id), &node.methods));
-    let of_traits = graph.traits().iter().map(|node| (AnyNodeId::from(node.id), &node.methods));
+    let of_impls = graph
+        .impls()
+        .iter()
+        .map(|node| (AnyNodeId::from(node.id), &node.methods));
+    let of_traits = graph
+        .traits()
+        .iter()
+        .map(|node| (AnyNodeId::from(node.id), &node.methods));
     let mut places = HashMap::new();
     for (id, methods) in of_impls.chain(of_traits) {
         let module = parents.get(&id).map(|module| &tree.modules()[module]);

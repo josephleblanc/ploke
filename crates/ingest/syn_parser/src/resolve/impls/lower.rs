@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     known::Known,
-    ty::{Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+    ty::{
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey,
+    },
 };
 use crate::{
     error::SynParserError,
@@ -261,7 +263,9 @@ impl<'a> Links<'a> {
                 self.add_sized(&own, &node.bounds, &mut goals);
                 Ty::Opaque(OpaqueId::Written(any), goals)
             }
-            TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => Ty::Open(Some(any)),
+            TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => {
+                Ty::Open(Some(any))
+            }
         })
     }
 

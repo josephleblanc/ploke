@@ -18,9 +18,10 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AnyTypeId, AsAnyNodeId, FunctionNode, GraphNode, ImportNodeId, ModuleNodeId, PrimaryNodeId, FunctionNodeId, CallGap, CallOutcome, CallPlace, GenericParamNodeId,
-            GenericParamOwnerId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-            TraitNodeId, TypeDefNode,
+            AnyNodeId, AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, FunctionNode,
+            FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode, ImplNodeId,
+            ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId,
+            OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::GenericParamKind,
@@ -48,11 +49,11 @@ mod solve;
 mod ty;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+pub use methods::{Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, Steps};
 use solve::{By, Choice, Eval, Solver};
-pub use methods::{
-    Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, Steps,
+pub use ty::{
+    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
-pub use ty::{Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImplKey {
@@ -200,21 +201,31 @@ impl<'a> Links<'a> {
                 self.assoc_homes.insert(own.id, home);
             }
         }
-        self.types.extend(graph.type_graph().iter().map(|n| (n.id(), n)));
+        self.types
+            .extend(graph.type_graph().iter().map(|n| (n.id(), n)));
         let defs = graph.defined_types().iter();
         self.defs.extend(defs.map(|n| (def_id(n), n)));
-        self.trait_nodes.extend(graph.traits().iter().map(|n| (n.id, n)));
-        self.impl_nodes.extend(graph.impls().iter().map(|n| (n.id, n)));
+        self.trait_nodes
+            .extend(graph.traits().iter().map(|n| (n.id, n)));
+        self.impl_nodes
+            .extend(graph.impls().iter().map(|n| (n.id, n)));
     }
 
     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
     /// also stand for `dyn Bytes`.
     fn add_types_outside(&mut self, target: &Target<'a>) {
-        if target.scopes.trees.iter().any(|tree| tree.has_bare_traits()) {
+        if target
+            .scopes
+            .trees
+            .iter()
+            .any(|tree| tree.has_bare_traits())
+        {
             return;
         }
         for missed in &target.report.unresolved {
-            if let (UnresolvedTypeSource::Ordinary(_), [path]) = (missed.source, &missed.outside[..]) {
+            if let (UnresolvedTypeSource::Ordinary(_), [path]) =
+                (missed.source, &missed.outside[..])
+            {
                 self.types_outside.insert(path.clone());
             }
         }
@@ -269,7 +280,9 @@ impl<'a> Links<'a> {
             }
             self.unlinked.entry(source).or_insert_with(|| {
                 let mut missed = missed.clone();
-                missed.outside.retain(|path| others.can_be(source.uuid(), path));
+                missed
+                    .outside
+                    .retain(|path| others.can_be(source.uuid(), path));
                 missed
             });
         }
@@ -303,13 +316,18 @@ impl Others<'_, '_> {
 
     /// Whether the name can mean what this path leads to.
     fn can_be(&self, source: Uuid, path: &[String]) -> bool {
-        let is_std = path.first().is_some_and(|name| matches!(name.as_str(), "std" | "core" | "alloc"));
+        let is_std = path
+            .first()
+            .is_some_and(|name| matches!(name.as_str(), "std" | "core" | "alloc"));
         is_std || !self.links.of_std.contains(&source)
     }
 
     /// The traits that `use module::*` brings, and what else it can bring.
     fn add_traits_of(&self, module: ModuleNodeId, import: ImportNodeId, found: &mut TraitsHere) {
-        let exports = self.members.iter().filter_map(|member| member.exports.as_ref());
+        let exports = self
+            .members
+            .iter()
+            .filter_map(|member| member.exports.as_ref());
         for exports in exports {
             let names = exports.names.iter();
             for export in names.filter(|export| export.module == module) {
@@ -365,8 +383,8 @@ impl<'a> Member<'a> {
         let index = GraphIndex::new(graph);
         let library = graph.library_tree(trees).map(ModuleTree::root);
         let library = trees.iter().position(|tree| Some(tree.root()) == library);
-        let resolver = library
-            .map(|at| TypeRelationResolver::new(&index, &trees[at], None).keeping_std());
+        let resolver =
+            library.map(|at| TypeRelationResolver::new(&index, &trees[at], None).keeping_std());
         let target = |tree: &'a ModuleTree, resolver: &TypeRelationResolver<'_>| {
             Ok::<_, SynParserError>(Target {
                 report: resolver.resolve_type_relations()?,
@@ -377,7 +395,10 @@ impl<'a> Member<'a> {
             Some(resolver) if library == Some(at) => target(tree, resolver),
             library => {
                 let library = library.as_ref();
-                target(tree, &TypeRelationResolver::new(&index, tree, library).keeping_std())
+                target(
+                    tree,
+                    &TypeRelationResolver::new(&index, tree, library).keeping_std(),
+                )
             }
         });
         let targets = targets.collect::<Result<_, _>>()?;
@@ -397,7 +418,9 @@ impl<'a> Member<'a> {
         let items = others.iter().flat_map(|member| member.items()).collect();
         let members = others;
         let library = self.library.map(|at| (self, &self.targets[at]));
-        let others = others.iter().filter_map(|of| Some((*of, &of.targets[of.library?])));
+        let others = others
+            .iter()
+            .filter_map(|of| Some((*of, &of.targets[of.library?])));
         let others: Vec<_> = others.collect();
         let impls = self.targets.iter().enumerate().map(|(at, own)| {
             let library = library.filter(|_| self.library != Some(at));
@@ -448,7 +471,10 @@ impl<'a> Impls<'a> {
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;
             links.add_types_outside(target);
-            if !graphs.iter().any(|graph| std::ptr::eq(*graph, member.graph)) {
+            if !graphs
+                .iter()
+                .any(|graph| std::ptr::eq(*graph, member.graph))
+            {
                 links.add_nodes(member.graph);
                 graphs.push(member.graph);
             }
@@ -505,6 +531,19 @@ impl<'a> Impls<'a> {
                 is_negative: node.is_negative,
                 assoc,
             };
+            if let Some(of_trait) = &def.of_trait {
+                for method in &node.methods {
+                    let is_known = match &of_trait.key {
+                        TraitKey::Own(_) => true,
+                        TraitKey::Std(id) => impls.links.known.method(*id, &method.name).is_some(),
+                        TraitKey::Outside { .. } => false,
+                    };
+                    if !is_known {
+                        let key = of_trait.key.clone();
+                        impls.methods.add_foreign(node.id, method, key);
+                    }
+                }
+            }
             impls.places.insert(node.id, impls.own.len());
             impls.index(&def);
             impls.own.push(def);
@@ -702,7 +741,10 @@ impl<'a> Impls<'a> {
         match ty {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
             Ty::Item(TypeKey::Std(id), args)
-                if matches!(&self.links.known.type_of(*id).path[..], "boxed::Box" | "pin::Pin") =>
+                if matches!(
+                    &self.links.known.type_of(*id).path[..],
+                    "boxed::Box" | "pin::Pin"
+                ) =>
             {
                 match &args[..] {
                     [Arg::Type(inner)] => self.without_wrappers(inner),

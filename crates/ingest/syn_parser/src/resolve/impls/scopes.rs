@@ -31,15 +31,21 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
         }
         match others.target(AnyNodeId::from(*id).uuid()) {
             Some(items) => {
-                let traits = items.iter().filter_map(|item| TraitNodeId::try_from(*item).ok());
+                let traits = items
+                    .iter()
+                    .filter_map(|item| TraitNodeId::try_from(*item).ok());
                 found.own.extend(traits);
             }
             None => found.outside.push((*id, path.clone())),
         }
     }
     for (id, path) in &here.globs {
-        let items = others.target(AnyNodeId::from(*id).uuid()).unwrap_or_default();
-        let modules = items.iter().filter_map(|item| ModuleNodeId::try_from(*item).ok());
+        let items = others
+            .target(AnyNodeId::from(*id).uuid())
+            .unwrap_or_default();
+        let modules = items
+            .iter()
+            .filter_map(|item| ModuleNodeId::try_from(*item).ok());
         let mut is_known = false;
         for module in modules {
             is_known = true;
@@ -103,7 +109,10 @@ impl<'a> Scopes<'a> {
     }
 
     /// The module of an item, and the traits in scope there. For a module, those inside of it.
-    pub(super) fn of(&self, item: AnyNodeId) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
+    pub(super) fn of(
+        &self,
+        item: AnyNodeId,
+    ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
         let scope = self.homes.get(&item);
         let scope = scope.ok_or_else(|| internal(format!("{item} is in no module")))?;
         Ok((scope.0, &self.traits[scope]))

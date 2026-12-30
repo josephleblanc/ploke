@@ -10,15 +10,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use itertools::Itertools;
+use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, GraphNode, ItemSpan, ModuleNode, ModuleNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
-use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::impls::{Doubt, impls_of_trees, known_traits, known_types};
+use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::{XtaskError, copy_package, failed};
 
@@ -485,20 +485,20 @@ pub(super) fn place_of(
     parents: &HashMap<AnyNodeId, ModuleNodeId>,
     module: &ModuleNode,
 ) -> Option<ModulePlace> {
-        if let Some(file) = module.file_path() {
-            return Some((file.clone(), None));
+    if let Some(file) = module.file_path() {
+        return Some((file.clone(), None));
+    }
+    let ItemSpan::Written { place, .. } = module.span else {
+        return None;
+    };
+    let mut next = parents.get(&module.id.into())?;
+    loop {
+        let around = tree.modules().get(next)?;
+        if let Some(file) = around.file_path() {
+            return Some((file.clone(), Some(place.range().end - 1)));
         }
-        let ItemSpan::Written { place, .. } = module.span else {
-            return None;
-        };
-        let mut next = parents.get(&module.id.into())?;
-        loop {
-            let around = tree.modules().get(next)?;
-            if let Some(file) = around.file_path() {
-                return Some((file.clone(), Some(place.range().end - 1)));
-            }
-            next = parents.get(&around.id.into())?;
-        }
+        next = parents.get(&around.id.into())?;
+    }
 }
 
 /// `<u8, 'static, 1>` for the parameters of an item.

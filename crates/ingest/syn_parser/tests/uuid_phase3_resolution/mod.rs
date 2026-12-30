@@ -20,7 +20,6 @@ pub mod every_variant;
 pub mod extern_blocks;
 #[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
-mod methods_of_type;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
@@ -30,6 +29,7 @@ mod macro_scope;
 #[cfg(feature = "expand_macros")]
 mod made_links;
 pub mod merge_changes;
+mod methods_of_type;
 
 pub mod backlink_imports;
 pub mod backlink_imports_spp;

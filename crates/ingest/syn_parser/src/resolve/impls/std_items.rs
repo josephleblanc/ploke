@@ -36,7 +36,9 @@ mod clone {
 }
 
 mod default {
-    trait Default: marker::Sized {}
+    trait Default: marker::Sized {
+        fn default() -> Self;
+    }
 }
 
 mod cmp {
@@ -144,13 +146,16 @@ mod any {
 
 mod convert {
     #[partial]
-    trait From<T>: marker::Sized {}
+    trait From<T>: marker::Sized {
+        fn from() -> Self;
+    }
     trait Into<T>: marker::Sized {
         fn into(self) -> T;
     }
     #[partial]
     trait TryFrom<T>: marker::Sized {
         type Error;
+        fn try_from() -> result::Result<Self, Self::Error>;
     }
     trait TryInto<T>: marker::Sized {
         type Error;
@@ -184,6 +189,7 @@ mod str {
     struct ParseBoolError;
     trait FromStr: marker::Sized {
         type Err;
+        fn from_str() -> result::Result<Self, Self::Err>;
     }
     #[partial]
     struct Chars;
@@ -388,9 +394,15 @@ mod iter {
         fn extend(&mut self);
     }
     #[partial]
-    trait FromIterator<A>: marker::Sized {}
-    trait Sum<A = Self>: marker::Sized {}
-    trait Product<A = Self>: marker::Sized {}
+    trait FromIterator<A>: marker::Sized {
+        fn from_iter() -> Self;
+    }
+    trait Sum<A = Self>: marker::Sized {
+        fn sum() -> Self;
+    }
+    trait Product<A = Self>: marker::Sized {
+        fn product() -> Self;
+    }
 }
 
 mod future {

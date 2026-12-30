@@ -4,8 +4,14 @@
 use std::process::Command;
 
 use syn_parser::{
-    parser::{ParsedCodeGraph, graph::GraphAccess, nodes::TypeDefNode},
-    resolve::impls::{CodeOwner, FieldLookup, Impls, Lookup, Ty, impls_of_trees},
+    parser::{
+        ParsedCodeGraph,
+        graph::GraphAccess,
+        nodes::{ItemSpan, TypeDefNode},
+    },
+    resolve::impls::{
+        CodeOwner, Declared, FieldLookup, Impls, Lookup, TraitKey, TraitRef, Ty, impls_of_trees,
+    },
 };
 
 use super::impls_of_type::parse;
@@ -80,7 +86,10 @@ fn check(lib: &str, asked: &[&str]) {
             let outputs = methods.iter().map(|method| shown(&graph, &method.output));
             outputs.collect::<Vec<_>>().join(" ")
         };
-        let answer = match impls.method(&site, &ty_of_ask, name, &[]).expect("an answer") {
+        let answer = match impls
+            .method(&site, &ty_of_ask, name, &[])
+            .expect("an answer")
+        {
             Lookup::One(method) => shown(&graph, &method.output),
             Lookup::OneOf { methods, .. } => format!("one of {}", text(&methods)),
             Lookup::Unknown { methods, .. } => format!("? {}", text(&methods)).trim().to_string(),
@@ -92,12 +101,20 @@ fn check(lib: &str, asked: &[&str]) {
             wrong.push(format!("{line}, ploke says {answer}"));
         }
         // rustc: the line has to compile, or not for `none`.
-        let first = expected.trim_start_matches("? ").trim_start_matches("one of ");
+        let first = expected
+            .trim_start_matches("? ")
+            .trim_start_matches("one of ");
         // No space in a type but for a lifetime
         let first = first.replace("'static ", "'static_");
-        let first = first.split(' ').next().expect("a type").replace("'static_", "'static ");
+        let first = first
+            .split(' ')
+            .next()
+            .expect("a type")
+            .replace("'static_", "'static ");
         // `Out1/usize`: ploke lists the first, and rustc takes the second.
-        let first = first.rsplit_once('/').map_or(first.clone(), |(_, taken)| taken.to_string());
+        let first = first
+            .rsplit_once('/')
+            .map_or(first.clone(), |(_, taken)| taken.to_string());
         let given = match first.as_str() {
             "outside" | "none" | "?" => "_",
             first => first,
@@ -127,7 +144,10 @@ fn check(lib: &str, asked: &[&str]) {
 fn split(line: &str) -> (&str, &str) {
     let (question, answer) = line.rsplit_once(" = ").expect("an answer");
     let dot = question.rfind('.').expect("a method");
-    (&line[..dot], &line[dot + 1..question.len() + 3 + answer.len()])
+    (
+        &line[..dot],
+        &line[dot + 1..question.len() + 3 + answer.len()],
+    )
 }
 
 const OUTPUTS: &str = "
@@ -211,31 +231,161 @@ use a::One as _; use b::*; pub struct Four;";
     );
 }
 
+/// The answer for `x.name()` in the root of the library, and the header of the impl with the method that runs.
+fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
+    let lib = format!("{lib} pub struct PlokeAsk({ty});");
+    let (graph, trees) = parse(&lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
+        _ => None,
+    });
+    let node = asks.next().expect("the question");
+    let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
+    let ty = impls
+        .type_at(&site, node.fields[0].type_id)
+        .expect("a type");
+    let found = impls.method(&site, &ty, name, &[]).expect("an answer");
+    let runs = match &found {
+        Lookup::One(method) => method.runs,
+        _ => None,
+    };
+    let mut homes = graph.impls().iter().filter(|node| {
+        let mut methods = node.methods.iter();
+        methods.any(|method| Some(method.id) == runs)
+    });
+    let header = homes.next().map(|node| match node.span {
+        ItemSpan::Written { place, .. } => lib[place.range()]
+            .split(" {")
+            .next()
+            .expect("text")
+            .to_string(),
+        ItemSpan::Made { .. } => panic!("no macros here"),
+    });
+    (header.unwrap_or_default(), found)
+}
+
+/// A macro call that is not expanded can give the type a method of its own, which comes before that of a trait.
+#[test]
+fn what_a_macro_can_make() {
+    let lib = "pub struct Lamp; pub trait Tr { fn a(&self); } impl<T> Tr for T { fn a(&self) {} } http::items!(Lamp);";
+    assert!(matches!(lookup(lib, "Lamp", "a").1, Lookup::Unknown { .. }));
+    // It can also make a trait whose method takes `self`, which is before `&self`.
+    assert!(matches!(
+        lookup(lib, "fn(u8)", "a").1,
+        Lookup::Unknown { .. }
+    ));
+    // Here `Tr` is at the first place, and only `std` can give a `fn` a method of its own.
+    assert!(matches!(
+        lookup(lib, "&'static fn(u8)", "a").1,
+        Lookup::One(_)
+    ));
+    assert!(matches!(
+        lookup(lib, "&'static Lamp", "a").1,
+        Lookup::Unknown { .. }
+    ));
+}
+
+/// The trait is not in the package, but the method that runs is.
+#[test]
+fn impls_of_foreign_traits() {
+    let lib = "pub struct Lamp; pub struct Dark; impl http::Shine for Lamp { fn shine(&self) -> u8 { 1 } }";
+    let used = format!("use http::Shine; {lib}");
+    let (header, found) = lookup(&used, "&'static Lamp", "shine");
+    assert_eq!(header, "impl http::Shine for Lamp");
+    let Lookup::One(method) = found else {
+        panic!("one method");
+    };
+    assert_eq!(
+        method.declared,
+        Declared::Outside("http::Shine::shine".to_string())
+    );
+    assert_eq!(method.output, Ty::Builtin("u8"));
+    // `http` can have an impl for every type, so this can be one of its methods, but not ours.
+    assert_eq!(lookup(&used, "Dark", "shine").1, Lookup::Outside);
+    // Another name of the same trait: what runs can be ours.
+    let other = format!("use http::prelude::Shine; {lib}");
+    assert!(matches!(
+        lookup(&other, "Lamp", "shine").1,
+        Lookup::Unknown { .. }
+    ));
+    // `http` can have an impl for `&Lamp`, but that comes after ours.
+    assert!(matches!(lookup(&used, "Lamp", "shine").1, Lookup::One(_)));
+    assert!(matches!(
+        lookup(&used, "&'static &'static Lamp", "shine").1,
+        Lookup::Unknown { .. }
+    ));
+    // Not in scope
+    assert_eq!(lookup(lib, "Lamp", "shine").1, Lookup::None);
+}
+
+/// `Lamp::name` and `<T as Tr>::name` have no steps: the type is that of the impl, and there is no `self`.
+#[test]
+fn paths() {
+    let lib = "pub struct Lamp; pub struct Gen<T>(T); pub trait Make { fn make() -> Self; fn both() -> u16; }
+impl Lamp { pub fn new() -> u8 { 1 } pub fn both() -> u8 { 1 } } impl Gen<u8> { pub fn only() -> u8 { 1 } } impl Gen<u16> { pub fn only() -> u16 { 1 } }
+impl Make for Lamp { fn make() -> Self { Lamp } fn both() -> u16 { 1 } } impl<T> Make for Gen<T> { fn make() -> Self { todo!() } fn both() -> u16 { 1 } }
+impl std::ops::Deref for Gen<bool> { type Target = Lamp; fn deref(&self) -> &Lamp { todo!() } } impl Default for Lamp { fn default() -> Self { Lamp } }
+pub struct A(Lamp); pub struct B(Gen<u16>); pub struct C(Gen<bool>); pub fn ask<T: Make>(x: T) {}";
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let site = impls
+        .site(CodeOwner::Function(graph.functions()[0].id))
+        .expect("a site");
+    let type_of = |of: &str| {
+        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == of => Some(node.fields[0].type_id),
+            _ => None,
+        });
+        let id = asks
+            .next()
+            .unwrap_or(graph.functions()[0].parameters[0].type_id);
+        impls.type_at(&site, id).expect("a type")
+    };
+    let make = graph.traits()[0].id;
+    let make = TraitRef {
+        key: TraitKey::Own(make),
+        args: Vec::new(),
+    };
+    let item = |of: &str, of_trait, name: &str| {
+        let found = impls
+            .item(&site, &type_of(of), of_trait, name, &[])
+            .expect("an answer");
+        match found {
+            Lookup::One(method) => match method.output {
+                Ty::Param(_) => "T".to_string(),
+                output => shown(&graph, &output),
+            },
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!(item("A", None, "new"), "u8");
+    assert_eq!(item("A", None, "both"), "u8");
+    assert_eq!(item("A", Some(&make), "both"), "u16");
+    assert_eq!(item("A", None, "default"), "Lamp");
+    assert_eq!(item("B", None, "only"), "u16");
+    assert_eq!(item("B", None, "make"), "Gen<u16>");
+    // `Deref` does not count.
+    assert_eq!(item("C", None, "new"), "None");
+    assert_eq!(item("T", None, "make"), "T");
+}
+
 /// `http` is another package. A name that is used as a type is not that of a trait, which could have the method.
 #[test]
 fn names_of_other_packages() {
     let answer = |uses: &str| {
-        let lib = format!(
-            "use http::Method; {uses} pub struct Lamp; pub struct Asked(Lamp);
-             pub trait Tr {{ fn a(&self); }} impl Tr for Lamp {{ fn a(&self) {{}} }}"
-        );
-        let (graph, trees) = parse(&lib);
-        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
-        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
-            TypeDefNode::Struct(node) if node.name == "Asked" => Some(node),
-            _ => None,
-        });
-        let node = asks.next().expect("the question");
-        let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
-        let ty = impls.type_at(&site, node.fields[0].type_id).expect("a type");
-        impls.method(&site, &ty, "a", &[]).expect("an answer")
+        let lib = "pub struct Lamp; pub trait Tr { fn a(&self); } impl Tr for Lamp { fn a(&self) {} } use http::Method;";
+        lookup(&format!("{lib} {uses}"), "Lamp", "a").1
     };
     let Lookup::Unknown { methods, because } = answer("") else {
         panic!("`Method` can be a trait");
     };
     assert_eq!((methods.len(), because.len()), (1, 1));
     assert!(matches!(answer("pub fn f(x: Method) {}"), Lookup::One(_)));
-    assert!(matches!(answer("pub fn f<T: Method>(x: T) {}"), Lookup::Unknown { .. }));
+    assert!(matches!(
+        answer("pub fn f<T: Method>(x: T) {}"),
+        Lookup::Unknown { .. }
+    ));
 }
 
 /// A method that `std` gives to `Vec` with `&self` comes before one of our trait for `&Vec<_>` too.
@@ -293,7 +443,9 @@ impl Lamp { pub fn into(&self) -> Out3 { Out3 } }";
         ],
     );
     // `dyn Any` has a method `is`, with a parameter.
-    let (graph, trees) = parse(&format!("{OUTPUTS}{lib} pub struct Q(&'static dyn Any); pub struct R(Lamp);"));
+    let (graph, trees) = parse(&format!(
+        "{OUTPUTS}{lib} pub struct Q(&'static dyn Any); pub struct R(Lamp);"
+    ));
     let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
     let answer = |of: &str, name: &str| {
         let mut asks = graph.defined_types().iter().filter_map(|node| match node {
@@ -302,7 +454,9 @@ impl Lamp { pub fn into(&self) -> Out3 { Out3 } }";
         });
         let node = asks.next().expect("the question");
         let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
-        let ty = impls.type_at(&site, node.fields[0].type_id).expect("a type");
+        let ty = impls
+            .type_at(&site, node.fields[0].type_id)
+            .expect("a type");
         impls.method(&site, &ty, name, &[]).expect("an answer")
     };
     assert!(matches!(answer("Q", "is"), Lookup::Unknown { .. }));
@@ -339,7 +493,9 @@ fn fields() {
 pub struct Q1(Gen<Lamp>); pub struct Q2(&'static Box<Lamp>); mod m { pub struct Hidden { inner: u8 } } pub struct Q3(m::Hidden);";
     let (graph, trees) = parse(lib);
     let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
-    let site = impls.site(CodeOwner::Function(graph.functions()[0].id)).expect("a site");
+    let site = impls
+        .site(CodeOwner::Function(graph.functions()[0].id))
+        .expect("a site");
     let field = |of: &str, name: &str| {
         let mut asks = graph.defined_types().iter().filter_map(|node| match node {
             TypeDefNode::Struct(node) if node.name == of => Some(node),
