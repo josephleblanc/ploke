@@ -372,7 +372,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// A crate that a macro can come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Home {
     /// A target of the package that is parsed.
     Own(Target),
@@ -401,6 +401,27 @@ impl From<PackageIndex> for Home {
     }
 }
 
+/// How a name is used, which says what kind of macro it can mean.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) enum NameKind {
+    /// `name!`
+    #[default]
+    Bang,
+    /// In a `#[derive(..)]`. No `macro_rules!` is meant there.
+    Derive,
+    /// `#[name]`. As above.
+    Attribute,
+}
+
+/// A function of a library of procedural macros, as others know it.
+#[derive(Debug, Clone)]
+pub(crate) struct Procedural {
+    pub(crate) name: String,
+    pub(crate) kind: NameKind,
+    /// Of a derive: the attributes that it reads. They are no macros.
+    pub(crate) helpers: Vec<String>,
+}
+
 /// What a path means.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Meant {
@@ -422,6 +443,10 @@ pub(super) enum Elsewhere {
     Procedural {
         package: String,
         name: String,
+        /// See [`Procedural::helpers`].
+        helpers: Vec<String>,
+        /// See [`CallOutcome::ExpandedVersionGuess`].
+        is_guess: bool,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -447,15 +472,14 @@ pub(super) enum Answer<T> {
 }
 
 /// A macro path at one place.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Question {
     pub(super) module: Module,
     pub(super) path: Vec<String>,
     /// The crate that `$crate` means, if the path starts with it.
     pub(super) home: Option<Home>,
     pub(super) builds: Builds,
-    /// Whether it stands in a `#[derive(..)]`. No `macro_rules!` is meant there.
-    pub(super) is_derive: bool,
+    pub(super) kind: NameKind,
 }
 
 /// A package by the name that it has in the text.
@@ -486,8 +510,8 @@ pub(crate) struct Names {
     made_outside: OnceLock<HashSet<String>>,
     /// Of a dependency: all definitions, by name.
     definitions: HashMap<String, Vec<Definition>>,
-    /// The functions of a library of procedural macros, by the name that others use, and whether it is a derive.
-    procedural: HashSet<(String, bool)>,
+    /// The functions of a library of procedural macros, with [`Procedural::helpers`].
+    procedural: HashMap<(String, NameKind), Vec<String>>,
     /// Why a file of a dependency was not read, for the first of them.
     error: Option<String>,
     dependencies: BTreeMap<String, Dependency>,
@@ -555,7 +579,7 @@ impl Names {
             outside: Vec::new(),
             made_outside: OnceLock::new(),
             definitions: HashMap::new(),
-            procedural: HashSet::new(),
+            procedural: HashMap::new(),
             error: None,
             dependencies,
             macro_names: HashSet::new(),
@@ -609,9 +633,11 @@ impl Names {
         self.version += 1;
     }
 
-    pub(super) fn add_procedural(&mut self, name: &str, is_derive: bool) {
-        self.procedural.insert((plain(name).to_string(), is_derive));
-        self.macro_names.insert(plain(name).to_string());
+    pub(super) fn add_procedural(&mut self, procedural: Procedural) {
+        let name = plain(&procedural.name).to_string();
+        self.macro_names.insert(name.clone());
+        let helpers = procedural.helpers;
+        self.procedural.insert((name, procedural.kind), helpers);
     }
 
     pub(crate) fn note_error(&mut self, error: String) {
@@ -708,7 +734,8 @@ impl Names {
         let trail = Trail {
             lines: Vec::new(),
             is_shallow: true,
-            is_derive: false,
+            at_root: false,
+            kind: NameKind::Bang,
         };
         let (mut made, mut needs) = (HashSet::new(), Vec::new());
         let mut read: Vec<(Definition, bool)> = Vec::new();
@@ -777,12 +804,22 @@ impl Names {
     /// What is meant, as far as the names are known.
     pub(super) fn find(&self, packages: &Packages, question: &Question) -> Answer<Meant> {
         let who = (question.module.target, question.builds.shown());
-        let mut search = Search::new(self, packages, who, &Trail::of(question));
         let start = Start {
             module: &question.module,
             home: question.home,
             is_use: false,
         };
+        if question.kind != NameKind::Bang {
+            let mut trail = Trail::of(question);
+            trail.at_root = true;
+            let mut search = Search::new(self, packages, who, &trail);
+            let found = search.called(start, &question.path);
+            match search.sure(found) {
+                Answer::Unknown => {}
+                answer => return answer,
+            }
+        }
+        let mut search = Search::new(self, packages, who, &Trail::of(question));
         let found = search.called(start, &question.path);
         match search.missing.take() {
             Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
@@ -794,6 +831,7 @@ impl Names {
     /// a package that is not on disk.
     pub(super) fn fallback(&self, packages: &Packages, question: &Question) -> Option<Meant> {
         if let [name] = &question.path[..]
+            && question.kind == NameKind::Bang
             && STANDARD.contains(&plain(name))
         {
             return Some(Meant::Elsewhere(Elsewhere::Standard("std".to_string())));
@@ -850,6 +888,9 @@ impl Names {
             Some(Way::Closed(elsewhere)) => Some(Meant::Elsewhere(elsewhere)),
             None => None,
         };
+        if trail.at_root {
+            return search.sure(found);
+        }
         let is_open = |found: &Meant| matches!(found, Meant::Elsewhere(Elsewhere::NotAsked));
         search.answer(found.filter(|found| !is_open(found)))
     }
@@ -863,6 +904,7 @@ impl Names {
     ) -> Answer<Way> {
         let mut search = Search::new(self, packages, (0, AS_LIBRARY), trail);
         let found = search.from_outside(path);
+        let found = found.filter(|_| !search.has_doubt);
         let found = found.map(|way| match (way, self.home(0)) {
             (Way::Module(module), Home::Package(number)) => Way::Package(number, module.path),
             (way, _) => way,
@@ -941,13 +983,16 @@ struct Search<'a> {
     /// The target that asks, and for which builds.
     target: Target,
     builds: Builds,
-    known: HashMap<Line, Option<Meaning>>,
+    /// With [`Self::has_doubt`] for it.
+    known: HashMap<Line, (Option<Meaning>, bool)>,
     trail: Trail,
     needs: Vec<Needed>,
     /// Why a package that a path names does not give the macro.
     missing: Option<Elsewhere>,
     /// Why a package that can have the name was not read.
     not_read: Option<Elsewhere>,
+    /// Of a search with [`Trail::at_root`]: a place that comes first could have the name, and is not read.
+    has_doubt: bool,
 }
 
 #[derive(Clone)]
@@ -972,11 +1017,13 @@ impl<'a> Search<'a> {
             trail: Trail {
                 lines: trail.lines.clone(),
                 is_shallow: trail.is_shallow,
-                is_derive: trail.is_derive,
+                at_root: trail.at_root,
+                kind: trail.kind,
             },
             needs: Vec::new(),
             missing: None,
             not_read: None,
+            has_doubt: false,
         }
     }
 
@@ -989,10 +1036,27 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// The answer of a search with [`Trail::at_root`]: a procedural macro that no other place can hide.
+    fn sure(self, found: Option<Meant>) -> Answer<Meant> {
+        let is_sure = !self.has_doubt;
+        let is_procedural =
+            |found: &Meant| matches!(found, Meant::Elsewhere(Elsewhere::Procedural { .. }));
+        self.answer(found.filter(|found| is_sure && is_procedural(found)))
+    }
+
+    /// Notes that a place could have the name, if these are not all names of the package.
+    fn doubt(&mut self) {
+        let reader = self.names.as_dependency.as_ref();
+        self.has_doubt |= reader.is_some_and(|reader| reader.only_root);
+    }
+
     fn take<T>(&mut self, answer: Answer<T>) -> Option<T> {
         match answer {
             Answer::Found(found) => Some(found),
-            Answer::Unknown => None,
+            Answer::Unknown => {
+                self.has_doubt |= self.trail.at_root;
+                None
+            }
             // What waits for this package, and so for this answer, cannot be read before it.
             Answer::Needs(needs) => {
                 let reader = self.names.as_dependency.as_ref();
@@ -1007,7 +1071,11 @@ impl<'a> Search<'a> {
 
     fn macro_of(&mut self, number: Number, path: &[String], name: &str) -> Option<Meant> {
         let answer = self.packages.macro_in(number, path, name, &self.trail);
-        self.take(answer)
+        let mut found = self.take(answer);
+        if let Some(Meant::Elsewhere(Elsewhere::Procedural { is_guess, .. })) = &mut found {
+            *is_guess |= self.packages.is_guess(number);
+        }
+        found
     }
 
     fn contents(&self, module: &Module) -> Option<&'a Contents> {
@@ -1039,7 +1107,7 @@ impl<'a> Search<'a> {
                     }
                     found
                 }
-                Way::Closed(Elsewhere::Standard(_)) if self.trail.is_derive => {
+                Way::Closed(Elsewhere::Standard(_)) if self.trail.kind == NameKind::Derive => {
                     let derive = BuiltinDerive::from_name(name)?;
                     Some(Meant::Elsewhere(Elsewhere::Derive(derive)))
                 }
@@ -1094,6 +1162,7 @@ impl<'a> Search<'a> {
                 }
                 return Some(found);
             }
+            self.doubt();
         }
         None
     }
@@ -1106,11 +1175,15 @@ impl<'a> Search<'a> {
 
     fn macro_in(&mut self, home: &Module, name: &str, viewer: Viewer) -> Option<Meant> {
         if !self.names.leads_outside && !self.names.macro_names.contains(name) {
+            self.doubt();
             return None;
         }
-        let contents = self.contents(home)?;
+        let Some(contents) = self.contents(home) else {
+            self.doubt();
+            return None;
+        };
         for entry in contents.macros.get(name).into_iter().flatten() {
-            if !self.trail.is_derive && self.is_there(entry, viewer, home) {
+            if self.trail.kind == NameKind::Bang && self.is_there(entry, viewer, home) {
                 return Some(Meant::Macro {
                     definition: entry.value.definition.clone(),
                     is_sure: entry.value.is_sure,
@@ -1118,34 +1191,48 @@ impl<'a> Search<'a> {
                 });
             }
         }
+        // Only one of these can have a macro of this name, so a doubt about another one does not matter.
+        let had_doubt = self.has_doubt;
+        let mut has_other = false;
         for entry in contents.imports.get(name).into_iter().flatten() {
-            if self.is_there(entry, viewer, home)
-                && entry.value.kind == Leaf::Name
-                && let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer)
-            {
-                return Some(found);
+            if self.is_there(entry, viewer, home) && entry.value.kind == Leaf::Name {
+                self.has_doubt = had_doubt;
+                if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
+                    return Some(found);
+                }
+                has_other = true;
             }
         }
+        if has_other {
+            self.doubt();
+        }
         for entry in &contents.globs {
-            if self.is_there(entry, viewer, home)
-                && let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer)
-            {
-                return Some(found);
+            if self.is_there(entry, viewer, home) {
+                // Also if it has the name: what is not read can have a line that says it.
+                self.doubt();
+                if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
+                    return Some(found);
+                }
             }
         }
         // Rust has these only for other crates.
         let is_library =
             matches!(&self.names.library, Some((_, library)) if *library == home.target);
         let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
-        let asked = (name.to_string(), self.trail.is_derive);
-        let is_procedural = is_library
-            && is_outside
-            && home.path.is_empty()
-            && self.names.procedural.contains(&asked);
-        is_procedural.then(|| {
+        if !is_library || !is_outside || !home.path.is_empty() {
+            return None;
+        }
+        let asked = (name.to_string(), self.trail.kind);
+        self.names.procedural.get(&asked).map(|helpers| {
+            let helpers = helpers.clone();
             let package = format!("{} {}", self.names.package, self.names.version_of_package);
             let name = name.to_string();
-            Meant::Elsewhere(Elsewhere::Procedural { package, name })
+            Meant::Elsewhere(Elsewhere::Procedural {
+                package,
+                name,
+                helpers,
+                is_guess: false,
+            })
         })
     }
 
@@ -1171,7 +1258,8 @@ impl<'a> Search<'a> {
             viewer: viewer.clone(),
         };
         let viewer = viewer.as_ref();
-        if let Some(known) = self.known.get(&key) {
+        if let Some((known, has_doubt)) = self.known.get(&key) {
+            self.has_doubt |= has_doubt;
             return known.clone();
         }
         // As in rustc, a line does not help to find what itself means, also not as a module on the way to a macro:
@@ -1180,6 +1268,7 @@ impl<'a> Search<'a> {
         if lines.any(|line| line.import == key.import && line.name == key.name) {
             return None;
         }
+        let had_doubt = std::mem::take(&mut self.has_doubt);
         self.trail.lines.push(key.clone());
         let start = Start {
             module: home,
@@ -1214,7 +1303,8 @@ impl<'a> Search<'a> {
             (_, false) => self.existing(start, &import.path).map(Meaning::Way),
         };
         self.trail.lines.retain(|line| *line != key);
-        self.known.insert(key, found.clone());
+        self.known.insert(key, (found.clone(), self.has_doubt));
+        self.has_doubt |= had_doubt;
         found
     }
 
@@ -1357,17 +1447,24 @@ impl<'a> Search<'a> {
     }
 
     fn module_in(&mut self, home: &Module, name: &str, viewer: Viewer) -> Option<Way> {
-        let contents = self.contents(home)?;
+        let Some(contents) = self.contents(home) else {
+            self.doubt();
+            return None;
+        };
         let mut modules = contents.modules.get(name).into_iter().flatten();
         if modules.any(|entry| self.is_there(entry, viewer, home)) {
             return Some(Way::Module(home.child(name)));
         }
         let named = contents.imports.get(name).into_iter().flatten();
         for entry in named.chain(&contents.globs) {
-            if self.is_there(entry, viewer, home)
-                && let Some(Meaning::Way(found)) = self.follow(entry, home, name, false, viewer)
-            {
-                return Some(found);
+            if self.is_there(entry, viewer, home) {
+                if entry.value.kind == Leaf::Glob {
+                    self.doubt();
+                }
+                if let Some(Meaning::Way(found)) = self.follow(entry, home, name, false, viewer) {
+                    return Some(found);
+                }
+                self.doubt();
             }
         }
         None

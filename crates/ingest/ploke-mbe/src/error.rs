@@ -64,6 +64,11 @@ pub enum ExpandError {
 /// What is wrong with an item that has a derive.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum DeriveFault {
+    /// Of a modelled derive: the rules do not say what it means.
+    #[error("the attribute `{name}` is not known")]
+    Attribute { name: String },
+    #[error("`#[error(transparent)]` needs exactly one field")]
+    Transparent,
     /// `syn` cannot read the item. rustc may, if the syntax is older or newer than `syn` knows.
     #[error("cannot parse the item: {message}")]
     Syntax { message: String },
@@ -99,4 +104,9 @@ pub enum DeriveFault {
     DefaultArguments,
     #[error("only a variant of an enum can have `#[default]`")]
     DefaultPlace,
+    #[error("only a struct, an enum or a union can have a derive")]
+    Place,
+    /// Found by rustc as two impls of the same trait for a type.
+    #[error("the item has this derive a second time")]
+    Repeated,
 }

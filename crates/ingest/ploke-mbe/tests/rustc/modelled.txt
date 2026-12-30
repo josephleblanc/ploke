@@ -1,0 +1,1926 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 cargo rustc -- -Zunpretty=expanded, with serde = { version = "=1.0.230", features = ["derive"] }
+thiserror = "=2.0.18"
+#![feature(prelude_import)]
+//! One type or more for each attribute that `modelled.rs` has to know. See `make.sh`.
+#![allow(dead_code, unused_imports)]
+extern crate std;
+#[prelude_import]
+use std::prelude::rust_2024::*;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::marker::PhantomData;
+use thiserror::Error;
+
+pub mod packages {
+    pub use serde as passed_on;
+}
+pub trait Has {
+    type Out;
+    const N: usize;
+}
+fn write<T, S: serde::Serializer>(_: &T, serializer: S)
+    -> Result<S::Ok, S::Error> {
+}
+fn read<'de, T, D: serde::Deserializer<'de>>(_: D) -> Result<T, D::Error> {
+}
+fn preset<T>() -> T {
+}
+struct Plain {
+    a: u8,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Serialize for Plain {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for Plain {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Unit;
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Serialize for Unit {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for Unit {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Tuple(u8, String);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Serialize for Tuple {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for Tuple {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+enum Never {}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Serialize for Never {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for Never {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+pub(crate) struct Params<'a, 'b: 'a, T: Clone + 'a, U = u8, const N : usize =
+    1> where T: Copy, U: ?Sized {
+    #[serde(skip)]
+    far: PhantomData<&'b ()>,
+    near: Cow<'a, str>,
+    many: Vec<T>,
+    more: Box<U>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'a, 'b: 'a, T: Clone + 'a, U, const N : usize> _serde::Serialize
+            for Params<'a, 'b, T, U, N> where T: Copy, U: ?Sized,
+            T: _serde::Serialize, U: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, 'a, 'b: 'a, T: Clone + 'a, U, const N : usize>
+            _serde::Deserialize<'de> for Params<'a, 'b, T, U, N> where
+            T: Copy, U: ?Sized, T: _serde::Deserialize<'de>,
+            U: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Phantom<T, U>(PhantomData<T>, std::marker::PhantomData<Vec<U>>);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T, U> _serde::Serialize for Phantom<T, U> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T, U> _serde::Deserialize<'de> for Phantom<T, U> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Unused<T>(
+    #[serde(skip)]
+    Vec<T>, u8);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Unused<T> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Unused<T> where
+            T: _serde::__private230::Default {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(bound(deserialize = "T::Out: Deserialize<'de>, T: Has"))]
+struct Path<T: Has> {
+    first: T::Out,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T: Has> _serde::Serialize for Path<T> where
+            T::Out: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T: Has> _serde::Deserialize<'de> for Path<T> where
+            T::Out: Deserialize<'de>, T: Has {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Paths<T: Has, U> {
+    first: T::Out,
+    second: Option<T::Out>,
+    third: <U as IntoIterator>::Item,
+    fourth: (T, [U; 2]),
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T: Has, U> _serde::Serialize for Paths<T, U> where
+            T: _serde::Serialize, U: _serde::Serialize,
+            T::Out: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+struct Inside<'a, A, B, C: ?Sized, D,
+    E>(&'a A, fn(B) -> u8, Box<dyn Holds<C>>, BTreeMap<u8, (D, u8)>, [E; 1])
+    where fn(B) -> u8: Serialize, dyn Holds<C>: Serialize;
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'a, A, B, C: ?Sized, D, E> _serde::Serialize for
+            Inside<'a, A, B, C, D, E> where fn(B) -> u8: Serialize,
+            dyn Holds<C>: Serialize, A: _serde::Serialize,
+            B: _serde::Serialize, C: _serde::Serialize, D: _serde::Serialize,
+            E: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+trait Holds<T: ?Sized> {}
+struct List<T> {
+    value: u8,
+    next: Option<Box<Self>>,
+    more: PhantomData<T>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for List<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for List<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Raw<T> {
+    r#type: T,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Raw<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Raw<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+enum Ways<A, B, C, D> {
+    One(A),
+
+    #[serde(skip)]
+    Two(B),
+    Three {
+        c: C,
+    },
+
+    #[serde(skip_deserializing)]
+    Four(D),
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<A, B, C, D> _serde::Serialize for Ways<A, B, C, D> where
+            A: _serde::Serialize, C: _serde::Serialize, D: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, A, B, C, D> _serde::Deserialize<'de> for Ways<A, B, C, D>
+            where A: _serde::Deserialize<'de>, C: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(rename = "Other", deny_unknown_fields, expecting = "a thing",
+rename_all = "camelCase")]
+struct Renamed<T> {
+    a_b: T,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Renamed<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Renamed<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(rename(serialize = "A", deserialize = "B"), rename_all_fields =
+"camelCase")]
+enum RenamedWays<T> {
+    A {
+        a_b: T,
+    },
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for RenamedWays<T> where
+            T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for RenamedWays<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(transparent)]
+struct Clear<T> {
+    inner: T,
+    #[serde(skip)]
+    other: PhantomData<u8>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Clear<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Clear<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(default)]
+struct Preset<T> {
+    a: T,
+    #[serde(skip)]
+    b: Option<T>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Preset<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Preset<T> where
+            Preset<T>: _serde::__private230::Default,
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[automatically_derived]
+impl<T: ::core::default::Default> ::core::default::Default for Preset<T> {
+    #[inline]
+    fn default() -> Self {
+    }
+}
+#[serde(default = "preset")]
+struct PresetBy<T, U> {
+    a: T,
+    #[serde(skip)]
+    b: U,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T, U> _serde::Serialize for PresetBy<T, U> where
+            T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T, U> _serde::Deserialize<'de> for PresetBy<T, U> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(bound =
+"T: Has + Clone, T::Out: Serialize + for<'x> Deserialize<'x>")]
+struct Bound<T: Has>(T::Out);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T: Has> _serde::Serialize for Bound<T> where T: Has + Clone,
+            T::Out: Serialize + for<'x> Deserialize<'x> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T: Has> _serde::Deserialize<'de> for Bound<T> where T: Has +
+            Clone, T::Out: Serialize + for<'x> Deserialize<'x> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(bound = "")]
+struct NoBound<T>(PhantomData<T>);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for NoBound<T> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for NoBound<T> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(bound(serialize = "T: Serialize + Copy"))]
+struct BoundOneWay<T>(T);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for BoundOneWay<T> where T: Serialize + Copy
+            {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for BoundOneWay<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(untagged)]
+enum Untagged<T> { A(T), }
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Untagged<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Untagged<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(tag = "t", content = "c")]
+enum Tagged<T> { A(T), }
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Tagged<T> where T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Tagged<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(from = "Plain", into = "Plain")]
+struct Through<T: Clone> {
+    a: PhantomData<T>,
+    b: Option<T>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<T: Clone> _serde::Serialize for Through<T> where
+            T: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T: Clone> _serde::Deserialize<'de> for Through<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Clone> ::core::clone::Clone for Through<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[serde(try_from = "u8")]
+struct Tried(u8);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for Tried {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Far<T> {
+    a: T,
+}
+#[serde(remote = "Far")]
+pub(crate) struct Near<T> {
+    a: T,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        impl<T> Near<T> where T: _serde::Serialize {
+            pub(crate) fn serialize<__S>(__self: &Far<T>, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        impl<'de, T> Near<T> where T: _serde::Deserialize<'de> {
+            pub(crate) fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Far<T>, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(remote = "Self")]
+struct Own<'a, T> {
+    a: &'a str,
+    b: T,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        impl<'a, T> Own<'a, T> where T: _serde::Serialize {
+            fn serialize<__S>(__self: &Own<'a, T>, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        impl<'de: 'a, 'a, T> Own<'a, T> where T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Own<'a, T>, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(crate = "crate::packages::passed_on")]
+struct Elsewhere<T>(T);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        use crate::packages::passed_on as _serde;
+        ;
+        #[automatically_derived]
+        impl<T> _serde::Serialize for Elsewhere<T> where T: _serde::Serialize
+            {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        use crate::packages::passed_on as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, T> _serde::Deserialize<'de> for Elsewhere<T> where
+            T: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(field_identifier)]
+enum FieldName { A, }
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for FieldName {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(variant_identifier)]
+enum VariantName { A, }
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de> _serde::Deserialize<'de> for VariantName {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(tag = "t")]
+enum Variants<A, B> {
+
+    #[serde(rename = "a", alias = "x", rename_all = "camelCase")]
+    A {
+        a_b: A,
+    },
+
+    #[serde(bound(serialize = "B: Serialize + Clone", deserialize =
+    "B: Deserialize<'de> + Clone"))]
+    B {
+        b: B,
+    },
+
+    #[serde(other)]
+    C,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<A, B> _serde::Serialize for Variants<A, B> where B: Serialize +
+            Clone, A: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, A, B> _serde::Deserialize<'de> for Variants<A, B> where
+            B: Deserialize<'de> + Clone, A: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+enum VariantsBy<A, B, C, D> {
+
+    #[serde(serialize_with = "write", deserialize_with = "read")]
+    A(A),
+
+    #[serde(skip_serializing)]
+    B(B),
+
+    #[serde(bound = "D: Has<Out = u8> + Serialize + for<'x> Deserialize<'x>")]
+    D(D),
+
+    #[serde(untagged)]
+    C(C),
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<A, B, C, D> _serde::Serialize for VariantsBy<A, B, C, D> where
+            D: Has<Out = u8> + Serialize + for<'x> Deserialize<'x>,
+            C: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, A, B, C, D> _serde::Deserialize<'de> for
+            VariantsBy<A, B, C, D> where D: Has<Out = u8> + Serialize +
+            for<'x> Deserialize<'x>, B: _serde::Deserialize<'de>,
+            C: _serde::Deserialize<'de> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+enum VariantBorrow<'a> {
+
+    #[serde(borrow)]
+    A(Cow<'a, str>),
+    B(u8),
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'a> _serde::Serialize for VariantBorrow<'a> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de: 'a, 'a> _serde::Deserialize<'de> for VariantBorrow<'a> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Fields<A, B, C, D, E, F, G, H> {
+    #[serde(rename = "x", alias = "y", default)]
+    a: A,
+    #[serde(default = "preset")]
+    b: B,
+    #[serde(skip_serializing)]
+    c: C,
+    #[serde(skip_deserializing)]
+    d: D,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e: Option<E>,
+    #[serde(serialize_with = "write")]
+    f: F,
+    #[serde(deserialize_with = "read")]
+    g: G,
+    #[serde(flatten)]
+    h: H,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<A, B, C, D, E, F, G, H> _serde::Serialize for
+            Fields<A, B, C, D, E, F, G, H> where A: _serde::Serialize,
+            B: _serde::Serialize, D: _serde::Serialize, E: _serde::Serialize,
+            G: _serde::Serialize, H: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, A, B, C, D, E, F, G, H> _serde::Deserialize<'de> for
+            Fields<A, B, C, D, E, F, G, H> where A: _serde::Deserialize<'de>,
+            B: _serde::Deserialize<'de>, C: _serde::Deserialize<'de>,
+            E: _serde::Deserialize<'de>, F: _serde::Deserialize<'de>,
+            H: _serde::Deserialize<'de>, A: _serde::__private230::Default,
+            D: _serde::__private230::Default {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct FieldBounds<A, B, C> {
+    #[serde(bound = "A: Serialize + for<'x> Deserialize<'x> + Copy")]
+    a: A,
+    #[serde(bound(deserialize = "B: Deserialize<'de> + Default"))]
+    b: B,
+    #[serde(skip, default = "preset")]
+    c: C,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<A, B, C> _serde::Serialize for FieldBounds<A, B, C> where
+            A: Serialize + for<'x> Deserialize<'x> + Copy,
+            B: _serde::Serialize {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de, A, B, C> _serde::Deserialize<'de> for FieldBounds<A, B, C>
+            where A: Serialize + for<'x> Deserialize<'x> + Copy,
+            B: Deserialize<'de> + Default {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+#[serde(remote = "Far")]
+struct Getter {
+    #[serde(getter = "Far::get")]
+    a: u8,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        impl Getter {
+            fn serialize<__S>(__self: &Far, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+impl<T> Far<T> {
+    fn get(&self) -> u8 { 0 }
+}
+struct Borrows<'a, 'b, 'c, 'd, 'e> {
+    a: &'a str,
+    b: Option<&'b [u8]>,
+    #[serde(borrow)]
+    c: Cow<'c, str>,
+    d: Cow<'d, str>,
+    #[serde(borrow = "'e")]
+    e: Pair<'e, 'd>,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'a, 'b, 'c, 'd, 'e> _serde::Serialize for
+            Borrows<'a, 'b, 'c, 'd, 'e> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de: 'a + 'b + 'c + 'e, 'a, 'b, 'c, 'd, 'e>
+            _serde::Deserialize<'de> for Borrows<'a, 'b, 'c, 'd, 'e> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Pair<'a,
+    'b>(
+    #[serde(borrow)]
+    Cow<'a, str>, Cow<'b, str>);
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'a, 'b> _serde::Serialize for Pair<'a, 'b> {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl<'de: 'a, 'a, 'b> _serde::Deserialize<'de> for Pair<'a, 'b> {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'de> {
+            }
+        }
+    };
+struct Forever {
+    a: &'static str,
+}
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Serialize for Forever {
+            fn serialize<__S>(&self, __serializer: __S)
+                -> _serde::__private230::Result<__S::Ok, __S::Error> where
+                __S: _serde::Serializer {
+            }
+        }
+    };
+#[doc(hidden)]
+#[allow(non_upper_case_globals, unused_attributes, unused_qualifications,
+clippy :: absolute_paths,)]
+const _: () =
+    {
+        #[allow(unused_extern_crates, clippy :: useless_attribute)]
+        extern crate serde as _serde;
+        ;
+        #[automatically_derived]
+        impl _serde::Deserialize<'static> for Forever {
+            fn deserialize<__D>(__deserializer: __D)
+                -> _serde::__private230::Result<Self, __D::Error> where
+                __D: _serde::Deserializer<'static> {
+            }
+        }
+    };
+#[error("plain")]
+struct Fault;
+#[automatically_derived]
+impl ::core::fmt::Debug for Fault {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::thiserror::__private18::Error for Fault { }
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::core::fmt::Display for Fault {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("{0} {1:?} {{2}}")]
+struct Numbered<T, U, V>(T, U, V);
+#[automatically_derived]
+impl<T: ::core::fmt::Debug, U: ::core::fmt::Debug, V: ::core::fmt::Debug>
+    ::core::fmt::Debug for Numbered<T, U, V> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U, V> ::thiserror::__private18::Error for Numbered<T, U, V> where
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U, V> ::core::fmt::Display for Numbered<T, U, V> where
+    T: ::core::fmt::Display, U: ::core::fmt::Debug {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("{a} {a:?} {b:>5x} {c:#X} {d:o} {e:b} {f:e} {g:E} {h:p}")]
+struct Formats<A, B, C, D, E, F, G, H> {
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: *const H,
+}
+#[automatically_derived]
+impl<A: ::core::fmt::Debug, B: ::core::fmt::Debug, C: ::core::fmt::Debug,
+    D: ::core::fmt::Debug, E: ::core::fmt::Debug, F: ::core::fmt::Debug,
+    G: ::core::fmt::Debug, H: ::core::fmt::Debug> ::core::fmt::Debug for
+    Formats<A, B, C, D, E, F, G, H> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<A, B, C, D, E, F, G, H> ::thiserror::__private18::Error for
+    Formats<A, B, C, D, E, F, G, H> where Self: ::core::fmt::Debug +
+    ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<A, B, C, D, E, F, G, H> ::core::fmt::Display for
+    Formats<A, B, C, D, E, F, G, H> where A: ::core::fmt::Debug +
+    ::core::fmt::Display, B: ::core::fmt::LowerHex, C: ::core::fmt::UpperHex,
+    D: ::core::fmt::Octal, E: ::core::fmt::Binary, F: ::core::fmt::LowerExp,
+    G: ::core::fmt::UpperExp {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("{shown} {} {b}", .a.len(), shown = .a, b = 1)]
+struct Arguments<T: AsRef<str>, U> {
+    a: String,
+    b: Vec<T>,
+    c: Option<U>,
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + AsRef<str>, U: ::core::fmt::Debug>
+    ::core::fmt::Debug for Arguments<T, U> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: AsRef<str>, U> ::thiserror::__private18::Error for Arguments<T, U>
+    where Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: AsRef<str>, U> ::core::fmt::Display for Arguments<T, U> {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("{0}")]
+struct Reference<'a, T>(&'a T);
+#[automatically_derived]
+impl<'a, T: ::core::fmt::Debug> ::core::fmt::Debug for Reference<'a, T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<'a, T> ::thiserror::__private18::Error for Reference<'a, T> where
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<'a, T> ::core::fmt::Display for Reference<'a, T> {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error(transparent)]
+struct ClearFault<T>(Box<T>) where Box<T>: std::error::Error;
+#[automatically_derived]
+impl<T: ::core::fmt::Debug> ::core::fmt::Debug for ClearFault<T> where
+    Box<T>: std::error::Error {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T> ::thiserror::__private18::Error for ClearFault<T> where
+    Box<T>: std::error::Error, Box<T>: ::thiserror::__private18::Error,
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T> ::core::fmt::Display for ClearFault<T> where
+    Box<T>: std::error::Error, Box<T>: ::core::fmt::Display {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("x")]
+struct Sourced<T: std::error::Error + 'static> {
+    source: T,
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + std::error::Error + 'static> ::core::fmt::Debug
+    for Sourced<T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::thiserror::__private18::Error for
+    Sourced<T> where T: ::thiserror::__private18::Error + 'static,
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::core::fmt::Display for Sourced<T> {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("x")]
+struct Optional<T: std::error::Error +
+    'static>(
+    #[source]
+    Option<T>);
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + std::error::Error + 'static> ::core::fmt::Debug
+    for Optional<T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::thiserror::__private18::Error for
+    Optional<T> where T: ::thiserror::__private18::Error + 'static,
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::core::fmt::Display for Optional<T> {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+enum Faults<'a, T, U: Clone, const N : usize> where T: Copy {
+
+    #[error("io")]
+    Io(
+        #[from]
+        std::io::Error),
+
+    #[error("maybe {0:?}")]
+    Maybe(
+        #[from]
+        Option<std::fmt::Error>),
+
+    #[error("{field} of {name}")]
+    Field {
+        field: T,
+        name: &'a str,
+    },
+
+    #[error("{0}")]
+    Other(U, [u8; N]),
+
+    #[error(transparent)]
+    Any(Box<dyn std::error::Error + Send + Sync>),
+}
+#[automatically_derived]
+impl<'a, T: ::core::fmt::Debug, U: ::core::fmt::Debug + Clone, const N :
+    usize> ::core::fmt::Debug for Faults<'a, T, U, N> where T: Copy {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<'a, T, U: Clone, const N : usize> ::thiserror::__private18::Error for
+    Faults<'a, T, U, N> where T: Copy, Self: ::core::fmt::Debug +
+    ::core::fmt::Display {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<'a, T, U: Clone, const N : usize> ::core::fmt::Display for
+    Faults<'a, T, U, N> where T: Copy, T: ::core::fmt::Display,
+    U: ::core::fmt::Display {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[allow(deprecated, unused_qualifications, clippy :: elidable_lifetime_names,
+clippy :: needless_lifetimes,)]
+#[automatically_derived]
+impl<'a, T, U: Clone, const N : usize> ::core::convert::From<std::io::Error>
+    for Faults<'a, T, U, N> where T: Copy {
+    fn from(source: std::io::Error) -> Self { Faults::Io { 0: source } }
+}
+#[allow(deprecated, unused_qualifications, clippy :: elidable_lifetime_names,
+clippy :: needless_lifetimes,)]
+#[automatically_derived]
+impl<'a, T, U: Clone, const N : usize> ::core::convert::From<std::fmt::Error>
+    for Faults<'a, T, U, N> where T: Copy {
+    fn from(source: std::fmt::Error) -> Self {
+    }
+}
+enum AllClear<T: std::error::Error + 'static> {
+
+    #[error(transparent)]
+    A(T),
+
+    #[error(transparent)]
+    B(
+        #[from]
+        std::io::Error),
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + std::error::Error + 'static> ::core::fmt::Debug
+    for AllClear<T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::thiserror::__private18::Error for
+    AllClear<T> where T: ::thiserror::__private18::Error,
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::core::fmt::Display for AllClear<T>
+    where T: ::core::fmt::Display {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[allow(deprecated, unused_qualifications,)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static> ::core::convert::From<std::io::Error> for
+    AllClear<T> {
+    fn from(source: std::io::Error) -> Self { AllClear::B { 0: source } }
+}
+enum NeverFault {}
+#[automatically_derived]
+impl ::core::fmt::Debug for NeverFault {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::thiserror::__private18::Error for NeverFault { }
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::core::fmt::Display for NeverFault {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[error("for all: {0:?}")]
+enum ForAll<T, U> {
+    A(T),
+
+    #[error("b")]
+    B(U),
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug, U: ::core::fmt::Debug> ::core::fmt::Debug for
+    ForAll<T, U> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U> ::thiserror::__private18::Error for ForAll<T, U> where
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U> ::core::fmt::Display for ForAll<T, U> where T: ::core::fmt::Debug {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+enum ByFunction<T> {
+
+    #[error(fmt = show)]
+    A(T),
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug> ::core::fmt::Debug for ByFunction<T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T> ::thiserror::__private18::Error for ByFunction<T> where
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T> ::core::fmt::Display for ByFunction<T> {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+fn show<T>(_: &T, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) }
+enum NoDisplay {
+    A(
+        #[source]
+        std::io::Error),
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for NoDisplay {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::thiserror::__private18::Error for NoDisplay {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+}
+impl std::fmt::Display for NoDisplay {
+    fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) }
+}
+#[error("traced")]
+struct Traced {
+    #[from]
+    source: std::io::Error,
+    #[backtrace]
+    trace: Option<Backtrace>,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for Traced {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::thiserror::__private18::Error for Traced {
+    fn source(&self)
+        ->
+            ::core::option::Option<&(dyn ::thiserror::__private18::Error +
+            'static)> {
+    }
+    fn provide<'_request>(&'_request self,
+        request: &mut ::core::error::Request<'_request>) {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::core::fmt::Display for Traced {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[allow(deprecated, unused_qualifications,)]
+#[automatically_derived]
+impl ::core::convert::From<std::io::Error> for Traced {
+    fn from(source: std::io::Error) -> Self {
+    }
+}
+#[error("traced")]
+struct TracedBy(std::backtrace::Backtrace);
+#[automatically_derived]
+impl ::core::fmt::Debug for TracedBy {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::thiserror::__private18::Error for TracedBy {
+    fn provide<'_request>(&'_request self,
+        request: &mut ::core::error::Request<'_request>) {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::core::fmt::Display for TracedBy {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+use std::backtrace::Backtrace;

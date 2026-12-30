@@ -322,14 +322,19 @@ impl<'a> GraphIndex<'a> {
                 _ => false,
             })
             .filter_map(|call| match call.place {
-                CallPlace::Items(MacroCallOwner::Module(module)) => Some(module),
-                // Only the block sees what is defined there, and a type defines nothing.
-                CallPlace::Items(
+                // The item is there as it is written. That would excuse each wrong name beside an `#[instrument]`.
+                CallPlace::Attribute { on: Some(_), .. } => None,
+                CallPlace::Items(owner)
+                | CallPlace::Derive { owner, .. }
+                | CallPlace::Attribute { owner, on: None } => match owner {
+                    MacroCallOwner::Module(module) => Some(module),
+                    // Only the block sees what is defined there.
                     MacroCallOwner::Impl(_)
                     | MacroCallOwner::Trait(_)
-                    | MacroCallOwner::Initializer(_),
-                )
-                | CallPlace::Type { .. } => None,
+                    | MacroCallOwner::Initializer(_) => None,
+                },
+                // It defines nothing.
+                CallPlace::Type { .. } => None,
             })
             .collect();
         let generics = generics_of_owners(graph);

@@ -10,7 +10,9 @@
 
 use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
-use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
+use super::attribute_processing::{
+    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive, unclear_attribute,
+};
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
 use super::supported_syntax::BareMethod;
@@ -38,6 +40,7 @@ use ploke_core::ItemKind;
 use ploke_mbe::DeriveInput;
 
 use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, Step};
+use crate::parser::nodes::AttributeInputId;
 use crate::parser::relations::*;
 use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -264,7 +267,7 @@ impl<'a> CodeVisitor<'a> {
         // Use helper function for logging
         self.pop_assoc_scope(&method_name);
 
-        MethodNode {
+        let method_node = MethodNode {
             id: method_typed_id,
             name: method_name,
             span: item.span,
@@ -280,7 +283,9 @@ impl<'a> CodeVisitor<'a> {
             body: item.body,
             tracking_hash: Some(self.state.tracking_hash_of(&item.text)),
             cfgs: method_item_cfgs,
-        }
+        };
+        self.record_attributes(method_typed_id, item.attrs, &[]);
+        method_node
         // ANCHOR_END: method_from_impl_node
     }
 
@@ -344,7 +349,9 @@ impl<'a> CodeVisitor<'a> {
                     let visibility = self.state.convert_visibility(&item.vis);
                     let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                     let value = Some(item.expr.to_token_stream().to_string());
-                    assoc_consts.push(self.state.assoc_const(common, &item.ty, value));
+                    let node = self.state.assoc_const(common, &item.ty, value);
+                    self.record_attributes(node.id, &item.attrs, &[]);
+                    assoc_consts.push(node);
                 }
                 syn::ImplItem::Type(item) => {
                     let visibility = self.state.convert_visibility(&item.vis);
@@ -352,6 +359,7 @@ impl<'a> CodeVisitor<'a> {
                     let ty = Some(&item.ty);
                     let none = syn::punctuated::Punctuated::new();
                     let (node, _) = self.state.assoc_type(common, &item.generics, &none, ty);
+                    self.record_attributes(node.id, &item.attrs, &[]);
                     assoc_types.push(node);
                 }
                 syn::ImplItem::Macro(call) => {
@@ -472,6 +480,7 @@ impl<'a> CodeVisitor<'a> {
                         cfgs: method_item_cfgs,
                     };
                     methods.push(method_node);
+                    self.record_attributes(method_node_id, &method.attrs, &[]);
                     // ANCHOR_END: method_from_trait_node
                 }
                 syn::TraitItem::Const(item) => {
@@ -479,7 +488,9 @@ impl<'a> CodeVisitor<'a> {
                     let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                     let value = item.default.as_ref().map(|(_, value)| value);
                     let value = value.map(|value| value.to_token_stream().to_string());
-                    assoc_consts.push(self.state.assoc_const(common, &item.ty, value));
+                    let node = self.state.assoc_const(common, &item.ty, value);
+                    self.record_attributes(node.id, &item.attrs, &[]);
+                    assoc_consts.push(node);
                 }
                 syn::TraitItem::Type(item) => {
                     let visibility = visibility.clone();
@@ -489,6 +500,7 @@ impl<'a> CodeVisitor<'a> {
                     let (node, bounds) = self.state.assoc_type(common, generics, bounds, ty);
                     let index = types_before + assoc_types.len();
                     type_bounds.extend(listed_bounds(index, &node.name, bounds));
+                    self.record_attributes(node.id, &item.attrs, &[]);
                     assoc_types.push(node);
                 }
                 syn::TraitItem::Macro(call) => {
@@ -574,6 +586,8 @@ impl<'a> CodeVisitor<'a> {
             cfgs: item_cfgs,
         };
         self.state.code_graph.functions.push(function_node);
+        let of_block = item.block.map_or(&[][..], |block| block.cfgs);
+        self.record_attributes(fn_typed_id, item.attrs, of_block);
 
         // Create and add the Contains relation
         let relation = SyntacticRelation::Contains {
@@ -637,6 +651,7 @@ impl<'a> CodeVisitor<'a> {
 
         // Add the static node to the graph
         self.state.code_graph.statics.push(static_node);
+        self.record_attributes(typed_static_id, item.attrs, item.block_cfgs);
 
         // Add the Contains relation
         let contains_relation = SyntacticRelation::Contains {
@@ -1053,13 +1068,35 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(path) = attribute_macro(attributes) else {
+        let Some(attribute) = unclear_attribute(attributes) else {
             return false;
         };
+        if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
+            self.refuse_derive(attributes, block_cfgs);
+        }
         let range = item.span().byte_range();
-        let kind = CallKind::Attribute;
-        self.state.record_macro_call(path, own, range, kind);
+        let kind = CallKind::Attribute {
+            path_start: attribute.bytes.start,
+            on: None,
+        };
+        self.state
+            .record_macro_call(attribute.names, own, range, kind);
         true
+    }
+
+    /// See [`super::state::VisitorState::record_attributes`].
+    fn record_attributes(
+        &mut self,
+        on: impl Into<AttributeInputId>,
+        attributes: &[syn::Attribute],
+        block: &[String],
+    ) {
+        self.state.record_attributes(on.into(), attributes, block);
+    }
+
+    /// Records a derive on what has no node, if rustc refuses it. `block` as in [`Self::record_macro_call`].
+    fn refuse_derive(&mut self, attributes: &[syn::Attribute], block: &[String]) {
+        self.state.refuse_derive(None, attributes, block);
     }
 
     /// `block`: the conditions on the `extern` block around it.
@@ -1085,9 +1122,16 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
+        if refused_derive(attrs).is_some() {
+            return self.refuse_derive(attrs, block.unwrap_or_default());
+        }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match attribute_macro(attrs) {
-            Some(attribute) => (attribute, CallKind::Attribute),
+        let (path, kind) = match unclear_attribute(attrs) {
+            Some(attribute) => {
+                let path_start = attribute.bytes.start;
+                let on = None;
+                (attribute.names, CallKind::Attribute { path_start, on })
+            }
             None => (path, kind),
         };
         self.state.record_macro_call(path, cfgs, range, kind);
@@ -1291,7 +1335,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && attribute_macro(attributes).is_some()
+            && unclear_attribute(attributes).is_some()
             && super::attribute_processing::should_include_item(attributes, &self.state.active_cfg)
         {
             if self.is_renamed(kind, name, attributes, &[], item) {
@@ -1384,6 +1428,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             let typed_macro_id = macro_node.macro_id();
             self.state.code_graph.macros.push(macro_node);
+            self.record_attributes(typed_macro_id, &func.attrs, &[]);
             let relation = SyntacticRelation::Contains {
                 source: parent_mod_id,
                 target: PrimaryNodeId::from(typed_macro_id), // Use category enum
@@ -1415,12 +1460,19 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&block.abi));
+        if refused_derive(&block.attrs).is_some() {
+            return self.refuse_derive(&block.attrs, &[]);
+        }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(path) = attribute_macro(&block.attrs) {
+        if let Some(attribute) = unclear_attribute(&block.attrs) {
             let range = block.span().byte_range();
+            let kind = CallKind::Attribute {
+                path_start: attribute.bytes.start,
+                on: None,
+            };
             return self
                 .state
-                .record_macro_call(path, block_cfgs, range, CallKind::Attribute);
+                .record_macro_call(attribute.names, block_cfgs, range, kind);
         }
         for item in &block.items {
             let written = Written::of(item);
@@ -1469,6 +1521,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Type(item) if self.is_active(&item.attrs) => {
+                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let span = self.state.item_span(range);
                     let mut scopes = self.state.current_primary_defn_scope.iter().rev();
                     let owner = scopes.find_map(|id| ModuleNodeId::try_from(*id).ok());
@@ -1633,6 +1686,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.pop_primary_scope(&struct_name);
         self.state
             .record_derives(struct_node_id.into(), DeriveInput::Struct(item_struct));
+        self.record_attributes(struct_node_id, &item_struct.attrs, &[]);
     }
 
     // Visit struct definitions
@@ -1786,6 +1840,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.pop_primary_scope(&struct_name);
         self.state
             .record_derives(struct_node_id.into(), DeriveInput::Struct(item_struct));
+        self.record_attributes(struct_node_id, &item_struct.attrs, &[]);
     }
 
     // Visit type alias definitions
@@ -1873,6 +1928,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .code_graph
             .defined_types
             .push(TypeDefNode::TypeAlias(type_alias_node));
+        self.record_attributes(type_alias_node_id, &item_type.attrs, &[]);
 
         // Add the Contains relation
         let contains_relation = SyntacticRelation::Contains {
@@ -2037,6 +2093,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.pop_primary_scope(&union_name);
         self.state
             .record_derives(union_node_id.into(), DeriveInput::Union(item_union));
+        self.record_attributes(union_node_id, &item_union.attrs, &[]);
     }
 
     // Visit enum definitions
@@ -2317,6 +2374,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         self.pop_primary_scope(&enum_name);
         self.state
             .record_derives(enum_node_id.into(), DeriveInput::Enum(item_enum));
+        self.record_attributes(enum_node_id, &item_enum.attrs, &[]);
     }
 
     // Visit impl blocks
@@ -2441,6 +2499,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the impl's scope using the helper *after* visiting children
         self.pop_primary_scope(&impl_name);
+        self.record_attributes(typed_impl_id, &item_impl.attrs, &[]);
     }
 
     // Visit trait definitions
@@ -2560,6 +2619,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the trait's scope using the helper *after* visiting children
         self.pop_primary_scope(&trait_name);
+        self.record_attributes(trait_typed_id, &item_trait.attrs, &[]);
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
@@ -2661,6 +2721,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         // Add the node to the graph
         let module_index = self.state.code_graph.modules.len();
         self.state.code_graph.modules.push(module_node);
+        self.record_attributes(module_typed_id, &module.attrs, &[]);
 
         // Add the Contains relation for the module itself
         let contains_relation = SyntacticRelation::Contains {
@@ -2847,6 +2908,12 @@ use statement ident: {:?}
         parts_of_use(&use_item.tree, &mut parts);
         self.state
             .record_uses(first, &parts, &provisional_effective_cfgs);
+        if let Some(node) = self.state.code_graph.use_statements.get(first) {
+            self.record_attributes(node.id, &use_item.attrs, &[]);
+        } else {
+            // `use name::{};` has no node.
+            self.refuse_derive(&use_item.attrs, &[]);
+        }
     }
 
     /// Visit extern crate item, e.g. `extern crate serde;`
@@ -2944,6 +3011,7 @@ use statement ident: {:?}
         // A macro cannot put `$crate` here.
         self.state
             .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
+        self.record_attributes(typed_import_id, &extern_crate.attrs, &[]);
 
         // Add Contains relation (Import is a PrimaryNode)
         let contains_relation = SyntacticRelation::Contains {
@@ -3039,6 +3107,7 @@ use statement ident: {:?}
 
         // Add the constant node to the graph
         self.state.code_graph.consts.push(const_node);
+        self.record_attributes(typed_const_id, &item_const.attrs, &[]);
 
         // Add the Contains relation
         let contains_relation = SyntacticRelation::Contains {
@@ -3198,6 +3267,7 @@ use statement ident: {:?}
 
         // Add the macro node to the graph
         self.state.code_graph.macros.push(macro_node);
+        self.record_attributes(typed_macro_id, &item_macro.attrs, &[]);
 
         // Add the Contains relation
         let contains_relation = SyntacticRelation::Contains {
@@ -3214,7 +3284,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: attribute_macro(&item_macro.attrs).is_none(),
+                is_sure: unclear_attribute(&item_macro.attrs).is_none(),
                 is_exported,
                 calls_own,
             },
@@ -3360,16 +3430,6 @@ fn named_trait_item(item: &syn::TraitItem) -> Option<(ItemKind, &syn::Ident)> {
         syn::TraitItem::Type(item) => (ItemKind::AssocType, &item.ident),
         _ => return None,
     })
-}
-
-/// The first attribute that is a macro.
-pub(super) fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
-    let mut paths = attributes.iter().map(|attribute| {
-        let path = attribute.path().segments.iter();
-        path.map(|segment| segment.ident.to_string())
-            .collect::<Vec<_>>()
-    });
-    paths.find(|path| !super::attribute_processing::is_built_in(path))
 }
 
 /// The bytes between the brackets of a macro call or definition.

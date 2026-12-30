@@ -5,7 +5,7 @@ use std::path::Path;
 
 use itertools::Itertools;
 use syn_parser::GraphAccess;
-use syn_parser::parser::nodes::{CallOutcome, UnreadCause};
+use syn_parser::parser::nodes::{CallOutcome, CallPlace, UnreadCause};
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::resolve::unresolved::Cause;
 
@@ -103,9 +103,10 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 6]), XtaskError
                 CallOutcome::Gap(_) => "not expanded",
             };
             let path = call.path.join("::");
-            let text = match call.derives_on {
-                Some(_) => format!("#[derive({path})]"),
-                None => format!("{path}!"),
+            let text = match call.place {
+                CallPlace::Derive { .. } => format!("#[derive({path})]"),
+                CallPlace::Attribute { .. } => format!("#[{path}]"),
+                CallPlace::Items(_) | CallPlace::Type { .. } => format!("{path}!"),
             };
             let kind = "macro";
             Some(Gap { kind, cause, text })

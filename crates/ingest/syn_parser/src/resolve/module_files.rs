@@ -5,7 +5,7 @@
 //! `mod_file_path` in rustc's `rustc_expand::module`.
 
 use std::cell::OnceCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use fxhash::{FxHashMap, FxHashSet};
@@ -24,6 +24,8 @@ use crate::parser::{
 /// The modules that a target reaches from its root file.
 #[derive(Debug, Default)]
 pub(crate) struct ModuleFiles {
+    /// Files that do not parse.
+    unparsed: BTreeSet<PathBuf>,
     /// The path of each module by its declarations, from the root down.
     paths: FxHashMap<ModuleNodeId, Vec<String>>,
     /// From each `mod name;` to its file.
@@ -164,9 +166,9 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
     Ok(files)
 }
 
-/// The modules of a graph by file and by the module around them. One serves all targets of a package.
+/// The modules of some files by file and by the module around them. One serves all targets of a package.
 pub(crate) struct ModuleIndex<'a> {
-    graph: &'a ParsedCodeGraph,
+    files: Vec<&'a ParsedCodeGraph>,
     by_file: FxHashMap<PathBuf, &'a ModuleNode>,
     children: Children<'a>,
     /// Made when the first module that a macro made is met: few packages have one.
@@ -175,20 +177,27 @@ pub(crate) struct ModuleIndex<'a> {
 
 impl<'a> ModuleIndex<'a> {
     pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
-        let modules = graph.modules().iter();
+        Self::of_files([graph])
+    }
+
+    /// `files`: a merged graph, or files that are not merged yet.
+    fn of_files(files: impl IntoIterator<Item = &'a ParsedCodeGraph>) -> Self {
+        let files: Vec<_> = files.into_iter().collect();
+        let modules = files.iter().flat_map(|file| file.modules());
         Self {
-            graph,
             by_file: modules
                 .filter_map(|module| Some((module.file_path()?.normalize(), module)))
                 .collect(),
-            children: children_of(graph),
+            // A link between a module and one in it does not leave the file.
+            children: files.iter().flat_map(|file| children_of(*file)).collect(),
             calls: OnceCell::new(),
+            files,
         }
     }
 
     fn call(&self, id: MacroCallNodeId) -> Option<&'a MacroCall> {
         let calls = self.calls.get_or_init(|| {
-            let calls = self.graph.macro_calls().iter();
+            let calls = self.files.iter().flat_map(|file| file.macro_calls());
             calls.map(|call| (call.id, call)).collect()
         });
         calls.get(&id).copied()
@@ -196,15 +205,46 @@ impl<'a> ModuleIndex<'a> {
 }
 
 impl ModuleFiles {
+    /// Fails if the root leads to a file that does not parse.
     pub(crate) fn find(
         root: &ModuleNode,
         index: &ModuleIndex<'_>,
     ) -> Result<Self, ModuleTreeError> {
+        let unparsed_in = |path: &Path| {
+            let mut files = index.files.iter();
+            files.find_map(|file| file.unparsed_files.get(path))
+        };
+        let found = Self::walk(root, index, |path| unparsed_in(path).is_some())?;
+        match found.unparsed.first().and_then(|path| unparsed_in(path)) {
+            Some(error) => Err(ModuleTreeError::SynParserError(Box::new(error.clone()))),
+            None => Ok(found),
+        }
+    }
+
+    /// The files that do not parse and that one of the roots leads to. `is_unparsed`: for a path without `..`.
+    pub(crate) fn find_unparsed(
+        roots: &HashSet<&Path>,
+        files: &[ParsedCodeGraph],
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<BTreeSet<PathBuf>, ModuleTreeError> {
+        let index = ModuleIndex::of_files(files);
+        let mut found = BTreeSet::new();
+        for root in roots {
+            // A root that does not parse is an error of its own.
+            if let Some(root) = index.by_file.get(&root.normalize()) {
+                found.extend(Self::walk(root, &index, &is_unparsed)?.unparsed);
+            }
+        }
+        Ok(found)
+    }
+
+    fn walk(
+        root: &ModuleNode,
+        index: &ModuleIndex<'_>,
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<Self, ModuleTreeError> {
         let ModuleIndex {
-            graph,
-            by_file,
-            children,
-            ..
+            by_file, children, ..
         } = index;
 
         let root_file = &root
@@ -230,8 +270,9 @@ impl ModuleFiles {
                 let attr = extract_path_attr_from_node(*child);
                 let mut file = None;
                 for (candidate, place) in place.files_of(child)? {
-                    if let Some(error) = graph.unparsed_files.get(&candidate) {
-                        return Err(ModuleTreeError::SynParserError(Box::new(error.clone())));
+                    if is_unparsed(&candidate) {
+                        found.unparsed.insert(candidate);
+                        continue;
                     }
                     match (by_file.get(&candidate), file.take()) {
                         (Some(second), Some((first, _))) => {

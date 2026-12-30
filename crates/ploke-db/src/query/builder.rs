@@ -254,6 +254,23 @@ impl NodeType {
             _ => format!("*{table} {{ {columns} @ 'NOW' }}"),
         }
     }
+
+    /// Like [`Self::embeddable_rows`] without the modules of files, and `module` is the one that the item is in.
+    pub(crate) fn embeddable_in_module(self, columns: &str) -> String {
+        let table = self.relation_str();
+        let owner = |table: &str| format!("*{table} {{ id: owner_id, module_id: module @ 'NOW' }}");
+        let (in_impl, in_trait) = (owner("impl"), owner("trait"));
+        match self {
+            NodeType::Method => format!(
+                "*{table} {{ {columns}, owner_id, body @ 'NOW' }}, \
+                 ((body != null, {in_impl}) or {in_trait})"
+            ),
+            _ if self.is_assoc() => {
+                format!("*{table} {{ {columns}, owner_id @ 'NOW' }}, ({in_impl} or {in_trait})")
+            }
+            _ => format!("*{table} {{ {columns}, module_id: module @ 'NOW' }}, module != null"),
+        }
+    }
 }
 
 lazy_static::lazy_static! {

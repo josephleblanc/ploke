@@ -7,13 +7,13 @@ Shows all edges for the target item, and the items around it. Use it to move thr
 - The children of a type are the items in its `impl` blocks in the same crate. The parent of a method is its type or trait.
 - Imports and `impl` blocks are not listed.
 
-`macros` is there if the item has to do with `macro_rules!` macros:
+`macros` is there if the item has to do with macros:
 
 - `made_by`: the macro call or derive that made the item, which text to edit for a change, and what else the same call made.
 - `used_by`, for a `macro`: its calls in all loaded packages, and what they make. All of that can change with an edit of it.
-- `missing`, for a module or a type: the calls in it that are not expanded, with the reasons. The items that they make are in no answer of any tool.
+- `missing`: the calls in the item that are not expanded, with the reasons. The items that they make are in no answer of any tool. For a module, `reasons` names only the calls that can make items of it. Derives, attribute macros and calls in the place of a type at the items in the module are only counted, in `on_items`: ask for the item to see which of them it has. The `missing` in `made_by` and `used_by` is about what the calls made, and counts in the same way.
 
-A derive such as `derive(Clone)` counts as a call. What attribute macros and calls inside function bodies make is not recorded and not counted.
+A derive such as `derive(Clone)` counts as a call. An attribute macro such as `#[tokio::main]` is never expanded: its item is shown as it is written, `missing` of the item names the macro, and what else the macro makes is not known. Calls inside function bodies are not recorded and not counted.
 
 `links` holds what is known over all loaded packages of the workspace:
 
