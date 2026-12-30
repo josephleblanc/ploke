@@ -9,7 +9,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 };
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
-fn parse_in(edition: &str, text: &str) -> ParserOutput {
+pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest =
         format!("[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");

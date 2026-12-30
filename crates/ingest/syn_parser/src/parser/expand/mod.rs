@@ -410,6 +410,15 @@ impl RestatedItems {
                 Arc::make_mut(body).move_to_file(item.range.start, item.place.start, &words);
             }
         }
+        for code in &mut graph.codes {
+            if let Some(item) = moved.get(&code.owner.into()) {
+                let text = &item.text;
+                let words = text
+                    .tokens
+                    .restated_words(item.range.clone(), &text.outermost);
+                Arc::make_mut(code).move_to_file(item.range.start, item.place.start, &words);
+            }
+        }
     }
 }
 

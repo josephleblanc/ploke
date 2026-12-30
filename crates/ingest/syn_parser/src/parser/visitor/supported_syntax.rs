@@ -132,7 +132,9 @@ pub(super) fn tilde_const_bound(tokens: &TokenStream) -> Option<syn::TraitBound>
 
 /// An item of an `extern` block, if the graph can represent it, and whether it is marked `safe`. `syn` returns
 /// `safe fn` as plain tokens.
-pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<(syn::ForeignItem, bool)> {
+pub(in crate::parser) fn known_foreign_item(
+    item: &syn::ForeignItem,
+) -> Option<(syn::ForeignItem, bool)> {
     use syn::ForeignItem::*;
     match item {
         Fn(_) | Static(_) | Type(_) | Macro(_) => Some((item.clone(), false)),

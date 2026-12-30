@@ -17,6 +17,9 @@ use crate::parser::bodies::{
     Body, BodyImport, BodyOwnerId, BodyPlace, BodyScope, BodyUse, ItemNames, LocalName, PathStart,
     UseKind, Wanted,
 };
+use crate::parser::code::Code;
+use crate::parser::code::lower::Lowering;
+
 use crate::parser::nodes::ItemSpan;
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
@@ -31,9 +34,13 @@ impl VisitorState {
         block: &syn::Block,
     ) {
         if self.keeps_bodies() {
-            let mut reader = Reader::new(owner.into(), self.start_in_text(item), &self.active_cfg);
+            let owner = owner.into();
+            let start = self.start_in_text(item);
+            let mut reader = Reader::new(owner, start, &self.active_cfg);
             reader.function(inputs, block);
             self.code_graph.bodies.push(reader.body.into());
+            let code = Lowering::function(owner, start, &self.active_cfg, inputs, block);
+            self.code_graph.codes.push(code.into());
         }
     }
 
@@ -45,9 +52,13 @@ impl VisitorState {
         value: &syn::Expr,
     ) {
         if self.keeps_bodies() {
-            let mut reader = Reader::new(owner.into(), self.start_in_text(item), &self.active_cfg);
+            let owner = owner.into();
+            let start = self.start_in_text(item);
+            let mut reader = Reader::new(owner, start, &self.active_cfg);
             reader.value(value);
             self.code_graph.bodies.push(reader.body.into());
+            let code = Lowering::value(owner, start, &self.active_cfg, value);
+            self.code_graph.codes.push(code.into());
         }
     }
 
@@ -95,6 +106,7 @@ impl VisitorState {
 
     fn unread_body(&mut self, owner: BodyOwnerId) {
         self.code_graph.bodies.push(Body::unread(owner).into());
+        self.code_graph.codes.push(Code::unread(owner).into());
     }
 
     /// Nothing uses the code of a built-in derive.
