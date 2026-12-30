@@ -14,7 +14,7 @@ pub enum DefinitionError {
     NoSuchFragment { name: String, kind: String },
     #[error("`${name}` is bound twice in one rule")]
     BoundTwice { name: String },
-    /// Syntax that is not stable Rust.
+    /// Syntax that rustc does not know either, or only where it stands in another place.
     #[error("`{0}` in a definition is not supported")]
     Unsupported(String),
 }
@@ -40,6 +40,14 @@ pub enum ExpandError {
     DifferentLengths(usize, usize),
     #[error("a repetition with `+` is empty")]
     EmptyRepetition,
+    #[error("a `${{..}}` asks for depth {0}, and there are not so many repetitions")]
+    NoSuchDepth(usize),
+    #[error("`${name}` does not repeat where it is counted")]
+    NothingToCount { name: String },
+    #[error("`${name}` cannot be a part of a name")]
+    NoPartOfName { name: String },
+    #[error("`{text}` is no name")]
+    NoName { text: String },
 }
 
 /// What is wrong with an item that has a derive.

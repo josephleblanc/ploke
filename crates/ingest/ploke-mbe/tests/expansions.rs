@@ -209,6 +209,11 @@ fn kinds_go_by_the_edition_of_the_macro() {
     compare_with_trace("accepted_2018", Edition::E2018);
 }
 
+#[test]
+fn outputs_with_expressions_are_those_of_rustc() {
+    compare_with_trace("unstable", Edition::E2024);
+}
+
 /// Compares for each token and kind of fragment whether the fragment can start there, and whether it then parses.
 #[test]
 fn fragments_start_where_rustc_starts_them() {

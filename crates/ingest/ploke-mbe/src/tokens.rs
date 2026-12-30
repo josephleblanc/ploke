@@ -710,8 +710,13 @@ impl Writer {
     }
 
     pub(crate) fn package(&mut self, package: PackageIndex) {
-        self.separate(TokenKind::Ident, "crate");
-        let index = self.tokens.push(TokenKind::Crate(package), 0, "crate");
+        self.word(TokenKind::Crate(package), "crate");
+    }
+
+    /// A token that stands in no text.
+    pub(crate) fn word(&mut self, kind: TokenKind, text: &str) {
+        self.separate(kind, text);
+        let index = self.tokens.push(kind, 0, text);
         self.tokens.table[index].origin = Origin::MADE;
     }
 

@@ -288,10 +288,14 @@ fn unstable_syntax_is_named() {
     };
     let unsupported = |text: &str| Err(DefinitionError::Unsupported(text.to_string()));
     assert_eq!(
-        rules("($($i:ident)*) => { ${count($i)} }"),
-        unsupported("${")
+        rules("($($i:ident)*) => { ${length($i)} }"),
+        unsupported("${length($i)}")
     );
-    assert_eq!(rules("($i:ident) => { $$ i }"), unsupported("$$"));
+    assert_eq!(
+        rules("($($i:ident)*) => { ${count($other)} }"),
+        unsupported("${count($other)}")
+    );
+    assert_eq!(rules("($$ i) => {}"), unsupported("$$"));
     let (name, kind) = ("i".to_string(), "thing".to_string());
     assert_eq!(
         rules("($i:thing) => {}"),

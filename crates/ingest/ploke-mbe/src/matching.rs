@@ -10,6 +10,7 @@ use std::rc::Rc;
 use syn::parse::{ParseBuffer, ParseStream, Parser};
 
 use crate::error::ExpandError;
+use crate::expression::Round;
 use crate::fragment::{Fragment, Piece, skip_tree};
 use crate::rules::{Repeat, Rule, Rules, Step};
 use crate::tokens::{Bracket, Mark, PackageIndex, TokenKind, Tokens};
@@ -19,6 +20,20 @@ use crate::tokens::{Bracket, Mark, PackageIndex, TokenKind, Tokens};
 pub(crate) enum Bound {
     One(Piece),
     Many(Vec<Bound>),
+}
+
+impl Bound {
+    /// What it is in these rounds. A name outside of an inner repetition is the same in each of its rounds.
+    pub(crate) fn in_rounds(&self, rounds: &[Round]) -> &Self {
+        let mut bound = self;
+        for round in rounds {
+            match bound {
+                Self::Many(list) => bound = &list[round.index],
+                Self::One(_) => break,
+            }
+        }
+        bound
+    }
 }
 
 /// One way to read the call so far.
