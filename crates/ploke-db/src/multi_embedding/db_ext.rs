@@ -1,6 +1,9 @@
 #![allow(clippy::result_large_err)]
 
-use std::{collections::BTreeMap, ops::Deref};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Deref,
+};
 
 use cozo::{DataValue, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
@@ -90,6 +93,54 @@ in_file[id, file] := in_file[outer, file],
     *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
     relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#;
+
+/// `around[id, outer]`: what is right around each module, impl and trait, and null for the module of a file.
+/// [`FileModules`] takes the rows. They belong into the query that asks for the items: a crate may be stored between two.
+pub(crate) const AROUND_RULES: &str = r#"
+around[id, outer] := *file_mod{owner_id: id @ 'NOW'}, outer = null
+around[id, outer] := *module{id, module_id: outer @ 'NOW'}, outer != null
+around[id, outer] := *impl{id, module_id: outer @ 'NOW'}
+around[id, outer] := *trait{id, module_id: outer @ 'NOW'}
+"#;
+
+/// The module of the file that each module, impl and trait stands in.
+///
+/// For all items at once this takes a third of the time of [`FILE_CONTENTS_RULES`], which looks up the links of each.
+#[derive(Default)]
+pub(crate) struct FileModules(HashMap<Uuid, Option<Uuid>>);
+
+impl FileModules {
+    /// Takes a row of `around`.
+    pub fn add(&mut self, id: &DataValue, outer: &DataValue) -> Result<(), DbError> {
+        let id = to_uuid(id)?;
+        let outer = match outer {
+            DataValue::Null => None,
+            outer => Some(to_uuid(outer)?),
+        };
+        match self.0.insert(id, outer) {
+            None => Ok(()),
+            Some(_) => Err(DbError::QueryExecution(format!(
+                "the module of a file, {id}, is in another module of the same file"
+            ))),
+        }
+    }
+
+    /// The module of the file that has an item, by what is right around the item. A file's own module has nothing
+    /// around it, and there is no file for it here.
+    pub fn of(&self, outer: &DataValue) -> Result<Option<Uuid>, DbError> {
+        if *outer == DataValue::Null {
+            return Ok(None);
+        }
+        let mut id = to_uuid(outer)?;
+        while let Some(outer) = self.0.get(&id) {
+            match outer {
+                Some(outer) => id = *outer,
+                None => return Ok(Some(id)),
+            }
+        }
+        Ok(None)
+    }
+}
 
 /// An item without an embedding, from [`EmbeddingExt::list_pending`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -596,8 +647,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             .iter()
             .enumerate()
             .map(|(kind, ty)| {
-                let rows = ty.embeddable_rows("id");
-                format!("pending[id, kind] := {rows}, not embedded[id], kind = {kind}")
+                let rows = ty.embeddable_rows_in("id");
+                format!("pending[id, kind, outer] := {rows}, not embedded[id], kind = {kind}")
             })
             .join("\n");
         // Cozo cannot compare UUIDs, and writes one as the list of its bytes in decimal. So this is
@@ -606,13 +657,9 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             r#"
 {embedded_rule}
 {pending_rules}
-wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
-{FILE_CONTENTS_RULES}
-?[kind, string_id, id, file] :=
-    pending[id, kind],
-    in_file[id, file],
-    id != file,
-    string_id = to_string(id)
+{AROUND_RULES}
+?[kind, string_id, id, outer] := around[id, outer], kind = -1, string_id = ''
+?[kind, string_id, id, outer] := pending[id, kind, outer], string_id = to_string(id)
 :order kind, string_id
 {COMPUTE_ONCE}
 "#,
@@ -621,16 +668,23 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         let rows = self
             .run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        rows.rows
-            .iter()
-            .map(|row| {
-                Ok(PendingItem {
-                    ty: kinds[to_usize(&row[0])?],
-                    id: to_uuid(&row[2])?,
-                    file: to_uuid(&row[3])?,
-                })
-            })
-            .collect()
+        let mut modules = FileModules::default();
+        let mut pending = Vec::with_capacity(rows.rows.len());
+        for row in &rows.rows {
+            if row[0] == DataValue::from(-1) {
+                modules.add(&row[2], &row[3])?;
+                continue;
+            }
+            let Some(file) = modules.of(&row[3])? else {
+                continue;
+            };
+            pending.push(PendingItem {
+                ty: kinds[to_usize(&row[0])?],
+                id: to_uuid(&row[2])?,
+                file,
+            });
+        }
+        Ok(pending)
     }
 
     fn read_pending(
@@ -2273,6 +2327,31 @@ sensitive/accurate, less is likely bad)\nTotal count was: {count_common_nodes}"#
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn a_file_is_found_from_what_is_in_it() {
+        let [file, module, block, lost] = [1, 2, 3, 4].map(Uuid::from_u128);
+        let value = |id| DataValue::Uuid(UuidWrapper(id));
+        let mut modules = FileModules::default();
+        for (id, outer) in [
+            (module, value(file)),
+            (file, DataValue::Null),
+            (block, value(module)),
+        ] {
+            modules.add(&value(id), &outer).expect("a new module");
+        }
+        for (outer, found) in [
+            (value(block), Some(file)),
+            (value(file), Some(file)),
+            (value(lost), None),
+            (DataValue::Null, None),
+        ] {
+            assert_eq!(modules.of(&outer).expect("an ID"), found, "{outer:?}");
+        }
+        let error = modules.add(&value(file), &value(lost)).expect_err("two");
+        let text = "is in another module of the same file";
+        assert!(error.to_string().contains(text), "{error}");
     }
 
     /// A kind that is not in the list would have nothing around it, and so be left out of every search.

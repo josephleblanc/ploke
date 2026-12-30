@@ -244,16 +244,28 @@ impl NodeType {
     /// The method of a built-in derive cannot: its text is the same for every type, and the item has the
     /// `#[derive(..)]`. It is a method without a body that no trait declares.
     pub(crate) fn embeddable_rows(self, columns: &str) -> String {
-        let table = self.relation_str();
         match self {
-            NodeType::Method => format!(
-                "((*{table} {{ {columns}, body @ 'NOW' }}, body != null) or \
-                 (*{table} {{ {columns}, body, owner_id @ 'NOW' }}, body == null, \
-                 *trait {{ id: owner_id @ 'NOW' }}))"
-            ),
-            _ => format!("*{table} {{ {columns} @ 'NOW' }}"),
+            NodeType::Method => method_rows(&format!("{columns}, owner_id"), "owner_id"),
+            _ => format!("*{} {{ {columns} @ 'NOW' }}", self.relation_str()),
         }
     }
+
+    /// Like [`Self::embeddable_rows`], with [`Self::outer_column`] as `outer`.
+    pub(crate) fn embeddable_rows_in(self, columns: &str) -> String {
+        let columns = format!("{columns}, {}: outer", self.outer_column());
+        match self {
+            NodeType::Method => method_rows(&columns, "outer"),
+            _ => format!("*{} {{ {columns} @ 'NOW' }}", self.relation_str()),
+        }
+    }
+}
+
+/// The methods whose code can be shown. `columns` has the owner, under the name `owner`.
+fn method_rows(columns: &str, owner: &str) -> String {
+    format!(
+        "((*method {{ {columns}, body @ 'NOW' }}, body != null) or \
+         (*method {{ {columns}, body @ 'NOW' }}, body == null, *trait {{ id: {owner} @ 'NOW' }}))"
+    )
 }
 
 lazy_static::lazy_static! {

@@ -158,9 +158,12 @@ from[call, outer] := from[call, inner],
 # Each call on this way can be in doubt
 outcomes_of[call, unique(outcome)] := from[call, other], *macro_call{ id: other, outcome @ 'NOW' }
 
+# Once for each call and not for each item: the row of a call has all the text that it made
+in_file[call, written, path, span] := from[call, written],
+    *macro_call{ id: written, path, span @ 'NOW' }, !is_null(span)
+
 ?[item, call, made_span, written, path, span, outcomes] := made[item, call, made_span],
-    from[call, written], *macro_call{ id: written, path, span @ 'NOW' }, !is_null(span),
-    outcomes_of[call, outcomes]
+    in_file[call, written, path, span], outcomes_of[call, outcomes]
 "#,
         items.iter().copied(),
     )?;
