@@ -208,6 +208,24 @@ mod unknown { #[rustversion::unknown(1.200)] fn unknown() {} }
     assert!(undecided(&output).is_empty());
 }
 
+/// rustc refuses `rustversion::since` where a glob brings another `rustversion` than the crate (E0659), so a glob does not
+/// matter there. `self::rustversion` never means the crate, only what the module has, and that is not known here.
+#[test]
+fn self_leads_to_the_module_and_not_to_the_crate() {
+    let library = r#"
+mod other { pub mod rustversion {} }
+mod by_glob { use crate::other::*; #[self::rustversion::since(1.200)] fn glob() {} }
+mod by_use { use self::rustversion::since; use crate::other::*; #[since(1.200)] fn used() {} }
+mod in_crate { use rustversion; #[self::rustversion::since(1.200)] fn known() {} }
+"#;
+    let output = built_with(Some("1.101.0"), "2021", VERSIONS, library);
+    assert_eq!(function_names(&output), ["glob", "used"]);
+    assert_eq!(
+        attribute_macros(&output),
+        ["self::rustversion::since", "since"]
+    );
+}
+
 #[test]
 fn the_manifest_says_what_is_called_rustversion() {
     let library =
