@@ -396,7 +396,9 @@ fn lines(tables: &Tables) -> Vec<String> {
                     );
                 }
                 let shown = match column.as_str() {
-                    "tracking_hash" | "file_hash" | "inputs_hash" | "macro_hash" => "some".to_string(),
+                    "tracking_hash" | "file_hash" | "inputs_hash" | "macro_hash" => {
+                        "some".to_string()
+                    }
                     "span" => ends(&tables.file_of(to_uuid(&row["id"]).unwrap()), value),
                     _ => tables.show(value),
                 };
