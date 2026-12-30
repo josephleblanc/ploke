@@ -88,7 +88,7 @@ impl<'a> Impls<'a> {
                 continue;
             }
             // `T: Copy` promises `Clone` too, and `I: IntoIterator` that `I::IntoIter` has `next`.
-            next.extend(self.links.supertraits(&of_trait, &ty, seen.len())?);
+            next.extend(self.links.supertraits(&of_trait, &ty)?);
             for name in of.assoc_names() {
                 let value = AssocOf {
                     subject: ty.clone(),
