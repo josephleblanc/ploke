@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::{file_hash::FileHash, shown_call};
+use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE};
 use syn_parser::parser::nodes::CallGap;
 use syn_parser::resolve::module_tree::PathNormalize as _;
 use uuid::Uuid;
@@ -494,7 +495,7 @@ fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
     found.ok_or_else(|| DbError::Cozo(format!("no gap: {columns:?}")))
 }
 
-/// `under[id]`: what is in an `asked[item]`, or in an impl of one that is a type, with itself. Of all items, only those above a
+/// `under[id]`: what is in an `asked[item]`, or in an impl of one that is a type, with itself. Needs [`IMPLS_OF_TYPES`]. Of all items, only those above a
 /// `wanted[id]` are looked at: the calls that are not expanded are fewer than the items of a package.
 /// `picked[id, kind]`: the calls there, without derives. These are most of the gaps, and make nothing in an item.
 const INSIDE_RULES: &str = concat!(
@@ -511,7 +512,8 @@ line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ '
 down[outer, id] := outer_of[id, outer]
 down[line, file] := line_of[file, line]
 under[id] := asked[id]
-under[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+typed[item] := asked[item]
+under[id] := impl_of[_, id]
 under[id] := under[outer], down[outer, id]
 picked[id, kind] := no_derive[id, owner, kind], under[owner]
 "#
@@ -600,6 +602,7 @@ down[outer, id] := is_module[_], *module{{ id, module_id: outer @ 'NOW' }}, oute
 down[line, file] := is_module[_], *file_mod{{ owner_id: file, declared_by @ 'NOW' }}, line in declared_by
 on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, kind, cause], kind != 'Items'
 {INSIDE_RULES}
+{IMPLS_OF_TYPES}{SAME_PACKAGE}
 {AROUND_RULES}
 ?[id, kind, cause, count] := around[id], kind = 'Around', cause = null, count = 1
 ?[id, kind, cause, count] := picked[id, kind], kind == 'Items', cause = null, count = 1
@@ -642,7 +645,7 @@ on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, k
 pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<GapsInside, DbError> {
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
-         asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n\
+         asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n{IMPLS_OF_TYPES}{SAME_PACKAGE}\n\
          ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]\n?[id] := under[on], of_call[id, _, on, kind, _], kind == 'Attribute'\n{AROUND_RULES}\n?[id] := around[id]"
     );
     let gaps = gaps_where(Moment::now(db), &rules, Database::ids_param(items))?;

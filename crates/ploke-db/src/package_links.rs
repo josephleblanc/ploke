@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use cozo::{DataValue, UuidWrapper};
 use ploke_transform::schema::edges::TypeUseRole;
+use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE};
 use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list, to_uuid};
@@ -271,7 +272,8 @@ asked[file] := *syntax_edge{ source_id: $id, target_id: file, relation_kind @ 'N
 part[id] := asked[id]
 part[id] := part[outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
     relation_kind in ["StructField", "UnionField", "EnumVariant", "VariantField", "TraitAssociatedItem"]
-part[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+typed[id] := id = $id
+part[id] := impl_of[_, id]
 source[type] := part[owner], *type_use{ owner_id: owner, root_type_id: type @ 'NOW' }
 source[type] := source[outer], *type_contains{ parent_type_id: outer, child_type_id: type @ 'NOW' }
 contained[id] := asked[module], *syntax_edge{ source_id: module, target_id: id, relation_kind @ 'NOW' },
@@ -284,6 +286,7 @@ pub fn uses_of(db: &Database, item: Uuid) -> Result<Uses, DbError> {
     let now = Moment::now(db);
     let script = format!(
         r#"{SOURCE_RULES}
+{IMPLS_OF_TYPES}{SAME_PACKAGE}
 ?[target, path, cause, detail] := source[id], *outside_link{{ source_id: id, target_id: target @ 'NOW' }},
     path = null, cause = null, detail = null
 ?[target, path, cause, detail] := source[id],
@@ -330,6 +333,9 @@ name[id] := asked[id]
 crate[id] <- $crates
 name[type] := asked[id], crate[crate_id], *outside_user{ crate_id, target_id: id, source_id: type @ 'NOW' }
 owner[owner, role, depth] := name[id], *type_user{ target_id: id, role, owner_id: owner, depth @ 'NOW' }
+typed[id] := id = $id
+from_crate[id] := crate[id]
+owner[owner, role, depth] := impl_of[_, owner], role = 'ImplSelf', depth = 0
 
 import[id] := asked[item], *syntax_edge{ source_id: item, target_id: id, relation_kind @ 'NOW' },
     relation_kind == "ImportedBy"
@@ -417,7 +423,13 @@ fn use_kind(role: &str) -> Result<(TypeUseRole, UseKind), DbError> {
 /// Who uses an item, in all loaded packages. The item and its own methods do not count, those in all impls of a type.
 pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     let now = Moment::now(db);
-    let script = [outer_rules!("outer_of", "asked"), USERS, COMPUTE_ONCE].concat();
+    let script = [
+        outer_rules!("outer_of", "asked"),
+        IMPLS_OF_TYPES,
+        USERS,
+        COMPUTE_ONCE,
+    ]
+    .concat();
     let mut owners = BTreeMap::<_, BTreeSet<UseKind>>::new();
     let mut found = Found::default();
     let mut own = BTreeSet::from([item]);

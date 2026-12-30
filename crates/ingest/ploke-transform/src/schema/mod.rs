@@ -41,6 +41,7 @@ pub mod compilation_unit;
 pub mod crate_node;
 pub mod data_format;
 pub mod edges;
+pub mod impls;
 pub mod macro_calls;
 pub mod meta;
 pub mod packages;
