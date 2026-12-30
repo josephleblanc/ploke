@@ -5,6 +5,7 @@ use crate::schema::primary_nodes_multi::FunctionNodeSchema;
 use crate::schema::secondary_nodes::{AttributeNodeSchema, ParamNodeSchema};
 
 use super::*;
+use syn_parser::parser::nodes::{Abi, FnHeader, Variadic};
 /// Transforms function nodes into the functions relation
 #[instrument(skip_all)]
 pub(super) fn transform_functions(
@@ -91,7 +92,7 @@ fn process_func(
         .collect();
 
     // Insert into functions table
-    let func_params = BTreeMap::from([
+    let mut func_params = BTreeMap::from([
         (schema.id().to_string(), function.id.into()),
         // ("at".to_string(), "'ASSERT'".into()),
         (
@@ -113,7 +114,40 @@ fn process_func(
         ),
         (schema.module_id().to_string(), module_id),
     ]);
+    func_params.extend(header_columns(&function.header, &function.variadic));
     func_params
+}
+
+/// The columns have the same names in `function` and `method`.
+pub(super) fn header_columns(
+    header: &FnHeader,
+    variadic: &Option<Variadic>,
+) -> [(String, DataValue); 7] {
+    let schema = FunctionNodeSchema::SCHEMA;
+    let FnHeader {
+        is_const,
+        is_async,
+        is_unsafe,
+        abi,
+    } = header;
+    let (is_extern, abi) = match abi {
+        Abi::Rust => (false, DataValue::Null),
+        Abi::ExternDefault => (true, DataValue::Null),
+        Abi::Named(name) => (true, name.as_str().into()),
+    };
+    let name = variadic.as_ref().map(|variadic| &variadic.name);
+    [
+        (schema.is_const().to_string(), (*is_const).into()),
+        (schema.is_async().to_string(), (*is_async).into()),
+        (schema.is_unsafe().to_string(), (*is_unsafe).into()),
+        (schema.is_extern().to_string(), is_extern.into()),
+        (schema.abi().to_string(), abi),
+        (schema.is_variadic().to_string(), name.is_some().into()),
+        (
+            schema.variadic_name().to_string(),
+            name.map_or(DataValue::Null, text_or_null),
+        ),
+    ]
 }
 
 fn vis_to_dataval(function: &FunctionNode) -> (DataValue, Option<DataValue>) {

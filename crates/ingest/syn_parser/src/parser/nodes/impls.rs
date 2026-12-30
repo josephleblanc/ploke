@@ -24,6 +24,8 @@ pub struct ImplNode {
     /// `impl !Send for X`, which says that `X` never has the trait.
     #[expected(skip = "checked in `a_negative_impl_is_not_an_impl_of_the_trait`")]
     pub is_negative: bool,
+    /// `unsafe impl Tr for X`.
+    pub is_unsafe: bool,
     #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
     #[expected(assoc_consts: Vec<String> = expected::const_names)]

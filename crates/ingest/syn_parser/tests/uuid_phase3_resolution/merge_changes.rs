@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::uuid_phase2_partial_graphs::both_visitors::{fixture_packages, parsed, printed};
 use syn_parser::parser::graph::CodeGraph;
-use syn_parser::parser::nodes::ModuleNodeId;
+use syn_parser::parser::nodes::{ModuleNodeId, UnreadCause, UnreadItem};
 use syn_parser::{GraphAccess, try_run_phases_and_merge};
 
 /// The files that no active `mod` names, so linking leaves them out. rustc does not read them either.
@@ -29,6 +29,9 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Lines such as `mod name;` whose file is missing. One file alone cannot tell.
+const WITHOUT_FILE: &[(&str, &str)] = &[("fixture_path_resolution", "mod common_import_mod ;")];
+
 /// Linking knows the `mod` that names a file, and corrects the name and the path that were guessed from its place.
 fn with_names(
     mut file: CodeGraph,
@@ -43,10 +46,11 @@ fn with_names(
 #[test]
 fn linking_changes_only_names_of_modules_and_leaves_out_unnamed_files() {
     let mut left_out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut without_file: Vec<(String, String)> = Vec::new();
     for (name, root) in fixture_packages() {
         let mut output =
             try_run_phases_and_merge(&root).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let merged = output.extract_merged_graph().expect("a graph");
+        let mut merged = output.extract_merged_graph().expect("a graph");
         let modules = merged.modules().iter();
         let names = modules.map(|node| (node.id, (node.name.clone(), node.path.clone())));
         let names: BTreeMap<_, _> = names.collect();
@@ -68,6 +72,11 @@ fn linking_changes_only_names_of_modules_and_leaves_out_unnamed_files() {
                 unnamed.push(path.display().to_string());
             }
         }
+        let unread = std::mem::take(&mut merged.graph.unread_items).into_iter();
+        let (missing, unread) = unread.partition(|item| item.cause == UnreadCause::NoFile);
+        merged.graph.unread_items = unread;
+        let missing: Vec<UnreadItem> = missing;
+        without_file.extend(missing.into_iter().map(|item| (name.clone(), item.text)));
         let mut after = printed(&merged.graph);
         for node in before {
             let place = after.iter().position(|other| *other == node);
@@ -89,4 +98,7 @@ fn linking_changes_only_names_of_modules_and_leaves_out_unnamed_files() {
         (name.to_string(), files.collect())
     });
     assert_eq!(left_out, expected.collect::<Vec<_>>());
+    let expected = WITHOUT_FILE.iter();
+    let expected = expected.map(|(name, text)| (name.to_string(), text.to_string()));
+    assert_eq!(without_file, expected.collect::<Vec<_>>());
 }
