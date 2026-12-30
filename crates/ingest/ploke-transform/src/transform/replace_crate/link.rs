@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use syn_parser::resolve::impls::OutsideLinks;
+
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
@@ -169,6 +171,25 @@ fn link_crate(
     count += stored.push_changes(lists, &mut writes);
     db.import_relations(writes)?;
     Ok(count)
+}
+
+/// Where the names of a stored crate lead, for questions about its impls and those of the members that it uses.
+pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, TransformError> {
+    let [links, gaps] = LINK_TABLES;
+    let stored = StoredCrates::read_tables(db, user, &[links, gaps])?;
+    let mut found = OutsideLinks::default();
+    for key in stored.rows(db, table_named(links)?)?.into_keys() {
+        let items = found.items.entry(first_id(&key)?).or_default();
+        items.push(first_id(&key[1..])?);
+    }
+    let gaps = table_named(gaps)?;
+    for (key, vals) in stored.rows(db, gaps)? {
+        let cause = gaps.text(&vals, OutsideGapSchema::SCHEMA.cause())?;
+        if cause == Gap::StandardLibrary.columns().0 {
+            found.of_std.insert(first_id(&key)?);
+        }
+    }
+    Ok(found)
 }
 
 fn table_named(name: &str) -> Result<&'static Table, TransformError> {

@@ -24,7 +24,7 @@ use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
 
 mod link;
-pub use link::link_packages;
+pub use link::{link_packages, outside_links};
 use link::{LINK_TABLES, is_seen_by_others};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
