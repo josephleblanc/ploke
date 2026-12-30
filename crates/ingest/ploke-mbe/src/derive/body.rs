@@ -187,7 +187,7 @@ impl DeriveItem {
     /// The code inside of `{}`.
     pub(super) fn body(&self, derive: BuiltinDerive) -> String {
         use BuiltinDerive::*;
-        if form() == "none" {
+        if ["none", "old"].contains(&form()) {
             return String::new();
         }
         let is_packed = self.packed.is_some();
@@ -257,7 +257,10 @@ impl DeriveItem {
         let numbers = format!("&{DISCRIMINANT}(self), &{DISCRIMINANT}(other)");
         match derive {
             PartialEq => {
-                let same = format!("{DISCRIMINANT}(self) == {DISCRIMINANT}(other)");
+                let same = match form() {
+                    "typed" => format!("<isize as ::core::cmp::PartialEq>::eq({numbers})"),
+                    _ => format!("{DISCRIMINANT}(self) == {DISCRIMINANT}(other)"),
+                };
                 match has_no_fields {
                     true => same,
                     false => format!("{same} && {}", matched(&last)),

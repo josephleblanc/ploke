@@ -30,7 +30,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     let rest = memory("VmRSS");
     let mut counts: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut whole: BTreeMap<String, usize> = BTreeMap::new();
-    let mut words = 0;
+    let (mut words, mut exprs, mut all) = (0, 0, 0);
     let mut resolve = std::time::Duration::ZERO;
     for package in &parsed.crates {
         let output = &package.parser_output;
@@ -40,7 +40,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             .map_err(|e| failed(&package.crate_context.name, e))?;
         resolve += start.elapsed();
         let derives = graph.macro_calls().iter();
-        let derives = derives.filter(|call| call.place.derives_on().is_some());
+        let derives = derives.filter(|call| call.place.derives_on().is_some() && call.path.last().is_some_and(|name| ["Clone", "PartialEq", "PartialOrd", "Ord", "Hash", "Default", "Debug"].contains(&&name[..])));
         let derives: HashSet<_> = derives.map(|call| call.id).collect();
         let mut methods = std::collections::HashMap::new();
         for node in graph.impls() {
@@ -49,9 +49,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             }
         }
         for body in &code.bodies {
+            all += body.code.exprs.len();
             let BodyOwnerId::Method(id) = body.owner else { continue };
             let Some(name) = methods.get(&id) else { continue };
             words += 1;
+            exprs += body.code.exprs.len();
             let mut open = std::collections::BTreeSet::new();
             for one in &body.uses {
                 if !matches!(one.kind, UseKind::Call | UseKind::Operator | UseKind::MethodCall | UseKind::MacroCall | UseKind::Value) {
@@ -77,7 +79,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 let label = match &one.leads {
                     Answer::All(found) => of(found),
                     Answer::AtLeast(more) => {
-                        let gaps = more.gaps().iter().map(|gap| format!("{gap:?}").chars().take(110).collect::<String>()).join(",");
+                        let gaps = more.gaps().iter().map(|gap| { let text = format!("{gap:?}"); let text = text.split(|c| "(?".contains(c)).take(2).map(|it| it.split("same type").next().unwrap().to_string()).collect::<Vec<_>>().join("("); text.split(": ").next().unwrap().to_string() }).join(",");
                         open.insert(more.gaps()[0].label().to_string());
                         format!("GAP {gaps} (found: {})", of(&more.found))
                     }
@@ -115,7 +117,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     db.backup_db(&file).map_err(|e| failed("save", format!("{e:?}")))?;
     let size = std::fs::metadata(&file).map_err(|e| failed("save", e))?.len();
     let _ = std::fs::remove_file(&file);
-    println!("derived methods with code: {words}");
+    println!("derived methods with code: {words}, expressions {exprs} of {all}, std derives in code {}", syn_parser::resolve::type_resolution_v2::bodies::IN_CODE.load(std::sync::atomic::Ordering::Relaxed));
     println!("parse {parse:.2?} resolve {resolve:.2?} store {store:.2?} rows {total} saved {:.1} MB rss after parse {rest} MB peak {} MB", size as f64 / 1e6, memory("VmHWM"));
     println!("{}", rows.iter().filter(|(name, _)| name.contains("body") || name.contains("method") || name.contains("macro")).map(|(name, count)| format!("{name} {count}")).join(", "));
     for ((name, label), count) in counts { println!("  {count:6} {name}: {label}"); }

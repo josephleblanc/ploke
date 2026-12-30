@@ -91,5 +91,14 @@ impl VisitorState {
     /// Nothing uses the code of a built-in derive.
     fn keeps_bodies(&self) -> bool {
         cfg!(feature = "body_uses")
+            && match &self.source {
+                crate::parser::expand::Source::Made(made) if self.source.is_derived() => {
+                    let call = &self.code_graph.macro_calls[made.index()];
+                    let name = call.path.last().expect("a name");
+                    ploke_mbe::BuiltinDerive::from_name(name).is_some()
+                        && std::env::var("PLOKE_DERIVED").unwrap() != "old"
+                }
+                _ => true,
+            }
     }
 }

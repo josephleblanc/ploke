@@ -497,7 +497,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         // `::name` is another package
         if of.len() == 1 && of[0].is_empty() {
-            return self.outside(path, namespace, self.explain(path));
+            return self.outside(path, namespace, self.explain(path)?);
         }
         Ok(match self.in_modules(of, Namespace::Type)? {
             End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
@@ -1242,6 +1242,19 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
     fn leads_outside(&self, paths: Vec<OutsidePath>, args: PathArgs<'g>) -> Known<Leads> {
+        if let [path] = &paths[..]
+            && let [root, _, of, _] = &path[..]
+            && ["core", "std"].contains(&&root[..])
+            && ["Clone", "PartialEq", "PartialOrd", "Ord", "Hash", "Default"].contains(&&of[..])
+        {
+            return Ok(Leads {
+                found: vec![Lead {
+                    how: How::AnyImpl,
+                    to: LeadTo::Outside(path.clone()),
+                }],
+                gaps: Vec::new(),
+            });
+        }
         let own = match &paths[..] {
             [path] => match path.split_last() {
                 Some((name, of))

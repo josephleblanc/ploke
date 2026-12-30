@@ -86,6 +86,10 @@ pub(crate) enum Source {
 }
 
 impl MadeText {
+    pub(crate) fn index(&self) -> usize {
+        self.index
+    }
+
     /// The crate that `$crate` means, if it starts at this byte.
     pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         self.tokens.crate_at(byte).map(Home::from)

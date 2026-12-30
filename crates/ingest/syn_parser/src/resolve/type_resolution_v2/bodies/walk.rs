@@ -196,6 +196,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 Some(leads) => leads.is_of_std(),
                 None => false,
             };
+        if is_known { super::IN_CODE.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         if !is_known {
             self.not_expanded(id, self.code.place_of(id));
         }

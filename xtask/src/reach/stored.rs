@@ -586,7 +586,7 @@ impl Graph {
 
     /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
     fn is_read(&self, owner: &Owner) -> bool {
-        owner.has_code && !self.is_derived(owner)
+        owner.has_code || (self.is_derived(owner) && std::env::var("PLOKE_DERIVED").unwrap() != "old")
     }
 
     fn is_derived(&self, owner: &Owner) -> bool {

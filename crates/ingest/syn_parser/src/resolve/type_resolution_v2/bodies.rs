@@ -4,6 +4,7 @@
 //! the type of `x`, and is listed with that cause. Each use has all that it can lead to as far as that is known, and
 //! [`Answer`] says whether something is missing.
 
+pub static IN_CODE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 mod names;
 mod walk;
 
