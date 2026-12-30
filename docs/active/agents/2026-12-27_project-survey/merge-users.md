@@ -133,16 +133,16 @@ discovery asks `Build` (`parser/expand/features.rs`), which already worked these
 | structs, enums, modules, others | | +108, +29, +36, +10 |
 | Items gone | | 1: `try_parse_file_with_legacy_keyword_fallback` for `not(feature = "convert_keyword_2015")` |
 | Items of the libraries that rustc has and ploke lacks (`--members`, macros of our own below) | 560 | 184 |
-| `check-reach`, written code without tests: clear, of all | 1,793 of 37,076 | 2,567 of 37,269 |
+| `check-reach`, written code without tests: clear, of all | 1,793 of 37,053 | 2,561 of 37,262 |
 | ... of these functions, methods and closures | 411 | 761 |
-| forbidden, can't tell | 1,345, 33,938 | 1,347, 33,355 |
+| forbidden, can't tell | 1,342, 33,918 | 1,345, 33,356 |
 | Pieces with the reason "package read without the features of the build" | in 8 packages | 0 |
 | First index of ploke, two runs | 26.6, 27.4 s; 1,737 MB | 28.7, 29.4 s; 1,752 MB |
 | One new line in `ploke-core`, six edits | 2.6 to 2.9 s | 2.9 to 3.1 s |
 | One new line in `ploke-tui`, six edits | 4.0 to 4.4 s | 4.3 to 4.6 s |
 | A scan without a change | 31 to 57 ms | 50 to 93 ms |
 
-Measured on `9b069e8e7` (before) and `9001317ae`, release, 4 cores. The IDs of all other items are the same. No piece went from
+Measured on `9b069e8e7` (before) and `9001317ae`, release, 4 cores; the pieces of `check-reach` after on `3f1678d0c`, which has some more code. The IDs of all other items are the same. No piece went from
 "forbidden" to "clear" or from "clear" to anything else. The time goes into the items that were missing, and into asking for the features of
 all members at each scan.
 
