@@ -16,6 +16,9 @@ const PLACES: usize = 10;
 /// How many names and ways the text has.
 const NAMES: usize = 8;
 
+/// How many macros are named with what they block.
+const MACROS: usize = 40;
+
 /// One run, with one list of protected code.
 pub struct Run<'a> {
     pub facts: &'a Facts,
@@ -74,6 +77,11 @@ impl Run<'_> {
             }
         }
         sets
+    }
+
+    fn blocked_by_macros(&self) -> Vec<(usize, String)> {
+        self.spread
+            .blocked_by_name(self.facts, self.guard, Reason::CodeMacro)
     }
 
     fn ranked(&self) -> Vec<Ranked> {
@@ -392,6 +400,20 @@ impl Run<'_> {
             writeln!(out, "    names: {}", names.format(", "))?;
         }
 
+        writeln!(
+            out,
+            "\nFunctions that each macro blocks, somewhere on their way (one can be blocked by several)"
+        )?;
+        let blocked = self.blocked_by_macros();
+        for (count, name) in blocked.iter().take(MACROS) {
+            writeln!(out, "  {count:>6}  {name}")?;
+        }
+        writeln!(
+            out,
+            "  and {} other names",
+            blocked.len().saturating_sub(MACROS)
+        )?;
+
         let entries: Vec<_> = self
             .each()
             .filter(|(number, ..)| self.guard.is_entry[*number])
@@ -465,6 +487,11 @@ impl Run<'_> {
             .iter()
             .map(|(reason, settled)| json!({ "reason": reason.key(), "settled": settled }))
             .collect();
+        let blocked: Vec<_> = self
+            .blocked_by_macros()
+            .into_iter()
+            .map(|(count, name)| json!({ "blocks": count, "name": name }))
+            .collect();
         json!({
             "all": table(self.counts(|piece| Some(part(piece).to_string()))),
             "kinds": table(self.counts(|piece| (!piece.is_test).then(|| piece.kind.label().to_string()))),
@@ -474,6 +501,7 @@ impl Run<'_> {
             "clear_functions": self.clear_panics().0.0,
             "clear_that_panic": self.clear_panics().0.1,
             "reasons": Value::Object(reasons.collect()),
+            "macros": blocked,
             "order": order,
             "groups": groups,
         })
