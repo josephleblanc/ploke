@@ -42,8 +42,8 @@ The first two columns were measured again with `11683457a` merged: 57.9 -> 57.6 
 - **Chosen:** 8 of the 10 searches get definitions that the results name: `RetrievalScope` for "retrieval scope of a search",
   `TransformError` for "transform error", `FileHash` and `FileData` for "read a file and check its hash". They replace items
   such as `Vec::Error` or `NodeType::keys`. The other two searches stay as they were.
-- **Not chosen:** items that only share a type of another package. `ArcStr` and `ploke_error::Error` have hundreds of users,
-  which filled up to 42 places of one search.
+- **Not chosen:** items that only share a type of another package. `ArcStr` and `ploke_error::Error` are used all over the workspace,
+  and items that share such a type filled 42 places of one search.
 
 A search limited to one package gets nothing from others. Whether the new items help an agent more than those they replace
 was judged by reading the ten lists, not measured with a model.
