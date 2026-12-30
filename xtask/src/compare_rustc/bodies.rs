@@ -289,8 +289,12 @@ fn is_here(target: &str) -> bool {
     target.starts_with("crate") || target.contains(".rs:")
 }
 
-/// Whether `text` is this path, which can have generic arguments and a type in front.
+/// Whether `text` is this path, which can have generic arguments and a type in front. A call without a name, `make()()`,
+/// has the place of its `(`.
 fn is_text_of(text: &str, path: &[String]) -> bool {
+    if path.is_empty() {
+        return text == "(";
+    }
     let is_name = |c: char| c.is_alphanumeric() || c == '_';
     let mut names = text.split(|c| !is_name(c)).filter(|name| !name.is_empty());
     let is_edge = |c: Option<char>| c.is_some_and(|c| is_name(c) || "<>:$!)]}".contains(c));
