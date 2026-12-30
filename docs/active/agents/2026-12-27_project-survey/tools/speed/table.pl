@@ -11,7 +11,10 @@ for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unles
   if ($what=~/^(actions|store)$/ && $mode eq 'time') {
     my $i=$j->{index}; my $s=$i->{spans}; my ($r,$b)=($s->{'Indexer::run'},$s->{process_batch}//$s->{embed_batch});
     if ($what eq 'actions') { put($p,'index until search ready, ms',$v,$r->{to});
-      my $c=$s->{next_batch}{ms}; put($p,'- collect items, ms',$v,$c); put($p,'- vectors, ms',$v,$b->{to}-$r->{from}-$c); put($p,'- keyword index, ms',$v,$r->{to}-$b->{to});
+      my $c=$s->{next_batch}{ms}; put($p,'- collect items, ms',$v,$c);
+      # Merged makes the keyword index first, and with it goes the list of the items without a vector.
+      my $first=$r->{to}-$b->{to}<1; my $from=$first?$s->{next_batch}{from}:$r->{from};
+      put($p,"- vectors, ms",$v,$b->{to}-$from-$c); put($p,"- keyword index, ms",$v,$first?$from-$r->{from}:$r->{to}-$b->{to});
       put($p,'index, CPU ms',$v,$i->{cpu_ms});
     } else { put($p,'index without vectors, ms',$v,$i->{ms}); put($p,'- keyword index, ms',$v,$j->{keyword_index}{ms}) }
     put($p,'index: peak memory, MB',$v,$i->{peak_mb}); put($p,'index: memory at rest, MB',$v,$i->{rest_mb});

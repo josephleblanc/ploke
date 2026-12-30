@@ -560,6 +560,8 @@ impl App {
     }
     /// Bytes that each column of a table takes in memory: what a table of only this column holds more than one of nulls.
     fn column_bytes(&self, table: &str) -> Value {
+        // Start and wren have no table of macro calls.
+        if !self.state.db.iter_relations().expect("tables").into_iter().any(|name| name == table) { return Value::Null; }
         let all = self.state.db.export_relations([table].into_iter()).expect("rows").remove(table).expect("the table");
         let held = |value: &dyn Fn(&Vec<DataValue>) -> DataValue| {
             let fresh = Database::init_with_schema().expect("schema");
