@@ -628,7 +628,8 @@ async fn a_search_with_results_tells_only_of_gaps_that_matter() {
     assert!(!note.contains("not expanded"), "{note}");
 }
 
-const PARTS: &str = "// A comment.\n/// Docs.\npub fn brought() {}\nlamps! { Shelf \"cellar\" }\n\
+// Some editors put a byte order mark in front.
+const PARTS: &str = "\u{feff}// A comment.\n/// Docs.\npub fn brought() {}\nlamps! { Shelf \"cellar\" }\n\
     absent! { Pantry }\n#[macro_export]\nmacro_rules! hook { ($name:ident) => { pub fn $name() {} }; }\n";
 
 /// What `include!` brings is told of with its own file and line, not with those of the `include!`.
