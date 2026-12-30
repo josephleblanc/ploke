@@ -9,7 +9,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 
 ## Lane `leftapp`, 2026-12-30
 
-319 of 323 are right on `505d5ffb9`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+319 of 323 are right on `3b4b1335e`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
 
 Repaired, each with a test in the suites:
 
