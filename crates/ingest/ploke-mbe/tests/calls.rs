@@ -1,6 +1,8 @@
 //! Calls and what they make. The expected texts are written by hand, and rustc reads each call the same way.
 
-use ploke_mbe::{DefinitionError, Edition, ExpandError, Fragment, PackageIndex, Rules, Tokens};
+use ploke_mbe::{
+    DefinitionError, Edition, ExpandError, Fragment, PackageIndex, Rules, Tokens, Toolchain,
+};
 use syn::Item;
 
 /// The last call in a source that has only `macro_rules!` definitions and calls of them. A call may
@@ -346,6 +348,26 @@ fn unstable_syntax_is_named() {
         rules("($i:thing) => {}"),
         Err(DefinitionError::NoSuchFragment { name, kind })
     );
+    // The stable rustc refuses the definition also if a call needs only the other rule
+    let unstable = |text: &str| Err(DefinitionError::Unstable(text.to_string()));
+    let cases = [
+        ("($($i:ident)*) => { ${count($i)} }", "`${count($i)}`"),
+        (
+            "(a) => {}; ($($i:ident)*) => { $(${index()})* }",
+            "`${index()}`",
+        ),
+        ("($i:ident) => { $$ i }", "`$$`"),
+        ("($g:guard) => {}", "`$g:guard`"),
+        ("attr() () => {}; () => {}", "a rule `attr`"),
+        ("unsafe attr() () => {}; () => {}", "a rule `attr`"),
+        ("() => {}; derive() () => {}", "a rule `derive`"),
+    ];
+    for (source, text) in cases {
+        assert_eq!(rules(source), unstable(text), "{source}");
+        let tokens = Tokens::written(source.parse().expect("tokens"), source);
+        let nightly = Rules::for_toolchain(tokens, Edition::E2021, Toolchain::Nightly);
+        assert!(nightly.is_ok(), "{source}");
+    }
 }
 
 /// What decides later whether an item can be edited.

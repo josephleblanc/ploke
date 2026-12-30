@@ -3,6 +3,7 @@ use std::sync::Arc;
 #[cfg(feature = "test_harness")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use itertools::Itertools as _;
 use ploke_embed::indexer::{IndexStatus, IndexingStatus};
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -118,7 +119,7 @@ pub async fn index_workspace(
                     "Parse of target {} successful",
                     resolved.workspace_root.display()
                 );
-                for message in changes.iter().flat_map(format_left_out) {
+                for message in changes.iter().flat_map(format_left_out).unique() {
                     event_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
                         message,
                         severity: crate::error::ErrorSeverity::Warning,

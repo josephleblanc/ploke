@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
 use syn_parser::SkippedTarget;
+use syn_parser::parser::UnreadFile;
 use syn_parser::parser::nodes::UnreadItem;
 use uuid::Uuid;
 
@@ -55,6 +56,8 @@ pub struct CrateChange {
     pub skipped_targets: Vec<SkippedTarget>,
     /// See `ParsedCodeGraph::build_script_problem`.
     pub build_script_problem: Option<String>,
+    /// See `CrateContext::unread_files`. Other crates of the workspace have the same.
+    pub unread_files: Vec<UnreadFile>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
 }

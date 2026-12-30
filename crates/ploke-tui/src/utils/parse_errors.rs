@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use syn_parser::{
     SkippedTarget,
     error::SynParserError,
+    parser::UnreadFile,
     parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
 };
 
@@ -29,7 +30,17 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let targets = change.skipped_targets.iter().map(format_skipped_target);
     let items = change.unread_items.iter().map(format_unread_item);
     let script = change.build_script_problem.clone();
-    targets.chain(items).chain(script).collect()
+    let unread = change.unread_files.iter().map(format_unread_file);
+    targets.chain(items).chain(script).chain(unread).collect()
+}
+
+/// Without the name of the crate, so that it is the same for all crates of a workspace.
+fn format_unread_file(file: &UnreadFile) -> String {
+    format!(
+        "Cannot read {path}: {error}\nUntil this is solved, ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing.",
+        path = file.path.display(),
+        error = file.error.trim_end(),
+    )
 }
 
 fn format_unread_item(item: &UnreadItem) -> String {

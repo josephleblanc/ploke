@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use cargo_toml::{DepsSet, Edition, Manifest, Resolver};
 
-use super::packages::{Dependent, Mark, Packages};
+use super::packages::{Dependent, Mark, Packages, UnreadFile};
 use crate::discovery::single_crate::{dependencies_from_cargo_toml, features_from_cargo_toml};
 use crate::discovery::{DependencySpec, Features, locate_workspace_manifest};
 use crate::parser::visitor::ActiveCfg;
@@ -62,8 +62,12 @@ pub(super) struct Build {
     /// With features of their own for each part, see [`Resolver`].
     has_parts: bool,
     macros: HashSet<Arc<Path>>,
+    /// The names of the libraries in the text of others.
+    libraries: HashMap<Arc<Path>, String>,
     /// The manifests that somebody can change.
     pub(super) manifests: Vec<(PathBuf, Option<Mark>)>,
+    /// The manifests that could not be read.
+    pub(super) unread: Vec<UnreadFile>,
     pub(super) selection: Selection,
 }
 
@@ -134,20 +138,22 @@ struct Listed {
     name: String,
     version: String,
     is_macro: bool,
+    /// `[lib] name`, or else that of the package.
+    library: String,
     features: Features,
     needs: Vec<Need>,
 }
 
 impl Listed {
     /// `is_final`: a download. Its manifest has nothing that comes from a workspace.
-    fn read(folder: &Path, is_final: bool) -> Option<Self> {
+    fn read(folder: &Path, is_final: bool) -> Result<Self, Box<dyn std::error::Error>> {
         let path = folder.join("Cargo.toml");
-        let text = std::fs::read_to_string(&path).ok()?;
-        let mut manifest = Manifest::from_slice(with_new_key(&text).as_bytes()).ok()?;
+        let text = std::fs::read_to_string(&path)?;
+        let mut manifest = Manifest::from_slice(with_new_key(&text).as_bytes())?;
         if !is_final {
-            manifest.complete_from_path(&path).ok()?;
+            manifest.complete_from_path(&path)?;
         }
-        let package = manifest.package.as_ref()?;
+        let package = manifest.package.as_ref().ok_or("there is no `[package]`")?;
         let mut needs = Vec::new();
         let mut add = |table: DepsSet, kind: Kind, is_here: bool| {
             for (key, spec) in dependencies_from_cargo_toml(table).0 {
@@ -163,14 +169,19 @@ impl Listed {
         add(manifest.build_dependencies, Kind::Build, true);
         add(manifest.dev_dependencies, Kind::Dev, true);
         for (condition, target) in manifest.target {
-            let is_here = ActiveCfg::has_table(&condition).ok()?;
+            let is_here = ActiveCfg::has_table(&condition)?;
             add(target.dependencies, Kind::Normal, is_here);
             add(target.build_dependencies, Kind::Build, is_here);
             add(target.dev_dependencies, Kind::Dev, is_here);
         }
-        Some(Self {
+        let library = manifest
+            .lib
+            .as_ref()
+            .and_then(|library| library.name.as_deref());
+        Ok(Self {
+            library: library.unwrap_or(package.name()).replace('-', "_"),
             name: package.name().to_string(),
-            version: package.version.get().ok()?.clone(),
+            version: package.version.get()?.clone(),
             is_macro: manifest.lib.is_some_and(|library| library.proc_macro),
             features: features_from_cargo_toml(manifest.features),
             needs,
@@ -276,7 +287,7 @@ struct Request {
 struct Resolution<'a> {
     packages: &'a Packages,
     selection: Selection,
-    manifests: HashMap<Arc<Path>, Option<Listed>>,
+    manifests: HashMap<Arc<Path>, Result<Listed, UnreadFile>>,
     changeable: Vec<(PathBuf, Option<Mark>)>,
     enabled: HashMap<Place, Enabled>,
     needs: HashMap<Place, BTreeSet<(Arc<Path>, bool)>>,
@@ -309,6 +320,11 @@ impl Build {
 
     pub(super) fn is_macro(&self, folder: &Path) -> bool {
         self.macros.contains(folder)
+    }
+
+    /// The name of the library in the text of others. `None` if the package is not in the build.
+    pub(super) fn library(&self, folder: &Path) -> Option<&str> {
+        self.libraries.get(folder).map(String::as_str)
     }
 
     /// The features of a package that is asked for by one in the part `from`, and its part. `None` if it is not
@@ -390,7 +406,7 @@ impl Resolution<'_> {
     }
 
     fn is_macro(&self, folder: &Arc<Path>) -> bool {
-        matches!(self.manifests.get(folder), Some(Some(listed)) if listed.is_macro)
+        matches!(self.manifests.get(folder), Some(Ok(listed)) if listed.is_macro)
     }
 
     fn read(&mut self, folders: impl Iterator<Item = Arc<Path>>) {
@@ -408,7 +424,10 @@ impl Resolution<'_> {
                 let mark = Mark::of(&path);
                 (path, mark)
             });
-            let listed = Listed::read(&folder, is_final);
+            let listed = Listed::read(&folder, is_final).map_err(|error| UnreadFile {
+                path: folder.join("Cargo.toml"),
+                error: error.to_string(),
+            });
             (folder, mark, listed)
         };
         // Not with `rayon`: others wait for the lock around this, and a thread of `rayon` that waits here could take
@@ -424,7 +443,7 @@ impl Resolution<'_> {
         });
         for (folder, mark, listed) in read {
             self.changeable.extend(mark);
-            self.is_blind |= listed.is_none() && self.packages.has_lock();
+            self.is_blind |= listed.is_err() && self.packages.has_lock();
             self.manifests.insert(folder, listed);
         }
     }
@@ -443,7 +462,7 @@ impl Resolution<'_> {
 
     /// What this package asks others for.
     fn requests(&mut self, place: Place) -> Vec<Request> {
-        let Some(Some(listed)) = self.manifests.get(&place.0) else {
+        let Some(Ok(listed)) = self.manifests.get(&place.0) else {
             return Vec::new();
         };
         let counts = self.counts(&place);
@@ -478,7 +497,7 @@ impl Resolution<'_> {
         let doubtful = self.packages.reached(std::mem::take(&mut self.absent));
         for ((folder, _), enabled) in &mut self.enabled {
             enabled.is_sure &= !self.is_blind;
-            if let Some(Some(listed)) = self.manifests.get(folder) {
+            if let Some(Ok(listed)) = self.manifests.get(folder) {
                 let id = (listed.name.clone(), listed.version.clone());
                 enabled.is_sure &= !doubtful.contains(&id);
             }
@@ -488,7 +507,7 @@ impl Resolution<'_> {
     fn finish(mut self) -> Build {
         let mut all = std::mem::take(&mut self.enabled);
         for (place, enabled) in &mut all {
-            if let Some(Some(listed)) = self.manifests.get(&place.0) {
+            if let Some(Ok(listed)) = self.manifests.get(&place.0) {
                 enabled.names = listed.turn_on(&enabled.names, self.counts(place)).features;
             }
         }
@@ -526,10 +545,20 @@ impl Resolution<'_> {
                 same.insert(place, own);
             }
         }
+        let listed = self.manifests.iter();
+        let listed = listed.filter_map(|(folder, listed)| Some((folder, listed.as_ref().ok()?)));
+        let libraries = listed.map(|(folder, listed)| (folder.clone(), listed.library.clone()));
         let macros = self.manifests.iter();
-        let macros = macros.filter(|(_, listed)| listed.as_ref().is_some_and(|one| one.is_macro));
+        let macros = macros.filter(|(_, listed)| listed.as_ref().is_ok_and(|one| one.is_macro));
+        let unread = self.manifests.values();
+        let mut unread: Vec<_> = unread
+            .filter_map(|one| one.as_ref().err().cloned())
+            .collect();
+        unread.sort_unstable();
         Build {
+            unread,
             macros: macros.map(|(folder, _)| folder.clone()).collect(),
+            libraries: libraries.collect(),
             has_parts: self.selection.has_parts,
             manifests: self.changeable,
             selection: self.selection,

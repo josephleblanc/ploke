@@ -16,9 +16,18 @@ pub enum DefinitionError {
     BoundTwice { name: String },
     #[error("a repetition can match nothing, so it would never end")]
     RepeatsNothing,
+    #[error("`${name}` has the kind {kind:?}, which `{next}` must not follow")]
+    MayNotFollow {
+        name: String,
+        kind: Fragment,
+        next: String,
+    },
     /// Syntax that rustc does not know either, or only where it stands in another place.
     #[error("`{0}` in a definition is not supported")]
     Unsupported(String),
+    /// The stable rustc refuses the whole definition, also if a call needs only another rule.
+    #[error("{0} in a definition is unstable")]
+    Unstable(String),
 }
 
 /// Why a call has no result. In a crate that compiles, only `Definition` and `Unparsable` can happen.
