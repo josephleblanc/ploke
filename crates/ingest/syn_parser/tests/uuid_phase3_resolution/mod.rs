@@ -47,6 +47,7 @@ pub mod backlink_imports_spp_cfg;
 
 pub mod path_attribute;
 
+mod dropped;
 mod drops;
 #[cfg(feature = "typed_type_graph")]
 pub mod name_lookup;
