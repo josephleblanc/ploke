@@ -65,6 +65,8 @@ pub use replace_crate::{
     CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, outside_links, remove_crate,
     rows_of_crate,
 };
+#[cfg(feature = "body_uses")]
+pub use replace_crate::{NamedItems, items_named};
 mod workspace;
 // -- primary nodes --
 #[cfg(feature = "body_uses")]

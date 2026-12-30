@@ -19,6 +19,8 @@ use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::listed::Listed;
+use super::lists::Forbidden;
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
 use super::tree::{self, Tree};
 use super::unread_features;
@@ -26,11 +28,11 @@ use crate::XtaskError;
 use crate::compare_rustc::failed;
 
 /// As [`to_uuid`] gives it. `uuid` is no dependency of this package.
-type Id = [u8; 16];
+pub type Id = [u8; 16];
 
-struct Rows<'d>(&'d Database);
+pub struct Rows<'d>(pub &'d Database);
 
-fn id(value: &DataValue) -> Result<Id, XtaskError> {
+pub fn id(value: &DataValue) -> Result<Id, XtaskError> {
     to_uuid(value)
         .map(|id| *id.as_bytes())
         .map_err(|e| failed("an ID", e))
@@ -44,7 +46,7 @@ fn some_id(value: &DataValue) -> Result<Option<Id>, XtaskError> {
     }
 }
 
-fn text(value: &DataValue) -> String {
+pub fn text(value: &DataValue) -> String {
     value.get_str().unwrap_or_default().to_string()
 }
 
@@ -64,7 +66,7 @@ fn range(value: &DataValue) -> Option<Range<usize>> {
 }
 
 impl Rows<'_> {
-    fn of(&self, script: &str) -> Result<Vec<Vec<DataValue>>, XtaskError> {
+    pub fn of(&self, script: &str) -> Result<Vec<Vec<DataValue>>, XtaskError> {
         let found = self.0.raw_query(script).map_err(|e| failed(script, e))?;
         Ok(found.rows)
     }
@@ -291,18 +293,22 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     Ok(trees)
 }
 
-pub fn facts(db: &Database, trees: &Trees) -> Result<Facts, XtaskError> {
+pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let graph = Graph::read(&Rows(db))?;
     let known = graph.known(&Rows(db), trees)?;
+    let list = List {
+        forbidden,
+        listed: graph.listed(db, forbidden, &known)?,
+    };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
     let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
         let parts = graph.owners.chunks(part).map(|owners| {
-            let (graph, known) = (&graph, &known);
+            let (graph, known, list) = (&graph, &known, &list);
             scope.spawn(move || {
                 owners
                     .iter()
-                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id)))
+                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
                     .collect::<Vec<_>>()
             })
         });
@@ -315,6 +321,7 @@ pub fn facts(db: &Database, trees: &Trees) -> Result<Facts, XtaskError> {
     let mut facts = graph.pieces(&known, drafts);
     graph.unread(&Rows(db), &mut facts)?;
     unread_features::mark(db, &mut facts)?;
+    facts.list_notes = list.listed.notes;
     Ok(facts)
 }
 
@@ -630,9 +637,33 @@ impl Graph {
         self.made.get(&owner.id).is_some_and(|made| made.is_derive)
     }
 
+    fn listed(
+        &self,
+        db: &Database,
+        forbidden: &Forbidden,
+        known: &Items,
+    ) -> Result<Listed, XtaskError> {
+        let package = |home: &Home| {
+            let file = &self.files[&home.file?];
+            self.packages.get(&file.package)
+        };
+        let owners = self.owners.iter().map(|owner| {
+            let home = self.home(owner.id);
+            (owner.id, self.path_of(owner, known, &home, package(&home)))
+        });
+        let owners: Vec<_> = owners.collect();
+        Listed::read(db, forbidden, &owners, |module| {
+            let home = self.home(module);
+            path_from(&home, package(&home))
+        })
+    }
+
     /// The owner, then its closures.
-    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>) -> Vec<Draft> {
+    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>, list: &List) -> Vec<Draft> {
         let mut draft = Draft::default();
+        if let Some(line) = list.listed.line_of(&owner.id) {
+            draft.steps.push((To::Outside(line.to_string()), 0));
+        }
         if !self.is_read(owner) {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
@@ -693,6 +724,7 @@ impl Graph {
             home: &home,
             body,
             written: &written,
+            list,
             drafts: vec![draft],
         }
         .join()
@@ -785,11 +817,7 @@ impl Graph {
         home: &Home,
         package: Option<&Package>,
     ) -> String {
-        let mut module = home.module.clone();
-        if let (Some(first), Some(package)) = (module.first_mut(), package) {
-            first.clone_from(&package.name);
-        }
-        let module = module.join("::");
+        let module = path_from(home, package);
         let name = &owner.name;
         if let Some(of) = self.traits.get(&owner.parent) {
             return format!("{module}::{of}::{name}");
@@ -911,6 +939,15 @@ impl Graph {
         facts.switched_off = off;
         Ok(())
     }
+}
+
+/// The path of a module, with the name of its package.
+fn path_from(home: &Home, package: Option<&Package>) -> String {
+    let mut module = home.module.clone();
+    if let (Some(first), Some(package)) = (module.first_mut(), package) {
+        first.clone_from(&package.name);
+    }
+    module.join("::")
 }
 
 /// From the name of the package's folder on.
@@ -1321,6 +1358,11 @@ const STD_ITEMS: &[&str] = &[
     "try_into",
 ];
 
+struct List<'f> {
+    forbidden: &'f Forbidden,
+    listed: Listed,
+}
+
 /// Puts the graph and the text of one body together.
 struct Joining<'g> {
     graph: &'g Graph,
@@ -1329,6 +1371,7 @@ struct Joining<'g> {
     home: &'g Home,
     body: &'g Body,
     written: &'g Written,
+    list: &'g List<'g>,
     /// The owner, then its closures.
     drafts: Vec<Draft>,
 }
@@ -1503,6 +1546,10 @@ impl Joining<'_> {
             return;
         }
         if self.graph.trait_items.contains(&link.target) {
+            if let Some(line) = self.list.listed.line_of(&link.target) {
+                let step = (To::Outside(line.to_string()), at);
+                self.drafts[draft].steps.push(step);
+            }
             self.drafts[draft]
                 .gaps
                 .push((Reason::TraitItem, name.to_string(), at));
@@ -1614,8 +1661,16 @@ impl Joining<'_> {
             None | Some(Cause::Outside(LinkGap::NotLoaded(_))) => {
                 self.drafts[draft].steps.push((To::Outside(full), at));
             }
-            Some(Cause::OfTrait) => gaps.push((Reason::TraitItem, full, at)),
-            Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause:?})"), at)),
+            Some(cause) => {
+                gaps.push(match cause {
+                    Cause::OfTrait => (Reason::TraitItem, full.clone(), at),
+                    _ => (Reason::NameUnknown, format!("{full} ({cause:?})"), at),
+                });
+                // Whatever it is, the path alone puts it on the list.
+                if self.list.forbidden.kind_of(&full).is_some() {
+                    self.drafts[draft].steps.push((To::Outside(full), at));
+                }
+            }
         }
     }
 
@@ -1663,7 +1718,8 @@ mod tests {
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::new()).expect("each script fits the schema");
+        let found = facts(&db, &Trees::new(), &Forbidden::default());
+        let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }
 }

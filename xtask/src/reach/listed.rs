@@ -1,0 +1,346 @@
+//! The lines of the list that lead into packages that were read. There a call has an item as its end and no path, so the item
+//! has to know the line, whatever the path was that somebody wrote.
+//!
+//! A line that leads to nothing is an error: it would protect nothing, and nobody would see it. It is only told, and no error, if
+//! something that was not read can have it. `reach/binary/doors.rs` asks rustc about each line, also of packages that are not read.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use itertools::Itertools;
+use ploke_db::Database;
+use ploke_transform::schema::impls::IMPLS_OF_TYPES;
+use ploke_transform::transform::{NamedItems, items_named};
+
+use super::lists::{Forbidden, is_below};
+use super::stored::{Id, Rows, id, text};
+use crate::XtaskError;
+use crate::compare_rustc::failed;
+
+/// `part[id, name, of]`: what is in the impls of `named[of]`, a type or trait, and in the trait itself. An alias is the type
+/// behind it.
+const PARTS: &str = "
+behind[of, of] := named[of]
+behind[of, item] := behind[of, alias], *type_alias{ id: alias, ty_id: name @ 'NOW' },
+    *type_relation{ source_id: name, target_id: item, target_kind @ 'NOW' }, target_kind != 'GenericParam'
+behind[of, item] := behind[of, alias], *type_alias{ id: alias, ty_id: name @ 'NOW' },
+    from_crate[crate_id], *outside_user{ crate_id, target_id: item, source_id: name @ 'NOW' }
+typed[item] := behind[_, item]
+from_crate[id] := *crate_context{ namespace: id @ 'NOW' }
+names_trait[of, of] := typed[of]
+names_trait[of, name] := typed[of], from_crate[crate_id], *outside_user{ crate_id, target_id: of, source_id: name @ 'NOW' }
+holds[of, of] := typed[of]
+holds[of, id] := impl_of[of, id]
+holds[of, id] := names_trait[of, name], *type_user{ target_id: name, role: 'ImplTrait', owner_id: id, depth @ 'NOW' }, depth == 0
+?[id, name, of] := behind[of, item], holds[item, above], *method{ id, owner_id: above, name @ 'NOW' }
+?[id, name, of] := behind[of, item], holds[item, above], *assoc_const{ id, owner_id: above, name @ 'NOW' }
+:disable_magic_rewrite true
+";
+
+#[derive(Debug, Default)]
+pub struct Listed {
+    lines: HashMap<Id, String>,
+    /// What to say about lines that lead to no item.
+    pub notes: Vec<String>,
+}
+
+/// The longer of two lines says what it is, as for paths.
+fn put(lines: &mut HashMap<Id, String>, item: Id, line: &str) {
+    let known = lines.entry(item).or_default();
+    if known.len() < line.len() {
+        *known = line.to_string();
+    }
+}
+
+impl Listed {
+    /// `owners` are the items with code, with their paths as pieces have them. `path_of` is that of a module.
+    pub fn read(
+        db: &Database,
+        forbidden: &Forbidden,
+        owners: &[(Id, String)],
+        path_of: impl Fn(Id) -> String,
+    ) -> Result<Self, XtaskError> {
+        let mut listed = Self::default();
+        let read: HashSet<_> = owners.iter().map(|(_, path)| package_of(path)).collect();
+        let used = Rows(db).of("?[name] := *dependency{ name @ 'NOW' }")?;
+        let used: BTreeSet<_> = used.iter().map(|row| text(&row[0])).collect();
+        // The types and traits that a line names, or one part of which.
+        let mut types: BTreeMap<Id, Vec<(&str, Option<&str>)>> = BTreeMap::new();
+        // Each line that leads to a module, by the path of that, and each other one by its own.
+        let mut above = Vec::new();
+        let mut missing = BTreeMap::new();
+        let (mut unread, mut unused) = (0, BTreeSet::new());
+        for (_, line) in forbidden.entries() {
+            let path: Vec<_> = line.split("::").map(str::to_string).collect();
+            if path[0] == "std" {
+                continue;
+            }
+            let ends = items_named(db, &path).map_err(|e| failed(line, e))?;
+            if ends.is_empty() && !read.contains(&path[0][..]) {
+                match used.contains(&path[0]) {
+                    true => unread += 1,
+                    false => _ = unused.insert(path[0].clone()),
+                }
+                continue;
+            }
+            // Code of the package itself can name what others cannot.
+            above.push((line.to_string(), line));
+            for end in ends {
+                match end {
+                    NamedItems::Found { items, modules } => {
+                        for item in items {
+                            put(&mut listed.lines, *item.as_bytes(), line);
+                            types
+                                .entry(*item.as_bytes())
+                                .or_default()
+                                .push((line, None));
+                        }
+                        above.extend(modules.iter().map(|id| (path_of(*id.as_bytes()), line)));
+                        missing.insert(line, None);
+                    }
+                    NamedItems::InsideItem(item) => {
+                        let name = line.rsplit("::").next();
+                        types
+                            .entry(*item.as_bytes())
+                            .or_default()
+                            .push((line, name));
+                    }
+                    NamedItems::Maybe(why) => {
+                        missing.entry(line).or_insert(Some(why));
+                    }
+                    NamedItems::Nowhere(_) => {}
+                }
+            }
+        }
+        for (part, name, of) in parts(db, types.keys())? {
+            for (line, wanted) in &types[&of] {
+                if wanted.is_none_or(|wanted| wanted == name) {
+                    put(&mut listed.lines, part, line);
+                    missing.insert(line, None);
+                }
+            }
+        }
+        for (owner, path) in owners.iter().filter(|_| !above.is_empty()) {
+            for (_, line) in above.iter().filter(|(above, _)| is_below(path, above)) {
+                put(&mut listed.lines, *owner, line);
+                missing.insert(line, None);
+            }
+        }
+        let own = above.iter().map(|(_, line)| *line).unique();
+        let nowhere = own.filter(|line| !missing.contains_key(line)).collect_vec();
+        if !nowhere.is_empty() {
+            let text = "the package was read and has no such item, so this line of the list protects nothing";
+            return Err(failed(nowhere.iter().format(", "), text));
+        }
+        let open = missing
+            .iter()
+            .filter_map(|(line, why)| Some((line, why.as_ref()?)));
+        listed.notes = open
+            .map(|(line, why)| format!("  {line}: not found, and may be there, as {why}"))
+            .collect();
+        if unread > 0 {
+            listed.notes.push(format!(
+                "  {unread} lines are about packages that were not read: compared with the paths in the code"
+            ));
+        }
+        if !unused.is_empty() {
+            listed.notes.push(format!(
+                "  No package here depends directly on {}",
+                unused.iter().format(", ")
+            ));
+        }
+        Ok(listed)
+    }
+
+    /// The line that this item is, or is below.
+    pub fn line_of(&self, item: &Id) -> Option<&str> {
+        self.lines.get(item).map(String::as_str)
+    }
+}
+
+fn package_of(path: &str) -> &str {
+    let path = path.trim_start_matches('<');
+    path.split("::").next().unwrap_or(path)
+}
+
+/// Each with its name, and the one of `types` that it belongs to.
+fn parts<'i>(
+    db: &Database,
+    types: impl Iterator<Item = &'i Id>,
+) -> Result<Vec<(Id, String, Id)>, XtaskError> {
+    let hex = |id: &Id| {
+        id.iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let types = types
+        .map(|id| format!("[to_uuid('{}')]", hex(id)))
+        .join(", ");
+    if types.is_empty() {
+        return Ok(Vec::new());
+    }
+    let script = format!("named[of] <- [{types}]\n{IMPLS_OF_TYPES}{PARTS}");
+    let rows = Rows(db).of(&script)?;
+    let rows = rows
+        .iter()
+        .map(|row| Ok((id(&row[0])?, text(&row[1]), id(&row[2])?)));
+    rows.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reach::lists::Guard;
+    use crate::reach::spread::{Verdict, spread};
+
+    /// A workspace of `app` and these packages, each with its manifest after the first lines. The doors open nothing that is on the
+    /// list by itself: only its line says what they are.
+    fn verdicts(
+        list: &str,
+        packages: &[(&str, &str, &str)],
+        app: &str,
+    ) -> Result<BTreeMap<String, Verdict>, String> {
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |file: String, text: String| {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write");
+        };
+        let names = packages.iter().map(|(name, ..)| *name);
+        let members = names.clone().chain(["app"]);
+        let members = members.map(|name| format!("{name:?}")).join(", ");
+        write(
+            "Cargo.toml".into(),
+            format!("[workspace]\nresolver = \"2\"\nmembers = [{members}]\n"),
+        );
+        let needs = names.map(|name| format!("{name} = {{ path = \"../{name}\" }}\n"));
+        let needs = format!("[dependencies]\n{}", needs.collect::<String>());
+        for (name, more, code) in packages.iter().copied().chain([("app", &needs[..], app)]) {
+            let head = "version = \"0.1.0\"\nedition = \"2021\"";
+            write(
+                format!("{name}/Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\n{head}\n{more}"),
+            );
+            write(format!("{name}/src/lib.rs"), code.to_string());
+        }
+        let forbidden = Forbidden::parse(list).expect("a list");
+        let facts = crate::reach::facts_of(folder.path(), &forbidden);
+        let facts = facts.map_err(|e| format!("{e:?}"))?;
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let all = facts.pieces.iter().zip(&spread.reach);
+        Ok(all
+            .map(|(piece, reach)| (piece.path.clone(), reach.verdict))
+            .collect())
+    }
+
+    /// Each function of `app` that is called `door..` is forbidden, and the others are clear.
+    fn check(list: &str, packages: &[(&str, &str, &str)], app: &str) {
+        let found = verdicts(list, packages, app).expect("the facts");
+        let own = found.iter().filter(|(path, _)| path.starts_with("app::"));
+        let mut count = 0;
+        for (path, verdict) in own {
+            count += 1;
+            let wanted = match path.starts_with("app::door") {
+                true => Verdict::Forbidden,
+                false => Verdict::Clear,
+            };
+            assert_eq!(*verdict, wanted, "{path}");
+        }
+        assert!(count > 1);
+    }
+
+    #[test]
+    fn a_door_is_known_where_it_is_defined() {
+        let far =
+            "pub mod task { mod start { pub fn spawn() {} pub fn wait() {} } pub use start::*; }
+            pub use task::spawn;
+            pub mod other { pub use crate::task::spawn as go; pub use crate::task::wait; }";
+        let app = "use far::other::go; fn door_as_listed() { far::spawn() } fn door_where_it_is() { far::task::spawn() }
+            fn door_renamed() { go() } fn door_as_value() { let _: fn() = far::spawn; } fn quiet() { far::other::wait() }";
+        check("[tasks]\nfar::spawn", &[("far", "", far)], app);
+    }
+
+    /// The impls of a type can be in any module, and in other packages.
+    #[test]
+    fn all_of_a_type_is_on_the_list_with_it() {
+        let far = "pub mod run { pub struct Pool(u8); pub struct Free; impl Free { pub fn go() {} } }
+            pub trait Start { fn start(); } pub type Same = run::Pool;
+            mod inner { impl crate::run::Pool { pub fn go() {} pub const TOP: u8 = 1; } impl crate::Start for crate::Same { fn start() {} } }";
+        let app = "fn door_own() { far::run::Pool::go() } fn door_alias() { far::Same::go() }
+            fn door_const() { let _ = far::run::Pool::TOP; } fn quiet() { far::run::Free::go() }";
+        check("[tasks]\nfar::run::Pool", &[("far", "", far)], app);
+        let list = "[tasks]\nfar::Same::start";
+        let found = verdicts(list, &[("far", "", far)], app).expect("the facts");
+        let starts = found.iter().filter(|(path, _)| path.ends_with("::start"));
+        let starts: Vec<_> = starts.map(|(_, verdict)| *verdict).collect();
+        assert_eq!(starts, [Verdict::Forbidden]);
+        assert_eq!(found["app::door_own"], Verdict::Clear);
+    }
+
+    /// The impl is for the type, and the line has an alias of it, also from another package.
+    #[test]
+    fn an_alias_is_the_type_behind_it() {
+        let deep = "pub trait Start { fn start(); fn stop() {} } pub struct Pool(u8); impl Start for Pool { fn start() {} }
+            pub struct Free; impl Start for Free { fn start() {} }";
+        let far = "pub type Same = deep::Pool; pub type Again = Same; pub struct Own; pub type Mine = Own; impl Own { pub fn go() {} }";
+        let needs = "[dependencies]\ndeep = { path = \"../deep\" }\n";
+        let packages = [("deep", "", deep), ("far", needs, far)];
+        for (line, door) in [
+            ("Again::start", "<deep::Pool as Start>::start"),
+            ("Same", "<deep::Pool as Start>::start"),
+            ("Mine::go", "far::Own::go"),
+        ] {
+            let found = verdicts(&format!("[tasks]\nfar::{line}"), &packages, "");
+            let found = found.expect("the facts");
+            let doors = found
+                .iter()
+                .filter(|(_, verdict)| **verdict == Verdict::Forbidden);
+            let doors: Vec<_> = doors.map(|(path, _)| &path[..]).collect();
+            assert_eq!(doors, [door], "{line}: {found:?}");
+        }
+    }
+
+    /// Also what a third package gives to it, and what others cannot name.
+    #[test]
+    fn all_of_a_module_is_on_the_list_with_it() {
+        let deep = "pub mod thread { pub fn scope() {} mod own { pub fn hidden() {} } pub fn way() { own::hidden() } } pub fn free() {}";
+        let far = "pub use deep::thread; pub mod more { pub use deep::free; } pub mod glob { pub use deep::thread::*; }";
+        let needs = "[dependencies]\ndeep = { path = \"../deep\" }\n";
+        let packages = [("deep", "", deep), ("far", needs, far)];
+        let app = "fn door_far() { far::thread::scope() } fn door_deep() { deep::thread::scope() } fn quiet() { deep::free() }";
+        check("[tasks]\nfar::thread", &packages, app);
+        check("[tasks]\nfar::glob", &packages, app);
+        let found = verdicts("[tasks]\nfar::thread", &packages, app).expect("the facts");
+        assert_eq!(found["deep::thread::own::hidden"], Verdict::Forbidden);
+        let app =
+            "fn door_all() { far::more::free() } fn door_deep() { deep::free() } fn quiet() {}";
+        check("[tasks]\nfar", &packages, app);
+    }
+
+    /// `far` is read, and what it gives comes from a package that is not.
+    #[test]
+    fn a_door_from_a_package_that_is_not_read_keeps_its_line() {
+        let far = "pub use deep::go as spawn; pub mod task { pub use deep::tasks::*; } pub use deep::Pool; pub fn free() {}";
+        let packages = [("far", "[dependencies]\ndeep = \"1\"\n", far)];
+        let app = "fn door_renamed() { far::spawn() } fn door_glob() { far::task::start() } fn door_type() { far::Pool::new() } fn quiet() { far::free() }";
+        check("[tasks]\nfar::spawn\nfar::task\nfar::Pool", &packages, app);
+    }
+
+    #[test]
+    fn a_line_that_leads_to_nothing_is_an_error() {
+        let far = ("far", "", "pub fn spawn() {} fn own() {}");
+        let app = "fn door() { far::spawn() } fn quiet() {}";
+        for (line, is_right) in [("spwan", false), ("spawn::deep", false), ("own", true)] {
+            let list = format!("[tasks]\nfar::spawn\nfar::{line}");
+            let found = verdicts(&list, &[far], app);
+            assert_eq!(found.is_ok(), is_right, "{line}: {found:?}");
+            if let Err(error) = found {
+                let own = format!("far::{line}: the package was read");
+                assert!(error.contains(&own), "{error}");
+            }
+        }
+        // The package can have it with its feature. A line about a package that is not here is only counted.
+        let far = ("far", "[features]\nmore = []\n", far.2);
+        let list = "[tasks]\nfar::spawn\nfar::more\nelsewhere::go";
+        assert!(verdicts(list, &[far], app).is_ok());
+    }
+}
