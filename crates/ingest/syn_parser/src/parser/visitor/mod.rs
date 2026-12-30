@@ -14,6 +14,7 @@ use tracing::instrument;
 mod assoc_items;
 mod attribute_processing;
 mod attribute_processing_syn1;
+mod bodies;
 #[cfg(feature = "cfg_eval")]
 mod cfg_attr;
 mod cfg_evaluator;

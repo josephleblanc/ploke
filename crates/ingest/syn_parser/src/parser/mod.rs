@@ -1,3 +1,4 @@
+pub mod bodies;
 pub mod channel;
 pub mod diagnostics;
 #[cfg_attr(not(feature = "expand_macros"), allow(dead_code))]

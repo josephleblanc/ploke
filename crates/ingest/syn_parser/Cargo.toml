@@ -85,6 +85,7 @@ harness = false
 [features]
 default = [
     "expand_macros",
+    "body_uses",
     "type_bearing_ids",
     "typed_type_graph",
     "reexport",
@@ -113,3 +114,5 @@ cfg_eval = []
 convert_keyword_2015 = []
 # Macro calls in the place of items are expanded, and what they make is in the graph.
 expand_macros = []
+# What the code of functions, consts and statics names is read, for the call graph.
+body_uses = []

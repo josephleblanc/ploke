@@ -425,6 +425,14 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
+    /// The block that is the value of `item`, a const or static in `module`.
+    pub(super) fn inside(&'a self, item: InitializerId, module: ModuleNodeId) -> Place<'a> {
+        Place {
+            block: Some(item),
+            ..self.at(module)
+        }
+    }
+
     /// The `macro_rules!` that `import`, whose path is only `name`, gets from the order of the text: the last one
     /// before it that reaches a module or block around it.
     pub(super) fn macro_before(&self, import: &ImportNode, name: &str) -> Option<PrimaryNodeId> {

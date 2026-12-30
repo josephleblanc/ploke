@@ -57,6 +57,8 @@ use super::{
     },
 };
 
+pub mod bodies;
+
 const MAX_TYPE_TREE_STACK: usize = 128;
 const MAX_TYPE_TREE_STEPS: usize = 4096;
 
