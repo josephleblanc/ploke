@@ -543,22 +543,34 @@ pub(crate) async fn broken_calls_note(
     }))
 }
 
-/// For the user, after indexing: how many calls are not expanded, and the most frequent reasons.
+/// Macros that are named for one reason, in what the user is told.
+const NAMED_CALLS: usize = 3;
+
+/// For the user, after indexing: how many calls are not expanded, the most frequent reasons, and of which macros.
 pub(crate) fn gaps_note(gaps: &[Gap]) -> Option<String> {
     if gaps.is_empty() {
         return None;
     }
-    let mut counts = BTreeMap::<String, usize>::new();
+    let mut reasons = BTreeMap::<String, (usize, BTreeSet<String>)>::new();
     for gap in gaps {
-        *counts.entry(cut(&gap.cause.to_string())).or_default() += 1;
+        let (count, names) = reasons.entry(cut(&gap.cause.to_string())).or_default();
+        *count += 1;
+        names.insert(shown_call(&gap.path, gap.derives_on.is_some()));
     }
-    let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let shown = counts.iter().take(CALLS);
+    let mut reasons: Vec<_> = reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
+    let shown = reasons.iter().take(CALLS);
     let shown: Vec<_> = shown
-        .map(|(why, count)| format!("{count}: {why}"))
+        .map(|(why, (count, names))| {
+            let some: Vec<_> = names.iter().take(NAMED_CALLS).cloned().collect();
+            let more = match names.len().saturating_sub(NAMED_CALLS) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            format!("{count}: {why} ({}{more})", some.join(", "))
+        })
         .collect();
-    let others = match counts.len().saturating_sub(CALLS) {
+    let others = match reasons.len().saturating_sub(CALLS) {
         0 => String::new(),
         others => format!("\nAnd {others} other reasons."),
     };
