@@ -6,6 +6,7 @@ mod made_items;
 pub mod method_embeddable;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;
+mod raw_names;
 #[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]
