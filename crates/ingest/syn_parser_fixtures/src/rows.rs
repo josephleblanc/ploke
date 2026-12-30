@@ -9,7 +9,9 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::{GraphAccess, GraphNode};
 use syn_parser::parser::nodes::expected::{ExpectedGenericParam, InFile, ItemText, Mismatch};
-use syn_parser::parser::nodes::{AnyNodeId, AssocConstNode, AssocTypeNode, MethodNode};
+use syn_parser::parser::nodes::{
+    Abi, AnyNodeId, AssocConstNode, AssocTypeNode, ExpectedFnHeader, MethodNode,
+};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::VisibilityKind;
 
@@ -231,6 +233,16 @@ pub fn variant(name: &'static str, fields: Vec<ExpectedFieldNode>) -> ExpectedVa
         docstring: None,
         attributes: vec![],
         cfgs: vec![],
+    }
+}
+
+/// No word stands in front of `fn`.
+pub fn plain_header() -> ExpectedFnHeader {
+    ExpectedFnHeader {
+        is_const: false,
+        is_async: false,
+        is_unsafe: false,
+        abi: Abi::Rust,
     }
 }
 

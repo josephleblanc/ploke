@@ -209,7 +209,7 @@ fn the_result_for_the_same_features_is_taken() {
 #[test]
 fn the_result_of_another_package_with_the_same_name_is_not_taken() {
     let other = MANIFEST.replace("0.1.0", "0.2.0")
-        + "[dependencies]\nold = { path = \"old\", package = \"pkg\" }\n[workspace]\n";
+        + "[dependencies]\nold = { path = \"old\", package = \"pkg\" }\n";
     let files = [
         ("Cargo.toml", other.as_str()),
         (
@@ -229,6 +229,10 @@ fn the_result_of_another_package_with_the_same_name_is_not_taken() {
     assert_eq!(package.saved("run/stdout").len(), 2);
     let graph = package.parse("");
     assert_eq!(functions(&graph), ["newer"]);
+    // Opened by itself, `old` is not built in the folder of the other one. So Cargo's rule for workspaces says.
+    let old = package.parse("old");
+    assert_eq!(script(&old).kind_str(), "NotSaved");
+    package.cargo(&["check", "--manifest-path", "old/Cargo.toml"]);
     assert_eq!(functions(&package.parse("old")), WITH_SCRIPT);
 }
 

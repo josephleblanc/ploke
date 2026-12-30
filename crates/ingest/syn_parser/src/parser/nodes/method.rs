@@ -19,7 +19,10 @@ pub struct MethodNode {
     #[expected(text)]
     pub span: ItemSpan,
     pub visibility: VisibilityKind,
+    pub header: FnHeader,
     pub parameters: Vec<ParamData>,
+    /// See [`FunctionNode::variadic`].
+    pub variadic: Option<Variadic>,
     #[expected(return_type_is_some: bool = Option::is_some)]
     pub return_type: Option<OrdinaryTypeUseId>,
     pub generic_params: Vec<GenericParamNode>,

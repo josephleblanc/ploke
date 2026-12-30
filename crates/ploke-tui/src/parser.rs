@@ -4,7 +4,6 @@ use std::{
     sync::Arc,
 };
 
-use crate::utils::parse_errors::notices;
 use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
@@ -179,18 +178,17 @@ pub fn run_parse(
     db: Arc<Database>,
     target_dir: Option<PathBuf>,
     pwd: &std::path::Path,
-) -> Result<Vec<String>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
     run_parse_resolved(db, &resolved)
 }
 
-/// Gives what the user should know about parts that are missing in the graph.
 #[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
-) -> Result<Vec<String>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
     use syn_parser::utils::LogStyle;
 
     tracing::info!(
@@ -222,7 +220,7 @@ pub fn run_parse_resolved(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
     );
-    Ok(changes.iter().flat_map(notices).collect())
+    Ok(changes)
 }
 
 fn compilation_union_ingest_enabled() -> bool {

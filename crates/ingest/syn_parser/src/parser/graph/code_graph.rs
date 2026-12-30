@@ -7,6 +7,7 @@ use crate::parser::{
     nodes::{
         AnyNodeId, ConstNode, ForeignType, FunctionNode, GraphNode as _, ImplNode, ImportNode,
         ItemSpan, MacroCall, MacroNode, ModuleKind, ModuleNode, StaticNode, TraitNode, TypeDefNode,
+        UnreadItem,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -43,11 +44,13 @@ pub struct CodeGraph {
     pub macro_calls: Vec<MacroCall>,
     /// Types in `extern` blocks, which are not in the graph either.
     pub foreign_types: Vec<ForeignType>,
+    /// What stands in the place of an item and is not in the graph for another reason.
+    pub unread_items: Vec<UnreadItem>,
 }
 
 impl CodeGraph {
     /// Visits where each item is. An import is in two lists, and the span of a module may be there twice. The
-    /// types of an `extern` block have no ID.
+    /// types of an `extern` block and unread items have no ID.
     pub fn try_for_each_span<E>(
         &mut self,
         mut visit: impl FnMut(Option<AnyNodeId>, &mut ItemSpan) -> Result<(), E>,
@@ -90,6 +93,9 @@ impl CodeGraph {
         }
         for node in &mut self.foreign_types {
             visit(None, &mut node.span)?;
+        }
+        for item in &mut self.unread_items {
+            visit(None, &mut item.span)?;
         }
         Ok(())
     }
@@ -201,6 +207,10 @@ impl GraphAccess for CodeGraph {
     fn foreign_types(&self) -> &[ForeignType] {
         &self.foreign_types
     }
+
+    fn unread_items(&self) -> &[UnreadItem] {
+        &self.unread_items
+    }
 }
 
 impl CodeGraph {
@@ -230,6 +240,7 @@ impl CodeGraph {
             use_statements,
             macro_calls,
             foreign_types,
+            unread_items,
         } = other;
         self.functions.extend(functions);
         self.defined_types.extend(defined_types);
@@ -244,6 +255,7 @@ impl CodeGraph {
         self.use_statements.extend(use_statements);
         self.macro_calls.extend(macro_calls);
         self.foreign_types.extend(foreign_types);
+        self.unread_items.extend(unread_items);
     }
     // ANCHOR_END: code_graph_append_all
 }
