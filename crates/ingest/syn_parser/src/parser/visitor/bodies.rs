@@ -3,6 +3,7 @@
 //! The order in which names become known is that of `rustc_resolve::late`: items and imports of a block hold in all of
 //! it, a `let` from the next statement on, and nothing local goes into a function, const or impl inside the code.
 
+use proc_macro2::Span;
 use quote::ToTokens;
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
@@ -130,8 +131,11 @@ impl<'a> Reader<'a> {
         attributes.is_empty() || should_include_item(attributes, self.active_cfg)
     }
 
-    fn place(&self, code: &impl ToTokens) -> BodyPlace {
-        let range = code.span().byte_range();
+    /// From the start of one token to the end of another. `Spanned::span` would write out all tokens between them first,
+    /// such as the arguments of a macro call.
+    fn place(&self, first: Span, last: Span) -> BodyPlace {
+        let both = first.join(last).expect("a name is in one text");
+        let range = both.byte_range();
         let byte = |at: usize| {
             let at = at.checked_sub(self.start);
             at.expect("the code of an item is inside of it") as u32
@@ -140,6 +144,12 @@ impl<'a> Reader<'a> {
             start: byte(range.start),
             end: byte(range.end),
         }
+    }
+
+    /// `<Lamp as Shape>::Unit` or `a::b`, as one piece of code.
+    fn place_of_path(&self, qself: Option<&syn::QSelf>, path: &syn::Path) -> BodyPlace {
+        let first = qself.map_or_else(|| start_of_path(path), |qself| qself.lt_token.span);
+        self.place(first, end_of_path(path))
     }
 
     fn function(&mut self, inputs: &Inputs, block: &syn::Block) {
@@ -255,7 +265,7 @@ impl<'a> Reader<'a> {
 
     /// The path in `Lamp { .. }`, which names a type, so no local name can be meant.
     fn braces(&mut self, qself: &Option<syn::QSelf>, path: &syn::Path, kind: UseKind) {
-        let place = self.place(&WholePath(qself, path));
+        let place = self.place_of_path(qself.as_ref(), path);
         let (start, names) = start_of(qself.as_ref(), path);
         self.push(place, kind, start, names, None);
         if let Some(last) = self.body.uses.last_mut() {
@@ -265,7 +275,6 @@ impl<'a> Reader<'a> {
 
     fn path(
         &mut self,
-        code: &impl ToTokens,
         qself: Option<&syn::QSelf>,
         path: &syn::Path,
         kind: UseKind,
@@ -273,13 +282,13 @@ impl<'a> Reader<'a> {
         if path.is_ident("self") {
             return;
         }
-        let place = self.place(code);
+        let place = self.place_of_path(qself, path);
         let (start, names) = start_of(qself, path);
         self.add(place, kind, start, names);
     }
 
     fn macro_call(&mut self, call: &syn::Macro) {
-        let place = self.place(call);
+        let place = self.place(start_of_path(&call.path), call.delimiter.span().close());
         self.add(
             place,
             UseKind::MacroCall,
@@ -471,7 +480,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
         let known = self.locals.len();
         match code {
             syn::Expr::Path(code) => {
-                self.path(code, code.qself.as_ref(), &code.path, UseKind::Value)
+                self.path(code.qself.as_ref(), &code.path, UseKind::Value)
             }
             syn::Expr::Call(call) => {
                 let mut callee = &*call.func;
@@ -480,7 +489,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                 }
                 match callee {
                     syn::Expr::Path(code) => {
-                        self.path(code, code.qself.as_ref(), &code.path, UseKind::Call)
+                        self.path(code.qself.as_ref(), &code.path, UseKind::Call)
                     }
                     other => self.visit_expr(other),
                 }
@@ -488,7 +497,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
             }
             syn::Expr::MethodCall(call) => {
                 self.visit_expr(&call.receiver);
-                let place = self.place(&call.method);
+                let place = self.place(call.method.span(), call.method.span());
                 let name = vec![call.method.to_string()];
                 self.add(place, UseKind::MethodCall, PathStart::OfType, name);
                 call.args.iter().for_each(|code| self.visit_expr(code));
@@ -560,7 +569,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                 if is_plain && name.starts_with(char::is_uppercase) {
                     let number = self.body.uses.len();
                     self.add(
-                        self.place(&own.ident),
+                        self.place(own.ident.span(), own.ident.span()),
                         UseKind::Pattern,
                         PathStart::Names,
                         vec![name.clone()],
@@ -577,10 +586,9 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                 }
                 self.bind(name, None);
             }
-            syn::Pat::Path(own) => self.path(own, own.qself.as_ref(), &own.path, UseKind::Pattern),
+            syn::Pat::Path(own) => self.path(own.qself.as_ref(), &own.path, UseKind::Pattern),
             syn::Pat::TupleStruct(own) => {
                 self.path(
-                    &WholePath(&own.qself, &own.path),
                     own.qself.as_ref(),
                     &own.path,
                     UseKind::Pattern,
@@ -599,7 +607,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                 for end in own.start.iter().chain(&own.end) {
                     match &**end {
                         syn::Expr::Path(end) => {
-                            self.path(end, end.qself.as_ref(), &end.path, UseKind::Pattern)
+                            self.path(end.qself.as_ref(), &end.path, UseKind::Pattern)
                         }
                         end => self.visit_expr(end),
                     }
@@ -611,15 +619,21 @@ impl<'ast> Visit<'ast> for Reader<'_> {
     }
 }
 
-/// `<Lamp as Shape>::Unit` or `a::b`, as one piece of code.
-struct WholePath<'a>(&'a Option<syn::QSelf>, &'a syn::Path);
+fn start_of_path(path: &syn::Path) -> Span {
+    match (&path.leading_colon, path.segments.first()) {
+        (Some(colons), _) => colons.spans[0],
+        (None, first) => first.map_or_else(Span::call_site, |first| first.ident.span()),
+    }
+}
 
-impl ToTokens for WholePath<'_> {
-    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
-        if let Some(qself) = self.0 {
-            qself.lt_token.to_tokens(tokens);
-        }
-        self.1.to_tokens(tokens);
+fn end_of_path(path: &syn::Path) -> Span {
+    let Some(last) = path.segments.last() else {
+        return Span::call_site();
+    };
+    match &last.arguments {
+        syn::PathArguments::None => last.ident.span(),
+        syn::PathArguments::AngleBracketed(arguments) => arguments.gt_token.span,
+        syn::PathArguments::Parenthesized(arguments) => arguments.span(),
     }
 }
 
