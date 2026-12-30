@@ -25,7 +25,11 @@ If the macro call were "not known yet", `v` would get its type from the last lin
 - **A withheld type still learns** where two types have to be *equal*, such as the `T` in two `Vec<T>`. It learns nothing where rustc may convert.
 - **Only an unknown that is not withheld becomes `i32` or `f64`** at the end. If one is left that is neither a number nor withheld, ploke lost something. That is a gap
   of its own kind, counted as a fault, since rustc does not leave any.
-- **Two types that cannot be equal** are a fault as well: the code compiles. It is a gap, and both are withheld from then on. These two numbers are a judge that needs no rustc.
+- **Two types that cannot be equal** are a fault as well: rustc took the code, so ploke is wrong somewhere, and nobody knows where. All types of the body are withheld. It is counted apart from the gaps, and
+  `compare-rustc --types` lists each one with `fault`. These two numbers are a judge that needs no rustc.
+- **What never ends has two forms**, as in rustc: `return` and `{ f(); return; }` have the type `!`, and `{ return }` is of any type that is needed there. So the second one is an unknown, and it never
+  hides the other arms of an `if` or `match`.
+- **A bound in the code does not say what an unknown is.** With `F: FnOnce()` in scope, `?X: FnOnce()` does not make `?X` an `F`, and neither does the question for `<?X as FnOnce<()>>::Output`.
 
 rust-analyzer has one type `{unknown}` that fits everything (`TyKind::Error`), which is right for an editor. A wrong guess there is a bad hint, here a hidden door.
 
@@ -98,6 +102,12 @@ after that; whether a place is written to; what `?` returns from. The same for l
 3. The two faults above, counted on ploke itself.
 4. **Stop rule**, from the independent design: more than 60 microseconds for each expression, or more than 5% of the method calls open for a cause that no other lane takes away: stop and decide.
 
+**Where it stands** (2026-12-30, the first step, which has no unknowns yet; each package read alone): 0 of 68,418 expressions and names of the 13 packages have another type than in rustc, 4 are faults.
+In the first comparison it was 156. The unknowns in a body are the step of lane `runs`.
+
+**Open: time.** The step makes an edit of one line in ploke slower: 4.7 s for `ploke-core` (2.9 before) and 6.2 s for `ploke-tui` (4.5 before), and the first index 33 s (27 before), with 2.8 GB at most (1.8 before). Not worked on yet, since the unknowns
+change this part again.
+
 ## Several packages in one run (A)
 
 Types of one package need signatures of those below it. In a full index all packages are read first, then names are linked between them, then bodies get types with
@@ -128,10 +138,9 @@ gives the same rows as a full index.
 | One line in a body of `ploke-core` | 0.3 s | only `ploke-core`, as today |
 | A signature in `ploke-core`, all packages above it again | **about 22 s** | 15 packages: reading 14, bodies 8. Today 0.3 s and the links |
 
-Memory: the graphs of all members are 681 MB, 387 of these are code. In a full index each graph is dropped today once it is stored; with A the 294 MB without code have to stay until the last body has types.
-The peak goes from the largest package (about 450 MB) to about 750 MB.
+Memory: the graphs of all members are 681 MB, 387 of these are code. All are in memory at the start of a full index today, so A needs no more there.
 
-**So the signature edit is the problem, not the full index.** Three ways, which add up:
+**So the signature edit is the problem, not the full index.** Three ways, which add up. The third is decided (2026-12-30), and lane `std` brings the form. The first two are for the owner to choose from:
 
 1. **Do not wait for it.** The edited package is ready after 0.3 s. Packages above it get the cause "a signature below has changed" on their open calls and are read again in the background, first those that name the changed item.
    A check for the loop waits for all of them.
@@ -142,6 +151,13 @@ The peak goes from the largest package (about 450 MB) to about 750 MB.
 
 Point 3 decides the form: a member needs a stored interface as much as a package outside does. Then A and B are the same value from two sources, and what A adds is only that it can be used in the run that makes it.
 
+
+**How a package that is not current is told.** Each package stores the fingerprint of its own interface, and for each package that its types were worked out with, the fingerprint that it had then
+(`typed_with { namespace, package => fingerprint }`). It is current if all of them are equal to those of now. A flag "not current" would have to be set by each way in which a package can change: rescan, removal, other features, another version.
+One that forgets it would be silent. A package that is gone has no equal, so it counts by itself.
+
+What a package that is not current says is **not known**, and not "at least": if `make()` returns another type now, `make().glow()` is another function. That holds for each answer that comes from a type. What follows from
+names alone stays. Bodies are read through one function in `ploke-db`, which puts this gap in, so nobody can read them without it. The test: another return type in `B`, `A` is not worked out again, and `check-reach` does not say "clear" for the caller in `A`.
 
 **How others do it.** rustc has both forms. Between crates it is one hash for the whole crate: `rustc_middle::hir::map::crate_hash`, which now hashes the metadata that others read and no longer all bodies
 (`-Zmetadata-crate-hash`; `legacy_crate_hash` is the old way). Inside a crate each question is a node (`fn_sig`, `type_of`, `trait_impls_of`), and a body is checked again only if the answer to one
