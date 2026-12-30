@@ -358,6 +358,7 @@ fn a_made_item_has_the_values_of_a_written_one() {
         "macro",
         "macro_call",
         "used_macro",
+        "included_file",
         "item_of_call",
         "macro_gap",
         "crate_context",

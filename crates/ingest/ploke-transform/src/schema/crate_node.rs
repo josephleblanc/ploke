@@ -30,6 +30,8 @@ define_schema!(BuildScriptSchema {
     undecided: "[String]",
     // The file with what it printed.
     output: "String?",
+    // `OUT_DIR`, the folder with the files that it wrote.
+    out_dir: "String?",
 });
 
 /// Which IDs of a crate have rows in a table. The first key column of every table of the code graph is such an ID, so this
