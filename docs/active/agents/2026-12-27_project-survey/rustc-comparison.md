@@ -58,6 +58,8 @@ Since step 9 the comparison also looks into `const _: () = { .. }`, where macros
 | thiserror-2.0.18 | 42 | 41 | 41 | 1 | 1 | 0 |
 | tokio-1.52.3 | 546 | 366 | 481 | 117 | 4 | 0 |
 
+With what build scripts told Cargo (2026-12-30, see `discovery/build_script.rs`), `rustix` has 999, `anyhow` 254 and `thiserror` 42 items: nothing missing, nothing extra. The comparison lets Cargo check a copy of these packages first, since ploke reads only what is saved.
+
 What is left: `rustix` needs the `cfg`s of its build script; all it lacks is in or behind `backend`. `itertools` has `(A, ignore_ident!(B, A))` as the type of impls, so the same 106 items are missing under one name and extra under another (calls in types, step 12).
 `reqwest` has all that rustc has, with what `pin_project!` of its dependency makes; its extra items are in `h3_client`, whose file starts with `#![cfg(feature = "http3")]` (files under such a condition are parked). `tokio` and `rayon-core` lack only what `thread_local!` makes (step 10).
 

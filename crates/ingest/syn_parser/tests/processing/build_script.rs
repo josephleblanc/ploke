@@ -209,7 +209,7 @@ fn the_result_for_the_same_features_is_taken() {
 #[test]
 fn the_result_of_another_package_with_the_same_name_is_not_taken() {
     let other = MANIFEST.replace("0.1.0", "0.2.0")
-        + "[dependencies]\nold = { path = \"old\", package = \"pkg\" }\n";
+        + "[dependencies]\nold = { path = \"old\", package = \"pkg\" }\n[workspace]\n";
     let files = [
         ("Cargo.toml", other.as_str()),
         (
