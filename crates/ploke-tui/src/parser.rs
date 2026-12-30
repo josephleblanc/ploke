@@ -8,14 +8,15 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    KnownPackages, ManifestKind, ParseWorkspaceConfig,
+    FailedMember, KnownPackages, ManifestKind, ParseWorkspaceConfig, ParsedMembers,
+    ParsedWorkspace,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_crate_with_packages, parse_workspace_with_packages,
+    parse_crate_with_packages, parse_members, parse_workspace,
     try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
@@ -185,57 +186,87 @@ pub fn run_parse(
     run_parse_resolved(db, &resolved)
 }
 
-/// Like [`run_parse_with_packages`], without earlier scans.
+/// Fails if a member of a workspace cannot be read, and then stores none of them.
+#[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<CrateChange>, SynParserError> {
-    run_parse_with_packages(db, &KnownPackages::default(), resolved)
+    match resolved.kind {
+        IndexTargetKind::Crate => store_focused_crate(&db, &KnownPackages::default(), resolved),
+        IndexTargetKind::Workspace => {
+            store_workspace(&db, parse_workspace(&resolved.workspace_root, None)?)
+        }
+    }
 }
 
-/// `known`: what earlier scans have read of the packages that these depend on.
+/// What came of indexing the members of a target.
+pub struct IndexedMembers {
+    pub changes: Vec<CrateChange>,
+    /// The folders of the members that the database has.
+    pub stored: Vec<PathBuf>,
+    pub failed: Vec<FailedMember>,
+}
+
+/// Like [`run_parse_resolved`], but stores the members of a workspace that can be read, and gives back the others. What
+/// the database had of those stays. Fails if no member can be read. `known`: what earlier scans have read of the packages
+/// that these depend on.
 #[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
-pub fn run_parse_with_packages(
+pub fn run_parse_members(
     db: Arc<Database>,
     known: &KnownPackages,
     resolved: &ResolvedIndexTarget,
-) -> Result<Vec<CrateChange>, SynParserError> {
-    use syn_parser::utils::LogStyle;
-
-    tracing::info!(
-        "{}: run the parser on {} ({:?})",
-        "Parse".log_step(),
-        resolved.requested_path.display(),
-        resolved.kind
-    );
-
-    let changes = match resolved.kind {
-        IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(&db, known, &resolved.focused_root);
-            vec![change.map_err(|err| match err {
-                StoreCrateError::Parse(err) => err,
-                StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
-            })?]
-        }
+) -> Result<IndexedMembers, SynParserError> {
+    match resolved.kind {
+        IndexTargetKind::Crate => Ok(IndexedMembers {
+            changes: store_focused_crate(&db, known, resolved)?,
+            stored: resolved.member_roots.clone(),
+            failed: Vec::new(),
+        }),
         IndexTargetKind::Workspace => {
-            let parsed_workspace = parse_workspace_with_packages(
-                &resolved.workspace_root,
-                &ParseWorkspaceConfig::default(),
-                known,
-            )?;
-            db.store_workspace(parsed_workspace).map_err(|err| {
-                SynParserError::InternalState(format!(
-                    "Failed to transform parsed workspace: {err}"
-                ))
-            })?
+            let config = ParseWorkspaceConfig::default();
+            let ParsedMembers { mut parsed, failed } =
+                parse_members(&resolved.workspace_root, &config, known)?;
+            if parsed.crates.is_empty() && !failed.is_empty() {
+                let errors = failed.into_iter().map(|member| member.error);
+                return Err(SynParserError::MultipleErrors(errors.collect()));
+            }
+            // One that was never stored is not a member that is loaded, and a saved database that says so is refused.
+            let rows = db.list_crate_context_rows();
+            let rows = rows.map_err(|err| SynParserError::InternalState(err.to_string()))?;
+            parsed.workspace.members.retain(|member| {
+                let has_failed = failed.iter().any(|other| other.root == *member);
+                !has_failed || rows.iter().any(|row| *member == *row.root_path)
+            });
+            Ok(IndexedMembers {
+                stored: parsed.workspace.members.clone(),
+                changes: store_workspace(&db, parsed)?,
+                failed,
+            })
         }
-    };
+    }
+}
 
-    tracing::info!(
-        "{}: Parsing and Database Transform Complete",
-        "Setup".log_step()
-    );
-    Ok(changes)
+fn store_focused_crate(
+    db: &Database,
+    known: &KnownPackages,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    let change = parse_and_store_crate(db, known, &resolved.focused_root);
+    let change = change.map_err(|err| match err {
+        StoreCrateError::Parse(err) => err,
+        StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
+    })?;
+    Ok(vec![change])
+}
+
+fn store_workspace(
+    db: &Database,
+    parsed: ParsedWorkspace,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    db.store_workspace(parsed).map_err(|err| {
+        SynParserError::InternalState(format!("Failed to transform parsed workspace: {err}"))
+    })
 }
 
 fn compilation_union_ingest_enabled() -> bool {

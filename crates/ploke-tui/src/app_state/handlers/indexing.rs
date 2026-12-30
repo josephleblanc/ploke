@@ -12,7 +12,7 @@ use crate::EventBus;
 use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
-use crate::parser::{resolve_index_target, run_parse_with_packages};
+use crate::parser::{IndexedMembers, resolve_index_target, run_parse_members};
 use crate::tools::macro_info::gaps_note;
 use crate::utils::parse_errors::{
     extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -108,13 +108,21 @@ pub async fn index_workspace(
         }
     };
 
+    let mut failed = Vec::new();
+    let mut member_roots = resolved.member_roots.clone();
     if needs_parse {
-        match run_parse_with_packages(
+        match run_parse_members(
             Arc::clone(&state.db),
             state.system.known_packages(),
             &resolved,
         ) {
-            Ok(changes) => {
+            Ok(IndexedMembers {
+                changes,
+                stored,
+                failed: not_read,
+            }) => {
+                failed = not_read;
+                member_roots = stored;
                 tracing::info!(
                     "Parse of target {} successful",
                     resolved.workspace_root.display()
@@ -183,15 +191,22 @@ pub async fn index_workspace(
                 // To index the workspace again names no other crate.
                 let is_workspace = resolved.requested_path == resolved.workspace_root;
                 let kept = txn.focused_crate_root().filter(|_| is_workspace);
-                let kept = kept.filter(|root| resolved.member_roots.contains(root));
+                let kept = kept.filter(|root| member_roots.contains(root));
                 txn.set_loaded_workspace(
                     resolved.workspace_root.clone(),
-                    resolved.member_roots.clone(),
+                    member_roots.clone(),
                     kept.or_else(|| Some(resolved.focused_root.clone())),
                 );
             }
             if needs_parse {
                 txn.record_parse_success();
+            }
+            for member in &failed {
+                txn.record_parse_failure_with_diagnostics(
+                    member.root.clone(),
+                    format_parse_failure(&member.root, &member.error),
+                    extract_nested_parser_diagnostics(&member.error),
+                );
             }
             txn.derive_path_policy(&[])
         })
@@ -216,6 +231,15 @@ pub async fn index_workspace(
                 severity: crate::error::ErrorSeverity::Warning,
             }));
         }
+    }
+    for member in &failed {
+        event_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: format!(
+                "{}\nThe other members of the workspace are indexed.",
+                format_parse_failure(&member.root, &member.error)
+            ),
+            severity: crate::error::ErrorSeverity::Error,
+        }));
     }
     tracing::info!("end parse");
 
@@ -420,6 +444,73 @@ mod tests {
         assert_eq!(
             state.system.loaded_workspace_root_for_test().await,
             Some(fixture_root)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_member_that_does_not_parse_does_not_cost_the_others() {
+        let temp = tempdir().expect("tempdir");
+        let root = temp.path();
+        let write = |file: &str, text: &str| {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).expect("a folder");
+            std::fs::write(file, text).expect("a file");
+        };
+        let manifest = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+        write("Cargo.toml", "[workspace]\nmembers = [\"good\", \"bad\"]\n");
+        write("good/Cargo.toml", &manifest("good"));
+        write("good/src/lib.rs", "pub fn found() {}\n");
+        write("bad/Cargo.toml", &manifest("bad"));
+        write("bad/src/lib.rs", "mod part;\n");
+        write("bad/src/part.rs", "pub fn broken( {\n");
+
+        let state = Arc::new(create_mock_app_state());
+        let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+        let mut events = event_bus.subscribe(crate::event_bus::EventPriority::Realtime);
+        let mut background = event_bus.subscribe(crate::event_bus::EventPriority::Background);
+        let target = || Some(IndexTargetDir::new(root.to_path_buf()));
+        super::index_workspace(&state, &event_bus, target(), true).await;
+
+        let functions = || {
+            let rows = state.db.raw_query("?[name] := *function { name @ 'NOW' }");
+            let rows = rows.expect("functions").rows;
+            rows.iter()
+                .map(|row| row[0].get_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(functions(), ["found"]);
+        let mut told = Vec::new();
+        for events in [&mut events, &mut background] {
+            while let Ok(event) = events.try_recv() {
+                if let crate::AppEvent::Error(error) = event {
+                    told.push(error.message);
+                }
+            }
+        }
+        assert!(
+            told.iter().any(|text| text.contains("bad/src/part.rs")
+                && text.contains("The other members of the workspace are indexed")),
+            "{told:?}"
+        );
+        // Search and edits say why they cannot be trusted, until the member parses or is removed.
+        let failure = || state.with_system_read(|sys| sys.last_parse_failure().cloned());
+        assert_eq!(
+            failure().await.expect("a failure").target_dir,
+            root.join("bad")
+        );
+
+        write("bad/src/part.rs", "pub fn mended() {}\n");
+        super::index_workspace(&state, &event_bus, target(), true).await;
+        assert_eq!(functions(), ["found", "mended"]);
+        assert!(failure().await.is_none());
+
+        // What is stored of a member stays if it stops to parse.
+        write("bad/src/part.rs", "pub fn mended( {}\n");
+        super::index_workspace(&state, &event_bus, target(), true).await;
+        assert_eq!(functions(), ["found", "mended"]);
+        assert_eq!(
+            failure().await.expect("a failure").target_dir,
+            root.join("bad")
         );
     }
 
