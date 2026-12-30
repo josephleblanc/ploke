@@ -30,7 +30,7 @@ use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
 use imports::transform_imports;
-use macro_calls::{transform_item_of_call, transform_macro_calls};
+use macro_calls::{ItemsOfCalls, transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
 use replace_crate::{ParsedRows, compare_crate};
@@ -213,14 +213,25 @@ fn write_graph(
         code_graph.foreign_types.len(),
     );
 
+    let mut items_of_calls = ItemsOfCalls::new();
     code_graph.try_for_each_span(|item, span| match item {
         // A call that another one made has that in its own row
         Some(AnyNodeId::MacroCall(_)) | None => Ok(()),
-        Some(item) => transform_item_of_call(db, item, *span),
+        Some(item) => {
+            if let Some(call) = span.call() {
+                items_of_calls.entry(call).or_default().push(item);
+            }
+            transform_item_of_call(db, item, *span)
+        }
     })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph)?;
-    transform_macro_calls(db, code_graph.macro_calls)?;
+    transform_macro_calls(
+        db,
+        code_graph.macro_calls,
+        items_of_calls,
+        crate_context.namespace,
+    )?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());

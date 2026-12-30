@@ -53,6 +53,7 @@ mod eval_embedding_selection_live;
 #[path = "integration/file_changed_outside.rs"]
 mod file_changed_outside;
 #[path = "integration/rescan_equals_index.rs"]
+mod macros_in_tools;
 mod rescan_equals_index;
 
 #[path = "integration/get_code_edges_regression.rs"]

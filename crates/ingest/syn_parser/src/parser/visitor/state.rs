@@ -231,6 +231,7 @@ impl VisitorState {
             definition: None,
             package: None,
             made_text: None,
+            written: Vec::new(),
             outcome: CallOutcome::Gap(gap),
         });
     }
@@ -268,6 +269,7 @@ impl VisitorState {
         &mut self,
         id: MacroNodeId,
         name: &str,
+        hash: TrackingHash,
         rules: Range<usize>,
         cfgs: &[String],
         marks: Marks,
@@ -275,6 +277,7 @@ impl VisitorState {
         self.entries.push(Entry::Step(Step::Define(Definition::new(
             id,
             name,
+            hash,
             self.source.clone(),
             rules,
             self.active_cfg.builds(cfgs),
