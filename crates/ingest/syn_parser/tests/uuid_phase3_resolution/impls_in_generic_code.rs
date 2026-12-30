@@ -346,10 +346,42 @@ pub trait DimMin<D> { type Output; } pub trait Bar { type Item; type Assoc: AsRe
             "<&'static I as IntoFoo>::IntoIter: Foo<Item = E>",
             "<<&'static I as IntoFoo>::IntoIter as Foo>::Item = E",
             "<<R as DimMin<C>>::Output as DimMin<C>>::Output = <R as DimMin<C>>::Output",
-            // To know what the type is, ploke compares it with the subject of the bound, which is the type itself.
-            "?<R as DimMin<C>>::Output: DimMin<R>",
+            "<R as DimMin<C>>::Output: DimMin<R>",
             "<T as Bar>::Assoc: AsRef<[u32]>",
             "<T as Bar>::Assoc: AsRef<[u8]>",
+        ],
+    );
+}
+
+/// To know whether a bound is about `T`, its subject `T::Out` has to be known, and for that the same bound is read.
+#[test]
+fn a_bound_about_an_associated_type_of_its_own_trait() {
+    let lib = "pub trait Out { type Out; } pub trait Tr {} impl Tr for u8 {} impl<T: Out<Out = u8>> Tr for Vec<T> {}
+impl<T: Out> Out for Vec<T> { type Out = T::Out; } impl Out for u16 { type Out = u8; }";
+    let asked = [
+        "T: Out<Out = u8>",
+        "T::Out: Out",
+        "<<T as Out>::Out as Out>::Out = T",
+        "<<Vec<Vec<T>> as Out>::Out as Out>::Out = T",
+        "u8: Out",
+        "u16: Out<Out = u8>",
+        "Vec<T>: Tr",
+        "Vec<u16>: Tr",
+        "Vec<Vec<u16>>: Tr",
+        "<T::Out as Out>::Out: Out",
+    ];
+    compare(lib, "T", "<T as Out>::Out: Out<Out = T>, T: Out", &asked);
+    compare(lib, "T", "T: Out, <T as Out>::Out: Out<Out = T>", &asked);
+    compare(
+        lib,
+        "T",
+        "<T as Out>::Out: Out<Out = T>, T: Out<Out = u8>",
+        &[
+            "T: Out<Out = u8>",
+            "u8: Out<Out = T>",
+            "Vec<T>: Tr",
+            "Vec<Vec<T>>: Tr",
+            "<T::Out as Out>::Out = T",
         ],
     );
 }

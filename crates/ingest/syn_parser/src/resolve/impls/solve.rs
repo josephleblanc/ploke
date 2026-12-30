@@ -110,7 +110,7 @@ pub(super) enum Choice {
 /// What the parameters of the chosen impl stand for.
 pub(super) type Values = HashMap<ParamKey, Arg>;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum AssocValue {
     Known(Ty),
     /// It is some type, and nobody knows which: `T::Unit` for `T: Shape`.
@@ -207,6 +207,10 @@ pub(super) struct Solver<'s, 'a> {
     settled_assoc: HashMap<AssocOf, AssocValue>,
     /// The circles met since the innermost open goal was asked. What is inside of a circle is only true there.
     circles: Circles,
+    /// The associated types whose value is looked for, with what they are taken for if the way leads to them again.
+    open_values: Vec<(AssocOf, AssocValue)>,
+    /// Those of `open_values` that were met again, one bit for each. What follows is only true as long as they are open.
+    value_circles: u64,
     depth: usize,
     pub(super) spent: Spent,
 }
@@ -256,6 +260,8 @@ impl<'s, 'a> Solver<'s, 'a> {
             passing: Vec::new(),
             settled_assoc: HashMap::new(),
             circles: Circles::default(),
+            open_values: Vec::new(),
+            value_circles: 0,
             depth: 0,
             spent: Spent::default(),
         }
@@ -774,6 +780,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             is_auto,
         });
         let outer = std::mem::take(&mut self.circles);
+        let outer_values = std::mem::take(&mut self.value_circles);
         let found = match self.choose_among(&ty, &of_trait)? {
             Choice::Found {
                 eval: Some(eval), ..
@@ -796,8 +803,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         let circles = self.circles.below(at);
         self.circles = outer;
         self.circles.add(circles);
+        let is_passing = self.value_circles != 0;
+        self.value_circles |= outer_values;
         let has_end = !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts));
-        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 {
+        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 || is_passing {
             return Ok(found);
         }
         if circles.to != 0 || goal.has_vars() {
@@ -1387,10 +1396,19 @@ impl<'s, 'a> Solver<'s, 'a> {
         if !self.has_steps() {
             return Ok(AssocValue::Unknown(vec![Doubt::TooDeep]));
         }
-        let whole = Ty::Assoc(Box::new(of.clone()));
-        let is_closed = self.of_vars.is_empty() && !self.resolve(&whole).any(&mut is_var);
+        let Ty::Assoc(whole) = self.resolve(&Ty::Assoc(Box::new(of.clone()))) else {
+            unreachable!("an associated type stays one");
+        };
+        let is_closed = self.of_vars.is_empty() && !Ty::Assoc(whole.clone()).any(&mut is_var);
+        let of = &*whole;
         if is_closed && let Some(known) = self.settled_assoc.get(of) {
             return Ok(known.clone());
+        }
+        // `<T::Out as Shape>::Unit = u8` in scope: to know whether that is about a `T`, `T::Out` has to be known.
+        let mut open = self.open_values.iter();
+        if is_closed && let Some(at) = open.position(|(own, _)| own == of) {
+            self.value_circles |= 1 << at;
+            return Ok(self.open_values[at].1.clone());
         }
         let is_shared = is_closed && self.is_general && {
             let consts = of.of_trait.args.iter();
@@ -1410,11 +1428,33 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         self.depth += 1;
         let outer = std::mem::take(&mut self.circles);
-        let found = self.value_inside(of);
+        let outer_values = std::mem::take(&mut self.value_circles);
+        let at = self.open_values.len();
+        if is_closed {
+            // First as a type of its own. If that is wrong, what came out instead has to lead to itself.
+            self.open_values.push((of.clone(), AssocValue::Fixed));
+        }
+        let mut found = self.value_inside(of)?;
+        if is_closed {
+            for round in 0.. {
+                let is_met = self.value_circles >> at & 1 == 1;
+                if !is_met || found == self.open_values[at].1 {
+                    break;
+                }
+                if round == 2 {
+                    found = AssocValue::Unknown(vec![Doubt::Circle]);
+                    break;
+                }
+                self.open_values[at].1 = found;
+                found = self.value_inside(of)?;
+            }
+            self.open_values.pop();
+            self.value_circles &= !(1 << at);
+        }
         self.depth -= 1;
-        let found = found?;
-        let is_whole = self.circles.to == 0;
+        let is_whole = self.circles.to == 0 && self.value_circles == 0;
         self.circles.add(outer);
+        self.value_circles |= outer_values;
         // As for a goal: the next question that gets this reason has other unknowns.
         let found = match found {
             AssocValue::Unknown(doubts) if is_closed => {
