@@ -157,6 +157,36 @@ fn lose_a_file(db: &Database) -> BTreeSet<Uuid> {
     lost.map(|item| item.id).collect()
 }
 
+/// The model takes seconds. A rescan that is stored in that time removes the vectors of all items in a changed file, so
+/// none may come back.
+#[tokio::test]
+async fn an_item_whose_file_changed_since_its_batch_was_read_gets_no_vector() {
+    let task = task(fixture(), EmbeddingProcessor::new_mock());
+    let mut listed = task.db.list_pending().expect("listed");
+    let file = listed[0].file;
+    let (mut changed, mut others): (Vec<_>, Vec<_>) =
+        listed.drain(..).partition(|item| item.file == file);
+    (changed.truncate(2), others.truncate(3));
+    let items = changed.iter().chain(&others).copied().collect::<Vec<_>>();
+    let batch = task.db.read_pending(&items).expect("read");
+
+    let script = "?[owner_id, at, file_path, file_hash, file_docs, items, declared_by, namespace] :=
+        *file_mod{owner_id, file_path, file_docs, items, declared_by, namespace @ 'NOW'},
+        owner_id = $file, at = 'ASSERT', file_hash = $hash
+        :put file_mod {owner_id, at => file_path, file_hash, file_docs, items, declared_by, namespace}";
+    let params = BTreeMap::from([
+        ("file".to_string(), DataValue::Uuid(cozo::UuidWrapper(file))),
+        ("hash".to_string(), DataValue::Bytes(vec![1; 32])),
+    ]);
+    task.db
+        .run_script(script, params, ScriptMutability::Mutable)
+        .expect("the file changed");
+    task.process_batch(batch, |_, _| {}).await.expect("done");
+    let left = left(&task.db);
+    assert!(changed.iter().all(|item| left.contains(&item.id)));
+    assert!(others.iter().all(|item| !left.contains(&item.id)));
+}
+
 /// Asks for each text once in a run, over all its batches.
 #[tokio::test]
 async fn items_with_the_same_text_get_the_same_vector() {

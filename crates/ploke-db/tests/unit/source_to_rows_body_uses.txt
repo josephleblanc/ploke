@@ -1,3 +1,4 @@
+body_gap: others=[["any impl", "Self::SIDES"]] owner_id=double@shapes:7 owner_kind="Method"
 body_gap: others=[["a value", "price"]] owner_id=sell@lib:39 owner_kind="Function"
 body_link: kind="Value" owner_id=double@shapes:7 owner_kind="Method" places=[[61, 72]] target_id=SIDES@shapes:3 target_kind="AssocConst"
 body_outside: names=[["Call", [["std", "iter", "once"]], [[177, 192]]]] owner_id=sell@lib:39 owner_kind="Function"

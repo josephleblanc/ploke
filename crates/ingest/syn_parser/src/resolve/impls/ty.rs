@@ -18,9 +18,9 @@ pub enum TypeKey {
 pub enum TraitKey {
     Own(TraitNodeId),
     Std(StdId),
-    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait. Without an ID, code names it.
     Outside {
-        id: AnyTypeId,
+        id: Option<AnyTypeId>,
         path: Vec<String>,
     },
 }
@@ -46,9 +46,10 @@ pub enum Ty {
     /// A type that is still looked for.
     Var(u32),
     Builtin(&'static str),
-    /// A type of another package. Its name says little: it can be an alias, or renamed by an import.
+    /// A type of another package. Its name says little: it can be an alias, or renamed by an import. Without an ID, code
+    /// names it.
     Outside {
-        id: AnyTypeId,
+        id: Option<AnyTypeId>,
         path: Vec<String>,
         args: Vec<Arg>,
     },

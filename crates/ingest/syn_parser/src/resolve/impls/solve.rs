@@ -183,6 +183,21 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    /// `ty` with an unknown for each argument in it that is open.
+    pub(super) fn open_as_vars(&mut self, ty: &Ty) -> Ty {
+        let mut ty = ty.clone();
+        if let Ty::Item(_, args) | Ty::Outside { args, .. } = &mut ty {
+            let new = args.iter().map(|arg| match arg {
+                Arg::Type(Ty::Open(_)) => self.new_var_for(arg),
+                Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
+                Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
+                Arg::Const(_) => arg.clone(),
+            });
+            *args = new.collect();
+        }
+        ty
+    }
+
     pub(super) fn mark(&self) -> Mark {
         Mark {
             changes: self.changes.len(),
@@ -719,6 +734,10 @@ impl<'s, 'a> Solver<'s, 'a> {
                 (false, _) => {}
             }
         }
+        // As in rustc, a bound does not say what a type is that nobody knows.
+        if let Ty::Var(_) = ty {
+            return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
+        }
         match &fitting[..] {
             [(subject, bound)] if doubts.is_empty() => {
                 self.unify(subject, ty)?;
@@ -727,9 +746,6 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             [] => {}
             _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
-        }
-        if let Ty::Var(_) = ty {
-            return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         // The impls of `<X as Shape>::Unit` are those of its value.
         if let Some(choice) = self.unsettled(ty)? {

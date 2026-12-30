@@ -946,7 +946,6 @@ impl ParsedCodeGraph {
                 .pruned_item_ids
                 .contains(&AnyNodeId::from(owner))
         };
-        self.graph.bodies.retain(|body| is_kept(body.owner));
         self.graph.codes.retain(|code| is_kept(code.owner));
 
         let mut removed = FxHashSet::default();

@@ -12,6 +12,7 @@ use std::sync::{Arc, RwLock};
 
 use super::{
     By, Choice, ImplKey, Impls,
+    known::Known,
     lower::{Asks, Place, internal, own_args},
     solve::{Eval, Solver},
     ty::{
@@ -24,8 +25,9 @@ use crate::{
     parser::{
         graph::GraphNode,
         nodes::{
-            AnyNodeId, AsAnyNodeId, FunctionNodeId, ImplNode, ImplNodeId, MethodNode, MethodNodeId,
-            ModuleNodeId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+            AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
+            ImplNodeId, InitializerId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeUseId,
+            PrimaryNodeId, TraitNode, TraitNodeId, TypeDefNode,
         },
         types::{GenericParamNode, VisibilityKind},
     },
@@ -39,8 +41,11 @@ const MAX_STEPS: usize = 32;
 pub enum CodeOwner {
     Function(FunctionNodeId),
     Method(MethodNodeId),
+    AssocConst(AssocConstNodeId),
     /// A const, static or anything else without parameters.
     Item(PrimaryNodeId),
+    /// The block that is the value of this const or static, whose items are in the graph.
+    Inside(InitializerId),
 }
 
 /// Where code stands: what its names mean, which bounds count and which traits are in scope.
@@ -54,6 +59,12 @@ pub struct CodeSite<'a> {
     unread: Vec<Doubt>,
 }
 
+impl<'a> CodeSite<'a> {
+    pub(super) fn place(&self) -> &Place<'a> {
+        &self.place
+    }
+}
+
 /// What happens to `x` before the call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Adjust {
@@ -65,10 +76,60 @@ pub enum Adjust {
     Slice,
 }
 
+/// What an impl or a trait has as a value with a name of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AssocId {
+    Method(MethodNodeId),
+    /// Only a path can mean one, such as `Lamp::SIZE`.
+    Const(AssocConstNodeId),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum AssocNode<'a> {
+    Method(&'a MethodNode),
+    Const(&'a AssocConstNode),
+}
+
+impl<'a> AssocNode<'a> {
+    fn of_impl(node: &'a ImplNode) -> impl Iterator<Item = Self> {
+        let consts = node.assoc_consts.iter().map(Self::Const);
+        node.methods.iter().map(Self::Method).chain(consts)
+    }
+
+    pub(super) fn id(self) -> AssocId {
+        match self {
+            Self::Method(node) => AssocId::Method(node.id),
+            Self::Const(node) => AssocId::Const(node.id),
+        }
+    }
+
+    pub(super) fn name(self) -> &'a str {
+        match self {
+            Self::Method(node) => &node.name,
+            Self::Const(node) => &node.name,
+        }
+    }
+
+    fn visibility(self) -> &'a VisibilityKind {
+        match self {
+            Self::Method(node) => &node.visibility,
+            Self::Const(node) => &node.visibility,
+        }
+    }
+
+    /// In a trait: whether an impl can leave it out.
+    fn has_default(self) -> bool {
+        match self {
+            Self::Method(node) => node.body.is_some(),
+            Self::Const(node) => node.value.is_some(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Declared {
     /// For a trait, the method in the trait.
-    Here(MethodNodeId),
+    Here(AssocId),
     /// A method of a trait of another package, such as `std::clone::Clone::clone`.
     Outside(Vec<String>),
 }
@@ -86,7 +147,7 @@ pub struct Method {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Runs {
     /// That of the impl, or the default in the trait.
-    One(MethodNodeId),
+    One(AssocId),
     /// One of `std` or of another package. It can call ours in turn: `vec.sort()` calls `Lamp::cmp`.
     Outside,
     /// That of some impl of this trait, as for `T: Shape` and `dyn Shape`. `Impls::reach` lists them.
@@ -107,7 +168,7 @@ pub struct OutsideMethod {
 /// All methods that a call can run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reach {
-    pub methods: Vec<MethodNodeId>,
+    pub methods: Vec<AssocId>,
     /// One of `std` or of another package can run too.
     pub can_be_outside: bool,
     /// An impl in a package that uses this one can run too. Who knows all of these can ask them as well.
@@ -151,19 +212,19 @@ pub struct Steps {
     pub end: Vec<Doubt>,
 }
 
-/// The methods of a package by their names.
+/// The methods and consts in the impls and traits of a package, by their names.
 #[derive(Default)]
 pub(super) struct Methods<'a> {
     /// Those of impls without a trait.
-    inherent: HashMap<&'a str, Vec<(ImplNodeId, &'a MethodNode)>>,
+    inherent: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>)>>,
     /// Those that traits declare.
-    of_traits: HashMap<&'a str, Vec<(TraitNodeId, &'a MethodNode)>>,
-    owners: HashMap<MethodNodeId, Home>,
+    of_traits: HashMap<&'a str, Vec<(TraitNodeId, AssocNode<'a>)>>,
+    owners: HashMap<AssocId, Home>,
     /// Those of impls of traits that are not in the package. `std_items.rs` has most methods of `std`, and these not.
-    foreign: HashMap<&'a str, Vec<(ImplNodeId, &'a MethodNode, TraitKey)>>,
-    /// What a method takes as `self` and gives, as it is written.
-    signatures: RwLock<HashMap<MethodNodeId, Arc<(Option<Ty>, Ty)>>>,
-    nodes: HashMap<MethodNodeId, &'a MethodNode>,
+    foreign: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>, TraitKey)>>,
+    /// What a method takes as `self` and gives, as it is written. For a const, its type.
+    signatures: RwLock<HashMap<AssocId, Arc<(Option<Ty>, Ty)>>>,
+    nodes: HashMap<AssocId, AssocNode<'a>>,
     /// The names in impls of traits.
     given: HashSet<&'a str>,
 }
@@ -174,38 +235,62 @@ enum Home {
     Trait(TraitNodeId),
 }
 
+impl Home {
+    fn item(self) -> AnyNodeId {
+        match self {
+            Self::Impl(id) => id.into(),
+            Self::Trait(id) => id.into(),
+        }
+    }
+}
+
 impl<'a> Methods<'a> {
     pub(super) fn add_impl(&mut self, node: &'a ImplNode) {
-        for method in &node.methods {
-            self.owners.insert(method.id, Home::Impl(node.id));
-            self.nodes.insert(method.id, method);
+        for own in AssocNode::of_impl(node) {
+            self.owners.insert(own.id(), Home::Impl(node.id));
+            self.nodes.insert(own.id(), own);
             if node.trait_type.is_none() {
-                let same = self.inherent.entry(&method.name).or_default();
-                same.push((node.id, method));
+                let same = self.inherent.entry(own.name()).or_default();
+                same.push((node.id, own));
             } else {
-                self.given.insert(&method.name);
+                self.given.insert(own.name());
             }
         }
     }
 
-    pub(super) fn add_trait(&mut self, id: TraitNodeId, methods: &'a [MethodNode]) {
-        for method in methods {
-            self.owners.insert(method.id, Home::Trait(id));
-            self.nodes.insert(method.id, method);
-            let same = self.of_traits.entry(&method.name).or_default();
-            same.push((id, method));
+    pub(super) fn add_trait(&mut self, node: &'a TraitNode) {
+        let consts = node.assoc_consts.iter().map(AssocNode::Const);
+        for own in node.methods.iter().map(AssocNode::Method).chain(consts) {
+            self.owners.insert(own.id(), Home::Trait(node.id));
+            self.nodes.insert(own.id(), own);
+            let same = self.of_traits.entry(own.name()).or_default();
+            same.push((node.id, own));
         }
     }
 
-    /// An impl of a trait that has no node, or no such method in `std_items.rs`.
-    pub(super) fn add_foreign(
-        &mut self,
-        id: ImplNodeId,
-        method: &'a MethodNode,
-        of_trait: TraitKey,
-    ) {
-        let same = self.foreign.entry(&method.name).or_default();
-        same.push((id, method, of_trait));
+    /// Those that a trait without a node, or without such a method in `std_items.rs`, has only as this impl says.
+    pub(super) fn add_foreign(&mut self, node: &'a ImplNode, of_trait: &TraitKey, known: &Known) {
+        for own in AssocNode::of_impl(node) {
+            let is_known = match of_trait {
+                TraitKey::Own(_) => true,
+                TraitKey::Std(id) => known.method(*id, own.name()).is_some(),
+                TraitKey::Outside { .. } => false,
+            };
+            if !is_known {
+                let same = self.foreign.entry(own.name()).or_default();
+                same.push((node.id, own, of_trait.clone()));
+            }
+        }
+    }
+
+    /// Whether the impl of a trait can have it. The traits themselves count, for what they give to every type.
+    pub(super) fn is_given(&self, name: &str) -> bool {
+        self.of_traits.contains_key(name) || self.given.contains(name)
+    }
+
+    pub(super) fn declared_in(&self, id: TraitNodeId, name: &str) -> Option<AssocId> {
+        let mut same = self.of_traits.get(name)?.iter();
+        same.find(|(own, _)| *own == id).map(|(_, node)| node.id())
     }
 
     fn has(&self, name: &str) -> bool {
@@ -220,20 +305,20 @@ type Found<T> = Result<T, SynParserError>;
 /// A method that can be meant.
 #[derive(Clone)]
 enum Candidate<'a> {
-    Inherent(ImplNodeId, &'a MethodNode),
+    Inherent(ImplNodeId, AssocNode<'a>),
     /// `T: Shape`, `dyn Shape`: the trait as the bound asks it, of this type.
     Bound(Ty, TraitRef, TraitMethod<'a>),
     /// A trait in scope, with unknowns for its parameters, or one that is named.
     Trait(TraitRef, TraitMethod<'a>),
     /// A method in an impl of a trait of another package.
-    Foreign(ImplNodeId, &'a MethodNode, TraitKey),
+    Foreign(ImplNodeId, AssocNode<'a>, TraitKey),
     /// `T: Serialize`: such a trait as a bound of this type.
-    ForeignBound(Ty, ImplNodeId, &'a MethodNode, TraitKey),
+    ForeignBound(Ty, ImplNodeId, AssocNode<'a>, TraitKey),
 }
 
 #[derive(Clone, Copy)]
 enum TraitMethod<'a> {
-    Own(TraitNodeId, &'a MethodNode),
+    Own(TraitNodeId, AssocNode<'a>),
     Std(StdId, usize),
 }
 
@@ -337,6 +422,13 @@ struct Fit {
     doubts: Vec<Doubt>,
 }
 
+/// The items of an impl that other packages can name.
+pub(super) fn offered_by(node: &ImplNode) -> impl Iterator<Item = (&str, AssocId)> {
+    let items = AssocNode::of_impl(node);
+    let items = items.filter(|own| *own.visibility() == VisibilityKind::Public);
+    items.map(|own| (own.name(), own.id()))
+}
+
 impl<'a> Impls<'a> {
     /// The place of the code of `owner`.
     pub fn site(&self, owner: CodeOwner) -> Found<CodeSite<'a>> {
@@ -349,16 +441,21 @@ impl<'a> Impls<'a> {
             }
             CodeOwner::Method(id) => {
                 let node = self.method_node(id)?;
-                let home = self.methods.owners[&id];
-                let item = match home {
-                    Home::Impl(id) => id.into(),
-                    Home::Trait(id) => id.into(),
-                };
-                (self.in_method(home, node)?, item)
+                let home = self.methods.owners[&AssocId::Method(id)];
+                (self.in_method(home, node)?, home.item())
+            }
+            CodeOwner::AssocConst(id) => {
+                let home = self.methods.owners.get(&AssocId::Const(id)).copied();
+                let home = home.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+                (self.in_home(home)?, home.item())
             }
             CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
+            CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
         };
-        let (module, scope) = self.scopes.of(item)?;
+        let (module, scope) = match owner {
+            CodeOwner::Inside(id) => self.scopes.inside(id)?,
+            _ => self.scopes.of(item)?,
+        };
         let mut known = self.links.asked_in(&place)?;
         if let (Some(own @ Ty::Param(_)), Some(of_trait)) = (&place.self_type, &place.of_trait) {
             known.push(own.clone().has(of_trait.clone()));
@@ -387,10 +484,11 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         traits: &[TraitNodeId],
         outside: &[Vec<String>],
+        globs: &[Vec<String>],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
         let own = traits.iter().map(|id| TraitKey::Own(*id));
-        self.add_to_site(&mut site, own, outside.iter(), [].iter());
+        self.add_to_site(&mut site, own, outside.iter(), globs.iter());
         site
     }
 
@@ -442,15 +540,21 @@ impl<'a> Impls<'a> {
     }
 
     fn method_node(&self, id: MethodNodeId) -> Found<&'a MethodNode> {
-        let node = self.methods.nodes.get(&id).copied();
-        node.ok_or_else(|| internal(format!("{id} is not in the graph")))
+        match self.methods.nodes.get(&AssocId::Method(id)) {
+            Some(AssocNode::Method(node)) => Ok(node),
+            _ => Err(internal(format!("{id} is not in the graph"))),
+        }
+    }
+
+    fn in_home(&self, home: Home) -> Found<Place<'a>> {
+        match home {
+            Home::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id]),
+            Home::Trait(id) => self.links.in_trait(id),
+        }
     }
 
     fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
-        let mut place = match home {
-            Home::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id])?,
-            Home::Trait(id) => self.links.in_trait(id)?,
-        };
+        let mut place = self.in_home(home)?;
         let asks = Asks {
             params: &node.generic_params,
             predicates: &node.where_predicates,
@@ -627,8 +731,8 @@ impl<'a> Impls<'a> {
         Lookup::Outside(of)
     }
 
-    /// What the function `Lamp::name` or, with `of_trait`, `<Lamp as Shape>::name` is. Variants and consts are not looked
-    /// for here.
+    /// What the function or const `Lamp::name` or, with `of_trait`, `<Lamp as Shape>::name` is. Variants are not looked for
+    /// here. Arguments that are open can be anything, as in `Lamp::new()` for a `Lamp<T>`.
     pub fn item(
         &self,
         site: &CodeSite<'a>,
@@ -640,7 +744,8 @@ impl<'a> Impls<'a> {
         let mut search = Search::new(name, args, true);
         let by_name = self.by_name(site, &mut search);
         let mut solver = Solver::new(self, &site.known);
-        let ty = solver.normal(ty)?;
+        let ty = solver.open_as_vars(ty);
+        let ty = solver.normal(&ty)?;
         let mut site = site.clone();
         let steps = Steps {
             end: match ty {
@@ -864,7 +969,7 @@ impl<'a> Impls<'a> {
                 continue;
             }
             // Each impl has the kind of `self` that the trait has.
-            let (receiver, _) = self.signature(solver, Home::Impl(*id), node, search.args)?;
+            let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
             let self_type = &self.def(ImplKey::Own(*id)).self_type;
             can_take = Some(
                 search.is_path
@@ -915,9 +1020,9 @@ impl<'a> Impls<'a> {
         let name = search.name;
         let mut found = Vec::new();
         let same = self.methods.inherent.get(name).into_iter().flatten();
-        for &(id, method) in same {
-            if self.places.contains_key(&id) && self.can_use(site, id, method)? {
-                found.push(Candidate::Inherent(id, method));
+        for &(id, node) in same {
+            if self.places.contains_key(&id) && self.can_use(site, id, node)? {
+                found.push(Candidate::Inherent(id, node));
             }
         }
         for step in steps {
@@ -983,7 +1088,7 @@ impl<'a> Impls<'a> {
     ) -> Vec<Candidate<'a>> {
         let same = self.methods.foreign.get(name).into_iter().flatten();
         let same = same.filter(|(_, _, key)| is_asked(key));
-        same.map(|(id, node, key)| Candidate::Foreign(*id, node, key.clone()))
+        same.map(|(id, node, key)| Candidate::Foreign(*id, *node, key.clone()))
             .collect()
     }
 
@@ -992,18 +1097,17 @@ impl<'a> Impls<'a> {
             TraitKey::Own(id) => {
                 let same = self.methods.of_traits.get(name)?;
                 let (_, node) = same.iter().find(|(own, _)| own == id)?;
-                Some(TraitMethod::Own(*id, node))
+                Some(TraitMethod::Own(*id, *node))
             }
             TraitKey::Std(id) => Some(TraitMethod::Std(*id, self.links.known.method(*id, name)?)),
             TraitKey::Outside { .. } => None,
         }
     }
 
-    /// Whether the code may name a method of this impl.
-    fn can_use(&self, site: &CodeSite<'a>, id: ImplNodeId, method: &MethodNode) -> Found<bool> {
+    /// Whether the code may name this item of the impl.
+    fn can_use(&self, site: &CodeSite<'a>, id: ImplNodeId, node: AssocNode<'_>) -> Found<bool> {
         let (home, _) = self.scopes.of(id.into())?;
-        self.scopes
-            .is_visible(&method.visibility, home, site.module)
+        self.scopes.is_visible(node.visibility(), home, site.module)
     }
 
     /// Whether the `self` of the candidate has the type `own`, and what the impl asks holds.
@@ -1043,7 +1147,7 @@ impl<'a> Impls<'a> {
                     Leaf::Var(_) => None,
                 };
                 let (receiver, output) =
-                    self.signature(solver, Home::Impl(*id), node, search.args)?;
+                    self.signature(solver, Home::Impl(*id), *node, search.args)?;
                 let receiver = match search.is_path {
                     true => &def.self_type,
                     false => match &receiver {
@@ -1063,11 +1167,11 @@ impl<'a> Impls<'a> {
                 let method = Method {
                     declared: match candidate {
                         Candidate::Foreign(_, _, key) => {
-                            Declared::Outside(with_name(self.path_of(key), &node.name))
+                            Declared::Outside(with_name(self.path_of(key), node.name()))
                         }
-                        _ => Declared::Here(node.id),
+                        _ => Declared::Here(node.id()),
                     },
-                    runs: Runs::One(node.id),
+                    runs: Runs::One(node.id()),
                     by: by.to_vec(),
                     output: self.closed(solver, &output.replace(&put))?,
                 };
@@ -1075,7 +1179,7 @@ impl<'a> Impls<'a> {
             }
             Candidate::ForeignBound(subject, id, node, key) => {
                 // Each impl has the kind of `self` that the trait has.
-                let (receiver, _) = self.signature(solver, Home::Impl(*id), node, search.args)?;
+                let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
                 let self_type = &self.def(ImplKey::Own(*id)).self_type;
                 let mut doubts = Vec::new();
                 let receiver = match receiver {
@@ -1095,7 +1199,7 @@ impl<'a> Impls<'a> {
                 };
                 doubts.extend(more);
                 let method = Method {
-                    declared: Declared::Outside(with_name(self.path_of(key), &node.name)),
+                    declared: Declared::Outside(with_name(self.path_of(key), node.name())),
                     runs: Runs::Open(key.clone()),
                     by: by.to_vec(),
                     output: Ty::Open(None),
@@ -1144,7 +1248,7 @@ impl<'a> Impls<'a> {
                 (
                     receiver.map(|receiver| receiver.replace(&put)),
                     output.replace(&put),
-                    Declared::Here(node.id),
+                    Declared::Here(node.id()),
                 )
             }
             TraitMethod::Std(id, at) => {
@@ -1172,8 +1276,8 @@ impl<'a> Impls<'a> {
             if let Choice::Found { by, .. } = solver.choose(&subject, &of_trait)? {
                 let (name, default) = match method {
                     TraitMethod::Own(_, node) => {
-                        let default = node.body.is_some().then_some(Runs::One(node.id));
-                        (&node.name[..], default)
+                        let default = node.has_default().then_some(Runs::One(node.id()));
+                        (node.name(), default)
                     }
                     TraitMethod::Std(id, at) => {
                         (self.links.known.method_name(id, at), Some(Runs::Outside))
@@ -1200,9 +1304,9 @@ impl<'a> Impls<'a> {
         Ok(Some(Fit { method, doubts }))
     }
 
-    fn given_by(&self, id: ImplNodeId, name: &str) -> Option<MethodNodeId> {
-        let mut given = self.links.impl_nodes[&id].methods.iter();
-        given.find(|given| given.name == name).map(|given| given.id)
+    fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
+        let mut given = AssocNode::of_impl(self.links.impl_nodes[&id]);
+        given.find(|own| own.name() == name).map(AssocNode::id)
     }
 
     /// All that a call of this method can run.
@@ -1222,7 +1326,7 @@ impl<'a> Impls<'a> {
         let (name, default) = match &method.declared {
             Declared::Here(id) => {
                 let node = self.methods.nodes[id];
-                (&node.name[..], node.body.is_some().then_some(*id))
+                (node.name(), node.has_default().then_some(*id))
             }
             Declared::Outside(path) => (path.last().map_or("", |name| name), None),
         };
@@ -1311,33 +1415,52 @@ impl<'a> Impls<'a> {
         &self,
         solver: &mut Solver<'_, 'a>,
         home: Home,
-        node: &'a MethodNode,
+        node: AssocNode<'a>,
         args: &[Arg],
     ) -> Found<(Option<Ty>, Ty)> {
         let signatures = &self.methods.signatures;
-        let known = signatures.read().expect("no panic").get(&node.id).cloned();
+        let known = signatures
+            .read()
+            .expect("no panic")
+            .get(&node.id())
+            .cloned();
         let signature = match known {
             Some(known) => known,
             None => {
-                let place = self.in_method(home, node)?;
-                let receiver = node.parameters.iter().find(|param| param.is_self);
-                let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
-                let (output, is_async) = (node.return_type, node.header.is_async);
-                let output = self.output_of(node.id.into(), &place, output, is_async)?;
-                let signature = Arc::new((receiver.transpose()?, output));
+                let signature = Arc::new(self.written_signature(home, node)?);
                 let mut all = signatures.write().expect("no panic");
-                all.insert(node.id, signature.clone());
+                all.insert(node.id(), signature.clone());
                 signature
             }
         };
         let (receiver, output) = &*signature;
-        if node.generic_params.is_empty() {
+        let params = match node {
+            AssocNode::Method(node) => &node.generic_params[..],
+            AssocNode::Const(_) => &[],
+        };
+        if params.is_empty() {
             return Ok((receiver.clone(), output.clone()));
         }
-        let (names, values) = self.arguments(solver, &node.generic_params, args);
+        let (names, values) = self.arguments(solver, params, args);
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
         let receiver = receiver.as_ref().map(|receiver| receiver.replace(&put));
         Ok((receiver, output.replace(&put)))
+    }
+
+    fn written_signature(&self, home: Home, node: AssocNode<'a>) -> Found<(Option<Ty>, Ty)> {
+        let node = match node {
+            AssocNode::Method(node) => node,
+            AssocNode::Const(node) => {
+                let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
+                return Ok((None, ty));
+            }
+        };
+        let place = self.in_method(home, node)?;
+        let receiver = node.parameters.iter().find(|param| param.is_self);
+        let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
+        let (output, is_async) = (node.return_type, node.header.is_async);
+        let output = self.output_of(node.id.into(), &place, output, is_async)?;
+        Ok((receiver.transpose()?, output))
     }
 
     /// The parameters in `params`, and what each stands for.
@@ -1397,7 +1520,7 @@ impl<'a> Impls<'a> {
     /// are those of the function. What is not known is open.
     pub fn method_output(&self, id: MethodNodeId, subject: Option<&Ty>, args: &[Arg]) -> Found<Ty> {
         let node = self.method_node(id)?;
-        let home = self.methods.owners[&id];
+        let home = self.methods.owners[&AssocId::Method(id)];
         let place = self.in_method(home, node)?;
         let output = self.output_of(
             node.id.into(),

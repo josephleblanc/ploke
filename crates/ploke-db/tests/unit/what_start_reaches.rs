@@ -121,11 +121,10 @@ cases! {
     lazy_static Door
     #[ignore = "a link to an item of a trait ends there: the items of its impls are not offered"]
     trait_default_overridden Door
-    #[ignore = "a link to an item of a trait ends there: the items of its impls are not offered"]
     qualified_trait Door
     #[ignore = "a link to an item of a trait ends there: the items of its impls are not offered"]
     default_calls_hook Door
-    generic_bound Unsure["Other(\"needs types\") X::go"]
+    generic_bound Unsure["Other(\"any impl\") X::go"]
     dyn_value Unsure["MethodCall go"]
     #[ignore = "a call that nobody writes: no row"]
     drop Door
@@ -142,27 +141,23 @@ cases! {
     #[ignore = "a call that nobody writes: no row"]
     index Door
     macro_in_body Unsure["MacroCall m"]
-    macro_makes_fn_in_body Unsure["MacroCall d"]
+    macro_makes_fn_in_body Unsure["MacroCall d", "Other(\"macro in the body?\") run"]
     path_attr Door
     cfg_pair Door
     cfg_off_statement Nothing
-    #[ignore = "wrong link: `go` of the type is private there"]
     private_inherent Door
-    #[ignore = "wrong link: the impl is for `L<u8>`"]
     impl_for_other_argument Door
-    #[ignore = "wrong link: the impl is for `L<X>` with `X: Copy`"]
     impl_with_bound Door
     #[ignore = "an item of a trait outside counts as known, and derived code has no row"]
     derived_clone Door
     #[ignore = "an item of a trait outside counts as known, though it can run an impl here"]
     default_of_std_trait Door
-    type_alias_outside Unsure["MacroCall println", "Other(\"other crate\") C::new"]
+    type_alias_outside Door
     extern_crate_alias Door
     include Door
-    mod_in_body Unsure["Other(\"in the body\") m::go"]
+    mod_in_body Door
     #[ignore = "a foreign function has no row, so only `println` is not known"]
     foreign_fn Unsure["Foreign abs", "MacroCall println"]
-    #[ignore = "a link to an item of a trait ends there: the items of its impls are not offered"]
     trait_const_pointer Door
     spawn_value Door
     #[ignore = "a call that nobody writes: no row"]
@@ -174,16 +169,13 @@ cases! {
     partial_eq_match Door
     shared_file_two_targets Door
     shared_file_gap_in_one Door
-    #[ignore = "what a name means in one target is dropped when another target has a link for it"]
     shared_file_outside_in_one Door
     drop_in_body_block_glob Door
     #[ignore = "code that an attribute macro changes has no row that says so"]
     attribute_macro Unsure["Attribute ext::add"]
-    #[ignore = "wrong link: the glob import in the block leads to another package"]
     glob_of_member_in_block Door
     #[ignore = "a link to an item of a trait ends there: the items of its impls are not offered"]
     generic_calls_ours Door
-    #[ignore = "wrong link: the impl is for `L<u8>`"]
     member_private_and_argument Door
     // Derived code has no row, so this is known to be unsure only by the name `clone`.
     derived_method Unsure["MethodCall clone"]

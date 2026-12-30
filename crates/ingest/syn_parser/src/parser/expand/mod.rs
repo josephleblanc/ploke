@@ -400,16 +400,6 @@ impl RestatedItems {
             Ok::<_, Infallible>(())
         });
         // Their code was read from what the call made, which has other spaces and no comments
-        for body in &mut graph.bodies {
-            let owner = body.owner.into();
-            if let Some(item) = moved.get(&owner) {
-                let text = &item.text;
-                let words = text
-                    .tokens
-                    .restated_words(item.range.clone(), &text.outermost);
-                Arc::make_mut(body).move_to_file(item.range.start, item.place.start, &words);
-            }
-        }
         for code in &mut graph.codes {
             if let Some(item) = moved.get(&code.owner.into()) {
                 let text = &item.text;

@@ -10,11 +10,14 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
+use ploke_core::Answer;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
+use syn_parser::resolve::type_resolution_v2::bodies::{
+    BodyCause, BodyTargetId, Lead, LeadTo, resolve_types_and_bodies,
+};
 
 use super::failed;
 use super::links::{definition, end_of};
@@ -289,12 +292,12 @@ fn is_here(target: &str) -> bool {
     target.starts_with("crate") || target.contains(".rs:")
 }
 
-/// Whether `text` is this path, which can have generic arguments and a type in front. A call without a name, `make()()`,
-/// has the place of its `(`.
+/// Whether `text` is this path, which can have generic arguments and a type in front. A parameter `self` has the type `Self`.
 fn is_text_of(text: &str, path: &[String]) -> bool {
-    if path.is_empty() {
-        return text == "(";
+    if text == "self" && path == ["Self"] {
+        return true;
     }
+
     let is_name = |c: char| c.is_alphanumeric() || c == '_';
     let mut names = text.split(|c| !is_name(c)).filter(|name| !name.is_empty());
     let is_edge = |c: Option<char>| c.is_some_and(|c| is_name(c) || "<>:$!)]}".contains(c));
@@ -499,7 +502,7 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         .iter()
         .filter_map(|call| Some((call.id, call.made_text.as_deref()?)))
         .collect();
-    for body in &graph.graph.bodies {
+    for body in &graph.graph.codes {
         let owner = AnyNodeId::from(body.owner);
         let Some(span) = spans.get(&owner) else {
             continue;
@@ -509,42 +512,68 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             ItemSpan::Written { place, .. } => (written.as_deref(), place.range().start),
             ItemSpan::Made { call, start, .. } => (texts.get(&call).copied(), start as usize),
         };
-        for one in &body.uses {
-            let range = start + one.place.start as usize..start + one.place.end as usize;
+        let paths = body.paths.iter().map(|(id, path)| {
+            let names = path.names.iter().map(|name| body.text(*name).to_string());
+            (body.place_of(id), names.collect_vec())
+        });
+        let calls = body.method_calls.iter().map(|(id, call)| {
+            let name = body.text(call.name).to_string();
+            (body.sign(id.expr()), vec![name])
+        });
+        for (place, names) in paths.chain(calls) {
+            let range = start + place.start as usize..start + place.end as usize;
             let found = text.and_then(|text| text.get(range));
             code.places += 1;
-            if !found.is_some_and(|found| is_text_of(found, body.path(one))) {
-                code.misplaced
-                    .push(format!("{owner} {:?} {found:?}", body.path(one)));
+            if !found.is_some_and(|found| is_text_of(found, &names)) {
+                code.misplaced.push(format!("{owner} {names:?} {found:?}"));
             }
         }
     }
     for report in reports {
-        for link in report.links {
-            let id = AnyNodeId::from(link.target);
-            if let Some(place) = place_of(report.owner, link.place) {
-                let target = names.get(&id).cloned();
-                let in_impl = of_trait.get(&id).cloned();
-                code.said.insert(place, Said::Link { target, in_impl });
-            } else {
-                code.made += 1;
+        for one in report.uses {
+            let label = match (one.kind, &one.leads) {
+                // The types of other code are not compared, and rustc has no path for an operator.
+                (UseKind::Type | UseKind::Operator, _) => continue,
+                (UseKind::MethodCall, _) => Err("method call"),
+                (_, Answer::All(found)) => only_item(found),
+                // The constant is known, and what it holds is not.
+                (_, Answer::AtLeast(more)) => match more.gaps() {
+                    [BodyCause::OfValue] if !more.found.is_empty() => only_item(&more.found),
+                    gaps => Err(gaps[0].label()),
+                },
+            };
+            let place = place_of(report.owner, one.place);
+            if one.kind == UseKind::MacroCall {
+                code.calls.extend(place);
+                continue;
             }
-        }
-        for gap in report.gaps {
-            if let Some(place) = place_of(report.owner, gap.place) {
-                if gap.kind == UseKind::MacroCall {
-                    code.calls.push(place);
-                } else {
-                    let label = match gap.kind {
-                        UseKind::MethodCall => "method call",
-                        _ => gap.cause.label(),
-                    };
-                    code.said.insert(place, Said::Gap(label));
+            let said = match label {
+                Ok(target) => {
+                    let id = AnyNodeId::from(target);
+                    code.made += usize::from(place.is_none());
+                    Said::Link {
+                        target: names.get(&id).cloned(),
+                        in_impl: of_trait.get(&id).cloned(),
+                    }
                 }
-            }
+                Err(label) => Said::Gap(label),
+            };
+            code.said.extend(place.map(|place| (place, said)));
         }
     }
     Ok(code)
+}
+
+/// The one item of the package that is meant, or what there is instead.
+fn only_item(found: &[Lead]) -> Result<BodyTargetId, &'static str> {
+    match found {
+        [Lead { to, .. }] => match to {
+            LeadTo::Item(id) => Ok(*id),
+            LeadTo::Outside(_) | LeadTo::Std(_) => Err("outside"),
+            LeadTo::InCode | LeadTo::Foreign(_) => Err("in the code"),
+        },
+        _ => Err("one of several"),
+    }
 }
 
 #[cfg(test)]

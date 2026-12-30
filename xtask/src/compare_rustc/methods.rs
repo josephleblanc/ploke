@@ -11,7 +11,9 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{CodeOwner, Declared, Doubt, Lookup, Method, impls_of_trees};
+use syn_parser::resolve::impls::{
+    AssocId, CodeOwner, Declared, Doubt, Lookup, Method, impls_of_trees,
+};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
@@ -296,8 +298,8 @@ fn questions(
                     Lookup::Outside(_) | Lookup::None => &[],
                 };
                 let mut ids = methods.iter().filter_map(|method| match method.declared {
-                    Declared::Here(id) => Some(id),
-                    Declared::Outside(_) => None,
+                    Declared::Here(AssocId::Method(id)) => Some(id),
+                    Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
                 });
                 // rustc is asked about the package without its tests.
                 if ids.any(|id| in_tests.contains(&id)) {
@@ -305,8 +307,8 @@ fn questions(
                     continue;
                 }
                 let place = |method: &Method| match &method.declared {
-                    Declared::Here(id) => places.get(id).cloned(),
-                    Declared::Outside(_) => None,
+                    Declared::Here(AssocId::Method(id)) => places.get(id).cloned(),
+                    Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
                 };
                 let some = |methods: &[Method], because: &[Doubt], is_all| Answer::Some {
                     methods: methods.iter().map(place).collect(),

@@ -220,6 +220,27 @@ nothing that is found changes. If it is used again, its quality should be measur
 
 `keys pend <workspace> <rounds> <out>` in `tools/pace/keys.rs` measures this, and with `READ=<file>` it writes all that is read.
 
-**Found on the way, not changed:** a rescan can store changes while the model works on a batch, and nothing compares the items again when their vectors are
+**Found on the way, repaired in the section below:** a rescan can store changes while the model works on a batch, and nothing compares the items again when their vectors are
 written (`embed_batch` in `ploke-embed/src/indexer/mod.rs`). An item that changed in that time gets the vector of its old text and then counts as done.
-This was so before. A check against the `tracking_hash` in the transaction that writes the vectors would close it.
+This was so before.
+
+## Whole packages read for one name (2026-12-30)
+
+For the name of an attribute or derive the root file of a package is asked first, and the whole package only if the root is not sure. A sure answer of
+the root was thrown away if a doubt about *another* package was open, such as `use other::*` in the asking file. So `#[tokio::test]` read
+all of `tokio`, and `#[derive(Serialize)]` all of the packages of serde. Now the root's sure answer counts.
+
+Parsing `ploke` (17 crates): 7.85 -> 7.3 s with one thread, 3.63 -> 3.3 s with four; packages read in three rounds 207 -> 186, in 5.0 -> 3.7 s.
+All rows are the same in 1,134 downloaded packages, and in `ploke` also after five edits. Test: `a_glob_of_one_package_leaves_another_unread`.
+
+## No vector of an old text (2026-12-30)
+
+`embed_unchanged` (`ploke-db/src/multi_embedding/db_ext.rs`) writes the vectors of a batch and, in the same transaction, compares each item with what was read for
+it. An item that changed or is gone gets nothing and stays in the list of items without a vector, so the next run does it with its new text.
+
+- **Two hashes are compared:** the `tracking_hash` of the item and the `file_hash` of its file. The first leaves out comments and spaces, which the text has. A rescan removes the vectors of all items in a changed file for that reason, and a late batch must not bring them back.
+- **It reads `@ 'END'`, not `@ 'NOW'`.** Cozo gives a script its time before the script waits for its turn. If a rescan is stored while it waits, `NOW` is before that and shows the old rows. The test for this fails with `NOW`.
+- **Cost:** 1.4 ms for a batch of 32, 1.3 s for all of `ploke` (2.4 s for writing the vectors without it, no index). A first version that climbed from each item through all 15 tables took 3.3 ms.
+
+Tests: `a_vector_is_written_only_for_the_text_it_was_made_from` (nothing changed, an item deleted, only a comment changed, a macro that makes another text, a call written in another way whose items keep their rows),
+`a_changed_macro_of_another_file_leaves_no_old_vector`, `a_vector_that_waited_for_a_rescan_is_compared_with_its_rows`, and in `ploke-embed` `an_item_whose_file_changed_since_its_batch_was_read_gets_no_vector`. The three in `ploke-db` were run without the check and failed.

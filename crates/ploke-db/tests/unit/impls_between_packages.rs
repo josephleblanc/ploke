@@ -7,7 +7,7 @@ use ploke_db::Database;
 use ploke_transform::transform::outside_links;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{CodeOwner, Declared, Lookup, Member, Runs};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Lookup, Member, Runs};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::{ParsedCodeGraph, parse_workspace, try_run_phases_and_merge};
 
@@ -132,7 +132,7 @@ fn impls_of_other_members_count() {
                 let of_traits = [&app, &core].into_iter().flat_map(|own| own.graph.traits());
                 let mut homes = of_impls.map(|node| (AnyNodeId::from(node.id), &node.methods));
                 let mut traits = of_traits.map(|node| (AnyNodeId::from(node.id), &node.methods));
-                let Runs::One(runs) = method.runs else {
+                let Runs::One(AssocId::Method(runs)) = method.runs else {
                     panic!("the method that runs");
                 };
                 let is_home = |(_, methods): &(AnyNodeId, &Vec<_>)| {
