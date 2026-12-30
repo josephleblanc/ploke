@@ -23,7 +23,7 @@ pub struct Unread {
 
 /// By the name of the package, as code writes it.
 pub fn read(db: &Database) -> Result<BTreeMap<String, Unread>, XtaskError> {
-    let script = "?[package, name, in_build] := *crate_feature{owner_id: id, name, is_on: false, in_build @ 'NOW'},
+    let script = "?[package, name, in_build] := *crate_feature{owner_id: id, name, is_on: false, in_tests: false, in_build @ 'NOW'},
         in_build != false, *crate_context{id, name: package @ 'NOW'}";
     let mut found = BTreeMap::<String, Unread>::new();
     for row in db.raw_query(script).map_err(|e| failed(script, e))?.rows {
