@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use syn_parser::{
     SkippedTarget,
     error::SynParserError,
-    parser::nodes::{ItemSpan, UnreadItem},
+    parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
 };
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
@@ -36,8 +36,12 @@ fn format_unread_item(item: &UnreadItem) -> String {
         ItemSpan::Written { .. } => "",
         ItemSpan::Made { .. } => " that a macro call makes",
     };
+    let lost = match item.cause {
+        UnreadCause::Syntax => "It",
+        UnreadCause::NoFile => "What should be in it",
+    };
     format!(
-        "Left out an item{origin} in {file}, because {cause}: {text}\nIt cannot be found or edited by name. The rest of the crate is up to date.",
+        "Left out an item{origin} in {file}, because {cause}: {text}\n{lost} cannot be found or edited by name. The rest of the crate is up to date.",
         file = item.file.display(),
         cause = item.cause,
         text = item.text,
@@ -161,6 +165,7 @@ impl Bus {
 }
 macro_rules! short { ($name:ident) => { trait $name = Send; } }
 short!(Quick);
+mod lost;
 ";
 
     #[test]
@@ -180,7 +185,7 @@ short!(Quick);
         let db = Database::init_with_schema().expect("a database");
         let change = parse_and_store_crate(&db, folder.path()).expect("the package is stored");
         let messages = format_left_out(&change);
-        assert_eq!(messages.len(), 3, "{messages:#?}");
+        assert_eq!(messages.len(), 4, "{messages:#?}");
         let bad = folder.path().join("tests/bad.rs");
         let target = format!("Left out {}\n", bad.display());
         assert!(messages[0].starts_with(&target), "{}", messages[0]);
@@ -189,10 +194,12 @@ short!(Quick);
              # [given (later)] const LIMIT : u8 ;",
             "Left out an item that a macro call makes in src/lib.rs, because its syntax is not known: \
              trait Quick = Send ;",
+            "Left out an item in src/lib.rs, because the package has no file for it: mod lost ;",
         ];
-        for (message, first) in messages[1..].iter().zip(expected) {
-            let rest = "It cannot be found or edited by name. The rest of the crate is up to date.";
-            assert_eq!(*message, format!("{first}\n{rest}"));
+        let lost = ["It", "It", "What should be in it"];
+        for ((message, first), lost) in messages[1..].iter().zip(expected).zip(lost) {
+            let rest = "cannot be found or edited by name. The rest of the crate is up to date.";
+            assert_eq!(*message, format!("{first}\n{lost} {rest}"));
         }
     }
 }

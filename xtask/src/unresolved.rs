@@ -117,6 +117,7 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 6]), XtaskError
         kind: "item",
         cause: match item.cause {
             UnreadCause::Syntax => "syntax not known",
+            UnreadCause::NoFile => "module without a file",
         },
         text: item.text.clone(),
     }));

@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::parser::nodes::{CallOutcome, GraphNode, ItemSpan, MacroCallOwner, UnreadItem};
+use syn_parser::parser::nodes::{
+    CallOutcome, GraphNode, ItemSpan, MacroCallOwner, UnreadCause, UnreadItem,
+};
 use syn_parser::{GraphAccess, try_run_phases_and_merge};
 
 /// Four items of it are not read. The others are switched off or in the body of a function or macro.
@@ -194,5 +196,44 @@ impl Bus {
             code.starts_with("///") && code.ends_with("-> u8;"),
             "{code}"
         );
+    }
+}
+
+/// rustc stops with E0583. Here the rest of the package is in the graph, and each such line is listed once, also if two
+/// targets have it.
+#[test]
+fn a_module_without_a_file_is_listed() {
+    let shared = "pub struct Kept;\npub mod deep { #[cfg(unix)] pub mod lost; }\n";
+    for edition in ["2015", "2021"] {
+        let folder = tempfile::tempdir().expect("a folder");
+        let manifest =
+            format!("[package]\nname = \"unread\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+        std::fs::create_dir(folder.path().join("src")).expect("a folder");
+        for (file, text) in [
+            ("Cargo.toml", &manifest[..]),
+            ("src/lib.rs", "mod shared;\n#[cfg(windows)] mod off;\n"),
+            ("src/main.rs", "mod shared;\nfn main() {}\n"),
+            ("src/shared.rs", shared),
+            // No target has it, so what it lacks does not count.
+            ("src/unused.rs", "mod other;\n"),
+        ] {
+            std::fs::write(folder.path().join(file), text).expect("a file");
+        }
+        let mut output = try_run_phases_and_merge(folder.path()).expect("the package parses");
+        let graph = output.extract_merged_graph().expect("a graph");
+        assert_eq!(graph.defined_types().len(), 1);
+        let deep = graph.modules().iter().find(|node| node.name() == "deep");
+        let [item] = graph.unread_items() else {
+            panic!("edition {edition}: {:#?}", graph.unread_items());
+        };
+        assert_eq!(item.cause, UnreadCause::NoFile);
+        assert_eq!(
+            (&item.text[..], &item.cfgs[..]),
+            ("mod lost ;", &["unix".to_string()][..])
+        );
+        assert_eq!(item.file, Path::new("src/shared.rs"));
+        assert_eq!(item.owner, MacroCallOwner::Module(deep.expect("`deep`").id));
+        let code = &shared[item.span.written().expect("in the file")];
+        assert_eq!(code, "#[cfg(unix)] pub mod lost;");
     }
 }

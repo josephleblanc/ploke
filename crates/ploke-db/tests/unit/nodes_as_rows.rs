@@ -843,8 +843,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             owner,
             span: place,
             cfgs,
-            cause: UnreadCause::Syntax,
+            cause,
         } = item;
+        let cause = match cause {
+            UnreadCause::Syntax => "Syntax",
+            UnreadCause::NoFile => "NoFile",
+        };
         let owner = AnyNodeId::from(*owner);
         let index = counts.entry(owner).or_default();
         let (call, made) = through_call(*place);
@@ -852,7 +856,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("owner_id", node(owner)),
             ("index", int(*index)),
             ("text", string(text)),
-            ("cause", string("Syntax")),
+            ("cause", string(cause)),
             ("cfgs", strings(cfgs)),
             ("span", span(*place)),
             ("call_id", call.map_or(DataValue::Null, node)),
@@ -1133,6 +1137,7 @@ auto trait Marker {}
 macro_rules! short { ($name:ident) => { trait $name = Send; } }
 #[cfg(unix)]
 short!(Quick);
+mod lost;
 "#;
     let folder = tempfile::tempdir().expect("temporary folder");
     let root = std::fs::canonicalize(folder.path()).expect("folder");
@@ -1197,6 +1202,7 @@ short!(Quick);
     let expected = [
         (string("const ALSO : u8 ;"), int(1), true),
         (string("const LIMIT : u8 ;"), int(0), true),
+        (string("mod lost ;"), int(1), true),
         (string("trait Quick = Send ;"), int(0), false),
     ];
     assert_eq!(unread.sorted().collect_vec(), expected);

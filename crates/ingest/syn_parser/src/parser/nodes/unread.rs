@@ -24,12 +24,16 @@ pub enum UnreadCause {
     /// Syntax of a newer Rust, or what only an attribute macro turns into Rust, such as `const LIMIT: u8;` in an `impl`.
     #[error("its syntax is not known")]
     Syntax,
+    /// `mod name;` without `name.rs` and `name/mod.rs`. The module is in the graph, without items.
+    #[error("the package has no file for it")]
+    NoFile,
 }
 
 impl UnreadCause {
     pub fn kind_str(self) -> &'static str {
         match self {
             Self::Syntax => "Syntax",
+            Self::NoFile => "NoFile",
         }
     }
 }
