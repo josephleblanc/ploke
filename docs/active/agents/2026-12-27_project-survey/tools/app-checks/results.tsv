@@ -56,8 +56,8 @@ D4 path dependency under a target	WRONG	ok	WRONG	ok
 D4 workspace.dependencies with a path	WRONG	ok	WRONG	ok
 D5.1 1 of 2: status sees the edit after rm	ok	ok	ok	ok
 D5.1 2 of 3: status sees the edit after rm	ok	ok	ok	ok
-D5.2 1 of 2: update after rm and an edit	WRONG	ok	WRONG	ok
-D5.2 2 of 3: update after rm and an edit	WRONG	WRONG	WRONG	ok
+D5.2 1 of 2: a message after rm and an edit	-	-	-	ok
+D5.2 2 of 3: a message after rm and an edit	-	-	-	ok
 D5.3 1 of 2: lookup after that	ok	ok	ok	ok
 D5.3 2 of 3: lookup after that	WRONG	WRONG	WRONG	ok
 D5.4 1 of 2: status shows an added member	WRONG	WRONG	WRONG	ok
