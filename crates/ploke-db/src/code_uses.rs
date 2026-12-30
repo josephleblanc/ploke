@@ -10,7 +10,7 @@ use cozo::{DataValue, UuidWrapper};
 use syn_parser::parser::bodies::UseKind;
 use uuid::Uuid;
 
-use crate::database::{to_string, to_string_list, to_uuid};
+use crate::database::{to_string, to_uuid};
 use crate::helpers::Moment;
 use crate::item_text::two_numbers;
 use crate::neighbors::{ItemAddress, addresses};
@@ -81,40 +81,41 @@ const OWNERS: [NodeType; 6] = [
     NodeType::Macro,
 ];
 
-const USES: &str = r#"
+/// Inside a package, and between two.
+const USES: &str = "
 ?[other, kind, places] := owner = $id,
     *body_link{ owner_id: owner, target_id: other, kind, places @ 'NOW' }
 ?[other, kind, places] := owner = $id,
-    *body_outside_link{ owner_id: owner, position, target_id: other @ 'NOW' },
-    *body_outside{ owner_id: owner, position, kind, places @ 'NOW' }
-"#;
+    *body_outside_link{ owner_id: owner, target_id: other, kind, places @ 'NOW' }
+";
 
-const USERS: &str = r#"
+const USERS: &str = "
 ?[other, kind, places] := target = $id,
     *body_link{ owner_id: other, target_id: target, kind, places @ 'NOW' }
 ?[other, kind, places] := target = $id,
-    *body_outside_link{ owner_id: other, position, target_id: target @ 'NOW' },
-    *body_outside{ owner_id: other, position, kind, places @ 'NOW' }
-"#;
+    *body_outside_link{ owner_id: other, target_id: target, kind, places @ 'NOW' }
+";
 
-/// Names inside the package, and names that lead out of it.
-const UNLINKED: [&str; 2] = [
-    "?[owner, methods, macros, outside, others] := owner = $id,
-        *body_gap{ owner_id: owner, methods, macros, outside, others @ 'NOW' }",
-    "?[owner, cause, paths] := owner = $id, *body_outside_gap{ owner_id: owner, position, cause @ 'NOW' },
-        *body_outside{ owner_id: owner, position, paths @ 'NOW' }",
-];
+/// The lists of the names without a link.
+const UNLINKED: &str = "
+own[owner, methods, macros, outside, others] := owner = $id,
+    *body_gap{ owner_id: owner, methods, macros, outside, others @ 'NOW' }
+?[owner, kind, names] := own[owner, names, _, _, _], kind = 'methods'
+?[owner, kind, names] := own[owner, _, names, _, _], kind = 'macros'
+?[owner, kind, names] := own[owner, _, _, names, _], kind = 'outside'
+?[owner, kind, names] := own[owner, _, _, _, names], kind = 'others'
+?[owner, kind, names] := owner = $id, *body_outside_gap{ owner_id: owner, names @ 'NOW' }, kind = 'others'
+";
 
-/// Reads both tables, and leaves out early what cannot fit.
-const POSSIBLE: [&str; 2] = [
-    "?[owner, methods, macros, outside, others] :=
-        *body_gap{ owner_id: owner, methods, others @ 'NOW' },
-        is_in($name, methods) || str_includes(to_string(others), $name), macros = [], outside = []",
-    "missing[owner, position, cause] := *body_outside_gap{ owner_id: owner, position, cause @ 'NOW' },
-        !is_in(cause, ['NotStored', 'StandardLibrary'])
-     ?[owner, cause, paths] := missing[owner, position, cause],
-        *body_outside{ owner_id: owner, position, paths @ 'NOW' }",
-];
+/// Reads both tables in full.
+const CALLS_OF_METHODS: &str = "
+?[owner, kind, names] := *body_gap{ owner_id: owner, methods @ 'NOW' }, is_in($name, methods),
+    names = [$name], kind = 'methods'
+";
+const OTHER_NAMES: &str = "
+?[owner, kind, names] := *body_gap{ owner_id: owner, others: names @ 'NOW' }, names != [], kind = 'others'
+?[owner, kind, names] := *body_outside_gap{ owner_id: owner, names @ 'NOW' }, kind = 'others'
+";
 
 /// What the code of `owner` names. An error for an item that has no code, such as a struct.
 pub fn uses_of(db: &Database, owner: Uuid) -> Result<Uses, DbError> {
@@ -130,7 +131,7 @@ pub fn uses_of(db: &Database, owner: Uuid) -> Result<Uses, DbError> {
         )));
     }
     let found = now.rows(USES, one("id", id_value(owner)))?;
-    let names = unlinked(now, UNLINKED, one("id", id_value(owner)))?;
+    let names = unlinked(now, UNLINKED, one("id", id_value(owner)), |_| true)?;
     Ok(Uses {
         known: read_uses(now, found)?,
         unlinked: names.into_iter().map(|(_, name)| name).collect(),
@@ -152,19 +153,13 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     let found = now.rows(USERS, one("id", id_value(item)))?;
     let known = read_uses(now, found)?;
 
-    let is_method = address.kind == NodeType::Method.relation_str();
-    let may_mean = |name: &UnlinkedName| {
-        let last = name.path.rsplit("::").next();
-        last == Some(&address.name[..])
-            && match name.cause {
-                Unlinked::MethodCall => is_method,
-                Unlinked::Other(_) => true,
-                Unlinked::MacroCall | Unlinked::NotStored | Unlinked::Unread => false,
-            }
-    };
-    let name = DataValue::from(address.name.as_str());
-    let mut names = unlinked(now, POSSIBLE, one("name", name))?;
-    names.retain(|(_, name)| may_mean(name));
+    let may_mean = |path: &str| path.rsplit("::").next() == Some(&address.name[..]);
+    let mut names = unlinked(now, OTHER_NAMES, BTreeMap::new(), may_mean)?;
+    names.retain(|(_, name)| matches!(name.cause, Unlinked::Other(_)));
+    if address.kind == NodeType::Method.relation_str() {
+        let name = one("name", address.name.as_str().into());
+        names.extend(unlinked(now, CALLS_OF_METHODS, name, |_| true)?);
+    }
     let ids = names.iter().map(|(owner, _)| *owner).collect();
     let places = addresses_of(now, &ids)?;
     let possible = names.into_iter().map(|(id, name)| PossibleUser {
@@ -186,7 +181,6 @@ fn id_value(id: Uuid) -> DataValue {
 }
 
 fn read_uses(now: Moment, rows: Vec<Vec<DataValue>>) -> Result<Vec<CodeUse>, DbError> {
-    // An item of another package can have several paths, each with a row
     let mut found: BTreeMap<(Uuid, String), Vec<(usize, usize)>> = BTreeMap::new();
     for row in &rows {
         let places = row[2].get_slice().unwrap_or_default().iter();
@@ -221,45 +215,33 @@ fn read_kind(kind: &str) -> Result<UseKind, DbError> {
     known.ok_or_else(|| DbError::Cozo(format!("unknown kind of use `{kind}`")))
 }
 
-/// The names without a link, each with its owner. `scripts` are for `body_gap` and for `body_outside_gap`.
+/// The names without a link that `fits` takes, each with its owner.
 fn unlinked(
     now: Moment,
-    [inside, outside]: [&str; 2],
+    script: &str,
     params: BTreeMap<String, DataValue>,
+    fits: impl Fn(&str) -> bool,
 ) -> Result<BTreeSet<(Uuid, UnlinkedName)>, DbError> {
     let mut found = BTreeSet::new();
-    for row in now.rows(inside, params.clone())? {
+    for row in now.rows(script, params)? {
         let owner = to_uuid(&row[0])?;
-        let mut add = |path, cause| found.insert((owner, UnlinkedName { path, cause }));
-        for path in to_string_list(&row[1])? {
-            add(path, Unlinked::MethodCall);
-        }
-        for path in to_string_list(&row[2])? {
-            add(path, Unlinked::MacroCall);
-        }
-        for path in to_string_list(&row[3])? {
-            add(path, Unlinked::NotStored);
-        }
-        for other in row[4].get_slice().unwrap_or_default() {
-            let [cause, path] = to_string_list(other)?.try_into().map_err(|other| {
-                DbError::Cozo(format!("expected a cause and a path, found {other:?}"))
-            })?;
+        let kind = to_string(&row[1])?;
+        for name in row[2].get_slice().unwrap_or_default() {
+            let (cause, path) = match (&kind[..], name.get_slice()) {
+                ("others", Some([cause, path])) => (to_string(cause)?, path),
+                _ => (kind.clone(), name),
+            };
+            let path = to_string(path)?;
+            if !fits(&path) {
+                continue;
+            }
             let cause = match &cause[..] {
+                "methods" => Unlinked::MethodCall,
+                "macros" => Unlinked::MacroCall,
+                "outside" | "NotStored" | "StandardLibrary" => Unlinked::NotStored,
                 "unread code" => Unlinked::Unread,
                 _ => Unlinked::Other(cause),
             };
-            add(path, cause);
-        }
-    }
-    for row in now.rows(outside, params)? {
-        let owner = to_uuid(&row[0])?;
-        let cause = match &to_string(&row[1])?[..] {
-            "NotStored" | "StandardLibrary" => Unlinked::NotStored,
-            other => Unlinked::Other(other.to_string()),
-        };
-        for path in row[2].get_slice().unwrap_or_default() {
-            let path = to_string_list(path)?.join("::");
-            let cause = cause.clone();
             found.insert((owner, UnlinkedName { path, cause }));
         }
     }
@@ -299,7 +281,7 @@ fn addresses_of(now: Moment, ids: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Item
         }
     }
     match ids.iter().find(|id| !found.contains_key(id)) {
-        Some(_) => Err(DbError::NotFound),
+        Some(id) => Err(DbError::Cozo(format!("the item {id} has no address"))),
         None => Ok(found),
     }
 }

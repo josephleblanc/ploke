@@ -33,37 +33,34 @@ define_schema!(BodyGapSchema {
     others: "[[String]]",
 });
 
-// A name in code that leads to a dependency. One row has all places where the owner uses it in the same way.
+// The names in the code of one owner that lead to dependencies. Where they end is in the next two tables.
 define_schema!(BodyOutsideSchema {
-    "body_outside" keyed_by [position],
+    "body_outside",
     owner_id: "Uuid",
-    position: "Int",
     owner_kind: "String",
-    // As in `body_link`.
+    // For each: its kind as in `body_link`, the paths that it can mean, and its places. The paths are written in full, as in
+    // `outside_name`; there are several only if more than one glob import can give the name.
+    names: "[(String, [[String]], [[Int; 2]])]",
+});
+
+// An item of another package that the code names. Made from `body_outside` when packages are linked. The columns are those
+// of `body_link`.
+define_schema!(BodyOutsideLinkSchema {
+    "body_outside_link" keyed_by [target_id, kind],
+    owner_id: "Uuid",
+    target_id: "Uuid",
     kind: "String",
-    // Written in full, as in `outside_name`. There are several only if more than one glob import can give the name.
-    paths: "[[String]]",
+    owner_kind: "String",
+    target_kind: "String",
     places: "[[Int; 2]]",
 });
 
-// The item of another package that a row of `body_outside` leads to. Made when packages are linked.
-define_schema!(BodyOutsideLinkSchema {
-    "body_outside_link" keyed_by [position],
-    owner_id: "Uuid",
-    target_id: "Uuid",
-    position: "Int",
-    // As in `body_link`.
-    target_kind: "String",
-});
-
-// Why a row of `body_outside` has no link. The columns are those of `outside_gap`.
+// The names in `body_outside` without a link, each with the cause in front, as `outside_gap` has it.
 define_schema!(BodyOutsideGapSchema {
-    "body_outside_gap" keyed_by [position],
+    "body_outside_gap",
     owner_id: "Uuid",
-    position: "Int",
-    cause: "String",
-    detail: "String?",
-    reached_id: "Uuid?",
+    owner_kind: "String",
+    names: "[[String]]",
 });
 
 // The `pub` items of the types and traits in `exported_name`: what `Lamp::name` can mean in other packages. There are

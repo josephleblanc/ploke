@@ -77,30 +77,31 @@ fn transform_links(
     Ok(())
 }
 
-/// Each row of `body_outside` is linked when packages are linked, and has a gap there if that fails.
+/// They are linked when packages are linked, and have a gap there if that fails.
 fn transform_outside(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
-    let mut names: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
+    let mut found: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
     for gap in &report.gaps {
         if let BodyCause::Dependency(paths) = &gap.cause {
-            let places = names.entry((gap.kind.as_str(), paths)).or_default();
+            let places = found.entry((gap.kind.as_str(), paths)).or_default();
             places.push(gap.place);
         }
     }
-    let schema = &BodyOutsideSchema::SCHEMA;
-    for (position, ((kind, paths), places)) in names.into_iter().enumerate() {
-        let owner = AnyNodeId::from(report.owner).to_cozo_uuid();
-        let paths = paths.iter();
-        let paths = paths.map(|path| self::names(path.iter().map(String::as_str)));
-        let row = [
-            (schema.owner_id(), owner),
-            (schema.position(), (position as i64).into()),
-            (schema.owner_kind(), report.owner.kind_str().into()),
-            (schema.kind(), kind.into()),
-            (schema.paths(), list(paths)),
-            (schema.places(), cozo_places(places)),
-        ];
-        db.put_row(schema.relation, row)?;
+    if found.is_empty() {
+        return Ok(());
     }
+    let found = found.into_iter().map(|((kind, paths), places)| {
+        let paths = paths.iter();
+        let paths = paths.map(|path| names(path.iter().map(String::as_str)));
+        list([kind.into(), list(paths), cozo_places(places)])
+    });
+    let schema = &BodyOutsideSchema::SCHEMA;
+    let owner = AnyNodeId::from(report.owner).to_cozo_uuid();
+    let row = [
+        (schema.owner_id(), owner),
+        (schema.owner_kind(), report.owner.kind_str().into()),
+        (schema.names(), list(found)),
+    ];
+    db.put_row(schema.relation, row)?;
     Ok(())
 }
 

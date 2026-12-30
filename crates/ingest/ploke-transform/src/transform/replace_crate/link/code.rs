@@ -71,15 +71,28 @@ fn target_of(kind: &str, found: BTreeSet<Item>) -> Result<(Uuid, &'static str), 
     }
 }
 
-fn paths_of(value: &DataValue) -> Option<Vec<Vec<String>>> {
-    let paths = value.get_slice()?.iter();
-    let paths = paths.map(|path| {
+/// A name in `body_outside`.
+struct OutsideUse {
+    kind: String,
+    paths: Vec<Vec<String>>,
+    places: Vec<DataValue>,
+}
+
+fn read_use(value: &DataValue) -> Option<OutsideUse> {
+    let [kind, paths, places] = value.get_slice()? else {
+        return None;
+    };
+    let paths = paths.get_slice()?.iter().map(|path| {
         let names = path.get_slice()?.iter();
         names
             .map(|name| Some(name.get_str()?.to_string()))
             .collect()
     });
-    paths.collect()
+    Some(OutsideUse {
+        kind: kind.get_str()?.to_string(),
+        paths: paths.collect::<Option<_>>()?,
+        places: places.get_slice()?.to_vec(),
+    })
 }
 
 /// Looks up what the code of `user` names of other packages. `add` takes a table, a row, and how many columns are keys.
@@ -93,58 +106,67 @@ pub(super) fn link_code(
 ) -> Result<(), TransformError> {
     let schema = BodyOutsideSchema::SCHEMA;
     let table = table_named(schema.relation)?;
-    let (kind_at, paths_at) = (
-        table.val_index(schema.kind())?,
-        table.val_index(schema.paths())?,
-    );
     // Code names the same item again and again
-    let mut known = HashMap::new();
+    let mut known: HashMap<(String, Vec<Vec<String>>), Result<_, Gap>> = HashMap::new();
     for (key, vals) in stored.rows(db, table)? {
-        let asked = (vals[kind_at].clone(), vals[paths_at].clone());
-        let found = match known.entry(asked) {
-            std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
-            std::collections::hash_map::Entry::Vacant(free) => {
-                let kind = table.text(&vals, schema.kind())?;
-                let paths = paths_of(&vals[paths_at]).ok_or_else(|| {
-                    TransformError::Database("a row of `body_outside` without paths".to_string())
-                })?;
+        let owner = uuid_value(first_id(&key)?);
+        let owner_kind = &vals[table.val_index(schema.owner_kind())?];
+        let names = vals[table.val_index(schema.names())?].get_slice();
+        let names = names.and_then(|names| names.iter().map(read_use).collect::<Option<Vec<_>>>());
+        let names = names.ok_or_else(|| {
+            TransformError::Database("a row of `body_outside` that cannot be read".to_string())
+        })?;
+        // One item can have several paths
+        let mut links: BTreeMap<_, Vec<DataValue>> = BTreeMap::new();
+        let mut gaps = BTreeSet::new();
+        for OutsideUse {
+            kind,
+            paths,
+            places,
+        } in names
+        {
+            let asked = (kind, paths);
+            if !known.contains_key(&asked) {
                 let mut lookup = Lookup {
                     db,
                     packages,
                     offers,
                     names: Names {
-                        spaces: spaces_of(&kind)?,
+                        spaces: spaces_of(&asked.0)?,
                         with_members: true,
                     },
                     open: Vec::new(),
                 };
-                let found = lookup.first_of(user, &paths)?;
-                free.insert(found.and_then(|found| target_of(&kind, found)))
+                let found = lookup.first_of(user, &asked.1)?;
+                let found = found.and_then(|found| target_of(&asked.0, found));
+                known.insert(asked.clone(), found);
             }
-        };
-        match found.clone() {
-            Ok((target, target_kind)) => {
-                let [owner, position] = &key[..] else {
-                    return Err(no_table(schema.relation));
-                };
-                let row = vec![
-                    owner.clone(),
-                    uuid_value(target),
-                    position.clone(),
-                    target_kind.into(),
-                ];
-                add(BodyOutsideLinkSchema::SCHEMA.relation, row, 3);
+            let (kind, paths) = asked.clone();
+            match &known[&asked] {
+                Ok(target) => links.entry((*target, kind)).or_default().extend(places),
+                Err(gap) => {
+                    let (cause, ..) = gap.clone().columns();
+                    gaps.extend(paths.iter().map(|path| (cause, path.join("::"))));
+                }
             }
-            Err(gap) => {
-                let (cause, detail, reached) = gap.columns();
-                let mut row = key;
-                row.extend([
-                    cause.into(),
-                    detail.map_or(DataValue::Null, DataValue::from),
-                    reached.map_or(DataValue::Null, uuid_value),
-                ]);
-                add(BodyOutsideGapSchema::SCHEMA.relation, row, 2);
-            }
+        }
+        for (((target, target_kind), kind), mut places) in links {
+            places.sort_unstable();
+            let row = vec![
+                owner.clone(),
+                uuid_value(target),
+                kind.into(),
+                owner_kind.clone(),
+                target_kind.into(),
+                DataValue::List(places),
+            ];
+            add(BodyOutsideLinkSchema::SCHEMA.relation, row, 3);
+        }
+        if !gaps.is_empty() {
+            let gaps = gaps.into_iter();
+            let gaps = gaps.map(|(cause, path)| DataValue::List(vec![cause.into(), path.into()]));
+            let row = vec![owner, owner_kind.clone(), DataValue::List(gaps.collect())];
+            add(BodyOutsideGapSchema::SCHEMA.relation, row, 1);
         }
     }
     Ok(())
