@@ -213,6 +213,11 @@ async fn an_item_says_which_attribute_macro_can_change_it() {
     }
     let stop = macros(&indexed, "function", file, "crate", "stop").await;
     assert_eq!(stop, None);
+    let root = macros(&indexed, "module", file, "crate", "crate").await;
+    let root = root.expect("macros").missing.expect("a count");
+    let line = "The items in this module have macros that are not expanded (attribute macros: 2). Most frequent reason: \
+        no macro with this name is in scope. `code_item_edges` of an item has the details.";
+    assert_eq!((root.calls, root.on_items.as_deref()), (0, Some(line)));
     // The method can come from an attribute of the type or its impls. A function next to `start` does not.
     let ask = async |kind, module, name| {
         let arguments = arguments(kind, file, module, name);
@@ -493,7 +498,7 @@ async fn a_changed_macro_reaches_the_packages_that_use_it() {
 async fn indexing_tells_how_many_calls_are_not_expanded() {
     let indexed = Indexed::with_files(&[(
         "lib.rs",
-        &format!("{LAMPS}#[derive(Nowhere)] struct Shelf;"),
+        &format!("{LAMPS}#[derive(Nowhere)] struct Shelf; #[gone::wrap] fn open() {{}}"),
     )])
     .await;
     let mut events = indexed.event_bus.subscribe(EventPriority::Background);
@@ -511,7 +516,8 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
         panic!("{told:?}");
     };
     let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no macro with this name is in scope (absent!, gone::legs!)\n\
-        1 derives are not expanded, so their impls are missing:\n1: no macro with this name is in scope (#[derive(Nowhere)])";
+        1 derives are not expanded, so their impls are missing:\n1: no macro with this name is in scope (#[derive(Nowhere)])\n\
+        1 attribute macros are not expanded, so their items are known only as they are written:\n1: no macro with this name is in scope (#[gone::wrap])";
     assert_eq!(told, expected);
 }
 
