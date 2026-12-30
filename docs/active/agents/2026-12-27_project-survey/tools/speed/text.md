@@ -130,6 +130,51 @@ edges take 13 ms. Proposal: `gaps_in` starts from the item and goes down; `users
 | Scan of the largest crate: links between packages | - | 43 |
 | Scan of the largest crate: `users_to_read_again` | - | 412 |
 
-@@ROWS@@
+**Where making the rows takes its time.** `ploke`, first index, mean of 3 runs of a copy of `c4226c064` with timers (they add about a fifth). Time is from the end of the row before to the
+end of this one, so it has what is worked out for the row. Whole step: 1,085 to 2,823 ms.
+
+| Step or table | nomon: rows, ms, ns for each row | merged: rows, ms, ns for each row | more, ms |
+|---|---|---|---|
+| `type_user` + `outside_user` (step `put_type_users`) | - | 84,755, 481, 5,680 | 481 |
+| `dependency` | - | 451, 168, 371,000 | 168 |
+| `type_use` | 73,808, 147, 1,990 | 135,565, 284, 2,100 | 137 |
+| `macro_call` | 1,003, 3.5, 3,500 | 19,661, 120, 6,080 | 116 |
+| `method` | 9,919, 24, 2,450 | 21,280, 105, 4,950 | 81 |
+| `named_type` | 79,794, 73, 910 | 119,919, 153, 1,280 | 81 |
+| `resolve_types` (step before the rows) | 188 | 250 | 62 |
+| `exports_of_library` (step before the rows) | - | 61 | 61 |
+| `param` | 28,003, 39, 1,390 | 46,413, 99, 2,130 | 60 |
+| `type_contains` | 50,364, 63, 1,250 | 67,753, 110, 1,620 | 47 |
+| `attribute` | 13,072, 18, 1,340 | 27,979, 57, 2,030 | 39 |
+| `syntax_edge` | 126,272, 131, 1,030 | 155,042, 166, 1,070 | 35 |
+| `type_relation` | 37,790, 40, 1,060 | 67,484, 74, 1,100 | 34 |
+| `function` | 10,447, 40, 3,800 | 10,627, 74, 6,930 | 34 |
+| `impl` | 3,621, 6, 1,730 | 18,100, 39, 2,160 | 33 |
+| `item_of_call` | 5,149, 6, 1,080 | 31,629, 38, 1,190 | 32 |
+| `outside_name` | - | 16,611, 31, 1,850 | 31 |
+
+In the scan of the largest crate (536 to 1,279 ms) the order is the same: `put_type_users` 283 ms, `type_use` +65, `named_type` +46, `macro_call` +42.
+
+- `put_type_users` goes over all of `type_use` twice, and follows the types down from each root both times: once for the items of the crate, once for names from outside. The second time makes 10,345 rows in 147 ms.
+  Proposal: go down once with both maps of names.
+- `dependency` takes 5.8 ms for each of 29 crates, since `outside::dependencies_of` makes a new `KnownPackages`, which reads `Cargo.lock` of the workspace again. Proposal: give it the packages that the scan has read already.
+- The other tables cost more because they have more rows. Of 1,739 ms, `put_type_users`, `dependency` and the exports are 710.
+
+**`macro_call`, bytes for each column in memory**, measured by filling a table with only that column and taking away the size of one with nulls. Bytes for each row in brackets.
+
+| Column | `ploke`, 19,661 rows | `ash`, 6,750 | `objc2-quartz-core`, 8,566 |
+|---|---|---|---|
+| `made_text` | 6,502,447 (331) | 1,445,114 (214) | 7,345,293 (857) |
+| `written` | 1,620,972 (82) | 157,267 (23) | 3,527,623 (412) |
+| `item_ids` | 798,700 (41) | 417,292 (62) | 70,520 (8) |
+| `span` | 482,689 (25) | 195,230 (29) | 7,780 (1) |
+| `id`, `owner_id`, each | 373,559 (19) | 128,250 (19) | 162,754 (19) |
+| `derives_on` | 350,303 (18) | 123,728 (18) | 760 (0) |
+| `inner_ids` | 98,344 (5) | 22,980 (3) | 216,044 (25) |
+| all others together | 882,159 (45) | 278,901 (41) | 1,167,796 (136) |
+| **whole table** | **14,843,970 (755)** | **4,052,216 (600)** | **14,125,673 (1,649)** |
+
+So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `ploke`, and 3.8 of 14.1 in `objc2-quartz-core`, nearly all of it `written`: each piece is a list of four numbers, and the lists have a size of their own.
+`item_ids` says again what `item_of_call` says, and `inner_ids` what `outer_id` says. The rest of the table, about a fifth, is the row itself.
 
 **`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).

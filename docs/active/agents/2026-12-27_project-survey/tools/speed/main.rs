@@ -524,7 +524,7 @@ impl App {
     fn saved(&self) -> f64 {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("backup.db");
-        self.state.db.backup_db(&path).expect("backup");
+        self.state.db.write_backup_to_path(&path).expect("backup");
         std::fs::metadata(&path).unwrap().len() as f64 / 1e6
     }
     fn history(&self, edits: usize) -> Value {
@@ -559,9 +559,9 @@ impl App {
         let held = |value: &dyn Fn(&Vec<DataValue>) -> DataValue| {
             let fresh = Database::init_with_schema().expect("schema");
             fresh.run_script(":create probe {n: Int => v}", BTreeMap::new(), ScriptMutability::Mutable).expect("a table");
+            let before = LIVE.load(Relaxed);
             let rows = all.rows.iter().zip(0i64..).map(|(row, n)| vec![DataValue::from(n), value(row)]).collect();
             let rows = cozo::NamedRows::new(vec!["n".into(), "v".into()], rows);
-            let before = LIVE.load(Relaxed);
             fresh.import_relations(BTreeMap::from([("probe".to_string(), rows)])).expect("rows");
             LIVE.load(Relaxed).wrapping_sub(before) as i64
         };
@@ -575,7 +575,7 @@ impl App {
         let file = tempfile::tempdir().unwrap();
         let path = file.path().join("backup.db");
         let from = Instant::now();
-        self.state.db.backup_db(&path).expect("backup");
+        self.state.db.write_backup_to_path(&path).expect("backup");
         let ms = from.elapsed().as_secs_f64() * 1e3;
         json!({"rows": self.rows(), "kept": kept, "backup_mb": std::fs::metadata(&path).unwrap().len() as f64 / 1e6, "backup_ms": ms})
     }

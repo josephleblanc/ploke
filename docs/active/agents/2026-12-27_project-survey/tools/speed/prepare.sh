@@ -8,11 +8,12 @@ rm -rf "$to/$name"; mkdir -p "$to/$name" "$drv"
 git -C "$root" archive "$commit" -- Cargo.toml Cargo.lock crates proc_macros fixtures \
   ':!crates/ploke-egui' ':!crates/ploke-eval' ':!crates/ploke-selection-score' | tar x -C "$to/$name"
 echo "$commit" > "$drv/commit"
-# The only changes to the sources. Without the two variables they do nothing: vectors of another size, and a first index without the
-# vector index, to know what that costs.
+# The only changes to the sources. Without the two variables: 384 numbers, and the vector index is made. Made-up vectors get the length 1 as those
+# of models have, or they are too far apart for a search, which leaves out what is farther than 100.
 perl -0pi -e 's/(fn new_mock\(\) -> Self \{.*?dimensions: )384/$1std::env::var("CMP_DIMS").map_or(384, |n| n.parse().expect("a number"))/s' "$to/$name/crates/ingest/ploke-embed/src/indexer/mod.rs"
+perl -pi -e 's{\(scaled \* 2\.0\) - 1\.0}{((scaled * 2.0) - 1.0) * (3.0 / dimensions as f32).sqrt()}' "$to/$name/crates/ingest/ploke-embed/src/indexer/mod.rs"
 perl -0pi -e 's/(fn create_embedding_index\(&self, embedding_set: &EmbeddingSet\) -> Result<\(\), DbError> \{\n        self\.ensure_embedding_relation\(embedding_set\)\?;\n)/$1        if std::env::var_os("CMP_NO_INDEX").is_some() { return Ok(()); }\n/' "$to/$name/crates/ploke-db/src/multi_embedding/hnsw_ext.rs"
-grep -q CMP_DIMS "$to/$name/crates/ingest/ploke-embed/src/indexer/mod.rs" && grep -q CMP_NO_INDEX "$to/$name/crates/ploke-db/src/multi_embedding/hnsw_ext.rs"
+grep -q "3.0 / dimensions" "$to/$name/crates/ingest/ploke-embed/src/indexer/mod.rs" && grep -q CMP_DIMS "$to/$name/crates/ingest/ploke-embed/src/indexer/mod.rs" && grep -q CMP_NO_INDEX "$to/$name/crates/ploke-db/src/multi_embedding/hnsw_ext.rs"
 batch=; grep -rq 'fn expand_type_contexts' "$to/$name/crates/ploke-db/src" && batch='"batch"'
 # `causes` takes apart how nomon lists items, which later versions no longer do.
 causes=; [ "$name" = nomon ] && causes=1
