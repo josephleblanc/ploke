@@ -421,10 +421,13 @@ fn ask(x: Lamp) { helper(); Lamp::new(); }";
         (calls, whole)
     };
     let known = ["helper Call Function@1", "Lamp::new Call Method@3"];
-    assert_eq!(answers("1.101.0"), (known.map(str::to_string).to_vec(), [true; 4]));
-    let other = [
-        "helper Call Function@1",
-        "Lamp::new Call Method@3, ? doubt",
-    ];
-    assert_eq!(answers("1.100.0"), (other.map(str::to_string).to_vec(), [false; 4]));
+    assert_eq!(
+        answers("1.101.0"),
+        (known.map(str::to_string).to_vec(), [true; 4])
+    );
+    let other = ["helper Call Function@1", "Lamp::new Call Method@3, ? doubt"];
+    assert_eq!(
+        answers("1.100.0"),
+        (other.map(str::to_string).to_vec(), [false; 4])
+    );
 }

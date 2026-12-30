@@ -60,6 +60,9 @@ use super::{
 
 pub mod bodies;
 
+/// The module of `std` that has the types of the language: `std::primitive::u8`.
+const BUILT_IN: [&str; 2] = ["std", "primitive"];
+
 const MAX_TYPE_TREE_STACK: usize = 128;
 const MAX_TYPE_TREE_STEPS: usize = 4096;
 
@@ -374,7 +377,7 @@ impl<'a> TypeRelationResolver<'a> {
             | Cause::TraitSelf(_)
             | Cause::HeaderSelf(_)
             | Cause::Macro => Vec::new(),
-            _ => self.outside_of_type(context, module, path)?,
+            _ => self.outside_of_type(context, module, path, &cause)?,
         };
         Ok(Some(TypeUse::Unresolved(UnresolvedType {
             source,
@@ -390,6 +393,7 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         module: ModuleNodeId,
         path: &[String],
+        cause: &Cause,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut path = path;
         if is_self(path) {
@@ -403,6 +407,12 @@ impl<'a> TypeRelationResolver<'a> {
             };
         }
         let user = self.user(context, module);
+        if let Cause::MaybeBuiltin = cause {
+            let built_in = [&BUILT_IN.map(str::to_string), path].concat();
+            let mut found = self.in_place_of_built_in(path, user)?;
+            found.push(built_in);
+            return Ok(found);
+        }
         match self.keeps_std {
             true => self
                 .names
@@ -460,7 +470,10 @@ impl<'a> TypeRelationResolver<'a> {
         }
         let user = self.user(context, module);
         if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
-            return Ok(Cause::Builtin);
+            return Ok(match self.in_place_of_built_in(path, user)?[..] {
+                [] => Cause::Builtin,
+                _ => Cause::MaybeBuiltin,
+            });
         }
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
@@ -610,6 +623,24 @@ impl<'a> TypeRelationResolver<'a> {
                 .iter()
                 .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
         }))
+    }
+
+    /// See [`ModuleNames::in_place_of_built_in`]. `path` is a primitive type for `user`, as far as this package tells.
+    fn in_place_of_built_in(
+        &self,
+        path: &[String],
+        user: Place<'_>,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let [name] = path else {
+            return Ok(Vec::new());
+        };
+        // After `use std::u8;`, a glob import has no say.
+        let is_named = !self.index.is_plain_primitive(name)
+            && !user.lookup(name, Namespace::Type, user, None)?.is_empty();
+        match is_named {
+            true => Ok(Vec::new()),
+            false => self.names.in_place_of_built_in(user, name),
+        }
     }
 
     /// The same where the import of the module leads to the standard library through others:

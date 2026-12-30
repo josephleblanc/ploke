@@ -513,3 +513,31 @@ edition = "2021"
 pub mod inner { pub trait Wide { fn wide() { crate::door() } } impl Wide for u32 {} }
 pub use inner::Wide as _;
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== signature_with_u16
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::*;
+fn start() { go(&made()) }
+fn go(x: &u16) { x.count_ones(); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_camel_case_types)] pub struct u16;
+impl u16 { pub fn count_ones(&self) { door() } }
+pub fn made() -> u16 { u16 }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
