@@ -271,12 +271,13 @@ async fn d20_related_types() {
         let missing: Vec<_> = wanted.iter().filter(|name| !shown.as_ref().is_ok_and(|all| all.iter().any(|path| path.ends_with(&format!("::{name}"))))).collect();
         say(label, missing.is_empty(), format!("missing {missing:?} in {shown:?}"));
     }
+    let before = user.related_from_new_service("hubword").await.unwrap_or_default().iter().any(|path| path.ends_with("::by_macro"));
     // The macro makes something else of its argument: no longer related.
     folder.write("src/macros.rs", &macros.replace("(a: $ty)", "(a: u8)"));
     user.rescan().await;
     let shown = user.related_from_new_service("hubword").await;
     let left = |name: &str| shown.as_ref().is_ok_and(|all| all.iter().any(|path| path.ends_with(&format!("::{name}"))));
-    say("D20.3 macro edited so that a made function no longer uses the type", left("by_hand") && !left("by_macro") && !left("in_option"), format!("{shown:?}"));
+    say("D20.3 macro edited so that a made function no longer uses the type", before && left("by_hand") && !left("by_macro") && !left("in_option"), format!("{shown:?}"));
 }
 
 /// An edit breaks a macro, in two ways, and is undone.
@@ -300,7 +301,7 @@ async fn d21_undo_of_a_broken_macro() {
         say(&format!("D21.1 macro {label}: the user is told at once"), told, format!("desk still there: {there}; calls and gaps {:?}, before {before:?} ## {shown}", calls(&user)));
         say(&format!("D21.2 macro {label}: a lookup of the lost item says why"), there || reason.contains("macro") || reason.contains("lamp"), &reason);
         let left = strays(&user);
-        say(&format!("D21.3 macro {label}: no vector without an item"), left.is_empty(), left.join("; "));
+        say(&format!("D21.3 macro {label}: no vector without an item"), left.is_empty() && before.0.is_some_and(|n| n > 0), left.join("; "));
         folder.write("src/macros.rs", MACROS);
         let (_, shown) = user.rescan().await;
         let mut wrong = all_current(&user, &folder.1, &ITEMS, "tungsten", &[], &[]).await;
@@ -324,8 +325,8 @@ async fn d22_two_packages_in_one_session() {
     let shown = user.type_command(&format!("/index start {}", two.1.display())).await;
     let wrong = found(&user, &two.1, &altar, "candle", "chapel").await.0;
     say("D22.1 a second package in the same session is found", wrong.is_empty(), format!("{}; members {:?} ## {shown}", wrong.join("; "), user.members().await));
-    let first = words(&user, "zanzibar").await;
-    let looked = user.lookup("function", "crate", "desk", &one.path("src/lib.rs")).await;
+    let first = words(&user, "handwritten").await;
+    let looked = user.lookup("function", "crate", "written", &one.path("src/lib.rs")).await;
     say("D22.6 after the second is indexed, search has nothing of the first, which is no longer open", first.is_empty(), format!("{first:?}; lookup {looked:?}; functions {:?}", user.functions()));
     let (_, saved) = user.save().await;
 
