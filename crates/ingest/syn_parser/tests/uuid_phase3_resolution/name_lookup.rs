@@ -8,9 +8,15 @@ use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 fn parse(text: &str) -> ParserOutput {
+    parse_in("2021", text)
+}
+
+fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let manifest = "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
-                    [dependencies]\ndep = \"1\"\n";
+    let manifest = format!(
+        "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\
+                    [dependencies]\ndep = \"1\"\n"
+    );
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
@@ -158,4 +164,23 @@ fn an_import_that_is_not_linked_yet_is_not_a_target() {
                 use crate::proto::*;\n/// inner\npub struct Config { b: u8 } }\n\
                 pub use self::connection::Config; }";
     assert_eq!(parameter_of_go(text).as_deref(), Some("inner"));
+}
+
+/// `use a::{self as b}` brings the module `a`, as `use a::{self}` does, and its path is `a`.
+#[test]
+fn self_with_another_name_is_an_import_of_the_module() {
+    let text = "pub mod outer { pub mod inner {} pub fn inner() {} }\n\
+                use outer::inner::{self as other};\n";
+    for edition in ["2015", "2021"] {
+        let output = parse_in(edition, text);
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let [import] = graph.use_statements() else {
+            panic!("one import");
+        };
+        assert_eq!(import.source_path().join("::"), "outer::inner");
+        assert_eq!(import.visible_name, "other");
+        assert_eq!(import.original_name.as_deref(), Some("inner"));
+        assert!(import.is_self_import);
+        assert!(kinds_through(&output, "outer::inner").contains(&"module"));
+    }
 }

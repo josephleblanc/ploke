@@ -758,6 +758,12 @@ impl<'a> CodeVisitor<'a> {
                 // Full source path disambiguates `use a::X as Y` vs `use b::X as Y`; append the
                 // visible binding so two renames of the same path (`as A` vs `as B`) stay distinct.
                 let id_key = format!("{}::{}", source_path.join("::"), visible_name);
+                // `a::{self as b}` is the module `a`, as `a::{self}` is.
+                let is_self_import = original_name == "self" && source_path.len() > 1;
+                if is_self_import {
+                    source_path.pop();
+                }
+                let original_name = source_path.last().cloned();
 
                 // Register using a path-qualified key (not the visible binding alone).
                 let registration_result = self.register_repeatable(
@@ -793,10 +799,10 @@ impl<'a> CodeVisitor<'a> {
                     source_path,
                     kind: ImportKind::UseStatement(vis_kind.to_owned()),
                     visible_name,
-                    original_name: Some(original_name), // The original name before 'as'
+                    original_name, // The original name before 'as'
                     is_glob: false,
                     span,
-                    is_self_import: false,
+                    is_self_import,
                     attributes: Vec::new(), // set at the ItemUse level, as the next two
                     docstring: None,
                     cfgs: Vec::new(),

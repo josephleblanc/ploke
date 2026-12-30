@@ -309,15 +309,11 @@ impl Named {
         module: &Module,
         builds: Builds,
     ) -> Self {
-        let mut path = node.source_path.clone();
-        let is_self_as = path.len() > 1 && path.last().is_some_and(|last| last == "self");
-        if is_self_as {
-            path.pop();
-        }
+        let path = node.source_path.clone();
         let kind = match node.kind {
             ImportKind::ExternCrate(_) => Leaf::ExternCrate,
             _ if node.is_glob => Leaf::Glob,
-            _ if node.is_self_import || is_self_as => Leaf::OnlyModule,
+            _ if node.is_self_import => Leaf::OnlyModule,
             _ => Leaf::Name,
         };
         let import = Import {
