@@ -3,10 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
 use ploke_core::RetrievalScope;
 use ploke_db::Database;
-use ploke_tui::app_state::scan_paths_for_change_for_test;
+use ploke_tui::app_state::{scan_for_change_for_test, scan_paths_for_change_for_test};
 
 use uuid::Uuid;
 
@@ -308,4 +310,53 @@ async fn the_package_was_renamed() {
         write(root, "Cargo.toml", &manifest.replace("lamps", "lanterns"));
     })
     .await;
+}
+
+/// Both scans want what is known of `lamps_pkg`, and both read `house` for the macro that it uses.
+#[test]
+fn two_scans_at_the_same_time_end_and_leave_the_rows_of_a_fresh_index() {
+    let lamps = |bulb: &str| {
+        format!(
+            "#[macro_export]\nmacro_rules! lamp {{ ($name:ident) => {{\n\
+             pub fn $name() -> &'static str {{ \"{bulb}\" }} }} }}\n"
+        )
+    };
+    let house = "lamps_pkg::lamp!(porch);\npub fn door() {}\n";
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    let runtime = builder.worker_threads(4).enable_all().build();
+    let runtime = runtime.expect("a runtime");
+    let indexed = runtime.block_on(Indexed::workspace(&lamps("tungsten"), house));
+    for round in 0..10 {
+        std::fs::write(&indexed.source_file, lamps(&format!("bulb {round}"))).expect("write");
+        let start = Arc::new(Barrier::new(2));
+        let (done, results) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let (state, bus) = (indexed.state.clone(), indexed.event_bus.clone());
+            let (start, done) = (start.clone(), done.clone());
+            runtime.spawn(async move {
+                start.wait();
+                let (tx, _rx) = tokio::sync::oneshot::channel();
+                let result = scan_for_change_for_test(&state, &bus, tx).await;
+                done.send(result).expect("the test waits");
+            });
+        }
+        for _ in 0..2 {
+            match results.recv_timeout(Duration::from_secs(60)) {
+                Ok(result) => result.expect("scan"),
+                Err(error) => {
+                    // Waiting for a scan that hangs would hide the failure.
+                    runtime.shutdown_background();
+                    panic!("round {round}: a scan did not end: {error}");
+                }
+            }
+        }
+        let _inside = runtime.enter();
+        let fresh = indexed.with_new_state();
+        runtime.block_on(fresh.index(true));
+        assert_same_rows(
+            &format!("round {round}"),
+            &indexed.state.db,
+            &fresh.state.db,
+        );
+    }
 }

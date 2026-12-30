@@ -26,6 +26,7 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::path_policy::{PathPolicy, SymlinkPolicy};
 use ploke_io::{IoManagerHandle, NsWriteSnippetData, PatchApplyOptions};
 use ploke_rag::{RagService, TokenBudget};
+use syn_parser::KnownPackages;
 use tokio::sync::{Mutex, RwLock, mpsc};
 
 #[derive(Debug)]
@@ -89,11 +90,16 @@ impl std::ops::Deref for ConfigState {
 }
 
 #[derive(Debug, Default)]
-pub struct SystemState(RwLock<SystemStatus>);
+pub struct SystemState(RwLock<SystemStatus>, KnownPackages);
 
 impl SystemState {
     pub fn new(status: SystemStatus) -> Self {
-        SystemState(RwLock::new(status))
+        SystemState(RwLock::new(status), KnownPackages::default())
+    }
+
+    /// The packages that the loaded crates depend on, as the last scan has read them.
+    pub fn known_packages(&self) -> &KnownPackages {
+        &self.1
     }
     #[cfg(feature = "test_harness")]
     pub async fn set_crate_focus_for_test(&self, p: std::path::PathBuf) {
@@ -422,7 +428,7 @@ impl AppState {
         Self {
             chat: ChatState(RwLock::new(ChatHistory::new())),
             config: ConfigState(RwLock::new(RuntimeConfig::default())),
-            system: SystemState(RwLock::new(SystemStatus::default())),
+            system: SystemState::default(),
             indexing_state: RwLock::new(None),
             indexer_task: None,
             indexing_control: Arc::new(Mutex::new(None)),

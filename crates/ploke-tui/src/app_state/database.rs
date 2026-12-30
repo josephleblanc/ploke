@@ -1318,7 +1318,7 @@ async fn scan_for_change_target(
         );
         let parse_started = Instant::now();
         let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parse_and_store_crate(&state.db, &crate_path)
+            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path)
         }))
         .unwrap_or_else(|payload| {
             let detail = payload
@@ -1654,7 +1654,11 @@ pub(super) async fn workspace_update(
 }
 
 /// Makes the vector index from the embeddings of `set`, and tells the user if that fails.
-async fn make_vector_index(state: &Arc<AppState>, event_bus: &Arc<EventBus>, set: &EmbeddingSet) {
+async fn make_vector_index(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    set: &ploke_core::embeddings::EmbeddingSet,
+) {
     if let Err(e) = ploke_db::create_index_for_set(&state.db, set) {
         let msg = format!(
             "The vector index for '{}' could not be built: {e}. Search by meaning finds nothing until the workspace is indexed again.",

@@ -97,7 +97,8 @@ pub enum CallOutcome {
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
     /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
-    /// disk. The items are those of the highest version on disk that the manifest takes.
+    /// disk. The items are those of the highest version on disk that the manifest takes. Or the version is right,
+    /// but a package that is not on disk can ask it for more features, and then the macro can be another one.
     ExpandedVersionGuess,
 }
 
@@ -172,7 +173,10 @@ impl CallGap {
             "Late" => Self::Late,
             "Definition" => Self::Definition(detail?),
             "Call" => Self::Call(detail?),
+            "Derive" => Self::Derive(detail?),
             "Items" => Self::Items(detail?),
+            "Include" => Self::Include(detail?),
+            "BuildScript" => Self::BuildScript(detail?),
             "TooDeep" => Self::TooDeep(limit()?),
             "TooLarge" => Self::TooLarge(limit()?),
             _ => return None,
@@ -364,11 +368,36 @@ mod tests {
             CallGap::Late,
             CallGap::Definition(text()),
             CallGap::Call(text()),
+            CallGap::Derive(text()),
             CallGap::Items(text()),
+            CallGap::Include(text()),
+            CallGap::BuildScript(text()),
             CallGap::TooDeep(1),
             CallGap::TooLarge(2),
         ];
         for gap in gaps {
+            // A new cause does not compile here. Add it to the list above too.
+            match &gap {
+                CallGap::TurnedOff
+                | CallGap::NotReached
+                | CallGap::Circular
+                | CallGap::Attribute
+                | CallGap::NotFound
+                | CallGap::OtherPackage(_)
+                | CallGap::NotOnDisk(_)
+                | CallGap::NotInPackage(_)
+                | CallGap::Unreadable { .. }
+                | CallGap::Procedural { .. }
+                | CallGap::Late
+                | CallGap::Definition(_)
+                | CallGap::Call(_)
+                | CallGap::Derive(_)
+                | CallGap::Items(_)
+                | CallGap::Include(_)
+                | CallGap::BuildScript(_)
+                | CallGap::TooDeep(_)
+                | CallGap::TooLarge(_) => {}
+            }
             let GapDetail { package, detail } = gap.detail();
             let read = CallGap::from_parts(gap.kind_str(), package, detail.as_deref());
             assert_eq!(read, Some(gap));
