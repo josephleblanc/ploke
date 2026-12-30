@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! Trait    ⊆ TraitRefId           × TraitTypeTargetId
+//! Trait    ⊆ TypeSourceId         × TraitTypeTargetId
 //! ```
 //!
 //! Test cases name a source slot, optionally select a named terminal inside a
@@ -22,7 +22,7 @@ use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNode, AssocTypeNodeId, FieldNode,
     OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitRefId, TraitTypeTargetId,
-    TypeDefNode, TypeGenericParamNodeId,
+    TypeDefNode, TypeGenericParamNodeId, TypeSourceId,
 };
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::types::{GenericParamNode, TypeNode, TypeWherePredicate, WherePredicate};
@@ -33,7 +33,7 @@ use super::resolution::find_item_id_by_path_name_kind_checked;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TypeRelationSource {
     Ordinary(OrdinaryTypeSourceId),
-    Trait(TraitRefId),
+    Trait(TypeSourceId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -466,7 +466,7 @@ impl<'a> TypeRelationView<'a> {
                 target: self.graph.ordinary_target(target)?,
             }),
             ExpectedTypeRelation::Trait { source, target } => Ok(TypeRelation::Trait {
-                source: self.graph.trait_source(source)?,
+                source: self.graph.trait_source(source)?.into(),
                 target: self.graph.trait_target(target)?,
             }),
         }

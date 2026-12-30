@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::{
     error::TransformError,
     schema::{
-        edges::{TypeContainsSchema, TypeUseSchema},
+        edges::{Modifiers, TypeContainsSchema, TypeUseSchema},
         secondary_nodes::LifetimeBoundSchema,
         types::TypeArgumentSchema,
     },
@@ -198,6 +198,7 @@ struct TypeUseRecord {
     root_type_id: Uuid,
     role: TypeUseRole,
     coordinate: TypeUseCoordinateRecord,
+    is_tilde_const: bool,
     polarity: Option<Polarity>,
     for_lifetimes: Vec<String>,
 }
@@ -497,6 +498,7 @@ impl TypeUseRecord {
             root_type_id,
             role,
             coordinate,
+            is_tilde_const: false,
             polarity: None,
             for_lifetimes: Vec::new(),
         }
@@ -509,11 +511,13 @@ impl TypeUseRecord {
         coordinate: TypeUseCoordinateRecord,
     ) -> Self {
         let Bound {
+            is_tilde_const,
             polarity,
             for_lifetimes,
             trait_ref,
         } = bound;
         Self {
+            is_tilde_const: *is_tilde_const,
             polarity: Some(*polarity),
             for_lifetimes: for_lifetimes.clone(),
             ..Self::new(owner_id, *trait_ref, role, coordinate)
@@ -923,8 +927,11 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
         DataValue::Uuid(UuidWrapper(record.owner_id)),
         DataValue::Uuid(UuidWrapper(record.root_type_id)),
         record.role.as_str(),
-        record.polarity,
-        &record.for_lifetimes,
+        Modifiers {
+            is_tilde_const: record.is_tilde_const,
+            polarity: record.polarity,
+            for_lifetimes: &record.for_lifetimes,
+        },
     )?;
 
     let type_use_id = DataValue::Uuid(UuidWrapper(record.id));
@@ -1251,8 +1258,7 @@ fn insert_type_contains(
         child_type_id.into().to_cozo_uuid(),
         kind.as_str(),
         position,
-        None,
-        &[],
+        Modifiers::default(),
     )
 }
 
@@ -1268,8 +1274,7 @@ fn insert_bounds(
             bound.trait_ref.to_cozo_uuid(),
             TypeContainmentKind::TraitBound.as_str(),
             Some(position),
-            Some(bound.polarity),
-            &bound.for_lifetimes,
+            bound.into(),
         )?;
     }
     Ok(())
