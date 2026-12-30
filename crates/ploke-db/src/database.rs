@@ -23,7 +23,7 @@ use ploke_error::Error as PlokeError;
 use ploke_transform::error::TransformError;
 use ploke_transform::schema::crate_node::{CrateIds, WorkspaceMetadataSchema};
 use ploke_transform::schema::meta::Bm25MetaSchema;
-use ploke_transform::transform::{remove_crate, rows_of_crate};
+use ploke_transform::transform::{CrateChange, link_packages, remove_crate, rows_of_crate};
 use serde::{Deserialize, Serialize};
 use syn_parser::parser::nodes::{AnyNodeId, ToCozoUuid};
 use tracing::{debug, info, instrument, trace, warn};
@@ -2426,6 +2426,15 @@ desc[id] := parent_of[id, parent], desc[parent]
         let exports = artifact.relation_exports.iter();
         let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
         self.write_rows(&exports.cloned().collect_vec())
+            .map_err(NamespaceImportError::from)?;
+        // The imported links say where its names led in the other database, and crates that are here can name it.
+        let imported = CrateChange {
+            crates: BTreeSet::from([artifact.namespace]),
+            is_seen_by_others: true,
+            ..CrateChange::default()
+        };
+        link_packages(self, &[imported])
+            .map_err(transform_failed)
             .map_err(NamespaceImportError::from)?;
 
         let hnsw_invalidated = self

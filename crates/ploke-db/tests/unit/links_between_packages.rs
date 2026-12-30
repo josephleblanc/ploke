@@ -457,6 +457,44 @@ async fn no_link_leads_to_a_removed_member() {
     assert!(outcomes.contains(&alias), "the other member is still there");
 }
 
+/// `/load crates` takes a package from another database. Links lead to it and from it as if it had been parsed here.
+#[tokio::test]
+async fn an_imported_member_is_linked() {
+    let folder = workspace();
+    let root = folder.path();
+    let full = index(root);
+    let crates = full.list_crate_context_rows().expect("crates");
+    let artifact = |name: &str| {
+        let found = crates.iter().find(|found| found.name == name);
+        let namespace = found.expect("the member").namespace;
+        full.export_namespace(namespace).expect("exported")
+    };
+
+    let db = Database::init_with_schema().expect("database");
+    store(&db, &root.join("app"));
+    db.import_namespace(&artifact("middle"))
+        .await
+        .expect("imported");
+    let missing = (
+        "renamed::Hue".into(),
+        "Import".into(),
+        "NotStored core-lib".into(),
+    );
+    assert!(outcomes(&db).contains(&missing), "`core` is not here yet");
+    db.import_namespace(&artifact("core-lib"))
+        .await
+        .expect("imported");
+    assert_same(outcomes(&db), expected());
+
+    // The rows of `app` say where its names led in the other database.
+    let db = Database::init_with_schema().expect("database");
+    db.import_namespace(&artifact("app"))
+        .await
+        .expect("imported");
+    let linked = "?[id] := *outside_link { source_id: id @ 'NOW' }";
+    assert_eq!(db.raw_query(linked).expect("links").rows.len(), 0);
+}
+
 #[test]
 fn the_manifest_says_what_depends_on_what() {
     let folder = workspace();
