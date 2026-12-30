@@ -236,6 +236,28 @@ pub(super) struct KnownTrait {
     pub(super) is_open: bool,
 }
 
+impl KnownTrait {
+    /// Whether an impl of it can have an item with this name.
+    pub(super) fn can_have(&self, name: &str) -> bool {
+        self.is_partial
+            || self.methods.iter().any(|own| own.name == name)
+            || self.consts.iter().any(|own| own.name == name)
+            || self.assoc.contains_key(name)
+    }
+
+    /// The items that each impl has to give. The file does not say it of methods.
+    pub(super) fn asked_items(&self) -> impl Iterator<Item = &str> {
+        let methods = self.methods.iter().filter(|own| own.code == Code::None);
+        let consts = self.consts.iter().filter(|own| !own.has_value);
+        let types = self.assoc.iter().filter(|(_, own)| own.default.is_none());
+        methods
+            .map(|own| &own.name)
+            .chain(consts.map(|own| &own.name))
+            .chain(types.map(|(name, _)| name))
+            .map(String::as_str)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Known {
     /// Whether it is made from the source, so that what is not in it is not in `std`.

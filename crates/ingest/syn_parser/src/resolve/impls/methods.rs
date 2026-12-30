@@ -97,7 +97,7 @@ pub(super) enum AssocNode<'a> {
 }
 
 impl<'a> AssocNode<'a> {
-    fn of_impl(node: &'a ImplNode) -> impl Iterator<Item = Self> {
+    pub(super) fn of_impl(node: &'a ImplNode) -> impl Iterator<Item = Self> {
         let consts = node.assoc_consts.iter().map(Self::Const);
         node.methods.iter().map(Self::Method).chain(consts)
     }
@@ -491,6 +491,18 @@ fn is_one_path(a: &TraitKey, b: &TraitKey) -> bool {
         (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
             a == b && !a.is_empty()
         }
+        _ => a == b,
+    }
+}
+
+/// Whether two names can be the same trait. A package can pass on a trait with another name, but not one of a package
+/// above it. See `Impls::has_items_of` for those of `std`.
+fn can_be_same(a: &TraitKey, b: &TraitKey) -> bool {
+    match (a, b) {
+        (TraitKey::Outside { .. }, TraitKey::Outside { .. } | TraitKey::Std(_))
+        | (TraitKey::Std(_), TraitKey::Outside { .. }) => true,
+        (TraitKey::Outside { path, .. }, TraitKey::Own(_))
+        | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => path.is_empty(),
         _ => a == b,
     }
 }
@@ -954,7 +966,7 @@ impl<'a> Impls<'a> {
                 {
                     // The code compiles, so the type has the trait. For `T` one of our impls can be meant.
                     let is_one = matches!(ty, Ty::Item(..) | Ty::Builtin(_));
-                    let same = self.foreign_methods(name, |own| self.can_be_same(own, key));
+                    let same = self.foreign_methods(name, |own| can_be_same(own, key));
                     search.can_be_foreign = !is_one && !same.is_empty();
                     search.add(Doubt::Names(path.clone()));
                 }
@@ -1169,7 +1181,15 @@ impl<'a> Impls<'a> {
 
     /// The answer if no place has a method for sure.
     fn at_end(&self, mut search: Search<'_>, end: Vec<Doubt>) -> Meant {
-        end.into_iter().for_each(|doubt| search.add(doubt));
+        // For a `T: other::Shape`, that trait can also have `Deref` above it. If it has the method, that one comes first,
+        // and if not, the link to it is missing.
+        let named = search.because.clone();
+        let is_after = |doubt: &Doubt| match doubt {
+            Doubt::Paths(path, _) => named.contains(&Doubt::Names(path.clone())),
+            _ => false,
+        };
+        let end = end.into_iter().filter(|doubt| !is_after(doubt));
+        end.for_each(|doubt| search.add(doubt));
         let is_outside = |doubt: &Doubt| match doubt {
             Doubt::Names(_) | Doubt::ForeignType(_) => true,
             Doubt::Partial(_) => !self.links.known.is_whole(),
@@ -1604,13 +1624,16 @@ impl<'a> Impls<'a> {
             else {
                 continue;
             };
+            let given = self.given_by(id, name);
             if !is_one_path(&of_trait.key, key) {
-                if !self.can_be_same(&of_trait.key, key) {
+                // Without the method, it would be one that the trait outside gives.
+                let has_none =
+                    given.or(default).is_none() && !self.unread.in_impls.contains_key(&id);
+                if has_none || !can_be_same(&of_trait.key, key) {
                     continue;
                 }
                 add(Doubt::ForeignTrait(of_trait.key.clone()));
             }
-            let given = self.given_by(id, name);
             if given.is_none()
                 && let Some(call) = self.unread.in_impls.get(&id)
             {
@@ -1657,25 +1680,6 @@ impl<'a> Impls<'a> {
             gaps.push(Unlisted::Above);
         }
         Answer::new(methods, gaps)
-    }
-
-    /// Whether two names can be the same trait, as in `Solver::is_same_trait`.
-    fn can_be_same(&self, a: &TraitKey, b: &TraitKey) -> bool {
-        match (a, b) {
-            (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
-                a.is_empty() || b.is_empty() || a.last() == b.last()
-            }
-            (TraitKey::Outside { path, .. }, TraitKey::Std(id))
-            | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
-                let known = &self.links.known.trait_of(*id).path;
-                path.last()
-                    .is_none_or(|last| known.rsplit("::").next() == Some(last))
-            }
-            (TraitKey::Outside { path, .. }, _) | (_, TraitKey::Outside { path, .. }) => {
-                path.is_empty()
-            }
-            _ => a == b,
-        }
     }
 
     /// Whether no method of the package can run for this `x`, nor is declared here.
