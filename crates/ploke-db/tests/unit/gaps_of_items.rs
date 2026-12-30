@@ -30,8 +30,12 @@ impl cellar::Barrel { absent! { seven } pub fn roll(&self) -> absent!() {} }
 impl Shine for cellar::Barrel { absent! { eight } fn glow(&self) {} }
 pub const SIZE: absent!() = 1;
 #[gone::wrap] pub fn open() {}
-#[gone::wrap] pub mod attic { pub struct Trunk; }
+#[gone::wrap] pub mod attic { pub struct Trunk; impl Trunk { pub fn lift(&self) {} } }
 #[gone::wrap] extern "C" { fn creak(); }
+#[gone::wrap] pub trait Lock { fn turn(&self); }
+#[gone::wrap] impl Lock for cellar::Barrel { fn turn(&self) {} }
+#[gone::wrap] pub struct Window;
+impl Window { pub fn close(&self) {} }
 "#;
 
 const ROOM: &str = "pub mod shelf;\nabsent! { nine }\npub fn sit() {}\n";
@@ -56,6 +60,24 @@ inside[id] := inside[outer], *syntax_edge{{ source_id: outer, target_id: id, rel
     ids.collect::<Result<_, _>>().expect("IDs")
 }
 
+/// The items that have this one in them, up to the root of the package.
+fn around(db: &Database, asked: Uuid) -> BTreeSet<Uuid> {
+    let script = format!(
+        r#"
+around[id] := *syntax_edge{{ source_id: id, target_id, relation_kind @ 'NOW' }}, target_id = to_uuid("{asked}"),
+    relation_kind in $kinds
+around[id] := around[inner], *syntax_edge{{ source_id: id, target_id: inner, relation_kind @ 'NOW' }},
+    relation_kind in $kinds
+?[id] := around[id]
+"#
+    );
+    let kinds = r#"["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]"#;
+    let rows = db.raw_query(&script.replace("$kinds", kinds));
+    let rows = rows.expect("the items").rows;
+    let ids = rows.iter().map(|row| to_uuid(&row[0]));
+    ids.collect::<Result<_, _>>().expect("IDs")
+}
+
 /// What `gaps_in` has to answer. `owners`: what each call belongs to. The numbers are those of the derives, of the
 /// attributes and of the calls in types inside a module.
 fn expected(
@@ -68,7 +90,10 @@ fn expected(
     let inside = inside(db, item);
     let is_listed = |gap: &Gap| gap.hides_items() || (!is_module && gap.place != Place::Derive);
     let found = all.iter().filter(|gap| {
-        gap.on == Some(item) || (inside.contains(&owners[&gap.call]) && is_listed(gap))
+        let is_on_impl =
+            gap.place == Place::Attribute && gap.on.is_some_and(|on| inside.contains(&on));
+        gap.on == Some(item)
+            || ((is_on_impl || inside.contains(&owners[&gap.call])) && is_listed(gap))
     });
     let found = found.map(|gap| gap.call).collect();
     let count = |place: Place| {
@@ -86,8 +111,8 @@ fn expected(
     )
 }
 
-/// How many items were compared, and how many of them have a gap.
-fn compare(db: &Database) -> (usize, usize) {
+/// How many items were compared, how many of them have a gap, and how many have one around them.
+fn compare(db: &Database) -> (usize, usize, usize) {
     let all = gaps(db).expect("gaps");
     let ids = |script: &str| {
         let rows = db.raw_query(script).expect(script).rows;
@@ -99,7 +124,7 @@ fn compare(db: &Database) -> (usize, usize) {
     };
     let owners = ids("?[id, owner_id] := *macro_call{ id, owner_id @ 'NOW' }");
     let owners = owners.iter().map(|row| (row[0], row[1])).collect();
-    let mut counts = (0, 0);
+    let mut counts = (0, 0, 0);
     for table in [
         "module",
         "struct",
@@ -126,6 +151,14 @@ fn compare(db: &Database) -> (usize, usize) {
                 "{table} {}",
                 row[0]
             );
+            let above = around(db, row[0]);
+            let above = all.iter().filter(|gap| {
+                gap.place == Place::Attribute && gap.on.is_some_and(|on| above.contains(&on))
+            });
+            let above: BTreeSet<_> = above.map(|gap| gap.call).collect();
+            let around: BTreeSet<_> = found.around.iter().map(|gap| gap.call).collect();
+            assert_eq!(around, above, "around {table} {}", row[0]);
+            counts.2 += usize::from(!around.is_empty());
             counts.0 += 1;
             counts.1 += usize::from(!calls.is_empty());
         }
@@ -162,9 +195,11 @@ fn the_gaps_in_an_item_are_those_below_it() {
         write(root, path, text);
     }
     let db = index(root);
-    // Eleven calls in `house` and one in `yard`, five in types, three derives, and five attributes: on a function, on methods
-    // of an impl and of a trait, on a module and on an `extern` block
-    assert_eq!(gaps(&db).expect("gaps").len(), 12 + 5 + 3 + 5);
-    let (compared, with_gaps) = compare(&db);
+    // Eleven calls in `house` and one in `yard`, five in types, three derives, and eight attributes: on a function, on methods
+    // of an impl and of a trait, on a module, on an `extern` block, on a trait, an impl and a struct
+    assert_eq!(gaps(&db).expect("gaps").len(), 12 + 5 + 3 + 8);
+    let (compared, with_gaps, inside_one) = compare(&db);
     assert!(compared > 25 && with_gaps > 15, "{compared} {with_gaps}");
+    // `Trunk`, its impl and `lift`, and `turn` in the trait and in the impl. Not `close`: what is on a type changes no impl.
+    assert_eq!(inside_one, 5);
 }

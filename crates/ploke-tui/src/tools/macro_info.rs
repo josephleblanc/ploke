@@ -40,6 +40,9 @@ pub struct MacroInfo {
     pub used_by: Option<UsedByInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<MissingInfo>,
+    /// Attribute macros on the impl, trait or modules around the item. The item is shown as it is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_change_it: Option<MissingInfo>,
 }
 
 /// The macro call that an item came through.
@@ -314,8 +317,13 @@ impl MacroInfo {
             NodeKind::Macro => Some(uses_of(&state.db, item.id())?),
             _ => None,
         };
-        let GapsInside { gaps, on_items } = gaps_in(&state.db, item.id())?;
+        let GapsInside {
+            gaps,
+            on_items,
+            around,
+        } = gaps_in(&state.db, item.id())?;
         let mut all = sites(&gaps);
+        all.extend(sites(&around));
         for made in made.iter() {
             all.push(made.site.clone());
             all.extend(sites(&made.gaps));
@@ -330,6 +338,7 @@ impl MacroInfo {
             made_by: made.map(|made| made_by_info(made, &texts)),
             used_by: uses.map(|uses| used_by_info(&uses, &texts)),
             missing,
+            may_change_it: texts.missing(&around),
         };
         Ok((info != Self::default()).then_some(info))
     }
@@ -593,7 +602,8 @@ pub(super) async fn found_note(
     let mut gaps = call_gaps(&state.db)?;
     let inside = gaps_in_items(&state.db, found)?;
     let on_items = inside.on_items;
-    let on_items = on_items.map(|gaps| on_items_line("The found items", &gaps));
+    let on_items =
+        on_items.map(|gaps| on_items_line("The found items or what is around them", &gaps));
     let inside: BTreeSet<_> = inside.gaps.iter().map(|gap| gap.call).collect();
     let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
     let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
