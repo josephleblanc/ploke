@@ -6,7 +6,7 @@ use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNo
 use crate::parser::types::VisibilityKind;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{GraphIndex, ModuleNames, UnresolvedImport};
+use super::unresolved::{GraphIndex, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -817,7 +817,7 @@ impl ModuleTree {
     pub(crate) fn link_imports(
         &mut self,
         index: &GraphIndex,
-        library: Option<&ModuleNames>,
+        library: Option<&TypeRelationResolver>,
     ) -> Result<(), SynParserError> {
         let imports = self.pending_imports.iter();
         let imports = imports.map(|import| (import.containing_mod_id(), import.import_node().id));

@@ -13,13 +13,14 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId, TraitRefId, TypeDefNode,
+        AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallOutcome, GenericParamNodeId,
+        GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
+        InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode,
+        MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId,
+        StructNode, TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
-    types::{GenericParamNode, TypeNode, VisibilityKind},
+    types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
 };
 
 use super::{RelationIndexer, module_tree::ModuleTree};
@@ -54,8 +55,15 @@ pub enum Cause {
     Builtin,
     /// Defined in another crate, which is not parsed. Names of the standard prelude are in `std`.
     OtherCrate(String),
-    /// Depends on the type of something: `T::Item` or `<T as Trait>::Out`.
+    /// Depends on the type of something: `<Vec<u8>>::Out`.
     NeedsTypes,
+    /// `T::Out` or `<T as Trait>::Out`. The traits of the package that `T` must have do not declare `Out`, so one of these
+    /// does, which have no link. Why not is told for each of them.
+    UnlinkedTraits(Vec<TraitRefId>),
+    /// `T::Out`, where every trait that `T` must have is known and none declares `Out`.
+    NoAssocType,
+    /// `T::Out`, where several of these traits declare `Out`. An error in rustc.
+    Ambiguous(Vec<AssocTypeNodeId>),
     /// `N` in `Array<N>` is a constant parameter. The link to it is not made yet.
     ConstParam(GenericParamNodeId),
     /// `Self` in this trait: a type parameter that every trait has, and that the graph has no node for.
@@ -85,6 +93,9 @@ impl Cause {
             Cause::Builtin => "builtin",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
+            Cause::UnlinkedTraits(_) => "trait without link",
+            Cause::NoAssocType => "no such associated type",
+            Cause::Ambiguous(_) => "several candidates",
             Cause::ConstParam(_) => "const parameter",
             Cause::TraitSelf(_) => "trait `Self`",
             Cause::Macro => "macro",
@@ -154,12 +165,20 @@ struct Named<'a> {
     namespaces: Namespaces,
 }
 
+/// What an item declares in `<..>` and asks for in `where`.
+#[derive(Clone, Copy)]
+pub(super) struct Generics<'a> {
+    pub(super) params: &'a [GenericParamNode],
+    pub(super) predicates: &'a [WherePredicate],
+}
+
 /// What the lookups of every module tree need to know about the graph.
 pub(crate) struct GraphIndex<'a> {
     pub(super) graph: &'a ParsedCodeGraph,
     pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
     pub(super) impls: HashMap<ImplNodeId, &'a ImplNode>,
-    pub(super) params_of_owner: HashMap<GenericParamOwnerId, &'a [GenericParamNode]>,
+    pub(super) traits: HashMap<TraitNodeId, &'a TraitNode>,
+    pub(super) generics: HashMap<GenericParamOwnerId, Generics<'a>>,
     pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
     items: HashMap<PrimaryNodeId, Named<'a>>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
@@ -232,8 +251,8 @@ impl<'a> GraphIndex<'a> {
                 | MacroCallOwner::Initializer(_) => None,
             })
             .collect();
-        let params_of_owner = params_of_owners(graph);
-        let params = params_of_owner.values().copied().flatten();
+        let generics = generics_of_owners(graph);
+        let params = generics.values().flat_map(|generics| generics.params);
         let types = graph.type_graph().iter();
         let names = items.values().map(|item| item.name);
         let calls = graph.macro_calls().iter();
@@ -243,7 +262,8 @@ impl<'a> GraphIndex<'a> {
             type_by_id: types.map(|node| (node.id(), node)).collect(),
             impls: graph.impls().iter().map(|n| (n.id, n)).collect(),
             generic_params: params.map(|param| (param.id, param)).collect(),
-            params_of_owner,
+            traits: graph.traits().iter().map(|n| (n.id, n)).collect(),
+            generics,
             shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
             items,
             imports,
@@ -267,37 +287,54 @@ impl GraphIndex<'_> {
     }
 }
 
-/// The generic parameters of every item that has some.
-fn params_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, &[GenericParamNode]> {
+/// The generic parameters and `where` clauses of every item that has some.
+fn generics_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, Generics<'_>> {
     let mut all = HashMap::new();
+    macro_rules! add {
+        ($node:expr) => {
+            let generics = Generics {
+                params: &$node.generic_params,
+                predicates: &$node.where_predicates,
+            };
+            if !(generics.params.is_empty() && generics.predicates.is_empty()) {
+                all.insert(GenericParamOwnerId::from($node.id), generics);
+            }
+        };
+    }
     for node in graph.functions() {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     for node in graph.defined_types() {
-        let (id, params) = match node {
-            TypeDefNode::Struct(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::Enum(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::Union(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::TypeAlias(node) => (node.id.into(), &node.generic_params),
-        };
-        all.insert(id, &params[..]);
+        match node {
+            TypeDefNode::Struct(node) => {
+                add!(node);
+            }
+            TypeDefNode::Enum(node) => {
+                add!(node);
+            }
+            TypeDefNode::Union(node) => {
+                add!(node);
+            }
+            TypeDefNode::TypeAlias(node) => {
+                add!(node);
+            }
+        }
     }
     let (impls, traits) = (graph.impls(), graph.traits());
     for node in impls {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     for node in traits {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     let methods = impls.iter().flat_map(|node| &node.methods);
     for node in methods.chain(traits.iter().flat_map(|node| &node.methods)) {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     let types = impls.iter().flat_map(|node| &node.assoc_types);
     for node in types.chain(traits.iter().flat_map(|node| &node.assoc_types)) {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
-    all.retain(|_, params| !params.is_empty());
     all
 }
 

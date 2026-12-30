@@ -38,8 +38,8 @@ use crate::{
             AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamNodeId,
             GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
             MethodNode, ModuleNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId,
-            OrdinaryTypeUseId, PrimaryNodeId, SelfScopeOwnerId, StaticNodeId, TraitRefId,
-            TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId,
+            OrdinaryTypeUseId, PrimaryNodeId, SelfScopeOwnerId, StaticNodeId, TraitNodeId,
+            TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId,
         },
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
@@ -88,13 +88,23 @@ struct TypeUseSite {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ResolutionContext {
-    resolution_context_owner: TypeResolutionScopeOwnerId,
+pub(super) struct ResolutionContext {
+    pub(super) resolution_context_owner: TypeResolutionScopeOwnerId,
     containing_module: Option<ModuleNodeId>,
 }
 
+impl ResolutionContext {
+    /// The same module, seen from `owner`.
+    pub(super) fn within(self, owner: GenericParamOwnerId) -> Self {
+        Self {
+            resolution_context_owner: owner.into(),
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TypeResolutionScopeOwnerId {
+pub(super) enum TypeResolutionScopeOwnerId {
     Generic(GenericParamOwnerId),
     Const(ConstNodeId),
     AssocConst(AssocConstNodeId),
@@ -154,22 +164,24 @@ enum TypeWorkItem {
 pub(crate) struct TypeRelationResolver<'a> {
     graph: &'a ParsedCodeGraph,
     tree: &'a ModuleTree,
-    index: &'a GraphIndex<'a>,
+    pub(super) index: &'a GraphIndex<'a>,
     names: ModuleNames<'a>,
+    library: Option<&'a TypeRelationResolver<'a>>,
 }
 
 impl<'a> TypeRelationResolver<'a> {
-    /// `library` has the names of the package's library, if `tree` belongs to another target.
+    /// `library` is the resolver of the package's library, if `tree` belongs to another target.
     pub(crate) fn new(
         index: &'a GraphIndex<'a>,
         tree: &'a ModuleTree,
-        library: Option<&'a ModuleNames<'a>>,
+        library: Option<&'a TypeRelationResolver<'a>>,
     ) -> Self {
         Self {
             graph: index.graph,
             tree,
             index,
-            names: ModuleNames::new(index, tree, library),
+            names: ModuleNames::new(index, tree, library.map(|library| &library.names)),
+            library,
         }
     }
 
@@ -204,7 +216,10 @@ impl<'a> TypeRelationResolver<'a> {
             .flat_map_iter(|site| TypeTreeRelationIter::new(self, site))
     }
 
-    fn type_node(&self, type_id: impl Into<AnyTypeId>) -> Result<&'a TypeNode, SynParserError> {
+    pub(super) fn type_node(
+        &self,
+        type_id: impl Into<AnyTypeId>,
+    ) -> Result<&'a TypeNode, SynParserError> {
         let type_id = type_id.into();
         self.index.type_by_id.get(&type_id).copied().ok_or_else(|| {
             SynParserError::InternalState(format!("type id {type_id} was not found in type graph"))
@@ -258,7 +273,7 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[String],
     ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
         if let Some(param) = self.param_at_start(context, path) {
-            // What `T::Out` stands for depends on the type of `T`.
+            // `T::Out` is not a name in scope. See `assoc_type`.
             return Ok((path.len() == 1).then(|| param.into()));
         }
         self.resolve_path_target(context, path, |candidate| {
@@ -272,7 +287,20 @@ impl<'a> TypeRelationResolver<'a> {
         node: &NamedTypeNode,
     ) -> Result<Option<TypeUse>, SynParserError> {
         let source = OrdinaryTypeSourceId::from(node.id());
-        // `X` in `<S as Trait>::X` belongs to the trait, so no name in scope can be meant.
+        if let Some(found) = self.assoc_type(context, node)? {
+            return Ok(Some(match found {
+                Ok(target) => TypeUse::Linked(TypeRelation::Ordinary {
+                    source,
+                    target: target.into(),
+                }),
+                Err(cause) => TypeUse::Unresolved(UnresolvedType {
+                    source: UnresolvedTypeSource::Ordinary(source),
+                    path: node.path.clone(),
+                    cause,
+                }),
+            }));
+        }
+        // `X` in `<Vec<u8>>::X` belongs to that type, so no name in scope can be meant.
         let relation = match node.qualifier {
             Some(_) => None,
             None => self.resolve_ordinary_source(context, source, &node.path)?,
@@ -350,6 +378,11 @@ impl<'a> TypeRelationResolver<'a> {
                 }
                 _ => return Ok(Cause::NeedsTypes),
             };
+            if let (Some(SelfScopeOwnerId::Impl(id)), TypeNode::Named(node)) = (scope, named)
+                && let Some(Err(cause)) = self.assoc_type(context.within(id.into()), node)?
+            {
+                return Ok(cause);
+            }
             return match named {
                 TypeNode::Named(node) if node.path.first().is_none_or(|name| name != "Self") => {
                     self.explain(
@@ -407,15 +440,18 @@ impl<'a> TypeRelationResolver<'a> {
         source: OrdinaryTypeSourceId,
     ) -> Result<Option<TypeRelation>, SynParserError> {
         // The header is read in the scope of the impl: a method may have a parameter with the same name.
-        let header = ResolutionContext {
-            resolution_context_owner: GenericParamOwnerId::from(id).into(),
-            ..context
+        let header = context.within(id.into());
+        let TypeNode::Named(node) = self.type_node(self.impl_node(id)?.self_type)? else {
+            return Ok(None);
         };
-        match self.type_node(self.impl_node(id)?.self_type)? {
-            TypeNode::Named(node) if node.qualifier.is_none() && !is_self(&node.path) => {
-                self.resolve_named(header, source, &node.path)
-            }
-            _ => Ok(None),
+        // `impl Tr for <u8 as Other>::Out`
+        if let Some(found) = self.assoc_type(header, node)? {
+            let target = found.ok().map(OrdinaryTypeTargetId::from);
+            return Ok(target.map(|target| TypeRelation::Ordinary { source, target }));
+        }
+        match node.qualifier.is_none() && !is_self(&node.path) {
+            true => self.resolve_named(header, source, &node.path),
+            false => Ok(None),
         }
     }
 
@@ -817,6 +853,45 @@ impl<'a> TypeRelationResolver<'a> {
         }
     }
 
+    /// The trait that the path of `id` is linked to.
+    pub(super) fn linked_trait(
+        &self,
+        context: ResolutionContext,
+        id: TraitRefId,
+    ) -> Result<Option<TraitNodeId>, SynParserError> {
+        let TypeNode::TraitRef(node) = self.type_node(id)? else {
+            return Err(SynParserError::InternalState(format!(
+                "{id} is the ID of a trait reference, and its node is not one"
+            )));
+        };
+        if self.param_at_start(context, &node.path).is_some() {
+            return Ok(None);
+        }
+        self.resolve_path_target(context, &node.path, |candidate| match candidate {
+            AnyNodeId::Trait(id) => Some(id),
+            _ => None,
+        })
+    }
+
+    /// The target that has the trait `id`, this one or the library, and where the trait stands in it.
+    pub(super) fn home_of(
+        &self,
+        id: TraitNodeId,
+    ) -> Result<(&Self, ResolutionContext), SynParserError> {
+        for resolver in [Some(self), self.library].into_iter().flatten() {
+            if let Some(module) = resolver.containing_module(id.as_any()) {
+                let context = ResolutionContext {
+                    resolution_context_owner: GenericParamOwnerId::from(id).into(),
+                    containing_module: Some(module),
+                };
+                return Ok((resolver, context));
+            }
+        }
+        Err(SynParserError::InternalState(format!(
+            "trait {id} is in no module of this target or the library"
+        )))
+    }
+
     fn containing_module(&self, owner: AnyNodeId) -> Option<ModuleNodeId> {
         if let Ok(module_id) = ModuleNodeId::try_from(owner) {
             return Some(module_id);
@@ -842,17 +917,24 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    /// The generic parameters that `context` may name: its own, and those of the `impl` or `trait` around it.
+    /// What can declare the generic parameters that `context` may name: itself, then the `impl` or `trait` around it.
+    pub(super) fn generic_owners(
+        &self,
+        context: ResolutionContext,
+    ) -> impl Iterator<Item = GenericParamOwnerId> + use<> {
+        let user = context.resolution_context_owner;
+        let around = self.associated_owner_for_scope_owner(user);
+        let around = around.map(|owner| self.generic_owner_for_associated_owner(owner));
+        user.generic_owner().into_iter().chain(around)
+    }
+
     fn generic_params_in_scope(
         &self,
         context: ResolutionContext,
     ) -> impl Iterator<Item = &'a GenericParamNode> {
-        let user = context.resolution_context_owner;
-        let around = self.associated_owner_for_scope_owner(user);
-        let around = around.map(|owner| self.generic_owner_for_associated_owner(owner));
-        let owners = user.generic_owner().into_iter().chain(around);
-        let params = owners.filter_map(|owner| self.index.params_of_owner.get(&owner));
-        params.flat_map(|params| params.iter())
+        let owners = self.generic_owners(context);
+        let generics = owners.filter_map(|owner| self.index.generics.get(&owner));
+        generics.flat_map(|generics| generics.params.iter())
     }
 
     /// The type parameter that `path` starts with. As in rustc, a parameter hides the modules, types and traits
@@ -862,7 +944,14 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         path: &[String],
     ) -> Option<TypeGenericParamNodeId> {
-        let name = path.first()?;
+        self.param_named(context, path.first()?)
+    }
+
+    pub(super) fn param_named(
+        &self,
+        context: ResolutionContext,
+        name: &str,
+    ) -> Option<TypeGenericParamNodeId> {
         let mut params = self.generic_params_in_scope(context);
         params.find_map(|param| match &param.kind {
             GenericParamKind::Type { name: found, .. } if found == name => {
@@ -926,7 +1015,7 @@ impl<'a> TypeRelationResolver<'a> {
     }
 
     /// The item that gives `Self` its meaning in `owner`.
-    fn self_scope(&self, owner: TypeResolutionScopeOwnerId) -> Option<SelfScopeOwnerId> {
+    pub(super) fn self_scope(&self, owner: TypeResolutionScopeOwnerId) -> Option<SelfScopeOwnerId> {
         match self.associated_owner_for_scope_owner(owner) {
             Some(AssociatedItemOwnerId::Trait(id)) => Some(id.into()),
             Some(AssociatedItemOwnerId::Impl(id)) => Some(id.into()),
@@ -934,7 +1023,7 @@ impl<'a> TypeRelationResolver<'a> {
         }
     }
 
-    fn impl_node(&self, id: ImplNodeId) -> Result<&'a ImplNode, SynParserError> {
+    pub(super) fn impl_node(&self, id: ImplNodeId) -> Result<&'a ImplNode, SynParserError> {
         self.index
             .impls
             .get(&id)
@@ -1893,13 +1982,14 @@ pub fn resolve_types_of_trees(
 ) -> Result<Vec<TypeRelationReport>, SynParserError> {
     let index = GraphIndex::new(graph);
     let library = graph.library_tree(trees);
-    let names = library.map(|library| ModuleNames::new(&index, library, None));
+    let library = library.map(|library| TypeRelationResolver::new(&index, library, None));
     trees
         .iter()
-        .map(|tree| {
-            let is_library = library.is_some_and(|library| library.root() == tree.root());
-            let library = names.as_ref().filter(|_| !is_library);
-            TypeRelationResolver::new(&index, tree, library).resolve_type_relations()
+        .map(|tree| match &library {
+            Some(library) if library.tree.root() == tree.root() => library.resolve_type_relations(),
+            library => {
+                TypeRelationResolver::new(&index, tree, library.as_ref()).resolve_type_relations()
+            }
         })
         .collect()
 }

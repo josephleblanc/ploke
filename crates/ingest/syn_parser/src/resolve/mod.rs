@@ -1,3 +1,4 @@
+mod assoc_types;
 mod error;
 pub mod id_resolver;
 mod logging;

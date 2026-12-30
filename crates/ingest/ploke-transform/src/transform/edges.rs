@@ -135,8 +135,8 @@ pub(super) fn transform_type_impls(
                 let items = items_of.entry(*source).or_default();
                 items.push(AnyNodeId::from(*target));
             }
-            // `impl<T> Trait for T`
-            OrdinaryTypeTargetId::GenericParam(_) => {}
+            // `impl<T> Trait for T` and `impl Trait for <u8 as Other>::Out`
+            OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_) => {}
         }
     }
     for imple in impls {

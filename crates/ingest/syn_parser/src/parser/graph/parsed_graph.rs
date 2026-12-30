@@ -9,7 +9,8 @@ use crate::{
         PruningResult, TreeRelation,
         module_files::ModuleFiles,
         module_tree::{ModuleTree, PathNormalize},
-        unresolved::{GraphIndex, ModuleNames},
+        type_resolution_v2::TypeRelationResolver,
+        unresolved::GraphIndex,
     },
 };
 use std::{
@@ -363,9 +364,9 @@ impl ParsedCodeGraph {
             Some(place) => {
                 let mut library = trees.remove(place);
                 library.link_imports(&index, None)?;
-                let names = ModuleNames::new(&index, &library, None);
+                let resolver = TypeRelationResolver::new(&index, &library, None);
                 for tree in &mut trees {
-                    tree.link_imports(&index, Some(&names))?;
+                    tree.link_imports(&index, Some(&resolver))?;
                 }
                 trees.insert(place, library);
             }
