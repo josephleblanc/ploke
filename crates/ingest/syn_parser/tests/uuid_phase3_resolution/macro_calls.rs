@@ -100,7 +100,9 @@ pub(super) fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)
         .map(|call| {
             let gap = match &call.outcome {
                 CallOutcome::Expanded => None,
-                CallOutcome::ExpandedForFirstMount | CallOutcome::ExpandedUnsure => {
+                CallOutcome::ExpandedForFirstMount
+                | CallOutcome::ExpandedUnsure
+                | CallOutcome::ExpandedVersionGuess => {
                     panic!("{:?} is {:?}", call.path, call.outcome)
                 }
                 CallOutcome::Gap(gap) => Some(gap.clone()),

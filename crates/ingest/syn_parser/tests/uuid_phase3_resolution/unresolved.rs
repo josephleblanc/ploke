@@ -106,7 +106,7 @@ pub fn sized<const N: usize>(_: Sized<N>) {}
         ("N", "const parameter"),
         ("Nowhere", "not found"),
         ("Option", "other crate"),
-        ("Self", "needs types"),
+        ("Self", "trait `Self`"),
         ("Self::Unit", "needs types"),
         ("T::Unit", "needs types"),
         ("Thing", "other crate"),
