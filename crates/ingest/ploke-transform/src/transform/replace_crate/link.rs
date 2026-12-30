@@ -16,7 +16,8 @@ mod code;
 use super::*;
 #[cfg(feature = "body_uses")]
 use crate::schema::body_uses::{
-    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema,
+    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema, OpenCodeAtSchema,
+    OpenCodeTotalSchema,
 };
 
 use crate::schema::packages::{
@@ -36,6 +37,10 @@ pub(super) const LINK_TABLES: &[&str] = &[
     BodyOutsideSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
     BodyOutsideUserSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    OpenCodeAtSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    OpenCodeTotalSchema::SCHEMA.relation,
 ];
 
 /// The tables with what a crate names of others.
@@ -575,7 +580,7 @@ enum Gap {
     InsideItem(Uuid),
     /// The type has no such item of its own that others can see, so it is one of a trait.
     #[cfg(feature = "body_uses")]
-    OfTrait(Uuid),
+    OfTrait(Item),
     OtherKind(Uuid),
     /// Several items fit.
     Ambiguous,
@@ -596,7 +601,7 @@ impl Gap {
             Self::MaybeFromMacro(path) => ("MaybeFromMacro", Some(path), None),
             Self::InsideItem(id) => ("InsideItem", None, Some(id)),
             #[cfg(feature = "body_uses")]
-            Self::OfTrait(id) => ("OfTrait", None, Some(id)),
+            Self::OfTrait(item) => ("OfTrait", None, Some(item.id)),
             Self::OtherKind(id) => ("OtherKind", None, Some(id)),
             Self::Ambiguous => ("Ambiguous", None, None),
             Self::Circle(path) => ("Circle", Some(path), None),
@@ -698,6 +703,9 @@ impl Lookup<'_> {
         };
         let package = match self.packages.named(user, name) {
             Ok(package) => package,
+            #[cfg(feature = "body_uses")]
+            Err(Gap::StandardLibrary(_)) => return Ok(Err(code::in_std(path))),
+            #[cfg(not(feature = "body_uses"))]
             Err(Gap::StandardLibrary(_)) => {
                 let path = BTreeSet::from([path.to_vec()]);
                 return Ok(Err(Gap::StandardLibrary(path)));
@@ -712,6 +720,10 @@ impl Lookup<'_> {
         };
         for (at, name) in names.iter().enumerate() {
             let rest = &names[at + 1..];
+            #[cfg(feature = "body_uses")]
+            if let ("*", [item]) = (&name[..], rest) {
+                return self.in_traits((package, module), item);
+            }
             let offers = &self.offers[&package];
             let offered = offers.names.get(&module).and_then(|all| all.get(name));
             let (mut items, mut outside) = (BTreeSet::new(), Vec::new());
@@ -728,6 +740,11 @@ impl Lookup<'_> {
                 && let Some(item) = items.first()
             {
                 if item.table != "module" {
+                    // `use other::Mode::*` brings in no traits.
+                    #[cfg(feature = "body_uses")]
+                    if rest[0] == "*" {
+                        return Ok(Err(Gap::NotExported(path.join("::"))));
+                    }
                     #[cfg(feature = "body_uses")]
                     if let (true, [name]) = (self.names.with_members, rest) {
                         return Ok(self.offers[&package].member(item, name));

@@ -267,6 +267,41 @@ pub(super) fn known() -> &'static Known {
     &KNOWN
 }
 
+/// As [`Impls::is_beside_type`], from the list that ploke has without a record.
+pub fn is_beside_type(path: &[String], count: usize) -> Option<bool> {
+    known().path_beside_type(path, count)
+}
+
+/// Whether `path` in the standard library is a trait with a method or const `name`. `None` if ploke does not know the path.
+pub fn is_in_std_trait(path: &[String], name: &str) -> Option<bool> {
+    let known = known();
+    match known.trait_at(path) {
+        Some(id) => Some(known.declares_item(id, name)),
+        None => (known.type_at(path).is_some() || known.is_no_trait(path)).then_some(false),
+    }
+}
+
+/// The items `name` of the traits that `use module::*` brings in, for a module of the standard library. `None` if ploke does
+/// not know which traits it has.
+pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<String>>> {
+    let known = known();
+    let traits = match module {
+        // The last one has all that the others have.
+        [_, prelude, _] if prelude == "prelude" => known.prelude_traits(Edition::E2024),
+        _ => known.traits_in(module)?,
+    };
+    let ids = traits.into_iter().filter_map(|key| match key {
+        TraitKey::Std(id) => Some(id),
+        _ => None,
+    });
+    let ids = ids.filter(|id| known.declares_item(*id, name));
+    let paths = ids.map(|id| {
+        let path = format!("std::{}::{name}", known.trait_of(id).path);
+        path.split("::").map(str::to_string).collect()
+    });
+    Some(paths.collect())
+}
+
 /// What the source of the standard library says, for one toolchain and target.
 pub struct StdRecord(pub(super) Known);
 
@@ -1027,7 +1062,9 @@ impl Known {
             return Some(traits.map(TraitKey::Std).collect());
         }
         let traits = match Self::canonical(path)?.as_str() {
-            "io::prelude" => &["io::Read", "io::Write", "io::Seek", "io::BufRead"][..],
+            // At the root there are only modules, macros and built-in types.
+            "" => &[][..],
+            "io::prelude" => &["io::Read", "io::Write", "io::Seek", "io::BufRead"],
             _ => return None,
         };
         let traits = traits
@@ -1036,8 +1073,13 @@ impl Known {
         Some(traits.collect())
     }
 
+    pub(super) fn path_beside_type(&self, path: &[String], count: usize) -> Option<bool> {
+        let is_std = matches!(path.first()?.as_str(), "std" | "core" | "alloc");
+        is_std.then(|| path.len() == count + 1 && self.is_beside_type(&path[1..]))
+    }
+
     /// Whether the module with the name of a built-in type has the next name of `path`: `["str", "from_utf8"]`.
-    pub(super) fn is_beside_type(&self, path: &[String]) -> bool {
+    fn is_beside_type(&self, path: &[String]) -> bool {
         let [module, name, ..] = path else {
             return false;
         };
@@ -1297,6 +1339,11 @@ impl Known {
     pub(super) fn method(&self, id: StdId, name: &str) -> Option<usize> {
         let mut methods = self.traits[id.0 as usize].methods.iter();
         methods.position(|method| method.name == name)
+    }
+
+    fn declares_item(&self, id: StdId, name: &str) -> bool {
+        let mut consts = self.traits[id.0 as usize].consts.iter();
+        self.method(id, name).is_some() || consts.any(|own| own.name == name)
     }
 
     pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
