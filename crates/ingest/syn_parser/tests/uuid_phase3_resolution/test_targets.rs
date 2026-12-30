@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ploke_core::IdTrait;
+use ploke_core::{IdTrait, ItemKind};
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphNode;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, PrimaryNodeId};
@@ -182,7 +182,7 @@ fn a_target_that_cannot_be_read_is_left_out_unless_it_is_a_product() {
         }
     }
 
-    for product in ["src/unused.rs", "src/main.rs", "src/bin/tool.rs"] {
+    for product in ["src/lib.rs", "src/main.rs", "src/bin/tool.rs"] {
         let error = parse(&[library, good, common, (product, broken)]).map(|_| ());
         let Err(SynParserError::PartialParsing { errors, .. }) = error else {
             panic!("{product}: {error:?}");
@@ -806,17 +806,21 @@ fn a_name_behind_a_qualifier_is_not_looked_up_in_scope() {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types resolve");
     let ordinary = reports[0].relations.iter().filter_map(|link| match link {
-        TypeRelation::Ordinary { source, .. } => {
+        TypeRelation::Ordinary { source, target } => {
             let mut types = graph.type_graph().iter();
-            types.find(|node| node.id().uuid() == source.uuid())
+            let node = types.find(|node| node.id().uuid() == source.uuid());
+            Some((node.expect("the type is in the graph"), target.kind()))
         }
         _ => None,
     });
-    let names: Vec<_> = ordinary
-        .map(|node| match node {
-            TypeNode::Named(node) => node.path.join("::"),
+    let mut names: Vec<_> = ordinary
+        .map(|(node, kind)| match node {
+            TypeNode::Named(node) => (node.path.join("::"), kind),
             other => panic!("a link that starts at {other:?}"),
         })
         .collect();
-    assert_eq!(names, ["S"]);
+    names.sort_by(|(a, _), (b, _)| a.cmp(b));
+    // Not the parameter `T`.
+    let expected = [("S", ItemKind::GenericParam), ("T", ItemKind::AssocType)];
+    assert_eq!(names, expected.map(|(name, kind)| (name.to_string(), kind)));
 }

@@ -15,6 +15,14 @@ pub(super) fn parse(
     parse_at("", edition, files)
 }
 
+/// All nodes and links but the calls, without what depends on the text around them.
+pub(super) fn nodes(graph: &ParsedCodeGraph) -> String {
+    let mut graph = graph.graph.clone();
+    graph.macro_calls.clear();
+    let nodes = serde_json::to_value(&graph).expect("json");
+    serde_json::to_string_pretty(&without_places(nodes)).expect("json")
+}
+
 /// `below`: a way from the folder of the package to itself.
 fn parse_at(
     below: &str,
@@ -100,7 +108,9 @@ pub(super) fn outcomes(graph: &ParsedCodeGraph) -> Vec<(String, Option<CallGap>)
         .map(|call| {
             let gap = match &call.outcome {
                 CallOutcome::Expanded => None,
-                CallOutcome::ExpandedForFirstMount | CallOutcome::ExpandedUnsure => {
+                CallOutcome::ExpandedForFirstMount
+                | CallOutcome::ExpandedUnsure
+                | CallOutcome::ExpandedVersionGuess => {
                     panic!("{:?} is {:?}", call.path, call.outcome)
                 }
                 CallOutcome::Gap(gap) => Some(gap.clone()),
@@ -299,7 +309,9 @@ wrap! { fn wrapped() {} }
     assert_eq!(made_text("doubled"), "fn doubled() {}");
     for call in calls {
         let mut macros = graph.macros().iter();
-        let definition = macros.find(|node| Some(node.id) == call.definition);
+        let used = call.definition.as_ref().expect("a macro");
+        let definition =
+            macros.find(|node| node.id == used.id && node.tracking_hash == Some(used.hash));
         assert_eq!(definition.map(|node| &node.name), call.path.last());
     }
     // The text is only kept for what is not in the file.
@@ -345,12 +357,6 @@ fn calls_make_items_wherever_items_can_stand() {
             for name in ["m", "nested"] {
                 let made = format!("{rules}{before}{name}! {{ {items} }}{after}\n");
                 let made = parse(edition, &[("lib.rs", &made)]).expect("parses");
-                let nodes = |graph: &ParsedCodeGraph| {
-                    let mut graph = graph.graph.clone();
-                    graph.macro_calls.clear();
-                    let nodes = serde_json::to_value(&graph).expect("json");
-                    serde_json::to_string_pretty(&without_places(nodes)).expect("json")
-                };
                 let (written, made) = (nodes(&written), nodes(&made));
                 assert_eq!(written, made, "{edition}: {before} {name}!");
             }
@@ -442,7 +448,10 @@ fn an_item_that_an_attribute_macro_renames_can_be_made_twice() {
             .collect();
         assert_eq!(
             gaps,
-            [("rename::with".to_string(), Some(CallGap::Attribute))],
+            [
+                ("rename::with".to_string(), Some(CallGap::NotFound)),
+                ("rename::with".to_string(), Some(CallGap::NotFound)),
+            ],
             "{edition}"
         );
     }
@@ -524,7 +533,7 @@ one! { a }
                 CallOutcome::Gap(CallGap::Definition(_)) => "definition",
                 CallOutcome::Gap(CallGap::Call(_)) => "call",
                 CallOutcome::Gap(CallGap::Items(_)) => "items",
-                CallOutcome::Gap(CallGap::Attribute) => "attribute",
+                CallOutcome::Gap(CallGap::NotFound) => "not found",
                 CallOutcome::Gap(CallGap::TooDeep(128)) => "too deep",
                 CallOutcome::Gap(CallGap::TooLarge(_)) => "too large",
                 other => panic!("{name}: {other:?}"),
@@ -542,9 +551,90 @@ one! { a }
         "no_items: items",
         "one: call",
         "one: not sure",
-        "wasm_bindgen: attribute",
+        "wasm_bindgen: not found",
     ];
     assert_eq!(gaps, expected);
+}
+
+/// rustc refuses the definition too: an expression could take the `+`.
+#[test]
+fn a_macro_with_a_wrong_matcher_is_not_expanded() {
+    let lib = "macro_rules! sum { ($a:expr + $b:expr) => { fn wrong() {} } }\nsum! { 1 + 2 }\n";
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let reason = "`$a` has the kind Expr2021, which `+` must not follow";
+    let gap = CallOutcome::Gap(CallGap::Definition(reason.to_string()));
+    let outcomes: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| &call.outcome)
+        .collect();
+    assert_eq!(outcomes, [&gap]);
+    assert!(functions(&graph).is_empty());
+}
+
+/// `c"x"` is one token only since edition 2021, and `syn` 1 stops the program at it. What is given to a macro is no Rust
+/// yet, and rustc reads two tokens there.
+#[test]
+fn a_c_string_is_an_error_in_edition_2015() {
+    let wrong = [
+        "fn f() { g(c\"x\"); }",
+        "fn f() { if !(g(cr#\"x\"#)) {} }",
+        "fn f(a: bool) { if !a { g(c\"x\"); } }",
+        "const C: &'static T = c\"x\";",
+        "#![doc = c\"x\"]",
+        // Only `syn` 2 reads the function, and it would take the string too
+        "fn f<'a>() -> impl Send + use<'a> { c\"x\" }",
+    ];
+    for line in wrong {
+        let error = parse("2015", &[("lib.rs", &format!("\n{line}\n"))]).expect_err(line);
+        let error = error.to_string();
+        assert!(error.contains("needs edition 2021 or later"), "{error}");
+        assert!(error.contains("src/lib.rs:2)"), "{error}");
+    }
+    let lib = "macro_rules! drop { ($($t:tt)*) => {} }\ndrop!(c\"x\");\n\
+        macro_rules! keep { ($t:expr) => { fn f() { $t; } } }\nkeep!(c\"x\");\n";
+    let graph = parse("2015", &[("lib.rs", lib)]).expect("parses");
+    let outcomes: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| &call.outcome)
+        .collect();
+    assert_eq!(outcomes[0], &CallOutcome::Expanded);
+    let CallOutcome::Gap(CallGap::Items(reason)) = outcomes[1] else {
+        panic!("{outcomes:?}");
+    };
+    assert!(reason.contains("needs edition 2021 or later"), "{reason}");
+}
+
+/// The stable rustc refuses the definition, though the call needs only its first rule.
+#[test]
+fn a_macro_with_unstable_syntax_is_not_expanded() {
+    let rules = [
+        (
+            "($($i:ident)*) => { const N: usize = ${count($i)}; }",
+            "`${count($i)}`",
+        ),
+        (
+            "($i:ident) => { macro_rules! inner { ($$x:ident) => {} } }",
+            "`$$`",
+        ),
+        ("($g:guard) => {}", "`$g:guard`"),
+        ("attr() () => {}", "a rule `attr`"),
+        ("derive() () => {}", "a rule `derive`"),
+    ];
+    for (rule, named) in rules {
+        let lib = format!("macro_rules! m {{ () => {{ fn wrong() {{}} }}; {rule} }}\nm! {{}}\n");
+        let graph = parse("2021", &[("lib.rs", &lib)]).expect("parses");
+        let reason = format!("{named} in a definition is unstable");
+        let gap = CallOutcome::Gap(CallGap::Definition(reason));
+        let outcomes: Vec<_> = graph
+            .macro_calls()
+            .iter()
+            .map(|call| &call.outcome)
+            .collect();
+        assert_eq!(outcomes, [&gap]);
+        assert!(functions(&graph).is_empty());
+    }
 }
 
 /// The names of the functions, and the calls that have an outcome of this kind.
@@ -780,7 +870,11 @@ fn a_definition_under_an_attribute_macro_is_not_sure() {
         let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
         let calls = graph.macro_calls().iter();
         let outcomes: Vec<_> = calls.map(|call| (&*call.path[0], &call.outcome)).collect();
+        // The package `rustversion` is not in the manifest.
+        let attribute = ("rustversion", &CallOutcome::Gap(CallGap::NotFound));
         let expected = [
+            attribute,
+            attribute,
             ("make", &CallOutcome::ExpandedUnsure),
             ("own", &CallOutcome::Expanded),
         ];
@@ -850,7 +944,7 @@ fn a_renamed_item_can_stand_next_to_the_other_one_in_a_call() {
         let lib = format!("struct S;\nmacro_rules! m {{ () => {{ {rule} }} }}\n{call}\n");
         for edition in ["2015", "2021"] {
             let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
-            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let renamed = ("rename::with".to_string(), Some(CallGap::NotFound));
             let expected = [("m".to_string(), None), renamed];
             assert_eq!(outcomes(&graph), expected, "{edition} {lib}");
         }
@@ -945,7 +1039,7 @@ fn a_call_under_an_attribute_macro_is_a_gap() {
             names(&["lib.rs crate::own"]),
             "{edition}"
         );
-        let gap = |name: &str| (format!("rustversion::{name}"), Some(CallGap::Attribute));
+        let gap = |name: &str| (format!("rustversion::{name}"), Some(CallGap::NotFound));
         let expected = [("own".to_string(), None), gap("before"), gap("since")];
         assert_eq!(outcomes(&graph), expected, "{edition}");
     }
@@ -970,7 +1064,7 @@ fn a_renamed_item_can_be_made_after_a_written_one() {
         );
         for edition in ["2015", "2021"] {
             let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
-            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let renamed = ("rename::with".to_string(), Some(CallGap::NotFound));
             let expected = [
                 ("m".to_string(), None),
                 ("m".to_string(), None),

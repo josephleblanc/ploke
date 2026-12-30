@@ -1,6 +1,7 @@
 //! Each variant of the enums that the parser fills in occurs in `fixture_lamps`, where every item has a row
 //! (`uuid_phase2_partial_graphs/nodes/lamps.rs`) and every stored row is checked (`ploke-db`, `source_to_rows`).
 
+use super::macro_calls::parse;
 use crate::common::variants;
 use crate::common::variants::assert_seen;
 use ploke_common::fixtures_crates_dir;
@@ -27,6 +28,7 @@ variants!(relation: SyntacticRelation {
     ModuleImports,
     ReExports: "only `process_export_rels` makes it, and only switched-off tests call that",
     ImportedBy,
+    VariantImportedBy,
     StructField,
     UnionField,
     VariantField,
@@ -61,12 +63,15 @@ variants!(types: TypeNode {
     Macro,
 });
 
+/// A call stays a type of its own only if it cannot be expanded, so no package that compiles has one.
 #[test]
 fn every_kind_of_type() {
     let (graph, _) = linked("fixture_lamps");
+    let lost = parse("2021", &[("lib.rs", "pub type Lost = absent!();")]).expect("parsed");
+    let all = graph.graph.type_graph.iter();
     assert_seen(
         types::LISTED,
-        graph.graph.type_graph.iter().map(types::name),
+        all.chain(&lost.graph.type_graph).map(types::name),
     );
 }
 

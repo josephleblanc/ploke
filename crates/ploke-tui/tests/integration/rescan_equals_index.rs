@@ -1,10 +1,16 @@
-//! After any change, a rescan and a full index each leave the rows that a fresh index would.
+//! After any change, a rescan and a full index each leave the rows that a fresh index would, and keyword search
+//! then finds the same with the same scores. After the next indexing, the vectors are the same too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
+use ploke_core::RetrievalScope;
 use ploke_db::Database;
-use ploke_tui::app_state::scan_paths_for_change_for_test;
+use ploke_tui::app_state::{scan_for_change_for_test, scan_paths_for_change_for_test};
+
+use uuid::Uuid;
 
 use super::search_after_indexing::Indexed;
 
@@ -46,15 +52,25 @@ const DOOMED: &str = "pub enum Doom { Near { days: u8 }, Far }\npub fn doomed() 
 /// Every current row of the code graph. What search derives from it is left out.
 fn graph_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
     let vectors = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
-    let derived = [
-        "bm25_doc_meta",
-        "embedding_set",
-        "active_embedding_set",
-        &vectors,
-    ];
+    let derived = ["bm25_doc_meta", "embedding_set", "active_embedding_set"];
+    rows_of(db, |relation| {
+        !derived.contains(&relation) && !relation.starts_with(&vectors)
+    })
+}
+
+/// The current embeddings, and the tables of the vector index.
+fn vector_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
+    let vectors = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+    let rows = rows_of(db, |relation| relation.starts_with(&vectors));
+    assert_eq!(rows.len(), 4, "{:?}", rows.keys());
+    assert!(rows.values().all(|rows| !rows.is_empty()));
+    rows
+}
+
+fn rows_of(db: &Database, wanted: impl Fn(&str) -> bool) -> BTreeMap<String, BTreeSet<String>> {
     let mut rows = BTreeMap::new();
     for relation in db.relations_vec().expect("relations") {
-        if relation.contains(':') || derived.contains(&relation.as_str()) {
+        if relation.contains(':') || !wanted(&relation) {
             continue;
         }
         let columns = db
@@ -76,13 +92,25 @@ fn graph_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
     rows
 }
 
-fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
+pub(crate) fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
     let (current, expected) = (graph_rows(db), graph_rows(fresh));
     assert!(
         !expected["function"].is_empty(),
         "{label}: the fresh index is empty"
     );
-    for (relation, expected) in &expected {
+    assert_equal(label, &current, &expected);
+}
+
+pub(crate) fn assert_same_vectors(label: &str, db: &Database, fresh: &Database) {
+    assert_equal(label, &vector_rows(db), &vector_rows(fresh));
+}
+
+fn assert_equal(
+    label: &str,
+    current: &BTreeMap<String, BTreeSet<String>>,
+    expected: &BTreeMap<String, BTreeSet<String>>,
+) {
+    for (relation, expected) in expected {
         let current = &current[relation];
         let lost = expected.difference(current).collect::<Vec<_>>();
         let left = current.difference(expected).collect::<Vec<_>>();
@@ -91,6 +119,25 @@ fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
             "{label}: `{relation}` lacks {lost:#?}\nand still has {left:#?}"
         );
     }
+}
+
+/// What keyword search finds for some words, with the bits of the scores. Equal scores come in any order.
+async fn hits(indexed: &Indexed) -> Vec<BTreeSet<(Uuid, u32)>> {
+    let rag = indexed.state.rag.as_ref().expect("rag service");
+    let mut all = Vec::new();
+    for query in [
+        "lamp",
+        "glow",
+        "doomed",
+        "pub fn other",
+        "const u8",
+        "added helper",
+    ] {
+        let hits = rag.search_bm25_strict(query, 1000, RetrievalScope::LoadedWorkspace);
+        let hits = hits.await.expect("keyword search").into_iter();
+        all.push(hits.map(|(id, score)| (id, score.to_bits())).collect());
+    }
+    all
 }
 
 /// Indexes a package, changes it, then compares a rescan and a full index with a fresh index.
@@ -115,6 +162,13 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &rescanned.state.db,
         &fresh.state.db,
     );
+    let expected = hits(&fresh).await;
+    assert!(expected.iter().any(|found| !found.is_empty()), "{label}");
+    // As the app does after a scan.
+    rescanned.index(false).await;
+    assert_eq!(hits(&rescanned).await, expected, "{label}, rescan");
+    let (now, new) = (&rescanned.state.db, &fresh.state.db);
+    assert_same_vectors(&format!("{label}, rescan"), now, new);
 
     reindexed.index(true).await;
     assert_same_rows(
@@ -122,6 +176,9 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &reindexed.state.db,
         &fresh.state.db,
     );
+    assert_eq!(hits(&reindexed).await, expected, "{label}, full index");
+    let (now, new) = (&reindexed.state.db, &fresh.state.db);
+    assert_same_vectors(&format!("{label}, full index"), now, new);
 }
 
 fn write(root: &Path, file: &str, text: &str) {
@@ -256,4 +313,53 @@ async fn the_package_was_renamed() {
         write(root, "Cargo.toml", &manifest.replace("lamps", "lanterns"));
     })
     .await;
+}
+
+/// Both scans want what is known of `lamps_pkg`, and both read `house` for the macro that it uses.
+#[test]
+fn two_scans_at_the_same_time_end_and_leave_the_rows_of_a_fresh_index() {
+    let lamps = |bulb: &str| {
+        format!(
+            "#[macro_export]\nmacro_rules! lamp {{ ($name:ident) => {{\n\
+             pub fn $name() -> &'static str {{ \"{bulb}\" }} }} }}\n"
+        )
+    };
+    let house = "lamps_pkg::lamp!(porch);\npub fn door() {}\n";
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    let runtime = builder.worker_threads(4).enable_all().build();
+    let runtime = runtime.expect("a runtime");
+    let indexed = runtime.block_on(Indexed::workspace(&lamps("tungsten"), house));
+    for round in 0..10 {
+        std::fs::write(&indexed.source_file, lamps(&format!("bulb {round}"))).expect("write");
+        let start = Arc::new(Barrier::new(2));
+        let (done, results) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let (state, bus) = (indexed.state.clone(), indexed.event_bus.clone());
+            let (start, done) = (start.clone(), done.clone());
+            runtime.spawn(async move {
+                start.wait();
+                let (tx, _rx) = tokio::sync::oneshot::channel();
+                let result = scan_for_change_for_test(&state, &bus, tx).await;
+                done.send(result).expect("the test waits");
+            });
+        }
+        for _ in 0..2 {
+            match results.recv_timeout(Duration::from_secs(60)) {
+                Ok(result) => result.expect("scan"),
+                Err(error) => {
+                    // Waiting for a scan that hangs would hide the failure.
+                    runtime.shutdown_background();
+                    panic!("round {round}: a scan did not end: {error}");
+                }
+            }
+        }
+        let _inside = runtime.enter();
+        let fresh = indexed.with_new_state();
+        runtime.block_on(fresh.index(true));
+        assert_same_rows(
+            &format!("round {round}"),
+            &indexed.state.db,
+            &fresh.state.db,
+        );
+    }
 }

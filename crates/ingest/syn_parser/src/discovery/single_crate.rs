@@ -16,11 +16,14 @@
 use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use super::build_script::{BuildScript, ScriptGap, absolute};
+use crate::parser::UnreadFile;
+use crate::parser::expand::Dependency;
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -585,6 +588,8 @@ pub struct TargetSpec {
     pub kind: TargetKind,
     pub name: String,
     pub root: PathBuf,
+    /// Of its own table in the manifest, or else of the package.
+    pub edition: cargo_toml::Edition,
 }
 
 /// Optional selector to focus discovery output on one target.
@@ -612,7 +617,8 @@ pub struct CrateContext {
     pub namespace: Uuid,
     /// The absolute path to the crate's root directory (containing Cargo.toml).
     pub root_path: PathBuf,
-    /// List of all `.rs` files found within the crate's source directories.
+    /// List of all `.rs` files found within the crate's source directories. In a parsed graph also those that
+    /// `mod` lines name elsewhere. `MacroCall::included` has the files of `include!`.
     pub files: Vec<PathBuf>,
     /// Enumerated Cargo target roots discovered for this crate.
     pub targets: Vec<TargetSpec>,
@@ -628,6 +634,15 @@ pub struct CrateContext {
         reason = "Useful later for resolving dev dependencies"
     )]
     pub dev_dependencies: DevDependencies,
+    /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
+    /// Discovery has those with a `path`, parsing adds the others.
+    pub library_names: BTreeMap<String, String>,
+    /// The packages that `Cargo.lock` gives for the dependencies, and where they are. `None` before the files are parsed.
+    #[serde(skip)]
+    pub packages: Option<Vec<Dependency>>,
+    /// Files that say which packages the build has and could not be read. Parsing finds them.
+    #[serde(skip)]
+    pub unread_files: Vec<UnreadFile>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
@@ -636,6 +651,8 @@ pub struct CrateContext {
     /// The configuration that decides which items exist.
     #[serde(serialize_with = "ActiveCfg::write_shared")]
     pub cfg: Arc<ActiveCfg>,
+    /// `None` if the package has none.
+    pub build_script: Option<BuildScript>,
     /// Hash of the files this crate is parsed from, taken before parsing them. `None` if this did not come
     /// from discovery or a file could not be read: then nothing is known about whether they changed.
     #[serde(skip)]
@@ -643,6 +660,53 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// How the source names the dependency that has this key in the manifest.
+    pub fn name_in_source(&self, key: &str) -> String {
+        let library = self.library_names.get(key).cloned();
+        library.unwrap_or_else(|| key.replace('-', "_"))
+    }
+
+    /// Adds files that discovery does not list.
+    pub(crate) fn read_also(&mut self, files: impl IntoIterator<Item = PathBuf>) {
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.retain(|file| self.files.binary_search(file).is_err());
+        self.inputs_hash = self.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        self.files.extend(files);
+        self.files.sort();
+        self.files.dedup();
+    }
+
+    /// The hash of all that was read, if `parsed` are the files of an earlier parse, or a part of them. `None` if one of
+    /// them is gone.
+    pub fn inputs_hash_with<'a>(
+        &self,
+        parsed: impl IntoIterator<Item = &'a Path>,
+    ) -> Option<InputsHash> {
+        let listed: BTreeSet<&Path> = self.files.iter().map(PathBuf::as_path).collect();
+        let others = parsed.into_iter().filter(|file| !listed.contains(file));
+        let others: BTreeSet<&Path> = others.collect();
+        match others.is_empty() {
+            true => self.inputs_hash,
+            false => self.inputs_hash?.with_files(others).ok(),
+        }
+    }
+
+    /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a
+    /// variable.
+    pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {
+        if name == "CARGO_MANIFEST_DIR" {
+            return Ok(Some(absolute(&self.root_path).display().to_string()));
+        }
+        match &self.build_script {
+            None => Ok(None),
+            Some(BuildScript::Gap(gap)) => Err(gap),
+            Some(BuildScript::Ran(run)) if name == "OUT_DIR" => {
+                Ok(Some(run.out_dir.display().to_string()))
+            }
+            Some(BuildScript::Ran(run)) => Ok(run.variables.get(name).cloned()),
+        }
+    }
+
     /// The root files of the library and the programs.
     pub fn product_roots(&self) -> impl Iterator<Item = &Path> {
         let products = self
@@ -650,6 +714,13 @@ impl CrateContext {
             .iter()
             .filter(|target| target.kind.is_product());
         products.map(|target| target.root.as_path())
+    }
+
+    /// The edition of the target with this root file.
+    pub fn edition_of(&self, root: &Path) -> cargo_toml::Edition {
+        let mut targets = self.targets.iter();
+        let target = targets.find(|target| target.root == root);
+        target.map_or(self.edition, |target| target.edition)
     }
 
     /// Returns the features of the crate.

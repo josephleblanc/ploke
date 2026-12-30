@@ -12,6 +12,9 @@ what the project does today, then use them to set priorities.
 - [test-baseline.md](test-baseline.md): what passes, what fails and why.
 - [parser-corpus.md](parser-corpus.md): parser results on 936 published crates.
 - [rustc-comparison.md](rustc-comparison.md): which items ploke has and lacks compared with rustc, for 12 crates, and why.
+- [merge-values.md](merge-values.md): which values the tests compare at each stage, and how signatures and links differ from rustc.
+- [merge-reach.md](merge-reach.md): what the answers about links between packages cost in tools and search.
+- [merge-seams.md](merge-seams.md): do the merged parts work together, and what stable rustc refuses that ploke accepted.
 - [ingestion.md](ingestion.md): guide to ingestion and the data model: how it works, the rules, what depends on them, what was deliberate. Read before changing them.
 - [item-identity.md](item-identity.md): how items are identified, owned, stored and looked up (for the owner to check).
 - [compilation-model.md](compilation-model.md): why targets, `cfg` and macros are one problem.

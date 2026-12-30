@@ -6,7 +6,10 @@ use std::time::Instant;
 use crate::{
     app_state::{core::EditProposalStatus, handlers::chat},
     chat_history::MessageKind,
-    tools::{ToolError, ToolErrorCode, ToolName, ToolRetryContext, ToolUiPayload},
+    tools::{
+        ToolError, ToolErrorCode, ToolName, ToolRetryContext, ToolUiPayload,
+        macro_info::{MacroEffects, shown_root},
+    },
     utils::consts::DEBUG_TOOLS,
 };
 
@@ -26,7 +29,7 @@ pub(crate) fn rescan_for_changes_calls_for_test() -> u64 {
 }
 
 pub fn spawn_auto_confirm_edits(state: Arc<AppState>, event_bus: Arc<EventBus>, proposal_id: Uuid) {
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The approval of an edit", async move {
         approve_edits(&state, &event_bus, proposal_id).await;
     });
 }
@@ -227,13 +230,12 @@ async fn apply_ns_edit(
                 })
                 .collect();
 
-            let content = serde_json::json!({
+            let mut content = serde_json::json!({
                 "ok": applied == file_count && file_count > 0,
                 "applied": applied,
                 "partial": applied > 0 && applied < file_count,
                 "results": results_json
-            })
-            .to_string();
+            });
 
             let applied_any = applied > 0;
             let applied_ok = applied == file_count && file_count > 0;
@@ -270,6 +272,7 @@ async fn apply_ns_edit(
             // Non-semantic patch application changes live file content immediately, so the
             // loaded index must be refreshed before follow-up tool calls rely on stale anchors.
             if applied_any {
+                let before = chrono::Utc::now().timestamp_micros();
                 if let Err(error) =
                     rescan_for_changes(state, event_bus, request_id, &applied_paths).await
                 {
@@ -287,7 +290,9 @@ async fn apply_ns_edit(
                     .await;
                     return;
                 }
+                add_macro_effects(state, &mut content, before).await;
             }
+            let content = content.to_string();
 
             let summary = if applied_ok {
                 format!("Applied {} edits across {} files", applied, file_count)
@@ -466,12 +471,11 @@ async fn apply_semantic_edit(
                 })
                 .collect();
 
-            let content = serde_json::json!({
+            let mut content = serde_json::json!({
                 "ok": applied > 0,
                 "applied": applied,
                 "results": results_json
-            })
-            .to_string();
+            });
 
             let applied_ok = applied > 0;
             if applied_ok {
@@ -493,6 +497,7 @@ async fn apply_semantic_edit(
             // Post-apply: trigger a rescan to refresh indexes after semantic edits only,
             // e.g. not after `NsPatch`
             if applied_ok {
+                let before = chrono::Utc::now().timestamp_micros();
                 if let Err(error) =
                     rescan_for_changes(state, event_bus, request_id, &applied_paths).await
                 {
@@ -510,7 +515,9 @@ async fn apply_semantic_edit(
                     .await;
                     return;
                 }
+                add_macro_effects(state, &mut content, before).await;
             }
+            let content = content.to_string();
 
             let ui_payload = ToolUiPayload::new(
                 tool_name,
@@ -687,6 +694,21 @@ async fn finish_rescan_error(
         MessageKind::SysInfo,
     )
     .await;
+}
+
+/// Adds what the edit did to the items that macros make, in any file. `before`: a time before the rescan.
+async fn add_macro_effects(state: &AppState, content: &mut serde_json::Value, before: i64) {
+    let effects = async {
+        let changes = ploke_db::macro_calls::made_changes(&state.db, before)?;
+        let root = shown_root(state).await?;
+        MacroEffects::show(&state.io_handle, changes, &root).await
+    };
+    // The edit is in the file already, so an error here is told beside it
+    content["macro_effects"] = match effects.await {
+        Ok(None) => return,
+        Ok(Some(effects)) => serde_json::json!(effects),
+        Err(error) => serde_json::json!({ "error": error.to_string() }),
+    };
 }
 
 async fn rescan_for_changes(
@@ -1215,7 +1237,7 @@ pub async fn approve_creations(state: &Arc<AppState>, event_bus: &Arc<EventBus>,
     // Post-apply: trigger a rescan to refresh indexes
     let (scan_tx, scan_rx) = tokio::sync::oneshot::channel();
     let changed_paths = file_paths.clone();
-    tokio::spawn({
+    crate::panics::spawn_told("The scan after new files", {
         let state = Arc::clone(state);
         let event_bus = Arc::clone(event_bus);
         async move {

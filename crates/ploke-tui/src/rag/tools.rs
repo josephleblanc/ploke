@@ -368,7 +368,7 @@ Deny:     edit deny {proposal_id}{auto_confirm}"#,
     if editing_cfg.auto_confirm_edits {
         let state2 = Arc::clone(&state);
         let event_bus2 = Arc::clone(&event_bus);
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The approval of an edit", async move {
             approve_edits(&state2, &event_bus2, proposal_id).await;
         });
     }
@@ -758,7 +758,9 @@ pub async fn apply_code_edit_tool(tool_call_params: ToolCallParams) -> Option<Uu
 fn resolve_failed(tool: ToolName, what: &str, error: ploke_db::DbError) -> ToolError {
     match error {
         ploke_db::DbError::MadeByMacro { .. } => {
-            ToolError::new(tool, ToolErrorCode::WrongType, error.to_string())
+            ToolError::new(tool, ToolErrorCode::WrongType, error.to_string()).retry_hint(
+                "Call code_item_edges for this item: `macros.made_by` says which parts of it are written in the call, and where the macro is.",
+            )
         }
         error => ToolError::new(tool, ToolErrorCode::Internal, format!("{what}: {error}")),
     }

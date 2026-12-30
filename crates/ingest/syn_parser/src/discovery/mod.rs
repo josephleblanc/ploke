@@ -1,20 +1,24 @@
+pub(crate) mod build_script;
 pub mod error;
 pub mod single_crate;
 pub mod workspace;
 
 use std::{
-    collections::{HashMap, HashSet, hash_map::Entry},
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use cargo_toml::Manifest;
+use build_script::Wanted;
+pub use build_script::{BuildScript, GapCause, ScriptDoubt, ScriptGap, ScriptRun, Setting};
+use cargo_toml::{Dependency, DepsSet, Manifest, Package, Product};
 pub use error::*;
 use ploke_core::{CrateId, file_hash::InputsHash};
 pub use single_crate::*;
 use single_crate::{
     dependencies_from_cargo_toml, dev_dependencies_from_cargo_toml, features_from_cargo_toml,
 };
+pub(crate) use workspace::workspace_folder;
 pub use workspace::{
     WorkspaceManifestMetadata, locate_workspace_manifest, resolve_workspace_version,
     try_parse_manifest,
@@ -101,8 +105,16 @@ pub fn run_discovery_phase_with_target(
             dependencies,
             dev_dependencies,
             build_script,
-        } = Tables::of(&manifest, package, crate_root_path);
-        let cfg = ActiveCfg::of_package(&features, &dependencies, build_script)?;
+        } = Tables::of(&manifest, package, crate_root_path)?;
+        let cfg = ActiveCfg::of_package(&features, &dependencies)?;
+        let found = workspace_root
+            .is_none()
+            .then(|| workspace_folder(crate_root_path));
+        let builds_in = workspace_root
+            .or(found.as_deref())
+            .unwrap_or(crate_root_path);
+        let (cfg, build_script) =
+            with_script(cfg, build_script, package, crate_root_path, builds_in);
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
@@ -110,10 +122,12 @@ pub fn run_discovery_phase_with_target(
         let benches_path = crate_root_path.join("benches");
         let mut files_set: HashSet<PathBuf> = HashSet::new();
         let mut target_specs =
-            collect_targets_from_cargo_manifest(&manifest, crate_root_path, &crate_name);
+            collect_targets_from_cargo_manifest(&manifest, crate_root_path, package);
 
         for spec in &target_specs {
-            files_set.insert(spec.root.clone());
+            if spec.root.is_file() {
+                files_set.insert(spec.root.clone());
+            }
         }
 
         // --- Walk src/ directory if it exists ---
@@ -226,16 +240,29 @@ pub fn run_discovery_phase_with_target(
 
         // Everything the parse reads. Cargo looks for the workspace in the parent folders.
         let build_file = crate_root_path.join("build.rs");
+        let saved = build_script.as_ref().map(BuildScript::inputs);
         let manifests = crate_root_path
             .ancestors()
             .map(|dir| dir.join("Cargo.toml"));
+        // It chooses the versions of the packages whose macros are used.
+        let lock_file = crate_root_path
+            .ancestors()
+            .map(|dir| dir.join("Cargo.lock"))
+            .find(|path| path.is_file());
         let inputs = manifests
             .chain([build_file])
+            .chain(lock_file)
             .filter(|path| path.is_file())
             .chain(files.iter().cloned())
+            .chain(saved.into_iter().flatten())
             .collect_vec();
-        // An unreadable file makes the parse fail, and that reports it.
+        // An unreadable file makes the parse fail, and that reports it. If the package does not use the file, it is
+        // parsed at each scan.
         let inputs_hash = InputsHash::of_files(inputs.iter().map(PathBuf::as_path)).ok();
+        // Who changes one of these does not change a file of this crate.
+        let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
+        let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
+        let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
         let context = CrateContext {
@@ -247,11 +274,15 @@ pub fn run_discovery_phase_with_target(
             workspace_path: located_workspace_path,
             files, // Clone needed for module mapping below
             targets: target_specs,
-            features,         // Add the parsed features
+            features, // Add the parsed features
+            library_names,
+            packages: None,
+            unread_files: Vec::new(),
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
             cfg: Arc::new(cfg),
+            build_script,
             inputs_hash,
         };
 
@@ -305,39 +336,120 @@ struct Tables {
     features: Features,
     dependencies: Dependencies,
     dev_dependencies: DevDependencies,
-    build_script: bool,
+    /// The file.
+    build_script: Option<PathBuf>,
 }
 
 impl Tables {
-    fn of(manifest: &Manifest, package: &cargo_toml::Package, root: &Path) -> Self {
+    fn of(
+        manifest: &Manifest,
+        package: &cargo_toml::Package,
+        root: &Path,
+    ) -> Result<Self, DiscoveryError> {
         let build_script = match &package.build {
-            Some(cargo_toml::OptionalFile::Flag(false)) => false,
-            Some(cargo_toml::OptionalFile::Path(_)) => true,
-            _ => root.join("build.rs").exists(),
+            Some(cargo_toml::OptionalFile::Flag(false)) => None,
+            Some(cargo_toml::OptionalFile::Path(path)) => Some(root.join(path)),
+            _ => Some(root.join("build.rs")).filter(|path| path.exists()),
         };
-        // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
         let (mut normal, mut dev) = (
             manifest.dependencies.clone(),
             manifest.dev_dependencies.clone(),
         );
-        for target in manifest.target.values().cloned() {
-            normal.extend(target.dependencies);
-            dev.extend(target.dev_dependencies);
+        let mut others = Vec::new();
+        for (key, target) in &manifest.target {
+            let counts = ActiveCfg::has_table(key).map_err(|reason| {
+                let manifest_path = root.join("Cargo.toml");
+                let context = ManifestCtx {
+                    kind: ManifestKind::Crate,
+                    manifest_path,
+                    crate_path: Some(root.to_path_buf()),
+                    content: None,
+                };
+                let reason = format!("`[target.'{key}']`: {reason}");
+                let error = std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+                discovery_error_from_cargo_toml(context, error.into())
+            })?;
+            match counts {
+                true => {
+                    add_up(&mut normal, &target.dependencies);
+                    add_up(&mut dev, &target.dev_dependencies);
+                }
+                false => others.push(target),
+            }
         }
-        Self {
+        // Those for other platforms are only there so that their names are known: code behind the same `cfg` has
+        // them. They ask for nothing here.
+        for target in others {
+            for (known, more) in [
+                (&mut normal, &target.dependencies),
+                (&mut dev, &target.dev_dependencies),
+            ] {
+                for (name, dependency) in more {
+                    let entry = known.entry(name.clone());
+                    entry.or_insert_with(|| dependency.clone());
+                }
+            }
+        }
+        Ok(Self {
             features: features_from_cargo_toml(manifest.features.clone()),
             dependencies: dependencies_from_cargo_toml(normal),
             dev_dependencies: dev_dependencies_from_cargo_toml(dev),
             build_script,
+        })
+    }
+}
+
+/// Adds the dependencies of a table that counts too. Cargo adds the features of all of them.
+fn add_up(known: &mut DepsSet, more: &DepsSet) {
+    for (name, dependency) in more {
+        let Some(entry) = known.get_mut(name) else {
+            known.insert(name.clone(), dependency.clone());
+            continue;
+        };
+        let has_default = dependency.detail().is_none_or(|more| more.default_features);
+        let features = dependency.req_features().iter().cloned();
+        match entry {
+            Dependency::Inherited(known) => known.features.extend(features),
+            known => {
+                let known = known.detail_mut();
+                known.features.extend(features);
+                known.default_features |= has_default;
+            }
         }
     }
 }
 
+/// Reads the saved result of a build script, if there is a script. `builds_in`: the workspace that the package
+/// is built in.
+fn with_script(
+    cfg: ActiveCfg,
+    script: Option<PathBuf>,
+    package: &cargo_toml::Package,
+    root: &Path,
+    builds_in: &Path,
+) -> (ActiveCfg, Option<BuildScript>) {
+    let Some(script) = script else {
+        return (cfg, None);
+    };
+    let wanted = Wanted {
+        name: package.name(),
+        version: package.version(),
+        root,
+        script: &script,
+        features: cfg.features(),
+        triple: cfg.triple(),
+    };
+    let found = wanted.find(builds_in);
+    (cfg.with_script(&found), Some(found))
+}
+
 /// The library of a package that another one depends on, with the features that it is asked for. `files` has
 /// only the root of the library, and nothing says whether the package has changed. `None` if it has no library.
+/// `builds_in`: the workspace of the other one.
 pub(crate) fn library_context(
     root: &Path,
     asked: &AskedFeatures,
+    builds_in: &Path,
 ) -> Result<Option<CrateContext>, DiscoveryError> {
     let manifest_path = root.join("Cargo.toml");
     let manifest = Manifest::from_path(&manifest_path).map_err(|error| {
@@ -354,7 +466,7 @@ pub(crate) fn library_context(
             path: manifest_path,
         });
     };
-    let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package.name());
+    let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package);
     targets.retain(|target| target.kind == TargetKind::Lib);
     let Some(library) = targets.first() else {
         return Ok(None);
@@ -364,8 +476,9 @@ pub(crate) fn library_context(
         dependencies,
         dev_dependencies,
         build_script,
-    } = Tables::of(&manifest, package, root);
-    let cfg = ActiveCfg::of_dependency(&features, &dependencies, build_script, asked)?;
+    } = Tables::of(&manifest, package, root)?;
+    let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
+    let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
     Ok(Some(CrateContext {
         id: CrateId::from_root_path(root),
         name: package.name().to_string(),
@@ -375,13 +488,39 @@ pub(crate) fn library_context(
         workspace_path: None,
         files: vec![library.root.clone()],
         targets,
+        library_names: Default::default(),
+        packages: None,
+        unread_files: Vec::new(),
         features,
         dependencies,
         dev_dependencies,
         edition: package.edition(),
         cfg: Arc::new(cfg),
+        build_script,
         inputs_hash: None,
     }))
+}
+
+/// [`CrateContext::library_names`] for the dependencies with a `path`. The others stay as they are for as long as
+/// `Cargo.lock` does.
+fn local_library_names(
+    root: &Path,
+    normal: &Dependencies,
+    dev: &DevDependencies,
+) -> BTreeMap<String, String> {
+    let all = normal.inner_map().iter().chain(dev.inner_map());
+    let own = all.filter(|(_, spec)| spec.package().is_none());
+    let names = own.filter_map(|(key, spec)| {
+        let manifest = std::fs::read_to_string(root.join(spec.path()?).join("Cargo.toml")).ok()?;
+        let manifest: toml::Table = toml::from_str(&manifest).ok()?;
+        let name = manifest
+            .get("lib")?
+            .get("name")?
+            .as_str()?
+            .replace('-', "_");
+        (name != key.replace('-', "_")).then(|| (key.clone(), name))
+    });
+    names.collect()
 }
 
 pub fn discovery_phase(
@@ -405,94 +544,41 @@ fn file_stem_name(path: &Path, fallback: &str) -> String {
         .to_string()
 }
 
+/// Also those whose file is missing: the parse says so.
 fn collect_targets_from_cargo_manifest(
     manifest: &Manifest,
     crate_root_path: &Path,
-    package_name: &str,
+    package: &Package,
 ) -> Vec<TargetSpec> {
-    let mut target_specs = Vec::new();
-    let lib_name_default = package_name.replace('-', "_");
-
-    if let Some(lib) = &manifest.lib
-        && let Some(rel) = lib.path.as_deref()
-    {
-        let lib_path = crate_root_path.join(rel);
-        if lib_path.is_file() {
-            let name = lib.name.as_deref().unwrap_or(&lib_name_default).to_string();
-            target_specs.push(TargetSpec {
-                kind: TargetKind::Lib,
-                name,
-                root: lib_path,
-            });
-        }
-    }
-
-    for product in &manifest.bin {
-        if let Some(rel) = product.path.as_deref() {
-            let bin_path = crate_root_path.join(rel);
-            if bin_path.is_file() {
-                let name = product.name.as_deref().unwrap_or(package_name).to_string();
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Bin,
-                    name,
-                    root: bin_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.test {
-        if let Some(rel) = product.path.as_deref() {
-            let test_path = crate_root_path.join(rel);
-            if test_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&test_path, "test"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Test,
-                    name,
-                    root: test_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.example {
-        if let Some(rel) = product.path.as_deref() {
-            let example_path = crate_root_path.join(rel);
-            if example_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&example_path, "example"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Example,
-                    name,
-                    root: example_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.bench {
-        if let Some(rel) = product.path.as_deref() {
-            let bench_path = crate_root_path.join(rel);
-            if bench_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&bench_path, "bench"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Bench,
-                    name,
-                    root: bench_path,
-                });
-            }
-        }
-    }
-
-    target_specs
+    let target = |kind: TargetKind, product: &Product, default_path: Option<&str>| {
+        let root = crate_root_path.join(product.path.as_deref().or(default_path)?);
+        let default_name = match kind {
+            TargetKind::Lib => package.name().replace('-', "_"),
+            TargetKind::Bin => package.name().to_string(),
+            TargetKind::Test => file_stem_name(&root, "test"),
+            TargetKind::Example => file_stem_name(&root, "example"),
+            TargetKind::Bench => file_stem_name(&root, "bench"),
+        };
+        Some(TargetSpec {
+            kind,
+            name: product.name.clone().unwrap_or(default_name),
+            root,
+            edition: product.edition.unwrap_or_else(|| package.edition()),
+        })
+    };
+    let library = manifest.lib.iter();
+    let library = library.filter_map(|lib| target(TargetKind::Lib, lib, Some("src/lib.rs")));
+    let others = [
+        (TargetKind::Bin, &manifest.bin),
+        (TargetKind::Test, &manifest.test),
+        (TargetKind::Example, &manifest.example),
+        (TargetKind::Bench, &manifest.bench),
+    ];
+    let others = others.into_iter().flat_map(|(kind, products)| {
+        let products = products.iter();
+        products.filter_map(move |product| target(kind.clone(), product, None))
+    });
+    library.chain(others).collect()
 }
 
 fn collect_rs_files_under(

@@ -4,13 +4,18 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use ploke_mbe::{DefinitionError, Edition, Rules};
+use ploke_mbe::{DefinitionError, Edition, Rules, Toolchain};
+
+use ploke_core::TrackingHash;
 
 use super::Source;
-use crate::parser::nodes::MacroNodeId;
+use crate::parser::nodes::{MacroNodeId, ReadFile};
+
+/// Whose syntax a macro can have. What the stable rustc refuses is a gap.
+const TOOLCHAIN: Toolchain = Toolchain::Stable;
 
 /// Builds of the package that can have different definitions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Builds {
     pub(crate) normal: bool,
     /// With `cfg(test)`.
@@ -77,6 +82,8 @@ struct Inner {
     id: MacroNodeId,
     /// Without `r#`, which does not make it another name.
     name: String,
+    hash: TrackingHash,
+    file: Arc<ReadFile>,
     source: Source,
     rules: Range<usize>,
     builds: Builds,
@@ -90,14 +97,27 @@ impl Definition {
     pub(crate) fn new(
         id: MacroNodeId,
         name: &str,
+        hash: TrackingHash,
+        file: Arc<ReadFile>,
         source: Source,
         rules: Range<usize>,
         builds: Builds,
         marks: Marks,
     ) -> Self {
+        // It can live longer than the file, which has much else in it.
+        let (source, rules) = match source {
+            Source::File(text) => {
+                let text: Arc<str> = text[rules].into();
+                let rules = 0..text.len();
+                (Source::File(text), rules)
+            }
+            made => (made, rules),
+        };
         Self(Arc::new(Inner {
             id,
             name: name.trim_start_matches("r#").to_string(),
+            hash,
+            file,
             source,
             rules,
             builds,
@@ -109,6 +129,15 @@ impl Definition {
 
     pub(super) fn id(&self) -> MacroNodeId {
         self.0.id
+    }
+
+    pub(super) fn hash(&self) -> TrackingHash {
+        self.0.hash
+    }
+
+    /// With the path in its package.
+    pub(super) fn file(&self) -> &ReadFile {
+        &self.0.file
     }
 
     pub(super) fn name(&self) -> &str {
@@ -144,7 +173,7 @@ impl Definition {
         let read = || {
             let tokens = self.0.source.tokens(self.0.rules.clone());
             let tokens = tokens.map_err(|error| error.to_string())?;
-            let rules = Rules::new(tokens, edition);
+            let rules = Rules::for_toolchain(tokens, edition, TOOLCHAIN);
             let rules = rules.map_err(|error: DefinitionError| error.to_string())?;
             Ok(match self.0.marks.calls_own {
                 true => rules.with_own_calls(),
@@ -267,9 +296,18 @@ mod tests {
         test: true,
     };
 
+    use ploke_core::file_hash::FileHash;
+
+    const HASH: TrackingHash = TrackingHash(Uuid::nil());
+
     fn definition(name: &str, builds: Builds) -> Definition {
         let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
-        Definition::new(id, name, Source::File("".into()), 0..0, builds, MARKS)
+        let file = Arc::new(ReadFile {
+            path: "src/lib.rs".into(),
+            hash: FileHash::from_bytes(b""),
+        });
+        let source = Source::File("".into());
+        Definition::new(id, name, HASH, file, source, 0..0, builds, MARKS)
     }
 
     fn is_same(found: Option<Found>, expected: &Definition) -> bool {

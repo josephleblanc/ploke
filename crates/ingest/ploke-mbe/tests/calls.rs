@@ -1,6 +1,8 @@
 //! Calls and what they make. The expected texts are written by hand, and rustc reads each call the same way.
 
-use ploke_mbe::{DefinitionError, Edition, ExpandError, Fragment, PackageIndex, Rules, Tokens};
+use ploke_mbe::{
+    DefinitionError, Edition, ExpandError, Fragment, PackageIndex, Rules, Tokens, Toolchain,
+};
 use syn::Item;
 
 /// The last call in a source that has only `macro_rules!` definitions and calls of them. A call may
@@ -267,6 +269,51 @@ fn macros_that_define_macros() {
     );
 }
 
+/// Everything that a macro or `include!` puts there has the same place, and not only a comment.
+#[test]
+fn an_attribute_in_a_made_definition_is_no_comment() {
+    let source = "($(#[$attr:meta])* $i:ident) => { $(#[$attr])* struct $i; }";
+    let made = Tokens::made(source).expect("tokens");
+    let rules = Rules::new(made, Edition::E2021).expect("a definition");
+    let call = Tokens::lex("#[a] #[b] A", 0..11).expect("tokens");
+    let result = rules.expand(&call, PackageIndex(0)).expect("a result");
+    assert_eq!(words(result.text()), words("#[a] #[b] struct A;"));
+
+    let source = "(/// not asked for\n $i:ident) => { struct $i; }";
+    let made = Tokens::made(source).expect("tokens");
+    let rules = Rules::new(made, Edition::E2021).expect("a definition");
+    let call = Tokens::lex("A", 0..1).expect("tokens");
+    let result = rules.expand(&call, PackageIndex(0)).expect("a result");
+    assert_eq!(words(result.text()), words("struct A;"));
+}
+
+/// It would repeat for ever. rustc: "repetition matches empty token tree".
+#[test]
+fn a_repetition_of_nothing_is_refused() {
+    let rules = |source: &str| {
+        let stream = source.parse().expect("tokens");
+        Rules::new(Tokens::written(stream, source), Edition::E2021).map(drop)
+    };
+    for source in [
+        "($()*) => {}",
+        "($(/// text\n)+) => {}",
+        "($($v:vis)*) => {}",
+        "($($($i:ident)*)*) => {}",
+        "($($($i:ident)? $v:vis)*) => {}",
+    ] {
+        let refused = Err(DefinitionError::RepeatsNothing);
+        assert_eq!(rules(source), refused, "{source}");
+    }
+    for source in [
+        "($(),*) => {}",
+        "($($($i:ident)+)*) => {}",
+        "($($v:vis $i:ident)*) => {}",
+        "($([$($i:ident)*])*) => {}",
+    ] {
+        assert_eq!(rules(source), Ok(()), "{source}");
+    }
+}
+
 #[test]
 fn visibility_can_be_empty() {
     makes(
@@ -288,15 +335,39 @@ fn unstable_syntax_is_named() {
     };
     let unsupported = |text: &str| Err(DefinitionError::Unsupported(text.to_string()));
     assert_eq!(
-        rules("($($i:ident)*) => { ${count($i)} }"),
-        unsupported("${")
+        rules("($($i:ident)*) => { ${length($i)} }"),
+        unsupported("${length($i)}")
     );
-    assert_eq!(rules("($i:ident) => { $$ i }"), unsupported("$$"));
+    assert_eq!(
+        rules("($($i:ident)*) => { ${count($other)} }"),
+        unsupported("${count($other)}")
+    );
+    assert_eq!(rules("($$ i) => {}"), unsupported("$$"));
     let (name, kind) = ("i".to_string(), "thing".to_string());
     assert_eq!(
         rules("($i:thing) => {}"),
         Err(DefinitionError::NoSuchFragment { name, kind })
     );
+    // The stable rustc refuses the definition also if a call needs only the other rule
+    let unstable = |text: &str| Err(DefinitionError::Unstable(text.to_string()));
+    let cases = [
+        ("($($i:ident)*) => { ${count($i)} }", "`${count($i)}`"),
+        (
+            "(a) => {}; ($($i:ident)*) => { $(${index()})* }",
+            "`${index()}`",
+        ),
+        ("($i:ident) => { $$ i }", "`$$`"),
+        ("($g:guard) => {}", "`$g:guard`"),
+        ("attr() () => {}; () => {}", "a rule `attr`"),
+        ("unsafe attr() () => {}; () => {}", "a rule `attr`"),
+        ("() => {}; derive() () => {}", "a rule `derive`"),
+    ];
+    for (source, text) in cases {
+        assert_eq!(rules(source), unstable(text), "{source}");
+        let tokens = Tokens::written(source.parse().expect("tokens"), source);
+        let nightly = Rules::for_toolchain(tokens, Edition::E2021, Toolchain::Nightly);
+        assert!(nightly.is_ok(), "{source}");
+    }
 }
 
 /// What decides later whether an item can be edited.
@@ -344,4 +415,39 @@ fn each_token_says_where_it_was_written() {
             ("}", at("{}") + 1),
         ]
     );
+}
+
+/// For who reads the text, `$crate` says which crate it is. The next macro gets the tokens as they were.
+#[test]
+fn the_text_says_which_crate_is_meant() {
+    let source = "($t:ty, $p:path) => { use $crate::a; use {$crate::b, c}; use $p as q; $crate::m! { x } \
+                  fn f(_: $t) -> impl $crate::T + use<$crate::U> { $crate::é::g(&$crate::X) } struct S; }";
+    let lex = |text: &str| Tokens::lex(text, 0..text.len()).expect("tokens");
+    let rules = Rules::new(lex(source), Edition::E2021).expect("a definition");
+    let inner = Rules::new(lex("() => { u8, $crate::d }"), Edition::E2021);
+    let argument = inner
+        .expect("a definition")
+        .expand(&lex(""), PackageIndex(1));
+    let made = rules.expand(&argument.expect("a list"), PackageIndex(2));
+    let made = made.expect("items");
+    let name = |PackageIndex(number)| (number == 2).then(|| "outer".to_string());
+    let named = made.clone().with_crate_names(name);
+    let expected = "use ::outer::a; use {outer::b, c}; use crate::d as q; ::outer::m! { x } \
+                    fn f(_: u8) -> impl ::outer::T + use< ::outer::U> { ::outer::é::g(& ::outer::X) } struct S;";
+    assert_eq!(words(named.text()), words(expected));
+    assert_eq!(named.clone().with_crate_names(|_| None), made);
+
+    // Each place in the text still leads to its token.
+    let start = |part: &str| named.text().find(part).expect("in the text");
+    for (place, package) in [
+        (start("::outer ::m"), Some(2)),
+        (start("outer ::b"), Some(2)),
+        (start("crate ::d"), Some(1)),
+        (start("m! { x }"), None),
+        (start("struct"), None),
+    ] {
+        assert_eq!(named.crate_at(place), package.map(PackageIndex), "{place}");
+    }
+    let call = start("x }");
+    assert_eq!(named.part(call..call + 1).text(), "x");
 }

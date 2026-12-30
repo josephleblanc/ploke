@@ -3,7 +3,7 @@
 // -- external
 use cozo::{DataValue, Db, MemStorage, Num};
 
-use crate_context::transform_crate_context;
+use crate_context::{transform_build_script, transform_crate_context};
 pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
 // -- from workspace
 use syn_parser::ParsedCodeGraph;
@@ -11,7 +11,7 @@ use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
 use syn_parser::utils::LogStyle;
 
 // ---- local imports ----
@@ -25,14 +25,14 @@ use crate::macro_traits::cozo_span;
 // -- transforms
 use consts::transform_consts;
 use edges::transform_relations;
-use edges::transform_type_impls;
 use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
 use imports::transform_imports;
-use macro_calls::{transform_item_of_call, transform_macro_calls};
+use macro_calls::{ItemsOfCalls, transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
+use packages::{OutsideNames, transform_dependencies, transform_exports};
 use replace_crate::{ParsedRows, compare_crate};
 use statics::transform_statics;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +42,7 @@ use traits::transform_traits;
 use type_alias::transform_type_aliases;
 use type_graph::transform_type_graph_edges;
 use type_node::transform_types;
+use type_users::put_type_users;
 use unions::transform_unions;
 
 mod fields;
@@ -56,7 +57,9 @@ pub use union_crate_masks::{
 mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
-pub use replace_crate::{CrateChange, CrateRows, CrateUpdate, PutRow, remove_crate, rows_of_crate};
+pub use replace_crate::{
+    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, remove_crate, rows_of_crate,
+};
 mod workspace;
 // -- primary nodes --
 mod consts;
@@ -68,20 +71,24 @@ mod imports;
 mod macro_calls;
 mod macros;
 mod module;
+mod packages;
 mod parents;
 mod statics;
 mod structs;
 mod traits;
 mod type_alias;
 mod unions;
+mod unread_items;
 
 // -- types --
 mod type_graph;
 mod type_node;
+mod type_users;
 
 // -- primary node transforms
 use functions::transform_functions;
 use parents::Parents;
+use unread_items::transform_unread_items;
 
 // -- secondary node transformations
 use secondary_nodes::{
@@ -134,7 +141,7 @@ pub fn transform_code_graph(
     transform_macros(db, code_graph.macros, &parents)?;
 
     // Transform imports/reexports
-    transform_imports(db, code_graph.use_statements)?;
+    transform_imports(db, code_graph.use_statements, &parents)?;
 
     // Transform relations
     transform_relations(db, code_graph.relations)?;
@@ -159,25 +166,97 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
-    let parsed = ParsedRows::new()?;
+    let build_script_problem = parsed_graph.build_script_problem();
+    let context = parsed_graph.crate_context.as_ref();
+    let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
+    let unread_items = parsed_graph.graph.unread_items.clone();
+    let unused_files = parsed_graph.unused_files();
+    let parsed = ParsedRows::new(db)?;
     write_graph(&parsed, parsed_graph, trees)?;
-    let mut update = compare_crate(db, parsed)?;
+    let mut update = compare_crate(parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.build_script_problem = build_script_problem;
+    update.change.unread_files = unread_files;
+    update.change.unread_items = unread_items;
+    update.change.unused_files = unused_files;
     Ok(update)
+}
+
+/// The tables that [`write_graph`] has filled after one of its steps. Those that come late or have few rows are in none.
+mod filled {
+    /// What `transform_type_graph_edges` writes, but for `type_use` and `type_contains`, which `put_type_users` reads.
+    pub(super) const BY_TYPE_EDGES: [&str; 11] = [
+        "type_argument",
+        "lifetime_bound",
+        "type_use_associated_type_bound_slot",
+        "type_use_field_slot",
+        "type_use_generic_bound_slot",
+        "type_use_generic_param_bound_slot",
+        "type_use_param_slot",
+        "type_use_trait_super_slot",
+        "type_use_where_bound_slot",
+        "type_use_where_generic_param_bound_slot",
+        "type_use_where_subject_slot",
+    ];
+    pub(super) const BY_CALLS: [&str; 5] = [
+        "included_file",
+        "item_of_call",
+        "macro_call",
+        "macro_gap",
+        "used_macro",
+    ];
+    pub(super) const BY_TYPES: [&str; 14] = [
+        "array_type",
+        "function_type",
+        "impl_trait_type",
+        "inferred_type",
+        "macro_type",
+        "named_type",
+        "never_type",
+        "paren_type",
+        "raw_pointer_type",
+        "reference_type",
+        "slice_type",
+        "trait_object_type",
+        "trait_ref_type",
+        "tuple_type",
+    ];
+    /// Functions, types, traits and impls. They share the tables of parameters.
+    pub(super) const BY_ITEMS: [&str; 16] = [
+        "assoc_const",
+        "assoc_type",
+        "enum",
+        "field",
+        "function",
+        "generic_const",
+        "generic_lifetime",
+        "generic_type",
+        "impl",
+        "method",
+        "param",
+        "struct",
+        "trait",
+        "type_alias",
+        "union",
+        "variant",
+    ];
+    pub(super) const BY_RELATIONS: [&str; 1] = ["syntax_edge"];
 }
 
 /// Hands over the rows of a crate.
 fn write_graph(
-    db: &impl PutRow,
+    db: &ParsedRows,
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut outside = OutsideNames::default();
     let reports = resolve_types_of_trees(&parsed_graph, trees).map_err(|err| {
         TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
     })?;
     for (tree, report) in trees.iter().zip(reports) {
+        outside.add(tree, &report);
         for unresolved in tree.unresolved_imports() {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;
         }
@@ -188,6 +267,9 @@ fn write_graph(
     }
     type_relations.sort_unstable();
     type_relations.dedup();
+    let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
+        TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
+    })?;
 
     let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.
@@ -206,23 +288,40 @@ fn write_graph(
     let gaps = code_graph.macro_calls.iter();
     let gaps = gaps.filter(|call| matches!(call.outcome, CallOutcome::Gap(_)));
     tracing::info!(
-        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, imports and types without a link: {unlinked:?}",
+        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, {} items not read, imports and types without a link: {unlinked:?}",
         crate_context.name,
         type_relations.len(),
         gaps.count(),
         code_graph.foreign_types.len(),
+        code_graph.unread_items.len(),
     );
+
+    let mut items_of_calls = ItemsOfCalls::new();
+    // First, so that an error about another row can name the package.
+    let namespace = crate_context.namespace;
+    tracing::trace!("{}: Starting", "crate_context".log_step());
+    transform_build_script(db, &crate_context, &parsed_graph.undecided_cfgs)?;
+    transform_crate_context(db, crate_context.clone())?;
 
     code_graph.try_for_each_span(|item, span| match item {
         // A call that another one made has that in its own row
         Some(AnyNodeId::MacroCall(_)) | None => Ok(()),
-        Some(item) => transform_item_of_call(db, item, *span),
+        Some(item) => {
+            if let Some(call) = span.call() {
+                items_of_calls.entry(call).or_default().push(item);
+            }
+            transform_item_of_call(db, item, *span)
+        }
     })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
-    transform_type_graph_edges(db, &code_graph)?;
-    transform_macro_calls(db, code_graph.macro_calls)?;
+    transform_type_graph_edges(db, &code_graph, &type_relations)?;
+    db.complete(&filled::BY_TYPE_EDGES)?;
+    transform_macro_calls(db, code_graph.macro_calls, items_of_calls, namespace)?;
+    db.complete(&filled::BY_CALLS)?;
+    transform_unread_items(db, &code_graph.unread_items)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
+    db.complete(&filled::BY_TYPES)?;
     tracing::trace!("{}: Starting", "functions".log_step());
     transform_functions(db, code_graph.functions, &parents)?;
 
@@ -232,10 +331,10 @@ fn write_graph(
     tracing::trace!("{}: Starting", "traits".log_step());
     transform_traits(db, code_graph.traits, &parents)?;
     tracing::trace!("{}: Starting", "impls".log_step());
-    transform_type_impls(db, &code_graph.impls, &type_relations)?;
     transform_impls(db, code_graph.impls, &parents)?;
+    db.complete(&filled::BY_ITEMS)?;
     tracing::trace!("{}: Starting", "modules".log_step());
-    transform_modules(db, code_graph.modules, crate_context.namespace, &parents)?;
+    transform_modules(db, code_graph.modules, namespace, &parents)?;
     tracing::trace!("{}: Starting", "consts".log_step());
     transform_consts(db, code_graph.consts, &parents)?;
     tracing::trace!("{}: Starting", "statics".log_step());
@@ -243,15 +342,20 @@ fn write_graph(
     tracing::trace!("{}: Starting", "macros".log_step());
     transform_macros(db, code_graph.macros, &parents)?;
     tracing::trace!("{}: Starting", "imports".log_step());
-    transform_imports(db, code_graph.use_statements)?;
+    transform_imports(db, code_graph.use_statements, &parents)?;
     tracing::trace!("{}: Starting", "relations".log_step());
     transform_relations(db, code_graph.relations)?;
     transform_relations(db, links)?;
+    db.complete(&filled::BY_RELATIONS)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
+    outside.transform(db)?;
+    put_type_users(db)?;
 
-    tracing::trace!("{}: Starting", "crate_context".log_step());
-    transform_crate_context(db, crate_context)?;
+    if let Some(exports) = exports {
+        transform_exports(db, exports, namespace)?;
+    }
+    transform_dependencies(db, &crate_context)?;
 
     Ok(())
 }
@@ -292,6 +396,23 @@ mod tests {
     use crate::{error::TransformError, schema::create_schema_all};
 
     use super::transform_parsed_graph;
+
+    #[test]
+    fn a_crate_whose_packages_were_not_read_is_refused() {
+        let db = Db::new(MemStorage::default()).expect("a database");
+        db.initialize().expect("an empty database");
+        create_schema_all(&db).expect("the schema");
+        let graphs = test_run_phases_and_collect("fixture_nodes");
+        let mut merged = ParsedCodeGraph::merge_new(graphs).expect("one graph");
+        let tree = merged.build_tree_and_prune().expect("a tree");
+        merged.crate_context.as_mut().expect("the crate").packages = None;
+        let error = transform_parsed_graph(&db, merged, std::slice::from_ref(&tree));
+        let error = error.expect_err("its dependencies would be missing");
+        assert!(
+            error.to_string().contains("were not read"),
+            "another error: {error}"
+        );
+    }
 
     #[test]
     fn test_insert_all() -> Result<(), TransformError> {

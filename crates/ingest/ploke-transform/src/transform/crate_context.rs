@@ -1,10 +1,10 @@
-use ploke_core::file_hash::ParsedHash;
+use ploke_core::file_hash::{InputsHash, ParsedHash};
 use std::path::PathBuf;
 use tracing::instrument;
 
 use syn_parser::discovery::CrateContext;
 
-use crate::schema::crate_node::CrateContextSchema;
+use crate::schema::crate_node::{BuildScriptSchema, CrateContextSchema};
 
 use super::*;
 
@@ -51,7 +51,7 @@ fn process_crate_context(
         (schema.files().to_string(), DataValue::List(cozo_files)),
         (
             schema.inputs_hash().to_string(),
-            stored_inputs_hash(ctx)
+            stored_inputs_hash(ctx.inputs_hash)
                 .map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
         ),
     ]);
@@ -59,9 +59,55 @@ fn process_crate_context(
     Ok(ctx_params)
 }
 
+/// `undecided`: see `ParsedCodeGraph::undecided_cfgs`.
+pub(super) fn transform_build_script(
+    db: &impl PutRow,
+    crate_context: &CrateContext,
+    undecided: &BTreeSet<String>,
+) -> Result<(), TransformError> {
+    let Some(script) = &crate_context.build_script else {
+        return Ok(());
+    };
+    let schema = &BuildScriptSchema::SCHEMA;
+    let run = script.run();
+    let settings = run.into_iter().flat_map(|run| &run.settings);
+    let settings = settings.map(|setting| DataValue::from(setting.to_string()));
+    let output = run.map(|run| cozo_file(&run.output)).transpose()?;
+    let out_dir = run.map(|run| cozo_file(&run.out_dir)).transpose()?;
+    let undecided = undecided.iter().map(|name| cozo_string(name));
+    let row = BTreeMap::from([
+        (
+            schema.id().to_string(),
+            DataValue::Uuid(cozo::UuidWrapper(crate_context.namespace)),
+        ),
+        (schema.state().to_string(), script.kind_str().into()),
+        (
+            schema.problem().to_string(),
+            text_or_null(&script.problem()),
+        ),
+        (
+            schema.settings().to_string(),
+            DataValue::List(settings.collect()),
+        ),
+        (
+            schema.undecided().to_string(),
+            DataValue::List(undecided.collect()),
+        ),
+        (
+            schema.output().to_string(),
+            output.map_or(DataValue::Null, DataValue::from),
+        ),
+        (
+            schema.out_dir().to_string(),
+            out_dir.map_or(DataValue::Null, DataValue::from),
+        ),
+    ]);
+    db.put_row(schema.relation, row)
+}
+
 /// The hash stored with a crate: of its files, and of the code that turned them into rows.
-pub fn stored_inputs_hash(ctx: &CrateContext) -> Option<ParsedHash> {
-    let hash = ctx.inputs_hash?;
+pub fn stored_inputs_hash(inputs: Option<InputsHash>) -> Option<ParsedHash> {
+    let hash = inputs?;
     Some(hash.read_by(env!("INGEST_CODE_HASH")))
 }
 

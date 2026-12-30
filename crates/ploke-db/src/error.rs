@@ -5,6 +5,7 @@
 use std::panic::Location;
 use std::path::PathBuf;
 
+use ploke_core::CallPlace;
 use ploke_core::embeddings::{EmbRelName, HnswRelName};
 use ploke_error::PrettyDebug;
 use serde::Serialize;
@@ -42,6 +43,26 @@ pub enum DbError {
     )]
     BackupLacksTable { path: PathBuf, relation: String },
 
+    #[error(
+        "Saved database '{}' is damaged: {reason}. Index the code again to replace it.", .path.display()
+    )]
+    BackupDamaged { path: PathBuf, reason: String },
+
+    #[error(
+        "Reading the saved database '{}' ended in a panic: {panic}. \
+         It is not known whether the file or ploke is at fault. Index the code again to replace the file.", .path.display()
+    )]
+    BackupPanicked { path: PathBuf, panic: String },
+
+    #[error(
+        "Saved database '{}' has {}, and this version of ploke needs data format {}. \
+         Index the code again to replace it.",
+        .path.display(),
+        .saved.map_or("no data format".to_string(), |saved| format!("data format {saved}")),
+        ploke_transform::schema::data_format::DATA_FORMAT
+    )]
+    BackupFormat { path: PathBuf, saved: Option<i64> },
+
     #[error("Query execution error: {0}")]
     QueryExecution(String),
 
@@ -49,15 +70,10 @@ pub enum DbError {
     QueryConstruction(String),
 
     #[error(
-        "The macro call `{call}!` in {} made `{name}`, so no file has its text. \
-         Read or change the call, or the definition of the macro.",
-        file.display()
+        "The {} `{}` in {} made `{name}`, so no file has its text. {}",
+        if call.is_derive { "derive" } else { "macro call" }, call.shown(), call.file_path.display(), call.advice()
     )]
-    MadeByMacro {
-        name: String,
-        call: String,
-        file: PathBuf,
-    },
+    MadeByMacro { name: String, call: Box<CallPlace> },
 
     #[error("Item not found")]
     NotFound,

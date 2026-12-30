@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::{ops::Deref, panic::Location, path::Path};
+use std::{ops::Deref, panic::Location};
 
 use crate::NodeType;
 use crate::QueryResult;
@@ -8,12 +9,15 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
+use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
     ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
+    MODULES_IN_FILES_RULES, PendingItem,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
+use crate::multi_embedding::vector_index::{VectorIndex, is_index_table};
 use crate::result::get_pos;
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
@@ -22,8 +26,9 @@ use ploke_core::{EmbeddingData, FileData, ItemText, MadeItem, TrackingHash, file
 use ploke_error::Error as PlokeError;
 use ploke_transform::error::TransformError;
 use ploke_transform::schema::crate_node::{CrateIds, WorkspaceMetadataSchema};
+use ploke_transform::schema::data_format::{DATA_FORMAT, DATA_FORMAT_TABLE};
 use ploke_transform::schema::meta::Bm25MetaSchema;
-use ploke_transform::transform::{remove_crate, rows_of_crate};
+use ploke_transform::transform::{CrateChange, link_packages, remove_crate, rows_of_crate};
 use serde::{Deserialize, Serialize};
 use syn_parser::parser::nodes::{AnyNodeId, ToCozoUuid};
 use tracing::{debug, info, instrument, trace, warn};
@@ -209,6 +214,184 @@ impl ImmutQuery for Database {
     }
 }
 
+/// The current row of `workspace_metadata` for one workspace, by column.
+struct WorkspaceRow(BTreeMap<String, DataValue>);
+
+impl WorkspaceRow {
+    const MEMBERS: &'static str = "members";
+    const LEFT_OUT: &'static str = "left_out";
+
+    fn columns() -> Vec<String> {
+        let schema = &WorkspaceMetadataSchema::SCHEMA;
+        let columns = schema.keys().chain(schema.vals());
+        columns.map(|column| column.to_string()).collect()
+    }
+
+    fn from_values(values: Vec<DataValue>) -> Self {
+        Self(Self::columns().into_iter().zip(values).collect())
+    }
+
+    /// The rows as a table to export or write.
+    fn table(rows: Vec<Self>) -> RelationExportRows {
+        let schema = &WorkspaceMetadataSchema::SCHEMA;
+        let rows = rows.into_iter().map(|Self(mut row)| {
+            let columns = Self::columns().into_iter();
+            columns.filter_map(|column| row.remove(&column)).collect()
+        });
+        RelationExportRows {
+            relation: schema.relation.to_string(),
+            key_fields: schema.keys().map(|column| column.to_string()).collect(),
+            val_fields: schema.vals().map(|column| column.to_string()).collect(),
+            rows: rows.collect(),
+        }
+    }
+
+    fn root(&self) -> Result<String, DbError> {
+        to_string(&self.0["root_path"])
+    }
+
+    fn roots_in(&self, column: &str) -> Result<BTreeSet<String>, DbError> {
+        Ok(to_string_list(&self.0[column])?.into_iter().collect())
+    }
+
+    /// Puts the crate among the loaded members or among those left out, and takes it from the other list.
+    fn move_to(&mut self, column: &'static str, crate_root: &str) -> Result<(), DbError> {
+        for list in [Self::MEMBERS, Self::LEFT_OUT] {
+            let mut roots = self.roots_in(list)?;
+            match list == column {
+                true => roots.insert(crate_root.to_string()),
+                false => roots.remove(crate_root),
+            };
+            let roots = roots.into_iter().map(DataValue::from).collect();
+            self.0.insert(list.to_string(), DataValue::List(roots));
+        }
+        Ok(())
+    }
+}
+
+/// The tables of a database, without indices and the tables that belong to them.
+fn table_names<S>(db: &Db<S>) -> Result<BTreeSet<String>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let immutable = ScriptMutability::Immutable;
+    let found = db.run_script("::relations", BTreeMap::new(), immutable)?;
+    let names = found.rows.iter().map(|row| to_string(&row[0]));
+    names
+        .filter_ok(|name| !name.contains(':') && !is_index_table(name))
+        .collect()
+}
+
+/// Opens a saved database. Cozo panics or makes a new file if this is no whole SQLite database, so that is checked first.
+fn open_saved(path: &Path) -> Result<Db<cozo::SqliteStorage>, DbError> {
+    let damaged = |reason: String| DbError::BackupDamaged {
+        path: path.to_path_buf(),
+        reason,
+    };
+    let mut header = [0; 100];
+    let mut file = std::fs::File::open(path).map_err(|error| damaged(error.to_string()))?;
+    std::io::Read::read_exact(&mut file, &mut header)
+        .map_err(|_| damaged("it is too short".to_string()))?;
+    if !header.starts_with(b"SQLite format 3\0") {
+        return Err(damaged("it is no SQLite database".to_string()));
+    }
+    let page = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        size => u64::from(size),
+    };
+    let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    let expected = page * u64::from(pages);
+    let found = file
+        .metadata()
+        .map_err(|error| damaged(error.to_string()))?;
+    if found.len() != expected {
+        return Err(damaged(format!(
+            "it has {} bytes in place of {expected}",
+            found.len()
+        )));
+    }
+    Ok(cozo::new_cozo_sqlite(path)?)
+}
+
+/// A row for each column: name, whether it is in the key, place, type, whether it has a default.
+fn columns_of<S>(db: &Db<S>, table: &str) -> Result<Vec<Vec<DataValue>>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let script = format!("::columns {table}");
+    let immutable = ScriptMutability::Immutable;
+    Ok(db.run_script(&script, BTreeMap::new(), immutable)?.rows)
+}
+
+/// Creates a table with these columns, as [`columns_of`] gives them.
+fn create_table(
+    db: &Db<MemStorage>,
+    table: &str,
+    columns: &[Vec<DataValue>],
+) -> Result<(), DbError> {
+    let mut parts = [Vec::new(), Vec::new()];
+    for column in columns {
+        let is_value = column[1] != DataValue::from(true);
+        let column = format!("{}: {}", to_string(&column[0])?, to_string(&column[3])?);
+        parts[usize::from(is_value)].push(column);
+    }
+    let [keys, values] = parts.map(|part| part.join(", "));
+    let script = format!(":create {table} {{ {keys} => {values} }}");
+    db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)?;
+    if columns_of(db, table)? != columns {
+        // Cozo tells that a column has a default, and not which.
+        return Err(DbError::Cozo(format!("cannot copy the columns of {table}")));
+    }
+    Ok(())
+}
+
+/// The number of what the rows of a database mean, if it has one.
+fn format_of<S>(db: &Db<S>) -> Result<Option<i64>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    if !table_names(db)?.contains(DATA_FORMAT_TABLE) {
+        return Ok(None);
+    }
+    let script = format!("?[format] := *{DATA_FORMAT_TABLE} {{ format @ 'NOW' }}");
+    let found = db.run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)?;
+    match &found.rows[..] {
+        [] => Ok(None),
+        [row] => Ok(row[0].get_int()),
+        rows => Err(DbError::Cozo(format!(
+            "{} data formats in one database",
+            rows.len()
+        ))),
+    }
+}
+
+/// Removes the vector indices and the tables that belong to them.
+fn remove_indices<S>(db: &Db<S>) -> Result<(), DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let mutable = ScriptMutability::Mutable;
+    let found = db.run_script("::relations", BTreeMap::new(), mutable)?;
+    let names = found.rows.iter().map(|row| to_string(&row[0]));
+    let names = names.collect::<Result<Vec<_>, _>>()?;
+    for index in names.iter().filter(|name| name.ends_with(HNSW_SUFFIX)) {
+        db.run_script(&format!("::hnsw drop {index}"), BTreeMap::new(), mutable)?;
+    }
+    remove_tables(db, names.into_iter().filter(|name| is_index_table(name)))
+}
+
+fn remove_tables<S>(db: &Db<S>, tables: impl IntoIterator<Item = String>) -> Result<(), DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let tables = tables.into_iter().join(", ");
+    if !tables.is_empty() {
+        let script = format!("::remove {tables}");
+        db.run_script(&script, BTreeMap::new(), ScriptMutability::Mutable)?;
+    }
+    Ok(())
+}
+
 fn transform_failed(error: TransformError) -> DbError {
     DbError::QueryExecution(error.to_string())
 }
@@ -369,6 +552,18 @@ impl Database {
         Ok(Self::rows_to_write(&self.search_rows_of(ids)?, "RETRACT"))
     }
 
+    /// Takes items whose vectors are retracted out of the vector index of each model, where they would take the
+    /// places of current ones. The tables of embeddings keep the vectors as history.
+    pub(crate) fn leave_index(&self, items: &BTreeSet<Uuid>) -> Result<(), DbError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        for table in self.list_embedding_vector_relations()? {
+            VectorIndex::of(self, &table).leave(items)?;
+        }
+        Ok(())
+    }
+
     /// Writes rows of several tables in one transaction.
     fn write_rows(&self, tables: &[RelationExportRows]) -> Result<(), DbError> {
         self.import_relations(Self::rows_to_write(tables, "ASSERT"))
@@ -394,80 +589,63 @@ impl Database {
             .collect()
     }
 
+    fn workspace_rows(&self) -> Result<Vec<WorkspaceRow>, DbError> {
+        let columns = WorkspaceRow::columns().join(", ");
+        let table = WorkspaceMetadataSchema::SCHEMA.relation;
+        let found = self.raw_query(&format!("?[{columns}] := *{table} {{ {columns} @ 'NOW' }}"))?;
+        Ok(found
+            .rows
+            .into_iter()
+            .map(WorkspaceRow::from_values)
+            .collect())
+    }
+
+    /// The row of the open workspace. More than one is an error; only [`Self::keep_only_workspace`] may meet several.
+    fn only_workspace_row(&self) -> Result<Option<WorkspaceRow>, DbError> {
+        let mut rows = self.workspace_rows()?;
+        if rows.len() > 1 {
+            return Err(DbError::QueryExecution(format!(
+                "expected at most one workspace_metadata row, found {}",
+                rows.len()
+            )));
+        }
+        Ok(rows.pop())
+    }
+
+    /// `at` is `ASSERT` or `RETRACT`.
+    fn put_workspace_row(&self, row: WorkspaceRow, at: &str) -> Result<(), DbError> {
+        let table = WorkspaceRow::table(vec![row]);
+        self.import_relations(Self::rows_to_write(&[table], at))
+            .map_err(DbError::from)
+    }
+
+    /// The members of this workspace that were unloaded, or `None` if no workspace with this root is stored.
+    pub fn members_left_out(&self, workspace_root: &Path) -> Result<Option<Vec<PathBuf>>, DbError> {
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) == workspace_root {
+                let left_out = row.roots_in(WorkspaceRow::LEFT_OUT)?;
+                return Ok(Some(left_out.into_iter().map(PathBuf::from).collect()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The row of the workspace that has this crate loaded, as it is when this crate is loaded alone.
     fn collect_workspace_metadata_rows_for_root(
         &self,
         exported_root_path: &str,
     ) -> Result<(Vec<String>, RelationExportRows), DbError> {
-        let rows = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        let mut workspace_members = Vec::new();
-        let mut exported_rows = Vec::new();
-        if let Some(row) = rows.rows.first() {
-            let id = row
-                .first()
-                .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-                .clone();
-            let namespace = row
-                .get(1)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.namespace".into())
-                })?
-                .clone();
-            let root_path = row
-                .get(2)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.root_path".into())
-                })?
-                .clone();
-            let resolver = row
-                .get(3)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.resolver".into())
-                })?
-                .clone();
-            let exclude = row
-                .get(5)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.exclude".into())
-                })?
-                .clone();
-            let package_version = row
-                .get(6)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.package_version".into())
-                })?
-                .clone();
-            workspace_members.push(exported_root_path.to_string());
-            exported_rows.push(vec![
-                id,
-                namespace,
-                root_path,
-                resolver,
-                DataValue::List(vec![DataValue::from(exported_root_path.to_string())]),
-                exclude,
-                package_version,
-            ]);
+        for mut row in self.workspace_rows()? {
+            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+            if members.contains(exported_root_path) {
+                for other in members.iter().filter(|root| *root != exported_root_path) {
+                    row.move_to(WorkspaceRow::LEFT_OUT, other)?;
+                }
+                let exported = vec![exported_root_path.to_string()];
+                return Ok((exported, WorkspaceRow::table(vec![row])));
+            }
         }
-
-        Ok((
-            workspace_members,
-            RelationExportRows {
-                relation: "workspace_metadata".to_string(),
-                key_fields: vec!["id".to_string()],
-                val_fields: vec![
-                    "namespace".to_string(),
-                    "root_path".to_string(),
-                    "resolver".to_string(),
-                    "members".to_string(),
-                    "exclude".to_string(),
-                    "package_version".to_string(),
-                ],
-                rows: exported_rows,
-            },
-        ))
+        Ok((Vec::new(), WorkspaceRow::table(Vec::new())))
     }
 
     fn collect_active_embedding_set_rows_for_crate_name(
@@ -596,46 +774,22 @@ impl Database {
             .find(|row| row.root_path == artifact.crate_context.root_path)
             .map(|row| row.root_path.clone());
 
-        let workspace_root_mismatch = if let Some(existing_row) = self
-            .raw_query(
-                r#"?[root_path] := *workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-            )
-            .map_err(NamespaceImportError::from)?
-            .rows
-            .first()
-        {
-            if let Some(imported_workspace) = artifact
-                .relation_exports
-                .iter()
-                .find(|rows| rows.relation == "workspace_metadata")
-                .and_then(|rows| rows.rows.first())
-            {
-                let existing_root = existing_row
-                    .first()
-                    .ok_or_else(|| {
-                        NamespaceImportError::from(DbError::QueryExecution(
-                            "missing workspace_metadata.root_path".into(),
-                        ))
-                    })
-                    .and_then(|value| to_string(value).map_err(NamespaceImportError::from))?;
-                let imported_root = imported_workspace
-                    .get(2)
-                    .ok_or_else(|| {
-                        NamespaceImportError::from(DbError::QueryExecution(
-                            "missing exported workspace_metadata.root_path".into(),
-                        ))
-                    })
-                    .and_then(|value| to_string(value).map_err(NamespaceImportError::from))?;
-                if existing_root != imported_root {
-                    Some((existing_root, imported_root))
-                } else {
-                    None
+        let imported = Self::relation_export(artifact, "workspace_metadata")
+            .map_err(NamespaceImportError::from)?;
+        let imported = imported.rows.first().cloned();
+        let workspace_root_mismatch = match imported.map(WorkspaceRow::from_values) {
+            Some(imported) => {
+                let imported = imported.root().map_err(NamespaceImportError::from)?;
+                let existing = self.workspace_rows().map_err(NamespaceImportError::from)?;
+                let existing = existing.iter().map(WorkspaceRow::root);
+                let existing = existing.collect::<Result<Vec<_>, _>>();
+                let existing = existing.map_err(NamespaceImportError::from)?;
+                match existing.first() {
+                    Some(other) if !existing.contains(&imported) => Some((other.clone(), imported)),
+                    _ => None,
                 }
-            } else {
-                None
             }
-        } else {
-            None
+            None => None,
         };
 
         if duplicate_namespace.is_some()
@@ -661,121 +815,24 @@ impl Database {
         artifact: &NamespaceExportArtifact,
     ) -> Result<bool, DbError> {
         let workspace_export = Self::relation_export(artifact, "workspace_metadata")?;
-        let Some(export_row) = workspace_export.rows.first() else {
+        let Some(exported) = workspace_export.rows.first() else {
             return Ok(false);
         };
-
-        let current = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        if current.rows.is_empty() {
-            self.write_rows(std::slice::from_ref(workspace_export))?;
+        let exported = WorkspaceRow::from_values(exported.clone());
+        let Some(mut row) = self.only_workspace_row()? else {
+            self.put_workspace_row(exported, "ASSERT")?;
             return Ok(true);
+        };
+        let members = exported.roots_in(WorkspaceRow::MEMBERS)?;
+        if members.is_empty() {
+            return Err(DbError::QueryExecution(
+                "exported workspace metadata had no member".into(),
+            ));
         }
-        if current.rows.len() > 1 {
-            return Err(DbError::QueryExecution(format!(
-                "expected at most one workspace_metadata row, found {}",
-                current.rows.len()
-            )));
+        for member in members {
+            row.move_to(WorkspaceRow::MEMBERS, &member)?;
         }
-
-        let row = &current.rows[0];
-        let mut members = row
-            .get(4)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.members".into()))
-            .and_then(to_string_list)?;
-        let imported_member = export_row
-            .get(4)
-            .ok_or_else(|| {
-                DbError::QueryExecution("missing exported workspace_metadata.members".into())
-            })
-            .and_then(to_string_list)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| {
-                DbError::QueryExecution("exported workspace metadata had no member".into())
-            })?;
-        members.push(imported_member);
-        members.sort();
-        members.dedup();
-
-        let mut params = BTreeMap::new();
-        params.insert(
-            "id".into(),
-            row.first()
-                .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-                .clone(),
-        );
-        params.insert(
-            "namespace".into(),
-            row.get(1)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.namespace".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "root_path".into(),
-            row.get(2)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.root_path".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "resolver".into(),
-            row.get(3)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.resolver".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "members".into(),
-            DataValue::List(members.into_iter().map(DataValue::from).collect()),
-        );
-        params.insert(
-            "exclude".into(),
-            row.get(5)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.exclude".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "package_version".into(),
-            row.get(6)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.package_version".into())
-                })?
-                .clone(),
-        );
-        let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] <- [[
-    $id,
-    $namespace,
-    $root_path,
-    $resolver,
-    $members,
-    $exclude,
-    $package_version,
-    'ASSERT'
-]]
-
-:put workspace_metadata {
-    id,
-    namespace,
-    root_path,
-    resolver,
-    members,
-    exclude,
-    package_version,
-    at
-}"#;
-        self.run_script(script, params, cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        self.put_workspace_row(row, "ASSERT")?;
         Ok(true)
     }
 
@@ -831,9 +888,7 @@ impl Database {
             return Ok(false);
         }
 
-        let script = format!("::hnsw drop {}", active_set.hnsw_rel_name());
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        VectorIndex::of(self, active_set.rel_name.as_ref()).remove()?;
         Ok(true)
     }
 
@@ -841,116 +896,19 @@ impl Database {
         &self,
         removed_root_path: &str,
     ) -> Result<bool, DbError> {
-        let rows = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        if rows.rows.is_empty() {
+        let Some(mut row) = self.only_workspace_row()? else {
+            return Ok(false);
+        };
+        let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+        if !members.contains(removed_root_path) {
             return Ok(false);
         }
-        if rows.rows.len() > 1 {
-            return Err(DbError::QueryExecution(format!(
-                "expected at most one workspace_metadata row, found {}",
-                rows.rows.len()
-            )));
+        if members.len() == 1 {
+            self.put_workspace_row(row, "RETRACT")?;
+        } else {
+            row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
+            self.put_workspace_row(row, "ASSERT")?;
         }
-
-        let row = &rows.rows[0];
-        let id = row
-            .first()
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-            .clone();
-        let namespace = row
-            .get(1)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.namespace".into()))?
-            .clone();
-        let root_path = row
-            .get(2)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.root_path".into()))?
-            .clone();
-        let resolver = row
-            .get(3)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.resolver".into()))?
-            .clone();
-        let members = row
-            .get(4)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.members".into()))
-            .and_then(to_string_list)?;
-        let exclude = row
-            .get(5)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.exclude".into()))?
-            .clone();
-        let package_version = row
-            .get(6)
-            .ok_or_else(|| {
-                DbError::QueryExecution("missing workspace_metadata.package_version".into())
-            })?
-            .clone();
-
-        let updated_members = members
-            .into_iter()
-            .filter(|member| member != removed_root_path)
-            .map(DataValue::from)
-            .collect::<Vec<_>>();
-        if updated_members.len()
-            == row
-                .get(4)
-                .and_then(|value| match value {
-                    DataValue::List(items) => Some(items.len()),
-                    _ => None,
-                })
-                .unwrap_or_default()
-        {
-            return Ok(false);
-        }
-
-        if updated_members.is_empty() {
-            let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] :=
-    *workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version },
-    at = 'RETRACT'
-
-:put workspace_metadata { id, at => namespace, root_path, resolver, members, exclude, package_version }
-"#;
-            self.run_script(script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-                .map_err(DbError::from)?;
-            return Ok(true);
-        }
-
-        let mut params = BTreeMap::new();
-        params.insert("id".into(), id);
-        params.insert("namespace".into(), namespace);
-        params.insert("root_path".into(), root_path);
-        params.insert("resolver".into(), resolver);
-        params.insert("members".into(), DataValue::List(updated_members));
-        params.insert("exclude".into(), exclude);
-        params.insert("package_version".into(), package_version);
-
-        let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] <- [[
-    $id,
-    $namespace,
-    $root_path,
-    $resolver,
-    $members,
-    $exclude,
-    $package_version,
-    'ASSERT'
-]]
-
-:put workspace_metadata {
-    id,
-    namespace,
-    root_path,
-    resolver,
-    members,
-    exclude,
-    package_version,
-    at
-}"#;
-        self.run_script(script, params, cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
         Ok(true)
     }
 
@@ -1145,11 +1103,15 @@ impl Database {
     /// Current-schema relation names for [`cozo::Db::import_from_backup`] when the `.sqlite`
     /// snapshot may omit `compilation_unit*` tables. Call
     /// [`Self::ensure_compilation_unit_relations`] after import.
+    ///
+    /// Every table of the schema is named, also one that this database lacks, so that its import fails.
     pub fn prior_rels_for_current_schema_backup_import(&self) -> Result<Vec<String>, PlokeError> {
-        Ok(self
-            .relations_vec()?
+        let mut names = Self::init_with_schema()?.relations_vec()?;
+        names.extend(self.relations_vec()?);
+        Ok(names
             .into_iter()
-            .filter(|r| !r.starts_with("compilation_unit"))
+            .filter(|r| !r.starts_with("compilation_unit") && !is_index_table(r))
+            .unique()
             .collect())
     }
 
@@ -1447,30 +1409,7 @@ impl Database {
     /// ```
     /// - JL, Reviewed and edited Jul 30, 2025
     pub async fn clear_hnsw_idx(&self) -> Result<(), PlokeError> {
-        let rels = self
-            .db
-            .run_script(
-                "::relations",
-                BTreeMap::new(),
-                cozo::ScriptMutability::Mutable,
-            )
-            .map_err(DbError::from)?
-            .rows
-            .into_iter()
-            .map(|r| r[0].to_string())
-            .filter(|n| n.ends_with(HNSW_SUFFIX));
-
-        for index in rels {
-            tracing::debug!(?index);
-            let mut script = String::from("::hnsw drop ");
-            script.extend(index.chars().filter(|c| *c == '\"'));
-            let dropped_hnsw = self
-                .db
-                .run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-                .map_err(DbError::from)?;
-            tracing::debug!(?dropped_hnsw);
-        }
-        Ok(())
+        Ok(remove_indices(&self.db)?)
     }
 
     /// Counts the total number of relations in the database.
@@ -1648,11 +1587,33 @@ impl Database {
         Ok(QueryResult::from(result))
     }
 
-    /// Write a Cozo backup of the current database to `path`.
+    /// Write a Cozo backup of the current database to `path`, without vector indices: they are made from the embeddings.
+    ///
+    /// Cozo can only write all tables, and SQLite keeps the space of removed ones. So a database with an index is written
+    /// to a file beside `path` first, and copied from there without the index.
     pub fn write_backup_to_path(&self, path: impl AsRef<std::path::Path>) -> Result<(), DbError> {
-        self.db
-            .backup_db(path.as_ref())
-            .map_err(|e| DbError::Cozo(e.to_string()))
+        let path = path.as_ref();
+        let names = self
+            .relations_vec()
+            .map_err(|e| DbError::Cozo(e.to_string()))?;
+        if !names
+            .iter()
+            .any(|name| name.contains(':') || is_index_table(name))
+        {
+            return Ok(self.db.backup_db(path)?);
+        }
+        let mut whole = path.as_os_str().to_owned();
+        whole.push(format!(".{}", Uuid::new_v4()));
+        let copy = || -> Result<(), DbError> {
+            self.db.backup_db(&whole)?;
+            let saved = cozo::new_cozo_sqlite(&whole)?;
+            remove_indices(&saved)?;
+            Ok(saved.backup_db(path)?)
+        };
+        let copied = copy();
+        let removed = std::fs::remove_file(&whole);
+        copied?;
+        removed.map_err(|error| DbError::Cozo(format!("{}: {error}", Path::new(&whole).display())))
     }
 
     /// Ensure the relation used to persist the active embedding set for a crate exists.
@@ -1693,6 +1654,11 @@ impl Database {
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError> {
         self.ensure_active_embedding_relation()?;
+        // Tables keep history: the same row again would be one more. A row that cannot be read is written anew.
+        if matches!(self.get_active_embedding_set_meta(crate_name), Ok(Some(now)) if now == *embedding_set)
+        {
+            return Ok(());
+        }
 
         let mut params = BTreeMap::new();
         params.insert("crate_name".to_string(), cozo::DataValue::from(crate_name));
@@ -1891,29 +1857,32 @@ impl Database {
     ///
     /// Cozo copies the stored bytes without comparing columns, so rows saved under another layout
     /// would be misread. This refuses them instead, and hides the unchecked method of the inner
-    /// `Db`.
+    /// `Db`. It also refuses rows of another [`DATA_FORMAT`], whose columns are the same and whose
+    /// values mean something else.
     pub fn import_from_backup(
         &self,
         backup: impl AsRef<Path>,
         relations: &[String],
     ) -> Result<(), DbError> {
         let backup = backup.as_ref();
-        let saved = cozo::new_cozo_sqlite(backup)?;
-        let immutable = cozo::ScriptMutability::Immutable;
-        let saved_tables = saved.run_script("::relations", BTreeMap::new(), immutable)?;
+        let saved = open_saved(backup)?;
+        let format = format_of(&saved)?;
+        if format != Some(DATA_FORMAT) {
+            return Err(DbError::BackupFormat {
+                path: backup.to_path_buf(),
+                saved: format,
+            });
+        }
+        let stored = table_names(&saved)?;
         // Names with a colon are indices, which Cozo rejects itself.
         for relation in relations.iter().filter(|name| !name.contains(':')) {
-            let mut names = saved_tables.rows.iter().map(|row| row[0].get_str());
-            if !names.any(|name| name == Some(relation)) {
+            if !stored.contains(relation) {
                 return Err(DbError::BackupLacksTable {
                     path: backup.to_path_buf(),
                     relation: relation.clone(),
                 });
             }
-            let script = format!("::columns {relation}");
-            let saved_columns = saved.run_script(&script, BTreeMap::new(), immutable)?;
-            let columns = self.db.run_script(&script, BTreeMap::new(), immutable)?;
-            if saved_columns.rows != columns.rows {
+            if columns_of(&saved, relation)? != columns_of(&self.db, relation)? {
                 return Err(DbError::BackupLayout {
                     path: backup.to_path_buf(),
                     relation: relation.clone(),
@@ -1927,6 +1896,136 @@ impl Database {
     /// Import a backup in two passes so embedding-set metadata is read first, allowing per-set
     /// vector relations to be created before vector rows are imported.
     pub fn import_backup_with_embeddings(&self, backup: &Path) -> Result<(), DbError> {
+        self.copy_backup(backup).map(|_| ())
+    }
+
+    /// Opens a saved database as one of its own. The file is only read.
+    ///
+    /// It has to hold every table of the schema in the current layout. Its other tables, such as those of tool calls,
+    /// come along as they are.
+    pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
+        // Cozo panics when it meets a torn page or value. All that it was filling is dropped then.
+        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|panic| {
+            let text = panic.downcast_ref::<String>().map(String::as_str);
+            let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+            Err(DbError::BackupPanicked {
+                path: backup.to_path_buf(),
+                panic: text.unwrap_or("a panic without a text").to_string(),
+            }
+            .into())
+        })
+    }
+
+    fn read_backup(backup: &Path) -> Result<Self, PlokeError> {
+        let db = Self::init_with_schema()?;
+        let imported = db.copy_backup(backup)?;
+        let saved = open_saved(backup)?;
+        let mut others = table_names(&saved)?;
+        others.retain(|name| !imported.contains(name));
+        let present = table_names(&db)?;
+        for name in others.difference(&present) {
+            create_table(&db, name, &columns_of(&saved, name)?)?;
+        }
+        db.import_from_backup(backup, &others.into_iter().collect::<Vec<_>>())?;
+        Ok(db)
+    }
+
+    /// Removes the crates that are not members of this workspace, with their vectors, and gives their names.
+    ///
+    /// The database holds one open workspace, and search goes through all of it. Rows of the past stay, as with any
+    /// other removal.
+    pub async fn keep_only_workspace(
+        &self,
+        root: &Path,
+        members: &[PathBuf],
+    ) -> Result<Vec<String>, DbError> {
+        // Before the crates, since none is removed while there are several workspaces.
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) != root {
+                self.put_workspace_row(row, "RETRACT")?;
+            }
+        }
+        let mut removed = Vec::new();
+        for row in self.list_crate_context_rows()? {
+            if !members.iter().any(|member| *member == *row.root_path) {
+                self.remove_namespace(row.namespace).await?;
+                removed.push(row.name);
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Replaces every table by those of `loaded`. Vector indices go with the old tables.
+    ///
+    /// The new tables are first filled under other names. One transaction then renames the old and the new ones, so
+    /// a reader sees all of one database or all of the other, and an error leaves this database as it was.
+    pub async fn replace_tables(&self, loaded: &Database) -> Result<(), PlokeError> {
+        let incoming = table_names(loaded)?;
+        let filled = incoming.iter().try_for_each(|name| {
+            let copy = format!("incoming_{name}");
+            create_table(self, &copy, &columns_of(loaded, name)?)?;
+            let rows = loaded.export_relations([name].into_iter())?.into_values();
+            self.import_relations(rows.map(|rows| (copy.clone(), rows)).collect())?;
+            Ok::<_, DbError>(())
+        });
+        let swapped = match filled {
+            Ok(()) => self.swap_tables(&incoming).await,
+            Err(error) => Err(error.into()),
+        };
+        if swapped.is_err() {
+            let mut left = table_names(self)?;
+            left.retain(|name| {
+                let name = name.strip_prefix("incoming_");
+                name.is_some_and(|name| incoming.contains(name))
+            });
+            remove_tables(self, left)?;
+        }
+        swapped
+    }
+
+    /// Gives every `incoming_` table its name, and removes the tables that this database had.
+    async fn swap_tables(&self, incoming: &BTreeSet<String>) -> Result<(), PlokeError> {
+        let mut outgoing = table_names(self)?;
+        outgoing.retain(|name| {
+            let name = name.strip_prefix("incoming_");
+            !name.is_some_and(|name| incoming.contains(name))
+        });
+        // An index keeps the name of its table when that is renamed, and then can neither be used nor removed.
+        let indexed = self.indexed_sets()?;
+        self.clear_hnsw_idx().await?;
+        let away = outgoing
+            .iter()
+            .map(|name| format!("{name} -> outgoing_{name}"));
+        let back = incoming
+            .iter()
+            .map(|name| format!("incoming_{name} -> {name}"));
+        let script = format!("::rename {}", away.chain(back).join(", "));
+        if let Err(error) = self.raw_query_mut(&script) {
+            for set in &indexed {
+                self.create_embedding_index(set)?;
+            }
+            return Err(error.into());
+        }
+        remove_tables(self, outgoing.iter().map(|name| format!("outgoing_{name}")))?;
+        Ok(())
+    }
+
+    /// The embedding sets that have a vector index.
+    fn indexed_sets(&self) -> Result<Vec<EmbeddingSet>, PlokeError> {
+        if !table_names(self)?.contains(EmbeddingSet::RELATION_NAME) {
+            return Ok(Vec::new());
+        }
+        let mut indexed = Vec::new();
+        for set in self.list_embedding_sets()? {
+            if self.is_hnsw_index_registered(&set)? {
+                indexed.push(set);
+            }
+        }
+        Ok(indexed)
+    }
+
+    /// Gives the names of the tables whose rows it copied.
+    fn copy_backup(&self, backup: &Path) -> Result<HashSet<String>, DbError> {
         // Ensure base relations exist in the fresh DB.
         self.ensure_embedding_set_relation()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
@@ -1943,16 +2042,13 @@ impl Database {
 
         // Attempt to import active_embedding_set metadata if present in the backup; ignore missing
         // relation errors for legacy backups.
-        if let Err(e) = self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
-            if matches!(e, DbError::BackupLacksTable { .. })
-                || e.to_string().contains("No relations specified")
-            {
+        match self.import_from_backup(backup, &[ACTIVE_EMBEDDING_SET_REL.to_string()]) {
+            Err(DbError::BackupLacksTable { .. }) => {
                 warn!(
                     "active_embedding_set relation not found in backup; continuing without metadata"
                 );
-            } else {
-                return Err(e);
             }
+            imported => imported?,
         }
 
         // Create per-set relations so vector rows can import.
@@ -1990,7 +2086,8 @@ impl Database {
         self.ensure_compilation_unit_relations()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
 
-        Ok(())
+        uniq.insert(ACTIVE_EMBEDDING_SET_REL.to_string());
+        Ok(uniq)
     }
 
     /// List all embedding sets registered in the database.
@@ -2040,6 +2137,8 @@ impl Database {
     pub async fn create_new_backup_default(path: impl AsRef<Path>) -> Result<Database, PlokeError> {
         let new_db = cozo::new_cozo_mem().map_err(DbError::from)?;
         new_db.restore_backup(&path).map_err(DbError::from)?;
+        // Cozo does not read the number of the last table itself, and would then put a new table on the rows of an old one.
+        new_db.initialize().map_err(DbError::from)?;
         crate::type_graph::fixed_rules::register_ploke_fixed_rules(&new_db)
             .map_err(DbError::from)?;
         Ok(Self {
@@ -2075,26 +2174,9 @@ impl Database {
         Ok(vector)
     }
 
-    /// Returns whether the active database has the typed type-graph relations
-    /// required for type-context expansion (`type_contains`, `type_use`, `type_relation`).
+    /// Whether a search by type can find something. [`Self::type_link_gap`] says why not.
     pub fn has_typed_type_graph_relations(&self) -> Result<bool, DbError> {
-        const REQUIRED: [&str; 3] = ["type_contains", "type_use", "type_relation"];
-        let rows = self.raw_query("::relations")?;
-        let registered = rows
-            .rows
-            .iter()
-            .filter_map(|row| row.first().and_then(|value| value.get_str()))
-            .collect::<std::collections::HashSet<_>>();
-        if !REQUIRED.iter().all(|name| registered.contains(name)) {
-            return Ok(false);
-        }
-        // Plain-import fixtures register typed-graph relations from schema but leave them empty.
-        let populated = self.raw_query(
-            r#"?[parent_type_id, child_type_id] :=
-                *type_contains { parent_type_id, child_type_id @ 'NOW' }
-            :limit 1"#,
-        )?;
-        Ok(!populated.rows.is_empty())
+        Ok(self.type_link_gap()?.is_none())
     }
 
     pub fn relations_vec_no_hnsw(&self) -> Result<Vec<String>, PlokeError> {
@@ -2323,6 +2405,8 @@ desc[id] := parent_of[id, parent], desc[parent]
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
 
         let hnsw_invalidated = self.invalidate_active_hnsw_index()?;
+        // The indices of other models are still there
+        self.leave_index(&change.removed)?;
 
         Ok(NamespaceRemovalResult {
             removed_namespace: inventory.crate_context.namespace,
@@ -2444,10 +2528,28 @@ desc[id] := parent_of[id, parent], desc[parent]
         let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
         self.write_rows(&exports.cloned().collect_vec())
             .map_err(NamespaceImportError::from)?;
+        // The imported links say where its names led in the other database, and crates that are here can name it.
+        let imported = CrateChange {
+            crates: BTreeSet::from([artifact.namespace]),
+            is_seen_by_others: true,
+            ..CrateChange::default()
+        };
+        link_packages(self, &[imported])
+            .map_err(transform_failed)
+            .map_err(NamespaceImportError::from)?;
 
         let hnsw_invalidated = self
             .invalidate_active_hnsw_index()
             .map_err(NamespaceImportError::from)?;
+        // The indices of other models lack the new vectors too
+        for table in self
+            .list_embedding_vector_relations()
+            .map_err(NamespaceImportError::from)?
+        {
+            VectorIndex::of(self, &table)
+                .remove()
+                .map_err(NamespaceImportError::from)?;
+        }
 
         Ok(NamespaceImportResult {
             imported_namespace: artifact.namespace,
@@ -2652,22 +2754,29 @@ desc[id] := parent_of[id, parent], desc[parent]
             .get_nodes_ordered_for_set(nodes, &active_embedding_set)
     }
 
-    /// Those of `items` that have an embedding in the active set.
-    pub fn embedded_among(&self, items: &BTreeSet<Uuid>) -> Result<HashSet<Uuid>, DbError> {
+    /// The vectors that these items have now in the active set. Items without one are left out.
+    pub fn current_vectors(
+        &self,
+        items: &BTreeSet<Uuid>,
+    ) -> Result<HashMap<Uuid, Vec<f32>>, DbError> {
+        if items.is_empty() {
+            return Ok(HashMap::new());
+        }
         let set = self.with_active_set(|set| set.clone())?;
-        let mut params = Self::ids_param(items);
-        params.insert(
-            "embedding_set_id".to_string(),
-            DataValue::from(set.hash_id().into_inner() as i64),
-        );
         let script = format!(
-            "wanted[id] <- $ids
-             ?[id] := wanted[id], *{}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
-                set_id = $embedding_set_id",
-            set.rel_name.as_ref().replace('-', "_")
+            "wanted[node_id] <- $ids
+             ?[node_id, vector] := wanted[node_id], *{}{{ node_id, vector @ 'NOW' }}",
+            set.rel_name
         );
-        let found = self.run_script(&script, params, ScriptMutability::Immutable)?;
-        found.rows.iter().map(|row| to_uuid(&row[0])).collect()
+        let found =
+            self.run_script(&script, Self::ids_param(items), ScriptMutability::Immutable)?;
+        let of_row = |row: &Vec<DataValue>| match &row[1] {
+            DataValue::Vec(Vector::F32(parts)) => Ok((to_uuid(&row[0])?, parts.to_vec())),
+            other => Err(DbError::QueryExecution(format!(
+                "expected a vector of `F32`, found {other:?}"
+            ))),
+        };
+        found.rows.iter().map(of_row).collect()
     }
 
     /// Retrieves ordered node metadata suitable for snippet reads without requiring embeddings.
@@ -2686,15 +2795,46 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Like [`Self::get_snippet_nodes_ordered`], and for an item that a macro made its text.
     pub fn get_item_texts_ordered(&self, nodes: Vec<Uuid>) -> Result<Vec<ItemText>, PlokeError> {
-        self.snippet_nodes_in_modules(nodes)
+        self.found_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
-    /// Retrieves what is needed to read the code of every item that search covers, except whole files.
+    /// Retrieves what is needed to read the text of all that word search covers: the code of every item, and the docs
+    /// of files and impls.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
-        let common = self.get_common_nodes()?;
-        let ids = common.rows.iter().map(|row| to_uuid(&row[0]));
-        self.get_item_texts_ordered(ids.collect::<Result<_, _>>()?)
+        let mut items = items_with_texts(self, &self.all_items()?)?;
+        items.extend(all_docs(self)?.into_iter().map(ItemText::Docs));
+        Ok(items)
+    }
+
+    /// The row of every item whose code search covers, as [`items_with_texts`] takes it.
+    pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
+        self.raw_query(&Self::all_items_script())
+    }
+
+    fn all_items_script() -> String {
+        let item_rules = NodeType::primary_and_assoc_nodes()
+            .iter()
+            .map(|ty| {
+                let rows = ty.embeddable_in_module("id, name, tracking_hash: hash, span");
+                format!("item[id, name, hash, span, module] := {rows}")
+            })
+            .join("\n");
+        // The row of a file lists all that is in it, so it is read once and not again for each item.
+        format!(
+            r#"
+{item_rules}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{MODULES_IN_FILES_RULES}
+file_row[file, file_path, file_hash, namespace] :=
+    *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
+?[id, name, file_path, file_hash, hash, span, namespace] :=
+    item[id, name, hash, span, module],
+    module_in[module, file],
+    file_row[file, file_path, file_hash, namespace]
+{COMPUTE_ONCE}
+"#
+        )
     }
 
     /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
@@ -2716,7 +2856,7 @@ desc[id] := parent_of[id, parent], desc[parent]
         let associated = associated.rows.iter().map(|row| to_uuid(&row[0]));
         let associated = associated.collect::<Result<HashSet<Uuid>, _>>()?;
 
-        let mut found = self.snippet_nodes_in_modules(nodes)?;
+        let mut found = self.found_in_modules(nodes)?;
         for (node, paths) in &mut found {
             if associated.contains(&node.id()) {
                 let owner = assoc_owner(self, node.id())?;
@@ -2725,6 +2865,26 @@ desc[id] := parent_of[id, parent], desc[parent]
             }
         }
         Ok(found)
+    }
+
+    /// In the order of `nodes`: items by their code, files and impls by their docs. What has neither is left out.
+    fn found_in_modules(&self, nodes: Vec<Uuid>) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
+        let items = self.snippet_nodes_in_modules(nodes.clone())?;
+        if items.len() == nodes.len() {
+            return Ok(items);
+        }
+        let mut others: BTreeSet<Uuid> = nodes.iter().copied().collect();
+        for (item, _) in &items {
+            others.remove(&item.id());
+        }
+        let docs = docs_of(self, &others)?;
+        let mut items = items.into_iter().peekable();
+        let in_order = nodes.iter().filter_map(|id| {
+            items
+                .next_if(|(item, _)| item.id() == *id)
+                .or_else(|| docs.get(id).cloned())
+        });
+        Ok(in_order.collect())
     }
 
     /// Retrieves ordered snippet metadata and the path `module::name` in one strict batch query.
@@ -2872,6 +3032,18 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
         let less_flat_row = query_result.rows.first();
         tracing::info!("== \nmore_flat: {more_flat_row:?}\nless_flat: {less_flat_row:?}\n ==");
         Ok(items_of_type(self, &query_result.into(), node_type)?)
+    }
+
+    /// [`EmbeddingExt::list_pending`] for the active embedding set.
+    pub fn list_pending(&self) -> Result<Vec<PendingItem>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().list_pending(&active_set)
+    }
+
+    /// [`EmbeddingExt::read_pending`] for the active embedding set.
+    pub fn read_pending(&self, items: &[PendingItem]) -> Result<Vec<TypedEmbedData>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().read_pending(items, &active_set)
     }
 
     // TODO:migrate-multi-embed-full
@@ -3141,11 +3313,81 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
 mod tests {
     use std::collections::{BTreeSet, HashSet};
 
+    /// The row of a file lists all that is in the file. Until 2026-12-29 it was read again for each of these items,
+    /// so that the time grew with the square of the length of a file: 7 s for `ash`.
+    #[test]
+    fn the_row_of_a_file_is_read_once_for_all_its_items() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        let plan = db.raw_query(&format!("::explain {{ {} }}", Database::all_items_script()))?;
+        let column = |name: &str| {
+            let found = plan.headers.iter().position(|head| head == name);
+            found.unwrap_or_else(|| panic!("no {name} in {:?}", plan.headers))
+        };
+        let (op, table) = (column("op"), column("ref"));
+        let rule_of = |row: &[DataValue]| {
+            (
+                row[column("stratum")].clone(),
+                row[column("rule_idx")].clone(),
+            )
+        };
+        let of_files = plan
+            .rows
+            .iter()
+            .filter(|row| row[table].get_str() == Some(":file_mod"));
+        let rules: Vec<_> = of_files.map(|row| rule_of(row)).collect();
+        assert_eq!(rules.len(), 2, "one rule for the IDs, one for the rest");
+        // A rule that joins the table with others reads a row again for each row that it is joined with.
+        let steps = plan.rows.iter().filter(|row| rules.contains(&rule_of(row)));
+        let joins: Vec<_> = steps
+            .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
+            .collect();
+        assert!(joins.is_empty(), "{joins:?}");
+        // The links are not read: many of them lead to derived impls, which no search shows.
+        let mut tables = plan.rows.iter().map(|row| &row[table]);
+        assert!(tables.all(|name| name.get_str() != Some(":syntax_edge")));
+        Ok(())
+    }
+
+    /// The columns `module_id` and `owner_id` lead to the same files as the links do.
+    #[test]
+    fn all_items_are_what_the_links_lead_to() -> Result<(), PlokeError> {
+        let db = fresh_local_backup_fixture_db(&FIXTURE_NODES_CANONICAL)?;
+        let rules = NodeType::primary_and_assoc_nodes().map(|ty| {
+            let rows = ty.embeddable_rows("id");
+            format!("item[id] := {rows}")
+        });
+        let script = format!(
+            r#"
+{}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+?[id, file_path] := item[id], in_file[id, file], id != file, *file_mod{{owner_id: file, file_path @ 'NOW'}}
+{COMPUTE_ONCE}
+"#,
+            rules.join("\n")
+        );
+        let by_links: BTreeSet<_> = db.raw_query(&script)?.rows.into_iter().collect();
+        let found = db.all_items()?.rows.into_iter();
+        let found: Vec<_> = found
+            .map(|row| vec![row[0].clone(), row[2].clone()])
+            .collect();
+        assert_eq!(found.len(), by_links.len(), "no item twice");
+        assert_eq!(found.into_iter().collect::<BTreeSet<_>>(), by_links);
+        // Nothing has a vector yet.
+        db.ensure_vector_embedding_relation(&EmbeddingSet::default())?;
+        let pending = db.list_pending()?;
+        let pending: BTreeSet<_> = pending.iter().map(|item| item.id).collect();
+        let ids = by_links.iter().map(|row| to_uuid(&row[0]));
+        assert_eq!(pending, ids.collect::<Result<_, _>>()?);
+        assert!(!pending.is_empty());
+        Ok(())
+    }
+
     use super::*;
     use crate::Database;
     use crate::DbError;
     use crate::RestoredEmbeddingSet;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::db_ext::{EmbeddingExt, FILE_CONTENTS_RULES};
     use crate::multi_embedding::hnsw_ext::HnswExt;
     use crate::multi_embedding::schema::CozoEmbeddingSetExt;
     use cozo::{Db, MemStorage, ScriptMutability};
@@ -3181,7 +3423,9 @@ mod tests {
     use tracing_subscriber::util::SubscriberInitExt;
     use uuid::Uuid;
 
-    use ploke_test_utils::{WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root};
+    use ploke_test_utils::{
+        FIXTURE_NODES_CANONICAL, WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root,
+    };
 
     fn setup_db() -> Database {
         let db = Db::new(MemStorage::default()).unwrap();
@@ -3261,6 +3505,165 @@ mod tests {
             error.to_string().contains("Index the code again"),
             "{error}"
         );
+        Ok(())
+    }
+
+    /// A database with a row that holds `name`, one embedding and the vector index over it.
+    fn indexed_db(name: &str) -> Result<Database, PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let vector = vec![0.5; set.dims() as usize];
+        db.update_embeddings_batch(vec![(Uuid::from_u128(1), vector)])?;
+        db.raw_query_mut(&format!(
+            "?[id, at, file_path] <- [[to_uuid('00000000-0000-0000-0000-000000000001'), 'ASSERT', '{name}']]
+             :create source_note {{ id, at: Validity => file_path: String }}"
+        ))?;
+        crate::create_index_for_set(&db, &set)?;
+        assert!(db.is_hnsw_index_registered(&set)?);
+        Ok(db)
+    }
+
+    #[tokio::test]
+    async fn a_database_with_a_vector_index_is_cleared() -> Result<(), PlokeError> {
+        let db = indexed_db("one")?;
+        db.clear_hnsw_idx().await?;
+        let relations = db.relations_vec()?;
+        assert!(
+            !relations
+                .iter()
+                .any(|name| name.contains(':') || is_index_table(name)),
+            "{relations:?}"
+        );
+        db.clear_relations().await?;
+        assert_eq!(db.relations_vec()?, Vec::<String>::new());
+        Ok(())
+    }
+
+    /// The rows of the table that leads from a vector to its items.
+    fn items_in_index(db: &Database) -> Result<Vec<Vec<cozo::DataValue>>, PlokeError> {
+        let table = db.with_active_set(|set| set.rel_name.to_string())?;
+        let script =
+            format!("?[vector_id, node_id] := *{table}_distinct_items {{ vector_id, node_id }}");
+        Ok(db.raw_query(&script)?.rows)
+    }
+
+    /// Every row of every table, old ones too.
+    fn rows(db: &Database) -> BTreeMap<String, Vec<cozo::DataValue>> {
+        let names = table_names(db).unwrap().into_iter();
+        let tables = db.export_relations(names).unwrap().into_iter();
+        tables
+            .map(|(name, table)| {
+                let rows = table.rows.into_iter().map(cozo::DataValue::List);
+                (name, rows.collect())
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tables_are_replaced_by_those_of_another_database() -> Result<(), PlokeError> {
+        let (db, other) = (indexed_db("one")?, indexed_db("two")?);
+        // Each has a table that the other lacks.
+        db.raw_query_mut(":create only_here { id: Int }")?;
+        other.raw_query_mut(
+            "?[id, words] <- [[1, ['a', null]]] :create only_there { id: Int => words: [String?] }",
+        )?;
+        let expected = rows(&other);
+
+        db.replace_tables(&other).await?;
+
+        assert_eq!(rows(&db), expected);
+        assert_eq!(rows(&other), expected);
+        let relations = db.relations_vec()?;
+        assert!(
+            !relations
+                .iter()
+                .any(|name| name.contains(':') || is_index_table(name)),
+            "{relations:?}"
+        );
+        let set = db.with_active_set(|set| set.clone())?;
+        crate::create_index_for_set(&db, &set)?;
+        // The file of a database with renamed tables can be opened too.
+        db.put_active_embedding_set_meta("two", &set)?;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        assert_eq!(rows(&Database::open_backup(&file)?), rows(&db));
+        // The index is not in the file, and still here.
+        let saved = Database::create_new_backup_default(&file).await?;
+        let expected: Vec<_> = rows(&db).into_keys().collect();
+        assert_eq!(saved.relations_vec()?, expected);
+        assert_eq!(items_in_index(&db)?.len(), 1);
+        Ok(())
+    }
+
+    /// SQLite keeps the space of removed rows in the file, so an index that was removed from it would still take its size.
+    #[test]
+    fn a_vector_index_takes_no_space_in_a_saved_file() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let item = |place: usize| {
+            let mut vector = vec![0.5; set.dims() as usize];
+            // Cozo takes a minute for 100 vectors that are all equally far from each other
+            vector[place] = 1.0 + place as f32;
+            (Uuid::new_v4(), vector)
+        };
+        db.update_embeddings_batch((0..100).map(item).collect())?;
+        let dir = tempfile::tempdir().unwrap();
+        let saved_size = |name: &str| -> Result<u64, PlokeError> {
+            let file = dir.path().join(name);
+            db.write_backup_to_path(&file)?;
+            Ok(std::fs::metadata(file).unwrap().len())
+        };
+        let without = saved_size("without")?;
+        crate::create_index_for_set(&db, &set)?;
+        let with = saved_size("with")?;
+
+        let page = 4096;
+        assert!(with <= without + 2 * page, "{without} -> {with} bytes");
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 2, "a file is left behind");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn tables_that_cannot_be_replaced_stay() -> Result<(), PlokeError> {
+        // The first name is taken when the old tables are renamed, the second when the new ones are filled.
+        for taken in ["outgoing_method", "incoming_method"] {
+            let (db, other) = (indexed_db("one")?, indexed_db("two")?);
+            db.raw_query_mut(&format!(":create {taken} {{ id: Int }}"))?;
+            let mut before = rows(&db);
+            let items = items_in_index(&db)?;
+            assert_eq!(items.len(), 1);
+
+            db.replace_tables(&other).await.expect_err("a taken name");
+
+            // What is left of an earlier attempt goes, so that the next one works.
+            if taken.starts_with("incoming_") {
+                before.remove(taken);
+                assert_eq!(rows(&db), before);
+                db.replace_tables(&other).await?;
+                assert_eq!(rows(&db), rows(&other));
+                continue;
+            }
+            assert_eq!(rows(&db), before);
+            let set = db.with_active_set(|set| set.clone())?;
+            assert!(db.is_hnsw_index_registered(&set)?, "the index is gone");
+            assert_eq!(items_in_index(&db)?, items);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_import_into_a_database_without_tables_fails() -> Result<(), PlokeError> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        indexed_db("one")?.write_backup_to_path(&file)?;
+        let db = Database::init_with_schema()?;
+        db.clear_relations().await?;
+        db.import_backup_with_embeddings(&file)
+            .expect_err("there are no tables for the rows");
         Ok(())
     }
 
@@ -3439,11 +3842,14 @@ mod tests {
             .map(to_uuid)
             .try_collect()?;
         let mut unique_common_hashes: HashSet<Uuid> = HashSet::new();
+        // Those of derives are not among the common nodes.
+        let mut method_count = 0;
         for node_id in node_ids {
             let anynode_th = db
                 .get_anynode_th(node_id)
                 .expect("all common nodes should have a tracking hash");
             if method_ids.contains(&node_id) {
+                method_count += 1;
                 continue;
             }
             let is_unique = unique_common_hashes.insert(anynode_th);
@@ -3452,7 +3858,7 @@ mod tests {
         let unique_common_count = unique_common_hashes.len();
         assert_eq!(
             common_nodes_count,
-            unique_common_count + method_ids.len(),
+            unique_common_count + method_count,
             "Expect common items to all have tracking hashes"
         );
         info!(target: TRACKING_HASH_TARGET, "All {unique_common_count}/{common_nodes_count} common nodes are unique and have tracking_hash as expected");
@@ -3932,6 +4338,51 @@ mod tests {
             restored.rel_name(),
             "round-tripped rel_name should match"
         );
+        Ok(())
+    }
+
+    /// Tables keep history, so writing the same set again would add a row for each `/index` and each `/save db`.
+    #[test]
+    fn a_set_that_is_written_again_adds_no_row() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let of_provider = |provider: &str, dims| {
+            EmbeddingSet::new(
+                EmbeddingProviderSlug::new_from_str(provider),
+                EmbeddingModelId::new_from_str("test/model"),
+                EmbeddingShape::new_dims_default(dims),
+            )
+        };
+        // The second has the vector table of the first, and is another set all the same
+        let sets = [
+            of_provider("openrouter", 768),
+            of_provider("openai", 768),
+            of_provider("openai", 512),
+        ];
+        let with_history = |table: &str, id: &str| -> Result<usize, DbError> {
+            let rows = db.raw_query(&format!("?[{id}, at] := *{table}{{ {id}, at }}"))?;
+            Ok(rows.rows.len())
+        };
+        for set in &sets {
+            assert!(!db.is_embedding_set_row_present(set)?, "{set:?}");
+            for _ in 0..3 {
+                db.put_embedding_set(set)?;
+                assert!(db.is_embedding_set_row_present(set)?, "{set:?}");
+                assert_eq!(db.get_embedding_rel_name(set.hash_id())?, *set.rel_name());
+            }
+        }
+        // With the default set
+        assert_eq!(with_history("embedding_set", "id")?, 4);
+        assert_eq!(db.list_embedding_sets()?.len(), 4);
+
+        for (set, rows) in [(&sets[0], 1), (&sets[0], 1), (&sets[1], 2), (&sets[0], 3)] {
+            db.put_active_embedding_set_meta("lamps", set)?;
+            assert_eq!(with_history(ACTIVE_EMBEDDING_SET_REL, "crate_name")?, rows);
+            assert_eq!(
+                db.get_active_embedding_set_meta("lamps")?,
+                Some(set.clone())
+            );
+        }
         Ok(())
     }
 

@@ -83,8 +83,8 @@ item_rows! {
         ..file(
             "crate",
             "fixture_lamps/src/lib.rs",
-            vec!["Form", "shapes::*", "inner", "Nothing", "base"],
-            (22, vec![], true),
+            vec!["Form", "shapes::*", "inner", "Nothing", "base", "Off"],
+            (25, vec![], true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
@@ -142,6 +142,8 @@ item_rows! {
         kind: ImportKind::ExternCrate(Inherited),
         ..import_row(vec!["std"], Inherited, whole("extern crate std as base;"))
     },
+    of_variant: at(ItemKind::Import, LIB, ROOT, "Mode::Off")
+        => import_row(vec!["Mode", "Off"], Inherited, whole("Off").after("use Mode::")),
 }
 
 item_rows! {
@@ -344,6 +346,7 @@ item_rows! {
 item_rows! {
     IMPLS: ImplNode, as_impl;
     impl_lamp: at(ItemKind::Impl, LIB, ROOT, "impl <'a, 'b> Lamp < 'a , 'b >") => ExpectedImplNode {
+        is_unsafe: false,
         attributes: vec![],
         docstring: None,
         text: text("impl<'a, 'b> Lamp<'a, 'b> {", "\n}"),
@@ -356,6 +359,7 @@ item_rows! {
         cfgs: vec![],
     },
     impl_bits: at(ItemKind::Impl, LIB, ROOT, "impl Bits") => ExpectedImplNode {
+        is_unsafe: false,
         attributes: vec![],
         docstring: None,
         text: whole("impl Bits { pub fn taken(self: Box<Self>) {} }"),
@@ -368,6 +372,7 @@ item_rows! {
         cfgs: vec![],
     },
     impl_form_for_lamp: at(ItemKind::Impl, LIB, ROOT, "impl Form for Lamp < '_ , '_ >") => ExpectedImplNode {
+        is_unsafe: false,
         attributes: vec![],
         docstring: None,
         text: text("impl Form for Lamp<'_, '_> {", "\n}"),
@@ -458,6 +463,8 @@ item_rows! {
 
 fn method(name: &'static str, all: &'static str) -> ExpectedMethodNode {
     ExpectedMethodNode {
+        header: plain_header(),
+        variadic: None,
         name,
         visibility: Inherited,
         parameters: vec![self_param()],

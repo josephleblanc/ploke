@@ -1,0 +1,390 @@
+//! What this crate makes for the derives of `serde` and `thiserror` against what those packages make, for the types in
+//! `rustc/modelled.rs` and `rustc/modelled_first.rs`. `rustc/make.sh` has saved that, without the bodies.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
+use quote::ToTokens;
+use syn::{Item, ItemImpl};
+
+fn read(name: &str) -> String {
+    let path = format!("{}/tests/rustc/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+fn input(item: &Item) -> Option<DeriveInput<'_>> {
+    match item {
+        Item::Struct(item) => Some(DeriveInput::Struct(item)),
+        Item::Enum(item) => Some(DeriveInput::Enum(item)),
+        Item::Union(item) => Some(DeriveInput::Union(item)),
+        _ => None,
+    }
+}
+
+/// The packages with which a file was expanded.
+#[derive(Clone, Copy)]
+struct Versions<'a> {
+    serde: &'a str,
+    error: &'a str,
+}
+
+impl Versions<'static> {
+    const MODELLED: Self = Self {
+        serde: "serde_derive 1.0.230",
+        error: "thiserror-impl 2.0.18",
+    };
+    const FIRST: Self = Self {
+        error: "thiserror-impl 1.0.69",
+        ..Self::MODELLED
+    };
+}
+
+/// The result of each modelled derive on an item.
+fn derive(item: &Item, versions: Versions) -> Vec<Result<String, DeriveFault>> {
+    let input = input(item).expect("a type");
+    let text = ModelledDerive::text_of(input, &|_| true);
+    let paths = DerivePath::all(input.attributes()).expect("a list");
+    let made = paths.iter().filter_map(|path| {
+        let name = path.names.last().expect("a name");
+        let package = match &**name {
+            "Serialize" | "Deserialize" => versions.serde,
+            "Error" => versions.error,
+            name => {
+                BuiltinDerive::from_name(name).expect("built in");
+                return None;
+            }
+        };
+        let derive = ModelledDerive::find(package, name).expect("rules");
+        Some(derive.expand(&text))
+    });
+    made.collect()
+}
+
+/// By type, sorted.
+type Impls = BTreeMap<String, Vec<String>>;
+
+/// The text of an impl. A name that a package only passes on is that of `core`.
+fn add(impls: &mut Impls, mut item: ItemImpl, serde: &str) {
+    let name = item.self_ty.to_token_stream().to_string().replace("r#", "");
+    let name = name.split(' ').next().expect("a name").to_string();
+    // `#[automatically_derived]`: some versions leave it away, and the graph does not have it.
+    item.attrs.clear();
+    for part in &mut item.items {
+        let syn::ImplItem::Fn(method) = part else {
+            panic!("a derive makes only methods");
+        };
+        method.attrs.clear();
+        method.block.stmts.clear();
+    }
+    // rustc does not repeat `r#` where a name needs none.
+    let mut text = item.to_token_stream().to_string().replace("r#", "");
+    // `__private230`: the number is the patch of the version.
+    let mut parts = text.split("__private");
+    let first = parts.next().expect("a part").to_string();
+    text = parts.fold(first, |text, part| {
+        text + "__private" + part.trim_start_matches(|digit: char| digit.is_ascii_digit())
+    });
+    for (theirs, ours) in [
+        (
+            "_serde :: __private :: Result",
+            ":: core :: result :: Result",
+        ),
+        // Some versions name the package of `#[serde(crate = "..")]` without an alias.
+        (
+            "crate :: packages :: passed_on :: __private :: Result",
+            ":: core :: result :: Result",
+        ),
+        (
+            "_serde :: __private :: Default",
+            ":: core :: default :: Default",
+        ),
+        (
+            ":: thiserror :: __private :: Error",
+            ":: core :: error :: Error",
+        ),
+        // Before the next one, which is a part of it.
+        (":: core :: error :: Error", "ERROR"),
+        ("std :: error :: Error", "ERROR"),
+        ("_serde", serde),
+    ] {
+        text = text.replace(theirs, ours);
+    }
+    let texts = impls.entry(name).or_default();
+    texts.push(text);
+    texts.sort();
+}
+
+/// The impls in an expanded file. Those of built-in derives are not marked in another way.
+fn saved_impls(items: Vec<Item>, serde: &str, impls: &mut Impls) {
+    for item in items {
+        match item {
+            Item::Impl(item) => {
+                let last = item
+                    .trait_
+                    .as_ref()
+                    .and_then(|(_, path, _)| path.segments.last());
+                let is_modelled = match last {
+                    Some(last) => match &*last.ident.to_string() {
+                        "Serialize" | "Deserialize" | "Error" | "From" => true,
+                        "Display" => !item.attrs.is_empty(),
+                        _ => false,
+                    },
+                    // The other inherent impls are those of the file.
+                    None => !serde.is_empty(),
+                };
+                if is_modelled {
+                    add(impls, item, serde);
+                }
+            }
+            // `const _: () = { extern crate serde as _serde; impl .. }`
+            Item::Const(item) if item.ident == "_" => {
+                let syn::Expr::Block(block) = *item.expr else {
+                    panic!("a block");
+                };
+                let (mut serde, mut inner) = (String::new(), Vec::new());
+                for part in block.block.stmts {
+                    match part {
+                        syn::Stmt::Item(Item::ExternCrate(_)) => serde = ":: serde".to_string(),
+                        syn::Stmt::Item(Item::Use(line)) => {
+                            let path = line.tree.to_token_stream().to_string();
+                            serde = path.strip_suffix(" as _serde").expect("a name").to_string();
+                        }
+                        syn::Stmt::Item(item) => inner.push(item),
+                        _ => {}
+                    }
+                }
+                saved_impls(inner, &serde, impls);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn compare(file: &str, versions: Versions, count: usize) {
+    let expanded = read(&format!("{file}.txt"));
+    let (impls, saved) = both(file, versions, &expanded);
+    for (name, saved) in &saved {
+        let made = impls.get(name).map(Vec::as_slice).unwrap_or_default();
+        assert_eq!(made.join("\n"), saved.join("\n"), "{name}");
+    }
+    assert_eq!(impls.len(), saved.len());
+    let all: usize = saved.values().map(Vec::len).sum();
+    assert_eq!(all, count, "none was lost on the way");
+}
+
+/// The impls that this crate makes for the types in a file, and those in what rustc made of it.
+fn both(file: &str, versions: Versions, expanded: &str) -> (Impls, Impls) {
+    let mut impls = Impls::new();
+    let items = syn::parse_file(&read(&format!("{file}.rs")))
+        .expect("Rust")
+        .items;
+    for item in items.iter().filter(|item| input(item).is_some()) {
+        for made in derive(item, versions) {
+            let made = made.unwrap_or_else(|fault| panic!("{fault}: {}", item.to_token_stream()));
+            for item in syn::parse_file(&made).expect("impls").items {
+                let Item::Impl(item) = item else {
+                    panic!("only impls");
+                };
+                add(&mut impls, item, "");
+            }
+        }
+    }
+    let expanded = expanded
+        .split_once("#![feature")
+        .expect("after the command")
+        .1;
+    let mut saved = Impls::new();
+    let expanded = syn::parse_file(&format!("#![feature{expanded}")).expect("Rust");
+    saved_impls(expanded.items, "", &mut saved);
+    (impls, saved)
+}
+
+#[test]
+fn impls_are_those_of_the_packages() {
+    compare("modelled", Versions::MODELLED, 107);
+}
+
+#[test]
+fn impls_are_those_of_the_first_thiserror() {
+    compare("modelled_first", Versions::FIRST, 7);
+}
+
+#[test]
+fn an_unknown_attribute_is_an_error() {
+    let fault = |text: &str| {
+        let item = syn::parse_str(text).expect("an item");
+        let mut made = derive(&item, Versions::MODELLED);
+        made.pop().expect("a derive").expect_err("an error")
+    };
+    let unknown = |name: &str| DeriveFault::Attribute { name: name.into() };
+    let made = fault("#[derive(Serialize)] #[serde(tag = \"t\", brand_new)] struct S;");
+    assert_eq!(made, unknown("brand_new"));
+    // It is one of a field, not of a container.
+    let made = fault("#[derive(Serialize)] #[serde(flatten)] struct S;");
+    assert_eq!(made, unknown("flatten"));
+    let made = fault("#[derive(Deserialize)] enum E { #[serde(new = 1)] A }");
+    assert_eq!(made, unknown("new"));
+    let made = fault("#[derive(Error)] #[error(brand_new)] struct S;");
+    assert!(matches!(made, DeriveFault::Syntax { .. }), "{made:?}");
+    let made = fault("#[derive(Error)] #[error(transparent)] struct S(u8, u8);");
+    assert_eq!(made, DeriveFault::Transparent);
+    assert_eq!(
+        fault("#[derive(Serialize)] union U { a: u8 }"),
+        DeriveFault::Union
+    );
+}
+
+#[test]
+fn only_compared_versions_have_rules() {
+    let saved = read("versions.txt");
+    let find = |package: &str| {
+        let name = match package.starts_with("serde") {
+            true => "Serialize",
+            false => "Error",
+        };
+        ModelledDerive::find(package, name)
+    };
+    for line in saved.lines() {
+        let (package, result) = line.rsplit_once(' ').expect("a result");
+        assert_eq!(find(package).is_some(), result == "same", "{line}");
+    }
+    let has_result = |package: &str| saved.lines().any(|line| line.starts_with(package));
+    for known in ModelledDerive::COMPARED {
+        for patch in known.patches.clone() {
+            let package = format!("{} {}.{patch}", known.package, known.start);
+            assert!(has_result(&format!("{package} ")), "{package}");
+        }
+    }
+    for unknown in [
+        "serde_derive 1.0.229",
+        "serde_derive 1.0.231",
+        "serde_derive 1.0.230-rc.1",
+        "serde_derive 1.1.200",
+        "serde_derive 2.0.200",
+        "serde_derive 1",
+        "thiserror-impl 1.0.230",
+        "thiserror-impl 2.0.28",
+        "thiserror-impl 3.0.0",
+    ] {
+        assert_eq!(find(unknown), None, "{unknown}");
+    }
+    let find = ModelledDerive::find;
+    assert_eq!(find("rkyv_derive 1.0.228", "Serialize"), None);
+    assert_eq!(find("serde_derive 1.0.228", "Error"), None);
+    assert_eq!(find("thiserror-impl 2.0.18", "Serialize"), None);
+}
+
+/// Compares the versions in a folder, such as `serde-1.0.228.txt`, and saves which make the same impls.
+#[test]
+#[ignore = "needs the folder that `rustc/versions.sh` makes, in `EXPANDED`"]
+fn save_the_versions_with_the_same_impls() {
+    let folder = std::env::var("EXPANDED").expect("the folder");
+    let mut lines = Vec::new();
+    for file in std::fs::read_dir(folder).expect("a folder") {
+        let path = file.expect("a file").path();
+        if path.extension().is_none_or(|extension| extension != "txt") {
+            continue;
+        }
+        let name = path.file_stem().expect("a name").to_string_lossy();
+        let (package, version) = name.rsplit_once('-').expect("a version");
+        let (file, package, others) = match (package, &version[..1]) {
+            ("serde", _) => ("modelled", "serde_derive", Versions::MODELLED),
+            (_, "1") => ("modelled_first", "thiserror-impl", Versions::FIRST),
+            _ => ("modelled", "thiserror-impl", Versions::MODELLED),
+        };
+        let full = format!("{package} {version}");
+        // Without rules of its own it is compared with the version that the rules are from.
+        let is_known = |name: &str| ModelledDerive::find(&full, name).is_some();
+        let versions = match package {
+            "serde_derive" if is_known("Serialize") => Versions {
+                serde: &full,
+                ..others
+            },
+            "thiserror-impl" if is_known("Error") => Versions {
+                error: &full,
+                ..others
+            },
+            _ => others,
+        };
+        let expanded = std::fs::read_to_string(&path).expect("a text");
+        let (made, saved) = both(file, versions, &expanded);
+        for (name, saved) in &saved {
+            let made = made.get(name).map(Vec::as_slice).unwrap_or_default();
+            if made != saved {
+                println!(
+                    "{full} {name}\n  {}\n  {}",
+                    made.join("\n  "),
+                    saved.join("\n  ")
+                );
+            }
+        }
+        let is_same = made == saved && !saved.is_empty();
+        let result = if is_same { "same" } else { "other" };
+        let patch: u32 = version[4..].parse().expect("a number");
+        lines.push((
+            package,
+            version[..1].to_string(),
+            patch,
+            format!("{full} {result}\n"),
+        ));
+    }
+    lines.sort();
+    let text: String = lines.into_iter().map(|(.., line)| line).collect();
+    let saved = format!("{}/tests/rustc/versions.txt", env!("CARGO_MANIFEST_DIR"));
+    std::fs::write(saved, text).expect("saved");
+}
+
+/// Types with a parameter are not shared between impls. One that is not in the list would be, without any error.
+#[test]
+fn all_parameters_of_the_made_impls_are_listed() {
+    // Those that no item in the files has itself.
+    const ADDED: [&str; 5] = ["'_request", "'de", "__D", "__H", "__S"];
+    let mut added = BTreeSet::new();
+    for (file, versions) in [
+        ("modelled", Versions::MODELLED),
+        ("modelled_first", Versions::FIRST),
+        ("derives", Versions::MODELLED),
+    ] {
+        let items = syn::parse_file(&read(&format!("{file}.rs")))
+            .expect("Rust")
+            .items;
+        for (item, input) in items.iter().filter_map(|item| Some((item, input(item)?))) {
+            let built_in = DeriveItem::read(input, &|_| true).expect("an item");
+            let paths = DerivePath::all(input.attributes()).expect("a list");
+            let names = paths.iter().filter_map(|path| path.names.last());
+            let derives = names.filter_map(|name| BuiltinDerive::from_name(name));
+            let mut made: Vec<_> = derives.filter_map(|it| built_in.expand(it).ok()).collect();
+            made.extend(
+                derive(item, versions)
+                    .into_iter()
+                    .map(|text| text.expect("impls")),
+            );
+            let listed = input.names_of_params();
+            for made in syn::parse_file(&made.concat()).expect("impls").items {
+                let Item::Impl(made) = made else {
+                    panic!("only impls");
+                };
+                let methods = made.items.iter().map(|part| match part {
+                    syn::ImplItem::Fn(method) => &method.sig.generics,
+                    _ => panic!("a derive makes only methods"),
+                });
+                for param in methods.chain([&made.generics]).flat_map(|it| &it.params) {
+                    let name = match param {
+                        syn::GenericParam::Lifetime(param) => param.lifetime.to_string(),
+                        syn::GenericParam::Type(param) => param.ident.to_string(),
+                        syn::GenericParam::Const(param) => param.ident.to_string(),
+                    };
+                    assert!(listed.contains(&name), "{name}: {}", made.to_token_stream());
+                    if ADDED.contains(&&*name) {
+                        added.insert(name);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        added,
+        BTreeSet::from(ADDED.map(str::to_string)),
+        "the files have all of them"
+    );
+}

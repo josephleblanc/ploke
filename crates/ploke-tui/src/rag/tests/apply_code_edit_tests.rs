@@ -590,8 +590,13 @@ async fn every_shown_method_path_leads_back_to_its_method() {
     let shown = db
         .get_snippet_context_nodes_ordered(ids.into_iter().map(|node| node.id()).collect())
         .expect("paths");
+    // Those of a `#[derive(..)]` have no text to find or to edit.
     let methods = db
-        .raw_query("?[id] := *method{id @ 'NOW'}")
+        .raw_query(
+            "derived[id] := *item_of_call{item_id: id, call_id @ 'NOW'},
+                *macro_call{id: call_id, place @ 'NOW'}, place == 'Derive'
+             ?[id] := *method{id @ 'NOW'}, not derived[id]",
+        )
         .expect("methods")
         .rows;
     let methods: Vec<Uuid> = methods

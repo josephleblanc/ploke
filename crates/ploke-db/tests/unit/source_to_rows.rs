@@ -7,11 +7,20 @@ use cozo::DataValue;
 use ploke_db::{
     Database, TypeContextOptions, TypeContextRelation, TypeContextSeed, TypeUseRole, to_uuid,
 };
+use ploke_transform::schema::data_format::{DATA_FORMAT_TABLE, FINGERPRINT};
 use syn_parser_fixtures::variants;
 use syn_parser_fixtures::variants::assert_seen;
 use uuid::Uuid;
 
 pub type Row = BTreeMap<String, DataValue>;
+
+/// `~const `, or nothing.
+fn tilde_const(row: &Row) -> &'static str {
+    match row["is_tilde_const"].get_bool().unwrap() {
+        true => "~const ",
+        false => "",
+    }
+}
 
 /// `for<'a> `, or nothing.
 fn for_names(row: &Row) -> String {
@@ -30,6 +39,10 @@ impl Tables {
     pub fn read(db: &Database) -> Self {
         let mut tables = BTreeMap::new();
         for table in db.relations_vec().expect("tables") {
+            // The number of the format, which follows from the rows of the others.
+            if table == DATA_FORMAT_TABLE {
+                continue;
+            }
             let described = db
                 .raw_query(&format!("::columns {table}"))
                 .expect("columns");
@@ -48,6 +61,10 @@ impl Tables {
         Self(tables)
     }
 
+    pub fn all(&self) -> &BTreeMap<String, Vec<Row>> {
+        &self.0
+    }
+
     pub fn of(&self, table: &str) -> &[Row] {
         &self.0[table]
     }
@@ -62,7 +79,15 @@ impl Tables {
         if let Some(file) = self.with("file_mod", "owner_id", item).next() {
             return text(&file["file_path"]);
         }
-        let above = ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"];
+        if let Some(call) = self.with("macro_call", "id", item).next() {
+            return self.file_of(to_uuid(&call["owner_id"]).unwrap());
+        }
+        let above = [
+            "Contains",
+            "InitializerItem",
+            "ImplAssociatedItem",
+            "TraitAssociatedItem",
+        ];
         let mut edges = self.with("syntax_edge", "target_id", item);
         let edge = edges.find(|edge| above.contains(&text(&edge["relation_kind"]).as_str()));
         let edge = edge.unwrap_or_else(|| panic!("nothing contains {item}"));
@@ -93,9 +118,17 @@ impl Tables {
                 _ => {
                     let file = self.file_of(id);
                     let source = std::fs::read_to_string(&file).unwrap();
-                    let start = row["span"].get_slice().unwrap()[0].get_int().unwrap() as usize;
+                    // What a call made has the line of the call.
+                    let call = row["span"].get_slice().is_none().then(|| {
+                        let made = self.with("item_of_call", "item_id", id).next().unwrap();
+                        let call = to_uuid(&made["call_id"]).unwrap();
+                        self.with("macro_call", "id", call).next().unwrap()
+                    });
+                    let span = &call.unwrap_or(row)["span"];
+                    let start = span.get_slice().unwrap()[0].get_int().unwrap() as usize;
                     let line = source[..start].matches('\n').count() + 1;
-                    let name = row.get("name").map_or("impl".to_string(), text);
+                    let name = row.get("name").or(row.get("path"));
+                    let name = name.map_or("impl".to_string(), text);
                     let stem = Path::new(&file).file_stem().unwrap().to_string_lossy();
                     format!("{name}@{stem}:{line}")
                 }
@@ -159,7 +192,8 @@ impl Tables {
                 other => panic!("unknown polarity `{other}`"),
             };
             format!(
-                "{mark}{}{}",
+                "{}{mark}{}{}",
+                tilde_const(bound),
                 for_names(bound),
                 self.show(&bound["child_type_id"])
             )
@@ -203,7 +237,7 @@ impl Tables {
                 format!("{}{}", qualifier.unwrap_or_default(), path.join("::"))
             }
         };
-        let parts = |kind: &str| {
+        let all_parts = |kind: &str| {
             let parts = self.with("type_contains", "parent_type_id", id);
             let parts = parts.filter(|part| text(&part["kind"]) == kind);
             let parts: BTreeMap<_, _> = parts
@@ -214,8 +248,9 @@ impl Tables {
                     )
                 })
                 .collect();
-            parts.into_values().collect::<Vec<_>>().join(", ")
+            parts.into_values().collect::<Vec<_>>()
         };
+        let parts = |kind: &str| all_parts(kind).join(", ");
         let mutable = |other: &'static str| match row["is_mutable"].get_bool().unwrap() {
             true => "mut ",
             false => other,
@@ -253,12 +288,20 @@ impl Tables {
                 let words = [word("is_unsafe"), word("is_extern"), &abi, "fn"];
                 let words: Vec<_> = words.into_iter().filter(|word| !word.is_empty()).collect();
                 let words = words.join(" ");
-                let (params, output) = (parts("FunctionParam"), parts("FunctionReturn"));
-                let more = match row["is_variadic"].get_bool().unwrap() {
-                    true => ", ...",
-                    false => "",
+                let name = |name: &DataValue| match name {
+                    DataValue::Null => String::new(),
+                    name => format!("{}: ", text(name)),
                 };
-                format!("{names}{words}({params}{more}) {output}")
+                let mut params = all_parts("FunctionParam");
+                let given = row["param_names"].get_slice().unwrap();
+                for (param, given) in params.iter_mut().zip(given) {
+                    *param = name(given) + param.as_str();
+                }
+                if row["is_variadic"].get_bool().unwrap() {
+                    params.push(name(&row["variadic_name"]) + "...");
+                }
+                let (params, output) = (params.join(", "), parts("FunctionReturn"));
+                format!("{names}{words}({params}) {output}")
                     .trim()
                     .to_string()
             }
@@ -274,7 +317,19 @@ impl Tables {
             }
             "impl_trait_type" => format!("impl {}", self.bounds(row, id)),
             "paren_type" => format!("({})", self.show(&row["inner_type"])),
-            "macro_type" => format!("{}!({})", text(&row["name"]), text(&row["tokens"])),
+            "macro_type" => {
+                let [open, close] = match text(&row["brackets"]).as_str() {
+                    "Paren" => ["(", ")"],
+                    "Brace" => ["{", "}"],
+                    "Bracket" => ["[", "]"],
+                    other => panic!("unknown brackets `{other}`"),
+                };
+                format!(
+                    "{}!{open}{}{close}",
+                    text(&row["name"]),
+                    text(&row["tokens"])
+                )
+            }
             _ => panic!("the text of a `{table}` is not known here"),
         }
     }
@@ -333,8 +388,11 @@ fn lines(tables: &Tables) -> Vec<String> {
                 if [DataValue::Null, DataValue::List(vec![])].contains(value) {
                     continue;
                 }
+                // A use of a type is found by its owner, which is listed
+                let is_use = table == "type_use" && column == "id";
                 if let DataValue::Uuid(id) = value
                     && !column.ends_with("hash")
+                    && !is_use
                 {
                     assert!(
                         owned.contains(&id.0),
@@ -343,7 +401,9 @@ fn lines(tables: &Tables) -> Vec<String> {
                     );
                 }
                 let shown = match column.as_str() {
-                    "tracking_hash" | "file_hash" | "inputs_hash" => "some".to_string(),
+                    "tracking_hash" | "file_hash" | "inputs_hash" | "macro_hash" => {
+                        "some".to_string()
+                    }
                     "span" => ends(&tables.file_of(to_uuid(&row["id"]).unwrap()), value),
                     _ => tables.show(value),
                 };
@@ -424,6 +484,8 @@ variants!(role: TypeUseRole {
     StaticType,
     GenericBound,
     GenericParamBound,
+    GenericParamDefault,
+    ConstParamType,
     WherePredicateSubject,
     WherePredicateBound,
     WhereGenericParamBound,
@@ -450,6 +512,23 @@ fn stored_source(edition: &str, source: &str) -> Database {
     stored(dir.path())
 }
 
+/// Every use of a type outside of generic parameters: its role, `?` or not, and the type.
+fn uses(db: &Database) -> Vec<String> {
+    let tables = Tables::read(db);
+    let uses = tables.of("type_use").iter();
+    let mut uses: Vec<_> = uses
+        .filter(|row| !text(&row["role"]).contains("GenericParam"))
+        .map(|row| {
+            let mark = row["polarity"].get_str().unwrap_or("-");
+            let ty = tables.show(&row["root_type_id"]);
+            let front = format!("{}{}", tilde_const(row), for_names(row));
+            format!("{} {mark} {front}{ty}", text(&row["role"]))
+        })
+        .collect();
+    uses.sort();
+    uses
+}
+
 #[test]
 fn what_is_written_around_a_bound_is_stored() {
     let source = "
@@ -461,17 +540,7 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
     _: Box<dyn for<'w> Fn(&'w T)>,
 ) -> impl Lit + use<'a, T, F> where for<'z> &'z T: Lit { todo!() }
 ";
-    let tables = Tables::read(&stored_source("2021", source));
-    let uses = tables.of("type_use").iter();
-    let mut uses: Vec<_> = uses
-        .filter(|row| !text(&row["role"]).contains("GenericParam"))
-        .map(|row| {
-            let mark = row["polarity"].get_str().unwrap_or("-");
-            let ty = tables.show(&row["root_type_id"]);
-            format!("{} {mark} {}{ty}", text(&row["role"]), for_names(row))
-        })
-        .collect();
-    uses.sort();
+    let uses = uses(&stored_source("2021", source));
     let expected = [
         "FunctionParam - Box<dyn Lit + 'a>",
         "FunctionParam - Box<dyn for<'w> Fn(&'w T)>",
@@ -484,6 +553,36 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
         "WherePredicateSubject - for<'z> &'z T",
     ];
     assert_eq!(uses, expected);
+}
+
+/// Names and brackets are stored in every edition.
+#[test]
+fn small_words_in_types_are_stored() {
+    let source = "
+pub fn pointers(_: fn(a: u8, u8, _: u8), _: unsafe extern \"C\" fn(u8, rest: ...), _: fn(u8)) {}
+pub fn macros(_: m!(a), _: m![a], _: m!{a}) {}
+pub const fn bounds<T: Lit + ?Sized, U>(_: &T) where U: Copy + for<'x> Of<'x> {}
+";
+    let expected = [
+        "FunctionParam - &T",
+        "FunctionParam - fn(a: u8, u8, _: u8)",
+        "FunctionParam - fn(u8)",
+        "FunctionParam - m![a]",
+        "FunctionParam - m!(a)",
+        "FunctionParam - m!{a}",
+        "FunctionParam - unsafe extern \"C\" fn(u8, rest: ...)",
+        "GenericBound Maybe Sized",
+        "GenericBound Positive Lit",
+        "WherePredicateBound Positive Copy",
+        "WherePredicateBound Positive for<'x> Of<'x>",
+        "WherePredicateSubject - U",
+    ];
+    for edition in ["2015", "2021"] {
+        let uses = uses(&stored_source(edition, source));
+        let mut expected = expected.to_vec();
+        expected.sort();
+        assert_eq!(uses, expected, "{edition}");
+    }
 }
 
 #[test]
@@ -596,4 +695,73 @@ impl Lamp {}
         assert_eq!(docs("import"), imports, "edition {edition}");
         assert_eq!(docs("impl"), [" How it shines. allow"], "edition {edition}");
     }
+}
+
+/// `fixture_lamps` in a folder of its own.
+fn copied_lamps() -> tempfile::TempDir {
+    let from = ploke_common::fixtures_crates_dir().join("fixture_lamps");
+    let to = tempfile::tempdir().expect("temporary folder");
+    std::fs::create_dir_all(to.path().join("src/odd")).expect("folders");
+    for file in [
+        "Cargo.toml",
+        "src/lib.rs",
+        "src/shapes.rs",
+        "src/odd/place.rs",
+    ] {
+        std::fs::copy(from.join(file), to.path().join(file)).expect("a copy");
+    }
+    to
+}
+
+/// Items that calls make or repeat, and calls that could not be expanded.
+const CALLS: &str = "
+macro_rules! lamp { ($name:ident) => { pub fn $name() {} }; }
+macro_rules! lamps { ($($name:ident)*) => { $( lamp!($name); )* }; }
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+lamps!(floor wall);
+as_is! { pub struct Written; }
+absent!(desk);
+";
+
+/// Of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it covers the folder, and an
+/// old one only makes ploke parse the crate again.
+fn fingerprint() -> String {
+    let lamps = copied_lamps();
+    let mut text = String::new();
+    for db in [stored(lamps.path()), stored_source("2021", CALLS)] {
+        let mut tables = Tables::read(&db).0;
+        let crates = tables.get_mut("crate_context").expect("the crate");
+        let folder = crates[0]["root_path"]
+            .get_str()
+            .expect("a path")
+            .to_string();
+        for row in crates {
+            row.remove("inputs_hash").expect("the hash of the files");
+        }
+        let tables = tables.into_iter();
+        let tables = tables.filter(|(_, rows)| !rows.is_empty());
+        let sorted = tables.map(|(table, rows)| (table, BTreeSet::from_iter(rows)));
+        let rows = format!("{:?}", sorted.collect::<Vec<_>>());
+        text += &rows.replace(&folder, "ROOT");
+    }
+    Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()).to_string()
+}
+
+/// Saved databases of another format are refused. The rows of a table can change their meaning while its columns
+/// stay, and then only the number of the format tells.
+#[test]
+fn the_data_format_is_known() {
+    let found = fingerprint();
+    assert_eq!(
+        found,
+        fingerprint(),
+        "it depends on the folder or on chance"
+    );
+    assert!(
+        found == FINGERPRINT,
+        "The same source gives other rows than before. In `FORMATS` (ploke-transform/src/schema/data_format.rs):
+- If only the source of this test changed, put \"{found}\" in the place of the last line.
+- Otherwise add \"{found}\" as a new line. Saved databases are then refused until their code is indexed again. \
+Make the test databases again (docs/testing/BACKUP_DB_FIXTURES.md), and raise `STARTING_DB_CACHE_VERSION` in ploke-eval."
+    );
 }

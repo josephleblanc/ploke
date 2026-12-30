@@ -10,11 +10,12 @@ use super::*;
 use crate::transform::PutRow;
 use cozo::{Db, MemStorage};
 use itertools::Itertools;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
-use syn_parser::parser::type_nodes::Polarity;
+use syn_parser::parser::type_nodes::{Bound, Polarity};
 use syn_parser::utils::LogStyle;
 
 define_schema!(SyntacticRelationSchema {
@@ -35,26 +36,152 @@ define_schema!(TypeRelationSchema {
     target_kind: "String"
 });
 
-// The impls of a type of the crate, the other direction of `impl.self_type` and `type_relation`.
-define_schema!(TypeImplSchema {
-    "type_impl" keyed_by [impl_id],
-    target_id: "Uuid",
-    impl_id: "Uuid",
-});
+/// Which items use an item of the crate in their types, and how near: the way back from `type_use`, `type_contains` and
+/// `type_relation`. Those are keyed from the user to what is used, and Cozo's own indexes fail on tables with time travel.
+///
+/// One row for each user and role, for the nearest use. `transform/type_users.rs` makes the rows from those of the three
+/// tables. The impls of a type are its users in the role `ImplSelf` with depth 0. For an item of another package, `target_id`
+/// is the ID of the type that names it: `outside_user` has the item.
+pub struct TypeUserSchema;
 
-/// What is written in front of a trait or type: `?`, and the names in `for<..>`. Only a bound has a polarity.
-fn insert_modifiers(
-    params: &mut BTreeMap<String, cozo::DataValue>,
-    polarity: Option<Polarity>,
-    for_lifetimes: &[String],
-) {
-    let polarity = polarity.map_or(cozo::DataValue::Null, |of| of.as_str().into());
-    let names = for_lifetimes.iter().map(|name| name.as_str().into());
-    params.insert("polarity".to_string(), polarity);
-    params.insert(
-        "for_lifetimes".to_string(),
-        cozo::DataValue::List(names.collect()),
-    );
+impl TypeUserSchema {
+    pub const RELATION: &'static str = "type_user";
+
+    pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
+        db.run_script(
+            r#":create type_user {
+                target_id: Uuid,
+                role: String,
+                owner_id: Uuid,
+                at: Validity =>
+                depth: Int,
+                through: Bool
+            }"#,
+            BTreeMap::new(),
+            cozo::ScriptMutability::Mutable,
+        )?;
+        Ok(())
+    }
+}
+
+/// How far a type is followed into the types inside it.
+pub const MAX_TYPE_DEPTH: u32 = 32;
+
+/// An enum that is stored by the names of its variants. The transform writes them and `ploke-db` reads them, both by
+/// this one list.
+macro_rules! stored_names {
+    ($(#[$meta:meta])* $Name:ident { $($Variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum $Name {
+            $($Variant),+
+        }
+
+        impl $Name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$Variant => stringify!($Variant)),+
+                }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($Variant) => Some(Self::$Variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+stored_names! {
+    /// The place in an item where a type is written: the `role` of a `type_use` row.
+    TypeUseRole {
+        FunctionParam,
+        FunctionReturn,
+        MethodParam,
+        MethodReturn,
+        FieldType,
+        TypeAliasTarget,
+        ImplSelf,
+        ImplTrait,
+        TraitSuper,
+        AssociatedTypeBound,
+        ConstType,
+        StaticType,
+        GenericBound,
+        GenericParamBound,
+        GenericParamDefault,
+        ConstParamType,
+        WherePredicateSubject,
+        WherePredicateBound,
+        WhereGenericParamBound,
+    }
+}
+
+stored_names! {
+    /// The place of a type inside another: the `kind` of a `type_contains` row.
+    TypeContainmentKind {
+        Argument,
+        Element,
+        Referenced,
+        Pointee,
+        TraitBound,
+        QualifiedSelf,
+        QualifiedTrait,
+        Inner,
+        FunctionParam,
+        FunctionReturn,
+    }
+}
+
+impl TypeContainmentKind {
+    /// Whether the outer type is only a way to the inner one: `&T`, `*const T`, `(T)`.
+    pub fn is_wrapper(self) -> bool {
+        matches!(self, Self::Referenced | Self::Pointee | Self::Inner)
+    }
+}
+
+/// What is written in front of a trait or type: `~const`, `?`, and the names in `for<..>`. Only a bound has a polarity.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Modifiers<'a> {
+    pub is_tilde_const: bool,
+    pub polarity: Option<Polarity>,
+    pub for_lifetimes: &'a [String],
+}
+
+impl<'a> From<&'a Bound> for Modifiers<'a> {
+    fn from(bound: &'a Bound) -> Self {
+        let Bound {
+            is_tilde_const,
+            polarity,
+            for_lifetimes,
+            trait_ref: _,
+        } = bound;
+        Self {
+            is_tilde_const: *is_tilde_const,
+            polarity: Some(*polarity),
+            for_lifetimes,
+        }
+    }
+}
+
+impl Modifiers<'_> {
+    fn columns(self) -> [(&'static str, cozo::DataValue); 3] {
+        let Modifiers {
+            is_tilde_const,
+            polarity,
+            for_lifetimes,
+        } = self;
+        let polarity = polarity.map_or(cozo::DataValue::Null, |of| of.as_str().into());
+        let names = for_lifetimes.iter().map(|name| name.as_str().into());
+        let names = cozo::DataValue::List(names.collect());
+        [
+            ("is_tilde_const", is_tilde_const.into()),
+            ("polarity", polarity),
+            ("for_lifetimes", names),
+        ]
+    }
 }
 
 pub struct TypeUseSchema;
@@ -65,11 +192,12 @@ impl TypeUseSchema {
     pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
         db.run_script(
             r#":create type_use {
+                owner_id: Uuid,
                 id: Uuid,
                 at: Validity =>
-                owner_id: Uuid,
                 root_type_id: Uuid,
                 role: String,
+                is_tilde_const: Bool,
                 polarity: String?,
                 for_lifetimes: [String]
             }"#,
@@ -85,18 +213,16 @@ impl TypeUseSchema {
         id: cozo::DataValue,
         owner_id: cozo::DataValue,
         root_type_id: cozo::DataValue,
-        role: &'static str,
-        polarity: Option<Polarity>,
-        for_lifetimes: &[String],
+        role: TypeUseRole,
+        modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
-        let mut params = BTreeMap::new();
-        params.insert("id".to_string(), id);
-        params.insert("owner_id".to_string(), owner_id);
-        params.insert("root_type_id".to_string(), root_type_id);
-        params.insert("role".to_string(), cozo::DataValue::from(role));
-        insert_modifiers(&mut params, polarity, for_lifetimes);
-
-        db.put_row(Self::RELATION, params)
+        let row = [
+            ("owner_id", owner_id),
+            ("id", id),
+            ("root_type_id", root_type_id),
+            ("role", role.as_str().into()),
+        ];
+        db.put_row(Self::RELATION, row.into_iter().chain(modifiers.columns()))
     }
 
     pub fn insert_param_slot(
@@ -320,11 +446,7 @@ fn insert_coordinate_relation(
     relation: &str,
     values: &[(&str, cozo::DataValue)],
 ) -> Result<(), TransformError> {
-    let row = values
-        .iter()
-        .map(|(name, value)| (name.to_string(), value.clone()))
-        .collect();
-    db.put_row(relation, row)
+    db.put_row(relation, values.iter().cloned())
 }
 
 fn int(value: usize) -> cozo::DataValue {
@@ -344,6 +466,7 @@ impl TypeContainsSchema {
                 kind: String,
                 position: Int,
                 at: Validity =>
+                is_tilde_const: Bool,
                 polarity: String?,
                 for_lifetimes: [String]
             }"#,
@@ -357,22 +480,18 @@ impl TypeContainsSchema {
         db: &impl PutRow,
         parent_type_id: cozo::DataValue,
         child_type_id: cozo::DataValue,
-        kind: &'static str,
+        kind: TypeContainmentKind,
         position: Option<usize>,
-        polarity: Option<Polarity>,
-        for_lifetimes: &[String],
+        modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
-        let mut params = BTreeMap::new();
-        params.insert("parent_type_id".to_string(), parent_type_id);
-        params.insert("child_type_id".to_string(), child_type_id);
-        params.insert("kind".to_string(), cozo::DataValue::from(kind));
-        params.insert(
-            "position".to_string(),
-            cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
-        );
-        insert_modifiers(&mut params, polarity, for_lifetimes);
-
-        db.put_row(Self::RELATION, params)
+        let position = position.map_or(-1_i64, |idx| idx as i64);
+        let row = [
+            ("parent_type_id", parent_type_id),
+            ("child_type_id", child_type_id),
+            ("kind", kind.as_str().into()),
+            ("position", position.into()),
+        ];
+        db.put_row(Self::RELATION, row.into_iter().chain(modifiers.columns()))
     }
 }
 
@@ -381,7 +500,7 @@ impl SyntacticRelationSchema {
     pub fn relation_to_params(
         &self,
         relation: &SyntacticRelation,
-    ) -> BTreeMap<String, cozo::DataValue> {
+    ) -> [(&'static str, cozo::DataValue); 5] {
         let source_id = relation.source().to_cozo_uuid();
         let target_id = relation.target().to_cozo_uuid();
         let relation_kind = relation.kind_str();
@@ -409,25 +528,17 @@ impl SyntacticRelationSchema {
             SyntacticRelation::ImplAssociatedItem { .. } => ("Impl", "AssociatedItem"),
             SyntacticRelation::TraitAssociatedItem { .. } => ("Trait", "AssociatedItem"),
             SyntacticRelation::ImportedBy { .. } => ("Primary", "Import"),
+            SyntacticRelation::VariantImportedBy { .. } => ("Variant", "Import"),
         };
         // ANCHOR_END: impl_trait_associated_edges
 
-        BTreeMap::from([
-            (schema.source_id().to_string(), source_id),
-            (schema.target_id().to_string(), target_id),
-            (
-                schema.relation_kind().to_string(),
-                cozo::DataValue::from(relation_kind),
-            ),
-            (
-                schema.source_kind().to_string(),
-                cozo::DataValue::from(source_kind),
-            ),
-            (
-                schema.target_kind().to_string(),
-                cozo::DataValue::from(target_kind),
-            ),
-        ])
+        [
+            (schema.source_id(), source_id),
+            (schema.target_id(), target_id),
+            (schema.relation_kind(), relation_kind.into()),
+            (schema.source_kind(), source_kind.into()),
+            (schema.target_kind(), target_kind.into()),
+        ]
     }
 
     /// Inserts a syntactic relation into the database
@@ -448,48 +559,28 @@ impl TypeRelationSchema {
         relation: &TypeRelation,
     ) -> Result<(), TransformError> {
         let schema = &TypeRelationSchema::SCHEMA;
-        let params = match relation {
-            TypeRelation::Ordinary { source, target } => BTreeMap::from([
-                (schema.source_id().to_string(), source.to_cozo_uuid()),
-                (
-                    schema.target_id().to_string(),
-                    syn_parser::parser::nodes::AnyNodeId::from(*target).to_cozo_uuid(),
-                ),
-                (
-                    schema.relation_kind().to_string(),
-                    cozo::DataValue::from(relation.kind_str()),
-                ),
-                (
-                    schema.source_kind().to_string(),
-                    cozo::DataValue::from(source.kind_name()),
-                ),
-                (
-                    schema.target_kind().to_string(),
-                    cozo::DataValue::from(format!("{:?}", target.kind())),
-                ),
-            ]),
-            TypeRelation::Trait { source, target } => BTreeMap::from([
-                (schema.source_id().to_string(), source.to_cozo_uuid()),
-                (
-                    schema.target_id().to_string(),
-                    syn_parser::parser::nodes::AnyNodeId::from(*target).to_cozo_uuid(),
-                ),
-                (
-                    schema.relation_kind().to_string(),
-                    cozo::DataValue::from(relation.kind_str()),
-                ),
-                (
-                    schema.source_kind().to_string(),
-                    cozo::DataValue::from(syn_parser::parser::nodes::TraitRefId::kind_name()),
-                ),
-                (
-                    schema.target_kind().to_string(),
-                    cozo::DataValue::from(format!("{:?}", target.kind())),
-                ),
-            ]),
+        let (source, source_kind, target, target_kind) = match relation {
+            TypeRelation::Ordinary { source, target } => (
+                source.to_cozo_uuid(),
+                source.kind_name(),
+                syn_parser::parser::nodes::AnyNodeId::from(*target),
+                format!("{:?}", target.kind()),
+            ),
+            TypeRelation::Trait { source, target } => (
+                source.to_cozo_uuid(),
+                source.kind_name(),
+                syn_parser::parser::nodes::AnyNodeId::from(*target),
+                format!("{:?}", target.kind()),
+            ),
         };
-
-        db.put_row(schema.relation, params)
+        let row = [
+            (schema.source_id(), source),
+            (schema.target_id(), target.to_cozo_uuid()),
+            (schema.relation_kind(), relation.kind_str().into()),
+            (schema.source_kind(), source_kind.into()),
+            (schema.target_kind(), target_kind.into()),
+        ];
+        db.put_row(schema.relation, row)
     }
 }
 

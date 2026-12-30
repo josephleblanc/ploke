@@ -9,9 +9,12 @@ mod error;
 pub mod get_by_id;
 pub mod helpers;
 mod index;
+mod item_docs;
 mod item_text;
+pub mod macro_calls;
 pub mod neighbors;
 pub mod observability;
+pub mod package_links;
 mod query;
 mod result;
 mod store_crate;
@@ -51,6 +54,6 @@ pub use result::typed_rows;
 pub use result::{CodeSnippet, QueryResult, ResultFormatter};
 pub use type_graph::{
     TypeContainmentEdge, TypeContainmentKind, TypeContextCandidate, TypeContextOptions,
-    TypeContextRelation, TypeContextSeed, TypeRelationKind, TypeTargetPath, TypeUseCoordinate,
-    TypeUseRole, TypeUseRoot,
+    TypeContextRelation, TypeContextSeed, TypeLinkGap, TypeRelationKind, TypeTargetPath,
+    TypeUseCoordinate, TypeUseRole, TypeUseRoot,
 };

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use itertools::Itertools;
 use syn_parser::GraphAccess;
-use syn_parser::parser::nodes::CallOutcome;
+use syn_parser::parser::nodes::{CallOutcome, CallPlace, UnreadCause};
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::resolve::unresolved::Cause;
 
@@ -59,7 +59,7 @@ fn line(gap: &Gap) -> String {
     format!("{:<7} {:<14} {}", gap.kind, gap.cause, gap.text)
 }
 
-fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError> {
+fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 6]), XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -98,10 +98,16 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
             let cause = match call.outcome {
                 CallOutcome::Expanded => return None,
                 CallOutcome::ExpandedUnsure => "expanded, not sure",
+                CallOutcome::ExpandedVersionGuess => "expanded, version is a guess",
                 CallOutcome::ExpandedForFirstMount => "expanded, differs between targets",
                 CallOutcome::Gap(_) => "not expanded",
             };
-            let text = format!("{}!", call.path.join("::"));
+            let path = call.path.join("::");
+            let text = match call.place {
+                CallPlace::Derive { .. } => format!("#[derive({path})]"),
+                CallPlace::Attribute { .. } => format!("#[{path}]"),
+                CallPlace::Items(_) | CallPlace::Type { .. } => format!("{path}!"),
+            };
             let kind = "macro";
             Some(Gap { kind, cause, text })
         })
@@ -113,12 +119,21 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
         cause: "type not stored",
         text: node.name.clone(),
     }));
+    gaps.extend(graph.unread_items().iter().map(|item| Gap {
+        kind: "item",
+        cause: match item.cause {
+            UnreadCause::Syntax => "syntax not known",
+            UnreadCause::NoFile => "module without a file",
+        },
+        text: item.text.clone(),
+    }));
     let linked = [
         ("target", targets),
         ("import", imports),
         ("type", types),
         ("macro", expanded),
         ("extern", 0),
+        ("item", 0),
     ];
     Ok((gaps, linked))
 }

@@ -22,6 +22,7 @@ rayon = { workspace = true }
 flume = { workspace = true }
 tokio = { workspace = true }
 dashmap = { workspace = true }
+fxhash = { workspace = true }
 
 # Data structures and algorithms
 cozo = { workspace = true }
@@ -59,6 +60,7 @@ lazy_static = { workspace = true } # Added lazy_static
 derive_test_helpers = { path = "../../../proc_macros/syn_parser/derive_test_helpers" }
 
 [dev-dependencies]
+syn = { workspace = true, features = ["visit-mut"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 tempfile = "3.10"                                                                  # For creating temporary files/dirs in tests
 env_logger = "0.11"                                                                # Add env_logger for test logging

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use syn_parser::parser::nodes::{AsAnyNodeId, MacroCallOwner, TypeDefNode};
+use syn_parser::parser::nodes::{AsAnyNodeId, CallPlace, MacroCallOwner, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode};
 use syn_parser::{GraphAccess, ParsedCodeGraph, resolve::module_tree::ModuleTree};
@@ -79,7 +79,7 @@ use made::Made;
 use other_crate::Thing;
 use test_tool::Tool;
 use plain::Real;
-use plain::Pick::One;
+use plain::Pick::Two;
 use plain::Absent;
 use tree::branch;
 pub use std::fmt::Debug;
@@ -91,12 +91,14 @@ pub struct Uses<T: Shape + Clone + Debug> {
     built_in: u8,
     prelude: Option<Thing>,
     projection: T::Unit,
+    of_a_missing_trait: T::Item,
     made: Made,
     function: plain::act,
     nothing: Nowhere,
 }
 pub struct Sized<const N: usize>;
 pub fn sized<const N: usize>(_: Sized<N>) {}
+pub fn other<T: Shape>(_: T::Other) {}
 "#;
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
     let expected = [
@@ -106,9 +108,9 @@ pub fn sized<const N: usize>(_: Sized<N>) {}
         ("N", "const parameter"),
         ("Nowhere", "not found"),
         ("Option", "other crate"),
-        ("Self", "needs types"),
-        ("Self::Unit", "needs types"),
-        ("T::Unit", "needs types"),
+        ("Self", "trait `Self`"),
+        ("T::Item", "trait without link"),
+        ("T::Other", "no such associated type"),
         ("Thing", "other crate"),
         ("plain::act", "other kind"),
         ("u8", "builtin"),
@@ -116,7 +118,7 @@ pub fn sized<const N: usize>(_: Sized<N>) {}
         ("use made::Made", "macro?"),
         ("use other_crate::Thing", "other crate"),
         ("use plain::Absent", "not found"),
-        ("use plain::Pick::One", "inside item"),
+        ("use plain::Pick::Two", "inside item"),
         ("use std::fmt::Debug", "other crate"),
         ("use test_tool::Tool", "other crate"),
     ];
@@ -143,13 +145,18 @@ const _: () = { #[wasm_bindgen] extern "C" { fn js(); } };
             .macro_calls()
             .iter()
             .map(|call| {
-                let owner = match call.owner {
-                    MacroCallOwner::Module(id) => {
-                        graph.get_module_checked(id).unwrap().name.as_str()
-                    }
-                    MacroCallOwner::Impl(_) => "impl",
-                    MacroCallOwner::Trait(_) => "trait",
-                    MacroCallOwner::Initializer(_) => "const",
+                let owner = match call.place {
+                    CallPlace::Items(owner)
+                    | CallPlace::Derive { owner, .. }
+                    | CallPlace::Attribute { owner, .. } => match owner {
+                        MacroCallOwner::Module(id) => {
+                            graph.get_module_checked(id).unwrap().name.as_str()
+                        }
+                        MacroCallOwner::Impl(_) => "impl",
+                        MacroCallOwner::Trait(_) => "trait",
+                        MacroCallOwner::Initializer(_) => "const",
+                    },
+                    CallPlace::Type { .. } => "type",
                 };
                 format!("{} in {owner}", call.path.join("::"))
             })
@@ -414,4 +421,23 @@ fn a_glob_reads_a_module_mounted_with_a_path_attribute() {
     let (graph, tree) = parse("2021", &files);
     assert_eq!(through_glob(&graph, &tree, "imp"), ["P"]);
     assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}
+
+/// Else no wrong name in a module with an `#[instrument]` would be told. A block that is not in the graph is an excuse.
+#[test]
+fn an_attribute_on_a_known_item_excuses_no_name() {
+    let lib = r#"
+mod plain { #[other_crate::wrap] pub fn act() {} pub struct Real; }
+mod block { #[other_crate::wrap] extern "C" { fn act(); } }
+use plain::{Real, Absent};
+use block::Hidden;
+"#;
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    assert_eq!(graph.macro_calls().len(), 2);
+    let expected = [
+        ("use block::Hidden", "macro?"),
+        ("use plain::Absent", "not found"),
+    ];
+    let expected = expected.map(|(path, cause)| (path.to_string(), cause));
+    assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
 }

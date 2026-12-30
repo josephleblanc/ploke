@@ -2,8 +2,8 @@ use crate::write::NsWriteResult;
 
 use super::*;
 use ploke_core::{
-    CallDoubt, CallPlace, CreateFileData, CreateFileResult, ItemText, MadeItem, TrackingHash,
-    WriteResult, WriteSnippetData,
+    CallDoubt, CallPlace, CreateFileData, CreateFileResult, IncludedPlace, ItemDocs, ItemText,
+    MadeItem, TrackingHash, WriteResult, WriteSnippetData,
 };
 use std::time::Instant;
 
@@ -183,7 +183,7 @@ impl IoManagerHandle {
     ) -> Result<Vec<Result<String, PlokeError>>, errors::RecvError> {
         let in_files = items.iter().filter_map(|item| match item {
             ItemText::InFile(item) => Some(item.clone()),
-            ItemText::Made(_) => None,
+            ItemText::Made(_) | ItemText::Docs(_) => None,
         });
         let mut read = self
             .get_snippets_batch(in_files.collect())
@@ -192,12 +192,13 @@ impl IoManagerHandle {
         let texts = items.into_iter().map(|item| match item {
             ItemText::InFile(_) => read.next().ok_or(RecvError::RecvError),
             ItemText::Made(item) => Ok(Ok(item.text)),
+            ItemText::Docs(item) => Ok(Ok(item.text)),
         });
         texts.collect()
     }
 
-    /// Like [`Self::read_items`], for a reader: above a made item it says which call made it.
-    /// The file of the call is read for that, so a made item is refused too if its file changed.
+    /// Like [`Self::read_items`], for a reader: above a made item it says which call made it, and above the docs of an
+    /// impl where that is. The file is read for that, so these are refused too if their file changed.
     pub async fn show_items(
         &self,
         items: Vec<ItemText>,
@@ -205,19 +206,27 @@ impl IoManagerHandle {
         let requests = items.iter().map(|item| match item {
             ItemText::InFile(item) => item.clone(),
             ItemText::Made(item) => text_before_call(item),
+            ItemText::Docs(item) => text_before_docs(item),
         });
         let read = self.get_snippets_batch(requests.collect()).await?;
         let shown = items.iter().zip(read).map(|(item, read)| match item {
             ItemText::InFile(_) => read,
             ItemText::Made(item) => read.map(|before| {
-                let line = before.matches('\n').count() + 1;
+                let line = line_after(&before);
                 format!(
-                    "// Made by `{}!` in line {line} of this file. \
-                     To change it, edit that call or the macro.\n{}{}",
-                    item.call.path,
+                    "// Made by `{}` in line {line} of this file. {}\n{}{}",
+                    item.call.shown(),
+                    item.call.advice(),
                     doubt_note(&item.call),
                     item.text
                 )
+            }),
+            ItemText::Docs(item) => read.map(|before| match item.start_byte {
+                None => item.text.clone(),
+                Some(_) => {
+                    let line = line_after(&before);
+                    format!("// In line {line} of this file.\n{}", item.text)
+                }
             }),
         });
         Ok(shown.collect())
@@ -465,6 +474,28 @@ fn doubt_note(call: &CallPlace) -> String {
             "// Not certain: a file that is not read can define another `{}!`.\n",
             call.path
         ),
+        Some(CallDoubt::OtherVersion) => format!(
+            "// Not certain: no `Cargo.lock` says which version of its package `{}!` is from.\n",
+            call.path
+        ),
+    }
+}
+
+/// The line of what comes after this text.
+fn line_after(before: &str) -> usize {
+    before.matches('\n').count() + 1
+}
+
+fn text_before_docs(item: &ItemDocs) -> EmbeddingData {
+    EmbeddingData {
+        id: item.id,
+        name: item.name.clone(),
+        file_path: item.file_path.clone(),
+        file_hash: item.file_hash,
+        start_byte: 0,
+        end_byte: item.start_byte.unwrap_or(0),
+        node_tracking_hash: item.node_tracking_hash,
+        namespace: item.namespace,
     }
 }
 
@@ -489,7 +520,7 @@ mod tests {
     use uuid::Uuid;
 
     #[tokio::test]
-    async fn a_made_item_is_shown_with_its_call() {
+    async fn made_items_and_docs_are_shown_with_their_place() {
         let folder = tempfile::tempdir().expect("a folder");
         let file_path = folder.path().join("lib.rs");
         let source = "fn written() {}\n\nlamp!(desk);\n";
@@ -513,6 +544,8 @@ mod tests {
             call: CallPlace {
                 id: Uuid::from_u128(3),
                 path: "lamp".to_string(),
+                is_derive: false,
+                included: None,
                 file_path: file_path.clone(),
                 file_hash,
                 start_byte: 17,
@@ -525,7 +558,36 @@ mod tests {
         if let ItemText::Made(item) = &mut doubtful {
             item.call.doubt = Some(CallDoubt::UnreadFile);
         }
-        let items = vec![made.clone(), written.clone(), doubtful];
+        let mut derived = made.clone();
+        if let ItemText::Made(item) = &mut derived {
+            item.call.path = "Clone".to_string();
+            item.call.is_derive = true;
+        }
+        let mut included = made.clone();
+        if let ItemText::Made(item) = &mut included {
+            item.call.path = "include".to_string();
+            item.call.included = Some(IncludedPlace {
+                file_path: "/out/parts.rs".into(),
+                line: 7,
+                is_built: true,
+            });
+        }
+        let docs = |text: &str, start_byte| {
+            ItemText::Docs(ItemDocs {
+                id: Uuid::from_u128(4),
+                name: "Lamp".to_string(),
+                node_tracking_hash: TrackingHash(Uuid::nil()),
+                text: text.to_string(),
+                file_path: file_path.clone(),
+                file_hash,
+                namespace: PROJECT_NAMESPACE_UUID,
+                start_byte,
+            })
+        };
+        let of_impl = docs("/// Glows.\nimpl Lamp", Some(17));
+        let of_file = docs("//! Lamps.", None);
+        let made_ones = [made.clone(), written.clone(), doubtful, derived, included];
+        let items = [made_ones.as_slice(), &[of_impl, of_file]].concat();
         let io = IoManagerHandle::new();
         let texts = |read: Vec<Result<String, PlokeError>>| {
             let read = read.into_iter().collect::<Result<Vec<_>, _>>();
@@ -535,15 +597,31 @@ mod tests {
         let read = io.read_items(items.clone()).await.expect("an answer");
         assert_eq!(
             texts(read),
-            ["fn desk() {}", "fn written() {}", "fn desk() {}"]
+            [
+                "fn desk() {}",
+                "fn written() {}",
+                "fn desk() {}",
+                "fn desk() {}",
+                "fn desk() {}",
+                "/// Glows.\nimpl Lamp",
+                "//! Lamps."
+            ]
         );
         let shown = io.show_items(items.clone()).await.expect("an answer");
         let note = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n";
         let doubt = "// Not certain: a file that is not read can define another `lamp!`.\n";
+        let derive = "// Made by `#[derive(Clone)]` in line 3 of this file. \
+             To change it, write the impl by hand and take `Clone` out of the derive.\n";
+        let built = "// Made by `include!` in line 3 of this file. It comes from line 7 of `/out/parts.rs`, \
+             which the build script wrote. To change it, edit `build.rs` or what that reads.\n";
         let expected = [
             format!("{note}fn desk() {{}}"),
             "fn written() {}".to_string(),
             format!("{note}{doubt}fn desk() {{}}"),
+            format!("{derive}fn desk() {{}}"),
+            format!("{built}fn desk() {{}}"),
+            "// In line 3 of this file.\n/// Glows.\nimpl Lamp".to_string(),
+            "//! Lamps.".to_string(),
         ];
         assert_eq!(texts(shown), expected);
 

@@ -210,8 +210,9 @@ default features. `cfg-expr` supplies the platform tables. Items for test builds
 - Of 936 published packages, 928 now parse, up from 924. 155 keep more functions and 110 keep fewer.
 - Packages whose default features are few keep much less: `tower-http` 62 functions instead of 1,212, `tokio` 34 files instead
   of 45. That is what a plain `cargo build` compiles. Choosing features is not possible yet.
-- If the package has a build script, names that only it could set count as unset. They are listed in
-  `ParsedCodeGraph::undecided_cfgs`, with one warning for each package.
+- If the package has a build script, what it set comes from the output that Cargo saved (since 2026-12-30). Without one,
+  names that only it could set count as unset. They are in `ParsedCodeGraph::undecided_cfgs` and the table
+  `build_script`, and the app says to run `cargo check`.
 - A malformed condition is now an error with its location.
 - Conditions on fields, variants and associated items count since 2026-12-28 (task 11), and `cfg_attr(a, cfg(b))` too (F85).
 - **Not done:** conditions on whole files (`#![cfg]`) are not applied (question 5 in test-targets.md). Dependencies made optional for one platform only are not seen as features.
@@ -623,7 +624,7 @@ Names are now looked up for types, values and macros apart, as in rustc. On 936 
 
 **F101. A `cfg` whose name starts with `target_` but is not a known one is refused.** `not(target_abi_macabi)` is valid, but the `cfg` parser expects `= ".."` after such a name. `objc-sys` 0.3.5 and `objc2` 0.6.4 do not parse for this reason. *Proved.* Not fixed.
 
-**F102. `syn` 1 does not read a parameter without a name.** Edition 2015 allows `fn add(&mut self, Self);` in a trait. `fxhash` 0.2.1 is refused for it, with "expected `:`". *Proved.* Not fixed.
+**F102. `syn` 1 does not read a parameter without a name.** Edition 2015 allows `fn add(&mut self, Self);` in a trait. `fxhash` 0.2.1 is refused for it, with "expected `:`". *Proved.* *Fixed 2026-12-30:* a file that `syn` 1 cannot read is read again with `_:` in front of such types, as tokens at the place of the type, so no position changes (`visitor/unnamed_params.rs`).
 
 **F103. Modules in the block of a const or static keep the path of the module around it.** Two blocks that each have `mod imp { .. }`, or one beside a module `imp`, are refused with "Duplicate definition path". This is valid Rust and older than F98, whose repair does not cover it. None of the 1,240 packages has it. *Proved.* Not fixed.
 
@@ -711,11 +712,15 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F124. `/status` with two or more loaded packages calls a package "added" that was left out on purpose.** The members that were not chosen are not stored, so it cannot tell. The same reason for which F116 was turned down. *Read only, by the review of task 2. For the owner, with F116.*
 
+*F116 and F124, fixed 2026-12-30 on `wren/merged`:* the row in `workspace_metadata` has a column `left_out` with the members that were unloaded with `/workspace rm`. The status and the update compare the manifest with both lists, also with one member loaded.
+
+*The update is refused again (2026-12-30, `wren/m-strict`), until the owner decides.* **Now**, `/workspace update` stops while a member is unloaded and names it as unloaded, not added; edits in the loaded members are read by the scan before the next message, and until then a lookup there answers that the index is stale. **If updates ran**, `/workspace update` would read the edits of the loaded members and leave the unloaded one out of the graph. **No longer seen** would be that the update covered a part of the workspace only: code in the unloaded member that uses what changed is not in the graph, and only `/workspace status` would say so. (If yes: drop the refusal for `unloaded_member_roots` in `workspace_update`; the tests `an_update_does_not_list_an_unloaded_member` and `an_update_works_beside_an_unloaded_member` are ready and ignored.)
+
 **F125. A plain `cargo check --workspace` did not compile** from `89e613eaa` to the commit of this entry. My fault: the helpers of the tests became a library, which without `typed_type_graph` contains a module that needs the removed `type_resolution` (F110). The suites always turn the feature on, so they could not show it. *Fixed: the feature is a default of that library.*
 
 **F127. An edit made outside ploke was noticed in one of the loaded crates only.** Before each message ploke scans for changed files, but only in "the" crate in focus (F117). Edits in the other members stayed out of the graph without a word, until the workspace was indexed again. Edits that ploke makes itself were always scanned in the right crate. Found 2026-12-29 by the design for F117. *Fixed with it: all loaded crates are scanned, and what changed is embedded again once, not once for each crate.* Two faults of the first version, found by the review and fixed: a crate that parsed cleared the recorded failure of another one, and embedding again without parsing took new members of the manifest for loaded, after which every scan stopped.
 
-**F128. `[lib] edition` is ignored without a word.** Cargo lets a target have an edition of its own (deprecated). ploke uses that of the package. It matters only if one of the two is 2015. *Read only; seen by the design for F115. An ignored test shows it (`processing/edition.rs`). Not fixed: none of the 1,240 downloaded packages has the key, and it is deprecated.*
+**F128. `[lib] edition` is ignored without a word.** Cargo lets a target have an edition of its own (deprecated). ploke uses that of the package. It matters only if one of the two is 2015. *Read only; seen by the design for F115. An ignored test shows it (`processing/edition.rs`).* *Fixed 2026-12-30* (lane `onefile`): each target is read with its own edition. A file that targets of different editions share has that of the first one.
 
 **F129. Storing a crate costs as much as the whole database, not as the crate.** Found 2026-12-29 on ploke's own workspace of 30 crates, release build: parsing and linking takes 2.1 s, storing 94.8 s. With all of it stored, a comment added to the smallest crate takes 3 ms to parse and 3.5 s to store, for 3 rows. `Table::crate_rows` (`ploke-transform/src/transform/replace_crate.rs`) runs once for each table, and each time reads all IDs of all crates and then the whole table, to keep the rows of one crate. The first storing of a workspace does that for each member, though there is nothing to compare with. *My fault: `859bac6bd`, 2026-12-28. It was measured on single crates only, and `xtask measure` has no workspace either, so nothing showed it.* *Fixed 2026-12-29 (task 3f), see [design-store-cost.md](design-store-cost.md): 1.9 s, and 2 ms.*
 
@@ -731,7 +736,7 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F135. Which names are dependencies is not complete.** `DependencySpec` drops `package = ".."`, so nothing knows which package a renamed dependency is. A library can also have another name than its package (`md-5` is `md5` in the text). The effect today is only the reason given for a name without a link. *Checked by reading. Fixed 2026-12-29 for macros (step 9 of task 4): a renamed dependency leads to its package. The name of a library that differs from its package is read from its manifest there. An earlier version of this entry said that dependencies of `[target.'cfg(..)']` are left out too; that was wrong, discovery adds them.*
 
-**F136. An attribute macro is recorded only on `extern` blocks.** `#[tokio::main]` or `#[async_trait]` on a function, impl or trait can change or add items, and nothing says so. *Checked by reading the design's reference, `code_visitor.rs:953`. Step 11 of task 4.*
+**F136. An attribute macro is recorded only on `extern` blocks.** `#[tokio::main]` or `#[async_trait]` on a function, impl or trait can change or add items, and nothing says so. *Checked by reading the design's reference, `code_visitor.rs:953`. Step 11 of task 4.* **Fixed 2026-12-30** (lane `attrs`): each one is a row of `macro_call` with the item it is on and the package that has it. See [merge-attrs.md](merge-attrs.md).
 
 **F137. A thread that waits can drop the text of the file it is parsing.** `open_file` hashes a file while its syntax tree is alive. With `parallel-hash` (on in the app, off in the suites of `syn_parser`) a large file is hashed by several threads, and a waiting one can parse another file in between. Since task 4a each parse dropped all texts of its thread at the end, so the positions of the first file were lost and ploke stopped. *My fault of 2026-12-29, fixed the same day: `with_texts` drops them only at the end of the outermost read. Test: `a_text_stays_while_another_one_is_read_in_between`.*
 
@@ -755,4 +760,20 @@ Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; 
 
 **F139. `/save db`, `/load crates` and all `/workspace` commands do nothing, and `/load workspace` loses the code.** `exec.rs` sends `StateCommand::Workspace(..)`, but the dispatcher (`app_state/dispatcher.rs`) has no arm for it and ends with `_ => {}`; `handle_workspace_cmd` has no caller. Since `22df286bd` (2026-04-05). `load_db` clears every table and then imports the tables that are left. *Found and repaired on `wren/run` (`ed810841b`, with tests). Checked here by reading only. Not fixed on this branch: the owner decides first which branch goes on.*
 
+*Fixed 2026-12-29 on `wren/merged`* (from `ed810841b`), with tests in `tests/integration/load_workspace.rs`, also for items made by macros. The saved database is opened and checked as one of its own (`Database::open_backup`), and its tables take the place of the open ones in one transaction.
+
 **F140. The app never shows related types.** It looks for the tables of types once, at the start, when nothing is indexed. *Found on `wren/run`, not checked here.*
+
+**F141. Odd files and targets that ploke read wrongly or lost without a word.** *Fixed 2026-12-30* (lane `onefile`), each case compared with rustc or Cargo in `odd_files.rs`:
+- `mod name;` in an included file was a gap for the whole file. It is followed now, and starts at the folder of that file. A byte order mark or `#!` line in one is skipped.
+- A target whose file is missing was dropped without a word. For a library or program that is an error now, as in Cargo, with the name of the file; a test, example or benchmark is left out, and the user is told.
+- A rescan did not notice a change in a file that only the parse finds: outside `src` and the like, or behind a link on disk. (For included files lane `seams` has built it, with the table `included_file`.)
+- An error in a file of edition 2015 named line 1 or none.
+
+Left: `strum_macros` 0.26.4 has two functions with one name under `#[rustversion::before(..)]` and `#[rustversion::since(..)]`. They share an ID, so the package is refused. The same in tests of `anyhow`, `bitflags` and `num_enum` costs that test only. A file that a `mod` line names outside `src` and that is made only later is noticed when something else changes.
+
+**F142. A file of edition 2015 that needs `syn` 2 is read by the rules of later editions.** `syn` 1 reads edition 2015. A file that it cannot read, for instance because of `impl Send + use<'a>`, goes to `syn` 2 if that can read all of it. Then `async fn`, `async move { }` and `if let .. && ..` in the same file are accepted, and rustc refuses them. They are accepted without `use<..>` too, as in nomon's version. The other way round, a valid file with `use<'a>` and `fn g(u8);` in a trait, or `mod async`, is refused, since neither parser reads both. *42 sources compared with rustc, see [merge-seams.md](merge-seams.md). Not changed: `use<..>` in 2015 is valid.*
+
+**F143. `c"x"` in a file of edition 2015 made `syn` 1 panic.** In both versions. Indexing ended without a word; a scan caught the panic and told the user, but without the file. *Fixed (`ca0ce24f9`): an error with file and line, or a gap in what a macro makes. Tests: `a_c_string_is_an_error_in_edition_2015`, `a_file_that_a_parser_cannot_take_is_told`. Still open, by reading: edition 2018 accepts `c"x"`, which rustc refuses, and inside a macro call of 2015 or 2018 rustc reads two tokens where ploke reads one.*
+
+**F144. Indexing has no answer to a panic of the parser.** A scan catches one (`scan_for_change_target` in `app_state/database.rs`), but `index_workspace` does not: its task ends, and no message comes. Also when a panic is caught, the hook in `try_main` has already put the terminal back, so the screen is broken until the next start. *Seen with F143; the hook by reading. No known source leads to it now.* **Repaired** by lane `leftapp`: each panic in a task is an error that the user sees, see [`merge-app.md`](merge-app.md).

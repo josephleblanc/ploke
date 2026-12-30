@@ -3,14 +3,14 @@
 //! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
 //! says why it is not.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use cozo::{DataValue, UuidWrapper};
 use itertools::Itertools;
 use ploke_common::fixtures_crates_dir;
 use ploke_core::file_hash::FileHash;
-use ploke_db::Database;
+use ploke_db::{Database, to_uuid};
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::relations::SyntacticRelation;
@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 26] = [
+const TABLES: [&str; 29] = [
     "function",
     "method",
     "assoc_const",
@@ -40,7 +40,7 @@ const TABLES: [&str; 26] = [
     "module",
     "file_mod",
     "module_at",
-    "type_impl",
+    "type_user",
     "field",
     "variant",
     "param",
@@ -49,6 +49,9 @@ const TABLES: [&str; 26] = [
     "macro_call",
     "macro_gap",
     "item_of_call",
+    "used_macro",
+    "included_file",
+    "unread_item",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
 
@@ -93,6 +96,31 @@ fn visibility(kind: &VisibilityKind) -> Values {
         VisibilityKind::Restricted(path) => ("restricted", strings(path)),
     };
     vec![("vis_kind", string(kind)), ("vis_path", path)]
+}
+
+/// The words in front of `fn`, and the `...` behind the parameters.
+fn header_values(header: &FnHeader, variadic: &Option<Variadic>) -> Values {
+    let FnHeader {
+        is_const,
+        is_async,
+        is_unsafe,
+        abi,
+    } = header;
+    let (is_extern, abi) = match abi {
+        Abi::Rust => (false, None),
+        Abi::ExternDefault => (true, None),
+        Abi::Named(name) => (true, Some(name.clone())),
+    };
+    let name = variadic.as_ref().and_then(|Variadic { name }| name.clone());
+    vec![
+        ("is_const", DataValue::from(*is_const)),
+        ("is_async", DataValue::from(*is_async)),
+        ("is_unsafe", DataValue::from(*is_unsafe)),
+        ("is_extern", DataValue::from(is_extern)),
+        ("abi", maybe(&abi)),
+        ("is_variadic", DataValue::from(variadic.is_some())),
+        ("variadic_name", maybe(&name)),
+    ]
 }
 
 /// Some tables have `null` for an empty list and some have `[]`.
@@ -265,7 +293,9 @@ impl Expected {
                 name,
                 span: place,
                 visibility: kind,
+                header,
                 parameters,
+                variadic,
                 return_type: _, // `type_use`
                 generic_params,
                 where_predicates: _, // `type_use`
@@ -277,6 +307,7 @@ impl Expected {
             } = method;
             let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
             values.extend([("owner_id", node(owner)), ("body", maybe(body))]);
+            values.extend(header_values(header, variadic));
             self.row("method", values);
             self.parameters(*id, parameters);
             self.generics(*id, generic_params);
@@ -539,6 +570,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         use_statements,
         macro_calls,
         foreign_types: _, // not stored
+        unread_items,
     } = graph;
     let mut all = Expected::default();
     for module in modules {
@@ -553,7 +585,9 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             name,
             span: place,
             visibility: kind,
+            header,
             parameters,
+            variadic,
             return_type,
             generic_params,
             where_predicates: _,
@@ -570,6 +604,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("return_type_id", return_type),
             all.around(*id),
         ]);
+        values.extend(header_values(header, variadic));
         all.row("function", values);
         all.parameters(*id, parameters);
         all.generics(*id, generic_params);
@@ -585,6 +620,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             span: place,
             trait_type,
             is_negative,
+            is_unsafe,
             methods,
             assoc_consts,
             assoc_types,
@@ -603,6 +639,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                 trait_type.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
             ),
             ("is_negative", DataValue::from(*is_negative)),
+            ("is_unsafe", DataValue::from(*is_unsafe)),
             ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("methods", methods),
@@ -620,6 +657,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             name,
             span: place,
             visibility: kind,
+            is_unsafe,
+            is_auto,
             methods,
             assoc_consts,
             assoc_types,
@@ -635,6 +674,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         } = item;
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
         values.push(("methods", all.methods(*id, methods)));
+        values.push(("is_unsafe", DataValue::from(*is_unsafe)));
+        values.push(("is_auto", DataValue::from(*is_auto)));
         values.push(all.around(*id));
         all.row("trait", values);
         all.associated(*id, assoc_consts, assoc_types);
@@ -741,27 +782,61 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
+            all.around(*id),
         ]);
         all.row("import", values);
         all.attributes(*id, attributes);
     }
+    let mut included_files = BTreeMap::new();
+    let includes = macro_calls.iter().filter(|call| call.included.is_some());
+    let includes: BTreeSet<_> = includes.map(|call| call.id).collect();
+    let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
+        if let Some(UsedMacro {
+            id,
+            hash,
+            root,
+            file,
+        }) = &call.definition
+        {
+            let calls = &mut used.entry((*id, root)).or_insert(((*hash, file), vec![])).1;
+            calls.push(call.id);
+        }
         let MacroCall {
             id,
             path,
-            owner,
+            place: made_place,
             span: place,
             cfgs,
             outer,
             definition,
             package,
+            included,
             made_text,
+            written,
             outcome,
         } = call;
+        let outer_span = match outer {
+            Some(outer) if includes.contains(outer) => through_call(*place).1,
+            _ => DataValue::Null,
+        };
+        let included_path = included
+            .as_ref()
+            .map(|file| file.path.display().to_string());
+        if let Some(IncludedFile { path, hash, lines }) = included {
+            let hash = hash.map(|hash| DataValue::Bytes(hash.0.to_vec()));
+            let lines = lines
+                .iter()
+                .map(|(made, line)| DataValue::List(vec![int(*made), int(*line)]));
+            let hash = hash.unwrap_or(DataValue::Null);
+            let row = [uuid(namespace), hash, DataValue::List(lines.collect())];
+            included_files.insert(path.display().to_string(), row);
+        }
         let (outcome, gap) = match outcome {
             CallOutcome::Expanded => ("Expanded", None),
             CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
             CallOutcome::ExpandedUnsure => ("ExpandedUnsure", None),
+            CallOutcome::ExpandedVersionGuess => ("ExpandedVersionGuess", None),
             CallOutcome::Gap(gap) => ("Gap", Some(gap)),
         };
         if let Some(gap) = gap {
@@ -772,6 +847,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                     ("Procedural", Some(package.clone()), Some(name.clone()))
                 }
                 CallGap::Call(error) => ("Call", None, Some(error.clone())),
+                CallGap::Type(error) => ("Type", None, Some(error.clone())),
+                CallGap::Derive(error) => ("Derive", None, Some(error.clone())),
                 other => panic!("no test makes {other:?} yet"),
             };
             let values = vec![
@@ -782,19 +859,99 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ];
             all.row("macro_gap", values);
         }
+        let (stands_for, owner, made) = match *made_place {
+            CallPlace::Items(owner) => ("Items", AnyNodeId::from(owner), DataValue::Null),
+            CallPlace::Derive { owner, .. } => ("Derive", owner.into(), DataValue::Null),
+            CallPlace::Attribute { owner, .. } => ("Attribute", owner.into(), DataValue::Null),
+            CallPlace::Type { owner, made } => {
+                let made = made.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+                ("Type", owner.into(), made)
+            }
+        };
+        let written = written.iter().map(|piece| {
+            let WrittenPiece { made, file } = piece;
+            let bytes = [made.start, made.end, file.start, file.end];
+            DataValue::List(bytes.map(int).to_vec())
+        });
         let values = vec![
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
-            ("owner_id", node(*owner)),
+            ("place", string(stands_for)),
+            ("owner_id", node(owner)),
+            ("type_id", made),
+            ("on_id", made_place.on().map_or(DataValue::Null, node)),
             ("outer_id", outer.map_or(DataValue::Null, node)),
-            ("macro_id", definition.map_or(DataValue::Null, node)),
+            (
+                "macro_id",
+                definition
+                    .as_ref()
+                    .map_or(DataValue::Null, |used| node(used.id)),
+            ),
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
+            ("included_path", maybe(&included_path)),
             ("made_text", maybe(made_text)),
+            ("written", DataValue::List(written.collect())),
+            ("outer_span", outer_span),
         ];
         all.row("macro_call", values);
+    }
+    for ((id, root), ((hash, file), mut calls)) in used {
+        calls.sort();
+        let values = vec![
+            ("namespace", uuid(namespace)),
+            ("macro_id", node(id)),
+            ("package_root", string(&root.display().to_string())),
+            ("macro_hash", uuid(hash.0)),
+            ("file_path", string(&file.path.display().to_string())),
+            ("file_hash", DataValue::Bytes(file.hash.0.to_vec())),
+            (
+                "call_ids",
+                DataValue::List(calls.into_iter().map(node).collect()),
+            ),
+        ];
+        all.row("used_macro", values);
+    }
+    for (path, [namespace, hash, lines]) in included_files {
+        let values = vec![
+            ("namespace", namespace),
+            ("file_path", string(&path)),
+            ("file_hash", hash),
+            ("lines", lines),
+        ];
+        all.row("included_file", values);
+    }
+    let mut counts = HashMap::<AnyNodeId, usize>::new();
+    for item in unread_items {
+        let UnreadItem {
+            text,
+            file: _, // the module around it has it
+            owner,
+            span: place,
+            cfgs,
+            cause,
+        } = item;
+        let cause = match cause {
+            UnreadCause::Syntax => "Syntax",
+            UnreadCause::NoFile => "NoFile",
+        };
+        let owner = AnyNodeId::from(*owner);
+        let index = counts.entry(owner).or_default();
+        let (call, made) = through_call(*place);
+        let values = vec![
+            ("owner_id", node(owner)),
+            ("index", int(*index)),
+            ("text", string(text)),
+            ("cause", string(cause)),
+            ("cfgs", strings(cfgs)),
+            ("span", span(*place)),
+            ("call_id", call.map_or(DataValue::Null, node)),
+            ("made_span", made),
+        ];
+        *index += 1;
+        all.row("unread_item", values);
     }
     // Some links only the trees have, and some they share.
     let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());
@@ -815,19 +972,23 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
     all.rows
 }
 
+/// The call that an item came through, and its bytes in what that made.
+fn through_call(span: ItemSpan) -> (Option<MacroCallNodeId>, DataValue) {
+    match span {
+        ItemSpan::Written { call, .. } => (call, DataValue::Null),
+        ItemSpan::Made { call, start, end } => {
+            let bytes = [start, end].map(|byte| int(byte as usize));
+            (Some(call), DataValue::List(bytes.to_vec()))
+        }
+    }
+}
+
 /// Each item that came through a call. The parser tests check which one that is.
 fn items_of_calls(graph: &mut CodeGraph) -> Vec<String> {
     let mut rows = BTreeSet::new();
     let mut add = |item: Option<AnyNodeId>, place: &mut ItemSpan| {
-        let (call, made) = match *place {
-            ItemSpan::Written { call: None, .. } => return Ok(()),
-            ItemSpan::Written {
-                call: Some(call), ..
-            } => (call, DataValue::Null),
-            ItemSpan::Made { call, start, end } => {
-                let bytes = [start, end].map(|byte| int(byte as usize));
-                (call, DataValue::List(bytes.to_vec()))
-            }
+        let (Some(call), made) = through_call(*place) else {
+            return Ok(());
         };
         let Some(item) = item.filter(|item| !matches!(item, AnyNodeId::MacroCall(_))) else {
             return Ok(());
@@ -848,11 +1009,29 @@ fn items_of_calls(graph: &mut CodeGraph) -> Vec<String> {
     all.rows
 }
 
+/// Takes out the lists that repeat `item_of_call` and `outer_id`, read the other way.
+fn assert_ways_back(tables: &Tables, call: &mut BTreeMap<String, DataValue>) {
+    for (column, table, link, id) in [
+        ("item_ids", "item_of_call", "call_id", "item_id"),
+        ("inner_ids", "macro_call", "outer_id", "id"),
+    ] {
+        let rows = tables.of(table).iter();
+        let rows = rows.filter(|row| row[link] == call["id"]);
+        let expected = rows.map(|row| to_uuid(&row[id]).expect("an ID"));
+        let expected = expected.sorted().map(uuid).collect();
+        assert_eq!(call.remove(column), Some(DataValue::List(expected)));
+    }
+}
+
 fn stored(tables: &Tables) -> Vec<String> {
     let mut rows = Vec::new();
     for table in TABLES.into_iter().chain(OTHER_GENERICS) {
         for row in tables.of(table) {
-            put(&mut rows, table, row.clone());
+            let mut row = row.clone();
+            if table == "macro_call" {
+                assert_ways_back(tables, &mut row);
+            }
+            put(&mut rows, table, row);
         }
     }
     for row in tables.of("syntax_edge") {
@@ -864,23 +1043,51 @@ fn stored(tables: &Tables) -> Vec<String> {
     rows
 }
 
-/// `type_impl` is the way back from a type to its impls: `impl.self_type`, then `type_relation`, read the other way.
-fn type_impls(tables: &Tables) -> Vec<String> {
-    let mut rows = Vec::new();
-    for item in tables.of("impl") {
-        let links = tables.of("type_relation").iter();
-        for link in links.filter(|link| link["source_id"] == item["self_type"]) {
-            let is_param = tables.of("generic_type").iter();
-            if is_param
-                .map(|param| &param["id"])
-                .contains(&link["target_id"])
-            {
-                continue;
-            }
-            let row = [("target_id", &link["target_id"]), ("impl_id", &item["id"])];
-            let row = row.map(|(column, value)| (column.to_string(), value.clone()));
-            put(&mut rows, "type_impl", row);
+/// `type_user` is the way back from an item to those that name it in a type, read here from the use down to the item.
+fn type_users(tables: &Tables) -> Vec<String> {
+    let id = |value: &DataValue| to_uuid(value).expect("an ID");
+    let text = |value: &DataValue| value.get_str().expect("text").to_string();
+    let links = |table: &str, from: &str, to: &str| {
+        let rows = tables.of(table).iter();
+        rows.map(|row| (id(&row[from]), (id(&row[to]), row.clone())))
+            .into_group_map()
+    };
+    let inside = links("type_contains", "parent_type_id", "child_type_id");
+    let mut named = links("type_relation", "source_id", "target_id");
+    // A type that leads to another package has its users under its own ID
+    for row in tables.of("outside_name") {
+        let source = id(&row["source_id"]);
+        if text(&row["kind"]) != "Import" {
+            named.insert(source, vec![(source, row.clone())]);
         }
+    }
+    let mut nearest = BTreeMap::new();
+    for row in tables.of("type_use") {
+        let mut types = vec![(id(&row["root_type_id"]), 0_i64, false)];
+        while let Some((ty, depth, through)) = types.pop() {
+            for (item, _) in named.get(&ty).into_iter().flatten() {
+                let user = (*item, text(&row["role"]), id(&row["owner_id"]));
+                let found = nearest.entry(user).or_insert((depth, false));
+                *found = (found.0.min(depth), found.1 || through && depth == 1);
+            }
+            for (inner, link) in inside.get(&ty).into_iter().flatten() {
+                let wraps =
+                    ["Referenced", "Pointee", "Inner"].contains(&text(&link["kind"]).as_str());
+                types.push((*inner, depth + 1, wraps));
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    for ((item, role, owner), (depth, through)) in nearest {
+        let row = [
+            ("target_id", uuid(item)),
+            ("role", role.into()),
+            ("owner_id", uuid(owner)),
+            ("depth", depth.into()),
+            ("through", through.into()),
+        ];
+        let row = row.map(|(column, value)| (column.to_string(), value));
+        put(&mut rows, "type_user", row);
     }
     rows
 }
@@ -914,7 +1121,7 @@ fn assert_stored(root: &Path) -> Tables {
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
     let tables = Tables::read(&db);
-    expected.extend(type_impls(&tables));
+    expected.extend(type_users(&tables));
     let mut stored = stored(&tables);
     stored.extend(types_as_rows::stored(&tables));
     let (lost, extra) = (without(&expected, &stored), without(&stored, &expected));
@@ -963,6 +1170,7 @@ macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 lamps!(Desk Floor);
 as_is! { fn written() {} }
 tools::light!();
+include!("parts.rs");
 absent!();
 gone::lamp!();
 as_is!(1);
@@ -970,6 +1178,10 @@ as_is!(1);
     for (path, text) in [
         ("Cargo.toml", manifest),
         ("src/lib.rs", source),
+        (
+            "src/parts.rs",
+            "// A comment\n\nstruct Part;\nstruct Other { }",
+        ),
         ("../tools/Cargo.toml", tools),
         ("../tools/src/lib.rs", lamps),
     ] {
@@ -988,6 +1200,7 @@ as_is!(1);
         "as_is",
         "as_is",
         "gone::lamp",
+        "include",
         "lamp",
         "lamp",
         "lamps",
@@ -1000,6 +1213,10 @@ as_is!(1);
     let from_tools = from_tools.map(|call| (&call["path"], &call["macro_package"]));
     let expected = (&string("tools::light"), &string("tools 0.2.0"));
     assert_eq!(from_tools.collect_vec(), [expected]);
+    let used = tables.of("used_macro").iter();
+    let roots = used.map(|used| used["package_root"].clone());
+    let tools_root = string(&folder.join("tools").display().to_string());
+    assert_eq!(roots.filter(|root| *root == tools_root).count(), 1);
     let gaps = tables.of("macro_gap").iter();
     let gaps = gaps.map(|gap| [&gap["cause"], &gap["package"]].map(Clone::clone));
     let expected = [
@@ -1015,6 +1232,21 @@ as_is!(1);
         let items = tables.of("item_of_call").iter();
         assert_eq!(items.filter(|row| row["call_id"] == call["id"]).count(), 3);
     }
+    let brought = calls
+        .iter()
+        .filter(|call| call["included_path"] != DataValue::Null);
+    let brought =
+        brought.map(|call| ["path", "included_path", "made_text"].map(|name| call[name].clone()));
+    let file = root.join("src/parts.rs").display().to_string();
+    let expected = [
+        string("include"),
+        string(&file),
+        string("struct Part;\nstruct Other { }"),
+    ];
+    assert_eq!(brought.collect_vec(), [expected]);
+    let lines = [[0, 3], [13, 4]].map(|line| DataValue::List(line.map(int).to_vec()));
+    let found = tables.of("included_file").iter().map(|row| &row["lines"]);
+    assert_eq!(found.collect_vec(), [&DataValue::List(lines.to_vec())]);
     let written = tables.of("function").iter();
     let written = written.map(|row| &row["id"]).next().expect("`written`");
     let of_call = tables.of("item_of_call").iter();
@@ -1024,6 +1256,42 @@ as_is!(1);
     assert_eq!(of_call.len(), 1);
     assert_eq!(of_call[0]["call_id"], id_of("as_is"));
     assert_eq!(of_call[0]["made_span"], DataValue::Null);
+}
+
+#[test]
+fn a_call_in_a_type_is_stored_with_the_type_it_makes() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let source = "
+macro_rules! byte { () => { u8 }; (two) => { 1 + 1 }; }
+pub struct Lamp { light: Vec<byte!()> }
+pub type Lost = byte!(two);
+";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write file");
+    std::fs::write(root.join("src/lib.rs"), source).expect("write file");
+    let tables = assert_stored(&root);
+
+    let calls = tables.of("macro_call");
+    let of_item = |table: &str| {
+        let owner = &tables.of(table)[0]["id"];
+        let call = calls.iter().find(|call| call["owner_id"] == *owner);
+        call.expect("the call")
+    };
+    assert!(calls.iter().all(|call| call["place"] == string("Type")));
+    let made = &of_item("struct")["type_id"];
+    let named = tables.of("named_type").iter();
+    let byte = named.filter(|row| row["type_id"] == *made).collect_vec();
+    assert_eq!(byte.len(), 1);
+    assert_eq!(byte[0]["path"], DataValue::List(vec![string("u8")]));
+
+    let lost = of_item("type_alias");
+    assert_eq!(lost["type_id"], DataValue::Null);
+    let gaps = tables.of("macro_gap");
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0]["call_id"], lost["id"]);
+    assert_eq!(gaps[0]["cause"], string("Type"));
 }
 
 /// `crate::Lamp` in a file that the library and the program share is an item of each.
@@ -1045,5 +1313,94 @@ fn a_file_of_two_targets_belongs_to_the_types_of_both() {
         std::fs::write(root.join(path), text).expect("write file");
     }
     let tables = assert_stored(&root);
-    assert_eq!(tables.of("type_impl").len(), 2);
+    let impls = tables.of("type_user").iter();
+    let impls = impls.filter(|user| user["role"].get_str() == Some("ImplSelf"));
+    assert_eq!(impls.count(), 2);
+}
+
+/// Each word in front of an item, and what the parser cannot read, in the file and in what a macro makes.
+#[test]
+fn headers_and_unread_items_are_stored() {
+    let source = r#"
+pub const unsafe extern "C" fn all(first: u8, rest: ...) {}
+pub async fn later() {}
+extern fn plain() {}
+extern "system" { fn print(format: *const u8, ...); }
+pub struct Bus;
+pub unsafe trait Danger { unsafe fn risk(&self); }
+unsafe impl Danger for Bus { unsafe fn risk(&self) {} }
+impl Bus { async fn send(&self); const LIMIT: u8; const ALSO: u8; }
+auto trait Marker {}
+macro_rules! short { ($name:ident) => { trait $name = Send; } }
+#[cfg(unix)]
+short!(Quick);
+mod lost;
+"#;
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"words\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write file");
+    std::fs::write(root.join("src/lib.rs"), source).expect("write file");
+    let tables = assert_stored(&root);
+
+    let of_fn = [
+        "is_const",
+        "is_async",
+        "is_unsafe",
+        "is_extern",
+        "is_variadic",
+    ];
+    let of_trait = ["is_unsafe", "is_auto"];
+    let words = |table: &str, name: &str, columns: &[&str]| {
+        let mut rows = tables.of(table).iter();
+        let row = rows.find(|row| row["name"] == string(name));
+        let row = row.expect("the item");
+        let is_true = |column: &&&str| row[**column] == DataValue::from(true);
+        columns.iter().filter(is_true).join(" ")
+    };
+    for (table, name, columns, expected) in [
+        (
+            "function",
+            "all",
+            &of_fn[..],
+            "is_const is_unsafe is_extern is_variadic",
+        ),
+        ("function", "later", &of_fn, "is_async"),
+        ("function", "plain", &of_fn, "is_extern"),
+        (
+            "function",
+            "print",
+            &of_fn,
+            "is_unsafe is_extern is_variadic",
+        ),
+        ("method", "risk", &of_fn, "is_unsafe"),
+        ("method", "send", &of_fn, "is_async"),
+        ("trait", "Danger", &of_trait, "is_unsafe"),
+        ("trait", "Marker", &of_trait, "is_auto"),
+    ] {
+        assert_eq!(words(table, name, columns), expected, "{name}");
+    }
+    let names = tables.of("function").iter();
+    let names = names.map(|row| ["name", "abi", "variadic_name"].map(|column| row[column].clone()));
+    let expected = [
+        [string("all"), string("C"), string("rest")],
+        [string("later"), DataValue::Null, DataValue::Null],
+        [string("plain"), DataValue::Null, DataValue::Null],
+        [string("print"), string("system"), DataValue::Null],
+    ];
+    assert_eq!(names.sorted().collect_vec(), expected);
+
+    let unread = tables.of("unread_item").iter();
+    let unread = unread.map(|row| {
+        let is_written = row["call_id"] == DataValue::Null;
+        (row["text"].clone(), row["index"].clone(), is_written)
+    });
+    let expected = [
+        (string("const ALSO : u8 ;"), int(1), true),
+        (string("const LIMIT : u8 ;"), int(0), true),
+        (string("mod lost ;"), int(1), true),
+        (string("trait Quick = Send ;"), int(0), false),
+    ];
+    assert_eq!(unread.sorted().collect_vec(), expected);
 }

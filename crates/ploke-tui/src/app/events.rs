@@ -106,12 +106,24 @@ pub(crate) async fn handle_event(app: &mut App, app_event: AppEvent) {
             warn!("Indexing failed. {}", INDEXING_FAILURE_CONTAINMENT_NOTE);
             app.indexing_state = None;
             app.send_cmd(StateCommand::AddMessageImmediate {
-                msg: String::from(
-                    "Indexing failed. Runtime kept alive for inspection. Temporary stopgap; fix the underlying setup issue before the next release.",
-                ),
+                msg: "Indexing failed. `/index` tries again.".to_string(),
                 kind: MessageKind::SysInfo,
                 new_msg_id: Uuid::new_v4(),
             })
+        }
+        AppEvent::IndexingCancelled(status) => {
+            app.indexing_state = None;
+            let left = status.num_not_proc.saturating_sub(status.recent_processed);
+            app.send_cmd(StateCommand::AddMessageImmediate {
+                msg: format!(
+                    "Indexing cancelled. {left} of {} items have no vector yet: search finds them by their words, not by their meaning. `/index` goes on with them.",
+                    status.num_not_proc
+                ),
+                kind: MessageKind::SysInfo,
+                new_msg_id: Uuid::new_v4(),
+            });
+            // So that search by meaning has those that were done
+            app.send_cmd(StateCommand::UpdateDatabase)
         }
         AppEvent::ContextPlanSnapshot(snapshot) => {
             if let Ok(mut guard) = app.context_plan_history.write() {

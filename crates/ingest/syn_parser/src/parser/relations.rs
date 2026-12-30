@@ -4,7 +4,8 @@ use crate::parser::nodes::{
     AnyGenericParamId, AssociatedItemNodeId, ConstGenericParamNodeId, EnumNodeId, FieldNodeId,
     GenericParamOwnerId, ImplNodeId, ImportNodeId, InitializerId, ModuleNodeId,
     OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, StructNodeId,
-    TraitNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, UnionNodeId, VariantNodeId,
+    TraitNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId, UnionNodeId,
+    VariantNodeId,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -24,7 +25,7 @@ pub enum RelationConversionError {
 ///
 /// ```text
 /// Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-/// Trait    ⊆ TraitRefId    × TraitTypeTargetId
+/// Trait    ⊆ TypeSourceId         × TraitTypeTargetId
 /// ```
 ///
 /// The relation is constructed only after the resolver has proven both endpoint
@@ -40,9 +41,10 @@ pub enum TypeRelation {
         target: OrdinaryTypeTargetId,
     },
     /// Trait-position resolution, such as `impl Display for T`,
-    /// `trait T: Display`, or a bound `U: Display`.
+    /// `trait T: Display`, or a bound `U: Display`, or a trait object without `dyn`, such as
+    /// `Box<Display>` before edition 2021. Only in the last one is the source a [`TypeSourceId::Named`].
     Trait {
-        source: TraitRefId,
+        source: TypeSourceId,
         target: TraitTypeTargetId,
     },
 }
@@ -198,6 +200,13 @@ pub enum SyntacticRelation {
         source: PrimaryNodeId,
         target: ImportNodeId,
     },
+    /// The same for a variant: `use Mode::Off;` or `use Mode::*;`.
+    /// Source: VariantNodeId
+    /// Target: ImportNodeId (the import/re-export site)
+    VariantImportedBy {
+        source: VariantNodeId,
+        target: ImportNodeId,
+    },
 
     //-----------------------------------------------------------------------
     // Item Composition Relations (Primarily from Visitor)
@@ -344,6 +353,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { source, .. } => source.into(),
             SyntacticRelation::ReExports { source, .. } => source.into(),
             SyntacticRelation::ImportedBy { source, .. } => source.into(),
+            SyntacticRelation::VariantImportedBy { source, .. } => source.into(),
             SyntacticRelation::StructField { source, .. } => source.into(),
             SyntacticRelation::UnionField { source, .. } => source.into(),
             SyntacticRelation::VariantField { source, .. } => source.into(),
@@ -364,6 +374,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { target, .. } => target.into(),
             SyntacticRelation::ReExports { target, .. } => target.into(),
             SyntacticRelation::ImportedBy { target, .. } => target.into(),
+            SyntacticRelation::VariantImportedBy { target, .. } => target.into(),
             SyntacticRelation::StructField { target, .. } => target.into(),
             SyntacticRelation::UnionField { target, .. } => target.into(),
             SyntacticRelation::VariantField { target, .. } => target.into(),
@@ -400,6 +411,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { .. } => "ModuleImports",
             SyntacticRelation::ReExports { .. } => "ReExports",
             SyntacticRelation::ImportedBy { .. } => "ImportedBy",
+            SyntacticRelation::VariantImportedBy { .. } => "VariantImportedBy",
             SyntacticRelation::StructField { .. } => "StructField",
             SyntacticRelation::UnionField { .. } => "UnionField",
             SyntacticRelation::VariantField { .. } => "VariantField",
@@ -458,6 +470,9 @@ impl std::fmt::Display for SyntacticRelation {
             SyntacticRelation::ImportedBy { source, target } => {
                 write!(f, "ImportedBy({} → {})", source, target)
             }
+            SyntacticRelation::VariantImportedBy { source, target } => {
+                write!(f, "VariantImportedBy({} → {})", source, target)
+            }
             SyntacticRelation::StructField { source, target } => {
                 write!(f, "StructField({} → {})", source, target)
             }
@@ -504,6 +519,7 @@ impl TryInto<ScopeKind> for SyntacticRelation {
             Self::ModuleImports { .. } => Ok(ScopeKind::CanUse),
             Self::ReExports { .. } => Ok(ScopeKind::CanUse),
             Self::ImportedBy { .. } => Ok(ScopeKind::CanUse),
+            Self::VariantImportedBy { .. } => Ok(ScopeKind::CanUse),
             Self::CustomPath { .. } => Ok(ScopeKind::CanUse), // Module linked via path is usable
 
             // Relations where the target requires the source as a parent/qualifier

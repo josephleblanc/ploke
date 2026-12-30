@@ -3,8 +3,7 @@
 //! Linking gives either a relation or an entry here. The cause is worked out only after linking has
 //! failed, so it adds nothing to the names that do resolve.
 
-use std::collections::{HashMap, HashSet};
-
+use fxhash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::discovery::TargetKind;
@@ -13,16 +12,21 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, MacroCallOwner,
-        MacroTypeId, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitRefId,
-        TypeDefNode,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, CallPlace,
+        EnumNode, EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
+        ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
+        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
+        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId,
+        TypeDefNode, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
-    types::{GenericParamNode, TypeNode, VisibilityKind},
+    types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
 };
 
 use super::{RelationIndexer, module_tree::ModuleTree};
+
+pub mod outside;
+use outside::OutsidePath;
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -31,6 +35,8 @@ const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 pub struct UnresolvedImport {
     pub import: ImportNodeId,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 /// A path in type position that was not linked to a definition.
@@ -39,6 +45,8 @@ pub struct UnresolvedType {
     pub source: UnresolvedTypeSource,
     pub path: Vec<String>,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -54,10 +62,21 @@ pub enum Cause {
     Builtin,
     /// Defined in another crate, which is not parsed. Names of the standard prelude are in `std`.
     OtherCrate(String),
-    /// Depends on the type of something: `T::Item`, `<T as Trait>::Out`, or `Self` in a trait.
+    /// Depends on the type of something: `<Vec<u8>>::Out`.
     NeedsTypes,
+    /// `T::Out` or `<T as Trait>::Out`. The traits of the package that `T` must have do not declare `Out`, so one of these
+    /// does, which have no link. Why not is told for each of them.
+    UnlinkedTraits(Vec<TraitRefId>),
+    /// `T::Out`, where every trait that `T` must have is known and none declares `Out`.
+    NoAssocType,
+    /// `T::Out`, where several of these traits declare `Out`. An error in rustc.
+    Ambiguous(Vec<AssocTypeNodeId>),
     /// `N` in `Array<N>` is a constant parameter. The link to it is not made yet.
     ConstParam(GenericParamNodeId),
+    /// `Self` in this trait: a type parameter that every trait has, and that the graph has no node for.
+    TraitSelf(TraitNodeId),
+    /// `Self` in this impl, which is for a type that is no item: `&T`, `[T; N]` or `(A, B)`. The header says which.
+    HeaderSelf(ImplNodeId),
     /// A macro call in place of a type. What it expands to is not known.
     Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -83,7 +102,12 @@ impl Cause {
             Cause::Builtin => "builtin",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
+            Cause::UnlinkedTraits(_) => "trait without link",
+            Cause::NoAssocType => "no such associated type",
+            Cause::Ambiguous(_) => "several candidates",
             Cause::ConstParam(_) => "const parameter",
+            Cause::TraitSelf(_) => "trait `Self`",
+            Cause::HeaderSelf(_) => "`Self` of a header",
             Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",
@@ -124,6 +148,12 @@ impl Namespaces {
         Self::new(true, !has_named_fields, false)
     }
 
+    /// As for structs, except that a variant without a value is only a type: `Dim { level: u8 }`.
+    fn of_variant(node: &VariantNode) -> Self {
+        let has_named_fields = node.fields.iter().any(|field| field.name.is_some());
+        Self::new(true, !has_named_fields, false)
+    }
+
     fn has(self, namespace: Namespace) -> bool {
         match namespace {
             Namespace::Type => self.types,
@@ -134,7 +164,7 @@ impl Namespaces {
 }
 
 /// A name can stand for one item in each of these, as in rustc.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Namespace {
     Type,
     Value,
@@ -145,29 +175,91 @@ impl Namespace {
     pub(super) const ALL: [Self; 3] = [Self::Type, Self::Value, Self::Macro];
 }
 
+/// What an import can bring in: an item, or a variant, which only its enum contains.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Importable {
+    Item(PrimaryNodeId),
+    Variant(VariantNodeId),
+}
+
+impl From<PrimaryNodeId> for Importable {
+    fn from(id: PrimaryNodeId) -> Self {
+        Self::Item(id)
+    }
+}
+
+impl Importable {
+    /// The link from this to the import that brings it in.
+    pub(super) fn brought_in_by(self, target: ImportNodeId) -> SyntacticRelation {
+        match self {
+            Self::Item(source) => SyntacticRelation::ImportedBy { source, target },
+            Self::Variant(source) => SyntacticRelation::VariantImportedBy { source, target },
+        }
+    }
+
+    /// The source of a link that [`Self::brought_in_by`] makes.
+    pub(super) fn of_link(link: &SyntacticRelation) -> Option<Self> {
+        match link {
+            SyntacticRelation::ImportedBy { source, .. } => Some(Self::Item(*source)),
+            SyntacticRelation::VariantImportedBy { source, .. } => Some(Self::Variant(*source)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn item(self) -> Option<PrimaryNodeId> {
+        match self {
+            Self::Item(id) => Some(id),
+            Self::Variant(_) => None,
+        }
+    }
+
+    pub fn as_any(self) -> AnyNodeId {
+        match self {
+            Self::Item(id) => id.as_any(),
+            Self::Variant(id) => id.into(),
+        }
+    }
+}
+
 struct Named<'a> {
     name: &'a str,
     visibility: &'a VisibilityKind,
     namespaces: Namespaces,
 }
 
+/// What an item declares in `<..>` and asks for in `where`.
+#[derive(Clone, Copy)]
+pub(super) struct Generics<'a> {
+    pub(super) params: &'a [GenericParamNode],
+    pub(super) predicates: &'a [WherePredicate],
+}
+
 /// What the lookups of every module tree need to know about the graph.
 pub(crate) struct GraphIndex<'a> {
     pub(super) graph: &'a ParsedCodeGraph,
-    pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
-    pub(super) impls: HashMap<ImplNodeId, &'a ImplNode>,
-    pub(super) params_of_owner: HashMap<GenericParamOwnerId, &'a [GenericParamNode]>,
-    pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
-    items: HashMap<PrimaryNodeId, Named<'a>>,
-    imports: HashMap<ImportNodeId, &'a ImportNode>,
-    with_macros: HashSet<ModuleNodeId>,
+    pub(super) type_by_id: FxHashMap<AnyTypeId, &'a TypeNode>,
+    pub(super) impls: FxHashMap<ImplNodeId, &'a ImplNode>,
+    pub(super) traits: FxHashMap<TraitNodeId, &'a TraitNode>,
+    pub(super) generics: FxHashMap<GenericParamOwnerId, Generics<'a>>,
+    pub(super) generic_params: FxHashMap<GenericParamNodeId, &'a GenericParamNode>,
+    items: FxHashMap<PrimaryNodeId, Named<'a>>,
+    pub(super) enums: FxHashMap<EnumNodeId, &'a EnumNode>,
+    variants: FxHashMap<VariantNodeId, &'a VariantNode>,
+    imports: FxHashMap<ImportNodeId, &'a ImportNode>,
+    /// Each `macro_rules!`. Unlike other items, it is not named by the path of its module.
+    macro_rules: FxHashMap<MacroNodeId, &'a MacroNode>,
+    /// Where each macro call stands.
+    call_spans: FxHashMap<MacroCallNodeId, ItemSpan>,
+    with_macros: FxHashSet<ModuleNodeId>,
+    /// The names of primitive types that an item or import of the package has too.
+    shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
 }
 
 impl<'a> GraphIndex<'a> {
     pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
-        let mut items = HashMap::new();
+        let mut items = FxHashMap::default();
         let mut add = |id: PrimaryNodeId, node: &'a dyn GraphNode, namespaces| {
             let (name, visibility) = (node.name(), node.visibility());
             let named = Named {
@@ -209,30 +301,62 @@ impl<'a> GraphIndex<'a> {
             add(node.id.into(), node, Namespaces::NONE);
         }
         let imports = graph.use_statements().iter().map(|n| (n.id, n)).collect();
+        let enums: FxHashMap<_, _> = graph
+            .defined_types()
+            .iter()
+            .filter_map(|node| match node {
+                TypeDefNode::Enum(node) => Some((node.id, node)),
+                _ => None,
+            })
+            .collect();
+        let variants = enums.values().flat_map(|node| &node.variants);
+        let variants = variants.map(|node| (node.id, node)).collect();
+        let macro_rules = graph.macros().iter();
+        let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
         let with_macros = graph
             .macro_calls()
             .iter()
-            .filter(|call| matches!(call.outcome, CallOutcome::Gap(_)))
-            .filter_map(|call| match call.owner {
-                MacroCallOwner::Module(module) => Some(module),
-                // Only the block sees what is defined there.
-                MacroCallOwner::Impl(_)
-                | MacroCallOwner::Trait(_)
-                | MacroCallOwner::Initializer(_) => None,
+            // A built-in derive makes nothing with a name, also when it fails.
+            .filter(|call| match &call.outcome {
+                CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
+                _ => false,
+            })
+            .filter_map(|call| match call.place {
+                // The item is there as it is written. That would excuse each wrong name beside an `#[instrument]`.
+                CallPlace::Attribute { on: Some(_), .. } => None,
+                CallPlace::Items(owner)
+                | CallPlace::Derive { owner, .. }
+                | CallPlace::Attribute { owner, on: None } => match owner {
+                    MacroCallOwner::Module(module) => Some(module),
+                    // Only the block sees what is defined there.
+                    MacroCallOwner::Impl(_)
+                    | MacroCallOwner::Trait(_)
+                    | MacroCallOwner::Initializer(_) => None,
+                },
+                // It defines nothing.
+                CallPlace::Type { .. } => None,
             })
             .collect();
-        let params_of_owner = params_of_owners(graph);
-        let params = params_of_owner.values().copied().flatten();
+        let generics = generics_of_owners(graph);
+        let params = generics.values().flat_map(|generics| generics.params);
         let types = graph.type_graph().iter();
+        let names = items.values().map(|item| item.name);
+        let calls = graph.macro_calls().iter();
         let context = graph.crate_context.as_ref();
         Self {
             graph,
             type_by_id: types.map(|node| (node.id(), node)).collect(),
             impls: graph.impls().iter().map(|n| (n.id, n)).collect(),
             generic_params: params.map(|param| (param.id, param)).collect(),
-            params_of_owner,
+            traits: graph.traits().iter().map(|n| (n.id, n)).collect(),
+            generics,
+            shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
             items,
+            enums,
+            variants,
             imports,
+            macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
+            call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_macros,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
@@ -243,37 +367,62 @@ impl<'a> GraphIndex<'a> {
     }
 }
 
-/// The generic parameters of every item that has some.
-fn params_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, &[GenericParamNode]> {
-    let mut all = HashMap::new();
+impl GraphIndex<'_> {
+    /// Whether `name` is a primitive type and nothing in the package has that name, so that there is nothing
+    /// to look up.
+    pub(super) fn is_plain_primitive(&self, name: &str) -> bool {
+        BUILTIN_TYPES.contains(&name) && !self.shadowed.contains(name)
+    }
+}
+
+/// The generic parameters and `where` clauses of every item that has some.
+fn generics_of_owners(graph: &ParsedCodeGraph) -> FxHashMap<GenericParamOwnerId, Generics<'_>> {
+    let mut all = FxHashMap::default();
+    macro_rules! add {
+        ($node:expr) => {
+            let generics = Generics {
+                params: &$node.generic_params,
+                predicates: &$node.where_predicates,
+            };
+            if !(generics.params.is_empty() && generics.predicates.is_empty()) {
+                all.insert(GenericParamOwnerId::from($node.id), generics);
+            }
+        };
+    }
     for node in graph.functions() {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     for node in graph.defined_types() {
-        let (id, params) = match node {
-            TypeDefNode::Struct(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::Enum(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::Union(node) => (node.id.into(), &node.generic_params),
-            TypeDefNode::TypeAlias(node) => (node.id.into(), &node.generic_params),
-        };
-        all.insert(id, &params[..]);
+        match node {
+            TypeDefNode::Struct(node) => {
+                add!(node);
+            }
+            TypeDefNode::Enum(node) => {
+                add!(node);
+            }
+            TypeDefNode::Union(node) => {
+                add!(node);
+            }
+            TypeDefNode::TypeAlias(node) => {
+                add!(node);
+            }
+        }
     }
     let (impls, traits) = (graph.impls(), graph.traits());
     for node in impls {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     for node in traits {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     let methods = impls.iter().flat_map(|node| &node.methods);
     for node in methods.chain(traits.iter().flat_map(|node| &node.methods)) {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
     let types = impls.iter().flat_map(|node| &node.assoc_types);
     for node in types.chain(traits.iter().flat_map(|node| &node.assoc_types)) {
-        all.insert(node.id.into(), &node.generic_params[..]);
+        add!(node);
     }
-    all.retain(|_, params| !params.is_empty());
     all
 }
 
@@ -285,16 +434,21 @@ enum Scope {
 }
 
 /// The names that each module of a tree declares or imports.
+///
+/// As in rustc, a `macro_rules!` with `#[macro_export]` is a name of the root, whatever is around it. Without the
+/// attribute it is a name of no module, and only what comes after it in the text can name it.
 pub(crate) struct ModuleNames<'a> {
     index: &'a GraphIndex<'a>,
     tree: &'a ModuleTree,
-    names: HashMap<Scope, HashMap<&'a str, Vec<PrimaryNodeId>>>,
-    globs: HashMap<Scope, Vec<ImportNodeId>>,
+    names: FxHashMap<Scope, FxHashMap<&'a str, Vec<PrimaryNodeId>>>,
+    /// Each `macro_rules!` by its name, exported or not, for [`Self::macro_before`].
+    macro_rules: FxHashMap<&'a str, Vec<&'a MacroNode>>,
+    globs: FxHashMap<Scope, Vec<ImportNodeId>>,
     /// The module of the file for each `mod name;`.
-    definitions: HashMap<ModuleNodeId, ModuleNodeId>,
+    definitions: FxHashMap<ModuleNodeId, ModuleNodeId>,
     /// The module that has each item and import.
-    homes: HashMap<PrimaryNodeId, ModuleNodeId>,
-    failed_imports: HashMap<ImportNodeId, &'a Cause>,
+    homes: FxHashMap<PrimaryNodeId, ModuleNodeId>,
+    failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
     /// The names of the package's library, if the tree belongs to another target, such as a test.
     library: Option<&'a ModuleNames<'a>>,
 }
@@ -305,10 +459,11 @@ impl<'a> ModuleNames<'a> {
         tree: &'a ModuleTree,
         library: Option<&'a ModuleNames<'a>>,
     ) -> Self {
-        let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
-        let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
-        let mut homes = HashMap::new();
-        let mut definitions = HashMap::new();
+        let mut names: FxHashMap<_, FxHashMap<&'a str, Vec<PrimaryNodeId>>> = FxHashMap::default();
+        let mut macro_rules: FxHashMap<_, Vec<&'a MacroNode>> = FxHashMap::default();
+        let mut globs: FxHashMap<_, Vec<ImportNodeId>> = FxHashMap::default();
+        let mut homes = FxHashMap::default();
+        let mut definitions = FxHashMap::default();
         for relation in tree.tree_relations() {
             let (source, target) = match relation.rel() {
                 SyntacticRelation::Contains { source, target } => (source, target),
@@ -321,7 +476,19 @@ impl<'a> ModuleNames<'a> {
             };
             homes.insert(*target, *source);
             let scope = tree.initializer_of(*target);
-            let scope = scope.map_or(Scope::Module(*source), Scope::Block);
+            let mut scope = scope.map_or(Scope::Module(*source), Scope::Block);
+            if let PrimaryNodeId::Macro(id) = target
+                && let Some(node) = index.macro_rules.get(id)
+            {
+                macro_rules
+                    .entry(node.name.as_str())
+                    .or_default()
+                    .push(*node);
+                if !node.is_exported() {
+                    continue;
+                }
+                scope = Scope::Module(tree.root());
+            }
             if let PrimaryNodeId::Import(id) = target
                 && index.imports.get(id).is_some_and(|import| import.is_glob)
             {
@@ -340,6 +507,7 @@ impl<'a> ModuleNames<'a> {
             index,
             tree,
             names,
+            macro_rules,
             globs,
             definitions,
             homes,
@@ -368,6 +536,104 @@ impl<'a> ModuleNames<'a> {
             block: place.names.tree.initializer_of(item),
             ..place
         }
+    }
+
+    /// The `macro_rules!` that `import`, whose path is only `name`, gets from the order of the text: the last one
+    /// before it that reaches a module or block around it.
+    pub(super) fn macro_before(&self, import: &ImportNode, name: &str) -> Option<PrimaryNodeId> {
+        let macros = self.macro_rules.get(name)?.iter();
+        let id = import.id.into();
+        let around: Vec<_> =
+            std::iter::successors(self.scope_of(id), |scope| self.scope_around(*scope)).collect();
+        let position = self.position(id, import.span);
+        let before = macros
+            .map(|node| (self.position(node.id.into(), node.span), node.id.into()))
+            .filter(|(own, id)| *own < position && self.reaches(*id, &around));
+        before.max().map(|(_, id)| id)
+    }
+
+    /// The module or block that has `item`. The root of the crate is in none.
+    fn scope_of(&self, item: PrimaryNodeId) -> Option<Scope> {
+        let module = *self.homes.get(&item)?;
+        let block = self.tree.initializer_of(item);
+        Some(block.map_or(Scope::Module(module), Scope::Block))
+    }
+
+    /// What is around `scope`. For the module of a file, that is where its `mod name;` stands.
+    fn scope_around(&self, scope: Scope) -> Option<Scope> {
+        self.scope_of(match scope {
+            Scope::Module(id) => self.tree.declaration_of(id).unwrap_or(id).into(),
+            Scope::Block(id) => id.into(),
+        })
+    }
+
+    /// Where `item` with this `span` stands in the text of the crate, with each file in the place of its `mod name;`
+    /// and what a macro call makes in the place of the call: the start of each of these on the way from the root, then
+    /// that of the item.
+    ///
+    /// What one call makes comes before what is word for word in its argument, though it may be the other way round.
+    fn position(&self, item: PrimaryNodeId, span: ItemSpan) -> Vec<usize> {
+        let mut starts = self.starts_from_end(span);
+        let mut scope = self.scope_of(item);
+        while let Some(own) = scope {
+            if let Scope::Module(id) = own
+                && let Some(line) = self.tree.declaration_of(id)
+                && let Some(line) = self.tree.modules().get(&line)
+            {
+                starts.extend(self.starts_from_end(line.span));
+            }
+            scope = self.scope_around(own);
+        }
+        starts.reverse();
+        starts
+    }
+
+    /// The start of `span` in what a call made, that of the call, and so on, up to the one in the file.
+    fn starts_from_end(&self, mut span: ItemSpan) -> Vec<usize> {
+        let mut starts = Vec::new();
+        loop {
+            match span {
+                ItemSpan::Written { place, .. } => {
+                    starts.push(place.range().start);
+                    return starts;
+                }
+                ItemSpan::Made { call, start, .. } => {
+                    starts.push(start as usize);
+                    span = self.index.call_spans[&call];
+                }
+            }
+        }
+    }
+
+    /// Whether the macro `item` is known after the end of its module, if need be, up to one of `scopes`.
+    fn reaches(&self, item: PrimaryNodeId, scopes: &[Scope]) -> bool {
+        let mut scope = self.scope_of(item);
+        while let Some(own) = scope {
+            if scopes.contains(&own) {
+                return true;
+            }
+            scope = match own {
+                Scope::Module(id) if self.has_macro_use(id) => self.scope_around(own),
+                Scope::Module(_) | Scope::Block(_) => None,
+            };
+        }
+        false
+    }
+
+    /// Whether a module has `#[macro_use]`, on its `mod name;` or inside.
+    fn has_macro_use(&self, module: ModuleNodeId) -> bool {
+        let nodes = [Some(module), self.tree.declaration_of(module)];
+        let nodes = nodes.iter().flatten();
+        let nodes = nodes.filter_map(|id| self.tree.modules().get(id));
+        let mut attributes = nodes.flat_map(|node| {
+            let inside = match &node.module_def {
+                ModuleKind::FileBased { file_attrs, .. } => &file_attrs[..],
+                ModuleKind::Inline { .. } | ModuleKind::Declaration { .. } => &[],
+            };
+            node.attributes.iter().chain(inside)
+        });
+        // The second is an old name of the first, which rustc still takes.
+        attributes.any(|attribute| matches!(&attribute.name[..], "macro_use" | "macro_escape"))
     }
 
     /// The names of the target that has `import`: this one, or else the library.
@@ -411,14 +677,11 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// What an import was linked to.
-    fn sources_of(&self, import: ImportNodeId) -> Vec<PrimaryNodeId> {
+    fn sources_of(&self, import: ImportNodeId) -> Vec<Importable> {
         let id = import.as_any();
         let relations = self.tree.get_iter_relations_to(&id);
         relations
-            .filter_map(|relation| match relation.rel() {
-                SyntacticRelation::ImportedBy { source, .. } => Some(*source),
-                _ => None,
-            })
+            .filter_map(|relation| Importable::of_link(relation.rel()))
             .collect()
     }
 
@@ -446,15 +709,29 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
             return Ok(is_named.then(|| Binding {
-                id,
-                items: vec![(self, id)],
+                id: id.into(),
+                items: vec![(self, id.into())],
             }));
         };
+        if namespace != Namespace::Type
+            && self
+                .import(import_id)
+                .is_some_and(|import| import.is_self_import)
+        {
+            return Ok(None);
+        }
         let names = self.target_of(import_id);
         let sources = names.sources_of(import_id);
         let is_linked = !sources.is_empty();
         let mut found = Vec::new();
         for source in sources {
+            let source = match source {
+                Importable::Item(id) => id,
+                Importable::Variant(id) => {
+                    found.extend(names.variant(id, namespace));
+                    continue;
+                }
+            };
             let names = match names.library {
                 Some(library) if !names.has(source) && library.has(source) => library,
                 _ => names,
@@ -466,9 +743,39 @@ impl<'a> ModuleNames<'a> {
         }
         let items = found.into_iter().flat_map(|binding| binding.items);
         Ok(Some(Binding {
-            id,
+            id: id.into(),
             items: items.collect(),
         }))
+    }
+
+    /// The variant `id`, if it has a name in `namespace`.
+    pub(super) fn variant(
+        &'a self,
+        id: VariantNodeId,
+        namespace: Namespace,
+    ) -> Option<Binding<'a>> {
+        let node = self.index.variants.get(&id)?;
+        let is_named = Namespaces::of_variant(node).has(namespace);
+        is_named.then(|| Binding {
+            id: Importable::Variant(id),
+            items: vec![(self, Importable::Variant(id))],
+        })
+    }
+
+    /// The variants called `name` that `glob` brings in, as in `use Mode::*;`.
+    fn variants_through(
+        &'a self,
+        glob: ImportNodeId,
+        name: &str,
+        namespace: Namespace,
+    ) -> impl Iterator<Item = Binding<'a>> {
+        let sources = self.target_of(glob).sources_of(glob).into_iter();
+        sources.filter_map(move |source| match source {
+            Importable::Variant(id) if self.index.variants.get(&id)?.name == name => {
+                self.variant(id, namespace)
+            }
+            _ => None,
+        })
     }
 
     /// Whether the import `id`, which leads to no item of the package, may bring in only a macro.
@@ -476,13 +783,21 @@ impl<'a> ModuleNames<'a> {
         let PrimaryNodeId::Import(id) = id else {
             return false;
         };
-        let names = self.target_of(id);
-        let root = names.import(id).and_then(|import| {
+        self.target_of(id).tree.are_imports_settled()
+            && !self.is_from_std(id.into())
+            && !self.import(id).is_some_and(|import| import.is_self_import)
+    }
+
+    /// Whether `id` is an import from the standard library.
+    pub(super) fn is_from_std(&self, id: PrimaryNodeId) -> bool {
+        let PrimaryNodeId::Import(id) = id else {
+            return false;
+        };
+        let root = self.import(id).and_then(|import| {
             let mut names = import.source_path().iter();
             names.find(|name| !name.is_empty())
         });
-        let is_std = root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"));
-        names.tree.are_imports_settled() && !is_std
+        root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"))
     }
 
     /// Whether `id`, an item or import of this target, may be named in `user`.
@@ -631,6 +946,14 @@ impl<'a> ModuleNames<'a> {
     }
 }
 
+/// Whether paths go on inside `id`. As in rustc, only then may `self` in braces stand for it.
+pub(super) fn has_own_names(id: PrimaryNodeId) -> bool {
+    matches!(
+        id,
+        PrimaryNodeId::Module(_) | PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)
+    )
+}
+
 /// A module as one target sees it. A file can belong to two targets, so the module alone does not say in
 /// which of them `crate::` and the imports have to be looked up.
 #[derive(Clone, Copy)]
@@ -643,9 +966,9 @@ pub(super) struct Place<'a> {
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
 pub(super) struct Binding<'a> {
-    pub(super) id: PrimaryNodeId,
+    pub(super) id: Importable,
     /// Empty for an import without a known target, such as one from another crate.
-    pub(super) items: Vec<(&'a ModuleNames<'a>, PrimaryNodeId)>,
+    pub(super) items: Vec<(&'a ModuleNames<'a>, Importable)>,
 }
 
 impl<'a> Place<'a> {
@@ -702,7 +1025,18 @@ impl<'a> Place<'a> {
         user: Place<'a>,
         skip: Option<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = skip.into_iter().collect();
+        self.lookup_beside(name, namespace, user, &skip.into_iter().collect())
+    }
+
+    /// [`Self::lookup`] without the imports in `open`.
+    fn lookup_beside(
+        self,
+        name: &str,
+        namespace: Namespace,
+        user: Place<'a>,
+        open: &FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+        let mut seen = open.clone();
         let mut place = self;
         loop {
             let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
@@ -720,7 +1054,7 @@ impl<'a> Place<'a> {
         name: &str,
         namespace: Namespace,
         users: &[Place<'a>],
-        seen: &mut HashSet<ImportNodeId>,
+        seen: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
         let mut has_own = false;
@@ -744,10 +1078,11 @@ impl<'a> Place<'a> {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
-            let Some(place) = self.names.read_by(glob) else {
-                continue;
+            let through: Vec<_> = match self.names.read_by(glob) {
+                Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                None => self.names.variants_through(glob, name, namespace).collect(),
             };
-            for binding in place.lookup_once(name, namespace, &inner_users, seen)? {
+            for binding in through {
                 if found.iter().all(|known| known.id != binding.id) {
                     found.push(binding);
                 }

@@ -34,6 +34,13 @@ pub struct Restated {
     pub is_whole: bool,
 }
 
+/// Bytes of a made text, and those of the file that they come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub made: Range<usize>,
+    pub file: Range<usize>,
+}
+
 /// Where a token was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin(u32);
@@ -58,7 +65,7 @@ pub enum TokenKind {
     Punct {
         joint: bool,
     },
-    /// `$crate` of this package. The text has `crate`.
+    /// `$crate` of this package. The text has `crate`, or what [`Tokens::with_crate_names`] writes.
     Crate(PackageIndex),
     /// A name that calls a macro of this package without `$crate`, see [`crate::Rules::with_own_calls`].
     Own(PackageIndex),
@@ -163,6 +170,36 @@ impl Tokens {
         Ok(tokens)
     }
 
+    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it. A call in it is
+    /// not expanded: for a built-in derive it is one that is not expanded in the item either, and one that a derive of a
+    /// package repeats comes too late. So nobody asks for its argument.
+    pub fn unread(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+
+    /// The tokens of a text that no file has, or that `include!` brings from another file.
+    pub fn made(text: &str) -> Result<Self, LexError> {
+        Ok(Self::written(text.parse()?, text).without_origins())
+    }
+
+    /// The same tokens as if no file had them.
+    pub fn without_origins(mut self) -> Self {
+        for token in &mut self.table {
+            token.origin = Origin::MADE;
+        }
+        self
+    }
+
+    /// Where each token starts in this text, and where it was written.
+    pub fn starts(&self) -> impl Iterator<Item = (usize, Origin)> {
+        self.table
+            .iter()
+            .map(|token| (token.at as usize, token.origin))
+    }
+
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.
     /// `call` is what stands in the brackets of the outermost call.
     ///
@@ -180,6 +217,57 @@ impl Tokens {
         let words: Vec<usize> = self.indices(bytes).filter(is_word).collect();
         self.same_words(&words, call)
             .or_else(|| self.same_words(&self.without_made_attributes(&words)?, call))
+    }
+
+    /// The pieces of this made text that `call` has, in the order of this text. `call` is what stands in the
+    /// brackets of the outermost call. Words next to each other in both are one piece.
+    pub fn pieces_of(&self, call: &Self) -> Vec<Piece> {
+        let mut pieces: Vec<Piece> = Vec::new();
+        // The place in the table of `call` of the word before, if that is from the call
+        let mut before = None;
+        for (index, token) in self.table.iter().enumerate() {
+            if let TokenKind::Open(Bracket::Fragment { .. })
+            | TokenKind::Close(Bracket::Fragment { .. }) = token.kind
+            {
+                continue;
+            }
+            let Some(place) = token.origin.written() else {
+                before = None;
+                continue;
+            };
+            let is_here = |index: &usize| {
+                let token = call.table.get(*index);
+                token.is_some_and(|token| token.origin.written() == Some(place))
+            };
+            let first = call
+                .table
+                .partition_point(|token| token.origin.written() < Some(place));
+            let next = before.map(|before| before + 1).filter(is_here);
+            let found = next.unwrap_or(first);
+            // The tokens of `/// text` share one place, and it ends before the next word.
+            let end = match is_here(&(first + 1)) {
+                true => {
+                    let mut others = call.table[first..].iter();
+                    others
+                        .find_map(|token| token.origin.written().filter(|at| *at != place))
+                        .unwrap_or(place)
+                }
+                false => place + call.bytes(first..first + 1).len(),
+            };
+            let made = self.bytes(index..index + 1);
+            match pieces.last_mut() {
+                Some(last) if next.is_some() => {
+                    last.made.end = made.end;
+                    last.file.end = end;
+                }
+                _ => pieces.push(Piece {
+                    made,
+                    file: place..end,
+                }),
+            }
+            before = Some(found);
+        }
+        pieces
     }
 
     fn same_words(&self, words: &[usize], call: &Self) -> Option<Restated> {
@@ -378,17 +466,88 @@ impl Tokens {
         self.table.get(index)
     }
 
-    /// The crate that `$crate` means, or that has the macro called here, if one of them starts at this byte.
+    /// The crate that `$crate` means, or that has the macro called here, if one of them stands at this byte.
     pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
-        let first = self
+        let after = self
             .table
-            .partition_point(|token| (token.at as usize) < byte);
-        let here = self.table[first..].iter();
-        let mut here = here.take_while(|token| token.at as usize == byte);
-        here.find_map(|token| match token.kind {
-            TokenKind::Crate(package) | TokenKind::Own(package) => Some(package),
+            .partition_point(|token| token.at as usize <= byte);
+        // Brackets without a text share their place with a token next to them.
+        let is_fragment = |token: &&Token| {
+            let kind = token.kind;
+            matches!(
+                kind,
+                TokenKind::Open(Bracket::Fragment { .. })
+                    | TokenKind::Close(Bracket::Fragment { .. })
+            )
+        };
+        let mut here = self.table[..after].iter().rev().skip_while(is_fragment);
+        let token = here.next()?;
+        match token.kind {
+            TokenKind::Crate(package) | TokenKind::Own(package) => {
+                (byte < token.end as usize).then_some(package)
+            }
             _ => None,
-        })
+        }
+    }
+
+    /// The same tokens for someone who reads only the text. `name`: that of a crate that is not the one where
+    /// the text stands. `$crate` is written as `::name` then, as rustc prints it, and stays one token. Without a
+    /// name it is `crate`, and so it has to be in what [`crate::Rules`] take.
+    pub fn with_crate_names(self, name: impl Fn(PackageIndex) -> Option<String>) -> Self {
+        let mut names = Vec::new();
+        let (mut before, mut is_in_use) = ("", false);
+        for (index, token) in self.table.iter().enumerate() {
+            let text = self.text_of(index);
+            match token.kind {
+                TokenKind::Crate(package) => {
+                    let new = match name(package) {
+                        // Rust takes `use {::a::b};`, but `syn` does not.
+                        Some(name) if is_in_use && before != "use" => name,
+                        Some(name) => format!("::{name}"),
+                        None => "crate".to_string(),
+                    };
+                    if new != text {
+                        names.push((index, new));
+                    }
+                }
+                TokenKind::Ident if text == "use" => is_in_use = true,
+                // `use<'a>` in a type is no import.
+                TokenKind::Punct { .. } if text == ";" || (text == "<" && before == "use") => {
+                    is_in_use = false
+                }
+                _ => {}
+            }
+            if !text.is_empty() {
+                before = text;
+            }
+        }
+        if names.is_empty() {
+            return self;
+        }
+        let Self {
+            text: old,
+            mut table,
+        } = self;
+        let mut text = String::with_capacity(old.len());
+        // How much of the old text is in the new one
+        let mut copied = 0;
+        let mut names = names.into_iter().peekable();
+        for (index, token) in table.iter_mut().enumerate() {
+            let moved = |byte: u32| (byte as usize - copied + text.len()) as u32;
+            let (at, end) = (token.at as usize, token.end as usize);
+            token.at = moved(token.at);
+            if !matches!(token.kind, TokenKind::Open(_)) {
+                token.end = moved(token.end);
+            }
+            if let Some((_, name)) = names.next_if(|(named, _)| *named == index) {
+                text.push_str(&old[copied..at]);
+                text.push_str(&name);
+                token.end = text.len() as u32;
+                copied = end;
+            }
+        }
+        text.push_str(&old[copied..]);
+        Self { text, table }
     }
 
     pub(crate) fn kind(&self, index: usize) -> Option<TokenKind> {
@@ -443,7 +602,12 @@ impl Tokens {
             let ends = (first..).take_while(is_fragment_end).count();
             first + ends
         };
-        first_at(bytes.start)..first_at(bytes.end)
+        // `$v` for a visibility that is not there belongs to what is before it
+        let mut end = first_at(bytes.end);
+        while self.fragment_kind(end).is_some() && self.table[end].end as usize == end + 1 {
+            end += 2;
+        }
+        first_at(bytes.start)..end
     }
 
     /// The table index right after the token tree that starts here. Characters that belong together,
@@ -696,8 +860,13 @@ impl Writer {
     }
 
     pub(crate) fn package(&mut self, package: PackageIndex) {
-        self.separate(TokenKind::Ident, "crate");
-        let index = self.tokens.push(TokenKind::Crate(package), 0, "crate");
+        self.word(TokenKind::Crate(package), "crate");
+    }
+
+    /// A token that stands in no text.
+    pub(crate) fn word(&mut self, kind: TokenKind, text: &str) {
+        self.separate(kind, text);
+        let index = self.tokens.push(kind, 0, text);
         self.tokens.table[index].origin = Origin::MADE;
     }
 

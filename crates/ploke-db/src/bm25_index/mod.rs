@@ -14,9 +14,10 @@ use std::{
 use bm25::{EmbedderBuilder, Scorer, Tokenizer};
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::{CrateId, EmbeddingData, RetrievalScope, TrackingHash};
+use rayon::prelude::*;
 use uuid::Uuid;
 
-use crate::{Database, DbError, NodeType};
+use crate::{Database, DbError, NodeType, item_docs::all_docs};
 
 pub mod bm25_service;
 
@@ -45,123 +46,79 @@ pub const TOKENIZER_VERSION: &str = "code_version_v1";
 pub struct CodeTokenizer;
 
 impl CodeTokenizer {
-    /// Split an identifier into subtokens (snake_case, camelCase, PascalCase, digits, acronyms)
-    fn split_identifier(ident: &str) -> Vec<String> {
-        let mut parts: Vec<String> = Vec::new();
-        for chunk in ident.split('_') {
-            if chunk.is_empty() {
-                continue;
-            }
-            let mut cur = String::new();
-            let chars: Vec<char> = chunk.chars().collect();
-            for (i, &ch) in chars.iter().enumerate() {
-                if i > 0 {
-                    let prev = chars[i - 1];
-                    let next = chars.get(i + 1).copied();
-                    let lower_to_upper = prev.is_lowercase() && ch.is_uppercase();
-                    let upper_seq_then_lower = prev.is_uppercase()
-                        && ch.is_uppercase()
-                        && next.map_or_else(|| false, |n| n.is_lowercase());
-                    // Do not split at letter<->digit boundaries; keep tokens like "v2" intact.
-                    if (lower_to_upper || upper_seq_then_lower) && !cur.is_empty() {
-                        parts.push(cur.to_lowercase());
-                        cur.clear();
+    /// Calls `take` for each token: the parts of identifiers, the words of comments, and symbols.
+    fn each_token<'t>(s: &'t str, take: &mut impl FnMut(Token<'t>)) {
+        let bytes = s.as_bytes();
+        let (mut i, mut code_start) = (0, 0);
+        while i < bytes.len() {
+            let (comment, next) = match (bytes[i], bytes.get(i + 1)) {
+                (b'/', Some(b'/')) => {
+                    let rest = &s[i + 2..];
+                    let (line, _) = rest.split_once('\n').unwrap_or((rest, ""));
+                    // Past the newline, if there is one
+                    let next = (i + 2 + line.len() + 1).min(s.len());
+                    (line.trim_start_matches('/'), next)
+                }
+                (b'/', Some(b'*')) => {
+                    let rest = &s[i + 2..];
+                    match rest.split_once("*/") {
+                        Some((comment, _)) => (comment, i + 2 + comment.len() + 2),
+                        None => (rest, s.len()),
                     }
                 }
-                cur.push(ch);
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            Self::each_code_token(&s[code_start..i], take);
+            let words = comment.split(|ch: char| !ch.is_alphanumeric());
+            for word in words.filter(|word| !word.is_empty()) {
+                take(Token::Word(word));
             }
-            if !cur.is_empty() {
-                parts.push(cur.to_lowercase());
-            }
+            (i, code_start) = (next, next);
         }
-        parts
+        Self::each_code_token(&s[code_start..], take);
     }
 
-    /// Extract tokens from a code string. Includes identifier subtokens, comment words, and symbols
-    fn tokens_from_code(s: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let bytes = s.as_bytes();
-        let mut i = 0usize;
-        let mut code_start = 0usize;
-        let len = bytes.len();
+    /// The tokens of a piece of code without comments.
+    fn each_code_token<'t>(code: &'t str, take: &mut impl FnMut(Token<'t>)) {
+        let mut id_start = None;
+        for (i, ch) in code.char_indices() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                id_start.get_or_insert(i);
+                continue;
+            }
+            if let Some(start) = id_start.take() {
+                Self::each_part(&code[start..i], take);
+            }
+            if !ch.is_whitespace() {
+                take(Token::Symbol(&code[i..i + ch.len_utf8()]));
+            }
+        }
+        if let Some(start) = id_start {
+            Self::each_part(&code[start..], take);
+        }
+    }
 
-        while i < len {
-            if bytes[i] == b'/' {
-                if i + 1 < len && bytes[i + 1] == b'/' {
-                    // Emit code before line comment
-                    if code_start < i {
-                        let code_part = &s[code_start..i];
-                        Self::tokenize_code_part(code_part, &mut out);
-                    }
-                    // Extract and tokenize the comment (skip the leading slashes, handle "///")
-                    let mut j = i + 2;
-                    while j < len && bytes[j] != b'\n' {
-                        j += 1;
-                    }
-                    let mut comment_slice = &s[i + 2..j];
-                    while comment_slice.starts_with('/') {
-                        comment_slice = &comment_slice[1..];
-                    }
-                    for tok in comment_slice.split(|ch: char| !ch.is_alphanumeric()) {
-                        if !tok.is_empty() {
-                            out.push(tok.to_lowercase());
-                        }
-                    }
-                    // Advance past newline if present
-                    if j < len && bytes[j] == b'\n' {
-                        i = j + 1;
-                        code_start = i;
-                        continue;
-                    } else {
-                        i = j;
-                        code_start = i;
-                        break;
-                    }
-                } else if i + 1 < len && bytes[i + 1] == b'*' {
-                    // Emit code before block comment
-                    if code_start < i {
-                        let code_part = &s[code_start..i];
-                        Self::tokenize_code_part(code_part, &mut out);
-                    }
-                    // Find end of block comment
-                    let mut j = i + 2;
-                    let mut found_end = false;
-                    while j + 1 < len {
-                        if bytes[j] == b'*' && bytes[j + 1] == b'/' {
-                            found_end = true;
-                            break;
-                        }
-                        j += 1;
-                    }
-                    let comment_end = if found_end { j } else { len };
-                    let comment_slice = &s[i + 2..comment_end];
-                    for tok in comment_slice.split(|ch: char| !ch.is_alphanumeric()) {
-                        if !tok.is_empty() {
-                            out.push(tok.to_lowercase());
-                        }
-                    }
-                    if found_end {
-                        i = j + 2;
-                        code_start = i;
-                        continue;
-                    } else {
-                        // Reached EOF inside block comment
-                        i = len;
-                        code_start = i;
-                        break;
-                    }
+    /// The parts of an identifier (snake_case, camelCase, PascalCase, acronyms), which is ASCII. A letter and a digit
+    /// stay together, as in `v2`.
+    fn each_part<'t>(ident: &'t str, take: &mut impl FnMut(Token<'t>)) {
+        for chunk in ident.split('_').filter(|chunk| !chunk.is_empty()) {
+            let bytes = chunk.as_bytes();
+            let mut start = 0;
+            for i in 1..bytes.len() {
+                let last_of_acronym = bytes[i - 1].is_ascii_uppercase()
+                    && bytes.get(i + 1).is_some_and(u8::is_ascii_lowercase);
+                if bytes[i].is_ascii_uppercase()
+                    && (bytes[i - 1].is_ascii_lowercase() || last_of_acronym)
+                {
+                    take(Token::Word(&chunk[start..i]));
+                    start = i;
                 }
             }
-            i += 1;
+            take(Token::Word(&chunk[start..]));
         }
-
-        // Emit any trailing code after the last comment
-        if code_start < len {
-            let code_part = &s[code_start..len];
-            Self::tokenize_code_part(code_part, &mut out);
-        }
-
-        out
     }
 
     /// Count tokens in the entire code string without allocating per-token Strings.
@@ -176,193 +133,29 @@ impl CodeTokenizer {
     /// assert_eq!(toks.len(), count);
     /// ```
     pub fn count_tokens_in_code(s: &str) -> usize {
-        let bytes = s.as_bytes();
-        let mut i = 0usize;
-        let mut code_start = 0usize;
-        let len = bytes.len();
-        let mut count = 0usize;
-
-        while i < len {
-            if bytes[i] == b'/' {
-                if i + 1 < len && bytes[i + 1] == b'/' {
-                    // Count tokens in code before line comment
-                    if code_start < i {
-                        count += Self::token_count_in_code_part(&s[code_start..i]);
-                    }
-                    // Count comment tokens
-                    let mut j = i + 2;
-                    while j < len && bytes[j] != b'\n' {
-                        j += 1;
-                    }
-                    let mut comment_slice = &s[i + 2..j];
-                    while comment_slice.starts_with('/') {
-                        comment_slice = &comment_slice[1..];
-                    }
-                    count += comment_slice
-                        .split(|ch: char| !ch.is_alphanumeric())
-                        .filter(|t| !t.is_empty())
-                        .count();
-
-                    // Advance
-                    if j < len && bytes[j] == b'\n' {
-                        i = j + 1;
-                        code_start = i;
-                        continue;
-                    } else {
-                        i = j;
-                        code_start = i;
-                        break;
-                    }
-                } else if i + 1 < len && bytes[i + 1] == b'*' {
-                    // Count tokens in code before block comment
-                    if code_start < i {
-                        count += Self::token_count_in_code_part(&s[code_start..i]);
-                    }
-                    // Find end of block comment
-                    let mut j = i + 2;
-                    let mut found_end = false;
-                    while j + 1 < len {
-                        if bytes[j] == b'*' && bytes[j + 1] == b'/' {
-                            found_end = true;
-                            break;
-                        }
-                        j += 1;
-                    }
-                    let comment_end = if found_end { j } else { len };
-                    let comment_slice = &s[i + 2..comment_end];
-                    count += comment_slice
-                        .split(|ch: char| !ch.is_alphanumeric())
-                        .filter(|t| !t.is_empty())
-                        .count();
-
-                    if found_end {
-                        i = j + 2;
-                        code_start = i;
-                        continue;
-                    } else {
-                        i = len;
-                        code_start = i;
-                        break;
-                    }
-                }
-            }
-            i += 1;
-        }
-
-        if code_start < len {
-            count += Self::token_count_in_code_part(&s[code_start..len]);
-        }
-
+        let mut count = 0;
+        Self::each_token(s, &mut |_| count += 1);
         count
     }
+}
 
-    /// Count tokens in a code segment (no comments), mirroring tokenize_code_part rules.
-    fn token_count_in_code_part(line: &str) -> usize {
-        let mut count = 0usize;
-        let mut id_start: Option<usize> = None;
-
-        for (i, ch) in line.char_indices() {
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                if id_start.is_none() {
-                    id_start = Some(i);
-                }
-            } else if ch.is_whitespace() {
-                if let Some(start) = id_start.take() {
-                    count += Self::split_identifier_count(&line[start..i]);
-                }
-            } else {
-                if let Some(start) = id_start.take() {
-                    count += Self::split_identifier_count(&line[start..i]);
-                }
-                // symbol token
-                count += 1;
-            }
-        }
-        if let Some(start) = id_start.take() {
-            count += Self::split_identifier_count(&line[start..]);
-        }
-        count
-    }
-
-    /// Count subtokens for an identifier (snake_case, camelCase, PascalCase, digits, acronyms)
-    fn split_identifier_count(ident: &str) -> usize {
-        let mut total = 0usize;
-        for chunk in ident.split('_') {
-            if chunk.is_empty() {
-                continue;
-            }
-            let chars: Vec<char> = chunk.chars().collect();
-            if chars.is_empty() {
-                continue;
-            }
-            let mut part_len = 0usize;
-            for i in 0..chars.len() {
-                if i > 0 {
-                    let prev = chars[i - 1];
-                    let next = chars.get(i + 1).copied();
-                    let ch = chars[i];
-                    let lower_to_upper = prev.is_lowercase() && ch.is_uppercase();
-                    let upper_seq_then_lower = prev.is_uppercase()
-                        && ch.is_uppercase()
-                        && next.map_or_else(|| false, |n| n.is_lowercase());
-                    // Do not split at letter<->digit boundaries; keep tokens like "v2" intact.
-                    if (lower_to_upper || upper_seq_then_lower) && part_len > 0 {
-                        total += 1;
-                        part_len = 0;
-                    }
-                }
-                part_len += 1;
-            }
-            if part_len > 0 {
-                total += 1;
-            }
-        }
-        total
-    }
-
-    fn tokenize_code_part(line: &str, out: &mut Vec<String>) {
-        let mut cur = String::new();
-        let mut cur_is_id = false;
-
-        let push_cur = |out: &mut Vec<String>, cur: &mut String, cur_is_id: &mut bool| {
-            if cur.is_empty() {
-                return;
-            }
-            if *cur_is_id {
-                for sub in Self::split_identifier(cur) {
-                    out.push(sub);
-                }
-            } else {
-                // push symbol as-is (but lowercased)
-                out.push(cur.to_lowercase());
-            }
-            cur.clear();
-            *cur_is_id = false;
-        };
-
-        for ch in line.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                if !cur_is_id {
-                    push_cur(out, &mut cur, &mut cur_is_id);
-                }
-                cur.push(ch);
-                cur_is_id = true;
-            } else if ch.is_whitespace() {
-                push_cur(out, &mut cur, &mut cur_is_id);
-            } else {
-                if cur_is_id {
-                    push_cur(out, &mut cur, &mut cur_is_id);
-                }
-                out.push(ch.to_string());
-            }
-        }
-        push_cur(out, &mut cur, &mut cur_is_id);
-    }
+/// A piece of the text, as it is written there.
+enum Token<'t> {
+    /// Search does not tell upper case from lower case.
+    Word(&'t str),
+    Symbol(&'t str),
 }
 
 impl Tokenizer for CodeTokenizer {
     fn tokenize(&self, input_text: &str) -> Vec<String> {
-        Self::tokens_from_code(input_text)
+        let mut out = Vec::new();
+        Self::each_token(input_text, &mut |token| {
+            out.push(match token {
+                Token::Word(word) => word.to_lowercase(),
+                Token::Symbol(symbol) => symbol.to_string(),
+            })
+        });
+        out
     }
 }
 
@@ -480,7 +273,7 @@ impl Bm25Indexer {
 
         // now embed and upsert
         for (id, _len, snippet) in doc_token_counts.into_iter() {
-            let embedding = embedder.embed(&snippet);
+            let embedding = embed_doc(&embedder, &snippet);
             scorer.upsert(&id, embedding);
             docs_set.insert(id);
         }
@@ -526,9 +319,9 @@ impl Bm25Indexer {
         let items = collect_rebuild_sources(db)?;
         let n = items.len();
 
-        // Compute total token count and prepare compact (id, meta, combined) triples
-        let (sum, metas): (usize, Vec<(Uuid, DocMeta, String)>) = items
-            .into_iter()
+        // Compute token counts and prepare compact (id, meta, combined) triples
+        let metas: Vec<(Uuid, DocMeta, String)> = items
+            .into_par_iter()
             .map(|(id, name, th, namespace)| {
                 // Combined text: boost the identifier by doubling it
                 let snippet = snippets.get(&id).map(String::as_str).unwrap_or_default();
@@ -541,14 +334,8 @@ impl Bm25Indexer {
                 };
                 (id, meta, combined)
             })
-            .fold(
-                (0usize, Vec::new()),
-                |(acc_sum, mut acc_vec), (id, meta, combined)| {
-                    let new_sum = acc_sum + meta.token_length;
-                    acc_vec.push((id, meta, combined));
-                    (new_sum, acc_vec)
-                },
-            );
+            .collect();
+        let sum: usize = metas.iter().map(|(_, meta, _)| meta.token_length).sum();
 
         let avgdl = if n == 0 {
             0.0
@@ -559,8 +346,11 @@ impl Bm25Indexer {
         let mut scorer = Scorer::<Uuid, u32>::new();
         let mut staged_meta = HashMap::with_capacity(n);
 
-        for (id, meta, combined) in metas.into_iter() {
-            let emb = embedder.embed(&combined);
+        let embedded: Vec<_> = metas
+            .into_par_iter()
+            .map(|(id, meta, combined)| (id, meta, embed_doc(&embedder, &combined)))
+            .collect();
+        for (id, meta, emb) in embedded {
             scorer.upsert(&id, emb);
             staged_meta.insert(id, meta);
         }
@@ -592,7 +382,7 @@ impl Bm25Indexer {
             // Boost the identifier by repeating it once before the snippet.
             // The tokenizer will split the identifier into subtokens.
             let combined = format!("{} {} {}", name, name, snippet);
-            let embedding = self.embedder.embed(&combined);
+            let embedding = embed_doc(&self.embedder, &combined);
             self.scorer.upsert(&id, embedding);
             self.docs.insert(id);
             // Stage per-doc metadata for atomic Finalize
@@ -622,7 +412,7 @@ impl Bm25Indexer {
         } in batch
         {
             let combined = format!("{} {} {}", name, name, snippet);
-            let embedding = self.embedder.embed(&combined);
+            let embedding = embed_doc(&self.embedder, &combined);
             self.scorer.upsert(&id, embedding);
             self.docs.insert(id);
             // Stage per-doc metadata for atomic Finalize and avgdl computation
@@ -648,7 +438,7 @@ impl Bm25Indexer {
                 name,
             } = d;
             let combined = format!("{} {} {}", name, name, snippet);
-            let embedding = self.embedder.embed(&combined);
+            let embedding = embed_doc(&self.embedder, &combined);
             self.scorer.upsert(&id, embedding);
             // Stage per-doc metadata (keeps parity with index_batch and supports avgdl/finalize)
             self.staged_meta.insert(id, meta);
@@ -713,6 +503,16 @@ impl Bm25Indexer {
     }
 }
 
+/// What the scorer needs of a document: each token once. `embed` lists it at each of its places, always with the same
+/// value, which has the number of places in it. (In a query they count, so it keeps them.)
+fn embed_doc(embedder: &bm25::Embedder<u32, CodeTokenizer>, text: &str) -> bm25::Embedding<u32> {
+    let mut embedding = embedder.embed(text);
+    embedding.sort_unstable_by_key(|token| token.index);
+    embedding.dedup_by_key(|token| token.index);
+    embedding.shrink_to_fit();
+    embedding
+}
+
 /// Collect rebuild items for all primary node relations from the database.
 ///
 /// This function is used by rebuild to stream a lightweight corpus without loading entire snippets.
@@ -732,51 +532,21 @@ impl Bm25Indexer {
 pub(crate) fn collect_rebuild_sources(
     db: &Database,
 ) -> Result<Vec<(Uuid, String, TrackingHash, Uuid)>, DbError> {
-    use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
-
-    let item_rules = NodeType::primary_and_assoc_nodes().map(|kind| {
-        let table = kind.relation_str();
-        format!("item[id, name, tracking_hash] := *{table}{{ id, name, tracking_hash @ 'NOW' }}\n")
+    let items = db.all_items()?;
+    let sources = items.row_refs().map(|row| {
+        let hash = TrackingHash(row.get("hash")?);
+        Ok((
+            row.get("id")?,
+            row.get("name")?,
+            hash,
+            row.get("namespace")?,
+        ))
     });
-    let script = format!(
-        r#"
-{}
-wanted[id] := item[id, name, tracking_hash]
-{ABOVE_WANTED_RULES}
-
-?[id, name, tracking_hash, namespace] :=
-    item[id, name, tracking_hash],
-    above[id, mod_id],
-    *file_mod{{ owner_id: mod_id, namespace @ 'NOW' }}
-{COMPUTE_ONCE}
-"#,
-        item_rules.concat()
-    );
-    let mut out: Vec<(Uuid, String, TrackingHash, Uuid)> = Vec::new();
-    let res = db.raw_query(&script)?;
-    for row in res.rows.iter() {
-        if row.len() < 4 {
-            continue;
-        }
-        let id = match &row[0] {
-            DataValue::Uuid(UuidWrapper(u)) => *u,
-            _ => continue,
-        };
-        let name = match &row[1] {
-            DataValue::Str(s) if !s.is_empty() => s.clone(),
-            _ => continue,
-        };
-        let th = match &row[2] {
-            DataValue::Uuid(UuidWrapper(u)) => TrackingHash(*u),
-            _ => continue,
-        };
-        let namespace = match &row[3] {
-            DataValue::Uuid(UuidWrapper(u)) => *u,
-            _ => continue,
-        };
-        out.push((id, name.to_string(), th, namespace));
-    }
-    Ok(out)
+    let named = |source: &Result<(Uuid, String, TrackingHash, Uuid), DbError>| !matches!(source, Ok((_, name, _, _)) if name.is_empty());
+    let mut sources = sources.filter(named).collect::<Result<Vec<_>, _>>()?;
+    let docs = all_docs(db)?.into_iter();
+    sources.extend(docs.map(|docs| (docs.id, docs.name, docs.node_tracking_hash, docs.namespace)));
+    Ok(sources)
 }
 
 // ------------------------- Tests -------------------------
@@ -973,6 +743,44 @@ fn hello() { println!(\"hi\"); }",
             count,
             "tokenize() and count_tokens_in_code() should agree"
         );
+    }
+
+    #[test]
+    fn tokens_of_code_comments_and_symbols() {
+        let cases = [
+            ("parseJSONValue_v2", vec!["parse", "json", "value", "v2"]),
+            ("ABC aB __ _x9Y", vec!["abc", "a", "b", "x9y"]),
+            ("a//// Größe_b\nc", vec!["a", "größe", "b", "c"]),
+            ("a/*X y*/B/c", vec!["a", "x", "y", "b", "/", "c"]),
+            ("é+É\u{a0}", vec!["é", "+", "É"]),
+            ("a /* open", vec!["a", "open"]),
+            ("a // end", vec!["a", "end"]),
+            ("/", vec!["/"]),
+        ];
+        for (code, tokens) in cases {
+            assert_eq!(CodeTokenizer.tokenize(code), tokens, "{code}");
+            assert_eq!(CodeTokenizer::count_tokens_in_code(code), tokens.len());
+        }
+    }
+
+    #[test]
+    fn a_token_is_stored_once_and_scores_the_same() {
+        let embedder = EmbedderBuilder::<u32, CodeTokenizer>::with_avgdl(5.0).build();
+        let text = "lamp lamp Lamp { light: lamp }";
+        let (all, once) = (embedder.embed(text), embed_doc(&embedder, text));
+        assert_eq!((all.len(), once.len()), (8, 5));
+        let mut scorers = [Scorer::<u8, u32>::new(), Scorer::new()];
+        for (scorer, doc) in scorers.iter_mut().zip([all, once]) {
+            scorer.upsert(&0, doc);
+            scorer.upsert(&1, embed_doc(&embedder, "fn light() {}"));
+        }
+        for query in ["lamp", "light lamp lamp", "fn"] {
+            let query = embedder.embed(query);
+            for doc in [0, 1] {
+                let [all, once] = scorers.each_ref().map(|s| s.score(&doc, &query));
+                assert_eq!(all, once);
+            }
+        }
     }
 
     #[test]

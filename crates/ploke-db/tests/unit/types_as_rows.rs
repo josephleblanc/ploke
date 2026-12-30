@@ -60,6 +60,7 @@ fn modifiers(bound: &Bound) -> Values {
         Polarity::Maybe => "Maybe",
     };
     vec![
+        ("is_tilde_const", flag(bound.is_tilde_const)),
         ("polarity", string(polarity)),
         ("for_lifetimes", strings(&bound.for_lifetimes)),
     ]
@@ -86,6 +87,7 @@ impl Types {
             ("child_type_id", child.to_cozo_uuid()),
             ("kind", string(kind)),
             ("position", at.map_or(DataValue::from(-1), int)),
+            ("is_tilde_const", flag(false)),
             ("for_lifetimes", strings(&[])),
         ];
         self.0.row("type_contains", values);
@@ -254,13 +256,23 @@ impl Types {
                     is_unsafe,
                     is_extern,
                     abi,
+                    names,
                 } = node.shape();
+                let ParamNames {
+                    parameters: names,
+                    variadic,
+                } = names;
                 let values = vec![
                     ("for_lifetimes", strings(for_lifetimes)),
                     ("is_variadic", flag(*is_variadic)),
                     ("is_unsafe", flag(*is_unsafe)),
                     ("is_extern", flag(*is_extern)),
                     ("abi", maybe(abi)),
+                    (
+                        "param_names",
+                        DataValue::List(names.iter().map(maybe).collect()),
+                    ),
+                    ("variadic_name", maybe(variadic)),
                 ];
                 self.type_row("function_type", id, values);
                 self.children(id, "FunctionParam", parameters);
@@ -336,8 +348,21 @@ impl Types {
             }
             TypeNode::Macro(node) => {
                 let id = node.id();
-                let MacroType { name, tokens } = node.shape();
-                let values = vec![("name", string(name)), ("tokens", string(tokens))];
+                let MacroType {
+                    name,
+                    tokens,
+                    brackets,
+                } = node.shape();
+                let brackets = match brackets {
+                    MacroBrackets::Paren => "Paren",
+                    MacroBrackets::Brace => "Brace",
+                    MacroBrackets::Bracket => "Bracket",
+                };
+                let values = vec![
+                    ("name", string(name)),
+                    ("tokens", string(tokens)),
+                    ("brackets", string(brackets)),
+                ];
                 self.type_row("macro_type", id, values);
             }
         }
@@ -351,8 +376,13 @@ impl Types {
         root: impl ToCozoUuid,
         mut place: Values,
     ) {
-        if !place.iter().any(|(column, _)| *column == "for_lifetimes") {
-            place.push(("for_lifetimes", strings(&[])));
+        for (column, value) in [
+            ("is_tilde_const", flag(false)),
+            ("for_lifetimes", strings(&[])),
+        ] {
+            if !place.iter().any(|(given, _)| *given == column) {
+                place.push((column, value));
+            }
         }
         place.push(("role", string(role)));
         place.push(("owner_id", node(owner)));
@@ -398,15 +428,27 @@ impl Types {
         owner: impl Into<AnyNodeId>,
         generics: &[GenericParamNode],
         predicates: &[WherePredicate],
-        types: &[TypeNode],
+        scope: Scope<'_>,
     ) {
         let owner = owner.into();
         for (index, generic) in generics.iter().enumerate() {
-            let GenericParamKind::Type {
-                bounds, lifetimes, ..
-            } = &generic.kind
-            else {
-                continue;
+            let (bounds, lifetimes) = match &generic.kind {
+                GenericParamKind::Type {
+                    name: _,
+                    bounds,
+                    lifetimes,
+                    default,
+                } => {
+                    if let Some(of) = *default {
+                        self.used("GenericParamDefault", generic.id, of, vec![]);
+                    }
+                    (bounds, lifetimes)
+                }
+                GenericParamKind::Const { type_id, .. } => {
+                    self.used("ConstParamType", generic.id, *type_id, vec![]);
+                    continue;
+                }
+                GenericParamKind::Lifetime { .. } => continue,
             };
             self.lifetimes(owner, "GenericParam", index, None, lifetimes);
             for (at, bound) in bounds.iter().enumerate() {
@@ -442,19 +484,8 @@ impl Types {
                 *subject,
                 [place.clone(), names].concat(),
             );
-            // `T: Bound` is also a bound of the parameter `T`, if `T` is one of this item.
-            let written = types
-                .iter()
-                .find(|node| node.id() == AnyTypeId::from(*subject));
-            let parameter = generics.iter().find(|generic| {
-                let (GenericParamKind::Type { name, .. }, Some(TypeNode::Named(written))) =
-                    (&generic.kind, written)
-                else {
-                    return false;
-                };
-                let plain = written.args.is_empty() && written.qualifier.is_none();
-                plain && written.path == [name.clone()]
-            });
+            // `T: Bound` is also a bound of the parameter `T`, of this item or of the impl or trait around it.
+            let parameter = scope.parameter(generics, (*subject).into());
             for (at, bound) in bounds.iter().enumerate() {
                 let place = [place.clone(), vec![("bound_index", int(at))]].concat();
                 self.used_bound("WherePredicateBound", owner, bound, place.clone());
@@ -473,13 +504,13 @@ impl Types {
         }
     }
 
-    fn methods(&mut self, methods: &[MethodNode], types: &[TypeNode]) {
+    fn methods(&mut self, methods: &[MethodNode], scope: Scope<'_>) {
         for method in methods {
             self.bounds(
                 method.id,
                 &method.generic_params,
                 &method.where_predicates,
-                types,
+                scope,
             );
             for (index, parameter) in method.parameters.iter().enumerate() {
                 let place = vec![("param_index", int(index))];
@@ -491,13 +522,13 @@ impl Types {
         }
     }
 
-    fn associated(&mut self, consts: &[AssocConstNode], all: &[AssocTypeNode], types: &[TypeNode]) {
+    fn associated(&mut self, consts: &[AssocConstNode], all: &[AssocTypeNode], scope: Scope<'_>) {
         for item in consts {
             self.used("ConstType", item.id, item.type_id, vec![]);
         }
         for item in all {
             self.lifetimes(item.id, "AssocType", 0, None, &item.lifetimes);
-            self.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+            self.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
             if let Some(of) = item.type_id {
                 self.used("TypeAliasTarget", item.id, of, vec![]);
             }
@@ -505,13 +536,54 @@ impl Types {
     }
 }
 
+/// What a name in a `where` can stand for besides the parameters of its own item.
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    types: &'a [TypeNode],
+    /// The parameters of the impl or trait around the item.
+    around: &'a [GenericParamNode],
+    /// `T` in `impl<T> Shape for T`, which is `Self` there.
+    this: Option<&'a GenericParamNode>,
+}
+
+impl<'a> Scope<'a> {
+    /// The type parameter that a type is, if it is only its name.
+    fn parameter(
+        &self,
+        own: &'a [GenericParamNode],
+        of: AnyTypeId,
+    ) -> Option<&'a GenericParamNode> {
+        let written = self.types.iter().find(|node| node.id() == of);
+        let Some(TypeNode::Named(written)) = written else {
+            return None;
+        };
+        let [name] = &written.path[..] else {
+            return None;
+        };
+        if !written.args.is_empty() || written.qualifier.is_some() {
+            return None;
+        }
+        if name == "Self" {
+            return self.this;
+        }
+        let all = own.iter().chain(self.around);
+        let mut types = all.filter(|generic| matches!(generic.kind, GenericParamKind::Type { .. }));
+        types.find(|generic| generic.kind.name() == Some(name))
+    }
+}
+
 /// The nodes that use types are taken apart in `nodes_as_rows`, which says which fields are left to this test.
 pub fn expected(graph: &CodeGraph) -> Vec<String> {
     let types = &graph.type_graph;
+    let scope = Scope {
+        types,
+        around: &[],
+        this: None,
+    };
     let mut all = Types::default();
     types.iter().for_each(|of| all.a_type(of));
     for item in &graph.functions {
-        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
         for (index, parameter) in item.parameters.iter().enumerate() {
             let place = vec![("param_index", int(index))];
             all.used("FunctionParam", item.id, parameter.type_id, place);
@@ -523,27 +595,31 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
     for item in &graph.defined_types {
         match item {
             TypeDefNode::Struct(item) => {
-                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
                 all.fields(&item.fields);
             }
             TypeDefNode::Union(item) => {
-                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
                 all.fields(&item.fields);
             }
             TypeDefNode::Enum(item) => {
-                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
                 item.variants
                     .iter()
                     .for_each(|variant| all.fields(&variant.fields));
             }
             TypeDefNode::TypeAlias(item) => {
-                all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+                all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
                 all.used("TypeAliasTarget", item.id, item.type_id, vec![]);
             }
         }
     }
     for item in &graph.traits {
-        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        let scope = Scope {
+            around: &item.generic_params,
+            ..scope
+        };
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
         all.lifetimes(item.id, "TraitSuper", 0, None, &item.super_lifetimes);
         for (index, of) in item.super_traits.iter().enumerate() {
             all.used_bound(
@@ -561,17 +637,22 @@ pub fn expected(graph: &CodeGraph) -> Vec<String> {
             ];
             all.used_bound("AssociatedTypeBound", item.id, &bound.bound, place);
         }
-        all.methods(&item.methods, types);
-        all.associated(&item.assoc_consts, &item.assoc_types, types);
+        all.methods(&item.methods, scope);
+        all.associated(&item.assoc_consts, &item.assoc_types, scope);
     }
     for item in &graph.impls {
-        all.bounds(item.id, &item.generic_params, &item.where_predicates, types);
+        let scope = Scope {
+            around: &item.generic_params,
+            this: scope.parameter(&item.generic_params, item.self_type.into()),
+            ..scope
+        };
+        all.bounds(item.id, &item.generic_params, &item.where_predicates, scope);
         all.used("ImplSelf", item.id, item.self_type, vec![]);
         if let Some(of) = item.trait_type {
             all.used("ImplTrait", item.id, of, vec![]);
         }
-        all.methods(&item.methods, types);
-        all.associated(&item.assoc_consts, &item.assoc_types, types);
+        all.methods(&item.methods, scope);
+        all.associated(&item.assoc_consts, &item.assoc_types, scope);
     }
     for item in &graph.consts {
         all.used("ConstType", item.id, item.type_id, vec![]);

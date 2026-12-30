@@ -1,21 +1,24 @@
 use std::{
     env, fmt,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+use ploke_core::panics::panic_text;
 use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    ManifestKind, SkippedTarget,
+    KnownPackages, ManifestKind, ParseWorkspaceConfig,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
+    parse_crate_with_packages, parse_workspace_with_packages,
+    try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
 
@@ -178,17 +181,48 @@ pub fn run_parse(
     db: Arc<Database>,
     target_dir: Option<PathBuf>,
     pwd: &std::path::Path,
-) -> Result<Vec<SkippedTarget>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
     run_parse_resolved(db, &resolved)
 }
 
-#[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+/// The file in the folder of a package that makes a test panic. It has the stage at which: `parse`, `store` or `index`.
+#[cfg(test)]
+pub(crate) const PLANTED: &str = "planted_panic";
+
+#[cfg(test)]
+pub(crate) fn planted_panic(root: &Path, stage: &str) {
+    if std::fs::read_to_string(root.join(PLANTED)).is_ok_and(|planted| planted == stage) {
+        panic!("planted: {stage}");
+    }
+}
+
+/// Like [`run_parse_with_packages`], without earlier scans.
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
-) -> Result<Vec<SkippedTarget>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
+    run_parse_with_packages(db, &KnownPackages::default(), resolved)
+}
+
+/// `known`: what earlier scans have read of the packages that these depend on.
+#[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+pub fn run_parse_with_packages(
+    db: Arc<Database>,
+    known: &KnownPackages,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    or_panic(&resolved.workspace_root, || {
+        parse_target(&db, known, resolved)
+    })
+}
+
+fn parse_target(
+    db: &Database,
+    known: &KnownPackages,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
     use syn_parser::utils::LogStyle;
 
     tracing::info!(
@@ -200,14 +234,18 @@ pub fn run_parse_resolved(
 
     let changes = match resolved.kind {
         IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(&db, &resolved.focused_root);
+            let change = parse_and_store_crate(db, known, &resolved.focused_root);
             vec![change.map_err(|err| match err {
                 StoreCrateError::Parse(err) => err,
                 StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
             })?]
         }
         IndexTargetKind::Workspace => {
-            let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
+            let parsed_workspace = parse_workspace_with_packages(
+                &resolved.workspace_root,
+                &ParseWorkspaceConfig::default(),
+                known,
+            )?;
             db.store_workspace(parsed_workspace).map_err(|err| {
                 SynParserError::InternalState(format!(
                     "Failed to transform parsed workspace: {err}"
@@ -220,10 +258,7 @@ pub fn run_parse_resolved(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
     );
-    let skipped = changes
-        .into_iter()
-        .flat_map(|change| change.skipped_targets);
-    Ok(skipped.collect())
+    Ok(changes)
 }
 
 fn compilation_union_ingest_enabled() -> bool {
@@ -242,7 +277,34 @@ pub enum StoreCrateError {
 }
 
 /// Parses the crate at `root` and makes the rows of the database equal to it.
-pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, StoreCrateError> {
+pub fn parse_and_store_crate(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<CrateChange, StoreCrateError> {
+    or_panic(root, || parse_and_store(db, known, root))
+}
+
+/// What `read` returns, or an error if it panics. `root` is where it reads.
+fn or_panic<T, E: From<SynParserError>>(
+    root: &Path,
+    read: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|payload| {
+        let error = format!(
+            "Parser invariant panic while reading {}: {}",
+            root.display(),
+            panic_text(&*payload)
+        );
+        Err(SynParserError::InternalState(error).into())
+    })
+}
+
+fn parse_and_store(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
         let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
             root,
@@ -256,11 +318,15 @@ pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, 
         let compilation_units = parser_output.extract_compilation_units();
         Ok(db.store_crate_with_units(graphs, compilation_units)?)
     } else {
-        let mut parser_output = try_run_phases_and_merge(root)?;
+        #[cfg(test)]
+        planted_panic(root, "parse");
+        let mut parser_output = parse_crate_with_packages(root, known)?;
         let merged = parser_output.extract_merged_graph().ok_or_else(|| {
             SynParserError::InternalState("Missing parsed code graph".to_string())
         })?;
         let trees = parser_output.extract_module_trees();
+        #[cfg(test)]
+        planted_panic(root, "store");
         Ok(db.store_crate(merged, &trees)?)
     }
 }

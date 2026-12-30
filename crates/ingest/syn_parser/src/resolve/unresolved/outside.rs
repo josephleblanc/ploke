@@ -1,0 +1,442 @@
+//! What a package names of others, and what it offers to them.
+//!
+//! Packages are parsed alone, so a link between two of them is made later, from what is collected here: on one side the
+//! paths that lead out, on the other the names of the library that `pub` lets others see. rustc keeps the same list in
+//! the metadata of a crate, so that reading a name of it does not need its source.
+
+use std::collections::BTreeMap;
+
+use super::*;
+
+pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
+use crate::parser::nodes::MacroKind;
+
+/// A path that starts with the name of a dependency: `["serde", "de", "Error"]`.
+pub type OutsidePath = Vec<String>;
+
+/// The names of a library that other packages can use.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Exports {
+    /// The name of the library and its root module.
+    pub library: Option<(String, ModuleNodeId)>,
+    pub names: Vec<Export>,
+    pub more: Vec<(ModuleNodeId, MoreNames)>,
+}
+
+/// A name in a module that others can reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Export {
+    pub module: ModuleNodeId,
+    pub name: String,
+    pub to: ExportTo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExportTo {
+    Type(Importable),
+    Value(Importable),
+    Macro(Importable),
+    /// `pub use other::Name`. What kinds of items that brings is known only to the other package.
+    Outside(OutsidePath),
+}
+
+/// What can give a module names that are not listed.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MoreNames {
+    /// `pub use other::*`
+    Glob(OutsidePath),
+    /// A macro call that is not expanded.
+    Macro,
+}
+
+type Offered = BTreeMap<String, Vec<ExportTo>>;
+
+impl<'a> ModuleNames<'a> {
+    /// The paths in dependencies that `path`, written in `user`, can mean. Empty if it stays in the package or leads to
+    /// the standard library. There are several only if the name can come from more than one glob import, or from one and
+    /// the prelude of `std`.
+    ///
+    /// Asked only for a path that has no link in the package. `skip` is as in [`Self::explain`].
+    pub(in crate::resolve) fn outside(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        skip: Option<ImportNodeId>,
+        namespaces: &[Namespace],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let mut open = skip.into_iter().collect();
+        let mut found = self.outside_paths(user, path, namespaces, &mut open)?;
+        let mut names = found.iter().map(|path| &path[0]);
+        if !names.any(|name| self.index.graph.is_dependency(name)) {
+            return Ok(Vec::new());
+        }
+        found.sort_unstable();
+        found.dedup();
+        Ok(found)
+    }
+
+    /// `open` has the imports whose own paths are being followed.
+    fn outside_paths(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        namespaces: &[Namespace],
+        open: &mut FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let mut place = user;
+        let mut rest = path;
+        if let [first, after @ ..] = rest
+            && first.is_empty()
+        {
+            match after.first() {
+                Some(name) if self.crate_root(name).is_some() => {}
+                Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
+                    return Ok(vec![without_self(after)]);
+                }
+                _ => place = self.at(self.tree.root()),
+            }
+            rest = after;
+        }
+        let mut is_first = true;
+        while let [keyword, after @ ..] = rest
+            && matches!(keyword.as_str(), "crate" | "self" | "super")
+        {
+            is_first = false;
+            place = match keyword.as_str() {
+                "crate" => self.at(self.tree.root()),
+                "super" => match self.tree.get_parent_module_id(place.module) {
+                    Some(parent) => self.at(parent),
+                    None => return Ok(Vec::new()),
+                },
+                _ => self.at(place.module),
+            };
+            rest = after;
+        }
+
+        while let [name, after @ ..] = rest {
+            place = place.definition();
+            let is_last = after.iter().all(|name| name == "self");
+            let namespaces = match is_last {
+                true => namespaces,
+                false => &[Namespace::Type],
+            };
+            let mut found = Vec::new();
+            let mut inner = None;
+            for namespace in namespaces {
+                // Only the import that is asked about is left out: the path of another may go through it.
+                for binding in place.lookup_beside(name, *namespace, user, open)? {
+                    if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
+                        && binding.items.is_empty()
+                    {
+                        found.extend(self.ends_of(id, open)?);
+                    }
+                    inner = inner.or(binding.items.iter().find_map(|(names, id)| match id {
+                        Importable::Item(PrimaryNodeId::Module(id)) => Some(names.at(*id)),
+                        _ => None,
+                    }));
+                }
+            }
+            if !is_last && let Some(inner) = inner {
+                place = inner;
+                rest = after;
+                is_first = false;
+                continue;
+            }
+            let is_first = std::mem::take(&mut is_first);
+            if found.is_empty() && is_first {
+                if let Some(root) = self.crate_root(name) {
+                    place = root;
+                    rest = after;
+                    continue;
+                }
+                let declared = self.at(self.tree.root()).named(name).iter();
+                let mut declared = declared.filter_map(|id| match id {
+                    PrimaryNodeId::Import(id) => self.import(*id),
+                    _ => None,
+                });
+                // Known in the whole package, as in rustc.
+                if let Some(line) = declared.find(|import| import.is_extern_crate()) {
+                    found.push(line.source_path().to_vec());
+                } else if self.is_crate_name(name) {
+                    found.push(vec![name.clone()]);
+                }
+            }
+            if found.is_empty() {
+                let mut globs = Vec::new();
+                self.outside_globs(place, &[user], &mut FxHashSet::default(), open, &mut globs)?;
+                found.extend(globs.into_iter().map(|mut path| {
+                    path.push(name.clone());
+                    path
+                }));
+                // Without such a name in a glob import, it is that of the prelude.
+                if is_first && PRELUDE.contains(&name.as_str()) {
+                    found.push(["std", "prelude", "v1", name].map(str::to_string).to_vec());
+                }
+            }
+            for path in &mut found {
+                path.extend(without_self(after));
+            }
+            return Ok(found);
+        }
+        Ok(Vec::new())
+    }
+
+    /// Where the import `id`, which leads to no item of the package, ends in others.
+    fn ends_of(
+        &'a self,
+        id: ImportNodeId,
+        open: &mut FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        if !open.insert(id) {
+            return Ok(Vec::new());
+        }
+        let names = self.target_of(id);
+        let mut found = Vec::new();
+        let sources = names.sources_of(id);
+        for source in &sources {
+            if let Importable::Item(PrimaryNodeId::Import(source)) = source {
+                found.extend(names.ends_of(*source, open)?);
+            }
+        }
+        if sources.is_empty() {
+            found = names.outside_of_import(id, open)?;
+        }
+        open.remove(&id);
+        Ok(found)
+    }
+
+    fn outside_of_import(
+        &'a self,
+        id: ImportNodeId,
+        open: &mut FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let (Some(import), Some(home)) = (self.import(id), self.homes.get(&id.into())) else {
+            return Ok(Vec::new());
+        };
+        if import.is_extern_crate() {
+            return Ok(vec![import.source_path().to_vec()]);
+        }
+        let base = self.base_of(*home, import);
+        self.outside_paths(base, import.source_path(), &Namespace::ALL, open)
+    }
+
+    /// Where the path of `import`, written in `module`, starts to be looked up.
+    pub(in crate::resolve) fn base_of(
+        &'a self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Place<'a> {
+        match self.tree.paths_from_root() {
+            true => self.at(self.tree.import_base(module, import)),
+            false => self.around(import.id.into(), module),
+        }
+    }
+
+    /// The modules of dependencies whose names are also names of `place`.
+    fn outside_globs(
+        &'a self,
+        place: Place<'a>,
+        users: &[Place<'a>],
+        seen: &mut FxHashSet<ImportNodeId>,
+        open: &mut FxHashSet<ImportNodeId>,
+        found: &mut Vec<OutsidePath>,
+    ) -> Result<(), SynParserError> {
+        let inner_users = [users, &[place]].concat();
+        for &glob in place.globs() {
+            if open.contains(&glob) || !place.is_visible(glob.into(), users)? || !seen.insert(glob)
+            {
+                continue;
+            }
+            match place.names.read_by(glob) {
+                Some(inner) => self.outside_globs(inner, &inner_users, seen, open, found)?,
+                None => {
+                    open.insert(glob);
+                    found.extend(place.names.outside_of_import(glob, open)?);
+                    open.remove(&glob);
+                }
+            }
+        }
+        match place.outer() {
+            Some(outer) => self.outside_globs(outer, users, seen, open, found),
+            None => Ok(()),
+        }
+    }
+
+    /// What the library offers. `self` has its names.
+    pub(crate) fn exports(&'a self) -> Result<Exports, SynParserError> {
+        let root = self.at(self.tree.root()).definition();
+        let library = self.index.own_library.clone();
+        let mut exports = Exports {
+            library: library.map(|name| (name, root.module)),
+            ..Exports::default()
+        };
+        let mut seen = FxHashSet::from_iter([root.module]);
+        let mut open = vec![root];
+        while let Some(place) = open.pop() {
+            let mut more = Vec::new();
+            let mut offered = self.offered_by(place, &mut FxHashSet::default(), &mut more)?;
+            if place.module == root.module {
+                self.add_macros(&mut offered);
+            }
+            more.sort_unstable();
+            more.dedup();
+            let more = more.into_iter().map(|more| (place.module, more));
+            exports.more.extend(more);
+            for (name, mut targets) in offered {
+                targets.sort_unstable();
+                targets.dedup();
+                for to in targets {
+                    if let ExportTo::Type(Importable::Item(PrimaryNodeId::Module(id))) = to
+                        && seen.insert(id)
+                    {
+                        open.push(self.at(id));
+                    }
+                    exports.names.push(Export {
+                        module: place.module,
+                        name: name.clone(),
+                        to,
+                    });
+                }
+            }
+        }
+        exports.names.sort_unstable_by(|a, b| {
+            let key = |export: &Export| (export.module, export.name.clone(), export.to.clone());
+            key(a).cmp(&key(b))
+        });
+        exports.more.sort_unstable();
+        Ok(exports)
+    }
+
+    /// The `pub` names of a module, with those that its glob imports bring.
+    fn offered_by(
+        &'a self,
+        place: Place<'a>,
+        seen: &mut FxHashSet<ModuleNodeId>,
+        more: &mut Vec<MoreNames>,
+    ) -> Result<Offered, SynParserError> {
+        let mut offered = Offered::new();
+        if !seen.insert(place.module) {
+            return Ok(offered);
+        }
+        let is_public = |id: PrimaryNodeId| {
+            let named = self.index.items.get(&id);
+            named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
+        };
+        if self.index.with_macros.contains(&place.module) {
+            more.push(MoreNames::Macro);
+        }
+        // A name of the module hides the same name of a glob import, also if others cannot see it.
+        let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
+        for (name, ids) in self.names.get(&place.scope()).into_iter().flatten() {
+            // Macros are not items of their module: see `add_macros`.
+            let ids = ids
+                .iter()
+                .filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
+            for id in ids.copied() {
+                let mut is_outside = false;
+                for namespace in Namespace::ALL {
+                    let Some(binding) = self.binding(id, namespace, 0)? else {
+                        continue;
+                    };
+                    is_outside |= binding.items.is_empty();
+                    hidden.insert((name, Some(namespace)));
+                    if is_public(id) {
+                        let items = binding.items.iter();
+                        let items = items.map(|(names, id)| names.defined(*id));
+                        let targets = offered.entry(name.to_string()).or_default();
+                        targets.extend(items.map(|item| in_namespace(namespace, item)));
+                    }
+                }
+                if let (true, PrimaryNodeId::Import(import)) = (is_outside, id) {
+                    hidden.insert((name, None));
+                    if is_public(id) {
+                        let ends = self.ends_of(import, &mut FxHashSet::default())?;
+                        let targets = offered.entry(name.to_string()).or_default();
+                        targets.extend(ends.into_iter().map(ExportTo::Outside));
+                    }
+                }
+            }
+        }
+        for glob in place.globs().iter().copied() {
+            if !is_public(glob.into()) {
+                continue;
+            }
+            let Some(inner) = self.read_by(glob) else {
+                // `pub use Mode::*;`
+                for source in self.target_of(glob).sources_of(glob) {
+                    let Importable::Variant(id) = source else {
+                        continue;
+                    };
+                    let Some(node) = self.index.variants.get(&id) else {
+                        continue;
+                    };
+                    for namespace in Namespace::ALL {
+                        let is_hidden = hidden.contains(&(node.name.as_str(), Some(namespace)));
+                        if !is_hidden && self.variant(id, namespace).is_some() {
+                            let targets = offered.entry(node.name.clone()).or_default();
+                            targets.push(in_namespace(namespace, source));
+                        }
+                    }
+                }
+                let ends = self.outside_of_import(glob, &mut FxHashSet::from_iter([glob]))?;
+                more.extend(ends.into_iter().map(MoreNames::Glob));
+                continue;
+            };
+            for (name, targets) in self.offered_by(inner, seen, more)? {
+                let targets = targets.into_iter().filter(|to| {
+                    let namespace = match to {
+                        ExportTo::Type(_) => Some(Namespace::Type),
+                        ExportTo::Value(_) => Some(Namespace::Value),
+                        ExportTo::Macro(_) => Some(Namespace::Macro),
+                        ExportTo::Outside(_) => None,
+                    };
+                    !hidden.contains(&(name.as_str(), namespace))
+                });
+                let targets: Vec<_> = targets.collect();
+                offered.entry(name).or_default().extend(targets);
+            }
+        }
+        offered.retain(|_, targets| !targets.is_empty());
+        Ok(offered)
+    }
+
+    /// For `mod name;`, the module of the file.
+    fn defined(&'a self, id: Importable) -> Importable {
+        match id {
+            Importable::Item(PrimaryNodeId::Module(module)) => {
+                Importable::Item(self.at(module).definition().module.into())
+            }
+            _ => id,
+        }
+    }
+
+    /// `#[macro_export]` puts a macro into the root, wherever it stands. Procedural macros are always there.
+    fn add_macros(&self, offered: &mut Offered) {
+        let macros = self.index.graph.macros().iter();
+        for node in macros.filter(|node| self.has(node.id.into())) {
+            let is_procedural = matches!(node.kind, MacroKind::ProcedureMacro { .. });
+            if (is_procedural || node.is_exported())
+                && let Some(name) = node.name_for_users()
+            {
+                let targets = offered.entry(name.to_string()).or_default();
+                targets.push(ExportTo::Macro(Importable::Item(node.id.into())));
+            }
+        }
+    }
+}
+
+fn in_namespace(namespace: Namespace, item: Importable) -> ExportTo {
+    match namespace {
+        Namespace::Type => ExportTo::Type(item),
+        Namespace::Value => ExportTo::Value(item),
+        Namespace::Macro => ExportTo::Macro(item),
+    }
+}
+
+/// `use lamp::{self}` names `lamp`.
+fn without_self(path: &[String]) -> OutsidePath {
+    path.iter()
+        .filter(|name| *name != "self")
+        .cloned()
+        .collect()
+}

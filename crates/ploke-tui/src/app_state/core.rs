@@ -26,7 +26,8 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::path_policy::{PathPolicy, SymlinkPolicy};
 use ploke_io::{IoManagerHandle, NsWriteSnippetData, PatchApplyOptions};
 use ploke_rag::{RagService, TokenBudget};
-use tokio::sync::{Mutex, RwLock, mpsc};
+use syn_parser::KnownPackages;
+use tokio::sync::{Mutex, RwLock, mpsc, watch};
 
 #[derive(Debug)]
 pub struct AppState {
@@ -39,7 +40,8 @@ pub struct AppState {
     // crate-external processes
     pub indexing_state: RwLock<Option<IndexingStatus>>,
     pub indexer_task: Option<Arc<IndexerTask>>,
-    pub indexing_control: Arc<Mutex<Option<mpsc::Sender<IndexerCommand>>>>,
+    /// What the runs of the indexer that go on or wait are to do. `None` until the first one.
+    pub indexing_control: Arc<Mutex<Option<watch::Sender<IndexerCommand>>>>,
 
     pub db: Arc<Database>,
     pub embedder: Arc<EmbeddingRuntime>,
@@ -89,11 +91,16 @@ impl std::ops::Deref for ConfigState {
 }
 
 #[derive(Debug, Default)]
-pub struct SystemState(RwLock<SystemStatus>);
+pub struct SystemState(RwLock<SystemStatus>, KnownPackages);
 
 impl SystemState {
     pub fn new(status: SystemStatus) -> Self {
-        SystemState(RwLock::new(status))
+        SystemState(RwLock::new(status), KnownPackages::default())
+    }
+
+    /// The packages that the loaded crates depend on, as the last scan has read them.
+    pub fn known_packages(&self) -> &KnownPackages {
+        &self.1
     }
     #[cfg(feature = "test_harness")]
     pub async fn set_crate_focus_for_test(&self, p: std::path::PathBuf) {
@@ -422,7 +429,7 @@ impl AppState {
         Self {
             chat: ChatState(RwLock::new(ChatHistory::new())),
             config: ConfigState(RwLock::new(RuntimeConfig::default())),
-            system: SystemState(RwLock::new(SystemStatus::default())),
+            system: SystemState::default(),
             indexing_state: RwLock::new(None),
             indexer_task: None,
             indexing_control: Arc::new(Mutex::new(None)),
@@ -616,8 +623,12 @@ pub struct SystemStatus {
     pub(crate) invalidated_crates: HashSet<CrateId>,
     pub(crate) workspace_freshness: HashMap<CrateId, WorkspaceFreshness>,
     pub(crate) no_workspace_tip_shown: bool,
+    /// The members that the manifest has and the graph has not, or the other way round, as the user was told last.
+    changed_members: Vec<PathBuf>,
     /// What does not parse, by the folder that was to be read. Search and edits are refused until it does.
     parse_failures: BTreeMap<PathBuf, ParseFailure>,
+    /// When the last of them happened that the user was told to index again.
+    told_failure_ms: Option<i64>,
     pub(crate) last_parse_success_ms: Option<i64>,
     pub(crate) pwd: PathBuf,
     pub(crate) extra_read_roots: Vec<PathBuf>,
@@ -1204,6 +1215,30 @@ impl<'a> SystemTxn<'a> {
 
     pub fn note_write_denial(&mut self, key: String) -> bool {
         self.state.note_write_denial(key)
+    }
+
+    /// Keeps `members` as those that changed. Returns whether they are the same as before.
+    pub fn note_changed_members(&mut self, members: Vec<PathBuf>) -> bool {
+        let is_same = self.state.changed_members == members;
+        self.state.changed_members = members;
+        is_same
+    }
+
+    /// A folder that is not loaded because it could not be parsed. Each failure is given once.
+    pub fn take_unread_folder(&mut self) -> Option<PathBuf> {
+        let state = &mut *self.state;
+        let root = state.loaded_workspace_root();
+        let members = state.loaded_workspace_member_roots();
+        let failure = state.last_parse_failure()?;
+        let is_loaded =
+            root.as_ref() == Some(&failure.target_dir) || members.contains(&failure.target_dir);
+        let when = Some(failure.occurred_at_ms);
+        if is_loaded || state.told_failure_ms == when {
+            return None;
+        }
+        let folder = failure.target_dir.clone();
+        state.told_failure_ms = when;
+        Some(folder)
     }
 
     /// Derive the path policy from the current workspace state.

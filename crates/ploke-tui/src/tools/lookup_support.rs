@@ -1,12 +1,14 @@
 use std::path::Path;
 
-use ploke_core::ItemText;
 use ploke_core::tool_types::ToolName;
+use ploke_core::{EmbeddingData, ItemText};
 use ploke_db::helpers::{find_item_texts, keep_items_of, keep_modules_at};
 use ploke_db::{Database, DbError};
+use ploke_io::IoManagerHandle;
 
 use crate::rag::utils::NodeKind;
 
+use super::ns_read::{DEFAULT_READ_BYTE_CAP, truncate_utf8_to_limit};
 use super::{ToolError, ToolErrorCode, ToolInvocationError, ToolRetryContext};
 
 pub(super) const MODULE_PATH_DESC: &str = r#"crate-relative module path, e.g. "crate" or "crate::mod_one::nested_mod".
@@ -107,7 +109,9 @@ pub(super) fn find_items(
 
 /// Whether the path given for a module is its own, and not that of the module around it.
 fn is_module_path(kind: NodeKind, module_path: &str, item_name: &str) -> bool {
-    matches!(kind, NodeKind::Module) && module_path.rsplit("::").next() == Some(item_name)
+    let bare = |name: &str| name.trim_start_matches("r#").to_string();
+    let last = module_path.rsplit("::").next();
+    matches!(kind, NodeKind::Module) && last.map(bare) == Some(bare(item_name))
 }
 
 pub(super) fn item_canon_path(kind: NodeKind, module_path: &str, item_name: &str) -> String {
@@ -122,6 +126,64 @@ pub(super) fn item_canon_path(kind: NodeKind, module_path: &str, item_name: &str
     } else {
         format!("{module_path}::{item_name}")
     }
+}
+
+/// The text of an item. Over the limit that `read_file` has too, it is cut, with a note that says how to read the rest.
+pub(super) async fn show_item(
+    io: &IoManagerHandle,
+    item: ItemText,
+) -> Result<String, ploke_error::Error> {
+    let internal = |message: String| {
+        ploke_error::Error::Internal(ploke_error::InternalError::CompilerError(message))
+    };
+    let before = match &item {
+        ItemText::InFile(item) => Some(EmbeddingData {
+            start_byte: 0,
+            end_byte: item.start_byte,
+            ..item.clone()
+        }),
+        ItemText::Made(_) | ItemText::Docs(_) => None,
+    };
+    let shown = io.show_items(vec![item]).await;
+    let shown = shown.map_err(|e| internal(format!("io channel error: {e}")))?;
+    let shown = shown
+        .into_iter()
+        .next()
+        .ok_or_else(|| internal("show_items returned no results".to_string()))?;
+    let text = shown.map_err(|e| internal(format!("failed to read snippet: {e}")))?;
+    let size = text.len();
+    let (mut text, is_cut) = truncate_utf8_to_limit(text, DEFAULT_READ_BYTE_CAP);
+    if !is_cut {
+        return Ok(text);
+    }
+    let whole_lines = text.rfind('\n');
+    if let Some(end) = whole_lines {
+        text.truncate(end);
+    }
+    let rest = match before {
+        None => "No file has the rest: a macro made it.".to_string(),
+        Some(before) => {
+            let before = io.get_snippets_batch(vec![before]).await;
+            let before = before.map_err(|e| internal(format!("io channel error: {e}")))?;
+            let before = before
+                .into_iter()
+                .next()
+                .ok_or_else(|| internal("no text before the item".to_string()))?
+                .map_err(|e| internal(format!("failed to read the file: {e}")))?;
+            let line = before.matches('\n').count() + text.matches('\n').count() + 1;
+            match whole_lines {
+                Some(_) => format!("Read on with `read_file`, `start_line` {}.", line + 1),
+                None => format!(
+                    "Its first line alone is longer: use `read_file` with `start_line` {line} and a larger `max_bytes`."
+                ),
+            }
+        }
+    };
+    let shown = text.len();
+    text.push_str(&format!(
+        "\n// Cut here: {shown} of {size} bytes are shown. {rest}"
+    ));
+    Ok(text)
 }
 
 fn display_received(received: &str) -> &str {

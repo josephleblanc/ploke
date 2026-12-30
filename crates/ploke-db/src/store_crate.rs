@@ -1,6 +1,7 @@
 //! Storing a parsed crate in the place of what the database has of it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
@@ -10,12 +11,14 @@ use ploke_transform::transform::{
     store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
+use syn_parser::resolve::module_tree::PathNormalize as _;
 use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
 
 use crate::Database;
 use crate::database::to_uuid;
 use crate::error::DbError;
+use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
@@ -24,7 +27,8 @@ impl Database {
         graph: ParsedCodeGraph,
         trees: &[ModuleTree],
     ) -> Result<CrateChange, TransformError> {
-        self.write_update(compare_parsed_graph(self, graph, trees)?)
+        let update = compare_parsed_graph(self, graph, trees)?;
+        self.write_update(update, |update| update.write(self))
     }
 
     /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
@@ -33,59 +37,79 @@ impl Database {
         files: ParsedFiles,
         units: Option<Vec<CompilationUnitKey>>,
     ) -> Result<CrateChange, TransformError> {
-        self.write_update(compare_union_crate_and_structural_masks(
-            self, files, units,
-        )?)
+        let update = compare_union_crate_and_structural_masks(self, files, units)?;
+        self.write_update(update, |update| update.write(self))
     }
 
+    /// If a member is refused, the workspace that is open can still be worked with: see [`store_parsed_workspace`].
     pub fn store_workspace(
         &self,
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
         store_parsed_workspace(self, workspace, |graph, trees| {
-            self.store_crate(graph, trees)
+            let update = compare_parsed_graph(self, graph, trees)?;
+            self.write_update(update, |update| update.write_unlinked(self))
         })
     }
 
-    /// Whether the stored rows of a crate were made from its files as they are now, by this code.
+    /// Whether the stored rows of a crate were made from its files as they are now, by this code, and with the macros
+    /// that other packages have.
     pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
-        let stored = self.crate_inputs_hash(context.namespace)?;
-        Ok(stored.is_some() && stored == stored_inputs_hash(context))
+        let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
+            return Ok(false);
+        };
+        let now = context.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        if Some(stored) != stored_inputs_hash(now) {
+            return Ok(false);
+        }
+        let root = context.root_path.normalize();
+        Ok(!outdated_users(self)?.contains(&root) && !uses_changed_file(self, context.namespace)?)
     }
 
-    fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<ParsedHash>, DbError> {
+    /// The hash of what a stored crate was made from, and its files.
+    fn crate_inputs(&self, namespace: Uuid) -> Result<Option<(ParsedHash, Vec<PathBuf>)>, DbError> {
         let params = BTreeMap::from([(
             "namespace".to_string(),
             DataValue::Uuid(UuidWrapper(namespace)),
         )]);
-        let script =
-            "?[inputs_hash] := *crate_context { id, inputs_hash @ 'NOW' }, id = $namespace";
+        let script = "?[inputs_hash, files] := *crate_context { id, inputs_hash, files @ 'NOW' }, id = $namespace";
         let found = self
             .run_script(script, params, ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        match found.rows.first().map(|row| &row[0]) {
-            None | Some(DataValue::Null) => Ok(None),
-            Some(DataValue::Bytes(bytes)) => {
+        let Some([hash, DataValue::List(files)]) = found.rows.first().map(Vec::as_slice) else {
+            return Ok(None);
+        };
+        match hash {
+            DataValue::Null => Ok(None),
+            DataValue::Bytes(bytes) => {
                 let hash = bytes.as_slice().try_into().map_err(|_| {
                     DbError::QueryExecution(format!("inputs_hash has {} bytes", bytes.len()))
                 })?;
-                Ok(Some(ParsedHash(hash)))
+                let files = files.iter().filter_map(DataValue::get_str);
+                Ok(Some((ParsedHash(hash), files.map(PathBuf::from).collect())))
             }
-            Some(other) => Err(DbError::QueryExecution(format!(
+            other => Err(DbError::QueryExecution(format!(
                 "inputs_hash is not bytes: {other:?}"
             ))),
         }
     }
 
-    /// Writes a crate and, in the same transaction, removes the embeddings and keyword search rows that
-    /// become outdated: those of removed items, of items with another text, and of every item in a changed file.
-    fn write_update(&self, mut update: CrateUpdate) -> Result<CrateChange, TransformError> {
+    /// Writes the rows of a crate with `write` and, in the same transaction, the removal of the embeddings and keyword
+    /// search rows that become outdated: those of removed items, of items with another text, and of every item in a changed file.
+    fn write_update<T>(
+        &self,
+        mut update: CrateUpdate,
+        write: impl FnOnce(CrateUpdate) -> Result<T, TransformError>,
+    ) -> Result<T, TransformError> {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
         outdated.extend(&update.change.items);
         update.also_write(self.retracted_search_rows(&outdated)?)?;
-        update.write(self)
+        let written = write(update)?;
+        // After the write, so that an update that fails leaves the index as it was
+        self.leave_index(&outdated)?;
+        Ok(written)
     }
 
     /// The files' modules and the items in them, without the items of other files below them.
@@ -125,7 +149,9 @@ mod tests {
 
     use super::*;
     use crate::database::ImmutQuery;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::{
+        db_ext::EmbeddingExt, hnsw_ext::HnswExt, schema::EmbeddingSetExt,
+    };
 
     const MANIFEST: &str = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     const LIB: &str = "pub mod other;\npub fn kept(a: u8) -> Option<u8> { None }\n";
@@ -201,6 +227,49 @@ mod tests {
         assert_eq!(embedded(&db), [ids["kept"]].into());
     }
 
+    /// Discovery lists the `.rs` files of the usual folders. The parse finds the others.
+    #[test]
+    fn a_change_in_a_file_that_only_the_parse_finds_is_noticed() {
+        let package = package();
+        let root = package.path().to_path_buf();
+        std::fs::create_dir_all(root.join("elsewhere/linked")).expect("a folder");
+        write(
+            &root,
+            "src/lib.rs",
+            "#[path = \"../elsewhere/part.rs\"] mod part;\nmod linked;\ninclude!(\"items.in\");\n",
+        );
+        let files = [
+            "elsewhere/part.rs",
+            "elsewhere/linked/mod.rs",
+            "src/items.in",
+        ];
+        for file in files {
+            write(&root, file, "");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("elsewhere/linked"), root.join("src/linked"))
+            .expect("a link");
+        let db = Database::init_with_schema().expect("database");
+        let is_current = || {
+            let found = syn_parser::discovery::run_discovery_phase(None, &[root.clone()]);
+            let found = found.expect("discovery");
+            db.is_crate_current(&found.crate_contexts[&root])
+                .expect("an answer")
+        };
+        assert!(!is_current());
+        for (index, file) in files.iter().enumerate() {
+            store(&db, &root).expect("stored");
+            assert!(is_current(), "{file}");
+            write(&root, file, &format!("pub fn new_{index}() {{}}\n"));
+            assert!(!is_current(), "{file}");
+        }
+        store(&db, &root).expect("stored");
+        assert_eq!(ids_by_name(&db).keys().join(" "), "new_0 new_1 new_2");
+        assert!(is_current());
+        std::fs::remove_file(root.join("src/items.in")).expect("removed");
+        assert!(!is_current());
+    }
+
     /// A macro in one file can change what it makes in another, whose text stays the same.
     #[test]
     fn an_item_that_changed_in_an_unchanged_file_loses_its_embedding() {
@@ -210,6 +279,8 @@ mod tests {
         store(&db, package.path()).expect("stored");
         let ids = ids_by_name(&db);
         let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.create_embedding_index(&set).expect("an index");
         let vectors = ids.values().map(|id| (*id, vec![0.5; dims])).collect();
         db.update_embeddings_batch(vectors).expect("embedded");
 
@@ -228,6 +299,81 @@ mod tests {
             embedded(&db),
             [ids["doomed"], ids["glow"], ids["kept"]].into()
         );
+        let [indexed, current] = indexed_and_current(&db);
+        assert_eq!((indexed.len(), &indexed), (3, &current));
+    }
+
+    /// Each row of the table of embeddings: the item, and when it was written or retracted.
+    fn vector_history(db: &Database) -> BTreeSet<Vec<DataValue>> {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let script = format!("?[node_id, at, vector] := *{table} {{ node_id, at, vector }}");
+        let rows = db.raw_query(&script).expect("embeddings").rows;
+        rows.into_iter().collect()
+    }
+
+    /// The items with their vectors in the vector index, and the current ones in the table of embeddings.
+    fn indexed_and_current(db: &Database) -> [BTreeSet<Vec<DataValue>>; 2] {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let indexed = format!(
+            "?[id, vector] := *{table}_distinct:hnsw_idx {{ layer: 0, fr_vector_id: at }},
+                *{table}_distinct {{ vector_id: at, vector }},
+                *{table}_distinct_items {{ vector_id: at, node_id: id }}"
+        );
+        let current = format!("?[id, vector] := *{table} {{ node_id: id, vector @ 'NOW' }}");
+        [indexed, current].map(|script| {
+            let rows = db.raw_query(&script).expect("vectors").rows;
+            rows.into_iter().collect()
+        })
+    }
+
+    #[test]
+    fn the_vector_index_holds_current_vectors_only() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.create_embedding_index(&set).expect("an index");
+        let embed = |value: f32| {
+            let missing = ids_by_name(&db).into_values().collect::<BTreeSet<_>>();
+            let missing = missing.difference(&embedded(&db)).copied().collect_vec();
+            let vector = vec![value; set.dims() as usize];
+            let vectors = missing.into_iter().map(|id| (id, vector.clone()));
+            db.update_embeddings_batch(vectors.collect())
+                .expect("embedded");
+        };
+        embed(0.5);
+
+        let mut history = vector_history(&db);
+        assert_eq!(history.len(), 4);
+        // Each edit embeds `glow` again, and `lit` or the item in its place
+        for (edit, name) in ["dim", "lit", "dark"].into_iter().enumerate() {
+            write(package.path(), "src/other.rs", &OTHER.replace("lit", name));
+            store(&db, package.path()).expect("stored again");
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 2);
+            assert_eq!(indexed, current);
+
+            embed(0.6 + edit as f32);
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 4);
+            assert_eq!(indexed, current);
+
+            let now = vector_history(&db);
+            assert!(now.is_superset(&history), "history is kept");
+            // Two retracted, two embedded
+            assert_eq!(now.len(), history.len() + 4);
+            history = now;
+        }
+
+        // As after loading a saved workspace, which has the history but no index
+        let drop_index = format!("::hnsw drop {}", set.hnsw_rel_name());
+        db.raw_query_mut(&drop_index).expect("dropped");
+        db.create_embedding_index(&set).expect("an index");
+        let [indexed, current] = indexed_and_current(&db);
+        assert_eq!(current.len(), 4);
+        assert_eq!(indexed, current);
+        assert_eq!(vector_history(&db), history);
     }
 
     /// The edges between two items, by kind, source and target.
@@ -362,6 +508,77 @@ mod tests {
         assert_eq!(embedded(&db), [].into());
     }
 
+    /// The row of a workspace whose crates are not there, or a crate that no row lists, would stop every later save.
+    #[test]
+    fn new_members_go_if_a_later_one_is_refused() {
+        let open = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, open.path()).expect("stored");
+        let now = || {
+            let mut rows = BTreeMap::new();
+            for table in db.relations_vec().expect("tables") {
+                let columns = db
+                    .raw_query(&format!("::columns {table}"))
+                    .expect("columns");
+                let names = columns.rows.iter().filter_map(|row| row[0].get_str());
+                let is_timed = names.clone().any(|name| name == "at");
+                let names = names.filter(|name| *name != "at").join(", ");
+                let when = if is_timed { " @ 'NOW'" } else { "" };
+                let script = format!("?[{names}] := *{table} {{ {names}{when} }}");
+                rows.insert(
+                    table,
+                    format!("{:?}", db.raw_query(&script).expect("rows").rows),
+                );
+            }
+            rows
+        };
+        let before = now();
+
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"desk\", \"lamp\"]\n",
+        );
+        for name in ["desk", "lamp"] {
+            std::fs::create_dir_all(root.join(name).join("src")).expect("folders");
+            let manifest = MANIFEST.replace("lamp", name);
+            write(root, &format!("{name}/Cargo.toml"), &manifest);
+            write(root, &format!("{name}/src/lib.rs"), "pub fn made() {}\n");
+        }
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("a second `lamp`");
+        assert!(
+            matches!(error, TransformError::CrateInTwoPlaces { .. }),
+            "{error}"
+        );
+        assert_eq!(now(), before);
+    }
+
+    /// They would have the same IDs, so one would take the place of the other.
+    #[test]
+    fn two_members_with_one_name_are_refused() {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        let members = "[workspace]\nmembers = [\"desk\", \"shelf\"]\n";
+        write(root, "Cargo.toml", members);
+        for folder in ["desk", "shelf"] {
+            std::fs::create_dir_all(root.join(folder).join("src")).expect("folders");
+            write(root, &format!("{folder}/Cargo.toml"), MANIFEST);
+            write(root, &format!("{folder}/src/lib.rs"), "");
+        }
+        let db = Database::init_with_schema().expect("database");
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("two times `lamp`");
+        assert!(
+            matches!(&error, TransformError::CrateInTwoPlaces { stored, parsed, .. }
+                if stored.ends_with("desk") && parsed.ends_with("shelf")),
+            "{error}"
+        );
+        assert_eq!(db.list_crate_context_rows().expect("crates"), []);
+    }
+
     #[test]
     fn a_member_stored_alone_equals_one_stored_with_its_workspace() {
         let workspace = tempfile::tempdir().expect("temporary folder");
@@ -436,6 +653,67 @@ mod tests {
             );
         }
         found
+    }
+
+    /// The row of `build_script`: state, whether there is a problem, conditions set, conditions left open.
+    fn script_row(db: &Database) -> (String, bool, Vec<String>, Vec<String>) {
+        let script = "?[state, problem, settings, undecided] :=
+            *build_script { state, problem, settings, undecided @ 'NOW' }";
+        let rows = db.raw_query(script).expect("rows").rows;
+        let row = rows.iter().exactly_one().expect("one row");
+        let list = |value: &DataValue| {
+            let names = value.get_slice().expect("a list").iter();
+            names.map(|name| name.get_str().unwrap().into()).collect()
+        };
+        let state = row[0].get_str().unwrap().into();
+        (
+            state,
+            row[1] != DataValue::Null,
+            list(&row[2]),
+            list(&row[3]),
+        )
+    }
+
+    #[test]
+    fn what_is_known_about_a_build_script_is_stored() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, package.path()).expect("stored");
+        let rows = db.raw_query("?[id] := *build_script { id @ 'NOW' }");
+        assert_eq!(rows.expect("rows").rows.len(), 0, "no build script");
+
+        let lib = format!("{LIB}#[cfg(probed)]\npub fn found() {{}}\n");
+        write(package.path(), "src/lib.rs", &lib);
+        let script = "fn main() { println!(\"cargo:rustc-cfg=probed\"); }";
+        write(package.path(), "build.rs", script);
+        let change = store(&db, package.path()).expect("stored");
+        let problem = change.build_script_problem.expect("a problem");
+        assert!(problem.contains("`probed`"), "{problem}");
+        assert!(problem.contains("cargo check"), "{problem}");
+        let open = vec!["probed".to_string()];
+        let expected = ("NotSaved".to_string(), true, vec![], open.clone());
+        assert_eq!(script_row(&db), expected);
+        assert!(!ids_by_name(&db).contains_key("found"));
+
+        let done = std::process::Command::new("cargo")
+            .args(["check", "--offline"])
+            .current_dir(package.path())
+            .env_remove("RUSTFLAGS")
+            .output()
+            .expect("cargo runs");
+        assert!(done.status.success(), "{done:?}");
+        let change = store(&db, package.path()).expect("stored");
+        assert_eq!(change.build_script_problem, None);
+        let expected = ("Read".to_string(), false, open, vec![]);
+        assert_eq!(script_row(&db), expected);
+        assert!(ids_by_name(&db).contains_key("found"));
+
+        std::fs::remove_file(package.path().join("build.rs")).expect("removed");
+        store(&db, package.path()).expect("stored");
+        let namespace = namespace(&db);
+        let fresh = Database::init_with_schema().expect("database");
+        store(&fresh, package.path()).expect("stored");
+        assert_eq!(stored_rows(&db, namespace), stored_rows(&fresh, namespace));
     }
 
     #[test]

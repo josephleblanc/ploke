@@ -50,8 +50,18 @@ mod editor_command;
 #[path = "integration/eval_embedding_selection_live.rs"]
 mod eval_embedding_selection_live;
 
+#[path = "integration/docs_in_search.rs"]
+mod docs_in_search;
+#[path = "integration/every_item_shown.rs"]
+mod every_item_shown;
+
 #[path = "integration/file_changed_outside.rs"]
 mod file_changed_outside;
+#[path = "integration/links_in_tools.rs"]
+mod links_in_tools;
+
+#[path = "integration/macros_in_tools.rs"]
+mod macros_in_tools;
 #[path = "integration/rescan_equals_index.rs"]
 mod rescan_equals_index;
 
@@ -88,6 +98,13 @@ mod input_keymap_normal;
 
 #[path = "integration/load_db_crate_focus.rs"]
 mod load_db_crate_focus;
+#[path = "integration/made_items.rs"]
+mod made_items;
+#[path = "integration/parts_together.rs"]
+mod parts_together;
+
+#[path = "integration/load_workspace.rs"]
+mod load_workspace;
 
 #[path = "integration/no_workspace_fallback.rs"]
 mod no_workspace_fallback;
@@ -122,6 +139,9 @@ mod prop_message_update;
 #[path = "integration/proposals_persistence.rs"]
 mod proposals_persistence;
 
+#[path = "integration/search_after_edit.rs"]
+mod search_after_edit;
+
 #[path = "integration/search_after_indexing.rs"]
 mod search_after_indexing;
 
@@ -130,6 +150,9 @@ mod tokens_estimate_accuracy;
 
 #[path = "integration/tool_call_event_ordering.rs"]
 mod tool_call_event_ordering;
+
+#[path = "integration/indexing_control.rs"]
+mod indexing_control;
 
 #[path = "integration/tool_io_roundtrip.rs"]
 mod tool_io_roundtrip;

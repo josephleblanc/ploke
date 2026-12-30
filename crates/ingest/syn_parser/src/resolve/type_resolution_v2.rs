@@ -36,9 +36,10 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
             AssociatedItemNodeId, AssociatedItemOwnerId, ConstNodeId, GenericParamNodeId,
-            GenericParamOwnerId, ImportKind, ImportNode, ImportNodeId, MethodNode, ModuleNodeId,
-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId,
-            StaticNodeId, TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId,
+            GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
+            MethodNode, ModuleNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId,
+            OrdinaryTypeUseId, PrimaryNodeId, SelfScopeOwnerId, StaticNodeId, TraitNodeId,
+            TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId, VariantNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
@@ -50,8 +51,9 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
-        UnresolvedTypeSource,
+        BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Place,
+        UnresolvedType, UnresolvedTypeSource, has_own_names,
+        outside::{Exports, OutsidePath},
     },
 };
 
@@ -87,13 +89,23 @@ struct TypeUseSite {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ResolutionContext {
-    resolution_context_owner: TypeResolutionScopeOwnerId,
+pub(super) struct ResolutionContext {
+    pub(super) resolution_context_owner: TypeResolutionScopeOwnerId,
     containing_module: Option<ModuleNodeId>,
 }
 
+impl ResolutionContext {
+    /// The same module, seen from `owner`.
+    pub(super) fn within(self, owner: GenericParamOwnerId) -> Self {
+        Self {
+            resolution_context_owner: owner.into(),
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TypeResolutionScopeOwnerId {
+pub(super) enum TypeResolutionScopeOwnerId {
     Generic(GenericParamOwnerId),
     Const(ConstNodeId),
     AssocConst(AssocConstNodeId),
@@ -153,22 +165,24 @@ enum TypeWorkItem {
 pub(crate) struct TypeRelationResolver<'a> {
     graph: &'a ParsedCodeGraph,
     tree: &'a ModuleTree,
-    index: &'a GraphIndex<'a>,
+    pub(super) index: &'a GraphIndex<'a>,
     names: ModuleNames<'a>,
+    library: Option<&'a TypeRelationResolver<'a>>,
 }
 
 impl<'a> TypeRelationResolver<'a> {
-    /// `library` has the names of the package's library, if `tree` belongs to another target.
+    /// `library` is the resolver of the package's library, if `tree` belongs to another target.
     pub(crate) fn new(
         index: &'a GraphIndex<'a>,
         tree: &'a ModuleTree,
-        library: Option<&'a ModuleNames<'a>>,
+        library: Option<&'a TypeRelationResolver<'a>>,
     ) -> Self {
         Self {
             graph: index.graph,
             tree,
             index,
-            names: ModuleNames::new(index, tree, library),
+            names: ModuleNames::new(index, tree, library.map(|library| &library.names)),
+            library,
         }
     }
 
@@ -203,7 +217,10 @@ impl<'a> TypeRelationResolver<'a> {
             .flat_map_iter(|site| TypeTreeRelationIter::new(self, site))
     }
 
-    fn type_node(&self, type_id: impl Into<AnyTypeId>) -> Result<&'a TypeNode, SynParserError> {
+    pub(super) fn type_node(
+        &self,
+        type_id: impl Into<AnyTypeId>,
+    ) -> Result<&'a TypeNode, SynParserError> {
         let type_id = type_id.into();
         self.index.type_by_id.get(&type_id).copied().ok_or_else(|| {
             SynParserError::InternalState(format!("type id {type_id} was not found in type graph"))
@@ -216,23 +233,53 @@ impl<'a> TypeRelationResolver<'a> {
         source: OrdinaryTypeSourceId,
         path: &[String],
     ) -> Result<Option<TypeRelation>, SynParserError> {
-        if path.len() == 1 && path[0] == "Self" {
-            return self
-                .resolve_self_target(context)
-                .map(|target| target.map(|target| TypeRelation::Ordinary { source, target }));
+        match is_self(path) {
+            true => self.resolve_self(context, source),
+            false => self.resolve_named(context, source, path),
         }
+    }
 
-        if let Some(type_param_id) = self.resolve_type_generic_param(context, path) {
-            return Ok(Some(TypeRelation::Ordinary {
-                source,
-                target: OrdinaryTypeTargetId::from(type_param_id),
-            }));
+    /// The link of a type written as `path`, other than `Self`.
+    ///
+    /// Before edition 2021 a trait may stand for its trait object without `dyn`: `Box<Tr>` is `Box<dyn Tr>`. From then
+    /// on that is an error in rustc, "expected a type, found a trait", and there is no link: the cause names the trait.
+    fn resolve_named(
+        &self,
+        context: ResolutionContext,
+        source: OrdinaryTypeSourceId,
+        path: &[String],
+    ) -> Result<Option<TypeRelation>, SynParserError> {
+        if let Some(target) = self.resolve_ordinary_target(context, path)? {
+            return Ok(Some(TypeRelation::Ordinary { source, target }));
         }
+        if !self.tree.has_bare_traits() {
+            return Ok(None);
+        }
+        let Some((place, name, user)) = self.end_of_path(context, path)? else {
+            return Ok(None);
+        };
+        // `use other::Section; use super::*;`: the import has no items, so it may bring in the type. The trait
+        // `Section` that the glob import offers says nothing then.
+        let found = place.lookup(name, Namespace::Type, user, None)?;
+        if found.iter().any(|binding| binding.items.is_empty()) {
+            return Ok(None);
+        }
+        self.resolve_trait_source(context, source.into(), path)
+    }
 
+    /// What a path other than `Self` stands for.
+    fn resolve_ordinary_target(
+        &self,
+        context: ResolutionContext,
+        path: &[String],
+    ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
+        if let Some(param) = self.param_at_start(context, path) {
+            // `T::Out` is not a name in scope. See `assoc_type`.
+            return Ok((path.len() == 1).then(|| param.into()));
+        }
         self.resolve_path_target(context, path, |candidate| {
             self.prove_ordinary_target(candidate)
         })
-        .map(|target| target.map(|target| TypeRelation::Ordinary { source, target }))
     }
 
     fn ordinary_type_use(
@@ -241,7 +288,21 @@ impl<'a> TypeRelationResolver<'a> {
         node: &NamedTypeNode,
     ) -> Result<Option<TypeUse>, SynParserError> {
         let source = OrdinaryTypeSourceId::from(node.id());
-        // `X` in `<S as Trait>::X` belongs to the trait, so no name in scope can be meant.
+        if let Some(found) = self.assoc_type(context, node)? {
+            return Ok(Some(match found {
+                Ok(target) => TypeUse::Linked(TypeRelation::Ordinary {
+                    source,
+                    target: target.into(),
+                }),
+                Err(cause) => TypeUse::Unresolved(UnresolvedType {
+                    source: UnresolvedTypeSource::Ordinary(source),
+                    path: node.path.clone(),
+                    cause,
+                    outside: Vec::new(),
+                }),
+            }));
+        }
+        // `X` in `<Vec<u8>>::X` belongs to that type, so no name in scope can be meant.
         let relation = match node.qualifier {
             Some(_) => None,
             None => self.resolve_ordinary_source(context, source, &node.path)?,
@@ -261,7 +322,7 @@ impl<'a> TypeRelationResolver<'a> {
         source: TraitRefId,
         path: &[String],
     ) -> Result<Option<TypeUse>, SynParserError> {
-        match self.resolve_trait_source(context, source, path)? {
+        match self.resolve_trait_source(context, source.into(), path)? {
             Some(relation) => Ok(Some(TypeUse::Linked(relation))),
             None => {
                 let source = UnresolvedTypeSource::Trait(source);
@@ -289,11 +350,58 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         };
         let cause = self.explain(context, module, source, path, is_qualified)?;
+        let outside = match cause {
+            Cause::Builtin
+            | Cause::NeedsTypes
+            | Cause::ConstParam(_)
+            | Cause::UnlinkedTraits(_)
+            | Cause::NoAssocType
+            | Cause::Ambiguous(_)
+            | Cause::TraitSelf(_)
+            | Cause::HeaderSelf(_)
+            | Cause::Macro => Vec::new(),
+            _ => self.outside_of_type(context, module, path)?,
+        };
         Ok(Some(TypeUse::Unresolved(UnresolvedType {
             source,
             path: path.to_vec(),
             cause,
+            outside,
         })))
+    }
+
+    /// What a path without a link can mean in dependencies.
+    fn outside_of_type(
+        &self,
+        context: ResolutionContext,
+        module: ModuleNodeId,
+        path: &[String],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let mut path = path;
+        if is_self(path) {
+            let owner = context.resolution_context_owner;
+            let Some(SelfScopeOwnerId::Impl(id)) = self.self_scope(owner) else {
+                return Ok(Vec::new());
+            };
+            path = match self.type_node(self.impl_node(id)?.self_type)? {
+                TypeNode::Named(node) if node.qualifier.is_none() => &node.path,
+                _ => return Ok(Vec::new()),
+            };
+        }
+        let user = self.user(context, module);
+        self.names.outside(user, path, None, &[Namespace::Type])
+    }
+
+    /// What an import without a link can mean in dependencies.
+    pub(super) fn outside_of_import(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let user = self.names.base_of(module, import);
+        let skip = Some(import.id);
+        self.names
+            .outside(user, import.source_path(), skip, &Namespace::ALL)
     }
 
     fn explain(
@@ -308,72 +416,95 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Cause::NeedsTypes);
         }
         if path.first().is_some_and(|name| name == "Self") {
-            // `Self` alone fails only for a type that is itself without a target, or has no name.
-            let named = match self.impl_for_self_context(context.resolution_context_owner) {
-                Some(found) if path.len() == 1 => self.type_node(found.self_type)?,
+            let id = match self.self_scope(context.resolution_context_owner) {
+                Some(SelfScopeOwnerId::Trait(id)) if is_self(path) => {
+                    return Ok(Cause::TraitSelf(id));
+                }
+                Some(SelfScopeOwnerId::Impl(id)) if is_self(path) => id,
                 _ => return Ok(Cause::NeedsTypes),
             };
-            return match named {
-                TypeNode::Named(node) if node.path.first().is_none_or(|name| name != "Self") => {
-                    self.explain(
-                        context,
-                        module,
-                        source,
-                        &node.path,
-                        node.qualifier.is_some(),
-                    )
-                }
-                _ => Ok(Cause::NeedsTypes),
+            let TypeNode::Named(node) = self.type_node(self.impl_node(id)?.self_type)? else {
+                return Ok(Cause::HeaderSelf(id));
+            };
+            if node.path.first().is_some_and(|name| name == "Self") {
+                return Ok(Cause::NeedsTypes);
+            }
+            // The header names a type that is itself without a target.
+            let header = context.within(id.into());
+            return match self.assoc_type(header, node)? {
+                Some(Err(cause)) => Ok(cause),
+                _ => self.explain(header, module, source, &node.path, node.qualifier.is_some()),
             };
         }
-        if let Some(name) = path.get(..1)
-            && self.resolve_type_generic_param(context, name).is_some()
-        {
+        if self.param_at_start(context, path).is_some() {
             return Ok(Cause::NeedsTypes);
+        }
+        if self.is_primitive(path, self.user(context, module))? {
+            return Ok(Cause::Builtin);
         }
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
         }
         Ok(self.names.explain(module, path, None, |id| match source {
-            UnresolvedTypeSource::Ordinary(_) => self.prove_ordinary_target(id.as_any()).is_some(),
+            UnresolvedTypeSource::Ordinary(_) => {
+                self.prove_ordinary_target(id.as_any()).is_some()
+                    || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
+            }
             UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
             UnresolvedTypeSource::Macro(_) => false,
         }))
     }
 
-    fn resolve_self_target(
+    /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
+    /// union that item. In a trait it is a parameter of the trait, for which the graph has no node.
+    fn resolve_self(
         &self,
         context: ResolutionContext,
-    ) -> Result<Option<OrdinaryTypeTargetId>, SynParserError> {
-        let Some(impl_node) = self.impl_for_self_context(context.resolution_context_owner) else {
-            return Ok(None);
+        source: OrdinaryTypeSourceId,
+    ) -> Result<Option<TypeRelation>, SynParserError> {
+        let target = match self.self_scope(context.resolution_context_owner) {
+            Some(SelfScopeOwnerId::Struct(id)) => id.into(),
+            Some(SelfScopeOwnerId::Enum(id)) => id.into(),
+            Some(SelfScopeOwnerId::Union(id)) => id.into(),
+            Some(SelfScopeOwnerId::Trait(_)) | None => return Ok(None),
+            Some(SelfScopeOwnerId::Impl(id)) => return self.resolve_header(context, id, source),
         };
-
-        let self_context = ResolutionContext {
-            resolution_context_owner: GenericParamOwnerId::from(impl_node.id).into(),
-            containing_module: context
-                .containing_module
-                .or_else(|| self.containing_module(impl_node.id.as_any())),
-        };
-
-        let TypeNode::Named(node) = self.type_node(impl_node.self_type)? else {
-            return Ok(None);
-        };
-        if node.qualifier.is_some() {
-            return Ok(None);
-        }
-
-        self.resolve_path_target(self_context, &node.path, |candidate| {
-            self.prove_ordinary_target(candidate)
-        })
+        Ok(Some(TypeRelation::Ordinary { source, target }))
     }
 
+    /// The link of `Self`, written as `source` in `context`, to what the type in the header of the impl `id` names.
+    fn resolve_header(
+        &self,
+        context: ResolutionContext,
+        id: ImplNodeId,
+        source: OrdinaryTypeSourceId,
+    ) -> Result<Option<TypeRelation>, SynParserError> {
+        // The header is read in the scope of the impl: a method may have a parameter with the same name.
+        let header = context.within(id.into());
+        let TypeNode::Named(node) = self.type_node(self.impl_node(id)?.self_type)? else {
+            return Ok(None);
+        };
+        // `impl Tr for <u8 as Other>::Out`
+        if let Some(found) = self.assoc_type(header, node)? {
+            let target = found.ok().map(OrdinaryTypeTargetId::from);
+            return Ok(target.map(|target| TypeRelation::Ordinary { source, target }));
+        }
+        match node.qualifier.is_none() && !is_self(&node.path) {
+            true => self.resolve_named(header, source, &node.path),
+            false => Ok(None),
+        }
+    }
+
+    /// The link of a trait. `source` is a path in the place of a type only for a trait object without `dyn`.
     fn resolve_trait_source(
         &self,
         context: ResolutionContext,
-        source: TraitRefId,
+        source: TypeSourceId,
         path: &[String],
     ) -> Result<Option<TypeRelation>, SynParserError> {
+        if self.param_at_start(context, path).is_some() {
+            return Ok(None);
+        }
         self.resolve_path_target(context, path, |candidate| {
             self.prove_trait_target(candidate)
         })
@@ -386,15 +517,21 @@ impl<'a> TypeRelationResolver<'a> {
         path: &[String],
         mut prove_target: impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
-        if path.is_empty() {
-            return Ok(None);
+        match self.end_of_path(context, path)? {
+            Some((place, name, user)) => self.resolve_target(place, name, user, &mut prove_target),
+            None => Ok(None),
         }
+    }
 
-        if self.is_builtin_path(path) {
-            return Ok(None);
-        }
-
-        if path.len() == 1 && path[0] == "Self" {
+    /// The place where the last name of `path` is to be looked up, that name, and the place that names it.
+    fn end_of_path<'n>(
+        &'n self,
+        context: ResolutionContext,
+        path: &'n [String],
+    ) -> Result<Option<(Place<'n>, &'n str, Place<'n>)>, SynParserError> {
+        if let [name] = path
+            && self.index.is_plain_primitive(name)
+        {
             return Ok(None);
         }
 
@@ -404,10 +541,7 @@ impl<'a> TypeRelationResolver<'a> {
         let Some(module) = containing_module else {
             return Ok(None);
         };
-        let user = match self.item_around(context.resolution_context_owner) {
-            Some(item) => self.names.around(item, module),
-            None => self.names.at(module),
-        };
+        let user = self.user(context, module);
         let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
             return Ok(None);
         };
@@ -420,7 +554,42 @@ impl<'a> TypeRelationResolver<'a> {
                 None => return Ok(None),
             };
         }
-        self.resolve_target(place, name, user, &mut prove_target)
+        Ok(Some((place, name, user)))
+    }
+
+    /// The place in `module` from which the types of `context` name things.
+    fn user(&self, context: ResolutionContext, module: ModuleNodeId) -> Place<'_> {
+        match self.item_around(context.resolution_context_owner) {
+            Some(item) => self.names.around(item, module),
+            None => self.names.at(module),
+        }
+    }
+
+    /// Whether `path`, for which `user` has no type, is a primitive type.
+    ///
+    /// As in rustc, whatever else has the name comes first, except a module: after `use std::u8;`, the type
+    /// `u8` is still the primitive one.
+    fn is_primitive(&self, path: &[String], user: Place<'_>) -> Result<bool, SynParserError> {
+        let [name] = path else {
+            return Ok(false);
+        };
+        if self.index.is_plain_primitive(name) {
+            return Ok(true);
+        }
+        if !BUILTIN_TYPES.contains(&name.as_str()) {
+            return Ok(false);
+        }
+        let found = user.lookup(name, Namespace::Type, user, None)?;
+        Ok(found.iter().all(|binding| match binding.items[..] {
+            // The standard library has no types with these names, only modules.
+            [] => binding
+                .id
+                .item()
+                .is_some_and(|id| self.names.is_from_std(id)),
+            ref items => items
+                .iter()
+                .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
+        }))
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
@@ -466,8 +635,10 @@ impl<'a> TypeRelationResolver<'a> {
 
     /// Why `import`, whose path starts in `base`, leads nowhere.
     pub(super) fn explain_unlinked(&self, base: ModuleNodeId, import: &ImportNode) -> Cause {
-        let path = import.source_path();
-        self.names.explain(base, path, Some(import.id), |_| true)
+        self.names
+            .explain(base, import.source_path(), Some(import.id), |id| {
+                !import.is_self_import || has_own_names(id)
+            })
     }
 
     /// The module that the glob import `import`, written in `module`, reads.
@@ -512,24 +683,22 @@ impl<'a> TypeRelationResolver<'a> {
         module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let base = match self.tree.paths_from_root() {
-            true => self.names.at(self.tree.import_base(module, import)),
-            false => self.names.around(import.id.into(), module),
-        };
+        let base = self.names.base_of(module, import);
         self.start_of_path(import.source_path(), base, Some(import.id))
     }
 
     /// What `import`, written in `module`, brings in. A glob import can also name an enum or trait, and then
-    /// this is that item. For one that reads a module, see [`Self::module_of_glob`].
+    /// this is that item and the variants. For one that reads a module, see [`Self::module_of_glob`].
     pub(super) fn import_targets(
         &self,
         module: ModuleNodeId,
         import: &ImportNode,
-    ) -> Result<Vec<PrimaryNodeId>, SynParserError> {
+    ) -> Result<Vec<Importable>, SynParserError> {
         let path = import.source_path();
         if let ImportKind::ExternCrate(_) = import.kind {
             let root = self.names.root_of_extern_crate(import);
-            return Ok(root.map(|root| root.module.into()).into_iter().collect());
+            let root = root.map(|root| Importable::Item(root.module.into()));
+            return Ok(root.into_iter().collect());
         }
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
@@ -539,9 +708,16 @@ impl<'a> TypeRelationResolver<'a> {
         };
         let mut names = path[start..].iter().filter(|name| *name != "self");
         let last = names.next_back();
-        for name in names {
+        while let Some(name) = names.next() {
             match self.resolve_module(place, name, user, skip)? {
                 Some(inner) => place = inner,
+                // `use Mode::Off;`
+                None if names.next().is_none() && !import.is_glob && !import.is_self_import => {
+                    let found = place.lookup(name, Namespace::Type, user, skip)?;
+                    let variants = self.variants_of(&found);
+                    let variants = variants.filter(|node| Some(&node.name) == last);
+                    return Ok(variants.map(|node| Importable::Variant(node.id)).collect());
+                }
                 None => return Ok(Vec::new()),
             }
         }
@@ -552,34 +728,59 @@ impl<'a> TypeRelationResolver<'a> {
             let mut found = place.lookup(name, Namespace::Type, user, skip)?;
             found.retain(|binding| {
                 let mut items = binding.items.iter();
-                items.any(|(_, id)| matches!(id, PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)))
+                items.any(|(_, id)| {
+                    let item = id.item();
+                    matches!(item, Some(PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)))
+                })
             });
-            return Ok(found.into_iter().map(|binding| binding.id).collect());
-        }
-        // `use lamp::{self}` and `use my_library as other`
-        let Some(name) = last.filter(|_| path.last().is_some_and(|name| name != "self")) else {
-            let module = match last {
-                Some(name) => self.resolve_module(place, name, user, skip)?,
-                None => Some(place),
-            };
-            return Ok(module
-                .map(|place| place.module.into())
-                .into_iter()
+            let variants = self.variants_of(&found);
+            let variants = variants.map(|node| Importable::Variant(node.id));
+            return Ok(found
+                .iter()
+                .map(|binding| binding.id)
+                .chain(variants)
                 .collect());
+        }
+        // `use self as other` and `use my_library as other`
+        let Some(name) = last else {
+            return Ok(vec![Importable::Item(place.module.into())]);
+        };
+        let is_self = import.is_self_import;
+        // In edition 2015 a single name is a path from the root.
+        let by_text = match path.len() == 1 && !is_self && !self.tree.paths_from_root() {
+            true => self.names.macro_before(import, name),
+            false => None,
+        };
+        let namespaces = match is_self {
+            true => &[Namespace::Type][..],
+            false => &Namespace::ALL[..],
         };
         let mut found = Vec::new();
-        for namespace in Namespace::ALL {
-            found.extend(place.lookup(name, namespace, user, skip)?);
+        for &namespace in namespaces {
+            // As in rustc, a macro from further up in the text hides those of the module.
+            if namespace != Namespace::Macro || by_text.is_none() {
+                found.extend(place.lookup(name, namespace, user, skip)?);
+            }
+        }
+        if is_self {
+            // Without items, it is an import from another crate.
+            found.retain(|Binding { items, .. }| {
+                items.is_empty()
+                    || items
+                        .iter()
+                        .any(|(_, id)| id.item().is_some_and(has_own_names))
+            });
         }
         // An import that may still get links hides the names of glob imports, but it may turn out to have none
         // in this namespace, so it is not a target yet.
         if !self.tree.are_imports_settled() {
             found.retain(|binding| !binding.items.is_empty());
         }
-        let mut targets = Vec::new();
+        let mut targets: Vec<_> = by_text.into_iter().map(Importable::Item).collect();
         for binding in found {
             // An import in a file that both targets use leads to other items in the library than here.
-            let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);
+            let is_own = binding.id.item().is_some_and(|id| self.names.has(id));
+            let is_shared = !place.is_in(&self.names) && is_own;
             if is_shared && !binding.items.is_empty() {
                 targets.extend(binding.items.iter().map(|(_, id)| *id));
             } else {
@@ -589,6 +790,16 @@ impl<'a> TypeRelationResolver<'a> {
         targets.sort_unstable();
         targets.dedup();
         Ok(targets)
+    }
+
+    /// The variants of the enums that a name stands for.
+    fn variants_of(&self, found: &[Binding<'_>]) -> impl Iterator<Item = &'a VariantNode> {
+        let items = found.iter().flat_map(|binding| &binding.items);
+        let enums = items.filter_map(|(_, id)| match id {
+            Importable::Item(PrimaryNodeId::Enum(id)) => self.index.enums.get(id),
+            _ => None,
+        });
+        enums.flat_map(|node| &node.variants)
     }
 
     fn prove_ordinary_target(&self, target: AnyNodeId) -> Option<OrdinaryTypeTargetId> {
@@ -651,7 +862,7 @@ impl<'a> TypeRelationResolver<'a> {
         let mut resolved: Option<Place<'n>> = None;
         for binding in place.lookup(name, Namespace::Type, user, skip)? {
             for (names, id) in binding.items {
-                let PrimaryNodeId::Module(module) = id else {
+                let Importable::Item(PrimaryNodeId::Module(module)) = id else {
                     continue;
                 };
                 // `mod name;` has no items. They are in the module of the file.
@@ -679,7 +890,7 @@ impl<'a> TypeRelationResolver<'a> {
         user: Place<'n>,
         prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
-        let mut resolved: Option<(PrimaryNodeId, T)> = None;
+        let mut resolved: Option<(Importable, T)> = None;
         for binding in place.lookup(name, Namespace::Type, user, None)? {
             for (_, id) in binding.items {
                 let Some(target) = prove_target(id.as_any()) else {
@@ -709,6 +920,45 @@ impl<'a> TypeRelationResolver<'a> {
         }
     }
 
+    /// The trait that the path of `id` is linked to.
+    pub(super) fn linked_trait(
+        &self,
+        context: ResolutionContext,
+        id: TraitRefId,
+    ) -> Result<Option<TraitNodeId>, SynParserError> {
+        let TypeNode::TraitRef(node) = self.type_node(id)? else {
+            return Err(SynParserError::InternalState(format!(
+                "{id} is the ID of a trait reference, and its node is not one"
+            )));
+        };
+        if self.param_at_start(context, &node.path).is_some() {
+            return Ok(None);
+        }
+        self.resolve_path_target(context, &node.path, |candidate| match candidate {
+            AnyNodeId::Trait(id) => Some(id),
+            _ => None,
+        })
+    }
+
+    /// The target that has the trait `id`, this one or the library, and where the trait stands in it.
+    pub(super) fn home_of(
+        &self,
+        id: TraitNodeId,
+    ) -> Result<(&Self, ResolutionContext), SynParserError> {
+        for resolver in [Some(self), self.library].into_iter().flatten() {
+            if let Some(module) = resolver.containing_module(id.as_any()) {
+                let context = ResolutionContext {
+                    resolution_context_owner: GenericParamOwnerId::from(id).into(),
+                    containing_module: Some(module),
+                };
+                return Ok((resolver, context));
+            }
+        }
+        Err(SynParserError::InternalState(format!(
+            "trait {id} is in no module of this target or the library"
+        )))
+    }
+
     fn containing_module(&self, owner: AnyNodeId) -> Option<ModuleNodeId> {
         if let Ok(module_id) = ModuleNodeId::try_from(owner) {
             return Some(module_id);
@@ -734,27 +984,41 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    /// The generic parameters that `context` may name: its own, and those of the `impl` or `trait` around it.
+    /// What can declare the generic parameters that `context` may name: itself, then the `impl` or `trait` around it.
+    pub(super) fn generic_owners(
+        &self,
+        context: ResolutionContext,
+    ) -> impl Iterator<Item = GenericParamOwnerId> + use<> {
+        let user = context.resolution_context_owner;
+        let around = self.associated_owner_for_scope_owner(user);
+        let around = around.map(|owner| self.generic_owner_for_associated_owner(owner));
+        user.generic_owner().into_iter().chain(around)
+    }
+
     fn generic_params_in_scope(
         &self,
         context: ResolutionContext,
     ) -> impl Iterator<Item = &'a GenericParamNode> {
-        let user = context.resolution_context_owner;
-        let around = self.associated_owner_for_scope_owner(user);
-        let around = around.map(|owner| self.generic_owner_for_associated_owner(owner));
-        let owners = user.generic_owner().into_iter().chain(around);
-        let params = owners.filter_map(|owner| self.index.params_of_owner.get(&owner));
-        params.flat_map(|params| params.iter())
+        let owners = self.generic_owners(context);
+        let generics = owners.filter_map(|owner| self.index.generics.get(&owner));
+        generics.flat_map(|generics| generics.params.iter())
     }
 
-    fn resolve_type_generic_param(
+    /// The type parameter that `path` starts with. As in rustc, a parameter hides the modules, types and traits
+    /// of its name. A path that starts with `crate`, `self`, `super` or `::` does not start with a name.
+    fn param_at_start(
         &self,
         context: ResolutionContext,
         path: &[String],
     ) -> Option<TypeGenericParamNodeId> {
-        let [name] = path else {
-            return None;
-        };
+        self.param_named(context, path.first()?)
+    }
+
+    pub(super) fn param_named(
+        &self,
+        context: ResolutionContext,
+        name: &str,
+    ) -> Option<TypeGenericParamNodeId> {
         let mut params = self.generic_params_in_scope(context);
         params.find_map(|param| match &param.kind {
             GenericParamKind::Type { name: found, .. } if found == name => {
@@ -817,18 +1081,21 @@ impl<'a> TypeRelationResolver<'a> {
             })
     }
 
-    fn impl_for_self_context(
-        &self,
-        owner: TypeResolutionScopeOwnerId,
-    ) -> Option<&'a crate::parser::nodes::ImplNode> {
-        let id = match owner {
-            TypeResolutionScopeOwnerId::Generic(GenericParamOwnerId::Impl(id)) => id,
-            _ => match self.associated_owner_for_scope_owner(owner)? {
-                AssociatedItemOwnerId::Impl(id) => id,
-                AssociatedItemOwnerId::Trait(_) => return None,
-            },
-        };
-        self.index.impls.get(&id).copied()
+    /// The item that gives `Self` its meaning in `owner`.
+    pub(super) fn self_scope(&self, owner: TypeResolutionScopeOwnerId) -> Option<SelfScopeOwnerId> {
+        match self.associated_owner_for_scope_owner(owner) {
+            Some(AssociatedItemOwnerId::Trait(id)) => Some(id.into()),
+            Some(AssociatedItemOwnerId::Impl(id)) => Some(id.into()),
+            None => SelfScopeOwnerId::try_from(owner.as_any()).ok(),
+        }
+    }
+
+    pub(super) fn impl_node(&self, id: ImplNodeId) -> Result<&'a ImplNode, SynParserError> {
+        self.index
+            .impls
+            .get(&id)
+            .copied()
+            .ok_or_else(|| SynParserError::InternalState(format!("impl {id} is not in the graph")))
     }
 
     fn generic_owner_for_associated_owner(
@@ -839,10 +1106,6 @@ impl<'a> TypeRelationResolver<'a> {
             AssociatedItemOwnerId::Trait(id) => GenericParamOwnerId::from(id),
             AssociatedItemOwnerId::Impl(id) => GenericParamOwnerId::from(id),
         }
-    }
-
-    fn is_builtin_path(&self, path: &[String]) -> bool {
-        path.len() == 1 && BUILTIN_TYPES.contains(&path[0].as_str())
     }
 
     /// The items of this tree. The graph also holds the items of the package's other targets.
@@ -1296,8 +1559,10 @@ impl Iterator for DirectTypeUseIter<'_> {
                 }
                 if let Some(bound) = node.associated_type_bounds.get(*associated_type_bound_idx) {
                     *associated_type_bound_idx += 1;
+                    // `U` in `type Out<U>: Into<U>` is a parameter of `Out`.
+                    let owner = node.assoc_types[bound.associated_type_index].id;
                     return Some(trait_type_use_site(
-                        owner.into(),
+                        GenericParamOwnerId::from(owner).into(),
                         *module,
                         bound.bound.trait_ref,
                     ));
@@ -1592,6 +1857,11 @@ fn trait_type_use_site(
     }
 }
 
+/// Whether `path` is `Self` alone, and not `Self::Item`.
+fn is_self(path: &[String]) -> bool {
+    path == ["Self"]
+}
+
 struct TypeTreeRelationIter<'a, 'resolver> {
     resolver: &'resolver TypeRelationResolver<'a>,
     context: ResolutionContext,
@@ -1696,6 +1966,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 source: UnresolvedTypeSource::Macro(node.id()),
                 path: vec![format!("{}!", node.name)],
                 cause: Cause::Macro,
+                outside: Vec::new(),
             }))),
             TypeNode::RawPointer(node) => {
                 self.push(TypeWorkItem::Ordinary(node.pointee));
@@ -1779,13 +2050,26 @@ pub fn resolve_types_of_trees(
 ) -> Result<Vec<TypeRelationReport>, SynParserError> {
     let index = GraphIndex::new(graph);
     let library = graph.library_tree(trees);
-    let names = library.map(|library| ModuleNames::new(&index, library, None));
+    let library = library.map(|library| TypeRelationResolver::new(&index, library, None));
     trees
         .iter()
-        .map(|tree| {
-            let is_library = library.is_some_and(|library| library.root() == tree.root());
-            let library = names.as_ref().filter(|_| !is_library);
-            TypeRelationResolver::new(&index, tree, library).resolve_type_relations()
+        .map(|tree| match &library {
+            Some(library) if library.tree.root() == tree.root() => library.resolve_type_relations(),
+            library => {
+                TypeRelationResolver::new(&index, tree, library.as_ref()).resolve_type_relations()
+            }
         })
         .collect()
+}
+
+/// What the library of a package offers to others. `None` without a library.
+pub fn exports_of_library(
+    graph: &ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<Option<Exports>, SynParserError> {
+    let Some(library) = graph.library_tree(trees) else {
+        return Ok(None);
+    };
+    let index = GraphIndex::new(graph);
+    ModuleNames::new(&index, library, None).exports().map(Some)
 }

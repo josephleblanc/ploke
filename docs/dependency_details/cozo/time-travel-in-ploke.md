@@ -20,6 +20,12 @@ overwritten: an update adds a row, and a deletion adds a `RETRACT` row. The old 
 - The time after `@` must be a constant, not a variable from the query.
 - `@` on a table without a `Validity` key is an error. `crate_ids` is one: it lists the IDs that each crate has now.
 
+## Names and paths: pass them as parameters
+
+**A `#` starts a comment, even inside quotes.** `name == "r#match"` or a file in the folder `c#` is a parse error, however well
+the text is escaped. Use `name == $name` with `raw_query_params`. An item that is written `r#match` has the `r#` in its
+stored name; `spellings` in `ploke-db/src/helpers.rs` finds it with and without.
+
 ## "Has no row": use a rule
 
 **Never write `not *table{.. @ 'NOW'}`. Cozo panics** (`entered unreachable code`, `query/ra.rs`). Running it under `::explain`
@@ -47,6 +53,9 @@ embedded[id] := *vectors{node_id: id @ 'NOW'}
 - One script has one timestamp, and at the same timestamp `ASSERT` wins. So retract then assert in one script works, but
   **assert then retract in one script leaves the row in place**. Use separate scripts for that.
 - A later statement in the same script sees earlier writes at `'NOW'`.
+- **A script takes its time before it waits for its turn to write.** If another script writes in between, `@ 'NOW'` in the waiting one
+  does not see that. A script that reads and then writes what follows from it, while others write, has to read `@ 'END'`, the newest
+  row (`vector_index.rs`, seen on 2026-12-30).
 
 ## No indexes on these tables
 
@@ -66,10 +75,13 @@ the whole table. What is stored for the other direction:
 
 | From | To | Read |
 |---|---|---|
-| an item | the module, impl or trait around it | `module_id` or `owner_id` in its own row (`outer_rules!`, `ABOVE_WANTED_RULES`). Imports have neither |
+| an item | the module, impl or trait around it | `module_id` or `owner_id` in its own row (`outer_rules!`, `ABOVE_WANTED_RULES`) |
 | the module of a file | the `mod` lines that lead to it | `file_mod.declared_by` |
 | the path of a module | the module | `module_at`, with the `namespace` of the crate first |
-| a type of the crate | its impls | `type_impl` |
+| an item of the crate | who uses it in a type, and its impls (role `ImplSelf`, depth 0) | `type_user` |
+| an item | the `use` lines and types of other packages that lead to it | `outside_user`, whose key starts with `crate_id`: join it with all of `crate_context` |
+| such a type | who uses it | `type_user`, with the ID of the type as `target_id` |
+| an item | the `use` lines for it in its package | `syntax_edge` with `ImportedBy`, from the item |
 
 - A value inside the braces counts as a known column. `*syntax_edge{source_id: x, target_id, relation_kind: "Contains" @ 'NOW'}` knows
   the first and the third column, and for that gap reads the whole table. Write `relation_kind @ 'NOW'}, relation_kind == "Contains"`.

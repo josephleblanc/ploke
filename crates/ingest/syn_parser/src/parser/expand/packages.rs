@@ -4,20 +4,29 @@
 //! ([`super::Expansion`]). Of its files, only the names of its modules and macros are kept.
 //!
 //! Which version it is comes from `Cargo.lock`. A package that was downloaded by itself often has none, or one
-//! with versions that are not on disk. Then it is the highest version on disk that the manifest takes.
+//! with versions that are not on disk. Then it is the highest version on disk that the manifest takes, and what
+//! its macros make is marked as a guess.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::SystemTime;
 
+use ploke_core::file_hash::FileHash;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
-use super::names::{Answer, Line, Names, Way};
+use super::features::{Build, Part, Selection};
+use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
-use crate::discovery::{CrateContext, DependencySpec, library_context};
+use crate::discovery::build_script::{BuildScript, cargo_home};
+use crate::discovery::{
+    CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
+};
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -31,12 +40,15 @@ pub(super) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "t
 /// and that it can give.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reading {
+    /// Only the file of its library and the files with `#[macro_use]`, for a procedural macro that a `use` there names.
+    /// See [`Trail::at_root`].
+    Root,
     /// Only its own macros are expanded. A `use` still leads to other packages.
     Alone,
     /// Macros of other packages too, since one of them can make the name.
     WithOthers,
-    /// [`Self::Alone`] with all features. Something else in the build can ask for more than this package does.
-    /// The caller compiles, so a macro that is there with some feature is the one it means.
+    /// [`Self::Alone`] with all features, if those of the build are not known for sure. The caller compiles, so a
+    /// macro that is there with some feature is the one it means.
     AllFeatures,
 }
 
@@ -45,26 +57,226 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
 
-/// The packages of all manifests that share one `Cargo.lock`.
+/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnreadFile {
+    pub path: PathBuf,
+    pub error: String,
+}
+
+/// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
+/// holds this. It has the packages of the last scan only, so another workspace replaces them.
+///
+/// A scan takes them out and gives them back at its end. A second one at the same time finds nothing and reads for
+/// itself. So nobody sees what another scan is changing.
+///
+/// Cargo never changes a package that it has downloaded, so those stay. Each scan reads all others again, such as
+/// those with a `path`, and with them every package that leads to one.
+pub struct KnownPackages {
+    cargo_home: Option<PathBuf>,
+    kept: Mutex<Vec<Packages>>,
+}
+
+impl Default for KnownPackages {
+    /// Those in the folder of Cargo that the environment names.
+    fn default() -> Self {
+        Self {
+            cargo_home: cargo_home(),
+            kept: Mutex::default(),
+        }
+    }
+}
+
+impl fmt::Debug for KnownPackages {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KnownPackages").finish_non_exhaustive()
+    }
+}
+
+impl KnownPackages {
+    /// Those in another folder of Cargo.
+    pub fn in_home(cargo_home: PathBuf) -> Self {
+        Self {
+            cargo_home: Some(cargo_home),
+            kept: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn scan(&self) -> Scan<'_> {
+        let open = Mutex::default();
+        Scan { known: self, open }
+    }
+
+    fn take(&self, root: &Root) -> Option<Packages> {
+        let mut known = self.kept.lock().expect("no thread stops in between");
+        let place = known.iter().position(|one| one.root == *root)?;
+        Some(known.swap_remove(place))
+    }
+}
+
+/// One scan. Packages do not change in between, as far as it sees.
+pub(crate) struct Scan<'a> {
+    known: &'a KnownPackages,
+    open: Mutex<Vec<Arc<Packages>>>,
+}
+
+impl Scan<'_> {
+    /// The packages that this one can depend on.
+    pub(crate) fn packages_of(&self, package: &CrateContext) -> Arc<Packages> {
+        let root = Root::of(package);
+        let mut open = self.open.lock().expect("no thread stops in between");
+        if let Some(packages) = open.iter().find(|one| one.root == root) {
+            return packages.clone();
+        }
+        let kept = self.known.take(&root).and_then(Packages::still_valid);
+        let packages =
+            Arc::new(kept.unwrap_or_else(|| Packages::new(root, self.known.cargo_home.clone())));
+        open.push(packages.clone());
+        packages
+    }
+}
+
+impl Drop for Scan<'_> {
+    fn drop(&mut self) {
+        // What a panic has left can be half done.
+        let (Ok(open), false) = (self.open.get_mut(), std::thread::panicking()) else {
+            return;
+        };
+        let packages: Vec<_> = open.drain(..).filter_map(Arc::into_inner).collect();
+        if !packages.is_empty()
+            && let Ok(mut kept) = self.known.kept.lock()
+        {
+            *kept = packages;
+        }
+    }
+}
+
+/// The folder of a workspace, or of a package that is in none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Root {
+    folder: PathBuf,
+    /// `None` if Cargo has not built this yet.
+    lock_file: Option<PathBuf>,
+}
+
+impl Root {
+    #[cfg(test)]
+    pub(super) fn with_lock(folder: &Path) -> Self {
+        let lock_file = Some(folder.join("Cargo.lock"));
+        let folder = folder.to_path_buf();
+        Self { folder, lock_file }
+    }
+
+    fn of(package: &CrateContext) -> Self {
+        let own = &package.root_path;
+        let named = format!(
+            "\nname = \"{}\"\nversion = \"{}\"\n",
+            package.name, package.version
+        );
+        let is_locked = |folder: &Path| {
+            let text = std::fs::read_to_string(folder.join("Cargo.lock"));
+            text.is_ok_and(|text| text.replace('\r', "").contains(&named))
+        };
+        // Cargo refuses to build a package that the workspace around it neither has nor excludes.
+        let is_member = |folder: &Path| Selection::of(folder).has(&own.normalize());
+        let mut folder = workspace_folder(own);
+        if folder != *own && !is_locked(&folder) && !is_member(&folder) {
+            folder = own.clone();
+        }
+        let lock_file = Some(folder.join("Cargo.lock")).filter(|file| file.is_file());
+        Self { folder, lock_file }
+    }
+}
+
+/// The packages that those of one workspace can depend on.
 pub(crate) struct Packages {
     cargo_home: Option<PathBuf>,
-    lock_file: Option<PathBuf>,
-    lock: OnceLock<Lock>,
+    root: Root,
+    lock: OnceLock<Result<Lock, UnreadFile>>,
+    build: OnceLock<Build>,
     /// By name, those of the registries.
     on_disk: OnceLock<HashMap<String, Vec<(Version, PathBuf)>>>,
-    known: RwLock<Vec<Arc<Package>>>,
+    /// By [`Number`]. `None` for one that has to be read again: then no other one here has its number.
+    known: RwLock<Vec<Option<Arc<Package>>>>,
+    /// How everything was that decides which package a name means.
+    marks: Vec<(PathBuf, Option<Mark>)>,
+    /// Whether some folder outside of `cargo_home` was missing or not readable. That can change unnoticed.
+    has_absent: AtomicBool,
+}
+
+/// Something that is different after a change.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Mark {
+    Text(FileHash),
+    /// A folder has a new time when something is added or removed in it.
+    Folder(SystemTime),
+}
+
+impl Mark {
+    pub(super) fn of(path: &Path) -> Option<Self> {
+        match path.is_dir() {
+            true => path.metadata().ok()?.modified().ok().map(Self::Folder),
+            false => {
+                let bytes = std::fs::read(path).ok()?;
+                Some(Self::Text(FileHash::from_bytes(&bytes)))
+            }
+        }
+    }
+}
+
+fn marked(path: PathBuf) -> (PathBuf, Option<Mark>) {
+    let mark = Mark::of(&path);
+    (path, mark)
+}
+
+fn is_same((path, mark): &(PathBuf, Option<Mark>)) -> bool {
+    Mark::of(path) == *mark
+}
+
+/// What a build script told Cargo, and what is in the files that it wrote. Cargo can run it again.
+#[derive(PartialEq, Eq)]
+struct Script {
+    told: Option<BuildScript>,
+    written: Vec<(PathBuf, Option<Mark>)>,
+}
+
+impl Script {
+    fn of(context: Option<&CrateContext>) -> Self {
+        let told = context.and_then(|context| context.build_script.clone());
+        let written = told.as_ref().map(BuildScript::inputs).unwrap_or_default();
+        Self {
+            written: written.into_iter().map(marked).collect(),
+            told,
+        }
+    }
 }
 
 /// One package with the features that some other one asks for.
 struct Package {
-    folder: PathBuf,
+    source: Source,
     asked: AskedFeatures,
+    part: Part,
+    /// Whether the build has the package with these features.
+    is_sure: bool,
     /// `None` if the package has no library.
     context: Option<CrateContext>,
+    script: Script,
+    /// For [`Reading::AllFeatures`], once that is read.
+    full_script: OnceLock<Script>,
     /// By [`Reading`].
-    names: [OnceLock<Arc<Names>>; 3],
+    names: [OnceLock<Arc<Names>>; 4],
     /// See [`Self::declares`].
     declared: OnceLock<HashSet<String>>,
+}
+
+/// Where a package is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Source {
+    pub(super) folder: PathBuf,
+    /// Whether the build can have another version.
+    pub(super) is_guess: bool,
+    /// Whether it is a finished download of Cargo.
+    is_final: bool,
 }
 
 /// What led to a question.
@@ -74,20 +286,48 @@ pub(super) struct Trail {
     pub(super) lines: Vec<Line>,
     /// Whether only what [`Reading::Alone`] gives is wanted.
     pub(super) is_shallow: bool,
+    /// Whether only what [`Reading::Root`] gives is wanted.
+    pub(super) at_root: bool,
+    pub(super) kind: NameKind,
+}
+
+impl Trail {
+    pub(super) fn of(question: &Question) -> Self {
+        Self {
+            kind: question.kind,
+            ..Self::default()
+        }
+    }
 }
 
 impl Package {
+    /// Whether the build script has told Cargo nothing new since this was read. `root`: where Cargo builds.
+    fn has_same_script(&self, root: &Path) -> bool {
+        let is_same = |known: &Script, asked: &AskedFeatures| {
+            let now = || library_context(&self.source.folder, asked, root).ok();
+            known.told.is_none() || *known == Script::of(now().flatten().as_ref())
+        };
+        let mut full = self.full_script.get().into_iter();
+        is_same(&self.script, &self.asked) && full.all(|full| is_same(full, &AskedFeatures::All))
+    }
+
+    /// The packages that a name in this one was found to lead to.
+    fn leads_to(&self) -> impl Iterator<Item = Number> {
+        let read = self.names.iter().filter_map(OnceLock::get);
+        read.flat_map(|names| names.found_packages())
+    }
+
     fn label(&self) -> String {
         match &self.context {
             Some(context) => format!("{} {}", context.name, context.version),
-            None => self.folder.display().to_string(),
+            None => self.source.folder.display().to_string(),
         }
     }
 
     /// Whether some file declares a module or macro of this name, or a `use` brings it, with any features.
     fn declares(&self, name: &str) -> bool {
         let read = || {
-            let files = WalkDir::new(&self.folder).into_iter().flatten();
+            let files = WalkDir::new(&self.source.folder).into_iter().flatten();
             let files = files.filter(|file| file.path().extension().is_some_and(|e| e == "rs"));
             let texts = files.filter_map(|file| std::fs::read_to_string(file.path()).ok());
             let mut declared = HashSet::new();
@@ -98,6 +338,39 @@ impl Package {
     }
 }
 
+/// A line in the dependency tables of a manifest, and the package that it leads to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dependency {
+    pub kind: DependencyKind,
+    /// In the source: `md5`, the name of the library, or the new name if the manifest gives one.
+    pub name: String,
+    /// In its own manifest: `md-5`.
+    pub package: String,
+    pub requirement: Option<String>,
+    /// The version in `Cargo.lock`.
+    pub locked: Option<String>,
+    pub source: PackageSource,
+    /// Where its source is on this machine. `None` if it is not there, or if no lock file says which version the build has.
+    pub folder: Option<PathBuf>,
+    pub is_optional: bool,
+    /// The features that are asked for.
+    pub features: Vec<String>,
+}
+
+/// Those of build scripts are not kept: no build script is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DependencyKind {
+    Normal,
+    Dev,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PackageSource {
+    Path,
+    Git,
+    Registry,
+}
+
 /// Who depends on a package.
 pub(super) struct Dependent<'a> {
     pub(super) name: &'a str,
@@ -106,33 +379,93 @@ pub(super) struct Dependent<'a> {
 }
 
 impl Packages {
-    /// For a package, and others with the same [`Self::lock_file_of`].
-    pub(crate) fn new(lock_file: Option<PathBuf>) -> Self {
-        let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-        let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
+    pub(super) fn new(root: Root, cargo_home: Option<PathBuf>) -> Self {
+        let manifest = root.folder.join("Cargo.toml");
+        let mut deciding: Vec<_> = root.lock_file.iter().cloned().chain([manifest]).collect();
+        for place in ["registry/src", "git/checkouts"] {
+            let place = cargo_home.as_ref().map(|home| home.join(place));
+            deciding.extend(place.iter().flat_map(|place| folders(place)));
+            deciding.extend(place);
+        }
         Self {
-            cargo_home: home,
-            lock_file,
+            // Before anything else is read, so that a later change is seen.
+            marks: deciding.into_iter().map(marked).collect(),
+            build: OnceLock::new(),
+            cargo_home,
+            root,
             lock: OnceLock::new(),
             on_disk: OnceLock::new(),
             known: RwLock::new(Vec::new()),
+            has_absent: AtomicBool::new(false),
         }
     }
 
-    /// The nearest one from the folder of the package upwards, as a workspace has it in its root.
-    pub(crate) fn lock_file_of(package: &CrateContext) -> Option<PathBuf> {
-        let folders = package.root_path.ancestors();
-        let mut files = folders.map(|folder| folder.join("Cargo.lock"));
-        files.find(|file| file.is_file())
+    /// What of this holds for a new scan. `None` if a name can lead to another package now.
+    fn still_valid(mut self) -> Option<Self> {
+        if *self.has_absent.get_mut() || !self.marks.iter().all(is_same) {
+            return None;
+        }
+        if let Some(build) = self.build.get() {
+            // With a lock file, a new member is in there.
+            let selection = || Selection::of(&self.root.folder);
+            let has_lock = self.root.lock_file.is_some();
+            if !build.manifests.iter().all(is_same) || (!has_lock && selection() != build.selection)
+            {
+                return None;
+            }
+        }
+        let known = self.known.get_mut().expect("no thread stops in between");
+        let is_open = |package: &Option<Arc<Package>>| package.is_none();
+        for place in known.iter_mut() {
+            place.take_if(|package| {
+                !package.source.is_final || !package.has_same_script(&self.root.folder)
+            });
+        }
+        // What leads to one of these can mean something else too.
+        let mut dropped = true;
+        while std::mem::take(&mut dropped) {
+            let absent: Vec<bool> = known.iter().map(is_open).collect();
+            for place in known.iter_mut() {
+                let leads_there = |package: &mut Arc<Package>| {
+                    package.leads_to().any(|number| absent[number as usize])
+                };
+                dropped |= place.take_if(leads_there).is_some();
+            }
+        }
+        Some(self)
     }
 
     fn get(&self, number: Number) -> Arc<Package> {
         let known = self.known.read().expect("no thread stops in between");
-        known[number as usize].clone()
+        let package = known[number as usize].clone();
+        package.expect("what leads to a package is dropped with it")
+    }
+
+    pub(super) fn folder(&self, number: Number) -> PathBuf {
+        self.get(number).source.folder.clone()
     }
 
     pub(super) fn label(&self, number: Number) -> String {
         self.get(number).label()
+    }
+
+    pub(super) fn is_guess(&self, number: Number) -> bool {
+        let package = self.get(number);
+        package.source.is_guess || !package.is_sure
+    }
+
+    /// Why a macro is not in the package.
+    pub(super) fn why_missing(&self, number: Number) -> Elsewhere {
+        let package = self.get(number);
+        let label = package.label();
+        let mut readings = package.names.iter().filter_map(OnceLock::get);
+        match readings.find_map(|names| names.error()) {
+            Some(error) => Elsewhere::Unreadable {
+                package: label,
+                error: error.clone(),
+            },
+            None => Elsewhere::Missing(label),
+        }
     }
 
     /// The name of its library in the text of others.
@@ -147,61 +480,133 @@ impl Packages {
         package
             .context
             .as_ref()
-            .map_or_else(Default::default, |context| context.edition)
+            .map_or_else(Default::default, |context| {
+                let library = context.targets.first();
+                library.map_or(context.edition, |library| library.edition)
+            })
     }
 
-    /// The package that a manifest means. `None` if its source is not on disk or cannot be read.
+    pub(super) fn build(&self) -> &Build {
+        let build = || Build::new(self, Selection::of(&self.root.folder));
+        self.build.get_or_init(build)
+    }
+
+    /// The part of the build that a package is asked for in.
+    pub(super) fn part(
+        &self,
+        reader: Option<&AsDependency>,
+        folder: &Path,
+        in_tests: bool,
+    ) -> Part {
+        match reader {
+            Some(reader) => self.get(reader.number).part,
+            None => Part {
+                for_tests: in_tests,
+                for_host: self.build().is_macro(folder),
+            },
+        }
+    }
+
+    /// The package that a manifest means, or why it is not read. `asked`: the features if the build does not have
+    /// the package. `from`: the part of the build that needs it.
     pub(super) fn find(
         &self,
         name: &str,
         spec: &DependencySpec,
-        asked: AskedFeatures,
-        dependent: &Dependent,
-    ) -> Option<Number> {
-        let folder = self.folder_of(name, spec, dependent)?;
-        let is_same = |package: &Arc<Package>| package.folder == folder && package.asked == asked;
+        asked: &AskedFeatures,
+        (dependent, from): (&Dependent, Part),
+    ) -> Result<Number, Elsewhere> {
+        let source = self.source_of(name, spec, dependent);
+        let source = source.ok_or_else(|| Elsewhere::NotOnDisk(name.to_string()))?;
+        let built = self.build().find(&source.folder, from);
+        let (asked, is_sure, part) = match built {
+            Some((enabled, part)) => {
+                let names = enabled.names.clone();
+                let default = false;
+                (
+                    AskedFeatures::These { names, default },
+                    enabled.is_sure,
+                    part,
+                )
+            }
+            None => (asked.clone(), false, from),
+        };
+        let is_same = |package: &Option<Arc<Package>>| {
+            package.as_ref().is_some_and(|package| {
+                (&package.source, &package.asked, package.part) == (&source, &asked, part)
+            })
+        };
         let known = self.known.read().expect("no thread stops in between");
         if let Some(number) = known.iter().position(is_same) {
-            return Some(number as Number);
+            return Ok(number as Number);
         }
         drop(known);
-        let context = library_context(&folder, &asked).ok()?;
+        let context = library_context(&source.folder, &asked, &self.root.folder);
+        let context = context.map_err(|error| {
+            self.note_absent();
+            Elsewhere::Unreadable {
+                package: name.to_string(),
+                error: error.to_string(),
+            }
+        })?;
         let mut known = self.known.write().expect("no thread stops in between");
         // Another thread may have been faster.
-        let number = known.iter().position(is_same).unwrap_or_else(|| {
-            known.push(Arc::new(Package {
-                folder: folder.clone(),
-                asked: asked.clone(),
-                context,
-                names: Default::default(),
-                declared: OnceLock::new(),
-            }));
-            known.len() - 1
-        });
-        Some(number as Number)
+        if let Some(number) = known.iter().position(is_same) {
+            return Ok(number as Number);
+        }
+        let package = Some(Arc::new(Package {
+            script: Script::of(context.as_ref()),
+            full_script: OnceLock::new(),
+            source,
+            asked,
+            part,
+            is_sure,
+            context,
+            names: Default::default(),
+            declared: OnceLock::new(),
+        }));
+        let number = known.iter().position(Option::is_none);
+        let number = number.unwrap_or(known.len());
+        match known.get_mut(number) {
+            Some(place) => *place = package,
+            None => known.push(package),
+        }
+        Ok(number as Number)
     }
 
-    fn folder_of(
+    pub(super) fn source_of(
         &self,
         name: &str,
         spec: &DependencySpec,
         dependent: &Dependent,
-    ) -> Option<PathBuf> {
+    ) -> Option<Source> {
         if let Some(path) = spec.path() {
             let folder = dependent.folder.join(path).normalize();
-            return folder.is_dir().then_some(folder);
+            if !folder.is_dir() {
+                self.note_absent();
+                return None;
+            }
+            return Some(self.sure(folder));
         }
         let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
         let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
-        if let Some(locked) = self.lock().find(name, dependent, takes) {
+        if let Some(locked) = self.locked_as(name, spec, dependent) {
             if let Some(revision) = locked.revision() {
-                return self.in_checkouts(name, revision);
+                let folder = self.in_checkouts(name, revision)?;
+                return Some(self.sure(folder));
             }
-            let version = Version::parse(&locked.version);
-            let versions = self.on_disk().get(name).into_iter().flatten();
-            let mut locked = versions.filter(|(found, _)| Some(found) == version.as_ref());
-            if let Some((_, folder)) = locked.next() {
-                return Some(folder.clone());
+            let folder = match &locked.source {
+                Some(_) => self.in_registries(locked),
+                None => {
+                    let folder = self.patched(locked);
+                    if folder.is_none() {
+                        self.note_absent();
+                    }
+                    folder
+                }
+            };
+            if let Some(folder) = folder {
+                return Some(self.sure(folder));
             }
         }
         if spec.git().is_some() {
@@ -209,28 +614,193 @@ impl Packages {
         }
         let versions = self.on_disk().get(name)?.iter();
         let highest = versions.filter(|(version, _)| takes(version)).max()?;
-        Some(highest.1.clone())
+        Some(Source {
+            is_guess: true,
+            ..self.sure(highest.1.clone())
+        })
     }
 
-    fn lock(&self) -> &Lock {
-        self.lock.get_or_init(|| {
-            let text = self.lock_file.as_ref().map(std::fs::read_to_string);
-            let lock = text.and_then(|text| toml::from_str(&text.ok()?).ok());
-            lock.unwrap_or_default()
+    fn sure(&self, folder: PathBuf) -> Source {
+        Source {
+            is_final: self.is_final(&folder),
+            is_guess: false,
+            folder,
+        }
+    }
+
+    /// Whether this is a finished download of Cargo.
+    pub(super) fn is_final(&self, folder: &Path) -> bool {
+        // A copy of the package elsewhere has the mark too, and is there to be changed.
+        let home = self.cargo_home.as_ref();
+        let is_download = home.is_some_and(|home| {
+            ["registry/src", "git/checkouts"]
+                .iter()
+                .any(|place| folder.starts_with(home.join(place)))
+        });
+        // Cargo writes this file last.
+        let mut around = folder.ancestors();
+        is_download && around.any(|folder| folder.join(".cargo-ok").is_file())
+    }
+
+    /// The entry of the lock file for a dependency.
+    fn locked_as(
+        &self,
+        name: &str,
+        spec: &DependencySpec,
+        dependent: &Dependent,
+    ) -> Option<&Locked> {
+        let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
+        let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
+        self.lock().as_ref().ok()?.find(name, dependent, takes)
+    }
+
+    pub(super) fn has_lock(&self) -> bool {
+        self.root.lock_file.is_some()
+    }
+
+    /// The name and version that the lock file has for a dependency.
+    pub(super) fn locked(
+        &self,
+        name: &str,
+        spec: &DependencySpec,
+        dependent: &Dependent,
+    ) -> Option<(String, String)> {
+        let locked = self.locked_as(name, spec, dependent)?;
+        Some((locked.name.clone(), locked.version.clone()))
+    }
+
+    /// These packages and all that they need by the lock file.
+    pub(super) fn reached(&self, mut open: Vec<(String, String)>) -> HashSet<(String, String)> {
+        let mut reached = HashSet::new();
+        while let Some(package) = open.pop() {
+            if !reached.contains(&package) {
+                let lock = self.lock().iter();
+                open.extend(lock.flat_map(|lock| lock.needs_of(&package.0, &package.1)));
+                reached.insert(package);
+            }
+        }
+        reached
+    }
+
+    /// See [`Self::has_absent`].
+    fn note_absent(&self) {
+        self.has_absent.store(true, Ordering::Relaxed);
+    }
+
+    fn in_registries(&self, locked: &Locked) -> Option<PathBuf> {
+        let version = Version::parse(&locked.version)?;
+        let versions = self.on_disk().get(&locked.name)?.iter();
+        let same = versions.filter(|(found, _)| *found == version);
+        // Two registries can have it.
+        same.map(|(_, folder)| folder).min().cloned()
+    }
+
+    /// The folder that a `[patch]` table of the workspace gives. The lock file has no source for such a package.
+    fn patched(&self, locked: &Locked) -> Option<PathBuf> {
+        let root = &self.root.folder;
+        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).ok()?;
+        let manifest: toml::Table = toml::from_str(&manifest).ok()?;
+        let sources = manifest.get("patch")?.as_table()?.values();
+        let patches = sources.filter_map(|source| source.as_table()).flatten();
+        let mut folders = patches.filter_map(|(key, patch)| {
+            let package = patch.get("package").and_then(|name| name.as_str());
+            let folder = root.join(patch.get("path")?.as_str()?).normalize();
+            (package.unwrap_or(key) == locked.name).then_some(folder)
+        });
+        // Two versions can be patched.
+        folders.find(|folder| {
+            let context = library_context(folder, &AskedFeatures::All, root);
+            matches!(context, Ok(Some(context)) if context.version == locked.version)
         })
+    }
+
+    /// `library_names` of `context` for the dependencies without a `path`.
+    pub(crate) fn library_names(&self, context: &CrateContext) -> BTreeMap<String, String> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map().iter();
+        let all = normal.chain(context.dev_dependencies.inner_map());
+        // A name that the manifest gives counts for all.
+        let own = all.filter(|(_, spec)| spec.package().is_none() && spec.path().is_none());
+        let names = own.filter_map(|(key, spec)| {
+            let source = self.source_of(key, spec, &dependent)?;
+            let name = self.build().library(&source.folder)?;
+            (name != key.replace('-', "_")).then(|| (key.clone(), name.to_string()))
+        });
+        names.collect()
+    }
+
+    /// What a package depends on, by its manifest and `Cargo.lock`.
+    pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies().iter();
+        let normal = normal.map(|(name, spec)| (DependencyKind::Normal, name, spec));
+        let dev = context.dev_dependencies().iter();
+        let dev = dev.map(|(name, spec)| (DependencyKind::Dev, name, spec));
+        let all = normal.chain(dev).map(|(kind, name, spec)| {
+            let package = spec.package().unwrap_or(name);
+            let locked = self.locked_as(package, spec, &dependent);
+            let folder = self.source_of(package, spec, &dependent);
+            let folder = folder.filter(|source| !source.is_guess);
+            Dependency {
+                kind,
+                name: context.name_in_source(name),
+                package: package.to_string(),
+                requirement: spec.requirement().map(str::to_string),
+                locked: locked.map(|locked| locked.version.clone()),
+                source: match (spec.path(), spec.git()) {
+                    (Some(_), _) => PackageSource::Path,
+                    (None, Some(_)) => PackageSource::Git,
+                    (None, None) => PackageSource::Registry,
+                },
+                folder: folder.map(|source| source.folder),
+                is_optional: spec.is_optional() == Some(true),
+                features: spec.features().unwrap_or_default().to_vec(),
+            }
+        });
+        let mut all: Vec<_> = all.collect();
+        all.sort_unstable();
+        all
+    }
+
+    fn lock(&self) -> &Result<Lock, UnreadFile> {
+        self.lock.get_or_init(|| {
+            let Some(path) = &self.root.lock_file else {
+                return Ok(Lock::default());
+            };
+            let unread = |error: String| UnreadFile {
+                path: path.clone(),
+                error,
+            };
+            let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
+            let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;
+            Ok(lock.with_index())
+        })
+    }
+
+    /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
+    pub(crate) fn unread_files(&self) -> Vec<UnreadFile> {
+        let lock = self.lock().as_ref().err().into_iter();
+        lock.chain(&self.build().unread).cloned().collect()
     }
 
     fn on_disk(&self) -> &HashMap<String, Vec<(Version, PathBuf)>> {
         self.on_disk.get_or_init(|| {
             let mut found: HashMap<_, Vec<_>> = HashMap::new();
-            let folders = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten();
             let home = self.cargo_home.iter();
             let registries = home.flat_map(|home| folders(&home.join("registry/src")));
-            for package in registries.flat_map(|registry| folders(&registry.path())) {
-                if let Some((name, version)) = package.file_name().to_str().and_then(split_version)
-                {
+            for package in registries.flat_map(|registry| folders(&registry)) {
+                let name = package.file_name().and_then(|name| name.to_str());
+                if let Some((name, version)) = name.and_then(split_version) {
                     let versions = found.entry(name.to_string()).or_default();
-                    versions.push((version, package.path()));
+                    versions.push((version, package.clone()));
                 }
             }
             found
@@ -252,7 +822,8 @@ impl Packages {
                     .is_some_and(|short| revision.starts_with(short))
             });
         folders.find_map(|folder| {
-            let files = WalkDir::new(folder.path()).into_iter().flatten();
+            let files = WalkDir::new(folder.path()).sort_by_file_name();
+            let files = files.into_iter().flatten();
             let mut manifests = files.filter(|file| file.file_name() == "Cargo.toml");
             manifests.find_map(|file| {
                 let manifest: PackageName =
@@ -275,7 +846,17 @@ impl Packages {
         if package.context.is_none() {
             return Answer::Unknown;
         }
+        if trail.at_root {
+            return match package.names[Reading::Root as usize].get() {
+                Some(names) => question(names),
+                None => Answer::Needs(vec![(number, Reading::Root)]),
+            };
+        }
         for reading in READINGS {
+            // With the features of the build, what is not there is not there for rustc either.
+            if reading == Reading::AllFeatures && package.is_sure && !package.source.is_guess {
+                break;
+            }
             let alone = package.names[Reading::Alone as usize].get();
             let can_give = match (reading, alone) {
                 (Reading::Alone, _) => Answer::Found(true),
@@ -350,8 +931,13 @@ impl Packages {
         };
         let mut context = context.clone();
         if reading == Reading::AllFeatures
-            && let Ok(Some(all)) = library_context(&package.folder, &AskedFeatures::All)
+            && let Ok(Some(all)) = library_context(
+                &package.source.folder,
+                &AskedFeatures::All,
+                &self.root.folder,
+            )
         {
+            let _ = package.full_script.set(Script::of(Some(&all)));
             context.cfg = all.cfg;
         }
         let mut above = above.to_vec();
@@ -359,6 +945,7 @@ impl Packages {
         let as_dependency = AsDependency {
             number,
             expands_others: reading == Reading::WithOthers,
+            only_root: reading == Reading::Root,
             above,
         };
         let names = read_macros(&context, self, as_dependency);
@@ -373,8 +960,16 @@ pub(crate) struct AsDependency {
     pub(super) number: Number,
     /// Whether it is expanded with the macros of its own dependencies.
     pub(super) expands_others: bool,
+    /// Whether the files of modules are left out, but for those with `#[macro_use]`.
+    pub(super) only_root: bool,
     /// This package and those that wait for it. Cargo refuses a circle, but a manifest can have one.
     pub(super) above: Vec<Number>,
+}
+
+/// What is in a folder.
+fn folders(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
 }
 
 /// `name-1.2.3`. The name can have parts such as `-5`, the version can have `-alpha.1`.
@@ -398,6 +993,9 @@ struct Named {
 struct Lock {
     #[serde(default)]
     package: Vec<Locked>,
+    /// The places in `package` of each name.
+    #[serde(skip)]
+    by_name: HashMap<String, Vec<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -419,6 +1017,34 @@ impl Locked {
 }
 
 impl Lock {
+    fn with_index(mut self) -> Self {
+        for (place, package) in self.package.iter().enumerate() {
+            let places = self.by_name.entry(package.name.clone()).or_default();
+            places.push(place);
+        }
+        self
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = &Locked> {
+        let places = self.by_name.get(name).into_iter().flatten();
+        places.map(|place| &self.package[*place])
+    }
+
+    /// The names and versions of what a package depends on.
+    fn needs_of(&self, name: &str, version: &str) -> Vec<(String, String)> {
+        let mut same = self.named(name).filter(|one| one.version == version);
+        let listed = same.next().into_iter().flat_map(|one| &one.dependencies);
+        let needs = listed.flat_map(|entry| {
+            let mut parts = entry.split(' ');
+            let (name, version) = (parts.next().unwrap_or_default(), parts.next());
+            let named = self.named(name);
+            named.filter(move |one| version.is_none_or(|version| one.version == version))
+        });
+        needs
+            .map(|one| (one.name.clone(), one.version.clone()))
+            .collect()
+    }
+
     /// The version of a dependency. If the file does not have the one that depends on it, it is that of
     /// another project.
     fn find(
@@ -427,10 +1053,8 @@ impl Lock {
         dependent: &Dependent,
         takes: impl Fn(&Version) -> bool,
     ) -> Option<&Locked> {
-        let is_dependent = |package: &&Locked| {
-            package.name == dependent.name && package.version == dependent.version
-        };
-        let dependent = self.package.iter().find(is_dependent)?;
+        let mut same = self.named(dependent.name);
+        let dependent = same.find(|package| package.version == dependent.version)?;
         let listed: BTreeSet<_> = dependent
             .dependencies
             .iter()
@@ -439,7 +1063,7 @@ impl Lock {
                 (parts.next() == Some(name)).then(|| parts.next())
             })
             .collect();
-        let named = self.package.iter().filter(|package| package.name == name);
+        let named = self.named(name);
         let mut listed = named.filter(|package| {
             listed.contains(&None) || listed.contains(&Some(package.version.as_str()))
         });
@@ -467,7 +1091,7 @@ mod tests {
 
     #[test]
     fn the_lock_file_says_which_version_a_package_has() {
-        let lock: Lock = toml::from_str(
+        let lock: Lock = toml::from_str::<Lock>(
             r#"
             [[package]]
             name = "app"
@@ -490,7 +1114,8 @@ mod tests {
             source = "git+https://example.com/only?branch=main#0123456789abcdef"
             "#,
         )
-        .expect("reads");
+        .expect("reads")
+        .with_index();
         let find = |dependent: &str, version: &str, name: &str, asks: &str| {
             let folder = Path::new("");
             let dependent = Dependent {
@@ -529,16 +1154,22 @@ mod tests {
             [[package]]
             name = "bits"
             version = "1.3.2"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
             [[package]]
             name = "bits"
             version = "2.9.1"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
             [[package]]
             name = "far"
             version = "0.1.0"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
         "#;
         std::fs::write(&lock_file, lock).expect("a file");
-        let mut packages = Packages::new(Some(lock_file));
-        packages.cargo_home = Some(home.path().to_path_buf());
+        let root = Root {
+            folder: home.path().to_path_buf(),
+            lock_file: Some(lock_file),
+        };
+        let packages = Packages::new(root, Some(home.path().to_path_buf()));
         let folder = |packages: &Packages, dependent: &str, name: &str, asks: &str| {
             let dependent = Dependent {
                 name: dependent,
@@ -546,19 +1177,58 @@ mod tests {
                 folder: home.path(),
             };
             let spec = DependencySpec::Version(asks.to_string());
-            let folder = packages.folder_of(name, &spec, &dependent)?;
-            Some(folder.file_name()?.to_str()?.to_string())
+            let source = packages.source_of(name, &spec, &dependent)?;
+            let folder = source.folder.file_name()?.to_str()?.to_string();
+            Some((folder, source.is_guess))
         };
-        let bits = |version: &str| Some(format!("bits-{version}"));
+        let bits = |version: &str| Some((format!("bits-{version}"), false));
+        let guess = |version: &str| Some((format!("bits-{version}"), true));
         assert_eq!(folder(&packages, "app", "bits", "1"), bits("1.3.2"));
         assert_eq!(folder(&packages, "app", "bits", "2.0"), bits("2.9.1"));
         // Not in the lock file, so it is of another project.
-        assert_eq!(folder(&packages, "other", "bits", "1"), bits("1.4.0"));
+        assert_eq!(folder(&packages, "other", "bits", "1"), guess("1.4.0"));
         assert_eq!(
             folder(&packages, "other", "bits", ">=1.3, <1.4"),
-            bits("1.3.2")
+            guess("1.3.2")
         );
         assert_eq!(folder(&packages, "other", "bits", "3"), None);
         assert_eq!(folder(&packages, "app", "far", "*"), None);
+    }
+
+    /// Without a lock file nobody knows the features, so `load` is read with all of them too.
+    #[test]
+    fn a_download_with_a_build_script_stays() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+            std::fs::write(path, text).expect("a file");
+        };
+        let load = "home/registry/src/index/load-0.1.0";
+        let package = |name: &str, rest: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")
+        };
+        write(
+            "app/Cargo.toml",
+            &package("app", "[dependencies]\nload = \"0.1\"\n"),
+        );
+        write("app/src/lib.rs", "load::load! {}");
+        write(
+            &format!("{load}/Cargo.toml"),
+            &package("load", "[features]\nmore = []\n"),
+        );
+        write(&format!("{load}/build.rs"), "fn main() {}");
+        write(&format!("{load}/.cargo-ok"), "");
+        let library = "#[cfg(feature = \"more\")]\n#[macro_export]\nmacro_rules! load { () => {} }";
+        write(&format!("{load}/src/lib.rs"), library);
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        crate::parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+        let kept = known.kept.lock().expect("no panic").pop();
+        let kept = kept
+            .and_then(Packages::still_valid)
+            .expect("nothing has changed");
+        let load = kept.get(0);
+        assert!(load.names[Reading::AllFeatures as usize].get().is_some());
+        assert!(load.script.told.is_some());
     }
 }

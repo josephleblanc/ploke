@@ -1,7 +1,11 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
+};
 
 use crate::{Database, DbError};
-use ploke_core::RetrievalScope;
+use ploke_core::{RetrievalScope, panics::panic_text};
 
 use super::{Bm25Indexer, DocData, DocMeta};
 use tokio::sync::{mpsc, oneshot};
@@ -52,6 +56,23 @@ pub enum Bm25Cmd {
     },
 }
 
+/// A panic is an error too, so that the service stays, with the index from before.
+fn rebuild(db: &Database, snippets: &HashMap<Uuid, String>) -> Result<Bm25Indexer, DbError> {
+    let rebuild = || {
+        #[cfg(test)]
+        if snippets.values().any(|text| text == "planted panic") {
+            panic!("planted: in the keyword index");
+        }
+        Bm25Indexer::rebuild_from_db(db, snippets)
+    };
+    catch_unwind(AssertUnwindSafe(rebuild)).unwrap_or_else(|payload| {
+        let text = panic_text(&*payload);
+        Err(DbError::QueryExecution(format!(
+            "a fault in ploke while the keyword index was made: {text}"
+        )))
+    })
+}
+
 /// Start the BM25 actor with a given avgdl parameter.
 /// Returns an mpsc::Sender<Bm25Cmd> handle for issuing commands.
 pub fn start(db: Arc<Database>, avgdl: f32) -> Result<mpsc::Sender<Bm25Cmd>, DbError> {
@@ -94,7 +115,7 @@ pub fn start(db: Arc<Database>, avgdl: f32) -> Result<mpsc::Sender<Bm25Cmd>, DbE
                 Bm25Cmd::Rebuild { snippets } => {
                     tracing::info!("BM25 Rebuild: starting rebuild from database");
                     // status = Bm25Status::Building;
-                    match Bm25Indexer::rebuild_from_db(db.as_ref(), &snippets) {
+                    match rebuild(db.as_ref(), &snippets) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;
@@ -260,7 +281,7 @@ pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
                 Bm25Cmd::Rebuild { snippets } => {
                     tracing::info!("BM25 Rebuild: starting rebuild from database");
                     // status = Bm25Status::Building;
-                    match Bm25Indexer::rebuild_from_db(db.as_ref(), &snippets) {
+                    match rebuild(db.as_ref(), &snippets) {
                         Ok(new_indexer) => {
                             let docs = new_indexer.doc_count();
                             indexer = new_indexer;
@@ -355,4 +376,28 @@ pub fn start_rebuilt(db: Arc<Database>) -> Result<mpsc::Sender<Bm25Cmd>, DbError
     });
 
     Ok(tx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_panic_in_a_rebuild_is_an_error_and_the_service_stays() {
+        let db = Arc::new(Database::init_with_schema().expect("a database"));
+        let service = start(db, 0.0).expect("the service");
+        for (text, is_built) in [("planted panic", false), ("fn one() {}", true)] {
+            let snippets = HashMap::from([(Uuid::new_v4(), text.to_string())]);
+            let rebuild = Bm25Cmd::Rebuild { snippets };
+            service.send(rebuild).await.expect("the service listens");
+            let (resp, answer) = oneshot::channel();
+            let finalize = Bm25Cmd::FinalizeSeed { resp };
+            service.send(finalize).await.expect("the service listens");
+            let answer = answer.await.expect("an answer");
+            assert_eq!(answer.is_ok(), is_built, "{answer:?}");
+            if let Err(error) = answer {
+                assert!(error.contains("planted: in the keyword index"), "{error}");
+            }
+        }
+    }
 }

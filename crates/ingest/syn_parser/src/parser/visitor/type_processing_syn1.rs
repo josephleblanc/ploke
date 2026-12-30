@@ -30,13 +30,7 @@ pub(crate) fn split_bounds(
     super::type_processing::split_bounds(state, &convert_bounds(bounds))
 }
 
-pub(crate) fn lifetimes_in(
-    bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
-) -> Vec<String> {
-    super::type_processing::lifetimes_in(&convert_bounds(bounds))
-}
-
-fn convert_bounds(
+pub(crate) fn convert_bounds(
     bounds: &syn1::punctuated::Punctuated<syn1::TypeParamBound, syn1::Token![+]>,
 ) -> Punctuated<syn::TypeParamBound, syn::Token![+]> {
     Punctuated::parse_terminated

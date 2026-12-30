@@ -56,6 +56,28 @@ and validated before it is copied or staged.
   The same nine fixtures were made again. A backup made before does not import.
 - 2026-12-29, later: calls of macros and the items that they make are stored (tables `macro_call` and `item_of_call`), and `span` may be empty.
   The same nine fixtures were made again. A backup made before does not import.
+- 2026-12-29, with the table `data_format`: it holds one number for what the stored rows mean (`DATA_FORMAT` in
+  `ploke-transform/src/schema/data_format.rs`), and an import refuses a file with another number or none. This also finds rows
+  that changed their meaning while the columns stayed. A backup made before does not import. The test `the_data_format_is_known`
+  says when they have to be made again.
+- 2026-12-30: `macro_call` got `place` and `type_id`, for calls in types. A backup made before does not import.
+- 2026-12-30: `macro_call` got `outer_span` and `included_file` got `lines`: the line of a file that `include!` brings. A backup made before
+  does not import.
+- 2026-12-30: `macro_call` got `written`, `item_ids` and `inner_ids`, and the table `used_macro` is new. A backup made before does not import.
+- 2026-12-30: `type_use` and `type_contains` got `is_tilde_const`, `function_type` got `param_names` and `variadic_name`, and `macro_type` got
+  `brackets`. `workspace_metadata` got `left_out`, the members that were unloaded. A backup made before does not import. Not made again yet: this is done once after the merge of the two branches.
+- 2026-12-30: `function` and `method` got `is_const`, `is_async`, `is_unsafe`, `is_extern`, `abi`, `is_variadic` and `variadic_name`,
+  `impl` got `is_unsafe`, `trait` got `is_unsafe` and `is_auto`, and the table `unread_item` is new. A backup made before does not
+  import. Not made again yet, as above.
+- 2026-12-30: the table `type_user` takes the place of `type_impl`, and `type_use` has its owner first in the key. A backup made before does
+  not import. Not made again yet, as above.
+- 2026-12-30: `import` got `module_id`, `type_user` also has the users of types that lead to another package, and the table `outside_user` is
+  new. A backup made before does not import.
+- 2026-12-30: the table `included_file` is new, `macro_call` got `included_path` and `build_script` got `out_dir`. A backup made before
+  does not import.
+- 2026-12-30: `macro_call` got `outer_span` and `on_id`, which takes the place of `derives_on`, and `place` also says `Derive` and `Attribute`.
+  `included_file` got `lines`. A backup made before does not import. `fixtures regenerate --typed` stops at the first database that needs an
+  OpenRouter key, so make each `corpus_*_type_graph` with `recreate-backup-db --fixture <id>` and give the dated file its registered name.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

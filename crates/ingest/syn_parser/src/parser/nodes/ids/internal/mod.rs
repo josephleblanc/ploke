@@ -195,7 +195,7 @@
 //!
 //! ```text
 //! OrdinaryTypeRelation ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! TraitTypeRelation    ⊆ TraitRefId           × TraitTypeTargetId
+//! TraitTypeRelation    ⊆ TypeSourceId         × TraitTypeTargetId
 //! ```
 //!
 //! This is the foundation for correct-by-construction graph primitives:
@@ -495,15 +495,16 @@ impl GeneratesAnyNodeId for VisitorState {
 }
 
 impl VisitorState {
-    /// The ID of a macro call. One that another call made belongs to that call.
+    /// The ID of a macro call. `parent`: the call that made this one, or the item that has the derive or attribute. Without one,
+    /// it is the scope.
     pub(in crate::parser) fn macro_call_id(
         &mut self,
         path: &str,
-        outer: Option<MacroCallNodeId>,
+        parent: Option<AnyNodeId>,
         cfgs: &[String],
     ) -> MacroCallNodeId {
         let scope = self.current_primary_defn_scope.last();
-        let parent = outer.map_or_else(|| scope.map(|id| id.base_id()), |id| Some(id.base_id()));
+        let parent = parent.map_or_else(|| scope.map(|id| id.base_id()), |id| Some(id.base_id()));
         let cfgs = crate::parser::visitor::calculate_cfg_hash_bytes(cfgs);
         let id_of = |name: &str| {
             let (kind, module) = (ItemKind::MacroCall, &self.current_module_path);
@@ -536,7 +537,9 @@ impl VisitorState {
         let place = TypePlace {
             crate_namespace: self.crate_namespace,
             file: &self.current_file_path,
-            owner: owner
+            owner: self
+                .type_owner
+                .or(owner)
                 .expect("the module of the file is always a scope")
                 .base_id(),
         };
@@ -1098,6 +1101,16 @@ impl Default for TryFromSelfScopeOwnerError {
     }
 }
 
+/// Error type for failed `AttributeInputId` conversions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, thiserror::Error)]
+#[error("AttributeInputId variant mismatch")]
+pub struct TryFromAttributeInputError;
+
+/// Error type for failed `DeriveInputId` conversions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, thiserror::Error)]
+#[error("DeriveInputId variant mismatch")]
+pub struct TryFromDeriveInputError;
+
 /// Error type for failed `InitializerId` conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, thiserror::Error)]
 #[error("InitializerId variant mismatch")]
@@ -1369,6 +1382,52 @@ define_category_enum!(
         (Static, StaticNodeId, ItemKind::Static),
     ]
 );
+
+define_category_enum!(
+    #[doc = "Represents node IDs of what an attribute macro can be on."]
+    AttributeInputId,
+    TryFromAttributeInputError,
+    ItemKind,
+    [
+        (Function, FunctionNodeId, ItemKind::Function),
+        (Struct, StructNodeId, ItemKind::Struct),
+        (Enum, EnumNodeId, ItemKind::Enum),
+        (Union, UnionNodeId, ItemKind::Union),
+        (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias),
+        (Trait, TraitNodeId, ItemKind::Trait),
+        (Impl, ImplNodeId, ItemKind::Impl),
+        (Const, ConstNodeId, ItemKind::Const),
+        (Static, StaticNodeId, ItemKind::Static),
+        (Macro, MacroNodeId, ItemKind::Macro),
+        (Import, ImportNodeId, ItemKind::Import),
+        (Module, ModuleNodeId, ItemKind::Module),
+        (Method, MethodNodeId, ItemKind::Method),
+        (AssocConst, AssocConstNodeId, ItemKind::AssocConst),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
+    ]
+);
+
+define_category_enum!(
+    #[doc = "Represents node IDs of what a `#[derive(..)]` can be on."]
+    DeriveInputId,
+    TryFromDeriveInputError,
+    ItemKind,
+    [
+        (Struct, StructNodeId, ItemKind::Struct),
+        (Enum, EnumNodeId, ItemKind::Enum),
+        (Union, UnionNodeId, ItemKind::Union),
+    ]
+);
+
+impl From<DeriveInputId> for AttributeInputId {
+    fn from(id: DeriveInputId) -> Self {
+        match id {
+            DeriveInputId::Struct(id) => Self::Struct(id),
+            DeriveInputId::Enum(id) => Self::Enum(id),
+            DeriveInputId::Union(id) => Self::Union(id),
+        }
+    }
+}
 
 impl From<InitializerId> for PrimaryNodeId {
     fn from(id: InitializerId) -> Self {

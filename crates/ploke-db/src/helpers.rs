@@ -10,10 +10,50 @@ use crate::{
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{EmbeddingData, ItemText};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
+
+pub(crate) type Params = BTreeMap<String, DataValue>;
+
+/// The two ways to write a name. `r#match` and `match` are one name for Rust, and the tables have it as the source does.
+pub(crate) fn spellings(name: &str) -> Vec<DataValue> {
+    let bare = name.strip_prefix("r#").unwrap_or(name);
+    match bare.contains('#') {
+        // No name in Rust.
+        true => vec![name.into()],
+        false => vec![bare.into(), format!("r#{bare}").into()],
+    }
+}
+
+/// `module_with_path[id]`: the modules with this path in any crate, however its names are written. Follows the path
+/// name by name, so it reads no other modules.
+///
+/// What the user gives is in the parameters. In the text of a query, Cozo takes a `#` for the start of a comment, even
+/// inside quotes.
+pub(crate) fn module_rules(module_path: &[String]) -> (&'static str, Params) {
+    let (root, inner) = module_path.split_at(module_path.len().min(1));
+    let names = inner.iter().zip(1i64..).flat_map(|(name, depth)| {
+        let row = move |name| DataValue::List(vec![depth.into(), name]);
+        spellings(name).into_iter().map(row)
+    });
+    let root = root.iter().map(|name| name.as_str().into());
+    let params = Params::from([
+        ("root".to_string(), DataValue::List(root.collect())),
+        ("inner_names".to_string(), DataValue::List(names.collect())),
+        ("depth".to_string(), (inner.len() as i64).into()),
+    ]);
+    let rules = r#"
+name_at[depth, name] <- $inner_names
+path_to[namespace, depth, path] := *crate_context{ namespace @ 'NOW' }, depth = 0, path = $root
+path_to[namespace, depth, path] := path_to[namespace, above, outer], depth = above + 1, name_at[depth, name],
+  path = append(outer, name), *module_at{ namespace, path @ 'NOW' }
+module_with_path[id] := path_to[namespace, depth, path], depth == $depth,
+  *module_at{ namespace, path, module_id: id @ 'NOW' }
+"#;
+    (rules, params)
+}
 
 /// `item[id, name, hash, span, file]`: the items with this name inside the module with this path. `file` is
 /// the module of the file. Looks in one file, or in all if there is none given.
@@ -22,28 +62,39 @@ fn item_rules(
     file_path: Option<&Path>,
     module_path: &[String],
     item_name: &str,
-) -> String {
-    // JSON literals escape the values
-    let name = serde_json::json!(item_name);
-    let path = serde_json::json!(module_path);
-    let in_file = file_path.map_or(String::new(), |file| {
-        let file = serde_json::json!(file.to_string_lossy());
-        format!(", file_path == {file}")
+) -> (String, Params) {
+    let (inside, mut params) = inside_rules(file_path, module_path);
+    params.insert("names".to_string(), DataValue::List(spellings(item_name)));
+    let rules = format!(
+        r#"{inside}
+item[id, name, hash, span, file] := inside[id, file],
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name in $names
+"#
+    );
+    (rules, params)
+}
+
+/// `inside[id, file]`: the module with this path, and what is in it.
+pub(crate) fn inside_rules(file_path: Option<&Path>, module_path: &[String]) -> (String, Params) {
+    let (module_rules, mut params) = module_rules(module_path);
+    let in_file = file_path.map_or("", |file| {
+        let file = file.to_string_lossy();
+        params.insert("file_path".to_string(), file.as_ref().into());
+        ", file_path == $file_path"
     });
-    format!(
+    let rules = format!(
         r#"
-# The modules with this path in any crate, and what is around each, up to the module of its file
-within[id, outer] := *crate_context{{ namespace @ 'NOW' }},
-  *module_at{{ namespace, path: {path}, module_id: id @ 'NOW' }}, outer = id
+{module_rules}
+# What is around each of these modules, up to the module of its file
+within[id, outer] := module_with_path[id], outer = id
 within[id, outer] := within[id, inner], *module{{ id: inner, module_id: outer @ 'NOW' }}, outer != null
 inside[id, file] := within[id, file], *file_mod{{ owner_id: file, file_path @ 'NOW' }}{in_file}
 inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
 "#
-    )
+    );
+    (rules, params)
 }
 
 /// Like [`graph_resolve_exact`], and for an item that a macro made its text. Without a file, items at this path
@@ -55,16 +106,16 @@ pub fn find_item_texts(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ItemText>, DbError> {
+    let (item_rules, params) = item_rules(relation, file_path, module_path, item_name);
     let script = format!(
         r#"
-{}
+{item_rules}
 ?[id, name, file_path, file_hash, hash, span, namespace] := item[id, name, hash, span, file],
   *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
 {COMPUTE_ONCE}
-"#,
-        item_rules(relation, file_path, module_path, item_name)
+"#
     );
-    items_with_texts(db, &db.raw_query(&script)?)
+    items_with_texts(db, &db.raw_query_params(&script, params)?)
 }
 
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.
@@ -74,6 +125,8 @@ pub fn find_item_texts(
 /// - file_path: absolute file path (string-equal match)
 /// - module_path: canonical module path segments, including leading "crate", e.g. ["crate","mod","submod"]
 /// - item_name: simple item name at the tail of the canonical path
+///
+/// The names may be written with or without `r#`.
 pub fn graph_resolve_exact(
     db: &Database,
     relation: &str,
@@ -85,6 +138,45 @@ pub fn graph_resolve_exact(
     items.into_iter().map(place_in_file).collect()
 }
 
+/// The database as it is, or as it was.
+#[derive(Clone, Copy)]
+pub(crate) struct Moment<'a> {
+    db: &'a Database,
+    /// Microseconds since 1970.
+    time: Option<i64>,
+}
+
+impl<'a> Moment<'a> {
+    pub fn now(db: &'a Database) -> Self {
+        Self { db, time: None }
+    }
+
+    pub fn at(db: &'a Database, time: i64) -> Self {
+        let time = Some(time);
+        Self { db, time }
+    }
+
+    /// The rows at this time. The script says `@ 'NOW'` for each table.
+    pub fn db(&self) -> &'a Database {
+        self.db
+    }
+
+    pub fn rows(
+        self,
+        script: &str,
+        params: BTreeMap<String, DataValue>,
+    ) -> Result<Vec<Vec<DataValue>>, DbError> {
+        let script = match self.time {
+            Some(time) => script.replace("@ 'NOW'", &format!("@ {time}")).into(),
+            None => std::borrow::Cow::from(script),
+        };
+        let found = self
+            .db
+            .run_script(&script, params, ScriptMutability::Immutable);
+        Ok(found.map_err(|e| DbError::Cozo(e.to_string()))?.rows)
+    }
+}
+
 /// The name of the trait or type that an associated item belongs to, as written between the module
 /// and the item in a path: `Lamp` in `crate::lamps::Lamp::new`.
 pub fn assoc_owner(db: &Database, item_id: Uuid) -> Result<String, DbError> {
@@ -94,21 +186,46 @@ owner[owner_id] := id = $id, *assoc_const{id, owner_id @ 'NOW'}
 owner[owner_id] := id = $id, *assoc_type{id, owner_id @ 'NOW'}
 ?[kind, value] := owner[value], kind = 'owner'
 "#;
-    let (_, owner_id) = one_by_id(db, script, item_id)?;
-    owner_label(db, to_uuid(&owner_id)?)
+    let now = Moment::now(db);
+    let (_, owner_id) = one_by_id(now, script, item_id)?;
+    owner_label(now, to_uuid(&owner_id)?)
 }
 
 /// The name of a trait, or of the type of an impl.
-pub(crate) fn owner_label(db: &Database, owner_id: Uuid) -> Result<String, DbError> {
+pub(crate) fn owner_label(moment: Moment, owner_id: Uuid) -> Result<String, DbError> {
     let script = r#"
 ?[kind, value] := id = $id, *trait{id, name: value @ 'NOW'}, kind = 'trait'
 ?[kind, value] := id = $id, *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
 "#;
-    let (kind, value) = one_by_id(db, script, owner_id)?;
+    let (kind, value) = one_by_id(moment, script, owner_id)?;
     match kind.as_str() {
         "trait" => to_string(&value),
-        _ => type_label(db, to_uuid(&value)?),
+        _ => type_label(moment, to_uuid(&value)?),
     }
+}
+
+/// [`owner_label`] of many, read at once.
+fn owner_labels(
+    moment: Moment,
+    owners: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, String>, DbError> {
+    let script = r#"
+wanted[id] <- $ids
+?[id, name, self_type] := wanted[id], *trait{id, name @ 'NOW'}, self_type = null
+?[id, name, self_type] := wanted[id], *impl{id, self_type @ 'NOW'}, name = null
+"#;
+    let rows = moment.rows(script, Database::ids_param(owners))?;
+    let types = rows.iter().map(|row| &row[2]);
+    let types = types.filter(|id| **id != DataValue::Null).map(to_uuid);
+    let types = type_labels(moment, &types.collect::<Result<_, _>>()?)?;
+    let labels = rows.iter().map(|row| {
+        let label = match &row[2] {
+            DataValue::Null => to_string(&row[1])?,
+            id => types[&to_uuid(id)?].clone(),
+        };
+        Ok((to_uuid(&row[0])?, label))
+    });
+    labels.collect()
 }
 
 /// Found items, with or without a place in a file.
@@ -135,9 +252,29 @@ pub fn keep_items_of<T: HasItemId>(
     owner: &str,
 ) -> Result<Vec<T>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
+    let owner = owner.replace("r#", "");
+    let now = Moment::now(db);
+    let ids: BTreeSet<_> = items.iter().map(HasItemId::item_id).collect();
+    let script = r#"
+wanted[id] <- $ids
+?[id, owner_id] := wanted[id], *method{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_const{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_type{id, owner_id @ 'NOW'}
+"#;
+    let rows = now.rows(script, Database::ids_param(&ids))?;
+    let owners = rows
+        .iter()
+        .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+    let owners = owners.collect::<Result<BTreeMap<_, _>, DbError>>()?;
+    let labels = owner_labels(now, &owners.values().copied().collect())?;
     let mut kept = Vec::new();
     for item in items {
-        if assoc_owner(db, item.item_id())? == owner {
+        let id = item.item_id();
+        let label = owners.get(&id).and_then(|owner| labels.get(owner));
+        let label = label.ok_or_else(|| {
+            DbError::QueryExecution(format!("the associated item {id} has no owner"))
+        })?;
+        if label.replace("r#", "") == owner {
             kept.push(item);
         }
     }
@@ -150,18 +287,15 @@ pub fn keep_modules_at<T: HasItemId>(
     mut items: Vec<T>,
     path: &[String],
 ) -> Result<Vec<T>, DbError> {
-    let script =
-        "wanted[id] <- $ids\n?[id] := wanted[id], *module{id, path @ 'NOW'}, path == $path";
-    let path = path.iter().map(|name| DataValue::from(name.as_str()));
+    let (module_rules, mut params) = module_rules(path);
     let ids = items
         .iter()
         .map(|item| DataValue::List(vec![DataValue::Uuid(UuidWrapper(item.item_id()))]));
-    let params = BTreeMap::from([
-        ("path".to_string(), DataValue::List(path.collect())),
-        ("ids".to_string(), DataValue::List(ids.collect())),
-    ]);
+    params.insert("ids".to_string(), DataValue::List(ids.collect()));
+    let script =
+        format!("{module_rules}\nwanted[id] <- $ids\n?[id] := wanted[id], module_with_path[id]");
     let rows = db
-        .run_script(script, params, ScriptMutability::Immutable)
+        .run_script(&script, params, ScriptMutability::Immutable)
         .map_err(|e| DbError::Cozo(e.to_string()))?
         .rows;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
@@ -170,55 +304,102 @@ pub fn keep_modules_at<T: HasItemId>(
     Ok(items)
 }
 
-/// A type as text, without lifetimes, generic arguments or the path in front of its name.
-fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
+/// [`type_labels`] of one type.
+pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
+    let mut labels = type_labels(moment, &BTreeSet::from([type_id]))?;
+    Ok(labels.remove(&type_id).expect("each has a label"))
+}
+
+/// Types as text, without lifetimes, generic arguments or the path in front of a name.
+///
+/// All types are read at once, then all that are directly inside them, and so on.
+pub(crate) fn type_labels(
+    moment: Moment,
+    ids: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, String>, DbError> {
     let script = r#"
-?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
-?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
-?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
-?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
-?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
-?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
-?[kind, value] := type_id = $id, *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
-?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
-?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
+wanted[id] <- $ids
+?[id, kind, value] := wanted[id], *named_type{type_id: id, path: value @ 'NOW'}, kind = 'named'
+?[id, kind, value] := wanted[id], *reference_type{type_id: id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[id, kind, value] := wanted[id], *reference_type{type_id: id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[id, kind, value] := wanted[id], *raw_pointer_type{type_id: id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[id, kind, value] := wanted[id], *raw_pointer_type{type_id: id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
+?[id, kind, value] := wanted[id], *paren_type{type_id: id, inner_type: value @ 'NOW'}, kind = ''
+?[id, kind, value] := wanted[id], *slice_type{type_id: id, element_type: value @ 'NOW'}, kind = 'slice'
+?[id, kind, value] := wanted[id], *array_type{type_id: id, element_type: value @ 'NOW'}, kind = 'array'
+?[id, kind, value] := wanted[id], *tuple_type{type_id: id, element_types: value @ 'NOW'}, kind = 'tuple'
+?[id, kind, value] := wanted[id], *trait_object_type{type_id: id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
+?[id, kind, value] := wanted[id], *trait_ref_type{type_id: id, path: value @ 'NOW'}, kind = 'named'
+?[id, kind, value] := wanted[id], *function_type{type_id: id @ 'NOW'}, kind = 'fn', value = null
+?[id, kind, value] := wanted[id], *never_type{type_id: id @ 'NOW'}, kind = 'never', value = null
+?[id, kind, value] := wanted[id], *macro_type{type_id: id, name: value @ 'NOW'}, kind = 'macro'
 "#;
-    let (kind, value) = one_by_id(db, script, type_id)?;
+    let mut types = BTreeMap::new();
+    let mut wanted = ids.clone();
+    while !wanted.is_empty() {
+        let mut inside = BTreeSet::new();
+        for row in moment.rows(script, Database::ids_param(&wanted))? {
+            let (id, kind) = (to_uuid(&row[0])?, to_string(&row[1])?);
+            match (kind.as_str(), &row[2]) {
+                ("named" | "fn" | "never" | "macro", _) => {}
+                (_, DataValue::List(ids)) => {
+                    inside.extend(ids.iter().map(to_uuid).collect::<Result<Vec<_>, _>>()?);
+                }
+                (_, id) => {
+                    inside.insert(to_uuid(id)?);
+                }
+            }
+            if types.insert(id, (kind, row[2].clone())).is_some() {
+                return Err(DbError::QueryExecution(format!(
+                    "expected one row for {id}, found more"
+                )));
+            }
+        }
+        if let Some(id) = wanted.iter().find(|id| !types.contains_key(id)) {
+            return Err(DbError::QueryExecution(format!(
+                "expected one row for {id}, found 0"
+            )));
+        }
+        inside.retain(|id| !types.contains_key(id));
+        wanted = inside;
+    }
+    let labels = ids.iter().map(|id| Ok((*id, label_of(&types, *id)?)));
+    labels.collect()
+}
+
+/// The label of one of `types`, which has the kind and value of each type and of all inside it.
+fn label_of(types: &BTreeMap<Uuid, (String, DataValue)>, id: Uuid) -> Result<String, DbError> {
+    let (kind, value) = &types[&id];
+    let inner = || label_of(types, to_uuid(value)?);
     let labels = |separator: &str| -> Result<String, DbError> {
         let ids = value.get_slice().unwrap_or(&[]).iter();
-        let labels = ids.map(|id| type_label(db, to_uuid(id)?));
+        let labels = ids.map(|id| label_of(types, to_uuid(id)?));
         Ok(labels.collect::<Result<Vec<_>, _>>()?.join(separator))
     };
     Ok(match kind.as_str() {
         "named" => {
             let name = value.get_slice().and_then(|path| path.last());
-            to_string(name.ok_or_else(|| {
-                DbError::QueryExecution(format!("type {type_id} has an empty path"))
-            })?)?
+            to_string(
+                name.ok_or_else(|| {
+                    DbError::QueryExecution(format!("type {id} has an empty path"))
+                })?,
+            )?
         }
-        "slice" => format!("[{}]", type_label(db, to_uuid(&value)?)?),
-        "array" => format!("[{}; _]", type_label(db, to_uuid(&value)?)?),
+        "slice" => format!("[{}]", inner()?),
+        "array" => format!("[{}; _]", inner()?),
         "tuple" => format!("({})", labels(", ")?),
         "dyn" => format!("dyn {}", labels(" + ")?),
         "fn" => "fn(_)".to_string(),
         "never" => "!".to_string(),
-        "macro" => format!("{}!", to_string(&value)?),
-        prefix => format!("{prefix}{}", type_label(db, to_uuid(&value)?)?),
+        "macro" => format!("{}!", to_string(value)?),
+        prefix => format!("{prefix}{}", inner()?),
     })
 }
 
 /// Runs a query for `$id` that must give exactly one `[kind, value]` row.
-fn one_by_id(db: &Database, script: &str, id: Uuid) -> Result<(String, DataValue), DbError> {
+fn one_by_id(moment: Moment, script: &str, id: Uuid) -> Result<(String, DataValue), DbError> {
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))]);
-    let rows = db
-        .run_script(script, params, ScriptMutability::Immutable)
-        .map_err(|e| DbError::Cozo(e.to_string()))?
-        .rows;
+    let rows = moment.rows(script, params)?;
     match rows.as_slice() {
         [row] => Ok((to_string(&row[0])?, row[1].clone())),
         _ => Err(DbError::QueryExecution(format!(
@@ -248,7 +429,7 @@ pub fn graph_resolve_edges(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
-    let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
+    let (item_rules, params) = item_rules(relation, Some(file_path), module_path, item_name);
     let mut kinds = NodeType::primary_and_assoc_nodes().into_iter();
     let kind = kinds.find(|kind| kind.relation_str() == relation);
     let kind = kind.ok_or_else(|| {
@@ -301,7 +482,7 @@ node_with_context[id, name, canon_path, file_path] := wanted[id],
 "#
     );
 
-    let qr = db.raw_query(&script)?;
+    let qr = db.raw_query_params(&script, params)?;
     tracing::debug!(
         headers = ?qr.headers,
         rows_len = qr.rows.len(),

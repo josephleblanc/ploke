@@ -89,6 +89,95 @@ impl Indexed {
         indexed
     }
 
+    /// Indexes a package whose build script writes `made` to the file `made.rs`. Cargo runs it, since ploke does not.
+    pub(crate) async fn with_build_script(library: &str, made: &str) -> Self {
+        let package = tempfile::tempdir().expect("temp package");
+        let root = std::fs::canonicalize(package.path()).expect("canonical root");
+        let script = format!(
+            "fn main() {{ let out = std::env::var(\"OUT_DIR\").unwrap(); \
+             std::fs::write(out + \"/made.rs\", {made:?}).unwrap(); }}"
+        );
+        let manifest = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        std::fs::create_dir(root.join("src")).expect("create src");
+        for (file, text) in [
+            ("Cargo.toml", manifest),
+            ("build.rs", &script),
+            ("src/lib.rs", library),
+        ] {
+            std::fs::write(root.join(file), text).expect("write file");
+        }
+        let mut cargo = std::process::Command::new("cargo");
+        let done = cargo
+            .arg("check")
+            .current_dir(&root)
+            .output()
+            .expect("cargo runs");
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("src/lib.rs"),
+            package: Arc::new(package),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
+    /// Indexes a workspace with the packages `lamps_pkg` and `house`, which depends on it.
+    pub(crate) async fn workspace(lamps: &str, house: &str) -> Self {
+        Self::workspace_with(lamps, house, "", &[]).await
+    }
+
+    /// With more lines for the dependencies of `house`, and more files.
+    pub(crate) async fn workspace_with(
+        lamps: &str,
+        house: &str,
+        needs_too: &str,
+        files: &[(&str, &str)],
+    ) -> Self {
+        let needs =
+            format!("[dependencies]\nlamps_pkg = {{ path = \"../lamps_pkg\" }}\n{needs_too}");
+        let members = [("lamps_pkg", "", lamps), ("house", needs.as_str(), house)];
+        Self::members_with(&members, files).await
+    }
+
+    /// Indexes a workspace with these packages: name, dependencies, and `lib.rs`. `source_file` is that of the first.
+    pub(crate) async fn members(members: &[(&str, &str, &str)]) -> Self {
+        Self::members_with(members, &[]).await
+    }
+
+    async fn members_with(members: &[(&str, &str, &str)], files: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().expect("temp workspace");
+        let root = std::fs::canonicalize(folder.path()).expect("canonical root");
+        let names: Vec<_> = members.iter().map(|(name, ..)| name).collect();
+        let shared = format!("[workspace]\nresolver = \"2\"\nmembers = {names:?}\n");
+        std::fs::write(root.join("Cargo.toml"), shared).expect("write manifest");
+        for (name, needs, source) in members {
+            let folder = root.join(name);
+            let manifest = format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{needs}"
+            );
+            std::fs::create_dir_all(folder.join("src")).expect("folders");
+            std::fs::write(folder.join("Cargo.toml"), manifest).expect("write manifest");
+            std::fs::write(folder.join("src/lib.rs"), source).expect("write source");
+        }
+        for (file, text) in files {
+            std::fs::write(root.join(file), text).expect("write file");
+        }
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join(members[0].0).join("src/lib.rs"),
+            package: Arc::new(folder),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
     /// The same package with an empty database.
     pub(crate) fn with_new_state(&self) -> Self {
         Self {
@@ -99,14 +188,27 @@ impl Indexed {
         }
     }
 
+    /// This state with the files of another package.
+    pub(crate) fn with_package_of(&self, other: &Self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            event_bus: Arc::clone(&self.event_bus),
+            source_file: other.source_file.clone(),
+            package: Arc::clone(&other.package),
+        }
+    }
+
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 
     /// The names of the items keyword search returns, without falling back to dense search.
-    async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
+    pub(crate) async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
         let rag = self.state.rag.as_ref().expect("rag service");
         let hits = rag
             .search_bm25_strict(query, 10, scope)
@@ -346,8 +448,10 @@ async fn items_of_a_macro_call_are_found_and_shown() {
     let budget = TokenBudget::default();
     let context = rag.get_context("zanzibar", 5, &budget, &strategy, everywhere);
     let parts = context.await.expect("context").parts;
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].canon_path.as_ref(), "crate::Floor::glow");
+    let paths: Vec<_> = parts.iter().map(|part| part.canon_path.as_ref()).collect();
+    // The second one is there for its type
+    assert_eq!(paths, ["crate::Floor::glow", "crate::Floor"]);
+    assert!(parts[0].type_context.is_none() && parts[1].type_context.is_some());
     let note = "// Made by `lamps!` in line 13 of this file.";
     let text = &parts[0].text;
     assert!(
@@ -441,4 +545,76 @@ async fn lookup_accepts_the_path_that_search_shows() {
     assert!(found.contains("tungsten") && found.contains("crate::Lamp::glow"));
     assert!(lookup("crate").await.is_ok());
     lookup("crate::Torch").await.expect_err("no such type");
+}
+
+/// `zanzibar` is only in `shine`. The other items are related to it by their types.
+pub(crate) const SHOP: &str = r#"
+pub struct Bulb;
+
+macro_rules! lamp {
+    ($name:ident) => {
+        pub struct $name { pub bulb: Bulb }
+        impl $name { pub fn dim(&self) {} }
+    };
+}
+lamp! { Desk }
+
+pub fn shine(lamp: &Desk) -> &'static str { "zanzibar" }
+pub fn sell(lamps: Vec<Desk>) {}
+pub fn apart() {}
+"#;
+
+/// The app makes its search service before anything is indexed or loaded.
+#[tokio::test]
+async fn related_items_are_shown_after_indexing_and_loading() {
+    let indexed = Indexed::with_files(&[("lib.rs", SHOP)]).await;
+    let loaded = indexed.with_new_state();
+    let rag = |indexed: &Indexed| indexed.state.rag.clone().expect("rag service");
+
+    let gap = rag(&loaded).type_context_gap().expect("the types");
+    let reason = gap.expect("nothing is loaded yet").to_string();
+    assert!(reason.contains("holds no types"), "{reason}");
+
+    let file = tempfile::tempdir().expect("temp folder");
+    let file = file.path().join("lamps.sqlite");
+    indexed.state.db.backup_db(&file).expect("saved");
+    let import = loaded.state.db.import_backup_with_embeddings(&file);
+    import.expect("loaded");
+    let keywords = rag(&loaded);
+    keywords.bm25_rebuild().await.expect("keywords");
+    let wait = keywords.bm25_status_with_timeout(Duration::from_secs(60));
+    wait.await.expect("the keyword index");
+
+    // `dim` has it in `&self`, `sell` in `Vec<Desk>`
+    let expected = [
+        "crate::shine: found",
+        "crate::Desk: UsesTypeNested of shine",
+        "crate::Desk::dim: UsesTypeNested of shine",
+        "crate::sell: UsesTypeNested of shine",
+    ];
+    for state in [&indexed, &loaded] {
+        let rag = rag(state);
+        assert!(rag.type_context_gap().expect("the types").is_none());
+        assert_eq!(shown(&rag).await, expected);
+    }
+}
+
+/// What a search for `zanzibar` shows, and why. The related items are sorted, since those of one score come by their IDs.
+pub(crate) async fn shown(rag: &RagService) -> Vec<String> {
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let everywhere = RetrievalScope::LoadedWorkspace;
+    let budget = TokenBudget::default();
+    let context = rag.get_context("zanzibar", 5, &budget, &strategy, everywhere);
+    let parts = context.await.expect("context").parts;
+    let first = parts.first().map(|part| part.id);
+    let lines = parts.iter().map(|part| {
+        let why = part.type_context.map_or("found".to_string(), |why| {
+            assert_eq!(Some(why.seed_id), first);
+            format!("{} of shine", why.relation.to_static_str())
+        });
+        format!("{}: {why}", part.canon_path.as_ref())
+    });
+    let mut lines: Vec<_> = lines.collect();
+    lines[1..].sort();
+    lines
 }

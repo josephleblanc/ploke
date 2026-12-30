@@ -69,6 +69,7 @@
 //! OrdinaryTypeTargetId =
 //!     OrdinaryTypeDefId
 //!   ∪ TypeGenericParamNodeId
+//!   ∪ AssocTypeNodeId
 //!
 //! TraitTypeTargetId = TraitNodeId
 //! ```
@@ -77,7 +78,7 @@
 //!
 //! ```text
 //! Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! Trait    ⊆ TraitRefId           × TraitTypeTargetId
+//! Trait    ⊆ TypeSourceId         × TraitTypeTargetId
 //! ```
 //!
 //! Some useful subset consequences are encoded directly in conversion APIs:
@@ -123,10 +124,11 @@
 //! the endpoint sets.
 
 use super::{
-    AnyNodeId, AnyTypedId, ArrayTypeId, CategoricalTypedId, EnumNodeId, FunctionTypeId,
-    ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId, NeverTypeId, ParenTypeId,
-    RawPointerTypeId, ReferenceTypeId, SliceTypeId, StructNodeId, TraitNodeId, TraitObjectTypeId,
-    TraitRefId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId, UnionNodeId,
+    AnyNodeId, AnyTypedId, ArrayTypeId, AssocTypeNodeId, CategoricalTypedId, EnumNodeId,
+    FunctionTypeId, ImplTraitTypeId, InferredTypeId, MacroTypeId, NamedTypeId, NeverTypeId,
+    ParenTypeId, RawPointerTypeId, ReferenceTypeId, SliceTypeId, StructNodeId, TraitNodeId,
+    TraitObjectTypeId, TraitRefId, TupleTypeId, TypeAliasNodeId, TypeGenericParamNodeId,
+    UnionNodeId,
 };
 use crate::parser::nodes::ids::StructuralTypeId;
 use ploke_core::{IdTrait, ItemKind, TypeId};
@@ -750,6 +752,16 @@ impl From<OrdinaryTypeSourceId> for TypeSourceId {
     }
 }
 
+impl From<TypeSourceId> for AnyTypeId {
+    #[inline]
+    fn from(id: TypeSourceId) -> Self {
+        match id {
+            TypeSourceId::Named(id) => AnyTypeId::Named(id),
+            TypeSourceId::TraitRef(id) => AnyTypeId::TraitRef(id),
+        }
+    }
+}
+
 impl From<OrdinaryTypeSourceId> for AnyTypeId {
     #[inline]
     fn from(id: OrdinaryTypeSourceId) -> Self {
@@ -820,8 +832,8 @@ define_node_type_target_family!(
     /// Node-ID family for ordinary type-position targets.
     ///
     /// This covers the code-graph nodes that are structurally valid targets for
-    /// plain named type use-sites. Semantic-only targets like builtins or `Self`
-    /// are intentionally left out of this family because they are not node IDs.
+    /// plain named type use-sites, and the associated types that `T::Out` can name.
+    /// Semantic-only targets like builtins or `Self` are intentionally left out of this family because they are not node IDs.
     OrdinaryTypeTargetId,
     TryFromOrdinaryTypeTargetError,
     [
@@ -830,6 +842,7 @@ define_node_type_target_family!(
         (Union, UnionNodeId, ItemKind::Union),
         (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias),
         (GenericParam, TypeGenericParamNodeId, ItemKind::GenericParam),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
     ]
 );
 

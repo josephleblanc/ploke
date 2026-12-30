@@ -1,6 +1,6 @@
 # ploke compared with rustc
 
-`cargo xtask compare-rustc` lists, for 12 pinned crates, how many items ploke has and how many rustc sees. `--list <name-version>` prints each difference.
+`cargo xtask compare-rustc` lists, for 12 pinned crates, how many items ploke has and how many rustc sees. `--list <name-version>` prints each difference. `--signatures` and `--links` compare more than names: see [merge-values.md](merge-values.md).
 It takes about 8 seconds and compiles nothing, because rustc's side is saved in `tests/rustc_items/`.
 
 **What is compared:** the library with its default features, after macro expansion and `cfg`. Modules, functions, types, traits, impls, consts, statics, macros and associated items, each by
@@ -58,8 +58,29 @@ Since step 9 the comparison also looks into `const _: () = { .. }`, where macros
 | thiserror-2.0.18 | 42 | 41 | 41 | 1 | 1 | 0 |
 | tokio-1.52.3 | 546 | 366 | 481 | 117 | 4 | 0 |
 
+With what build scripts told Cargo (2026-12-30, see `discovery/build_script.rs`), `rustix` has 999, `anyhow` 254 and `thiserror` 42 items: nothing missing, nothing extra. The comparison lets Cargo check a copy of these packages first, since ploke reads only what is saved.
+
 What is left: `rustix` needs the `cfg`s of its build script; all it lacks is in or behind `backend`. `itertools` has `(A, ignore_ident!(B, A))` as the type of impls, so the same 106 items are missing under one name and extra under another (calls in types, step 12).
 `reqwest` has all that rustc has, with what `pin_project!` of its dependency makes; its extra items are in `h3_client`, whose file starts with `#![cfg(feature = "http3")]` (files under such a condition are parked). `tokio` and `rayon-core` lack only what `thread_local!` makes (step 10).
+
+## With built-in derives, 2026-12-30
+
+After step 10, for the nine built-in derives. "Derived" is as above. "Missing" and "extra" are as before, but `reqwest` has 94 extra: 10 derived impls on types of `h3_client`.
+
+| Crate | derived, missing before | now |
+|---|---|---|
+| anyhow-1.0.100 | 4 | 0 |
+| hyper-1.7.0 | 18 | 0 |
+| indexmap-2.14.0 | 42 | 7 |
+| itertools-0.14.0 | 277 | 8 |
+| petgraph-0.8.3 | 640 | 49 |
+| rayon-core-1.13.0 | 64 | 8 |
+| reqwest-0.13.3 | 131 | 9 |
+| rustix-1.1.2 | 111 | 97 |
+| semver-1.0.27 | 77 | 14 |
+| tokio-1.52.3 | 61 | 5 |
+
+What is left is `StructuralPartialEq`, `TrivialClone` and the hidden method in `Eq`, which only the compiler uses, and in `rustix` also derives on types that are missing themselves.
 
 ## Why
 
@@ -73,3 +94,8 @@ What is left: `rustix` needs the `cfg`s of its build script; all it lacks is in 
 
 `semver` has no differences apart from derived code. In no crate did an item that is written plainly in an active file go missing for another reason that I found, but I read the lists of the large
 crates only in part.
+
+## With calls in types, 2026-12-30
+
+`itertools-0.14.0` loses its 106 missing and 106 extra items: rustc and ploke both have `(A, A)` now. No other count of the 12 packages changed by this.
+Signatures that differ (`--signatures`): `syn` 71 → 0, `reqwest` 28 → 7 (another version of `pin-project-lite` in the saved list), `itertools` 11 → 12, all `count_ident!(..)` in the length of an array. The twelfth is in an impl that had another name before.

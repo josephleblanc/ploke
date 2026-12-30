@@ -1,10 +1,12 @@
+use cargo_toml::Edition;
+
 use crate::parser::graph::PrimaryNodes;
 use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{GraphIndex, ModuleNames, UnresolvedImport};
+use super::unresolved::{GraphIndex, Importable, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -12,19 +14,19 @@ use crate::parser::nodes::ImplNodeId;
 
 impl LogDataStructure for ModuleTree {}
 impl RelationIndexer for ModuleTree {
-    fn relations_by_source(&self) -> &HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_source(&self) -> &FxHashMap<AnyNodeId, Vec<usize>> {
         &self.relations_by_source
     }
 
-    fn relations_by_source_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_source_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>> {
         &mut self.relations_by_source
     }
 
-    fn relations_by_target(&self) -> &HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_target(&self) -> &FxHashMap<AnyNodeId, Vec<usize>> {
         &self.relations_by_target
     }
 
-    fn relations_by_target_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_target_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>> {
         &mut self.relations_by_target
     }
 
@@ -37,7 +39,7 @@ impl RelationIndexer for ModuleTree {
     }
 }
 impl LogTree for ModuleTree {
-    fn modules(&self) -> &HashMap<ModuleNodeId, ModuleNode> {
+    fn modules(&self) -> &FxHashMap<ModuleNodeId, ModuleNode> {
         &self.modules
     }
 
@@ -58,7 +60,7 @@ pub struct ModuleTree {
     // ModuleTree.
     pub(super) root: ModuleNodeId,
     /// Index of all modules in the merged `CodeGraph`, in a HashMap for efficient lookup
-    modules: HashMap<ModuleNodeId, ModuleNode>,
+    modules: FxHashMap<ModuleNodeId, ModuleNode>,
     /// Temporary storage for unresolved imports (e.g. `use` statements)
     pending_imports: Vec<PendingImport>,
     /// Temporary storage for unresolved exports (e.g. `pub use` statements).
@@ -68,31 +70,33 @@ pub struct ModuleTree {
     /// HashMap appropriate for many -> few possible mapping
     /// Contains all `NodeId` items except module declarations due to
     /// path collision with defining module.
-    pub(super) path_index: HashMap<NodePath, AnyNodeId>,
+    pub(super) path_index: FxHashMap<NodePath, AnyNodeId>,
     /// Separate HashMap for module declarations.
     /// Reverse lookup, but can't be in the same HashMap as the modules that define them, since
     /// they both have the same `path`. This should be the only case in which two items have the
     /// same path.
-    pub(super) decl_index: HashMap<NodePath, ModuleNodeId>,
+    pub(super) decl_index: FxHashMap<NodePath, ModuleNodeId>,
     tree_relations: Vec<TreeRelation>,
     /// re-export index for faster lookup during visibility resolution.
-    reexport_index: HashMap<NodePath, ReexportNodeId>,
+    reexport_index: FxHashMap<NodePath, ReexportNodeId>,
     /// Index mapping a source `NodeId` to a list of indices
     /// into the `tree_relations` vector where that ID appears as the source.
     /// Used for efficient lookup of outgoing relations.
-    relations_by_source: HashMap<AnyNodeId, Vec<usize>>,
+    relations_by_source: FxHashMap<AnyNodeId, Vec<usize>>,
     /// Index mapping a target `NodeId` to a list of indices
     /// into the `tree_relations` vector where that ID appears as the target.
     /// Used for efficient lookup of incoming relations.
-    relations_by_target: HashMap<AnyNodeId, Vec<usize>>,
+    relations_by_target: FxHashMap<AnyNodeId, Vec<usize>>,
     /// The module that each glob import reads.
-    glob_modules: HashMap<ImportNodeId, ModuleNodeId>,
+    glob_modules: FxHashMap<ImportNodeId, ModuleNodeId>,
     /// Whether each import has all its links.
     are_imports_settled: bool,
     /// The imports that `link_imports` could not link.
     unresolved_imports: Vec<UnresolvedImport>,
     /// Edition 2015: `use` paths, and paths with `::` in front, start at the root of the crate.
     paths_from_root: bool,
+    /// Editions 2015 and 2018: a trait stands for its trait object, without `dyn`.
+    has_bare_traits: bool,
 }
 
 impl ModuleTree {
@@ -227,6 +231,10 @@ impl ModuleTree {
         self.paths_from_root
     }
 
+    pub(super) fn has_bare_traits(&self) -> bool {
+        self.has_bare_traits
+    }
+
     pub fn unresolved_imports(&self) -> &[UnresolvedImport] {
         &self.unresolved_imports
     }
@@ -235,12 +243,12 @@ impl ModuleTree {
         self.root
     }
 
-    pub fn modules(&self) -> &HashMap<ModuleNodeId, ModuleNode> {
+    pub fn modules(&self) -> &FxHashMap<ModuleNodeId, ModuleNode> {
         &self.modules
     }
 
     /// Returns a reference to the internal path index mapping canonical paths to NodeIds.
-    pub fn path_index(&self) -> &HashMap<NodePath, AnyNodeId> {
+    pub fn path_index(&self) -> &FxHashMap<NodePath, AnyNodeId> {
         // Changed: Return map with AnyNodeId value
         &self.path_index
     }
@@ -263,29 +271,27 @@ impl ModuleTree {
             .unwrap_or(&[]) // Returns &[] if None
     }
 
-    pub fn new_from_root(
-        root: &ModuleNode,
-        edition: cargo_toml::Edition,
-    ) -> Result<Self, ModuleTreeError> {
+    pub fn new_from_root(root: &ModuleNode, edition: Edition) -> Result<Self, ModuleTreeError> {
         let root_id = root.id;
         if !root.is_file_based() {
             return Err(ModuleTreeError::RootModuleNotFileBased(root_id));
         }
         Ok(Self {
             root: root_id,
-            modules: HashMap::new(),
+            modules: FxHashMap::default(),
             pending_imports: vec![],
             pending_exports: Some(vec![]), // Initialize with Some(empty_vec)
-            path_index: HashMap::new(),
-            decl_index: HashMap::new(),
+            path_index: FxHashMap::default(),
+            decl_index: FxHashMap::default(),
             tree_relations: vec![],
-            reexport_index: HashMap::new(),
-            relations_by_source: HashMap::new(),
-            relations_by_target: HashMap::new(),
-            glob_modules: HashMap::new(),
+            reexport_index: FxHashMap::default(),
+            relations_by_source: FxHashMap::default(),
+            relations_by_target: FxHashMap::default(),
+            glob_modules: FxHashMap::default(),
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
-            paths_from_root: edition == cargo_toml::Edition::E2015,
+            paths_from_root: edition == Edition::E2015,
+            has_bare_traits: matches!(edition, Edition::E2015 | Edition::E2018),
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -811,7 +817,7 @@ impl ModuleTree {
     pub(crate) fn link_imports(
         &mut self,
         index: &GraphIndex,
-        library: Option<&ModuleNames>,
+        library: Option<&TypeRelationResolver>,
     ) -> Result<(), SynParserError> {
         let imports = self.pending_imports.iter();
         let imports = imports.map(|import| (import.containing_mod_id(), import.import_node().id));
@@ -819,7 +825,7 @@ impl ModuleTree {
         let exports = exports.map(|export| (export.containing_mod_id(), export.export_node().id));
         let imports: Vec<_> = imports.chain(exports).collect();
 
-        let mut links = HashSet::new();
+        let mut links = FxHashSet::default();
         loop {
             let resolver = TypeRelationResolver::new(index, self, library);
             let (mut found, mut globs) = (Vec::new(), Vec::new());
@@ -833,9 +839,9 @@ impl ModuleTree {
                 {
                     globs.push((*id, read));
                     let items = resolver.glob_targets(*module, import, read)?;
-                    links.extend(items.iter().map(|source| (*source, *id)));
+                    links.extend(items.iter().map(|source| (Importable::Item(*source), *id)));
                     // Modules may read each other with glob imports, and lookups allow for that.
-                    found.extend(items.into_iter().map(|source| (source, *id, true)));
+                    found.extend(items.into_iter().map(|source| (source.into(), *id, true)));
                     continue;
                 }
                 for source in resolver.import_targets(*module, import)? {
@@ -849,7 +855,7 @@ impl ModuleTree {
             for (source, target, is_glob) in found {
                 // Without the item, which may come from a macro, imports can seem to stand for each other.
                 if is_glob || !self.leads_to(source, target) {
-                    self.add_rel(SyntacticRelation::ImportedBy { source, target }.into());
+                    self.add_rel(source.brought_in_by(target).into());
                     links.insert((source, target));
                     is_done = false;
                 }
@@ -860,7 +866,7 @@ impl ModuleTree {
             self.are_imports_settled = is_done;
         }
 
-        let linked: HashSet<_> = links.iter().map(|(_, import)| *import).collect();
+        let linked: FxHashSet<_> = links.iter().map(|(_, import)| *import).collect();
         let resolver = TypeRelationResolver::new(index, self, library);
         let mut unresolved_imports = Vec::new();
         for (module, id) in imports {
@@ -875,7 +881,14 @@ impl ModuleTree {
                     Some(resolver.explain_unlinked(base, import))
                 }
             };
-            unresolved_imports.extend(cause.map(|cause| UnresolvedImport { import: id, cause }));
+            let Some(cause) = cause else {
+                continue;
+            };
+            unresolved_imports.push(UnresolvedImport {
+                import: id,
+                cause,
+                outside: resolver.outside_of_import(module, import)?,
+            });
         }
         self.unresolved_imports = unresolved_imports;
         Ok(())
@@ -903,11 +916,11 @@ impl ModuleTree {
     }
 
     /// Whether following the links of `source` arrives at the import `target`.
-    fn leads_to(&self, source: PrimaryNodeId, target: ImportNodeId) -> bool {
+    fn leads_to(&self, source: Importable, target: ImportNodeId) -> bool {
         let mut next = vec![source];
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         while let Some(source) = next.pop() {
-            let PrimaryNodeId::Import(import) = source else {
+            let Importable::Item(PrimaryNodeId::Import(import)) = source else {
                 continue;
             };
             if import == target {
@@ -916,10 +929,7 @@ impl ModuleTree {
             if seen.insert(import) {
                 let id = import.as_any();
                 let links = self.get_iter_relations_to(&id);
-                next.extend(links.filter_map(|link| match link.rel() {
-                    SyntacticRelation::ImportedBy { source, .. } => Some(*source),
-                    _ => None,
-                }));
+                next.extend(links.filter_map(|link| Importable::of_link(link.rel())));
             }
         }
         false
@@ -1014,6 +1024,17 @@ impl ModuleTree {
     ) -> Option<ModuleNodeId> {
         self.get_iter_relations_from(&decl_id.as_any())?
             .find_map(|tr| tr.rel().resolves_to_defn(decl_id))
+    }
+
+    /// The `mod name;` that leads to the file with this module.
+    pub(super) fn declaration_of(&self, module: ModuleNodeId) -> Option<ModuleNodeId> {
+        let id = module.as_any();
+        let mut relations = self.get_iter_relations_to(&id);
+        relations.find_map(|relation| match relation.rel() {
+            SyntacticRelation::ResolvesToDefinition { source, .. }
+            | SyntacticRelation::CustomPath { source, .. } => Some(*source),
+            _ => None,
+        })
     }
 
     /// Finds the parent `ModuleNodeId` of a given `ModuleNodeId`.
@@ -1143,7 +1164,7 @@ impl ModuleTree {
     }
 }
 // Extension trait for Path normalization
-pub(crate) trait PathNormalize {
+pub trait PathNormalize {
     fn normalize(&self) -> PathBuf;
 }
 

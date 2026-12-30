@@ -36,12 +36,18 @@ pub fn compare_union_crate_and_structural_masks(
         .context()
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let (namespace, targets) = (context.namespace, context.targets.clone());
+    let cfg = context.cfg.clone();
 
     let parsed_for_masks = files.graphs.clone();
     let (mut merged, trees) = ParsedCodeGraph::merge_targets(files)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let skipped_targets = std::mem::take(&mut merged.skipped_targets);
-    let parsed = ParsedRows::new()?;
+    let build_script_problem = merged.build_script_problem();
+    let context = merged.crate_context.as_ref();
+    let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
+    let unread_items = merged.graph.unread_items.clone();
+    let unused_files = merged.unused_files();
+    let parsed = ParsedRows::new(db)?;
     write_graph(&parsed, merged, &trees)?;
 
     let mut keys = compilation_units.unwrap_or_else(|| {
@@ -84,7 +90,8 @@ pub fn compare_union_crate_and_structural_masks(
             .merge_for_root(&slice.key.target_root)
             .map_err(|e| TransformError::Transformation(e.to_string()))?;
         let active_cfg = ActiveCfg::from_compilation_unit_key(&slice.key)
-            .map_err(|e| TransformError::Transformation(e.to_string()))?;
+            .map_err(|e| TransformError::Transformation(e.to_string()))?
+            .with_script_of(&cfg);
         let cfg_refined = syn_parser::compilation_unit::filter_structural_slice_by_cfg(
             &merged_for_slice,
             slice,
@@ -92,8 +99,12 @@ pub fn compare_union_crate_and_structural_masks(
         );
         insert_structural_compilation_unit_slice(&parsed, &cfg_refined)?;
     }
-    let mut update = compare_crate(db, parsed)?;
+    let mut update = compare_crate(parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.build_script_problem = build_script_problem;
+    update.change.unread_files = unread_files;
+    update.change.unread_items = unread_items;
+    update.change.unused_files = unused_files;
     Ok(update)
 }
 
@@ -206,7 +217,14 @@ mod tests {
                 "Cargo.toml",
                 "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
             ),
-            ("src/lib.rs", "pub fn product() {}\n"),
+            (
+                "src/lib.rs",
+                "pub fn product() {}\n#[cfg(probed)]\npub fn probed() {}\n",
+            ),
+            (
+                "build.rs",
+                "fn main() { println!(\"cargo:rustc-cfg=probed\"); }\n",
+            ),
             ("tests/good.rs", "mod common;\nfn good() {}\n"),
             ("tests/common/mod.rs", "pub fn help() {}\n"),
             ("tests/bad.rs", "fn broken( {}\n"),
@@ -217,6 +235,13 @@ mod tests {
             std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
             std::fs::write(file, text).expect("source file");
         }
+        let done = std::process::Command::new("cargo")
+            .args(["check", "--offline", "--lib"])
+            .current_dir(dir.path())
+            .env_remove("RUSTFLAGS")
+            .output()
+            .expect("cargo runs");
+        assert!(done.status.success(), "{done:?}");
         let mut parsed =
             syn_parser::try_run_phases_union_for_crate(dir.path()).expect("the package parses");
         let files = parsed.extract_parsed_graphs_for_masks().expect("files");
@@ -248,6 +273,7 @@ mod tests {
         let expected = [
             ("good.rs", "good"),
             ("good.rs", "help"),
+            ("lib.rs", "probed"),
             ("lib.rs", "product"),
         ];
         assert_eq!(

@@ -39,12 +39,15 @@ pub mod assoc_nodes {
 
 pub mod compilation_unit;
 pub mod crate_node;
+pub mod data_format;
 pub mod edges;
 pub mod macro_calls;
 pub mod meta;
+pub mod packages;
 pub mod secondary_nodes;
 pub mod subnode_variants;
 pub mod types;
+pub mod unread_items;
 
 use crate::error::TransformError;
 use assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema};
@@ -53,17 +56,21 @@ use compilation_unit::{
     CompilationUnitEnabledNodeSchema, CompilationUnitMetaSchema, CompilationUnitSchema,
 };
 use cozo::{Db, MemStorage, ScriptMutability};
-use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use crate_node::{BuildScriptSchema, CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use data_format::create_data_format;
 use edges::SyntacticRelationSchema;
-use edges::{TypeContainsSchema, TypeImplSchema, TypeRelationSchema, TypeUseSchema};
+use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema};
 use itertools::Itertools;
-use macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema};
+use macro_calls::{
+    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+};
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
 use subnode_variants::{FileModuleNodeSchema, ModuleAtSchema};
 use syn_parser::utils::LogStyle;
 use types::create_and_insert_types;
+use unread_items::UnreadItemSchema;
 
 // TODO: use lazy_static and SmartString
 // &str for now,
@@ -80,7 +87,7 @@ impl CozoField {
 }
 
 impl CozoField {
-    pub fn st(&self) -> &str {
+    pub fn st(&self) -> &'static str {
         self.st
     }
 
@@ -108,6 +115,9 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     MacroCallSchema::create_and_insert_schema(db)?;
     MacroGapSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
+    UsedMacroSchema::create_and_insert_schema(db)?;
+    IncludedFileSchema::create_and_insert_schema(db)?;
+    UnreadItemSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;
     StructNodeSchema::create_and_insert_schema(db)?;
@@ -130,11 +140,15 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     SyntacticRelationSchema::create_and_insert_schema(db)?;
     TypeRelationSchema::create_and_insert_schema(db)?;
     TypeUseSchema::create_and_insert_schema(db)?;
-    TypeImplSchema::create_and_insert_schema(db)?;
+    TypeUserSchema::create_and_insert_schema(db)?;
     TypeContainsSchema::create_and_insert_schema(db)?;
+
+    // -- between packages --
+    packages::create_package_tables(db)?;
 
     // -- crate_context --
     CrateContextSchema::create_and_insert_schema(db)?;
+    BuildScriptSchema::create_and_insert_schema(db)?;
     CrateIds::create(db)?;
     WorkspaceMetadataSchema::create_and_insert_schema(db)?;
 
@@ -147,6 +161,8 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- bm25_doc_meta --
     Bm25MetaSchema::create_and_insert_schema(db)?;
+
+    create_data_format(db)?;
     Ok(())
 }
 
@@ -225,7 +241,7 @@ macro_rules! define_schema {
                 $($field_name: CozoField { st: stringify!($field_name), dv: $dv }),+
             };
 
-            $(pub fn $field_name(&self) -> &str {
+            $(pub fn $field_name(&self) -> &'static str {
                 self.$field_name.st()
             })*
 

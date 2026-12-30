@@ -1,4 +1,5 @@
 #![allow(unused_mut)]
+mod batch_tests;
 mod unit_tests;
 
 use crate::local::{EmbeddingConfig, LocalEmbedder};
@@ -10,6 +11,8 @@ use crate::{config::CozoConfig, error::truncate_string};
 use cozo::{CallbackOp, DataValue, NamedRows};
 use ploke_core::ItemText;
 use ploke_core::embeddings::EmbeddingSet;
+use ploke_core::panics::panic_text;
+use ploke_db::multi_embedding::db_ext::PendingItem;
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
@@ -17,8 +20,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::Mutex;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use std::vec;
+use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{self, Instant};
 use tracing::{field, info_span, instrument};
 use uuid::Uuid;
@@ -168,6 +172,17 @@ impl CozoBackend {
     }
 
     pub async fn compute_batch(&self, snippets: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
+        // Like a model that gives another vector when it is asked again for the same text
+        #[cfg(test)]
+        if self.endpoint == "mock://uneven" {
+            static ASKED: AtomicUsize = AtomicUsize::new(0);
+            let vector = |text| {
+                let asked = ASKED.fetch_add(1, Ordering::Relaxed);
+                mock_embedding(&format!("{asked} {text}"), self.dimensions)
+            };
+            return Ok(snippets.iter().map(vector).collect());
+        }
+
         if self.endpoint.starts_with("mock://") {
             return Ok(snippets
                 .iter()
@@ -236,6 +251,7 @@ pub enum IndexStatus {
     Cancelled,
 }
 
+/// What a run is to do from its next batch on. It is held in a `watch` channel, so that the last one counts.
 #[derive(Debug, Clone, PartialEq, Copy)]
 pub enum IndexerCommand {
     Pause,
@@ -257,11 +273,18 @@ pub struct IndexerTask {
     /// When `None`, DB fetch size is derived from [`EmbeddingRuntime::snippet_batch_size`].
     pub batch_size_override: Option<usize>,
     pub bm25_tx: Option<mpsc::Sender<bm25_service::Bm25Cmd>>,
-    pub cursors: Mutex<HashMap<NodeType, Uuid>>,
     pub total_processed: AtomicUsize,
+    /// Held during a run. Two at once would embed the same items, and each would take the reports of the other for its
+    /// own. A run keeps it to its end, also if nobody watches it any more.
+    pub turn: Arc<Mutex<()>>,
+    /// How long a run is watched, see [`EmbedError::NoEnd`].
+    pub watch_limit: Duration,
 }
 
-/// Reads the code of every stored item that search covers, except whole files.
+/// The texts that a run embedded, each with an item that has its vector.
+type EmbeddedTexts = HashMap<Uuid, Uuid>;
+
+/// Reads the text of all that word search covers: the code of every item, and the docs of files and impls.
 ///
 /// An item whose file changed since it was stored has no reliable position any more, so it is left out
 /// with a warning.
@@ -300,6 +323,57 @@ pub async fn read_all_snippets(
     Ok(snippets)
 }
 
+/// Reports an error that nobody has reported yet as the end of a run. Without this the user waits for one.
+fn report_failure<E: std::fmt::Display>(
+    reports: &broadcast::Sender<IndexingStatus>,
+    error: E,
+) -> E {
+    let detail = error.to_string();
+    // Fails only if nobody listens
+    let _ = reports.send(IndexingStatus {
+        status: IndexStatus::Failed(detail.clone()),
+        recent_processed: 0,
+        num_not_proc: 0,
+        current_file: None,
+        errors: vec![detail],
+    });
+    error
+}
+
+/// Why a task did not end by itself.
+fn join_text(error: tokio::task::JoinError) -> String {
+    match error.try_into_panic() {
+        Ok(payload) => panic_text(&*payload).to_string(),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Waits while the run is paused. Returns false if it was cancelled, or if nobody is left who could resume it.
+async fn may_go_on(
+    control_rx: &mut watch::Receiver<IndexerCommand>,
+    state: &mut IndexingStatus,
+    progress_tx: &broadcast::Sender<IndexingStatus>,
+) -> Result<bool, EmbedError> {
+    loop {
+        let command = *control_rx.borrow_and_update();
+        let status = match command {
+            IndexerCommand::Pause => IndexStatus::Paused,
+            IndexerCommand::Resume => IndexStatus::Running,
+            IndexerCommand::Cancel => return Ok(false),
+        };
+        if state.status != status {
+            state.status = status;
+            progress_tx.send(state.clone())?;
+        }
+        if command == IndexerCommand::Resume {
+            return Ok(true);
+        }
+        if control_rx.changed().await.is_err() {
+            return Ok(false);
+        }
+    }
+}
+
 impl IndexerTask {
     pub fn new(
         db: Arc<Database>,
@@ -317,8 +391,9 @@ impl IndexerTask {
             cancellation_handle,
             batch_size_override,
             bm25_tx: None,
-            cursors: Mutex::new(HashMap::new()),
             total_processed: AtomicUsize::new(0),
+            turn: Arc::default(),
+            watch_limit: Duration::from_secs(20 * 60),
         }
     }
 
@@ -339,7 +414,7 @@ impl IndexerTask {
         // db_callback: crossbeam_channel::Receiver<Result<(CallbackOp, NamedRows, NamedRows), EmbedError>>
         progress_tx: Arc<broadcast::Sender<IndexingStatus>>,
         mut progress_rx: broadcast::Receiver<IndexingStatus>,
-        control_rx: mpsc::Receiver<IndexerCommand>,
+        control_rx: watch::Receiver<IndexerCommand>,
     ) -> Result<(), ploke_error::Error> {
         time::sleep(Duration::from_secs(2)).await;
         Err(ploke_error::Error::Internal(
@@ -355,28 +430,37 @@ impl IndexerTask {
         workspace_dir: String,
         progress_tx: Arc<broadcast::Sender<IndexingStatus>>,
         mut progress_rx: broadcast::Receiver<IndexingStatus>,
-        control_rx: mpsc::Receiver<IndexerCommand>,
+        control_rx: watch::Receiver<IndexerCommand>,
         callback_handler: std::thread::JoinHandle<Result<(), ploke_db::DbError>>,
         db_callbacks: crossbeam_channel::Receiver<
             Result<(CallbackOp, NamedRows, NamedRows), ploke_db::DbError>,
         >,
         counter: Arc<AtomicUsize>,
         shutdown: crossbeam_channel::Sender<()>,
+        turn: OwnedMutexGuard<()>,
     ) -> Result<(), ploke_error::Error> {
         // let (cancellation_token, cancel_handle) = CancellationToken::new();
         tracing::info!("Starting index_workspace: {}", &workspace_dir);
         let db_clone = Arc::clone(&task.db);
-        ploke_db::create_index_primary(&db_clone)?;
-        let total_count_not_indexed = db_clone.count_unembedded_nonfiles()?;
+        let reports = Arc::clone(&progress_tx);
+        ploke_db::create_index_primary(&db_clone).map_err(|e| report_failure(&reports, e))?;
+        let total_count_not_indexed = db_clone
+            .count_unembedded_nonfiles()
+            .map_err(|e| report_failure(&reports, e))?;
 
-        let mut idx_handle = tokio::spawn(async move { task.run(progress_tx, control_rx).await });
+        let limit = task.watch_limit;
+        // Over when both the run and this are done
+        let _turn = Arc::new(turn);
+        let turn = Arc::clone(&_turn);
+        let mut idx_handle = tokio::spawn(async move {
+            let _turn = turn;
+            task.run(progress_tx, control_rx).await
+        });
 
         let received_completed = AtomicBool::new(false);
         let start = Instant::now();
-        let timeout = Duration::from_secs(1200); // Increased timeout
 
         let callback_closed = AtomicBool::new(false);
-        let all_results = Arc::new(Mutex::new(Vec::new()));
 
         let mut ticker = time::interval(Duration::from_secs(1));
         ticker.tick().await;
@@ -384,8 +468,7 @@ impl IndexerTask {
             match db_callbacks.try_recv() {
                 Ok(c) => match c {
                     Ok((call, new, old)) => {
-                        log_stuff(call, new.clone(), old, Arc::clone(&counter));
-                        all_results.lock().await.push(new.to_owned());
+                        log_stuff(call, new, old, Arc::clone(&counter));
                     }
                     Err(e) => {
                         tracing::debug!("[in IndexerTask.run db_callback | {e}")
@@ -426,8 +509,8 @@ impl IndexerTask {
                                 }
                                 IndexStatus::Idle => {todo!()},
                                 IndexStatus::Running => {},
-                                IndexStatus::Paused => {todo!()},
-                                IndexStatus::Completed => {
+                                IndexStatus::Paused => {},
+                                IndexStatus::Completed | IndexStatus::Cancelled => {
                                     tracing::debug!("Progress: {:?}", status);
                                     received_completed.store(true, std::sync::atomic::Ordering::SeqCst);
                                     if callback_handler.is_finished() {
@@ -441,10 +524,6 @@ impl IndexerTask {
                                         // break;
                                     }
                                 },
-                                IndexStatus::Cancelled => {
-                                    tracing::debug!("Cancelled Task | Progress: {:?}", status);
-                                    break;
-                                },
                             }
                         }
                         Err(e) => {
@@ -454,18 +533,24 @@ impl IndexerTask {
                 }
 
                 res = &mut idx_handle => {
+                    let result = res.unwrap_or_else(|e| Err(EmbedError::JoinFailed(join_text(e))));
+                    if let Err(error) = result {
+                        // The run can have reported it after the look at the reports above
+                        while let Ok(report) = progress_rx.try_recv() {
+                            if matches!(report.status, IndexStatus::Failed(_)) {
+                                return Err(error.into());
+                            }
+                        }
+                        return Err(report_failure(&reports, error).into());
+                    }
                     if callback_handler.is_finished() {
                         callback_closed.store(true, std::sync::atomic::Ordering::Relaxed);
                         tracing::debug!("Callback Handler is Finished: {:?}", callback_handler);
                         callback_handler.join().expect("Callback errror - not finished")?;
-                        break;
                     } else {
                         tracing::warn!("Sending shutdown signal to CallbackManager.");
                         shutdown_callback_manager(&shutdown);
-                        // break;
                     }
-                    let task_result = res.expect("Task panicked");
-                    task_result?; // Propagate any errors
                     break;
                 }
                 // res = &mut idx_handle => {
@@ -479,11 +564,11 @@ impl IndexerTask {
                 }
 
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                    if start.elapsed() > timeout {
-                        panic!("Test timed out without completion signal");
+                    if start.elapsed() > limit {
+                        shutdown_callback_manager(&shutdown);
+                        return Err(EmbedError::NoEnd { limit }.into());
                     }
                 }
-
             }
         }
         if idx_handle.is_finished() {
@@ -495,46 +580,8 @@ impl IndexerTask {
         if !callback_closed.load(std::sync::atomic::Ordering::Relaxed) {
             tracing::warn!("CallbackManager not closed?");
         }
-        let all_pending_rows = db_clone.get_pending_test()?;
-        let total_non_indexed_rows = all_results.lock_owned().await;
-        let mut indexed = Vec::new();
-        let mut not_indexed = Vec::new();
-        total_non_indexed_rows
-            .clone()
-            .into_iter()
-            .flat_map(|nr| nr.rows)
-            .enumerate()
-            .map(|(i, r)| (i, r[0].clone(), r[1].clone(), r[2].clone()))
-            .for_each(|(i, idx, at, name)| {
-                let is_not_indexed = all_pending_rows.rows.iter().any(|r| r[0] == idx);
-                tracing::trace!(
-                    "row {: <2}: {} | {:?} - {} - {: >30}",
-                    i,
-                    is_not_indexed,
-                    at,
-                    name,
-                    idx
-                );
-                let node_data = (i, at, name, idx);
-                if is_not_indexed {
-                    not_indexed.push(node_data);
-                } else {
-                    indexed.push(node_data);
-                }
-            });
-        for (i, at, name, idx) in indexed {
-            tracing::trace!(target: "dbg_rows", "row indexed {: <2} | {:?} - {} - {: >30}", i, at, name, idx);
-        }
-        for (i, at, name, idx) in all_pending_rows
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (i, r[0].clone(), r[1].clone(), r[2].clone()))
-        {
-            tracing::trace!(target: "dbg_rows","row not_indexed {: <2} | {:?} - {} - {: >30}", i, at, name, idx);
-        }
-
-        ploke_db::create_index_primary_with_index(&db_clone)?;
+        ploke_db::create_index_primary_with_index(&db_clone)
+            .map_err(|e| report_failure(&reports, e))?;
 
         let inner = counter.load(std::sync::atomic::Ordering::SeqCst);
         tracing::info!(
@@ -552,7 +599,7 @@ impl IndexerTask {
     pub async fn run(
         &self,
         progress_tx: Arc<broadcast::Sender<IndexingStatus>>,
-        mut control_rx: mpsc::Receiver<IndexerCommand>,
+        mut control_rx: watch::Receiver<IndexerCommand>,
     ) -> Result<(), EmbedError> {
         // Ensure the active embedding set is ready (relations exist) before any batch writes.
         // This is critical for remote embeddings where provider/model/dims differ from defaults.
@@ -578,29 +625,37 @@ impl IndexerTask {
         };
         progress_tx.send(state.clone())?;
 
-        while let Some(batch) = self.next_batch(num_not_proc).await? {
+        // Words need no vectors. So they can be searched during a long run, and after one that fails or is cancelled.
+        if let Err(e) = self.rebuild_keywords().await {
+            tracing::error!("{e}");
+            state.status = IndexStatus::Failed(e.to_string());
+            progress_tx.send(state)?;
+            return Err(e);
+        }
+
+        #[cfg(test)]
+        assert_ne!(
+            self.batch_size_override,
+            Some(usize::MAX),
+            "planted: in a run"
+        );
+
+        let mut pending = self.db.list_pending()?.into_iter();
+        let mut embedded = EmbeddedTexts::new();
+        loop {
+            if !may_go_on(&mut control_rx, &mut state, &progress_tx).await? {
+                tracing::warn!("Indexing cancelled");
+                state.status = IndexStatus::Cancelled;
+                progress_tx.send(state)?;
+                return Ok(());
+            }
+            let Some(batch) = self.next_batch(&mut pending)? else {
+                break;
+            };
             // time::sleep(Duration::from_millis(500)).await;
             // state.recent_processed = 0;
             let node_count = count_tyemb(&batch);
             tracing::trace!("node_count after next_batch: {}", node_count);
-
-            // Check for control commands
-            if let Ok(cmd) = control_rx.try_recv() {
-                match cmd {
-                    IndexerCommand::Pause => state.status = IndexStatus::Paused,
-                    IndexerCommand::Resume => state.status = IndexStatus::Running,
-                    IndexerCommand::Cancel => {
-                        state.status = IndexStatus::Cancelled;
-                        break;
-                    }
-                }
-                progress_tx.send(state.clone())?;
-            }
-
-            if state.status != IndexStatus::Running {
-                // Skip batch processing
-                continue;
-            }
 
             state.current_file = batch
                 .iter()
@@ -609,7 +664,7 @@ impl IndexerTask {
                 .next();
 
             match self
-                .process_batch(batch, |current, num_not_proc| {
+                .embed_batch(batch, &mut embedded, |current, num_not_proc| {
                     tracing::debug!("Indexed {current}/{num_not_proc}")
                 })
                 .await
@@ -671,175 +726,67 @@ impl IndexerTask {
             );
         }
 
-        let total_processed = self.total_processed.load(Ordering::SeqCst);
-        if total_processed >= state.num_not_proc {
-            tracing::debug!(
-                "Indexing completed: {}/{} - recently_processed: {}",
-                total_processed,
-                state.num_not_proc,
-                state.recent_processed,
-            );
-
-            // If BM25 is configured, rebuild it from the stored graph and await the result before
-            // committing completion. Items that were already embedded are missing from the batches
-            // above, and deleted ones have to go.
-            if let Some(tx) = &self.bm25_tx {
-                let (resp_tx, resp_rx) = oneshot::channel::<Result<(), String>>();
-                let snippets = match read_all_snippets(&self.db, &self.io).await {
-                    Ok(snippets) => snippets,
-                    Err(e) => {
-                        state.status = IndexStatus::Failed(e.to_string());
-                        progress_tx.send(state)?;
-                        return Err(e);
-                    }
-                };
-                let sent = async {
-                    tx.send(bm25_service::Bm25Cmd::Rebuild { snippets }).await?;
-                    tx.send(bm25_service::Bm25Cmd::FinalizeSeed { resp: resp_tx })
-                        .await
-                };
-                if let Err(e) = sent.await {
-                    let msg = format!("Failed to send BM25 FinalizeSeed: {}", e);
-                    tracing::error!("{}", &msg);
-                    state.status = IndexStatus::Failed(msg);
-                    progress_tx.send(state)?;
-                    return Err(EmbedError::NotImplemented(
-                        "BM25 FinalizeSeed send failed".into(),
-                    ));
-                }
-                match resp_rx.await {
-                    Ok(Ok(())) => {
-                        tracing::debug!("BM25 FinalizeSeed acknowledged");
-                    }
-                    Ok(Err(err_msg)) => {
-                        let msg = format!("BM25 FinalizeSeed failed: {}", err_msg);
-                        tracing::error!("{}", &msg);
-                        state.status = IndexStatus::Failed(msg);
-                        progress_tx.send(state)?;
-                        return Err(EmbedError::NotImplemented(
-                            "BM25 FinalizeSeed failed".into(),
-                        ));
-                    }
-                    Err(recv_err) => {
-                        let msg = format!("BM25 FinalizeSeed channel closed: {}", recv_err);
-                        tracing::error!("{}", &msg);
-                        state.status = IndexStatus::Failed(msg);
-                        progress_tx.send(state)?;
-                        return Err(EmbedError::NotImplemented(
-                            "BM25 FinalizeSeed channel closed".into(),
-                        ));
-                    }
-                }
-            }
-
-            state.status = IndexStatus::Completed;
-            self.reset_cursors().await;
+        let missing = num_not_proc.saturating_sub(state.recent_processed);
+        if missing > 0 {
+            let detail =
+                format!("{missing} items were deleted while indexing ran; run `/index` again");
+            tracing::warn!("{detail}");
+            state.status = IndexStatus::Failed(detail.clone());
+            state.errors.push(detail.clone());
             progress_tx.send(state)?;
-        } else {
-            tracing::warn!("Indexing cancelled");
-            state.status = IndexStatus::Cancelled;
-            progress_tx.send(state)?;
-        };
+            return Err(EmbedError::State(detail));
+        }
+        state.status = IndexStatus::Completed;
+        progress_tx.send(state)?;
         Ok(())
     }
 
-    pub async fn reset_cursors(&self) {
-        let mut cursors = self.cursors.lock().await;
-        for value in cursors.values_mut() {
-            *value = Uuid::nil();
+    /// Makes the keyword index from the stored graph and waits until it is ready. Does nothing if there is none.
+    ///
+    /// It is made as a whole: a run embeds only what has no vector yet, and items that were deleted have to go.
+    pub async fn rebuild_keywords(&self) -> Result<(), EmbedError> {
+        let Some(tx) = &self.bm25_tx else {
+            return Ok(());
+        };
+        let failed = |detail: String| EmbedError::State(format!("the keyword index: {detail}"));
+        let snippets = read_all_snippets(&self.db, &self.io).await?;
+        let (resp_tx, resp_rx) = oneshot::channel::<Result<(), String>>();
+        for command in [
+            bm25_service::Bm25Cmd::Rebuild { snippets },
+            bm25_service::Bm25Cmd::FinalizeSeed { resp: resp_tx },
+        ] {
+            let sent = tx.send(command).await;
+            sent.map_err(|e| failed(e.to_string()))?;
         }
+        let answer = resp_rx.await.map_err(|e| failed(e.to_string()))?;
+        answer.map_err(failed)
     }
 
-    /// This function next_batch:
-    /// - It locks the `last_id` (an `Arc<Mutex<Option<uuid::Uuid>>>`).
-    /// - Then it calls `db.get_unembedded_node_data(batch_size, *last_id_guard)`.
-    /// - It updates the `last_id` to the last node in the batch (if any).
-    /// - If the cancellation token is cancelled, it returns an error.
-    /// - If the batch is empty, it returns `None`; otherwise, it returns the batch.
-    #[instrument(
-        skip_all,
-        fields(total_counted, num_not_proc, recent_processed, status="Running", batch_size)  // Track key state
-    )]
-    pub(crate) async fn next_batch(
+    /// The next items of `pending` with what is needed to embed them, or `None` at the end.
+    ///
+    /// `pending` belongs to one run. An item is taken from it once, so one that fails or is skipped
+    /// is not asked for again before the next run, which lists what then has no embedding.
+    #[instrument(skip_all)]
+    pub(crate) fn next_batch(
         &self,
-        num_not_proc: usize,
+        pending: &mut vec::IntoIter<PendingItem>,
     ) -> Result<Option<Vec<TypedEmbedData>>, EmbedError> {
-        // ANCHOR: next_batch_primary_nodes
-        tracing::trace!("starting next_batch");
-        let mut batch = Vec::new();
-        let mut total_counted = 0;
-
-        let mut rel_count = 0;
-        for node_type in NodeType::primary_and_assoc_nodes().into_iter() {
-            let fetch_size = std::cmp::min(self.effective_batch_size(), num_not_proc)
-                .saturating_sub(total_counted);
-
-            if fetch_size == 0 {
-                break;
+        loop {
+            let items: Vec<_> = pending.by_ref().take(self.effective_batch_size()).collect();
+            if items.is_empty() {
+                return Ok(None);
             }
-            let cursor = {
-                let cursors_lock = self.cursors.lock().await;
-                *cursors_lock
-                    .get(&node_type)
-                    .or(Some(&Uuid::nil()))
-                    .ok_or_else(|| {
-                        EmbedError::NotImplemented("could not lock cursor".to_string())
-                    })?
-            };
-
-            tracing::trace!(
-                "getting_rel {} with fetch_size = {fetch_size} and cursor {cursor}",
-                node_type.relation_str()
-            );
-            let nodes = self.db.get_rel_with_cursor(node_type, fetch_size, cursor)?;
-            tracing::debug!(
-                target: "ploke-embed::next_batch",
-                rel = %node_type.relation_str(),
-                fetched = nodes.len(),
-                total_counted,
-                fetch_size,
-                cursor = %cursor,
-            );
-
-            if let Some(last_id) = nodes.last_id {
-                tracing::debug!(
-                    "<<< Processing relation {rel_count} relations processed: {} | total_processed before: {:?} >>>",
-                    node_type.relation_str(),
-                    self.total_processed
-                );
-                rel_count += 1;
-                let mut cursors_lock = self.cursors.lock().await;
-                cursors_lock.insert(node_type, last_id);
-
-                let node_count = nodes.len();
-                if node_count > 0 {
-                    total_counted += node_count;
-                    batch.push(nodes);
-                }
-            } else {
-                tracing::trace!(
-                    target: "ploke-embed::next_batch",
-                    "no nodes returned for {rel}",
-                    rel = node_type.relation_str()
-                );
+            let batch = self.db.read_pending(&items)?;
+            // Empty if all of them were deleted since they were listed.
+            if !batch.is_empty() {
+                self.total_processed
+                    .fetch_add(count_tyemb(&batch), Ordering::SeqCst);
+                return Ok(Some(batch));
             }
         }
-
-        self.total_processed
-            .fetch_add(total_counted, Ordering::SeqCst);
-        tracing::debug!(
-            "<<< | total_processed after: {:?} >>>",
-            self.total_processed,
-        );
-        if !batch.is_empty() {
-            Ok(Some(batch))
-        } else {
-            Ok(None)
-        }
-        // ANCHOR_END: next_batch_primary_nodes
     }
 
-    /// Advance the internal batch cursor to `batch_number` and return that batch.
+    /// Returns the batch that a run would process as number `batch_number`.
     ///
     /// `batch_number` is 1-based: `1` returns the first batch, `2` the second, etc.
     pub async fn replay_batch(
@@ -850,20 +797,35 @@ impl IndexerTask {
             return Ok(None);
         }
 
-        let num_not_proc = self.db.count_unembedded_nonfiles()?;
+        let mut pending = self.db.list_pending()?.into_iter();
         for _ in 1..batch_number {
-            if self.next_batch(num_not_proc).await?.is_none() {
+            if self.next_batch(&mut pending)?.is_none() {
                 return Ok(None);
             }
         }
 
-        self.next_batch(num_not_proc).await
+        self.next_batch(&mut pending)
     }
 
-    #[instrument(skip_all, fields(batch_size))]
+    /// Embeds one batch that is not part of a run.
     pub async fn process_batch(
         &self,
         nodes: Vec<TypedEmbedData>,
+        report_progress: impl Fn(usize, usize) + Send + Sync,
+    ) -> Result<(), EmbedError> {
+        self.embed_batch(nodes, &mut EmbeddedTexts::new(), report_progress)
+            .await
+    }
+
+    /// Embeds the items of a batch. The model gets each text once in a run: `embedded` has those that it had.
+    ///
+    /// This saves calls, and it gives items with the same text the same vector, which a model that is asked twice does
+    /// not promise. The vector index has one place for equal vectors.
+    #[instrument(skip_all, fields(batch_size))]
+    async fn embed_batch(
+        &self,
+        nodes: Vec<TypedEmbedData>,
+        embedded: &mut EmbeddedTexts,
         report_progress: impl Fn(usize, usize) + Send + Sync,
     ) -> Result<(), EmbedError> {
         let node_count = count_tyemb(&nodes);
@@ -949,7 +911,26 @@ impl IndexerTask {
 
         let active_set = self.embedding_runtime.current_active_set().ok();
         let runtime_dims = self.embedding_runtime.dimensions().ok();
-        let embed_snippets = valid_snippets.clone();
+        let texts: Vec<Uuid> = valid_snippets
+            .iter()
+            .map(|text| Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()))
+            .collect();
+        let known = texts.iter().filter_map(|text| embedded.get(text)).copied();
+        let stored = self.db.current_vectors(&known.collect())?;
+        let mut vectors: HashMap<Uuid, Vec<f32>> = HashMap::new();
+        for text in &texts {
+            // The item may have been deleted since, and its vector with it
+            if let Some(vector) = embedded.get(text).and_then(|item| stored.get(item)) {
+                vectors.insert(*text, vector.clone());
+            }
+        }
+        let (mut new_texts, mut embed_snippets) = (Vec::new(), Vec::new());
+        for (text, snippet) in texts.iter().zip(&valid_snippets) {
+            if !vectors.contains_key(text) && !new_texts.contains(text) {
+                new_texts.push(*text);
+                embed_snippets.push(snippet.clone());
+            }
+        }
         let embeddings = match self
             .embedding_runtime
             .generate_embeddings_with_cancel(
@@ -981,15 +962,21 @@ impl IndexerTask {
             }
         }
 
-        let updates = valid_data
-            .into_iter()
-            .zip(embeddings)
-            .zip(valid_nodes.into_iter())
-            .map(|((item, embedding), ty)| (item.id(), embedding))
-            .collect();
+        if embeddings.len() != new_texts.len() {
+            return Err(EmbedError::Embedding(format!(
+                "the model gave {} vectors for {} texts",
+                embeddings.len(),
+                new_texts.len()
+            )));
+        }
+        vectors.extend(new_texts.into_iter().zip(embeddings));
+
+        let items = valid_data.iter().map(|item| item.id()).zip(&texts);
+        let updates = items.clone().map(|(id, text)| (id, vectors[text].clone()));
 
         tracing::info!("Updating database... ");
-        self.db.update_embeddings_batch(updates)?;
+        self.db.update_embeddings_batch(updates.collect())?;
+        embedded.extend(items.map(|(id, text)| (*text, id)));
         tracing::info!("Finished processing batch");
         Ok(())
     }
@@ -1062,7 +1049,7 @@ fn log_embedding_failure_context(
             file_path = %data.file_path().display(),
             place = ?match data {
                 ItemText::InFile(item) => Some((item.start_byte, item.end_byte)),
-                ItemText::Made(_) => None,
+                ItemText::Made(_) | ItemText::Docs(_) => None,
             },
             snippet_len = snippet.len(),
             snippet_chars = snippet.chars().count(),

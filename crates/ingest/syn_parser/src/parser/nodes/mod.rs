@@ -16,6 +16,7 @@ mod structs;
 mod traits;
 mod type_alias;
 mod union;
+mod unread;
 // private ids and methods here
 mod ids;
 // ----- ids public re-exports -----
@@ -39,12 +40,13 @@ pub use assoc::{AssocConstNode, AssocTypeNode};
 pub use consts::ConstNode;
 pub use enums::{EnumNode, VariantNode};
 pub use foreign::ForeignType;
-pub use function::{FunctionNode, ParamData};
+pub use function::{Abi, FnHeader, FunctionNode, ParamData, Variadic};
 pub use impls::ImplNode;
 pub use import::{ImportKind, ImportNode};
 pub use item_span::{FileSpan, ItemSpan};
 pub use macros::{
-    CallGap, CallOutcome, GapDetail, MacroCall, MacroCallOwner, MacroKind, MacroNode, ProcMacroKind,
+    CallGap, CallOutcome, CallPlace, GapDetail, IncludedFile, MacroCall, MacroCallOwner, MacroKind,
+    MacroNode, ProcMacroKind, ReadFile, TypeOwner, UsedMacro, WrittenPiece,
 };
 pub use method::MethodNode;
 pub use module::{ModDisc, ModuleKind, ModuleNode};
@@ -53,6 +55,7 @@ pub use structs::{FieldNode, StructNode};
 pub use traits::TraitNode;
 pub use type_alias::TypeAliasNode;
 pub use union::UnionNode;
+pub use unread::{UnreadCause, UnreadItem};
 
 // test structures generated with proc macros:
 // This might be kind of a dirty way to do it, but I just hope it works:
@@ -61,7 +64,7 @@ pub use {
     assoc::{ExpectedAssocConstNode, ExpectedAssocTypeNode},
     consts::ExpectedConstNode,
     enums::{ExpectedEnumNode, ExpectedVariantNode},
-    function::{ExpectedFunctionNode, ExpectedParamData},
+    function::{ExpectedFnHeader, ExpectedFunctionNode, ExpectedParamData, ExpectedVariadic},
     impls::ExpectedImplNode,
     import::ExpectedImportNode,
     macros::ExpectedMacroNode,

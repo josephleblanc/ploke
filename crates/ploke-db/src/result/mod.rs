@@ -340,6 +340,12 @@ impl<'a> Row<'a> {
         T::try_decode(value.clone())
     }
 
+    pub fn value(&self, column: &str) -> Result<&'a DataValue, DbError> {
+        let idx = get_pos(self.headers, column)?;
+        let value = self.row.get(idx);
+        value.ok_or_else(|| DbError::Cozo(format!("Missing column {column}")))
+    }
+
     pub fn data_value(&self, idx: usize) -> Result<&DataValue, DbError> {
         self.row
             .get(idx)

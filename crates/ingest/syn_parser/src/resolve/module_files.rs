@@ -4,22 +4,30 @@
 //! (ADR-005). The real path depends on the declarations that lead to the file. This follows
 //! `mod_file_path` in rustc's `rustc_expand::module`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+
+use fxhash::{FxHashMap, FxHashSet};
 
 use super::{ModuleTreeError, module_tree::PathNormalize};
 use crate::parser::{
     ParsedCodeGraph,
     graph::{CodeGraph, GraphAccess},
-    nodes::{AsAnyNodeId, ModuleNode, ModuleNodeId, NodePath, extract_path_attr_from_node},
+    nodes::{
+        AsAnyNodeId, MacroCall, MacroCallNodeId, ModuleNode, ModuleNodeId, NodePath,
+        extract_path_attr_from_node,
+    },
     relations::SyntacticRelation,
 };
 
 /// The modules that a target reaches from its root file.
 #[derive(Debug, Default)]
 pub(crate) struct ModuleFiles {
+    /// Files that do not parse.
+    unparsed: BTreeSet<PathBuf>,
     /// The path of each module by its declarations, from the root down.
-    paths: HashMap<ModuleNodeId, Vec<String>>,
+    paths: FxHashMap<ModuleNodeId, Vec<String>>,
     /// From each `mod name;` to its file.
     links: Vec<SyntacticRelation>,
 }
@@ -30,6 +38,8 @@ pub(crate) struct Place {
     dir: PathBuf,
     /// `a` for the file `a.rs`: `mod b;` in it is `a/b.rs`, but a `#[path]` starts at `dir`.
     folder: Option<String>,
+    /// The `include!` whose file this is, or is in.
+    include: Option<MacroCallNodeId>,
 }
 
 impl Place {
@@ -40,7 +50,26 @@ impl Place {
         Ok(Self {
             dir: dir.to_path_buf(),
             folder,
+            include: None,
         })
+    }
+
+    /// The place that counts for `module`, which is declared here. In a file that `include!` brings, rustc looks
+    /// beside that file, as if it were a `mod.rs`.
+    pub(crate) fn for_module<'a>(
+        &self,
+        module: &ModuleNode,
+        call_of: impl Fn(MacroCallNodeId) -> Option<&'a MacroCall>,
+    ) -> Result<Self, ModuleTreeError> {
+        let call = module.span.call().and_then(&call_of);
+        let mut around = std::iter::successors(call, |call| call.outer.and_then(&call_of));
+        match around.find_map(|call| Some((call.id, &call.included.as_ref()?.path))) {
+            Some((id, file)) if self.include != Some(id) => Ok(Self {
+                include: Some(id),
+                ..Self::of_file(file, None)?
+            }),
+            _ => Ok(self.clone()),
+        }
     }
 
     fn inside(&self) -> PathBuf {
@@ -56,7 +85,11 @@ impl Place {
             Some(attr) => self.dir.join(attr),
             None => self.inside().join(file_stem(module)),
         };
-        Self { dir, folder: None }
+        Self {
+            dir,
+            folder: None,
+            include: self.include,
+        }
     }
 
     /// The files that `mod name;` can stand for, each with the place of the modules declared in it: the
@@ -83,10 +116,12 @@ fn file_stem(module: &ModuleNode) -> &str {
     module.name.trim_start_matches("r#")
 }
 
-fn children_of(graph: &impl GraphAccess) -> HashMap<ModuleNodeId, Vec<&ModuleNode>> {
+type Children<'a> = FxHashMap<ModuleNodeId, Vec<&'a ModuleNode>>;
+
+fn children_of(graph: &impl GraphAccess) -> Children<'_> {
     let modules = graph.modules().iter();
-    let by_id: HashMap<_, _> = modules.map(|module| (module.id, module)).collect();
-    let mut children: HashMap<_, Vec<_>> = HashMap::new();
+    let by_id: FxHashMap<_, _> = modules.map(|module| (module.id, module)).collect();
+    let mut children: FxHashMap<_, Vec<_>> = FxHashMap::default();
     for relation in graph.relations() {
         if let SyntacticRelation::Contains { source, target } = relation
             && let Ok(target) = ModuleNodeId::try_from(*target)
@@ -116,9 +151,11 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
         (root.id, Place::of_file(path, None)?),
         (root.id, Place::of_file(path, stem)?),
     ];
+    let call_of = |id| file.macro_calls().iter().find(|call| call.id == id);
     let mut files = Vec::new();
     while let Some((parent, place)) = open.pop() {
         for child in children.get(&parent).into_iter().flatten() {
+            let place = place.for_module(child, call_of)?;
             if child.is_inline() {
                 open.push((child.id, place.of_inline(child)));
             } else {
@@ -129,17 +166,86 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
     Ok(files)
 }
 
+/// The modules of some files by file and by the module around them. One serves all targets of a package.
+pub(crate) struct ModuleIndex<'a> {
+    files: Vec<&'a ParsedCodeGraph>,
+    by_file: FxHashMap<PathBuf, &'a ModuleNode>,
+    children: Children<'a>,
+    /// Made when the first module that a macro made is met: few packages have one.
+    calls: OnceCell<FxHashMap<MacroCallNodeId, &'a MacroCall>>,
+}
+
+impl<'a> ModuleIndex<'a> {
+    pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
+        Self::of_files([graph])
+    }
+
+    /// `files`: a merged graph, or files that are not merged yet.
+    fn of_files(files: impl IntoIterator<Item = &'a ParsedCodeGraph>) -> Self {
+        let files: Vec<_> = files.into_iter().collect();
+        let modules = files.iter().flat_map(|file| file.modules());
+        Self {
+            by_file: modules
+                .filter_map(|module| Some((module.file_path()?.normalize(), module)))
+                .collect(),
+            // A link between a module and one in it does not leave the file.
+            children: files.iter().flat_map(|file| children_of(*file)).collect(),
+            calls: OnceCell::new(),
+            files,
+        }
+    }
+
+    fn call(&self, id: MacroCallNodeId) -> Option<&'a MacroCall> {
+        let calls = self.calls.get_or_init(|| {
+            let calls = self.files.iter().flat_map(|file| file.macro_calls());
+            calls.map(|call| (call.id, call)).collect()
+        });
+        calls.get(&id).copied()
+    }
+}
+
 impl ModuleFiles {
+    /// Fails if the root leads to a file that does not parse.
     pub(crate) fn find(
         root: &ModuleNode,
-        graph: &ParsedCodeGraph,
+        index: &ModuleIndex<'_>,
     ) -> Result<Self, ModuleTreeError> {
-        let modules = graph.modules();
-        let by_file: HashMap<PathBuf, &ModuleNode> = modules
-            .iter()
-            .filter_map(|module| Some((module.file_path()?.normalize(), module)))
-            .collect();
-        let children = children_of(graph);
+        let unparsed_in = |path: &Path| {
+            let mut files = index.files.iter();
+            files.find_map(|file| file.unparsed_files.get(path))
+        };
+        let found = Self::walk(root, index, |path| unparsed_in(path).is_some())?;
+        match found.unparsed.first().and_then(|path| unparsed_in(path)) {
+            Some(error) => Err(ModuleTreeError::SynParserError(Box::new(error.clone()))),
+            None => Ok(found),
+        }
+    }
+
+    /// The files that do not parse and that one of the roots leads to. `is_unparsed`: for a path without `..`.
+    pub(crate) fn find_unparsed(
+        roots: &HashSet<&Path>,
+        files: &[ParsedCodeGraph],
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<BTreeSet<PathBuf>, ModuleTreeError> {
+        let index = ModuleIndex::of_files(files);
+        let mut found = BTreeSet::new();
+        for root in roots {
+            // A root that does not parse is an error of its own.
+            if let Some(root) = index.by_file.get(&root.normalize()) {
+                found.extend(Self::walk(root, &index, &is_unparsed)?.unparsed);
+            }
+        }
+        Ok(found)
+    }
+
+    fn walk(
+        root: &ModuleNode,
+        index: &ModuleIndex<'_>,
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<Self, ModuleTreeError> {
+        let ModuleIndex {
+            by_file, children, ..
+        } = index;
 
         let root_file = &root
             .file_path()
@@ -151,6 +257,7 @@ impl ModuleFiles {
         let mut queue = VecDeque::from([(root.id, Place::of_file(root_file, None)?)]);
         while let Some((parent, place)) = queue.pop_front() {
             for child in children.get(&parent).into_iter().flatten() {
+                let place = place.for_module(child, |id| index.call(id))?;
                 let mut path = found.paths[&parent].clone();
                 path.push(child.name.clone());
                 found.paths.insert(child.id, path.clone());
@@ -163,8 +270,9 @@ impl ModuleFiles {
                 let attr = extract_path_attr_from_node(*child);
                 let mut file = None;
                 for (candidate, place) in place.files_of(child)? {
-                    if let Some(error) = graph.unparsed_files.get(&candidate) {
-                        return Err(ModuleTreeError::SynParserError(Box::new(error.clone())));
+                    if is_unparsed(&candidate) {
+                        found.unparsed.insert(candidate);
+                        continue;
                     }
                     match (by_file.get(&candidate), file.take()) {
                         (Some(second), Some((first, _))) => {
@@ -183,7 +291,7 @@ impl ModuleFiles {
                     }
                 }
                 let Some((file, place)) = file else {
-                    tracing::warn!("no file for `mod {};` in `{}`", child.name, path.join("::"));
+                    // `ParsedCodeGraph::merge_targets` lists it.
                     continue;
                 };
                 found.links.push(match attr {
@@ -221,7 +329,11 @@ impl ModuleFiles {
         &self.links
     }
 
-    pub(crate) fn reached(&self) -> HashSet<ModuleNodeId> {
+    pub(crate) fn has(&self, module: ModuleNodeId) -> bool {
+        self.paths.contains_key(&module)
+    }
+
+    pub(crate) fn reached(&self) -> FxHashSet<ModuleNodeId> {
         self.paths.keys().copied().collect()
     }
 }
