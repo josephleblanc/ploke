@@ -1021,6 +1021,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             (_, Some(at)) if !is_open => Some(at),
             _ => None,
         };
+        // An unknown gets no value from the one impl that is known if another can fit too.
+        if chosen.is_some() && is_open {
+            let hidden = self.impls.hidden_impl(ty, of_trait);
+            if hidden.is_some() {
+                add_doubts(&mut doubts, hidden);
+                return Ok(Choice::Maybe(doubts));
+            }
+        }
         if let Some(at) = chosen {
             let one = fitting.swap_remove(at);
             if one.def.is_negative {
@@ -1262,6 +1270,9 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         if impls.of_trait(&of_trait.key, ty).any(is_about) {
             return self.among_impls(ty, of_trait, Vec::new());
+        }
+        if let Some(doubt) = impls.hidden_impl(ty, of_trait) {
+            return Ok(Choice::Maybe(vec![doubt]));
         }
         let parts = match ty {
             Ty::Item(TypeKey::Own(id), args) => {

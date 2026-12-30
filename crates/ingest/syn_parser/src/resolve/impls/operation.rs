@@ -409,6 +409,7 @@ impl<'a> Impls<'a> {
         };
         solver.undo(mark);
         // rustc asks with an unknown for the right side. If one impl is left, it says what the right side has to be.
+        let mut only = None;
         if let Some(other) = other {
             let Arg::Type(open) = solver.new_var_for(&Arg::Type(Ty::Open(None))) else {
                 unreachable!("a type gives a type")
@@ -431,6 +432,10 @@ impl<'a> Impls<'a> {
                 });
             }
             solver.undo(mark);
+            // The only one that is known, but there can be another.
+            if let [id] = self.own_fitting(solver, of, &any)?[..] {
+                only = Some((id, any));
+            }
         }
         if doubts.is_empty() {
             doubts.push(Doubt::NothingFits);
@@ -445,9 +450,12 @@ impl<'a> Impls<'a> {
         if !outside.is_empty() {
             doubts = outside;
         }
-        for id in self.own_fitting(solver, of, &exact)? {
+        let fitting = self.own_fitting(solver, of, &exact)?;
+        let only = only.filter(|_| fitting.is_empty());
+        let fitting = fitting.into_iter().map(|id| (id, exact.clone()));
+        for (id, of_trait) in fitting.chain(only) {
             let by = By::Impl(ImplKey::Own(id));
-            self.call(solver, (of, &exact, named), &by, Vec::new(), running)?;
+            self.call(solver, (of, &of_trait, named), &by, Vec::new(), running)?;
         }
         running.doubt(doubts.iter().cloned());
         Ok(Err(doubts))
