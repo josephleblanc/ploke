@@ -508,8 +508,8 @@ as_is! {
     assert_eq!(uses_in("2015", text), wanted);
 }
 
-/// The library and the program both have the module, and only the program has all items that it names. Both can run, so
-/// what is not known in the library stays.
+/// The library and the program both have the module, and only the program has all items that it names. The body is one in
+/// each of them, so what is not known in the library stays.
 #[test]
 fn what_is_missing_in_one_target_stays() {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -533,25 +533,28 @@ fn what_is_missing_in_one_target_stays() {
     let output = try_run_phases_and_merge(dir.path()).expect("the package parses");
     assert_eq!(output.module_trees.len(), 2);
     let reports = reports(&output);
-    let [report] = &reports
-        .iter()
-        .filter(|one| !one.uses.is_empty())
-        .collect::<Vec<_>>()[..]
-    else {
-        panic!("one body with uses: {reports:?}");
-    };
-    let counts = report.uses.iter().map(|one| {
-        let (found, gaps) = parts(one);
-        (one.path.join("::"), found.len(), gaps.len())
+    let with_uses = reports.iter().filter(|one| !one.uses.is_empty());
+    let counts = with_uses.map(|report| {
+        let counts = report.uses.iter().map(|one| {
+            let (found, gaps) = parts(one);
+            (one.path.join("::"), found.len(), gaps.len())
+        });
+        counts.collect::<Vec<_>>()
     });
-    let counts: Vec<_> = counts.collect();
+    let mut counts: Vec<_> = counts.collect();
+    counts.sort_by_key(|uses| uses[0].1);
     let count = |name: &str, found, gaps| (format!("crate::{name}"), found, gaps);
-    // `both` is another item in each of them
-    let wanted = [
-        count("helper", 1, 1),
-        count("both", 2, 0),
-        count("none", 0, 2),
+    let library = [
+        count("helper", 0, 1),
+        count("both", 1, 0),
+        count("none", 0, 1),
     ];
+    let program = [
+        count("helper", 1, 0),
+        count("both", 1, 0),
+        count("none", 0, 1),
+    ];
+    let wanted = [library, program];
     assert_eq!(counts, wanted);
 }
 

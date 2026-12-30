@@ -36,7 +36,7 @@ use imports::transform_imports;
 use macro_calls::{ItemsOfCalls, transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
-use packages::{OutsideNames, transform_dependencies, transform_exports};
+use packages::{OpenNames, OutsideNames, transform_dependencies, transform_exports};
 use replace_crate::{ParsedRows, compare_crate};
 use statics::transform_statics;
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,7 +205,8 @@ mod filled {
         "type_use_where_generic_param_bound_slot",
         "type_use_where_subject_slot",
     ];
-    pub(super) const BY_CALLS: [&str; 5] = [
+    pub(super) const BY_CALLS: [&str; 6] = [
+        "gap_at",
         "included_file",
         "item_of_call",
         "macro_call",
@@ -259,6 +260,7 @@ fn write_graph(
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
     let mut outside = OutsideNames::default();
+    let mut open = OpenNames::default();
     #[cfg(feature = "body_uses")]
     let reports = resolve_types_and_bodies(&parsed_graph, trees);
     #[cfg(not(feature = "body_uses"))]
@@ -270,6 +272,7 @@ fn write_graph(
     let (reports, code) = reports;
     for (tree, report) in trees.iter().zip(reports) {
         outside.add(tree, &report);
+        open.add(&parsed_graph.graph.use_statements, tree, &report)?;
         for unresolved in tree.unresolved_imports() {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;
         }
@@ -365,6 +368,7 @@ fn write_graph(
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
     outside.transform(db)?;
+    open.transform(db, namespace)?;
     put_type_users(db)?;
 
     if let Some(exports) = exports {

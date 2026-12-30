@@ -1,7 +1,7 @@
 //! What packages have to do with each other.
 //!
 //! `dependency`, `crate_feature`, `exported_name`, `exported_more` and `outside_name` are made from one package alone. The links between
-//! packages, `outside_link`, `outside_user` and `outside_gap`, follow from them: see `transform/replace_crate/link.rs`.
+//! packages, `outside_link`, `outside_user` and `outside_gap`, follow from them, and `open_name_at` and `open_total`: see `transform/replace_crate/link.rs`.
 
 use super::*;
 use crate::define_schema;
@@ -76,6 +76,20 @@ define_schema!(OutsideNameSchema {
     path: "[String]",
 });
 
+// A name that stays in its package and has no link, where that is not explained: it is no type of the language, of `std` or of
+// another package. The crate comes first, as in `used_macro`.
+define_schema!(OpenNameSchema {
+    "open_name" keyed_by [namespace, source_id],
+    namespace: "Uuid",
+    // As in `outside_name`.
+    source_id: "Uuid",
+    kind: "String",
+    // "MaybeFromMacro", "MaybeFromGlob", "Ambiguous", "NotFound" or "Missed"
+    cause: "String",
+    // As written.
+    path: "[String]",
+});
+
 // From an import or type to the item of another package. An import can bring several, such as a trait and its derive.
 define_schema!(OutsideLinkSchema {
     "outside_link",
@@ -108,13 +122,46 @@ define_schema!(OutsideUserSchema {
     source_id: "Uuid",
 });
 
+/// The causes in `outside_gap` with which a name can still lead to an item that is stored. In `open_name` every cause is one.
+pub const OPEN_CAUSES: [&str; 5] = [
+    "NotStored",
+    "MaybeFromGlob",
+    "MaybeFromFeature",
+    "MaybeFromMacro",
+    "Ambiguous",
+];
+
+// Where to find the names of `open_name`, and those in `outside_gap` with one of `OPEN_CAUSES`: by the last name of the path,
+// and for an import also by the one before it, since that can be the enum of a variant.
+define_schema!(OpenNameAtSchema {
+    "open_name_at" keyed_by [crate_id, name, source_id],
+    crate_id: "Uuid",
+    name: "String",
+    source_id: "Uuid",
+});
+
+// How many such names a crate has. A source with several paths counts once for each package that they start with.
+define_schema!(OpenTotalSchema {
+    "open_total" keyed_by [crate_id, package, cause, detail],
+    crate_id: "Uuid",
+    // The name that the path starts with, or empty for a name of `open_name`.
+    package: "String",
+    cause: "String",
+    // The package in `outside_gap` that is not loaded, and empty for other causes.
+    detail: "String",
+    count: "Int",
+});
+
 pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), TransformError> {
     DependencySchema::create_and_insert_schema(db)?;
     CrateFeatureSchema::create_and_insert_schema(db)?;
     ExportedNameSchema::create_and_insert_schema(db)?;
     ExportedMoreSchema::create_and_insert_schema(db)?;
+    OpenNameSchema::create_and_insert_schema(db)?;
     OutsideNameSchema::create_and_insert_schema(db)?;
     OutsideLinkSchema::create_and_insert_schema(db)?;
     OutsideUserSchema::create_and_insert_schema(db)?;
+    OpenNameAtSchema::create_and_insert_schema(db)?;
+    OpenTotalSchema::create_and_insert_schema(db)?;
     OutsideGapSchema::create_and_insert_schema(db)
 }

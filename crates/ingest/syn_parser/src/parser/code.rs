@@ -20,8 +20,8 @@ use ploke_mbe::Piece;
 
 use super::bodies::{BodyOwnerId, BodyPlace};
 pub use ids::{
-    BlockId, CallId, ExprId, ForId, LocalId, MacroCallId, MethodCallId, Name, OperatorId, Part,
-    PatId, PathId, TypeRefId,
+    BlockId, CallId, ExprId, ForId, LocalId, MacroCallId, MacroRulesId, MethodCallId, Name,
+    OperatorId, Part, PatId, PathId, TypeRefId,
 };
 
 /// All code that can run other code.
@@ -116,7 +116,10 @@ pub struct Code {
     pub operators: List<OperatorId, Operator>,
     pub loops: List<ForId, For>,
     pub macro_calls: List<MacroCallId, MacroCall, BodyPlace>,
+    pub macro_rules: List<MacroRulesId, MacroRules>,
     names: List<Name, Box<str>>,
+    /// The local names and labels that macros have made. Each has the text of the one that it hides from.
+    hidden: List<Name, Hidden>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +151,9 @@ impl Code {
             operators: List::default(),
             loops: List::default(),
             macro_calls: List::default(),
+            macro_rules: List::default(),
             names: List::default(),
+            hidden: List::default(),
         }
     }
 
@@ -172,6 +177,11 @@ impl Code {
 
     pub fn text(&self, name: Name) -> &str {
         &self[name]
+    }
+
+    /// `None` for a name that is written in this code, or that anyone can see.
+    pub fn hidden(&self, name: Name) -> Option<&Hidden> {
+        self.hidden.find(name).map(|at| &self.hidden.all[at])
     }
 
     /// The word or sign that says what the expression does: the path of a name, `name` in `x.name()`, the `(` of a call,
@@ -263,10 +273,37 @@ pub struct Closure {
     pub body: ExprId,
 }
 
-/// Not expanded yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
+    pub made: Expanded,
+}
+
+/// What a macro call became. Its parts have IDs that are made from the one of the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expanded {
+    Expr(ExprId),
+    Pat(PatId),
+    Type(TypeRefId),
+    /// They stand in the block, right after the call. Its items and imports are among those of the block.
+    Statements,
+    /// It is not expanded, so it can do anything.
+    Not,
+}
+
+/// A `macro_rules!` in the code. It holds from its statement on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacroRules {
+    pub name: Name,
+}
+
+/// Whose word a name is that a macro of the code around has made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hidden {
+    /// `None` for a macro that stands outside of this code: nothing around the call can be meant.
+    pub definition: Option<MacroRulesId>,
+    /// The name as it stands in the definition. There it can mean what holds at that place.
+    pub inside: Name,
 }
 
 /// The arguments of a name in a path.
@@ -576,6 +613,8 @@ pub enum Statement {
     },
     /// `is_value`: the value of the block, as the last one without `;`.
     Expr { code: ExprId, is_value: bool },
+    /// `macro_rules! name { .. }`
+    Macro(MacroRulesId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -713,7 +752,9 @@ impl Code {
             operators: _,
             loops: _,
             macro_calls,
+            macro_rules: _,
             names: _,
+            hidden: _,
         } = self;
         let places = [
             unread,

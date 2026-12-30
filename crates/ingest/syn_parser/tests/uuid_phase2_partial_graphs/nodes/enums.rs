@@ -103,7 +103,7 @@ use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 // TypeKind currently unused but kept for consistency
 use std::collections::HashMap;
-use syn_parser::parser::nodes::{Attribute, ExpectedEnumNode, ExpectedVariantNode};
+use syn_parser::parser::nodes::{Attribute, AttributeState, ExpectedEnumNode, ExpectedVariantNode};
 use syn_parser::parser::types::VisibilityKind;
 // For new_test on ID types
 
@@ -310,7 +310,7 @@ lazy_static! {
                 variants: vec![
                     ExpectedVariantNode { discriminant: Some("1"), ..variant("Up", vec![]) },
                     ExpectedVariantNode {
-                        attributes: vec![Attribute { name: "allow".to_string(), args: vec!["dead_code".to_string()], value: None }],
+                        attributes: vec![Attribute { name: "allow".to_string(), args: vec!["dead_code".to_string()], value: None, state: AttributeState::Inert }],
                         ..variant("Down", vec![])
                     },
                     ExpectedVariantNode { discriminant: Some("10"), ..variant("Left", vec![]) },
@@ -322,6 +322,7 @@ lazy_static! {
                     name: "repr".to_string(),
                     args: vec!["u16".to_string()],
                     value: None,
+                    state: AttributeState::Inert,
                 }],
                 docstring: Some("Enum with `#[repr]` attribute and explicit discriminants."),
                 text: text("/// Enum with `#[repr]` attribute and explicit discriminants.\n#[repr(u16)]\npub enum EnumWithAttributesAndDiscriminants {", "\n}"),

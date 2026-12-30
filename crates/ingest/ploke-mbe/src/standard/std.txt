@@ -1,0 +1,43 @@
+macro_rules! std_panic_2015 {
+    () => ({ $crate::rt::begin_panic("explicit panic") });
+    ($msg:expr $(,)?) => ({ $crate::rt::begin_panic($msg); });
+    ("{}", $arg:expr $(,)?) => ({ $crate::rt::panic_display(&$arg); });
+    ($fmt:expr, $($arg:tt)+) => ({ $crate::rt::panic_fmt($crate::const_format_args!($fmt, $($arg)+)); });
+}
+
+macro_rules! print {
+    ($($arg:tt)*) => {{ $crate::io::_print($crate::format_args!($($arg)*)); }};
+}
+
+macro_rules! println {
+    () => { $crate::print!("\n") };
+    ($($arg:tt)*) => {{ $crate::io::_print($crate::format_args_nl!($($arg)*)); }};
+}
+
+macro_rules! eprint {
+    ($($arg:tt)*) => {{ $crate::io::_eprint($crate::format_args!($($arg)*)); }};
+}
+
+macro_rules! eprintln {
+    () => { $crate::eprint!("\n") };
+    ($($arg:tt)*) => {{ $crate::io::_eprint($crate::format_args_nl!($($arg)*)); }};
+}
+
+macro_rules! dbg {
+    () => { $crate::eprintln!("[{}:{}:{}]", $crate::file!(), $crate::line!(), $crate::column!()) };
+    ($val:expr $(,)?) => {
+        match $val {
+            tmp => {
+                $crate::eprintln!("[{}:{}:{}] {} = {:#?}",
+                    $crate::file!(),
+                    $crate::line!(),
+                    $crate::column!(),
+                    $crate::stringify!($val),
+                    &&tmp as &dyn $crate::fmt::Debug,
+                );
+                tmp
+            }
+        }
+    };
+    ($($val:expr),+ $(,)?) => { ($($crate::dbg!($val)),+,) };
+}

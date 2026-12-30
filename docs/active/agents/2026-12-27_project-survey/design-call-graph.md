@@ -1,7 +1,7 @@
 # Design: the call graph
 
 2026-12-30, branch `wren/m-calls`. Earlier texts are in the history of this file. What the check of protected code still cannot see is
-in [protection-gaps](../2026-12-30_protection-gaps.md).
+in [protection-gaps](../2026-12-30_protection-gaps.md). The next step, types of expressions, is [design-types-in-code](design-types-in-code.md).
 
 **In the database today:** links for all names in code (tables `body_*`), read from a flat list of names. The list says `name` for
 `x.name()`, but not what `x` is, so types cannot be worked out from it. That was my mistake: I chose the tables by measuring, and did not

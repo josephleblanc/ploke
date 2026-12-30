@@ -319,6 +319,16 @@ pub enum DiscoveryError {
         message: String,
     },
 
+    /// Cargo refuses this too.
+    #[error(
+        "The workspace at {workspace_path} lists `{pattern}` in `default-members`, but {package} is not a member"
+    )]
+    DefaultMember {
+        workspace_path: PathBuf,
+        pattern: String,
+        package: PathBuf,
+    },
+
     #[error(
         "Workspace parsed at {workspace_path} for crate {crate_path} does not contain [{expected}] section when it was expected."
     )]
@@ -374,6 +384,7 @@ impl DiagnosticInfo for DiscoveryError {
             DiscoveryError::WorkspaceNoMembers { .. } => "workspace_no_members",
             DiscoveryError::WorkspaceMembersNone { .. } => "workspace_members_none",
             DiscoveryError::MemberPattern { .. } => "workspace_member_pattern",
+            DiscoveryError::DefaultMember { .. } => "workspace_default_member",
             DiscoveryError::WorkspaceMissingSection { .. } => "workspace_missing_section",
             DiscoveryError::WorkspacePathMismatch { .. } => "workspace_path_mismatch",
             DiscoveryError::MultipleWorkspacesDetected { .. } => "multiple_workspaces_detected",
@@ -421,6 +432,7 @@ impl DiagnosticInfo for DiscoveryError {
             | DiscoveryError::WorkspaceNoMembers { workspace_path, .. }
             | DiscoveryError::WorkspaceMembersNone { workspace_path, .. }
             | DiscoveryError::MemberPattern { workspace_path, .. }
+            | DiscoveryError::DefaultMember { workspace_path, .. }
             | DiscoveryError::ParentNotFound { workspace_path } => Some(workspace_path.as_path()),
             DiscoveryError::WorkspaceMissingSection { workspace_path, .. } => {
                 Some(workspace_path.as_path())
@@ -807,9 +819,12 @@ impl From<DiscoveryError> for ploke_error::Error {
                 message: format!("{unknown}, set in the environment as `TARGET`"),
             }
             .into(),
-            ref err @ DiscoveryError::MemberPattern {
+            ref err @ (DiscoveryError::MemberPattern {
                 ref workspace_path, ..
-            } => ploke_error::FatalError::PathResolution {
+            }
+            | DiscoveryError::DefaultMember {
+                ref workspace_path, ..
+            }) => ploke_error::FatalError::PathResolution {
                 path: workspace_path.display().to_string(),
                 source: Some(Arc::new(err.clone())),
             }

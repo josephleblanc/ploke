@@ -4,7 +4,8 @@
 //!
 //! Files are read alone, so a name counts as one of `rustversion` if the manifest and the `use` lines of its own module say
 //! so. A name that comes another way (`use super::*`, `extern crate rustversion as rv` in another file) stays a macro that is
-//! not expanded. Not seen: a glob that brings another module of the name `rustversion`.
+//! not expanded. A glob that brings another module of the name `rustversion` changes nothing: rustc then refuses
+//! `rustversion::since` as ambiguous.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -36,9 +37,12 @@ impl Versions {
     /// `crates`: what the manifest calls `rustversion`. `compiler`: what `rustc --version` prints, without the `rustc` in
     /// front.
     pub(crate) fn new(crates: impl Iterator<Item = String>, compiler: Option<&str>) -> Self {
-        let (crates, macros) = (crates.collect(), BTreeMap::new());
+        let names = Names {
+            crates: crates.collect(),
+            ..Names::default()
+        };
         Self {
-            names: Names { crates, macros },
+            names,
             compiler: compiler.and_then(|text| text.parse().ok()),
         }
     }
@@ -48,6 +52,8 @@ impl Versions {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Names {
     crates: BTreeSet<String>,
+    /// Those of `crates` that the module declares, so that `self::` leads to them.
+    own: BTreeSet<String>,
     macros: BTreeMap<String, &'static str>,
 }
 
@@ -71,15 +77,15 @@ pub(super) enum Declared {
 impl Names {
     /// `package`: the names that the manifest gives.
     fn meaning(&self, path: &[String], package: &Self) -> Option<Meaning> {
-        let (names, path) = match path {
-            [first, rest @ ..] if first.is_empty() => (package, rest),
-            [first, rest @ ..] if first == "self" => (self, rest),
-            _ => (self, path),
+        let (crates, macros, path) = match path {
+            [first, rest @ ..] if first.is_empty() => (&package.crates, &package.macros, rest),
+            [first, rest @ ..] if first == "self" => (&self.own, &self.macros, rest),
+            _ => (&self.crates, &self.macros, path),
         };
         match path {
-            [name] if names.crates.contains(name) => Some(Meaning::Crate),
-            [name] => names.macros.get(name).copied().map(Meaning::Macro),
-            [first, name] if names.crates.contains(first) => {
+            [name] if crates.contains(name) => Some(Meaning::Crate),
+            [name] => macros.get(name).copied().map(Meaning::Macro),
+            [first, name] if crates.contains(first) => {
                 let known = MACROS.into_iter().find(|known| known == name);
                 known.map(Meaning::Macro)
             }
@@ -98,6 +104,7 @@ impl Names {
                 let (path, name) = match item {
                     Declared::Item(name) => {
                         next.crates.remove(name);
+                        next.own.remove(name);
                         continue;
                     }
                     Declared::Use { path, name } => (path, name),
@@ -105,6 +112,7 @@ impl Names {
                 match (names.meaning(path, package), name) {
                     (Some(Meaning::Crate), Some(name)) => {
                         next.crates.insert(name.clone());
+                        next.own.insert(name.clone());
                     }
                     (Some(Meaning::Crate), None) => {
                         next.macros
@@ -119,6 +127,7 @@ impl Names {
             }
             for name in others {
                 next.crates.remove(name);
+                next.own.remove(name);
                 next.macros.remove(name);
             }
             if next == names {
@@ -200,8 +209,12 @@ impl<'a> Active<'a> {
             Inner::Module(_) => package,
             Inner::Text | Inner::Block => &self.names,
         };
-        let names = Names::within(around, &declared, package);
+        let mut names = Names::within(around, &declared, package);
         let is_block = matches!(inner, Inner::Block);
+        if is_block {
+            // `self::` leads out of the block.
+            names.own.clone_from(&around.own);
+        }
         let depth = self.path.len();
         if let Inner::Module(name) = inner {
             self.path.push(name);

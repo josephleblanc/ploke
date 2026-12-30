@@ -174,9 +174,10 @@ fn is_language(op: MathOp, own: &Ty, other: &Ty) -> bool {
     }
 }
 
-/// `ty` with nothing in it that only this question knows.
-fn closed(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
-    let ty = solver.normal(ty)?.without_vars();
+/// `ty`, or why it is open. What is still looked for in it stays.
+fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
+    let ty = solver.normal(ty)?;
+
     let gaps = match &ty {
         Ty::Open(id) => vec![Doubt::Type(*id)],
         // `T::Item` is some type that only the caller knows. `Lamp::Item` is that too if a macro can have the impl.
@@ -193,7 +194,14 @@ fn closed(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
     })
 }
 
+/// The method with nothing in it that only this question knows.
+fn without_vars(mut method: Method) -> Method {
+    method.output = method.output.without_vars();
+    method
+}
+
 fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
+
     match answer {
         Answer::All(found) => (found, Vec::new()),
         Answer::AtLeast(more) => {
@@ -218,8 +226,28 @@ impl<'a> Impls<'a> {
         operation: Operation<'_>,
     ) -> Found<Outcome> {
         let mut solver = Solver::new(self, site.known());
-        let solver = &mut solver;
+        let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
+        let (methods, gaps) = opened(runs);
+        let methods = methods.into_iter().map(without_vars).collect();
+        let runs = Answer::new(methods, gaps);
+        let (ty, mut gaps) = opened(ty);
+        if let (Ty::Var(_), []) = (&ty, &gaps[..]) {
+            gaps.push(Doubt::Type(None));
+        }
+        let ty = Answer::new(ty.without_vars(), gaps);
+        Ok(Outcome { runs, ty })
+    }
+
+    /// The same among the unknowns of `solver`, which can be in `of` and in what comes out. What the operation says of them
+    /// holds from then on. `of` is not an unknown itself.
+    pub(super) fn operation_in(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        operation: Operation<'_>,
+    ) -> Found<Outcome> {
         let of = &solver.normal(of)?;
+
         if let Ty::Open(id) = of {
             return Ok(Outcome::unknown(Doubt::Type(*id)));
         }
@@ -276,11 +304,25 @@ impl<'a> Impls<'a> {
         to: &Ty,
     ) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
+        let runs = self.converted_in(&mut solver, from, to)?;
+        let (methods, gaps) = opened(runs);
+        let methods = methods.into_iter().map(without_vars).collect();
+        Ok(Answer::new(methods, gaps))
+    }
+
+    /// The same among the unknowns of `solver`.
+    pub(super) fn converted_in(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        from: &Ty,
+        to: &Ty,
+    ) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut running = Running::default();
         let (from, to) = (solver.normal(from)?, solver.normal(to)?);
-        self.convert(&mut solver, &from, &to, &mut running)?;
+        self.convert(solver, &from, &to, &mut running)?;
         Ok(Answer::new(running.methods, running.gaps))
     }
+
 
     // ---- Operators ----
 
@@ -329,7 +371,7 @@ impl<'a> Impls<'a> {
             name: name.to_string(),
         };
         Ok(match solver.value_of(&of)? {
-            AssocValue::Known(value) => closed(solver, &value)?,
+            AssocValue::Known(value) => given_as(solver, &value)?,
             AssocValue::Fixed => (Ty::Assoc(Box::new(of)), Vec::new()),
             AssocValue::None => (Ty::Open(None), vec![Doubt::NothingFits]),
             AssocValue::Unknown(doubts) => (Ty::Open(None), doubts),
@@ -427,7 +469,7 @@ impl<'a> Impls<'a> {
         let id = known.trait_named(path);
         if let Some(at) = known.method(id, name) {
             let (_, _, output) = known.method_with(id, at, &of_trait.args, of);
-            (method.output, _) = closed(solver, &output)?;
+            (method.output, _) = given_as(solver, &output)?;
         }
         let further = match by {
             By::Bound => {
@@ -472,7 +514,7 @@ impl<'a> Impls<'a> {
             },
         };
         if let Some(inner) = inner {
-            return Ok(Outcome::plain(closed(solver, inner)?));
+            return Ok(Outcome::plain(given_as(solver, inner)?));
         }
         let mut running = Running::default();
         let named = match is_written {
@@ -523,7 +565,7 @@ impl<'a> Impls<'a> {
         let mut of = of.clone();
         for _ in 0..MAX_STEPS {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
-                return Ok(Outcome::new(running, closed(solver, inner)?));
+                return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
             if self.has_index(solver, &of)? {
                 return self.index_of(solver, &of, at, is_written, running);
@@ -642,7 +684,7 @@ impl<'a> Impls<'a> {
             (_, Some(Err(other))) => running.doubt([no_try(other)]),
             (_, None) | (None, Some(Ok(_))) => {}
         }
-        Ok(Outcome::new(running, closed(solver, &value)?))
+        Ok(Outcome::new(running, given_as(solver, &value)?))
     }
 
     /// The error in what code with a `?` gives, or the type that does not say it.

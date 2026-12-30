@@ -13,6 +13,7 @@ use ploke_core::{
     WriteSnippetData,
 };
 use ploke_db::NodeType;
+use ploke_db::one_text::OneText;
 use ploke_error::{DomainError, InternalError};
 use ploke_io::read::{FileHashData, read_and_compute_filehash};
 use ploke_io::{Diff, NsWriteSnippetData, ReadStrategy};
@@ -482,10 +483,10 @@ fn owner_error(err: ploke_db::DbError) -> ToolError {
     ToolError::new(ToolName::ApplyCodeEdit, ToolErrorCode::Internal, err)
 }
 
-fn owner_names(state: &AppState, items: &[ItemText]) -> Result<String, ToolError> {
+fn owner_names(state: &AppState, items: &[OneText]) -> Result<String, ToolError> {
     let owners = items
         .iter()
-        .map(|item| ploke_db::helpers::assoc_owner(&state.db, item.id()));
+        .map(|item| ploke_db::helpers::assoc_owner(&state.db, item.text().id()));
     let owners: BTreeSet<String> = owners.collect::<Result<_, _>>().map_err(owner_error)?;
     Ok(owners.into_iter().collect::<Vec<_>>().join(", "))
 }
@@ -494,8 +495,8 @@ fn owner_names(state: &AppState, items: &[ItemText]) -> Result<String, ToolError
 fn keep_named_owner(
     state: &AppState,
     target: &SemanticCanonTarget,
-    nodes: Vec<ItemText>,
-) -> Result<Vec<ItemText>, ToolError> {
+    nodes: Vec<OneText>,
+) -> Result<Vec<OneText>, ToolError> {
     let Some(owner) = target.owner_name() else {
         return Ok(nodes);
     };
@@ -888,9 +889,10 @@ pub async fn resolve_code_edit_request(
                             return Err(resolve_failed(tool, "DB relaxed resolve failed", e));
                         }
                     };
-                    let same_name: Vec<ItemText> = cands
+                    let same_name: Vec<OneText> = cands
                         .into_iter()
                         .filter(|ed| {
+                            let ed = ed.text();
                             if ed.file_path() == abs_path {
                                 true
                             } else if file_was_relative {
@@ -969,7 +971,7 @@ pub async fn resolve_code_edit_request(
                     if filtered.len() > 1 {
                         let cfiles: Vec<String> = filtered
                             .iter()
-                            .map(|ed| ed.file_path().display().to_string())
+                            .map(|ed| ed.text().file_path().display().to_string())
                             .collect();
                         let err = format!(
                             "Ambiguous node resolution ({} candidates after fallback) for canon={} in file={}; candidates files={:?}",
@@ -994,7 +996,7 @@ pub async fn resolve_code_edit_request(
                         nodes.len(),
                     ));
                 }
-                let ed = ploke_db::helpers::place_in_file(nodes.remove(0))
+                let ed = ploke_db::helpers::place_in_file(nodes.remove(0).into_text())
                     .map_err(|e| resolve_failed(tool, "DB resolve failed", e))?;
                 let ws = WriteSnippetData {
                     id: uuid::Uuid::new_v4(),

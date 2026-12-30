@@ -20,7 +20,7 @@ use ploke_core::{
         NodeFilepath, TypeContextInfo,
     },
 };
-use ploke_db::{Database, NodeType, get_by_id::NodePaths};
+use ploke_db::{Database, NodeType, get_by_id::NodePaths, one_text::group_by_text};
 use ploke_io::IoManagerHandle;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, instrument};
@@ -207,7 +207,12 @@ pub async fn assemble_context_with_type_context(
     let context_nodes = db
         .get_snippet_context_nodes_ordered(dedup_ids.clone())
         .map_err(|e| RagError::Embed(e.to_string()))?;
-    let (nodes, node_paths): (Vec<ItemText>, Vec<NodePaths>) = context_nodes.into_iter().unzip();
+    // The same text can be an item in several modules. It is shown once, with the path of the best hit.
+    let count = context_nodes.len();
+    let texts = group_by_text(context_nodes, |(item, _)| item).into_iter();
+    let (nodes, node_paths): (Vec<ItemText>, Vec<NodePaths>) =
+        texts.map(|(first, _)| first).unzip();
+    let dedup_removed = dedup_removed + count - nodes.len();
     let node_ids: Vec<Uuid> = nodes.iter().map(|node| node.id()).collect();
 
     // Batch fetch snippets.

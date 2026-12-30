@@ -1,7 +1,7 @@
 //! What each piece reaches, by groups of pieces that can run each other. `design-check-reach.md` says why not from each
 //! piece on its own.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use ploke_core::Answer;
 
@@ -243,6 +243,27 @@ impl Side {
         next
     }
 
+    /// How many pieces that `counts` takes reach one of `marked`.
+    fn count_reaching(
+        &self,
+        marked: impl Iterator<Item = usize>,
+        counts: impl Fn(usize) -> bool,
+    ) -> usize {
+        let mut has = vec![false; self.groups];
+        for number in marked {
+            has[self.group_of[number] as usize] = true;
+        }
+        for number in self.callees_first() {
+            let group = self.group_of[number] as usize;
+            has[group] |= self.steps[number]
+                .iter()
+                .any(|(to, _)| has[self.group_of[*to as usize] as usize]);
+        }
+        let all = (0..self.steps.len()).filter(|number| counts(*number));
+        all.filter(|number| has[self.group_of[*number] as usize])
+            .count()
+    }
+
     /// Adds to `above`, for each piece with a gap, how many pieces that `counts` takes reach it. 64 pieces at a time.
     fn count_above(&self, gaps: &[Vec<Gap>], counts: impl Fn(usize) -> bool, above: &mut [usize]) {
         let mut weights = vec![0; self.groups];
@@ -336,6 +357,35 @@ fn groups_of(steps: &[Vec<(u32, usize)>]) -> (Vec<u32>, usize) {
 }
 
 impl Spread {
+    /// For each name of this reason, how many functions that cannot be told reach one of it. A function counts for each name.
+    pub fn blocked_by_name(
+        &self,
+        facts: &Facts,
+        guard: &Guard,
+        reason: Reason,
+    ) -> Vec<(usize, String)> {
+        let mut names: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (number, gaps) in self.gaps.iter().enumerate() {
+            for gap in gaps.iter().filter(|gap| gap.reason == reason) {
+                names.entry(&gap.name).or_default().push(number);
+            }
+        }
+        let blocked = names.into_iter().map(|(name, own)| {
+            let sides = [(&self.outside, false), (&self.inside, true)];
+            let count = sides.map(|(side, is_inside)| {
+                side.count_reaching(own.iter().copied(), |number| {
+                    facts.pieces[number].is_counted()
+                        && guard.is_protected[number] == is_inside
+                        && self.reach[number].verdict == Verdict::CannotTell
+                })
+            });
+            (count[0] + count[1], name.to_string())
+        });
+        let mut blocked: Vec<_> = blocked.collect();
+        blocked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        blocked
+    }
+
     /// The shortest way from a piece to a forbidden function: each piece with the line of the step, then the function.
     pub fn way(&self, facts: &Facts, guard: &Guard, from: PieceId) -> Vec<String> {
         let side = if guard.is_protected[from.index()] {
@@ -481,5 +531,17 @@ mod tests {
         assert_eq!(panics, [false, false, false, false, true, true, true]);
         assert_eq!(way, ["a (f:1)", "c (f:1)", "d (f:1)", "bad::door"]);
         assert_eq!(spread.above, [0, 0, 0, 0, 0, 3, 0]);
+    }
+
+    #[test]
+    fn a_name_blocks_all_that_reach_it_and_each_once() {
+        let facts = facts(&["a b c", "b ? c", "c ? ?", "d a", "e bad::door c", "f"]);
+        let list = List::parse("[bad]\nbad::door").unwrap();
+        let guard = Guard::none(&facts);
+        let spread = spread(&facts, &list, &guard);
+        let blocked = |reason| spread.blocked_by_name(&facts, &guard, reason);
+        // `e` is forbidden whatever `x` is
+        assert_eq!(blocked(Reason::Method), [(4, "x".to_string())]);
+        assert_eq!(blocked(Reason::CodeMacro), []);
     }
 }

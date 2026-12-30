@@ -1,0 +1,26 @@
+macro_rules! assert_2015 {
+    ($cond:expr $(,)?) => { if !$cond { $crate::panicking::panic($crate::concat!("assertion failed: ", $crate::stringify!($cond))) } };
+    ($cond:expr, $($arg:tt)+) => { if !$cond { panic!($($arg)+) } };
+}
+
+macro_rules! assert_2021 {
+    ($cond:expr $(,)?) => { if !$cond { $crate::panicking::panic($crate::concat!("assertion failed: ", $crate::stringify!($cond))) } };
+    ($cond:expr, $($arg:tt)+) => { if !$cond { $crate::panic::panic_2021!($($arg)+) } };
+}
+
+macro_rules! arguments {
+    ($text:literal ; ;) => { $crate::fmt::Arguments::from_str($text) };
+    ($text:literal ; ; $($how:ident $value:expr ,)*) => {
+        $crate::fmt::Arguments::new($text, &[$($crate::fmt::rt::Argument::$how(&$value)),*])
+    };
+    ($text:literal ; $($name:ident $value:expr ,)+ ; $($how:ident $used:ident ,)*) => {
+        match ($(&$value,)+) {
+            ($($name,)+) => $crate::fmt::Arguments::new($text, &[$($crate::fmt::rt::Argument::$how($used)),*]),
+        }
+    };
+}
+
+macro_rules! first {
+    ($first:expr , $($rest:tt)*) => {};
+    ($first:expr) => {};
+}

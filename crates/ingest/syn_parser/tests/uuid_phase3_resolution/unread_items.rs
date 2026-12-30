@@ -1,5 +1,6 @@
 //! Code that `syn` gives back as plain tokens is not in the graph. It is listed, so that it is not lost without a word.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use syn_parser::parser::ParsedCodeGraph;
@@ -221,9 +222,13 @@ fn a_module_without_a_file_is_listed() {
         }
         let mut output = try_run_phases_and_merge(folder.path()).expect("the package parses");
         let graph = output.extract_merged_graph().expect("a graph");
-        assert_eq!(graph.defined_types().len(), 1);
-        let deep = graph.modules().iter().find(|node| node.name() == "deep");
-        let [item] = graph.unread_items() else {
+        // The library and the program each have the file.
+        assert_eq!(graph.defined_types().len(), 2);
+        let deep = graph.modules().iter().filter(|node| node.name() == "deep");
+        let deep: HashSet<_> = deep.map(|node| MacroCallOwner::Module(node.id)).collect();
+        let owners: HashSet<_> = graph.unread_items().iter().map(|item| item.owner).collect();
+        assert_eq!((owners.len(), owners), (2, deep), "edition {edition}");
+        let [item, _] = graph.unread_items() else {
             panic!("edition {edition}: {:#?}", graph.unread_items());
         };
         assert_eq!(item.cause, UnreadCause::NoFile);
@@ -232,7 +237,6 @@ fn a_module_without_a_file_is_listed() {
             ("mod lost ;", &["unix".to_string()][..])
         );
         assert_eq!(item.file, Path::new("src/shared.rs"));
-        assert_eq!(item.owner, MacroCallOwner::Module(deep.expect("`deep`").id));
         let code = &shared[item.span.written().expect("in the file")];
         assert_eq!(code, "#[cfg(unix)] pub mod lost;");
     }

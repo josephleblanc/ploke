@@ -181,13 +181,23 @@ impl Expected {
 
     fn attributes(&mut self, owner: impl Into<AnyNodeId>, attributes: &[Attribute]) {
         let owner = owner.into();
-        for (index, Attribute { name, args, value }) in attributes.iter().enumerate() {
+        for (
+            index,
+            Attribute {
+                name,
+                args,
+                value,
+                state,
+            },
+        ) in attributes.iter().enumerate()
+        {
             let values = vec![
                 ("owner_id", node(owner)),
                 ("index", int(index)),
                 ("name", string(name)),
                 ("args", strings(args)),
                 ("value", maybe(value)),
+                ("state", string(state.as_str())),
             ];
             self.row("attribute", values);
         }
@@ -835,7 +845,6 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         }
         let (outcome, gap) = match outcome {
             CallOutcome::Expanded => ("Expanded", None),
-            CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
             CallOutcome::ExpandedUnsure => ("ExpandedUnsure", None),
             CallOutcome::ExpandedVersionGuess => ("ExpandedVersionGuess", None),
             CallOutcome::Gap(gap) => ("Gap", Some(gap)),

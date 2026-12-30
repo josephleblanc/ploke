@@ -259,6 +259,20 @@ async fn an_item_says_which_macros_are_around_it() {
 }
 
 #[tokio::test]
+async fn a_test_says_that_a_build_can_leave_it_out() {
+    let source = "#[inline] #[test] fn check() {}\n#[inline] fn plain() {}\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let info = macros(&indexed, "function", "src/lib.rs", "crate", "check").await;
+    let found = info.expect("macros").open_attributes;
+    assert!(
+        found.len() == 1 && found[0].starts_with("#[test] on the item: rustc can"),
+        "{found:?}"
+    );
+    let plain = macros(&indexed, "function", "src/lib.rs", "crate", "plain").await;
+    assert_eq!(plain, None);
+}
+
+#[tokio::test]
 async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
     let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
     let ask = async |kind, module, name| {

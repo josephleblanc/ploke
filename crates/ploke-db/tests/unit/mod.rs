@@ -7,6 +7,7 @@ pub mod debug_cozo;
 #[cfg(feature = "typed_type_graph")]
 mod gaps_of_items;
 mod impls_between_packages;
+mod impls_of_types;
 pub mod index_test;
 mod item_docs;
 mod links_between_packages;
@@ -20,6 +21,8 @@ mod parts_together;
 mod raw_names;
 #[cfg(feature = "typed_type_graph")]
 mod rows_as_items;
+#[cfg(feature = "typed_type_graph")]
+mod shared_files;
 #[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]

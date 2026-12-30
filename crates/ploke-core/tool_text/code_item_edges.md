@@ -18,7 +18,7 @@ A derive such as `derive(Clone)` counts as a call. An attribute macro such as `#
 `links` holds what is known over all loaded packages of the workspace:
 
 - `uses`: the items of other packages that the item names in its fields, signature or impls. For a module, those of its `use` lines. `without_link` has the others, each with the cause.
-- `used_by`: who uses the item, for each package: `impls`, `fields` and `signatures` are counts, `first` has some of the names, and `imported_in` the modules with a `use` line. `glob_imports` counts the modules with a `use` of all of a module that has it. Look here before you change a public type or trait. The methods of the item are not counted. Calls and paths in bodies are not recorded: search the text of the packages listed here for those.
+- `used_by`: who uses the item, for each package: `impls`, `fields` and `signatures` are counts, `first` has some of the names, and `imported_in` the modules with a `use` line. `glob_imports` counts the modules with a `use` of all of a module that has it. Look here before you change a public type or trait. The methods of the item are not counted. Calls and paths in the code of functions and constants are not in this answer: search the text of the packages listed here for those.
 - `package`, for the module `crate`: what its package depends on, with versions, and which loaded packages depend on it.
 
 Use this tool when you know the file path, item name, node kind, and crate-relative module path. `module_path` must start with `crate`, for example `crate` or `crate::module::submodule`; it is not the Cargo package name. Except for a module, it does not include the target item name.

@@ -111,8 +111,8 @@ use ploke_core::ItemKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ExpectedConstNode;
+use syn_parser::parser::nodes::{Attribute, AttributeState};
 use syn_parser::parser::types::VisibilityKind;
 
 // NOTE: Tests for associated types (`test_associated_type_found_in_impl`, `test_associated_type_found_in_trait`)
@@ -145,9 +145,9 @@ lazy_static! {
             type_id_check: true,
             value: Some("3.14"),
             attributes: vec![
-                Attribute {name:"deprecated".to_string(),args:vec!["note = \"Use NEW_DOC_ATTR_CONST instead\"".to_string()],value:None },
+                Attribute {name:"deprecated".to_string(),args:vec!["note = \"Use NEW_DOC_ATTR_CONST instead\"".to_string()],value:None,state:AttributeState::Inert },
                 // Corrected args for allow attribute
-                Attribute {name:"allow".to_string(),args:vec!["non_upper_case_globals".to_string(), "clippy :: approx_constant".to_string()],value:None },
+                Attribute {name:"allow".to_string(),args:vec!["non_upper_case_globals".to_string(), "clippy :: approx_constant".to_string()],value:None,state:AttributeState::Inert },
             ],
             docstring: Some("This is a documented constant."),
             text: whole("/// This is a documented constant.\n#[deprecated(note = \"Use NEW_DOC_ATTR_CONST instead\")]\n#[allow(non_upper_case_globals, clippy::approx_constant)] // Example of more attributes\npub const doc_attr_const: f64 = 3.14;"),

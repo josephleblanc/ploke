@@ -727,6 +727,7 @@ macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 lamps!(floor wall);
 as_is! { pub struct Written; }
 absent!(desk);
+pub fn sit(_: Desk) {}
 ";
 
 /// Of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it covers the folder, and an

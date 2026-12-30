@@ -22,7 +22,7 @@ In ploke the text of these files is 12% of the text in `src/`.
 ## What fits already
 
 Each target has its own module tree over one shared graph, and since task 7 a tree starts at the target's root file and follows `mod` lines. A test program is one more root. IDs come from
-the path inside the package, so they do not clash. A file that several targets declare, such as `tests/common/mod.rs`, is stored once, and has one link from each `mod` line.
+the path inside the package, so they do not clash. A file that several targets declare, such as `tests/common/mod.rs`, is a module of its own for each (since 2026-12-30, [design](design-shared-files.md)).
 
 ## What has to change
 

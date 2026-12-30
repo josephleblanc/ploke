@@ -72,6 +72,13 @@ fn format_unread_item(item: &UnreadItem) -> String {
 
 /// What to tell the user about a test, example or bench that is not in the database.
 fn format_skipped_target(target: &SkippedTarget) -> String {
+    if target.has_same_root() {
+        return format!(
+            "{root}: {error}\nIn a target with another edition, or beside a library that is called like one of the standard library, its paths can lead elsewhere. That is not in the graph.",
+            root = target.root.display(),
+            error = target.error,
+        );
+    }
     format!(
         "Left out {root}\nReason: {error}\nIts items cannot be found or edited by name until this is solved. The rest of the crate is up to date.",
         root = target.root.display(),

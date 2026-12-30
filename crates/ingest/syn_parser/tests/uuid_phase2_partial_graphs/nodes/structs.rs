@@ -8,8 +8,8 @@ use lazy_static::lazy_static;
 use ploke_core::ItemKind; // Import TypeKind from ploke_core
 use std::collections::HashMap;
 use syn_parser::parser::{
-    nodes::{Attribute, ExpectedStructNode}, // Added ExpectedStructNode, Attribute
-    types::VisibilityKind,                  // Remove TypeKind from here
+    nodes::{Attribute, AttributeState, ExpectedStructNode}, // Added ExpectedStructNode, Attribute
+    types::VisibilityKind,                                  // Remove TypeKind from here
 }; // Import the test macro
 
 pub const LOG_TEST_STRUCT: &str = "log_test_struct";
@@ -90,6 +90,7 @@ lazy_static! {
                     name: "derive".to_string(),
                     args: vec!["Debug".to_string()],
                     value: None,
+                    state: AttributeState::Inert,
                 }],
                 docstring: None,
                 text: text("#[derive(Debug)]\npub struct AttributedStruct {", "\n}"),

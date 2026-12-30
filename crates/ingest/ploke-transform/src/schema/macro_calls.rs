@@ -51,6 +51,13 @@ define_schema!(MacroGapSchema {
     detail: "String?",
 });
 
+// The way from an item to the calls in `macro_gap` that it has as `owner_id` or `on_id`.
+define_schema!(GapAtSchema {
+    "gap_at" keyed_by [item_id, call_id],
+    item_id: "Uuid",
+    call_id: "Uuid",
+});
+
 // Every item that came through a macro call, also those whose text is in the file.
 define_schema!(ItemOfCallSchema {
     "item_of_call" keyed_by [item_id],
