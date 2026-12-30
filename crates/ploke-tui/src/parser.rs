@@ -182,12 +182,19 @@ pub fn run_parse(
 ) -> Result<Vec<CrateChange>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
-    run_parse_resolved(db, &KnownPackages::default(), &resolved)
+    run_parse_resolved(db, &resolved)
 }
 
-/// `known`: what earlier scans have read of the packages that these depend on.
-#[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_resolved(
+    db: Arc<Database>,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    run_parse_with_packages(db, &KnownPackages::default(), resolved)
+}
+
+/// [`run_parse_resolved`] with what earlier scans have read of the packages that these depend on.
+#[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+pub fn run_parse_with_packages(
     db: Arc<Database>,
     known: &KnownPackages,
     resolved: &ResolvedIndexTarget,

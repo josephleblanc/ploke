@@ -702,14 +702,11 @@ pub(crate) async fn prepare_sparse_workspace(
             detail: err.to_string(),
         })?;
 
-    run_parse_resolved(
-        Arc::clone(&state.db),
-        state.system.known_packages(),
-        &resolved,
-    )
-    .map_err(|err| PrepareError::DatabaseSetup {
-        phase: "sparse_workspace_run_parse_resolved",
-        detail: err.to_string(),
+    run_parse_resolved(Arc::clone(&state.db), &resolved).map_err(|err| {
+        PrepareError::DatabaseSetup {
+            phase: "sparse_workspace_run_parse_resolved",
+            detail: err.to_string(),
+        }
     })?;
 
     let outcome = state
