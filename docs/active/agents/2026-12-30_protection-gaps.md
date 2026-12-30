@@ -17,6 +17,8 @@ The test for each case, from the owner: "could this stop the loop?" The places t
 
 A finished claim has this form: **"No child that passes the check can do X, provided that the things under 'Always trusted' work."** A child about which that cannot be shown is refused. So a limit of the check costs harmless edits, and lets nothing dangerous through.
 
+**Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
+
 **Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
 
 ## How to read the tables
@@ -32,7 +34,7 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 | R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded | Added from the types, compared with rustc's MIR | Closed |
 | R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
 | R4 | **Code of dependencies.** A harmless looking function of a crate can start a process, also through a trait or a closure we hand over | Not read by the app. Links to them stop at the name | Every package that is compiled in is read, indirect ones too, with the features and target of the build. "Only when needed" is for search, not for this check: a package that was not read counts as "may reach anything". A record of its calls is made once for each version, set of features and target | Closed for Rust, see U2 for C |
-| R5 | **Macros that ploke cannot expand** | Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
+| R5 | **Macros that ploke cannot expand** | In ploke, by its own count: 1,748 of 24,782 functions reach code of a procedural attribute or `select!`, 11,747 with the derives of serde, thiserror, `clap` and our own (rough). Five macros and three families of derives are nearly all of it. No code from build scripts, but 15 of 560 packages include some. How to know what they make: in work, `wren/m-generated`. Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
 | R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
 | R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that | The impls and closures that are handed over count as called | Closed, with some harmless code refused |

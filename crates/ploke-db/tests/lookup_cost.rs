@@ -118,7 +118,7 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
         });
         count(format!("users {name}"), &mut || {
             let users = users_of(&db, found[0].id).expect("users");
-            assert_eq!(users.len(), usize::from(name == "Wanted"));
+            assert_eq!(users.known.len(), usize::from(name == "Wanted"));
         });
         count(format!("uses of others {name}"), &mut || {
             uses_of_others(&db, found[0].id).expect("uses");
@@ -163,7 +163,7 @@ fn finding_an_item_costs_the_same_in_a_larger_crate() {
     // The path of a file is two. Reading any table whole is more for each file, since each has a row in all of them.
     let grown = small.iter().filter(|(what, cost)| {
         let reads = match what.as_str() {
-            "uses" | "outdated users" | "users Wanted" => 2,
+            "uses" | "outdated users" => 2,
             _ => 1,
         };
         large[*what] > **cost + 60 * 3 * reads

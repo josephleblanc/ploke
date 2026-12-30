@@ -147,6 +147,9 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     let lamp = links(&indexed, "struct", file, "crate::light", "Lamp").await;
     let users = lamp.used_by.as_ref().expect("users");
     assert_eq!((users.users, users.imports), (3, 1));
+    let bodies = "Code in the bodies of functions is not recorded.";
+    assert!(users.note.starts_with(bodies), "{}", users.note);
+    assert_eq!(users.possible, []);
     let house = users_in(&lamp, "house 0.1.0");
     assert_eq!((house.impls, house.fields, house.signatures), (0, 1, 1));
     let expected = [
@@ -173,11 +176,43 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     let glow = links(&indexed, "function", file, "crate::light", "glow").await;
     let users = glow.used_by.expect("users");
     assert_eq!((users.users, users.imports), (0, 1));
-    assert!(users.note.expect("a note").contains("Search the text"));
+    assert!(users.note.starts_with("Only `use` lines"), "{}", users.note);
 
     let nobody = links(&indexed, "struct", "house/src/lib.rs", "crate", "Room").await;
     let room = users_in(&nobody, "street 0.1.0");
     assert_eq!((room.signatures, room.imported_in.len()), (1, 1));
+}
+
+/// `lamps_pkg::Bulb` is behind a feature that is off, so nobody knows that it is this one.
+#[tokio::test]
+async fn an_item_says_who_may_use_it() {
+    let lamps =
+        "pub mod light { pub struct Bulb; }\n#[cfg(feature = \"never\")]\npub use light::Bulb;\n";
+    let house = "use lamps_pkg::Bulb;\npub struct Room { pub lamp: Bulb }\npub fn buy(_: &lamps_pkg::Bulb) {}\n";
+    let needs = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+    let members = [
+        ("lamps_pkg", "[features]\nnever = []\n", lamps),
+        ("house", needs, house),
+    ];
+    let indexed = Indexed::members(&members).await;
+    let file = "lamps_pkg/src/lib.rs";
+    let bulb = links(&indexed, "struct", file, "crate::light", "Bulb").await;
+    let users = bulb.used_by.expect("users");
+    assert_eq!((users.users, users.imports), (0, 0));
+    let [possible] = &users.possible[..] else {
+        panic!("{:?}", users.possible)
+    };
+    assert_eq!(
+        possible.cause,
+        "not found; a feature of the package that is off may bring it"
+    );
+    let expected = [
+        "house/src/lib.rs function crate::buy",
+        "house/src/lib.rs struct crate::Room",
+    ];
+    assert_eq!(names(&possible.first), expected);
+    assert_eq!((possible.users, possible.imports), (2, 1));
+    assert_eq!(possible.imported_in, ["house/src/lib.rs crate"]);
 }
 
 #[tokio::test]

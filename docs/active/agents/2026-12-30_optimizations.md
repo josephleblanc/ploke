@@ -1,27 +1,68 @@
-# Optimizations: what we know could be faster or smaller
+# What could be faster or smaller
 
-Started 2026-12-30. A living list: one entry for each thing, with what was measured and what stands in the way. Nothing here is decided or being built unless
-the entry says so. Times are from release builds on a build machine with 4 cores; other machines give other numbers, the shares should hold.
+A living list, started 2026-12-30: "there is like endless low-hanging fruit in this project to optimize" (the owner). Not a work order. Each entry says what is known; an entry without a number needs a measurement first. The results must stay the
+same, and that is shown by comparing them, not by argument. Correctness and design come before this list.
 
-| # | What | Could save | Needs |
+Shares are of parsing and linking with one thread, unless another whole is named. Sources: `2026-12-27_project-survey/merge-pace.md`, `review-call-graph.md`, `vector-index-wren.md`.
+
+## After an edit
+
+| # | What | Known | Note |
 |---|---|---|---|
-| 1 | [A rescan does the whole package again](#1-a-rescan-does-the-whole-package-again) | up to about 4/5 of 4.3 s for `ploke-eval` | a design, the owner |
-| 2 | Making and comparing rows on one thread only | not measured | the owner: `rayon` as a direct dependency of `ploke-transform` |
-| 3 | Freed memory that the process keeps | about 100 MB of 475 at rest in `ploke` | being looked into; `malloc_trim` is `unsafe` |
-| 4 | Facts that are stored twice | a few MB, see below | changed tables |
-| 5 | Keeping Cozo's vector index in step, though no search uses it | about 3 s for 29,764 vectors, where an index was made | the owner wants the index kept |
-| 6 | Packages read with all features, because theirs are not known for sure | `ratatui` alone 640 ms of a first index on one thread | a look at where the features could come from |
-| 7 | The row of a file lists all its items, and each read of the row decodes them | a good part of the 0.9 ms for each batch of texts | a changed table |
+| 1 | **Skip what did not change.** After an edit in one function the whole package is parsed again, all its rows are made, and all are compared with the stored ones. The hash of a file, and the tracking hash of an item, could show what can stay | One function added to `ploke-eval`: 4.3 s with four threads, without the search index (3.5 before derived impls were added). At most 17% could be spared by the hash of a file, 67% by that of an item: [details](#entry-1-in-detail-what-a-rescan-does-for-nothing) | The owner: "maybe it should". Same text is not same meaning: `use disk::save` changed to `use network::save` changes what an unchanged function calls. So the hash can save the reading, not the lookup of names. Needs a design; how changes are found inside a package was put on hold before |
+| 1a | **The owner's design for this**, not built yet: the ID of an item says which item it is, its tracking hash what is in it. Same ID and same hash: unchanged. Same ID, other hash: edited. Only the ID is new or gone: added or removed. Noted in `docs/design/adrs/proposed/` ADR-001, ADR-017 (same text as ADR-020) and ADR-018. The steps for each kind of node, also those without a hash, were in comments of the old `scan_for_change_target` (`8d91f2074`, `crates/ploke-tui/src/app_state/database.rs`, about line 1695). That version parsed the whole package too, then wrote only a part, and lost items by it (`859bac6bd`) | "i just haven't gotten around to it" (2026-12-30) | Start the design of 1 from there |
+| 1c | **The owner's skeleton module tree**: the typed IDs of all items and the edges between them, kept in memory. All of it is `Copy` and typed by kind, and the IDs are deterministic, so the old and the new skeleton can be compared without the heap, the database or linking. With the tracking hash this shows what was added, removed or edited, and the edges lead to what depends on it | Not measured. The parts exist: `SyntacticRelation` (`Copy`, typed ends), the typed IDs, `ModuleTree` | About IDs, not names. It is not the plan of April 2025 in `docs/archive/plans/uuid_refactor/`. To settle in the design: names that lead elsewhere because of a new item, and impls that act without a name (`Drop`, `Deref`, operators). Not to be built before the owner says so |
+| 1b | **New vectors only for items whose text changed.** Today one edit drops the vectors of every item in that file, as `retract_embedded_files` did before | Not measured. `write_update` in `crates/ploke-db/src/store_crate.rs`: removed items, items with another tracking hash, and all in `items_in_files`. The first two are there already | IDs hold no position any more, so an unchanged item keeps its ID. Open for the owner: the tracking hash leaves out `//` comments, but the text for the vector is read with them. ADR-017 wants comments ignored |
+| 1d | **The hash of its rows next to each ID**, so that a rescan reads only the old rows that differ. Everything is still computed anew, so no meaning is guessed | Reading the old rows is 1.85 of 4.3 s in `ploke-eval`. What the hashing costs is not measured | Way A in the details. Changes `crate_ids`: the owner decides |
+| 2 | **Types inside a body only again if its text, or a signature or import that it uses, changed** | Estimate: about 2 ms for a body, 6 to 13 s for all of ploke with four threads | Part of the design of the call graph |
 
-## 1. A rescan does the whole package again
+## First index
 
-After an edit in one function, every file of the package is parsed again, all names and types are linked, all rows are made, and all stored rows are read to
-compare them. Seen before as F111 in `2026-12-27_project-survey/findings.md`.
+| # | What | Known | Note |
+|---|---|---|---|
+| 3 | Texts for vectors: calls of macros were looked up for each batch | Done in `24fc1d6b7`: 5.5 to 1.5 s for ploke, wren 0.8 | Lane `pace`, part 4 |
+| 4 | Code is printed as text twice or more: file, module, trait and item each on their own | 11 to 13% | Print a file once, take items as parts of it. Hashes must stay the same |
+| 5 | The same name is looked up in the same module again for each use | Linking types is 18% in `syn`, 3% in `tokio` | Keep the answer while a tree is linked |
+| 6 | Rows are made on one thread | About 10% of parsing and storing | Needs `rayon` in `ploke-transform`: question 3 for the owner |
+| 7 | Another allocator | About half of all samples end in the C library | New dependency: the owner decides. Settings of glibc alone gave 3% |
+| 8 | Impls of a library are worked out again for each target | 46 to 469 ms for a package | Before trait resolution is used |
 
-**The owner's design** (ADR-001, ADR-017, and section 4 of `docs/archive/plans/uuid_refactor/00_overview_batch_processing_model.md`):
+| 8a | Packages are read with all their features, because the right ones are not known for sure | `ratatui` alone 640 ms of the first index of ploke with one thread, in four readings | Packages that are not on this disk leave the features open. Not looked into |
+| 8b | Cozo's vector index is kept in step where one was made, though no search uses it now | About 3 s for 29,764 vectors of 384 numbers | The owner wants the index kept |
+| 8c | The row of a file (`file_mod.items`) lists all its items, and each read of the row decodes them | Part of the 0.9 ms for a batch of texts, its share not measured | Would change a table |
 
-1. A file is parsed again only if its `FileHash` changed. The module tree and the maps of IDs are kept from the last run.
-2. The synthetic `NodeId` says which item it is, the `TrackingHash` whether it changed. Same ID and same hash: unchanged. Same ID, other hash: edited. New or missing ID: added or removed. Only what changed is worked on.
+## Search and queries
+
+| # | What | Known | Note |
+|---|---|---|---|
+| 9 | Search by meaning reads all vectors from Cozo | 110 ms (384 numbers) to 825 ms (8,192) for 33,000 items; 1.3 to 12.7 ms from memory | Proposed: question 1 for the owner |
+| 9a | A lookup that finds nothing | 9.3 ms in ploke, nomon 1.2. About three quarters is one query: `pick_gaps` in `macro_calls.rs`, for `gaps_at`, reads all 1,021 calls that are not expanded with their rows of `macro_call`, and only then picks those of the module | Start from the module: an index of the calls by owner. Not tried |
+| 9b | Edges of an item | 63 ms in ploke at `24fc1d6b7` (41 at `e9e872e54`), nomon 11, wren 592. A third is `gaps_in`, the same query as 9a, which then goes up from every such call to see if it is under the item. More than a quarter is `candidates` in `package_links.rs`, the possible users, new since `e9e872e54`: it reads all names without a link and compares each with the name of the item | Start from the item: calls by owner, names without a link by their last part. Not tried. Shares are from one run, in `merge-speed.md` |
+| 10 | "Who uses this" reads whole tables | 106 ms for the most used type, of which 2% are the tables of users; for code 121 ms, or 0.3 ms with a table that starts with the target | The second is part of the call graph |
+
+## Memory
+
+| # | What | Known | Note |
+|---|---|---|---|
+| 11 | Freed memory is not given back | About 130 MB of 467 in ploke at rest (87 in an earlier measurement), nomon about 10 | `malloc_trim` gives about 270 MB back in 30 ms, but needs `unsafe` and works with glibc only |
+| 12 | The database holds more than nomon's | 81 MB, mostly implementations that derives make and their types | Question 2 for the owner |
+
+| 13 | Facts that are stored twice | `macro_call.item_ids` (0.8 MB in ploke) says the same as `item_of_call`, `inner_ids` (0.1) the same as `outer_id`; `type_use_param_slot` has a row for each `param` | Read in the tables, small. Changes tables |
+
+## Looked at, gains little
+
+- SHA-1 for IDs and hashes: 2.5 to 2.7%.
+- Interned strings: not tried. Most allocations are tokens and trees of `syn`, which they do not touch.
+- `syn` itself is 34 to 44% and cannot be avoided while it is used.
+
+## Entry 1 in detail: what a rescan does for nothing
+
+Measured on 2026-12-30 by lane `pace`. Nothing is built. Times are from release builds on a machine with 4 cores; the shares should hold elsewhere. Seen before as F111 in `2026-12-27_project-survey/findings.md`.
+
+**The owner's design** (entry 1a: ADR-001 and ADR-017) has two steps:
+
+1. A file is parsed again only if its `FileHash` changed.
+2. The synthetic `NodeId` says which item it is, the `TrackingHash` whether it changed. Only what changed, is new or is gone is worked on.
 
 Both hashes are stored. Today they decide whether a package is read at all, which vectors go, and whether a text may be read by its place. Neither spares any work inside a package. How changes are found is parked by the owner.
 
@@ -105,16 +146,14 @@ Both skip work by what it read, not only by its own text. That is the part the t
 - Costs memory: for `ploke-eval` about 100 MB for the graph (measured on 2026-12-30 as live memory after the parse), unless it is written to disk.
 - Risk: calls in a kept file whose macro changed must be expanded again. So the kept part should be the file *before* expansion, or each call must know the hash of its macro. The first is safer and spares less (764 of 2,055 ms).
 
-**C. Skip items (step 2 in full).** The rows of an item are made and compared only if something they are made from changed: its hash, its place, or what its names lead to.
+**C. Skip items (step 2 in full, with the owner's skeleton of entry 1c).** The rows of an item are made and compared only if something they are made from changed: its hash, its place, or what its names lead to.
+- The skeleton answers the first question well: all IDs and hashes in memory show at once which items are new, gone or edited. In the table above it would find every changed item but none of the moved places. For the two edits of the prelude it finds the one changed `use` line, and the
+  edges then have to lead to every file that imports it with `*`.
+- For the feature that is gone it needs the parse to know that the IDs are gone, though no source file changed.
 - Spares up to 2.9 s. Together with B about 0.7 s would be left.
 - The check needs all three, not the hash alone. That means a fingerprint of the *linked* item, as in rustc. Places would better be stored in one table of their own, so that a moved item does not count as changed.
 - Risk: the largest. Something that is forgotten in the fingerprint gives rows that are wrong without an error. It would need a test that compares with a fresh scan after each of the edits above, and the full scan kept as a check.
 
-**What I would do:** A first. It takes the largest single step, changes no meaning, and its hashes are what C needs anyway. B and C when bodies are stored and the numbers are taken again. A changes the table `crate_ids`, so it needs the owner.
+**What lane `pace` would do:** A first. It takes the largest single step and changes no meaning, and C can use its hashes. B and C when bodies are stored and the numbers are taken again. A changes the table `crate_ids`, so it needs the owner.
 
 Measured with `tools/pace/edit.rs` (`time`, `prof`, and `CASES=<file>` for the edits), `steps.pl` and `cases-eval.txt` in `2026-12-27_project-survey/tools/pace/`, at `a92b6784b`; `ploke` as of `69c448be0`.
-
-## 4. Facts that are stored twice
-
-Read in the tables of `ploke` (270 MB in all): `macro_call.item_ids` (0.8 MB) says the same as `item_of_call`, and `inner_ids` (0.1) the same as `outer_id`. `type_use_param_slot` has one row for each row of `param`. The largest tables are
-`type_use` (35 MB), `syntax_edge` (32), `type_user` (21), `crate_ids` (19), `named_type` (17), `macro_call` (16, of which 6.5 are made text).

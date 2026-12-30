@@ -6,7 +6,9 @@ use std::path::Path;
 
 use cozo::DataValue;
 use ploke_db::neighbors::ItemAddress;
-use ploke_db::package_links::{addresses_of, package_links, users_of, uses_of};
+use ploke_db::package_links::{
+    Package, PackageUsers, addresses_of, package_links, users_of, uses_of,
+};
 use ploke_db::{Database, to_uuid};
 use ploke_transform::transform::rows_of_crate;
 use syn_parser::{parse_workspace, try_run_phases_and_merge};
@@ -357,24 +359,44 @@ fn id_of(db: &Database, place: &str) -> Uuid {
 /// Each user of an item: its package, how it uses the item, and its address or the module of the `use` line.
 fn users(db: &Database, place: &str) -> BTreeSet<String> {
     let mut lines = BTreeSet::new();
-    for (package, users) in users_of(db, id_of(db, place)).expect("users") {
-        for (id, kinds) in users.items {
-            let address = addresses_of(db, &[id].into())
-                .expect("an address")
-                .remove(0);
-            let path = address.module_path.join("::");
-            let line = format!(
-                "{package} {kinds:?} {} {path}::{}",
-                address.kind, address.name
-            );
-            lines.insert(line);
-        }
-        for (how, modules) in [("use", users.imports), ("glob", users.globs)] {
-            let modules = modules.iter().map(|module| module.module_path.join("::"));
-            lines.extend(modules.map(|module| format!("{package} {how} {module}")));
-        }
+    for (package, users) in users_of(db, id_of(db, place)).expect("users").known {
+        lines.extend(lines_of(db, &package, users));
     }
     lines
+}
+
+fn lines_of(db: &Database, package: &Package, users: PackageUsers) -> BTreeSet<String> {
+    let mut lines = BTreeSet::new();
+    for (id, kinds) in users.items {
+        let address = addresses_of(db, &[id].into())
+            .expect("an address")
+            .remove(0);
+        let path = address.module_path.join("::");
+        let line = format!(
+            "{package} {kinds:?} {} {path}::{}",
+            address.kind, address.name
+        );
+        lines.insert(line);
+    }
+    for (how, modules) in [("use", users.imports), ("glob", users.globs)] {
+        let modules = modules.iter().map(|module| module.module_path.join("::"));
+        lines.extend(modules.map(|module| format!("{package} {how} {module}")));
+    }
+    lines
+}
+
+/// Those that may use an item, with the reason why it is not sure.
+fn possible_users(db: &Database, place: &str) -> BTreeSet<String> {
+    let possible = users_of(db, id_of(db, place)).expect("users").possible;
+    let lines = possible.into_iter().flat_map(|(cause, users)| {
+        let lines = users
+            .into_iter()
+            .flat_map(|(package, users)| lines_of(db, &package, users));
+        lines
+            .map(|line| format!("{line}: {cause}"))
+            .collect::<Vec<_>>()
+    });
+    lines.collect()
 }
 
 fn lines(lines: &[&str]) -> BTreeSet<String> {
@@ -458,6 +480,113 @@ pub mod by_glob { use super::modes::Mode::*; }
         "app 0.1.0 use crate::by_name",
     ];
     assert_eq!(users(&db, "enum crate::modes::Mode"), lines(&expected));
+}
+
+/// Names that may lead to an item, but for something that ploke does not know.
+fn open_names() -> TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"alone\", \"app\", \"base\", \"middle\"]\n",
+    );
+    let member = |name: &str, more: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    };
+    let base = "
+pub mod signs {
+    pub struct Neon;
+    pub struct Bulb;
+    pub struct Tube;
+    pub enum Mode { Off }
+    pub use Bulb as Globe;
+}
+#[cfg(feature = \"extra\")]
+pub use signs::*;
+";
+    member("base", "[features]\nextra = []\n", base);
+    member("alone", "[features]\nextra = []\n", "");
+    let middle = "
+pub mod made { absent! { pub use base::signs::*; } }
+pub mod all { pub use serde::*; }
+";
+    let needs = "[dependencies]\nbase = { path = \"../base\" }\nserde = \"1\"\n";
+    member("middle", needs, middle);
+    let app = "
+use base::Mode::Off;
+use base::Neon;
+pub struct Sign { pub neon: base::Neon, pub known: base::signs::Tube, pub tube: base::Tube }
+pub fn screw(_: middle::made::Bulb) {}
+pub fn turn(_: &middle::made::Globe) {}
+pub fn bend(_: Vec<middle::all::Tube>) {}
+pub fn other(_: alone::Neon, _: serde::Neon, _: base::Neo) {}
+";
+    let needs = "[dependencies]\nalone = { path = \"../alone\" }\nbase = { path = \"../base\" }\n\
+                 middle = { path = \"../middle\" }\nserde = \"1\"\n";
+    member("app", needs, app);
+    folder
+}
+
+#[test]
+fn users_that_are_not_sure_are_told_with_the_reason() {
+    let folder = open_names();
+    let db = index(folder.path());
+    let possible = |place: &str| possible_users(&db, place);
+    let feature = "not found; a feature of the package that is off may bring it";
+    let of_feature = |line: &str| format!("{line}: {feature}");
+    // `alone` cannot have it, and neither can `serde`, which comes from a registry.
+    assert_eq!(
+        possible("struct crate::signs::Neon"),
+        BTreeSet::from([
+            of_feature("app 0.1.0 {Field} struct crate::Sign"),
+            of_feature("app 0.1.0 use crate"),
+        ])
+    );
+    assert_eq!(
+        possible("struct crate::signs::Bulb"),
+        ["screw", "turn"]
+            .map(|name| {
+                format!(
+                    "app 0.1.0 {{Signature}} function crate::{name}: \
+                     not found; a macro call that is not expanded may make it"
+                )
+            })
+            .into()
+    );
+    // `Sign` has it for sure in another field.
+    assert_eq!(
+        possible("struct crate::signs::Tube"),
+        lines(&["app 0.1.0 {Signature} function crate::bend: \
+                 it may come from a `pub use` of all of serde, which is not loaded"])
+    );
+    assert_eq!(
+        possible("enum crate::signs::Mode"),
+        BTreeSet::from([of_feature("app 0.1.0 use crate")])
+    );
+    assert_eq!(possible("struct crate::Sign"), BTreeSet::new());
+}
+
+/// Another package that is not loaded could pass an item on, if it can depend on the package of the item.
+#[test]
+fn a_package_that_is_not_loaded_counts_if_it_can_have_the_item() {
+    let folder = open_names();
+    let db = Database::init_with_schema().expect("database");
+    for member in ["alone", "base", "app"] {
+        store(&db, &folder.path().join(member));
+    }
+    assert_eq!(
+        possible_users(&db, "struct crate::signs::Bulb"),
+        ["screw", "turn"]
+            .map(|name| {
+                format!("app 0.1.0 {{Signature}} function crate::{name}: the package middle is not loaded")
+            })
+            .into()
+    );
 }
 
 #[test]
