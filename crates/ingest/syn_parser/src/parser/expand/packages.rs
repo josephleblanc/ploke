@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
+use ploke_core::file_hash::FileHash;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -196,7 +197,7 @@ pub(crate) struct Packages {
 /// Something that is different after a change.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Mark {
-    Text(Vec<u8>),
+    Text(FileHash),
     /// A folder has a new time when something is added or removed in it.
     Folder(SystemTime),
 }
@@ -205,7 +206,10 @@ impl Mark {
     pub(super) fn of(path: &Path) -> Option<Self> {
         match path.is_dir() {
             true => path.metadata().ok()?.modified().ok().map(Self::Folder),
-            false => std::fs::read(path).ok().map(Self::Text),
+            false => {
+                let bytes = std::fs::read(path).ok()?;
+                Some(Self::Text(FileHash::from_bytes(&bytes)))
+            }
         }
     }
 }
@@ -219,6 +223,24 @@ fn is_same((path, mark): &(PathBuf, Option<Mark>)) -> bool {
     Mark::of(path) == *mark
 }
 
+/// What a build script told Cargo, and what is in the files that it wrote. Cargo can run it again.
+#[derive(PartialEq, Eq)]
+struct Script {
+    told: Option<BuildScript>,
+    written: Vec<(PathBuf, Option<Mark>)>,
+}
+
+impl Script {
+    fn of(context: Option<&CrateContext>) -> Self {
+        let told = context.and_then(|context| context.build_script.clone());
+        let written = told.as_ref().map(BuildScript::inputs).unwrap_or_default();
+        Self {
+            written: written.into_iter().map(marked).collect(),
+            told,
+        }
+    }
+}
+
 /// One package with the features that some other one asks for.
 struct Package {
     source: Source,
@@ -228,8 +250,9 @@ struct Package {
     is_sure: bool,
     /// `None` if the package has no library.
     context: Option<CrateContext>,
-    /// What its build script has written. Cargo can run that again.
-    written: Vec<(PathBuf, Option<Mark>)>,
+    script: Script,
+    /// For [`Reading::AllFeatures`], once that is read.
+    full_script: OnceLock<Script>,
     /// By [`Reading`].
     names: [OnceLock<Arc<Names>>; 3],
     /// See [`Self::declares`].
@@ -269,18 +292,12 @@ impl Trail {
 impl Package {
     /// Whether the build script has told Cargo nothing new since this was read. `root`: where Cargo builds.
     fn has_same_script(&self, root: &Path) -> bool {
-        let script = self
-            .context
-            .as_ref()
-            .and_then(|one| one.build_script.as_ref());
-        let Some(script) = script else {
-            return true;
+        let is_same = |known: &Script, asked: &AskedFeatures| {
+            let now = || library_context(&self.source.folder, asked, root).ok();
+            known.told.is_none() || *known == Script::of(now().flatten().as_ref())
         };
-        let now = library_context(&self.source.folder, &self.asked, root);
-        let is_other_reading = self.names[Reading::AllFeatures as usize].get().is_some();
-        !is_other_reading
-            && self.written.iter().all(is_same)
-            && matches!(now, Ok(Some(now)) if now.build_script.as_ref() == Some(script))
+        let mut full = self.full_script.get().into_iter();
+        is_same(&self.script, &self.asked) && full.all(|full| is_same(full, &AskedFeatures::All))
     }
 
     /// The packages that a name in this one was found to lead to.
@@ -523,10 +540,9 @@ impl Packages {
         if let Some(number) = known.iter().position(is_same) {
             return Ok(number as Number);
         }
-        let script = context.as_ref().and_then(|one| one.build_script.as_ref());
-        let written = script.map(BuildScript::inputs).unwrap_or_default();
         let package = Some(Arc::new(Package {
-            written: written.into_iter().map(marked).collect(),
+            script: Script::of(context.as_ref()),
+            full_script: OnceLock::new(),
             source,
             asked,
             part,
@@ -868,6 +884,7 @@ impl Packages {
                 &self.root.folder,
             )
         {
+            let _ = package.full_script.set(Script::of(Some(&all)));
             context.cfg = all.cfg;
         }
         let mut above = above.to_vec();
@@ -1120,5 +1137,42 @@ mod tests {
         );
         assert_eq!(folder(&packages, "other", "bits", "3"), None);
         assert_eq!(folder(&packages, "app", "far", "*"), None);
+    }
+
+    /// Without a lock file nobody knows the features, so `load` is read with all of them too.
+    #[test]
+    fn a_download_with_a_build_script_stays() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+            std::fs::write(path, text).expect("a file");
+        };
+        let load = "home/registry/src/index/load-0.1.0";
+        let package = |name: &str, rest: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")
+        };
+        write(
+            "app/Cargo.toml",
+            &package("app", "[dependencies]\nload = \"0.1\"\n"),
+        );
+        write("app/src/lib.rs", "load::load! {}");
+        write(
+            &format!("{load}/Cargo.toml"),
+            &package("load", "[features]\nmore = []\n"),
+        );
+        write(&format!("{load}/build.rs"), "fn main() {}");
+        write(&format!("{load}/.cargo-ok"), "");
+        let library = "#[cfg(feature = \"more\")]\n#[macro_export]\nmacro_rules! load { () => {} }";
+        write(&format!("{load}/src/lib.rs"), library);
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        crate::parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+        let kept = known.kept.lock().expect("no panic").pop();
+        let kept = kept
+            .and_then(Packages::still_valid)
+            .expect("nothing has changed");
+        let load = kept.get(0);
+        assert!(load.names[Reading::AllFeatures as usize].get().is_some());
+        assert!(load.script.told.is_some());
     }
 }
