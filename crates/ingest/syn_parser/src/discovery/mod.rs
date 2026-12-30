@@ -11,13 +11,14 @@ use std::{
 
 use build_script::Wanted;
 pub use build_script::{BuildScript, GapCause, ScriptDoubt, ScriptGap, ScriptRun, Setting};
-use cargo_toml::Manifest;
+use cargo_toml::{Dependency, DepsSet, Manifest};
 pub use error::*;
 use ploke_core::{CrateId, file_hash::InputsHash};
 pub use single_crate::*;
 use single_crate::{
     dependencies_from_cargo_toml, dev_dependencies_from_cargo_toml, features_from_cargo_toml,
 };
+pub(crate) use workspace::workspace_folder;
 pub use workspace::{
     WorkspaceManifestMetadata, locate_workspace_manifest, resolve_workspace_version,
     try_parse_manifest,
@@ -104,9 +105,14 @@ pub fn run_discovery_phase_with_target(
             dependencies,
             dev_dependencies,
             build_script,
-        } = Tables::of(&manifest, package, crate_root_path);
+        } = Tables::of(&manifest, package, crate_root_path)?;
         let cfg = ActiveCfg::of_package(&features, &dependencies)?;
-        let builds_in = workspace_root.unwrap_or_else(|| build_folder_of(crate_root_path));
+        let found = workspace_root
+            .is_none()
+            .then(|| workspace_folder(crate_root_path));
+        let builds_in = workspace_root
+            .or(found.as_deref())
+            .unwrap_or(crate_root_path);
         let (cfg, build_script) =
             with_script(cfg, build_script, package, crate_root_path, builds_in);
 
@@ -319,35 +325,82 @@ struct Tables {
 }
 
 impl Tables {
-    fn of(manifest: &Manifest, package: &cargo_toml::Package, root: &Path) -> Self {
+    fn of(
+        manifest: &Manifest,
+        package: &cargo_toml::Package,
+        root: &Path,
+    ) -> Result<Self, DiscoveryError> {
         let build_script = match &package.build {
             Some(cargo_toml::OptionalFile::Flag(false)) => None,
             Some(cargo_toml::OptionalFile::Path(path)) => Some(root.join(path)),
             _ => Some(root.join("build.rs")).filter(|path| path.exists()),
         };
-        // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
         let (mut normal, mut dev) = (
             manifest.dependencies.clone(),
             manifest.dev_dependencies.clone(),
         );
-        for target in manifest.target.values().cloned() {
-            normal.extend(target.dependencies);
-            dev.extend(target.dev_dependencies);
+        let mut others = Vec::new();
+        for (key, target) in &manifest.target {
+            let counts = ActiveCfg::has_table(key).map_err(|reason| {
+                let manifest_path = root.join("Cargo.toml");
+                let context = ManifestCtx {
+                    kind: ManifestKind::Crate,
+                    manifest_path,
+                    crate_path: Some(root.to_path_buf()),
+                    content: None,
+                };
+                let reason = format!("`[target.'{key}']`: {reason}");
+                let error = std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+                discovery_error_from_cargo_toml(context, error.into())
+            })?;
+            match counts {
+                true => {
+                    add_up(&mut normal, &target.dependencies);
+                    add_up(&mut dev, &target.dev_dependencies);
+                }
+                false => others.push(target),
+            }
         }
-        Self {
+        // Those for other platforms are only there so that their names are known: code behind the same `cfg` has
+        // them. They ask for nothing here.
+        for target in others {
+            for (known, more) in [
+                (&mut normal, &target.dependencies),
+                (&mut dev, &target.dev_dependencies),
+            ] {
+                for (name, dependency) in more {
+                    let entry = known.entry(name.clone());
+                    entry.or_insert_with(|| dependency.clone());
+                }
+            }
+        }
+        Ok(Self {
             features: features_from_cargo_toml(manifest.features.clone()),
             dependencies: dependencies_from_cargo_toml(normal),
             dev_dependencies: dev_dependencies_from_cargo_toml(dev),
             build_script,
-        }
+        })
     }
 }
 
-/// The folder of the nearest `Cargo.lock`, which is that of the workspace, or the package if there is none.
-fn build_folder_of(package: &Path) -> &Path {
-    let mut folders = package.ancestors();
-    let found = folders.find(|folder| folder.join("Cargo.lock").is_file());
-    found.unwrap_or(package)
+/// Adds the dependencies of a table that counts too. Cargo adds the features of all of them.
+fn add_up(known: &mut DepsSet, more: &DepsSet) {
+    for (name, dependency) in more {
+        let Some(entry) = known.get_mut(name) else {
+            known.insert(name.clone(), dependency.clone());
+            continue;
+        };
+        let has_default = dependency.detail().is_none_or(|more| more.default_features);
+        let features = dependency.req_features().iter().cloned();
+        match entry {
+            Dependency::Inherited(known) => known.features.extend(features),
+            known => {
+                let known = known.detail_mut();
+                known.features.extend(features);
+                known.default_features |= has_default;
+            }
+        }
+    }
 }
 
 /// Reads the saved result of a build script, if there is a script. `builds_in`: the workspace that the package
@@ -407,7 +460,7 @@ pub(crate) fn library_context(
         dependencies,
         dev_dependencies,
         build_script,
-    } = Tables::of(&manifest, package, root);
+    } = Tables::of(&manifest, package, root)?;
     let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
     let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
     Ok(Some(CrateContext {

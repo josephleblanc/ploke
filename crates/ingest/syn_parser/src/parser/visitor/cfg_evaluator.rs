@@ -111,6 +111,21 @@ impl ActiveCfg {
         })
     }
 
+    /// Whether a table `[target.<key>.dependencies]` counts on that platform. `key` is a triple or `cfg(..)`. As in
+    /// Cargo, features and build scripts do not matter here.
+    pub(crate) fn has_table(key: &str) -> Result<bool, String> {
+        let platform = Self::of_package(&Features::default(), &Dependencies::default());
+        let platform = platform.map_err(|error| error.to_string())?;
+        let Some(condition) = key
+            .strip_prefix("cfg(")
+            .and_then(|key| key.strip_suffix(')'))
+        else {
+            return Ok(key == platform.triple());
+        };
+        let condition = parse_condition(condition)?;
+        Ok(platform.eval(&condition, false, Some(false)) == Some(true))
+    }
+
     /// Those of a package that another one depends on, on the same platform.
     pub(crate) fn of_dependency(
         features: &Features,

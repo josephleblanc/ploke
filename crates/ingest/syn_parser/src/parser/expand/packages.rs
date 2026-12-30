@@ -19,7 +19,7 @@ use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
 use crate::discovery::build_script::cargo_home;
-use crate::discovery::{CrateContext, DependencySpec, library_context};
+use crate::discovery::{CrateContext, DependencySpec, library_context, workspace_folder};
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -134,11 +134,10 @@ impl Packages {
         }
     }
 
-    /// The nearest one from the folder of the package upwards, as a workspace has it in its root.
+    /// The one of the workspace that the package is built in.
     pub(crate) fn lock_file_of(package: &CrateContext) -> Option<PathBuf> {
-        let folders = package.root_path.ancestors();
-        let mut files = folders.map(|folder| folder.join("Cargo.lock"));
-        files.find(|file| file.is_file())
+        let file = workspace_folder(&package.root_path).join("Cargo.lock");
+        file.is_file().then_some(file)
     }
 
     fn get(&self, number: Number) -> Arc<Package> {
