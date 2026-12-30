@@ -126,6 +126,10 @@ Rules that the source does not say and rustc has: methods behind a feature come 
 Most of the open ones are about nine traits whose impls nobody writes (`Unsize`, `Pointee`, `DiscriminantKind`, `Field`, ..) or about `CoerceUnsized` and `DispatchFromDyn`, of which each has an impl for a `pattern_type!`. The rest fail at `Thin` (`*const T: Default`) and at `Default` of arrays. Traits with two parameters or more were not asked.
 The first run found one fault: `PhantomData<T>` has no field in the source, but counts as one for `Send`, `UnwindSafe` and `Forget`. The solver has a rule for it now.
 
+**The record against rustdoc** (`cargo xtask compare-rustc --std <folder>/library`, three minutes): the names of all traits, types, impls, methods, functions and consts of the five packages, private ones too. rustdoc has 34,836 of them; 170 differ, and each stands in `xtask/src/compare_rustc/standard.txt` below its cause. A new difference makes it fail, and so does a line there that is none any more. Two are gaps of the record (`ConstParamTy`), the rest is how rustdoc counts.
+Values of generic associated types (`type Cast<T> = ..`) and `StructuralPartialEq` and `TrivialClone` from derives are left out by rule. Planted faults: an impl, a method and an impl too many (a test), and `target_has_atomic = "64"` taken away (by hand: ten lines). It compares names, not the types in signatures; for these, see the two tables above.
+**The other witness, calls in the compiled `.rlib`, is not built:** it judges bodies, and no body has steps yet.
+
 **Runs that belong to a change of the reader or the record**, with `rust-src` of the toolchain in the folder:
 
     PLOKE_RUST_LIBRARY=<folder>/library cargo test --locked -p syn_parser --lib std_source -- --include-ignored

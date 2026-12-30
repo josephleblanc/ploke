@@ -20,6 +20,7 @@ use crate::resolve::unresolved::BUILTIN_TYPES;
 
 mod file;
 mod index;
+mod items;
 mod make;
 mod names;
 mod stored;
