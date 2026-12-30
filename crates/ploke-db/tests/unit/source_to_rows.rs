@@ -741,8 +741,12 @@ fn stored_members(root: &Path) -> Database {
     write(root, "Cargo.toml", shared);
     let far = head("far") + "[features]\nloud = []\n";
     write(root, "far/Cargo.toml", &far);
-    let far = "pub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn light() -> Lamp { Lamp }\nabsent!(desk);\n";
+    let far = "pub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn light() -> Lamp { Lamp }\n\
+               absent!(desk);\npub struct Cord<'a, 'b: 'a>(pub &'a u8, pub &'b u8, pub absent!());\n\
+               pub struct Held<'a, T: 'a>(pub &'a T);\n\
+               include!(\"more.in\");\n";
     write(root, "far/src/lib.rs", far);
+    write(root, "far/src/more.in", "pub fn included() {}\n");
     let near = "[dependencies]\nfar = { path = \"../far\", features = [\"loud\"] }\n";
     write(root, "near/Cargo.toml", &(head("near") + near));
     let near = "use far::{Lamp, Missing};\npub fn on(_: Lamp, _: Missing, _: Nowhere) { far::light(); far::dark(); }\n";
@@ -752,10 +756,21 @@ fn stored_members(root: &Path) -> Database {
 
 /// The tables that have no row in the packages of [`fingerprint`]. It has their columns only, so a change of what a row in
 /// them means is not noticed.
-const WITHOUT_ROWS: &[&str] = &[];
+const WITHOUT_ROWS: &[&str] = &[
+    "bm25_doc_meta",
+    "build_script",
+    "compilation_unit",
+    "compilation_unit_enabled_edge",
+    "compilation_unit_enabled_file",
+    "compilation_unit_enabled_node",
+    "compilation_unit_meta",
+    "inferred_type",
+    "unread_item",
+];
 
-/// Of the columns of every table, and of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it
-/// covers the folder, and an old one only makes ploke parse the crate again.
+/// Of the columns of every table, and of every value in every row, IDs and hashes too. Left out are
+/// `inputs_hash`, which covers the folder, and an old one only makes ploke parse the crate again, and the ID of a workspace,
+/// which comes from its folder.
 fn fingerprint() -> String {
     let (lamps, members) = (copied_lamps(), tempfile::tempdir().expect("a folder"));
     let samples = [
@@ -779,6 +794,9 @@ fn fingerprint() -> String {
         };
         for row in crates {
             row.remove("inputs_hash").expect("the hash of the files");
+        }
+        for row in tables.get_mut("workspace_metadata").expect("a table") {
+            row.retain(|column, _| column != "id" && column != "namespace");
         }
         tables.retain(|_, rows| !rows.is_empty());
         without_rows.retain(|table| !tables.contains_key(table));

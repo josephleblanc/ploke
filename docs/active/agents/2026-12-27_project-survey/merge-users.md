@@ -74,7 +74,7 @@ several). In signatures and `use` lines the same cause has 1,255 names.
 ## Why a name behind a feature that is off is "maybe"
 
 For one build it is not: the name is there or it is not. It is "maybe" because the graph is that of no build of a workspace.
-`discovery\/mod.rs` reads each member with `ActiveCfg::of_package`: the default features of that member alone. Cargo builds it once
+`discovery/mod.rs` reads each member with `ActiveCfg::of_package`: the default features of that member alone. Cargo builds it once
 with all that the others ask for. `link.rs` (`with_less`) therefore calls every name open that a package with any feature off does
 not have. No rows are shared by several builds, and inside one package a name that a `cfg` leaves out is simply not there.
 
@@ -106,6 +106,6 @@ B adds what the build compiles and the graph does not have today, without a word
 108 structs, 29 enums, 36 modules and 26 others. One function goes. A list of the names that a `cfg` leaves out, the first idea, would
 mark such a name and still not have the item.
 
-`parser\/expand\/features.rs` (`Build`) works these features out already, for the macros of dependencies, and its tests compare them
+`parser/expand/features.rs` (`Build`) works these features out already, for the macros of dependencies, and its tests compare them
 with Cargo. Where it is not sure (`Enabled::is_sure`), the name has to stay "maybe". A narrower command has fewer features:
 `cargo build -p ploke-tui` builds `syn_parser` without `test_tables` and `convert_keyword_2015`.
