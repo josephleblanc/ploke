@@ -20,7 +20,6 @@ use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens as _;
 
 use super::{Call, Entry, MadeText, Site, Source, pieces_of};
-use crate::discovery::CrateContext;
 use crate::parser::nodes::{
     AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
     PrimaryNodeId, TypeOwner,
@@ -299,7 +298,7 @@ impl VisitorState {
 
 impl OpenFile {
     /// Visits something whose calls in types are done.
-    pub(super) fn visit_waiting(&mut self, waiting: Waiting, package: &CrateContext) {
+    pub(super) fn visit_waiting(&mut self, waiting: Waiting) {
         let place = MadePlace {
             owner: waiting.site.owner,
             in_extern_block: waiting.in_extern_block,
@@ -310,7 +309,7 @@ impl OpenFile {
         self.state.reserved = waiting.reserved;
         self.stand_at(waiting.site);
         let text = waiting.source.text(waiting.range);
-        let visited = visit_made_items(self, text, place, package);
+        let visited = visit_made_items(self, text, place);
         visited.expect("it was read with the text around it");
         self.keep_made_text();
         self.state.reserved = None;
@@ -320,12 +319,7 @@ impl OpenFile {
     }
 
     /// Visits what still waits when no more calls are expanded, with the calls as types. `left`: the next one last.
-    pub(crate) fn visit_rest(
-        &mut self,
-        mut left: Vec<Entry>,
-        package: &CrateContext,
-        gap: &CallGap,
-    ) {
+    pub(crate) fn visit_rest(&mut self, mut left: Vec<Entry>, gap: &CallGap) {
         while let Some(entry) = left.pop() {
             match entry {
                 Entry::Step(_) => {}
@@ -336,7 +330,7 @@ impl OpenFile {
                     }
                 }
                 Entry::Visit(waiting) => {
-                    crate::parser::visitor::with_texts(|| self.visit_waiting(waiting, package));
+                    crate::parser::visitor::with_texts(|| self.visit_waiting(waiting));
                     left.extend(self.take_entries().into_iter().rev());
                 }
             }
