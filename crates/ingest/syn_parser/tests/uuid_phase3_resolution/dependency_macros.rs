@@ -431,11 +431,8 @@ fn with_feature(manifest: &str, others: &[(&str, &str)]) -> ParsedCodeGraph {
     parse(&files)
 }
 
-/// Cargo builds `tools` once, with what all packages of the build ask for. Only the features that `app` asks for
-/// are known here, so the wrong macro is taken, and nothing says so. It needs the features of the whole build, by
-/// the rules of the `resolver` in the workspace.
+/// Cargo builds `tools` once, with what all packages of the build ask for.
 #[test]
-#[ignore = "features that another package asks for are not known"]
 fn features_of_the_whole_build_count() {
     let graph = with_feature(
         "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nother = { path = \"../other\" }\n",
@@ -450,10 +447,8 @@ fn features_of_the_whole_build_count() {
     assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
 }
 
-/// `discovery::Tables::of` puts the dependencies of every `[target.'cfg(..)']` over the plain ones, whether its
-/// `cfg` holds or not. The features have to be added up, and only from tables whose `cfg` holds.
+/// The features of the plain table and of those whose `cfg` holds are added up.
 #[test]
-#[ignore = "a table for another target replaces the features"]
 fn a_table_for_another_target_adds_no_features() {
     let graph = with_feature(
         "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n\
@@ -469,6 +464,58 @@ fn a_table_for_another_target_adds_no_features() {
         &[],
     );
     assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// With `far` in the lock file and not on disk, nobody knows what it asks `load` for.
+#[test]
+fn a_package_that_is_not_on_disk_can_ask_for_more() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let locked = |name: &str, needs: &str| {
+        format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [{needs}]\n"
+        )
+    };
+    let app = |needs: &str| {
+        format!("[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [{needs}]\n")
+    };
+    let outcome = |manifest: &str, lock: String| {
+        write_files(
+            dir.path(),
+            &[
+                ("app/Cargo.toml", manifest),
+                ("app/Cargo.lock", &lock),
+                ("app/src/lib.rs", "load::load! {}\n"),
+                ("home/registry/src/index/load-0.1.0/Cargo.toml", "load 2021"),
+                (
+                    "home/registry/src/index/load-0.1.0/src/lib.rs",
+                    &exported("load", "loaded"),
+                ),
+            ],
+        );
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+        let graph = output.expect("parses").extract_merged_graph();
+        let graph = graph.expect("a graph");
+        assert_eq!(functions(&graph), names(&["lib.rs crate::loaded"]));
+        graph.macro_calls()[0].outcome.clone()
+    };
+    let load = "app 2021\n[dependencies]\nload = \"0.1\"\n";
+    let lock = [app("\"load\""), locked("load", "")].concat();
+    assert_eq!(outcome(load, lock), CallOutcome::Expanded);
+    let far = format!("{load}far = \"0.1\"\n");
+    let needs = [
+        app("\"load\", \"far\""),
+        locked("far", "\"load\""),
+        locked("load", ""),
+    ];
+    assert_eq!(
+        outcome(&far, needs.concat()),
+        CallOutcome::ExpandedVersionGuess
+    );
+    // For another platform, it is no part of the build.
+    let there = format!("{load}[target.'cfg(windows)'.dependencies]\nfar = \"0.1\"\n");
+    assert_eq!(outcome(&there, needs.concat()), CallOutcome::Expanded);
 }
 
 /// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with

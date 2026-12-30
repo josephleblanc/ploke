@@ -39,6 +39,7 @@ use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
+mod features;
 mod names;
 mod names_only;
 mod packages;

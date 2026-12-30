@@ -64,7 +64,8 @@ pub enum CallOutcome {
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
     /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
-    /// disk. The items are those of the highest version on disk that the manifest takes.
+    /// disk. The items are those of the highest version on disk that the manifest takes. Or the version is right,
+    /// but a package that is not on disk can ask it for more features, and then the macro can be another one.
     ExpandedVersionGuess,
 }
 

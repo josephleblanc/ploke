@@ -114,6 +114,17 @@ impl ActiveCfg {
         })
     }
 
+    /// Whether a table such as `[target.'cfg(unix)'.dependencies]` is for this platform. `condition`: what
+    /// stands in the quotes.
+    pub(crate) fn has_table(&self, condition: &str) -> bool {
+        match Expression::parse(condition) {
+            Ok(parsed) if condition.trim_start().starts_with("cfg") => {
+                self.eval(&parsed, false, Some(false)) == Some(true)
+            }
+            _ => condition == self.target.triple.as_str(),
+        }
+    }
+
     /// The features that this package turns on in one that it depends on, by the entries `name/feature` of its
     /// own features.
     pub(crate) fn passed_on<'a>(
