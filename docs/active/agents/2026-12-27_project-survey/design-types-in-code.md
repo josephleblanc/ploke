@@ -105,8 +105,12 @@ after that; whether a place is written to; what `?` returns from. The same for l
 **Where it stands** (2026-12-30, the first step, which has no unknowns yet; each package read alone): 0 of 68,418 expressions and names of the 13 packages have another type than in rustc, 4 are faults.
 In the first comparison it was 156. The unknowns in a body are the step of lane `runs`.
 
-**Open: time.** The step makes an edit of one line in ploke slower: 4.7 s for `ploke-core` (2.9 before) and 6.2 s for `ploke-tui` (4.5 before), and the first index 33 s (27 before), with 2.8 GB at most (1.8 before). Not worked on yet, since the unknowns
-change this part again.
+**Open: time.** The step makes an edit of one line in ploke slower: 4.7 s for `ploke-core` (2.9 before) and 6.1 s for `ploke-tui` (4.3 before), and the first index 32 s (27 before), with 2.8 GB at most (2.2 before). Not worked on yet, since the unknowns
+change this part again. Where the time goes now:
+
+- First index, 32 s: parsing 11.6; resolving and comparing 11.8, of that types and names in bodies 4.1, their rows 2.4, impls and signatures 1.3; links between packages 4.0, of that code 2.9; the rest is the search index and the like.
+- One line in `ploke-core`, 4.7 s: links between packages 4.4, since 22 packages are linked again, of that code 2.8; everything else in the package 0.3.
+- One line in `ploke-tui`, 6.1 s: resolving and comparing 2.4, of that types and names in bodies 0.4; links of 8 packages 2.6, of that code 1.7; parsing 1.1.
 
 ## Several packages in one run (A)
 
