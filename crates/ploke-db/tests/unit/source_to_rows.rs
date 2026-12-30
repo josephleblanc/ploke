@@ -794,7 +794,10 @@ fn fingerprint() -> String {
     for (db, folder) in samples {
         let mut tables = Tables::read(&db).0;
         let crates = tables.get_mut("crate_context").expect("the crate");
-        let own = crates[0]["root_path"].get_str().expect("a path").to_string();
+        let own = crates[0]["root_path"]
+            .get_str()
+            .expect("a path")
+            .to_string();
         let folder = match folder.to_str() {
             Some("") | None => own,
             Some(folder) => folder.to_string(),

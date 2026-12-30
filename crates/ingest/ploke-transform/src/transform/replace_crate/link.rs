@@ -16,7 +16,8 @@ mod code;
 use super::*;
 #[cfg(feature = "body_uses")]
 use crate::schema::body_uses::{
-    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema,
+    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema, OpenCodeAtSchema,
+    OpenCodeTotalSchema,
 };
 
 use crate::schema::packages::{
@@ -36,6 +37,10 @@ pub(super) const LINK_TABLES: &[&str] = &[
     BodyOutsideSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
     BodyOutsideUserSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    OpenCodeAtSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    OpenCodeTotalSchema::SCHEMA.relation,
 ];
 
 /// The tables with what a crate names of others.

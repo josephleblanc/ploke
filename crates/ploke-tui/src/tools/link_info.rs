@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ploke_core::Answer;
+use ploke_db::code_uses::UserGap as InCode;
 use ploke_db::package_links::{
     Dependency, ModulePlace, PackageLinks, PackageUsers, UseKind, UserGap, Users, Uses,
     addresses_of, package_links, users_of, uses_of,
@@ -59,7 +60,7 @@ pub struct NoLink {
 pub struct UsersInfo {
     /// Whether these are all users, or at least these.
     pub note: String,
-    /// Items that name it in an impl, field or signature.
+    /// Items that name it in an impl, field, signature or code.
     pub users: usize,
     /// Modules with a `use` line for it.
     pub imports: usize,
@@ -99,6 +100,9 @@ pub struct UsersInPackage {
     pub fields: usize,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub signatures: usize,
+    /// Those that name it in code, or for a type or trait one of its variants, methods and associated constants.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub code: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub first: Vec<NeighborGroup>,
     /// How many users are not in `first`.
@@ -132,7 +136,7 @@ fn is_zero(count: &usize) -> bool {
 }
 
 const ALL_NOTE: &str = "These are all users.";
-const CALLS_NOTE: &str = "At least these: for a function, constant or static, only `use` lines are in this answer. Search the text for its name to find calls and paths.";
+const THROUGH_TRAIT: &str = "it names the item of the trait, and which impl runs is not known";
 const AT_LEAST_NOTE: &str = "At least these: there can be more, see `possible` and `missing`. Search the text for its name to find those.";
 
 impl LinkInfo {
@@ -160,13 +164,9 @@ impl LinkInfo {
             not_shown: paths.len().saturating_sub(FIRST),
             paths: paths.into_iter().take(FIRST).collect(),
         });
-        let note = match kind {
-            NodeKind::Function | NodeKind::Const | NodeKind::Static => CALLS_NOTE,
-            _ => AT_LEAST_NOTE,
-        };
-        let used_by = match kind.is_assoc() {
-            true => None,
-            false => Some(users_info(db, users_of(db, item)?, note, root)?),
+        let used_by = match kind {
+            NodeKind::AssocType => None,
+            _ => Some(users_info(db, users_of(db, item)?, root)?),
         };
         let package = crate_root.map(|id| package_links(db, id)).transpose()?;
         Ok(Self {
@@ -178,18 +178,16 @@ impl LinkInfo {
     }
 }
 
-/// `open_note` is for users that are not all.
 fn users_info(
     db: &Database,
     users: Answer<Users, UserGap>,
-    open_note: &str,
     root: &Path,
 ) -> Result<UsersInfo, DbError> {
     let (known, gaps, note) = match &users {
         Answer::All(found) => (found, &[][..], ALL_NOTE),
-        Answer::AtLeast(at_least) => (&at_least.found, at_least.gaps(), open_note),
+        Answer::AtLeast(at_least) => (&at_least.found, at_least.gaps(), AT_LEAST_NOTE),
     };
-    let count = |users: &PackageUsers| users.items.len() + users.imports.len();
+    let count = |users: &PackageUsers| users.all_items().len() + users.imports.len();
     let mut users: Vec<_> = known.iter().collect();
     users.sort_by_key(|(_, users)| std::cmp::Reverse(count(users)));
     let mut names_left = NAMES;
@@ -199,9 +197,10 @@ fn users_info(
             let all = users.items.values();
             all.filter(|kinds| kinds.contains(&kind)).count()
         };
-        // Impls and fields come first, since an edit breaks those most often
-        let mut first: Vec<_> = users.items.iter().map(|(id, kinds)| (kinds, id)).collect();
-        first.sort();
+        // Impls and fields come first, since an edit breaks those most often, and those that only name it in code last
+        let all = users.all_items();
+        let mut first: Vec<_> = all.iter().map(|id| (users.items.get(id), id)).collect();
+        first.sort_by_key(|(kinds, id)| (kinds.is_none(), *kinds, *id));
         let first = first.into_iter().take(FIRST.min(names_left));
         let first: BTreeSet<_> = first.map(|(_, id)| *id).collect();
         names_left -= first.len();
@@ -211,7 +210,8 @@ fn users_info(
             impls: of_kind(UseKind::Impl),
             fields: of_kind(UseKind::Field),
             signatures: of_kind(UseKind::Signature),
-            not_shown: users.items.len() - first.len(),
+            code: users.code.len(),
+            not_shown: all.len() - first.len(),
             first: group(addresses_of(db, &first)?, root),
             imported_in: imports
                 .take(FIRST)
@@ -223,10 +223,33 @@ fn users_info(
     }
     let mut possible = Vec::new();
     let mut missing = Vec::new();
+    let mut in_code = BTreeMap::<String, BTreeSet<Uuid>>::new();
+    let mut anything = Vec::new();
     for gap in gaps {
-        let UserGap::Names { cause, users } = gap else {
-            missing.push(gap.to_string());
-            continue;
+        let (cause, users) = match gap {
+            UserGap::Names { cause, users } => (cause, users),
+            UserGap::Code(InCode::SameName { id, gap }) => {
+                in_code
+                    .entry(gap.cause.to_string())
+                    .or_default()
+                    .insert(*id);
+                continue;
+            }
+            UserGap::Code(InCode::ThroughTrait(user)) => {
+                in_code
+                    .entry(THROUGH_TRAIT.to_string())
+                    .or_default()
+                    .insert(user.id);
+                continue;
+            }
+            UserGap::Code(InCode::Anything { cause, items }) => {
+                anything.push((*items, cause.to_string()));
+                continue;
+            }
+            _ => {
+                missing.push(gap.to_string());
+                continue;
+            }
         };
         let items = users.values().flat_map(|users| users.items.keys());
         let imports = users.values().flat_map(|users| &users.imports);
@@ -244,9 +267,28 @@ fn users_info(
                 .collect(),
         });
     }
+    if !anything.is_empty() {
+        anything.sort_by(|one, other| other.cmp(one));
+        let causes = anything
+            .iter()
+            .map(|(items, cause)| format!("{cause} ({items} items)"));
+        let causes = causes.collect::<Vec<_>>().join("; ");
+        missing.push(format!("code can use it where something is open: {causes}"));
+    }
+    for (cause, users) in in_code {
+        let first: BTreeSet<_> = users.iter().take(FIRST).copied().collect();
+        possible.push(PossibleUsers {
+            cause: format!("in code: {cause}"),
+            users: users.len(),
+            imports: 0,
+            not_shown: users.len() - first.len(),
+            first: group(addresses_of(db, &first)?, root),
+            imported_in: Vec::new(),
+        });
+    }
     Ok(UsersInfo {
         note: note.to_string(),
-        users: users.iter().map(|(_, users)| users.items.len()).sum(),
+        users: users.iter().map(|(_, users)| users.all_items().len()).sum(),
         imports: users.iter().map(|(_, users)| users.imports.len()).sum(),
         packages,
         possible,

@@ -1,14 +1,16 @@
 //! Whose code names an item, and what the code of an item names, also in other members of a workspace.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ploke_core::Answer;
 use ploke_db::code_uses::{
-    Cause, CodeGap, CodeUse, Target, User, UserGap, addresses_of, users_of, users_of_path, uses_of,
+    Cause, CodeGap, CodeUse, Target, User, UserGap, addresses_of, users_of_path, uses_of,
+    uses_of_all,
 };
+use ploke_db::package_links::{self, UserGap as AnyGap};
 use ploke_db::{Database, DbError, to_uuid};
-use ploke_transform::schema::body_uses::Meant;
+use ploke_transform::schema::body_uses::{Limit, Meant};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -99,6 +101,25 @@ fn id(db: &Database, table: &str, name: &str) -> Uuid {
     to_uuid(&row[0]).expect("an ID")
 }
 
+/// The part of the answer that is about code.
+fn users_of(db: &Database, item: Uuid) -> Result<Answer<Vec<User>, UserGap>, DbError> {
+    let (users, gaps) = match package_links::users_of(db, item)? {
+        Answer::All(users) => (users, Vec::new()),
+        Answer::AtLeast(more) => {
+            let gaps = more.gaps().to_vec();
+            (more.found, gaps)
+        }
+    };
+    let users = users
+        .into_values()
+        .flat_map(|users| users.code.into_values());
+    let gaps = gaps.into_iter().filter_map(|gap| match gap {
+        AnyGap::Code(gap) => Some(gap),
+        _ => None,
+    });
+    Ok(Answer::new(users.flatten().collect(), gaps.collect()))
+}
+
 /// What is found, and what is missing. It must not say that there is nothing else if there is a gap.
 fn parts<T, G>(answer: Result<Answer<Vec<T>, G>, DbError>) -> (Vec<T>, Vec<G>)
 where
@@ -181,6 +202,7 @@ fn hidden(db: &Database, gaps: &[UserGap]) -> Vec<String> {
                 gap.path
             )
         }
+        UserGap::OwnMethods { items } => format!("own methods in {items}"),
         UserGap::Anything { cause: why, items } => format!("{} in {items}", cause(why)),
         UserGap::ThroughTrait(user) => format!("by the trait: {}", name_of(db, user.id)),
         UserGap::TraitOutside => "a trait outside".to_string(),
@@ -204,8 +226,8 @@ fn users_are_found_in_all_members() {
     let db = index(folder.path());
     let (known, gaps) = parts(users_of(&db, id(&db, "function", "glow")));
     assert_eq!(users(&db, &known), USERS_OF_GLOW);
-    // `println!()`, and a package that could export `glow` by another name.
-    let anywhere = ["MacroCall in 1", "NotLoaded(\"serde\") in 1"];
+    // `println!()`. `serde::call` is no gap: a package of a registry cannot depend on a member.
+    let anywhere = ["MacroCall in 1"];
     assert_eq!(hidden(&db, &gaps), anywhere);
     let by_import = id(&db, "function", "by_import");
     let user = known.iter().find(|one| one.id == by_import);
@@ -224,8 +246,8 @@ fn users_are_found_in_all_members() {
     let (known, gaps) = parts(users_of(&db, id(&db, "method", "glow")));
     assert_eq!(known, []);
     let gaps = hidden(&db, &gaps);
-    assert_eq!(gaps[..2], anywhere);
-    assert_eq!(gaps[2..], ["method may: NeedsTypes glow"]);
+    assert_eq!(gaps[..1], anywhere);
+    assert_eq!(gaps[1..], ["method may: NeedsTypes glow"]);
 }
 
 #[test]
@@ -432,7 +454,10 @@ pub fn foreign() { unsafe { abs(1) }; }
     assert_eq!(used(&one.db, &known), ["Lamp Value 1", "by_trait Call 1"]);
     assert_eq!(gaps, []);
     assert_eq!(missing(&of("function", "abs").1), ["Foreign "]);
-    assert_eq!(missing(&of("method", "clone").1), ["Derived "]);
+    assert_eq!(
+        missing(&of("method", "clone").1),
+        ["Derived (the last build was not with rustc 1.101.0) "]
+    );
     assert_eq!(missing(&of("method", "by_wrap").1), ["Attribute "]);
     // The code of `T::glow` is that of an impl
     let (known, gaps) = of("function", "by_trait");
@@ -453,11 +478,19 @@ pub fn foreign() { unsafe { abs(1) }; }
     };
     assert_eq!(
         hidden_of("glow"),
-        ["Attribute in 1", "Derived in 1", "by the trait: by_trait"]
+        [
+            "Attribute in 1",
+            "Derived (the last build was not with rustc 1.101.0) in 1",
+            "by the trait: by_trait"
+        ]
     );
     assert_eq!(
         hidden_of("neg"),
-        ["Attribute in 1", "Derived in 1", "a trait outside"]
+        [
+            "Attribute in 1",
+            "Derived (the last build was not with rustc 1.101.0) in 1",
+            "a trait outside"
+        ]
     );
 }
 
@@ -550,9 +583,13 @@ fn a_build_gives_derived_methods_their_code() {
         let (found, gaps) = parts(uses_of(db, id(db, "method", name)));
         (used(db, &found), missing(&gaps))
     };
+    // `users_of` leaves out what an item's own methods use, so this reads the rows it starts from
     let users_of_out = |db: &Database| {
-        let found = parts(users_of(db, id(db, "variant", "Out"))).0;
-        users(db, &found)
+        let script = "?[name] := *variant{ id: target_id, name: 'Out' @ 'NOW' },
+            *body_user{ target_id, owner_id: id @ 'NOW' }, *method{ id, name @ 'NOW' }";
+        let rows = db.raw_query(script).expect("users").rows;
+        let name = |row: &Vec<cozo::DataValue>| row[0].get_str().expect("a name").to_string();
+        sorted(rows.iter().map(name))
     };
     let not_built = "Derived (the last build was not with rustc 1.101.0) ".to_string();
     for name in ["clone", "eq", "fmt"] {
@@ -580,7 +617,7 @@ fn a_build_gives_derived_methods_their_code() {
     let without_gaps = |uses: &[&str]| (uses.iter().map(|it| it.to_string()).collect(), vec![]);
     assert_eq!(row(&db, "clone"), without_gaps(&of_clone));
     assert_eq!(row(&db, "eq"), without_gaps(&of_eq));
-    assert_eq!(users_of_out(&db), ["clone Pattern 1", "clone Value 1"]);
+    assert_eq!(users_of_out(&db), ["clone"]);
     let fresh = index(root);
     for name in ["clone", "eq", "fmt"] {
         assert_eq!(row(&fresh, name), row(&db, name));
@@ -652,6 +689,169 @@ fn a_database_without_these_tables_is_an_error() {
             false => uses_of(&db, go).expect_err("no table for code"),
         };
         assert!(error.to_string().contains(table), "{error}");
+    }
+}
+
+/// A type that code names only by one of its variants, constants or methods is used, but not by its own methods.
+#[test]
+fn a_type_has_the_users_of_its_parts() {
+    let source = "\
+pub enum Way { Left, Right }
+impl Way { pub fn flip(self) -> Self { match self { Way::Left => Way::Right, Way::Right => Way::Left } } }
+pub struct Torch;
+impl Torch { pub const MAX: u8 = 1; pub fn glow(&self) {} }
+pub trait Stat { fn stat() -> u8; }
+impl Stat for u8 { fn stat() -> u8 { 1 } }
+pub struct Unused;
+impl Unused { pub fn again() { Unused::again() } }
+pub fn by_variant() { Way::Left; }
+pub fn by_const() -> u8 { Torch::MAX }
+pub fn by_path() -> u8 { <u8 as Stat>::stat() }
+";
+    let one = Edited::new(source);
+    let all_of = |table: &str, name: &str| {
+        let answer = users_of(&one.db, id(&one.db, table, name)).expect("users");
+        let Answer::All(found) = answer else {
+            panic!("{name}: {answer:?}")
+        };
+        users(&one.db, &found)
+    };
+    assert_eq!(all_of("enum", "Way"), ["by_variant Value 1"]);
+    assert_eq!(all_of("struct", "Torch"), ["by_const Value 1"]);
+    assert_eq!(all_of("trait", "Stat"), ["by_path Call 1"]);
+    assert_eq!(all_of("struct", "Unused"), [""; 0]);
+    let unused = package_links::users_of(&one.db, id(&one.db, "struct", "Unused"));
+    let Ok(Answer::All(unused)) = unused else {
+        panic!("{unused:?}")
+    };
+    // Its own impl
+    let users = unused
+        .into_values()
+        .flat_map(|users| users.items.into_values());
+    let expected = BTreeSet::from([package_links::UseKind::Impl]);
+    assert_eq!(users.collect::<Vec<_>>(), [expected]);
+
+    let off = package_links::users_of(&one.db, id(&one.db, "variant", "Left"));
+    let error = off.expect_err("the enum has the answer").to_string();
+    assert!(error.contains("among those of its enum"), "{error}");
+
+    // The type of `it` is not known, and `Way::Low` is not there
+    one.write(&format!(
+        "{source}pub fn open(it: gone::It) {{ it.glow(); Way::Low; }}\n"
+    ));
+    let gaps = |table: &str, name: &str| {
+        hidden(
+            &one.db,
+            &parts(users_of(&one.db, id(&one.db, table, name))).1,
+        )
+    };
+    assert_eq!(gaps("struct", "Torch"), ["own methods in 1"]);
+    let low = gaps("enum", "Way");
+    assert!(
+        low.len() == 1 && low[0].starts_with("open may: "),
+        "{low:?}"
+    );
+    assert!(low[0].ends_with("Way::Low"), "{low:?}");
+    assert_eq!(gaps("struct", "Unused"), [""; 0]);
+}
+
+/// The gaps are found by an index. Reading all code has to give the same ones, for every item that all members can name.
+#[test]
+fn the_index_of_open_names_misses_nothing() {
+    let folder = workspace();
+    let root = folder.path();
+    let more = "
+pub fn many(a: Lamp, b: serde::It) { a.glow(); b.glow(); b.new(); serde::glow(); serde::Mode::Off; Mode::Low; print!(); }
+#[derive(Clone)] pub struct Copied;
+";
+    write_member(root, "app", &format!("{APP}{more}"));
+    let db = index(root);
+    for is_changed in [false, true] {
+        if is_changed {
+            write_member(
+                root,
+                "app",
+                &format!("{APP}{}", more.replace("b.glow(); ", "")),
+            );
+            store(&db, &root.join("app"));
+        }
+        let all = uses_of_all(&db).expect("all code");
+        let mut compared = 0;
+        for table in [
+            "function",
+            "method",
+            "struct",
+            "enum",
+            "trait",
+            "type_alias",
+            "const",
+            "assoc_const",
+        ] {
+            let script = format!(
+                "?[id, name] := *crate_context{{ name: package, id: crate @ 'NOW' }}, package == 'core-lib',
+                    *crate_ids{{ namespace: crate, relation, ids }}, relation == '{table}', id in ids,
+                    *{table}{{ id, name @ 'NOW' }}"
+            );
+            for row in db.raw_query(&script).expect("items").rows {
+                let (item, name) = (
+                    to_uuid(&row[0]).expect("an ID"),
+                    row[1].get_str().expect("a name"),
+                );
+                let has_parts = ["struct", "enum", "trait", "type_alias"].contains(&table);
+                let (mut same, mut anything) =
+                    (BTreeSet::new(), BTreeMap::<String, BTreeSet<Uuid>>::new());
+                for (owner, answer) in &all {
+                    let Answer::AtLeast(more) = answer else {
+                        continue;
+                    };
+                    for gap in more.gaps() {
+                        // Nothing of a registry can lead to a member
+                        if gap.path.starts_with("serde::") {
+                            continue;
+                        }
+                        let is_call = gap.kind.is_some_and(|kind| kind.as_str() == "MethodCall");
+                        let mut names = gap.path.rsplit("::");
+                        let is_named =
+                            names.next() == Some(name) || has_parts && names.any(|one| one == name);
+                        let limit = match &gap.cause {
+                            Cause::Inside(cause, _) => cause.limit(),
+                            Cause::Outside(_) => Limit::Renamed,
+                            Cause::OfTrait | Cause::ThroughAlias => Limit::SameName,
+                        };
+                        let can_be_named = matches!(limit, Limit::SameName | Limit::Renamed);
+                        if can_be_named && is_named && (!is_call || table == "method") {
+                            same.insert((*owner, format!("{gap:?}")));
+                        } else if limit.has_any_name() {
+                            anything
+                                .entry(cause(&gap.cause))
+                                .or_default()
+                                .insert(*owner);
+                        }
+                    }
+                }
+                let (_, gaps) = parts(users_of(&db, item));
+                let (mut by_name, mut others) = (BTreeSet::new(), BTreeMap::new());
+                for gap in gaps {
+                    match gap {
+                        UserGap::SameName { id, gap } => {
+                            _ = by_name.insert((id, format!("{gap:?}")))
+                        }
+                        UserGap::Anything { cause: why, items } => {
+                            _ = others.insert(cause(&why), items)
+                        }
+                        _ => {}
+                    }
+                }
+                let anything: BTreeMap<_, _> = anything
+                    .into_iter()
+                    .map(|(why, of)| (why, of.len()))
+                    .collect();
+                assert_eq!(by_name, same, "{table} {name}");
+                assert_eq!(others, anything, "{table} {name}");
+                compared += same.len();
+            }
+        }
+        assert!(compared > 5, "only {compared}");
     }
 }
 

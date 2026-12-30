@@ -148,10 +148,6 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     let users = lamp.used_by.as_ref().expect("users");
     assert_eq!((users.users, users.imports), (3, 1));
     assert!(users.note.starts_with("At least these: "), "{}", users.note);
-    assert_eq!(
-        users.missing[0],
-        "what the code of functions and constants names is not part of this answer"
-    );
     assert_eq!(users.possible, []);
     let house = users_in(&lamp, "house 0.1.0");
     assert_eq!((house.impls, house.fields, house.signatures), (0, 1, 1));
@@ -175,11 +171,15 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     );
     assert_eq!(house.imported_in, ["house/src/lib.rs crate"]);
 
-    // Calls are not in the answer, and it says so
+    // The call in `Room::shine`
     let glow = links(&indexed, "function", file, "crate::light", "glow").await;
     let users = glow.used_by.expect("users");
-    assert_eq!((users.users, users.imports), (0, 1));
-    assert!(users.note.contains("only `use` lines"), "{}", users.note);
+    assert_eq!((users.users, users.imports), (1, 1));
+    assert_eq!(users.packages[0].code, 1);
+    assert_eq!(
+        names(&users.packages[0].first),
+        ["house/src/lib.rs method crate::Room::shine"]
+    );
 
     let nobody = links(&indexed, "struct", "house/src/lib.rs", "crate", "Room").await;
     let room = users_in(&nobody, "street 0.1.0");

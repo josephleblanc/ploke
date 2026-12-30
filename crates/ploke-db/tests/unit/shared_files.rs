@@ -10,7 +10,9 @@ use ploke_db::multi_embedding::db_ext::EmbeddingExt;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::neighbors::neighbors;
 use ploke_db::one_text::{OneText, target_roots};
-use ploke_db::package_links::{UserGap, addresses_of, users_of};
+#[cfg(not(feature = "body_uses"))]
+use ploke_db::package_links::UserGap;
+use ploke_db::package_links::{addresses_of, users_of};
 use ploke_db::{Database, to_uuid};
 use syn_parser::try_run_phases_and_merge;
 use tempfile::TempDir;
@@ -61,16 +63,15 @@ fn find(db: &Database, file: &Path, kind: &str, module: &str, name: &str) -> Vec
 
 /// `module::name` of each item that uses this one, and each module with a `use` of it.
 fn users(db: &Database, item: Uuid) -> Vec<String> {
-    let Answer::AtLeast(users) = users_of(db, item).expect("users") else {
-        panic!("what code names is never part of this answer")
+    let users = match users_of(db, item).expect("users") {
+        #[cfg(feature = "body_uses")]
+        Answer::All(users) => users,
+        #[cfg(not(feature = "body_uses"))]
+        Answer::AtLeast(users) if matches!(users.gaps(), [UserGap::Bodies]) => users.found,
+        other => panic!("{other:?}"),
     };
-    assert!(
-        matches!(users.gaps(), [UserGap::Bodies]),
-        "{:?}",
-        users.gaps()
-    );
     let mut found = Vec::new();
-    for users in users.found.into_values() {
+    for users in users.into_values() {
         let items: BTreeSet<_> = users.items.into_keys().collect();
         for address in addresses_of(db, &items).expect("addresses") {
             found.push(format!(
@@ -303,11 +304,12 @@ fn who_calls_an_item_is_told_for_each_place_of_the_file() {
         found[0].text().id()
     };
     let callers = |item: Uuid| {
-        let users = ploke_db::code_uses::users_of(&db, item).expect("the users");
+        let users = users_of(&db, item).expect("the users");
         let Answer::All(users) = users else {
             panic!("{users:?}")
         };
-        let ids = users.iter().map(|user| user.id).collect();
+        let code = users.into_values().flat_map(|users| users.code.into_keys());
+        let ids = code.collect();
         let addresses = addresses_of(&db, &ids).expect("addresses").into_iter();
         let mut paths: Vec<_> = addresses
             .map(|one| format!("{}::{}", one.module_path.join("::"), one.name))

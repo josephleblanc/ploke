@@ -22,8 +22,10 @@ const FORMATS: &[&str] = &[
     "c502aedf-9ee6-5e11-a079-851b4b882c7e",
     // `crate_feature.in_build`. From here on also of the columns of all tables, and of two packages with links.
     "f46e08a1-9444-51ad-a8aa-f15bf58b0c40",
+    // `open_code_at` and `open_code_total`
+    "0d5bc325-761f-5d30-9c3d-29f00a31e715",
     // The code of derives of `std`, and why it is missing. A trait of `std` in a path is no type.
-    "4d048c07-9d6e-5945-89ad-a622c0645cbd",
+    "5056a942-cbd0-5c91-af87-af4e8940ac65",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
