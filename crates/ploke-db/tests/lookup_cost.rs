@@ -16,6 +16,7 @@ use ploke_db::helpers::{
 };
 use ploke_db::macro_calls::{gaps_at, made_by, outdated_users, uses_of};
 use ploke_db::neighbors::neighbors;
+use ploke_db::package_links::{users_of, uses_of as uses_of_others};
 use syn_parser::try_run_phases_and_merge;
 
 struct Counting;
@@ -115,6 +116,13 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
         count(format!("edges {name}"), &mut || {
             graph_resolve_edges(&db, table, &file, &path, name).expect("edges");
         });
+        count(format!("users {name}"), &mut || {
+            let users = users_of(&db, found[0].id).expect("users");
+            assert_eq!(users.len(), usize::from(name == "Wanted"));
+        });
+        count(format!("uses of others {name}"), &mut || {
+            uses_of_others(&db, found[0].id).expect("uses");
+        });
         match table {
             "method" => count("owner".to_string(), &mut || {
                 assert_eq!(assoc_owner(&db, found[0].id).expect("owner"), "Wanted");
@@ -150,11 +158,12 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
 fn finding_an_item_costs_the_same_in_a_larger_crate() {
     let small = costs(20);
     let large = costs(80);
-    // `crate_context` is read twice for what packages share, and it lists the files.
+    // `crate_context` is read twice for what packages share or use of each other. That is no search through the code: it
+    // has one row for each loaded package. But the row lists the files, so each read costs a little more here.
     // The path of a file is two. Reading any table whole is more for each file, since each has a row in all of them.
     let grown = small.iter().filter(|(what, cost)| {
         let reads = match what.as_str() {
-            "uses" | "outdated users" => 2,
+            "uses" | "outdated users" | "users Wanted" => 2,
             _ => 1,
         };
         large[*what] > **cost + 60 * 3 * reads

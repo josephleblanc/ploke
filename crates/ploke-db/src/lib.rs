@@ -14,6 +14,7 @@ mod item_text;
 pub mod macro_calls;
 pub mod neighbors;
 pub mod observability;
+pub mod package_links;
 mod query;
 mod result;
 mod store_crate;

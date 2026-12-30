@@ -4,6 +4,8 @@ use super::{BuiltinDerive, DeriveError, DeriveItem, ItemKind, Param};
 use crate::error::DeriveFault;
 
 const COPY: &str = "::core::marker::Copy";
+/// The parameter of `hash`, the only method here that has one.
+const HASHER: &str = "__H";
 
 /// The path of the trait, and its methods. rustc writes the body of a method in a way that changes from release to
 /// release. It follows from the fields, and the graph has no bodies, so it is left out, with a word in its place.
@@ -79,6 +81,11 @@ impl Param {
 }
 
 impl DeriveItem {
+    /// The names, lifetimes too, that mean something else in each impl of the item.
+    pub fn names_of_params(&self) -> impl Iterator<Item = &str> {
+        self.params.iter().map(Param::name).chain([HASHER])
+    }
+
     /// The impl that rustc makes for the derive, as one item.
     pub fn expand(&self, derive: BuiltinDerive) -> Result<String, DeriveError> {
         use BuiltinDerive::{Clone, Copy, Default, Eq};
@@ -123,7 +130,7 @@ impl DeriveItem {
         let names = angles(self.params.iter().map(|param| param.name().to_string()));
         let name = &self.name;
         Ok(format!(
-            "#[automatically_derived] impl{params} {path} for {name}{names}{predicates} {{ {methods} }}"
+            "impl{params} {path} for {name}{names}{predicates} {{ {methods} }}"
         ))
     }
 }

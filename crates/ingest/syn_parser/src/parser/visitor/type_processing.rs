@@ -10,9 +10,11 @@ use crate::parser::type_nodes::{
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
+use syn::visit::{self, Visit};
 use syn::{
-    BoundLifetimes, GenericArgument, GenericParam, MacroDelimiter, Path, PathArguments,
-    PathSegment, ReturnType, Token, TraitBound, TraitBoundModifier, Type, TypeParamBound, TypePath,
+    BoundLifetimes, GenericArgument, GenericParam, Lifetime, Macro, MacroDelimiter, Path,
+    PathArguments, PathSegment, ReturnType, Token, TraitBound, TraitBoundModifier, Type,
+    TypeParamBound, TypePath,
 };
 
 /// Tokens with a space between them. The IDs of types with constants depend on it, so a test holds such a text, in case
@@ -86,9 +88,73 @@ fn generic_arg(state: &mut VisitorState, arg: &GenericArgument) -> GenericArg {
 
 /// The trait that `path` names, in a bound or in the header of an `impl`.
 pub(crate) fn get_or_create_trait_ref(state: &mut VisitorState, path: &Path) -> TraitTypeUseId {
-    let is_global = path.leading_colon.is_some();
-    let (path, args) = names_and_args(state, is_global, path.segments.iter());
-    state.intern(TraitRef { path, args })
+    let find = |names: &mut NamesInType| names.visit_path(path);
+    with_type_owner(state, find, |state| {
+        let is_global = path.leading_colon.is_some();
+        let (path, args) = names_and_args(state, is_global, path.segments.iter());
+        state.intern(TraitRef { path, args })
+    })
+}
+
+/// What a type in the impl of a derive names.
+struct NamesInType<'a> {
+    params: &'a [String],
+    has_param: bool,
+    has_self: bool,
+}
+
+impl NamesInType<'_> {
+    fn add(&mut self, name: String) {
+        self.has_self |= name == "Self";
+        self.has_param |= self.params.contains(&name);
+    }
+}
+
+impl<'ast> Visit<'ast> for NamesInType<'_> {
+    fn visit_path(&mut self, path: &'ast Path) {
+        if path.leading_colon.is_none() {
+            self.add(path.segments[0].ident.to_string());
+        }
+        visit::visit_path(self, path);
+    }
+
+    fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
+        self.add(lifetime.to_string());
+    }
+
+    /// The text in its brackets may name a parameter.
+    fn visit_macro(&mut self, _: &'ast Macro) {
+        self.has_param = true;
+    }
+}
+
+/// Reads a type. In the impl of a derive it belongs to the widest scope in which it means the same, so that the impls
+/// share it. Everywhere else it belongs to the scope around it.
+fn with_type_owner<T>(
+    state: &mut VisitorState,
+    find: impl FnOnce(&mut NamesInType),
+    read: impl FnOnce(&mut VisitorState) -> T,
+) -> T {
+    let Some(derived) = state.source.derived() else {
+        return read(state);
+    };
+    let mut names = NamesInType {
+        params: &derived.params,
+        has_param: false,
+        has_self: false,
+    };
+    find(&mut names);
+    let owner = match names {
+        NamesInType {
+            has_param: true, ..
+        } => None,
+        NamesInType { has_self: true, .. } => Some(derived.item),
+        _ => Some(derived.place),
+    };
+    let outer = std::mem::replace(&mut state.type_owner, owner);
+    let made = read(state);
+    state.type_owner = outer;
+    made
 }
 
 fn trait_bound(state: &mut VisitorState, bound: &TraitBound, is_tilde_const: bool) -> Bound {
@@ -192,6 +258,11 @@ fn named_type(state: &mut VisitorState, TypePath { path, qself }: &TypePath) -> 
 
 /// The ID of a type as written, which is added to the graph with every type inside of it.
 pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
+    let find = |names: &mut NamesInType| names.visit_type(ty);
+    with_type_owner(state, find, |state| read_type(state, ty))
+}
+
+fn read_type(state: &mut VisitorState, ty: &Type) -> OrdinaryTypeUseId {
     match ty {
         Type::Path(ty) => named_type(state, ty).into(),
         Type::Reference(ty) => {

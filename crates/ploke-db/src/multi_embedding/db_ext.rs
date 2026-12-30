@@ -55,7 +55,7 @@ parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: ite
 macro_rules! outer_rules {
     ($rule:literal, $from:literal) => {
         outer_rules!(@each $rule, $from,
-            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module";
+            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module" "import";
             "owner_id": "method" "assoc_const" "assoc_type";)
     };
     (@each $rule:literal, $from:literal, $($column:literal: $($table:literal)+;)+) => {

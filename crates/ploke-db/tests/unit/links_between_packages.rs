@@ -5,6 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use cozo::DataValue;
+use ploke_db::neighbors::ItemAddress;
+use ploke_db::package_links::{addresses_of, package_links, users_of, uses_of};
 use ploke_db::{Database, to_uuid};
 use ploke_transform::transform::rows_of_crate;
 use syn_parser::{parse_workspace, try_run_phases_and_merge};
@@ -327,6 +329,216 @@ pub(super) fn assert_like_new(db: &Database, root: &Path) {
             assert_eq!(now, new, "`{}` of `{}`", now.table, found.name);
         }
     }
+    assert_ways_back(db);
+}
+
+/// `outside_user` has each link the other way round, with the item that a gap reached, and nothing else.
+#[track_caller]
+fn assert_ways_back(db: &Database) {
+    let pairs = |script: &str| -> BTreeSet<_> {
+        let rows = db.raw_query(script).expect("pairs").rows;
+        let id = |value: &DataValue| to_uuid(value).expect("an ID");
+        rows.iter().map(|row| (id(&row[0]), id(&row[1]))).collect()
+    };
+    let links = "?[target_id, source_id] := *outside_link { source_id, target_id @ 'NOW' }
+        ?[target_id, source_id] := *outside_gap { source_id, reached_id: target_id @ 'NOW' }, target_id != null";
+    let users = "?[target_id, source_id] := *outside_user { target_id, source_id @ 'NOW' }";
+    let links = pairs(links);
+    assert!(!links.is_empty());
+    assert_eq!(pairs(users), links);
+}
+
+fn id_of(db: &Database, place: &str) -> Uuid {
+    let places = places(db);
+    let mut found = places.iter().filter(|(_, found)| *found == place);
+    *found.next().unwrap_or_else(|| panic!("no {place}")).0
+}
+
+/// Each user of an item: its package, how it uses the item, and its address or the module of the `use` line.
+fn users(db: &Database, place: &str) -> BTreeSet<String> {
+    let mut lines = BTreeSet::new();
+    for (package, users) in users_of(db, id_of(db, place)).expect("users") {
+        for (id, kinds) in users.items {
+            let address = addresses_of(db, &[id].into())
+                .expect("an address")
+                .remove(0);
+            let path = address.module_path.join("::");
+            let line = format!(
+                "{package} {kinds:?} {} {path}::{}",
+                address.kind, address.name
+            );
+            lines.insert(line);
+        }
+        for (how, modules) in [("use", users.imports), ("glob", users.globs)] {
+            let modules = modules.iter().map(|module| module.module_path.join("::"));
+            lines.extend(modules.map(|module| format!("{package} {how} {module}")));
+        }
+    }
+    lines
+}
+
+fn lines(lines: &[&str]) -> BTreeSet<String> {
+    lines.iter().map(|line| line.to_string()).collect()
+}
+
+#[test]
+fn an_item_knows_its_users_in_all_members() {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+    assert_ways_back(&db);
+    let lamp = [
+        "app 0.1.0 use crate",
+        "app 0.1.0 glob crate",
+        "app 0.1.0 {Field} struct crate::Desk",
+        "app 0.1.0 {Impl} impl crate::Shine for Lamp",
+        "core-lib 0.1.0 use crate",
+        "core-lib 0.1.0 glob crate::prelude",
+        "middle 0.1.0 glob crate::all",
+        "middle 0.1.0 {Signature} type_alias crate::Alias",
+    ];
+    assert_eq!(users(&db, "struct crate::light::Lamp"), lines(&lamp));
+    let shine = [
+        "app 0.1.0 use crate",
+        "app 0.1.0 glob crate",
+        "app 0.1.0 {Impl} impl crate::Shine for Desk",
+        "app 0.1.0 {Impl} impl crate::Shine for Lamp",
+        "core-lib 0.1.0 glob crate::prelude",
+        "middle 0.1.0 glob crate::all",
+    ];
+    assert_eq!(users(&db, "trait crate::light::Shine"), lines(&shine));
+    // `use core_lib::light::Color::Red` uses the enum.
+    let color = users(&db, "enum crate::light::Color");
+    assert!(color.contains("middle 0.1.0 use crate"), "{color:?}");
+    assert!(color.contains("app 0.1.0 use crate"), "{color:?}");
+    assert_eq!(
+        users(&db, "struct crate::light::Wick"),
+        lines(&[
+            "app 0.1.0 glob crate",
+            "core-lib 0.1.0 glob crate::prelude",
+            "middle 0.1.0 glob crate::all",
+        ])
+    );
+    assert_eq!(
+        users(&db, "struct crate::Desk"),
+        lines(&["app 0.1.0 {Impl} impl crate::Shine for Desk"])
+    );
+
+    // Only the user is stored again.
+    let changed = APP
+        .replace("    pub lamp: Lamp,\n", "")
+        .replace("use renamed::Hue;", "");
+    write(
+        root,
+        "app/src/lib.rs",
+        &format!("{changed}pub fn new(_: &[Lamp]) {{}}\n"),
+    );
+    store(&db, &root.join("app"));
+    assert_ways_back(&db);
+    let mut now = lines(&lamp);
+    assert!(now.contains("app 0.1.0 {Field} struct crate::Desk"));
+    // `through` still has the type
+    now.insert("app 0.1.0 {Signature} function crate::new".to_string());
+    assert_eq!(users(&db, "struct crate::light::Lamp"), now);
+}
+
+#[test]
+fn a_use_of_a_variant_counts_for_its_enum() {
+    let folder = workspace();
+    let root = folder.path();
+    let modes = r#"
+pub mod modes { pub enum Mode { Off, On } }
+pub mod by_name { use super::modes::Mode::Off; }
+pub mod by_glob { use super::modes::Mode::*; }
+"#;
+    write(root, "app/src/lib.rs", &format!("{APP}{modes}"));
+    let db = index(root);
+    let expected = [
+        "app 0.1.0 glob crate::by_glob",
+        "app 0.1.0 use crate::by_name",
+    ];
+    assert_eq!(users(&db, "enum crate::modes::Mode"), lines(&expected));
+}
+
+#[test]
+fn an_item_knows_what_it_uses_of_other_members() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let uses = |place: &str| {
+        let uses = uses_of(&db, id_of(&db, place)).expect("uses");
+        let items = uses.items.iter().flat_map(|(package, items)| {
+            let name = |item: &ItemAddress| {
+                format!(
+                    "{package} {} {}::{}",
+                    item.kind,
+                    item.module_path.join("::"),
+                    item.name
+                )
+            };
+            items.iter().map(name).collect::<Vec<_>>()
+        });
+        let gaps = uses.gaps.iter().map(|(cause, paths)| {
+            format!(
+                "{}: {cause}",
+                paths.iter().cloned().collect::<Vec<_>>().join(", ")
+            )
+        });
+        items.chain(gaps).collect::<BTreeSet<_>>()
+    };
+    let desk = [
+        "core-lib 0.1.0 struct crate::hidden::Cord",
+        "core-lib 0.1.0 struct crate::hidden::Shade",
+        "core-lib 0.1.0 struct crate::light::Lamp",
+        "core-lib 0.1.0 enum crate::light::Color",
+        "core-lib 0.1.0 trait crate::light::Shine",
+        "core-lib 0.1.0 union crate::light::deep::Bits",
+        "middle 0.1.0 type_alias crate::Alias",
+        "serde::Value: the package serde is not loaded",
+    ];
+    assert_eq!(uses("struct crate::Desk"), lines(&desk));
+    assert_eq!(
+        uses("type_alias crate::Alias"),
+        lines(&["core-lib 0.1.0 struct crate::light::Lamp"])
+    );
+    assert_eq!(uses("struct crate::light::Lamp"), lines(&[]));
+}
+
+#[test]
+fn a_package_says_what_depends_on_what() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let crates = db.list_crate_context_rows().expect("crates");
+    let links = |name: &str| {
+        let found = crates
+            .iter()
+            .find(|found| found.name == name)
+            .expect("a member");
+        let links = package_links(&db, found.namespace)
+            .expect("an answer")
+            .expect("loaded");
+        let depends = links
+            .depends_on
+            .iter()
+            .map(|on| format!("on {} as {} {}", on.package, on.name, on.is_loaded));
+        let users = links
+            .used_by
+            .iter()
+            .map(|(package, is_dev)| format!("by {package} {is_dev}"));
+        depends.chain(users).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(
+        links("core-lib"),
+        lines(&["by app 0.1.0 false", "by middle 0.1.0 false"])
+    );
+    assert_eq!(
+        links("middle"),
+        lines(&[
+            "by app 0.1.0 false",
+            "on core-lib as core_lib true",
+            "on serde as serde false"
+        ])
+    );
+    assert_eq!(package_links(&db, Uuid::nil()).expect("an answer"), None);
 }
 
 #[test]
@@ -451,6 +663,7 @@ fn the_order_of_storing_does_not_matter() {
             store(&db, &root.join(member));
         }
         assert_same(outcomes(&db), expected());
+        assert_ways_back(&db);
     }
 }
 
@@ -464,6 +677,7 @@ async fn no_link_leads_to_a_removed_member() {
     let before = self::outcomes(&db);
     let artifact = db.export_namespace(core).expect("exported");
     db.remove_namespace(core).await.expect("removed");
+    assert_ways_back(&db);
 
     let outcomes = outcomes(&db);
     let lamp = |kind: &str| {
@@ -587,6 +801,7 @@ async fn an_imported_member_is_linked() {
         .await
         .expect("imported");
     assert_same(outcomes(&db), expected());
+    assert_ways_back(&db);
 
     // The rows of `app` say where its names led in the other database.
     let db = Database::init_with_schema().expect("database");
@@ -595,6 +810,18 @@ async fn an_imported_member_is_linked() {
         .expect("imported");
     let linked = "?[id] := *outside_link { source_id: id @ 'NOW' }";
     assert_eq!(db.raw_query(linked).expect("links").rows.len(), 0);
+    let users = "?[id] := *outside_user { source_id: id @ 'NOW' }";
+    assert_eq!(db.raw_query(users).expect("users").rows.len(), 0);
+
+    // Here those rows are right as they come.
+    let db = Database::init_with_schema().expect("database");
+    store(&db, &root.join("core"));
+    store(&db, &root.join("middle"));
+    db.import_namespace(&artifact("app"))
+        .await
+        .expect("imported");
+    assert_same(outcomes(&db), expected());
+    assert_ways_back(&db);
 }
 
 #[test]

@@ -141,7 +141,7 @@ pub fn transform_code_graph(
     transform_macros(db, code_graph.macros, &parents)?;
 
     // Transform imports/reexports
-    transform_imports(db, code_graph.use_statements)?;
+    transform_imports(db, code_graph.use_statements, &parents)?;
 
     // Transform relations
     transform_relations(db, code_graph.relations)?;
@@ -340,16 +340,16 @@ fn write_graph(
     tracing::trace!("{}: Starting", "macros".log_step());
     transform_macros(db, code_graph.macros, &parents)?;
     tracing::trace!("{}: Starting", "imports".log_step());
-    transform_imports(db, code_graph.use_statements)?;
+    transform_imports(db, code_graph.use_statements, &parents)?;
     tracing::trace!("{}: Starting", "relations".log_step());
     transform_relations(db, code_graph.relations)?;
     transform_relations(db, links)?;
     db.complete(&filled::BY_RELATIONS)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
-
     outside.transform(db)?;
     put_type_users(db)?;
+
     if let Some(exports) = exports {
         transform_exports(db, exports, namespace)?;
     }

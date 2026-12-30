@@ -40,7 +40,8 @@ define_schema!(TypeRelationSchema {
 /// `type_relation`. Those are keyed from the user to what is used, and Cozo's own indexes fail on tables with time travel.
 ///
 /// One row for each user and role, for the nearest use. `transform/type_users.rs` makes the rows from those of the three
-/// tables. The impls of a type are its users in the role `ImplSelf` with depth 0.
+/// tables. The impls of a type are its users in the role `ImplSelf` with depth 0. For an item of another package, `target_id`
+/// is the ID of the type that names it: `outside_user` has the item.
 pub struct TypeUserSchema;
 
 impl TypeUserSchema {
