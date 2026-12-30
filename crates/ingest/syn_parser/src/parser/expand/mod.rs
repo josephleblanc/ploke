@@ -1503,7 +1503,7 @@ impl Walk {
     fn include(
         &self,
         call: &Call,
-        file: &OpenFile,
+        file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
     ) -> Result<Option<Made>, CallGap> {
@@ -1513,7 +1513,10 @@ impl Walk {
         };
         let from = from.unwrap_or(file.path());
         let argument = call.source.text(call.argument.clone());
-        let (path, text) = include::read(argument, from, rules.package)?;
+        let path = include::file(argument, from, rules.package)?;
+        let (included, text) = include::read(path.clone());
+        file.state.code_graph.macro_calls[call.index].included = Some(included);
+        let text = text?;
         if rules.as_dependency.is_some() && !names.has_declaration(&text) {
             return Ok(None);
         }

@@ -5,16 +5,17 @@ use ploke_core::IdTrait as _;
 use syn_parser::discovery::CrateContext;
 use syn_parser::discovery::derive_crate_namespace;
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
-use syn_parser::resolve::unresolved::UnresolvedTypeSource;
 use syn_parser::resolve::unresolved::outside::{
     DependencyKind, ExportTo, Exports, MoreNames, OutsidePath, PackageSource, dependencies_of,
 };
+use syn_parser::resolve::unresolved::{Importable, UnresolvedTypeSource};
 
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideNameSchema,
 };
 use crate::schema::primary_nodes::*;
+use crate::schema::secondary_nodes::VariantNodeSchema;
 
 fn text(value: Option<impl Into<DataValue>>) -> DataValue {
     value.map_or(DataValue::Null, Into::into)
@@ -96,7 +97,14 @@ pub(super) fn transform_exports(
 ) -> Result<(), TransformError> {
     let schema = &ExportedNameSchema::SCHEMA;
     let library = exports.library.into_iter();
-    let library = library.map(|(name, root)| (namespace, name, 0, ExportTo::Type(root.into())));
+    let library = library.map(|(name, root)| {
+        (
+            namespace,
+            name,
+            0,
+            ExportTo::Type(Importable::Item(root.into())),
+        )
+    });
     let mut last = None;
     let mut position = 0;
     let names = exports.names.into_iter().map(|export| {
@@ -124,7 +132,7 @@ pub(super) fn transform_exports(
             (schema.space().to_string(), space.into()),
             (
                 schema.item_id().to_string(),
-                item.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
+                item.map_or(DataValue::Null, |id| id.as_any().to_cozo_uuid()),
             ),
             (schema.item_table().to_string(), text(item.map(table_of))),
             (
@@ -156,7 +164,11 @@ pub(super) fn transform_exports(
     Ok(())
 }
 
-fn table_of(id: PrimaryNodeId) -> &'static str {
+fn table_of(id: Importable) -> &'static str {
+    let id = match id {
+        Importable::Item(id) => id,
+        Importable::Variant(_) => return VariantNodeSchema::SCHEMA.relation,
+    };
     match id {
         PrimaryNodeId::Function(_) => FunctionNodeSchema::SCHEMA.relation,
         PrimaryNodeId::Struct(_) => StructNodeSchema::SCHEMA.relation,

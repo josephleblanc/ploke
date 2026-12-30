@@ -177,7 +177,7 @@ impl Namespace {
 
 /// What an import can bring in: an item, or a variant, which only its enum contains.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub(super) enum Importable {
+pub enum Importable {
     Item(PrimaryNodeId),
     Variant(VariantNodeId),
 }
@@ -213,7 +213,7 @@ impl Importable {
         }
     }
 
-    pub(super) fn as_any(self) -> AnyNodeId {
+    pub fn as_any(self) -> AnyNodeId {
         match self {
             Self::Item(id) => id.as_any(),
             Self::Variant(id) => id.into(),
@@ -1020,7 +1020,18 @@ impl<'a> Place<'a> {
         user: Place<'a>,
         skip: Option<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = skip.into_iter().collect();
+        self.lookup_beside(name, namespace, user, &skip.into_iter().collect())
+    }
+
+    /// [`Self::lookup`] without the imports in `open`.
+    fn lookup_beside(
+        self,
+        name: &str,
+        namespace: Namespace,
+        user: Place<'a>,
+        open: &FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+        let mut seen = open.clone();
         let mut place = self;
         loop {
             let found = place.lookup_once(name, namespace, &[user], &mut seen)?;

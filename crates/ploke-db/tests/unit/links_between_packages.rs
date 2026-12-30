@@ -23,6 +23,9 @@ pub mod light {
 mod hidden { pub struct Shade; pub struct Cord; }
 pub use hidden::Shade;
 pub use light::Lamp as Lantern;
+pub enum Mode { Off, Dim(u8) }
+pub use Mode::Off;
+pub mod modes { pub use crate::Mode::*; }
 pub mod prelude { pub use crate::light::*; pub use crate::hidden::Cord; }
 #[macro_export]
 macro_rules! light { () => {}; }
@@ -53,6 +56,8 @@ use core_lib::light::Absent;
 use renamed::other::Unknown;
 use renamed::all::Extra;
 use serde::Serialize;
+use core_lib::Off;
+use renamed::core_lib::modes::Dim;
 mod inner { pub use core_lib::Shade; }
 use inner::Shade;
 pub struct Desk {
@@ -70,7 +75,7 @@ impl Shine for Desk { fn shine(&self) {} }
 impl core_lib::light::Shine for Lamp { fn shine(&self) { let _: Self; } }
 "#;
 
-fn write(root: &Path, file: &str, text: &str) {
+pub(super) fn write(root: &Path, file: &str, text: &str) {
     let file = root.join(file);
     fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
     fs::write(file, text).expect("write file");
@@ -99,21 +104,21 @@ fn workspace() -> TempDir {
     folder
 }
 
-fn index(root: &Path) -> Database {
+pub(super) fn index(root: &Path) -> Database {
     let db = Database::init_with_schema().expect("database");
     let parsed = parse_workspace(root, None).expect("the workspace parses");
     db.store_workspace(parsed).expect("stored");
     db
 }
 
-fn store(db: &Database, root: &Path) {
+pub(super) fn store(db: &Database, root: &Path) {
     let mut parsed = try_run_phases_and_merge(root).expect("the package parses");
     let graph = parsed.extract_merged_graph().expect("a graph");
     db.store_crate(graph, &parsed.extract_module_trees())
         .expect("stored");
 }
 
-fn text(value: &DataValue) -> String {
+pub(super) fn text(value: &DataValue) -> String {
     match value {
         DataValue::Str(text) => text.to_string(),
         DataValue::List(names) => names.iter().map(text).collect::<Vec<_>>().join("::"),
@@ -134,6 +139,15 @@ fn places(db: &Database) -> BTreeMap<Uuid, String> {
             places.insert(to_uuid(&row[0]).expect("an ID"), place);
         }
     }
+    let script = "?[id, path, of, name] := *variant { id, name, owner_id @ 'NOW' },
+        *enum { id: owner_id, name: of, module_id @ 'NOW' }, *module { id: module_id, path @ 'NOW' }";
+    for row in db.raw_query(script).expect("variants").rows {
+        let names = [text(&row[1]), text(&row[2]), text(&row[3])];
+        places.insert(
+            to_uuid(&row[0]).expect("an ID"),
+            format!("variant {}", names.join("::")),
+        );
+    }
     for table in ["module", "macro"] {
         let column = if table == "module" { "path" } else { "name" };
         let script = format!("?[id, {column}] := *{table} {{ id, {column} @ 'NOW' }}");
@@ -145,24 +159,38 @@ fn places(db: &Database) -> BTreeMap<Uuid, String> {
     places
 }
 
-/// Every name that leads out of `app`: its path, the kind of what is written, and where it leads.
 fn outcomes(db: &Database) -> BTreeSet<(String, String, String)> {
+    outcomes_of(db, "app")
+}
+
+/// Every name that leads out of `member`: its path, the kind of what is written, and where it leads.
+pub(super) fn outcomes_of(db: &Database, member: &str) -> BTreeSet<(String, String, String)> {
     let places = places(db);
     let mut found = BTreeSet::new();
-    let script = "of_app[id] := *crate_context { name, id: crate @ 'NOW' }, name == 'app',
-            *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name', id in ids
-        ?[path, kind, target, table] := of_app[id], *outside_name { source_id: id, kind, path @ 'NOW' },
+    let of_member = format!(
+        "of_member[id] := *crate_context {{ name, id: crate @ 'NOW' }}, name == '{member}',
+            *crate_ids {{ namespace: crate, relation, ids }}, relation == 'outside_name', id in ids"
+    );
+    let script = "
+        ?[path, kind, target, table] := of_member[id], *outside_name { source_id: id, kind, path @ 'NOW' },
             *outside_link { source_id: id, target_id: target, target_table: table @ 'NOW' }";
-    for row in db.raw_query(script).expect("links").rows {
+    for row in db
+        .raw_query(&format!("{of_member}{script}"))
+        .expect("links")
+        .rows
+    {
         let target = &places[&to_uuid(&row[2]).expect("an ID")];
         assert!(target.starts_with(&text(&row[3])), "{target}: {row:?}");
         found.insert((text(&row[0]), text(&row[1]), target.clone()));
     }
-    let script = "of_app[id] := *crate_context { name, id: crate @ 'NOW' }, name == 'app',
-            *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name', id in ids
-        ?[path, kind, cause, detail] := of_app[id], *outside_name { source_id: id, kind, path @ 'NOW' },
+    let script = "
+        ?[path, kind, cause, detail] := of_member[id], *outside_name { source_id: id, kind, path @ 'NOW' },
             *outside_gap { source_id: id, cause, detail @ 'NOW' }";
-    for row in db.raw_query(script).expect("gaps").rows {
+    for row in db
+        .raw_query(&format!("{of_member}{script}"))
+        .expect("gaps")
+        .rows
+    {
         let gap = format!("{} {}", text(&row[2]), text(&row[3]));
         found.insert((text(&row[0]), text(&row[1]), gap.trim().to_string()));
     }
@@ -186,6 +214,12 @@ fn expected() -> BTreeSet<(String, String, String)> {
         ("core_lib::prelude", "Import", "module crate::prelude"),
         ("renamed::Hue", "Import", "enum crate::light::Color"),
         ("renamed::all::Cord", "Import", "struct crate::hidden::Cord"),
+        ("core_lib::Off", "Import", "variant crate::Mode::Off"),
+        (
+            "renamed::core_lib::modes::Dim",
+            "Import",
+            "variant crate::Mode::Dim",
+        ),
         // A module and a macro have the same name.
         ("core_lib::light", "Import", "macro light"),
         (
@@ -266,7 +300,7 @@ fn expected() -> BTreeSet<(String, String, String)> {
 }
 
 #[track_caller]
-fn assert_same(
+pub(super) fn assert_same(
     found: BTreeSet<(String, String, String)>,
     expected: BTreeSet<(String, String, String)>,
 ) {
@@ -280,7 +314,7 @@ fn assert_same(
 
 /// `db` has the rows that a new database would have.
 #[track_caller]
-fn assert_like_new(db: &Database, root: &Path) {
+pub(super) fn assert_like_new(db: &Database, root: &Path) {
     let fresh = index(root);
     let crates = fresh.list_crate_context_rows().expect("crates");
     assert_eq!(
@@ -446,6 +480,44 @@ async fn no_link_leads_to_a_removed_member() {
 
     db.import_namespace(&artifact).await.expect("imported");
     assert_eq!(self::outcomes(&db), before, "the links are back");
+}
+
+/// `/load crates` takes a package from another database. Links lead to it and from it as if it had been parsed here.
+#[tokio::test]
+async fn an_imported_member_is_linked() {
+    let folder = workspace();
+    let root = folder.path();
+    let full = index(root);
+    let crates = full.list_crate_context_rows().expect("crates");
+    let artifact = |name: &str| {
+        let found = crates.iter().find(|found| found.name == name);
+        let namespace = found.expect("the member").namespace;
+        full.export_namespace(namespace).expect("exported")
+    };
+
+    let db = Database::init_with_schema().expect("database");
+    store(&db, &root.join("app"));
+    db.import_namespace(&artifact("middle"))
+        .await
+        .expect("imported");
+    let missing = (
+        "renamed::Hue".into(),
+        "Import".into(),
+        "NotStored core-lib".into(),
+    );
+    assert!(outcomes(&db).contains(&missing), "`core` is not here yet");
+    db.import_namespace(&artifact("core-lib"))
+        .await
+        .expect("imported");
+    assert_same(outcomes(&db), expected());
+
+    // The rows of `app` say where its names led in the other database.
+    let db = Database::init_with_schema().expect("database");
+    db.import_namespace(&artifact("app"))
+        .await
+        .expect("imported");
+    let linked = "?[id] := *outside_link { source_id: id @ 'NOW' }";
+    assert_eq!(db.raw_query(linked).expect("links").rows.len(), 0);
 }
 
 #[test]
