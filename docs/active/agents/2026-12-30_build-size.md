@@ -26,7 +26,27 @@ MB in `target/debug/build`, several copies counted together.
 | Four ways to encrypt: `openssl-sys`, `aws-lc-sys`, `ring`, two versions of `rustls` | over 490 | `hf-hub`, `google-cloud-auth`, `cozo` through `minreq` | One of them. The first two go with the rows above |
 | Cozo's extras: `jieba-rs` (Chinese words), `chrono-tz`, SQLite, `minreq` | over 570 | `cozo` 0.7.6 | See which of its features ploke needs. SQLite holds the saved databases |
 | Two versions of `criterion`; `httpmock` with `lalrpop` | over 135 | tests and benches | One version; a lighter server for tests |
-| Our own test programs, 90 to 220 MB each | about 3,000 | each file in `tests/` and `examples/` is a program of its own | Fewer programs for each crate; less debug information for dependencies (`[profile.dev.package."*"] debug = false`) |
+| Our own test programs, 90 to 220 MB each | about 3,000 | unit tests, `tests/`, examples and the app itself | See "Test programs"; less debug information for dependencies (`[profile.dev.package."*"] debug = false`) |
+
+## Test programs
+
+The owner, 2026-12-30: many tests probably need no crate of their own. Right: Cargo makes one program of each file directly in `tests/`, with all of ploke that it uses linked in, and links each again after a change.
+
+There are 48 such programs. Built on 2026-12-30 (with those of the unit tests, examples and `ploke` itself, so not all can go):
+
+| Crate | Test programs | Built | Size of all | Idea |
+|---|---|---|---|---|
+| `ploke-selection-score` | 15 | not built | not measured | One |
+| `ploke-db` | 7, and 3 examples | 11 | 946 MB | One, apart from tests that need a process of their own |
+| `ploke-embed` | 6 | 6 | 578 MB | One, or one more for the tests that use the network |
+| `xtask`, `ploke-mbe` | 5 each | not built | not measured | One each |
+| `syn_parser` | 4 | not measured | not measured | One |
+| `ploke-tui` | 2 | 6 | 946 MB | Has one large program already (`tests/integration/`). The rest are the unit tests, the app and examples |
+| `ploke-rag`, `ploke-ty-mcp` | 1 each | 1 | 148 MB (`ploke-rag`) | Nothing to do |
+| `ploke-eval` | 2 | not built | not measured | Off limits for now |
+
+Rough gain for `ploke-db` and `ploke-embed` together: 0.8 to 1 GB, and fewer programs to link after each change. **How:** one `tests/integration/main.rs` for each crate with the present files as modules, as in `ploke-tui`.
+**What to watch:** tests of one program share a process. Tests that set variables, change the folder, set up logging for the whole process or count memory with an allocator of their own can then disturb each other. The number of tests must be the same before and after, by name.
 
 ## Dependencies that the code never names
 
@@ -43,5 +63,6 @@ Found by searching each crate for the name, not by building without them. Used o
 1. Measure a build from nothing: time, disk, packages.
 2. Take out what is not used, one crate at a time, all suites as before.
 3. Debug information of dependencies, and one copy instead of several for each set of features.
-4. Put local models and Google login behind features, if the owner agrees.
-5. The numbers above in the performance tracking of phase 10, so that a new dependency shows.
+4. One test program for each crate.
+5. Put local models and Google login behind features, if the owner agrees.
+6. The numbers above in the performance tracking of phase 10, so that a new dependency shows.
