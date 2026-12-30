@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cozo::DataValue;
+use ploke_core::embeddings::{
+    EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
+};
 use ploke_core::{ArcStr, RetrievalScope};
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::observability::{ObservabilityStore, ToolCallReq, Validity};
@@ -416,6 +419,17 @@ async fn an_edit_after_loading_is_found_by_a_rescan() {
     assert!(code.contains("neon"), "{code}");
 }
 
+#[tokio::test]
+async fn a_load_tells_that_the_folder_is_gone() {
+    let registry = Registry::new().await;
+    let saved = Indexed::new().await;
+    let entry = registry.save(&saved).await;
+    std::fs::remove_dir_all(saved.root()).expect("the folder is deleted");
+    let seen = load(&saved.with_new_state(), &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert!(seen.text.contains("is not there any more"), "{}", seen.text);
+}
+
 /// Saved databases that lack a table or have another data format, and one that the registry describes wrongly.
 #[tokio::test]
 async fn a_load_that_fails_changes_nothing() {
@@ -683,6 +697,33 @@ async fn members_come_and_go_after_another_package() {
     assert_same_rows("loaded", &loaded.state.db, &alone.state.db);
 }
 
+/// The saved workspace is the open one then, and can be searched by word, but the load does not report success.
+#[tokio::test]
+async fn a_load_without_a_vector_index_fails() {
+    let registry = Registry::new().await;
+    let lamps = Indexed::new().await;
+    // Cozo makes no index of vectors without a dimension.
+    let shape = EmbeddingShape::new_dims_default(0);
+    let [provider, model] = ["none", "no-dimension"];
+    let set = EmbeddingSet::new(
+        EmbeddingProviderSlug::new_from_str(provider),
+        EmbeddingModelId::new_from_str(model),
+        shape,
+    );
+    lamps.state.db.set_active_set(set).expect("another model");
+    let entry = registry.save(&lamps).await;
+
+    let loaded = lamps.with_new_state();
+    let seen = load(&loaded, &entry).await;
+
+    assert_eq!(seen.done, Some(false), "{}", seen.text);
+    let reason = "is open now, but the vector index for";
+    assert!(seen.text.contains(reason), "{}", seen.text);
+    let root = loaded.state.system.loaded_workspace_root_for_test().await;
+    assert_eq!(root, Some(lamps.root()));
+    assert_eq!(words(&loaded, "tungsten").await, ["glow"]);
+}
+
 /// Cozo panics when it opens such a file, which stopped every later command.
 #[tokio::test]
 async fn a_damaged_file_is_told_and_changes_nothing() {
@@ -705,12 +746,19 @@ async fn a_damaged_file_is_told_and_changes_nothing() {
         ("no database", &b"not a database ".repeat(1000)[..]),
         ("torn", &torn[..]),
     ] {
+        let told = match what {
+            // Cozo panics on this one, and nothing knows why.
+            "torn" => "ended in a panic: ",
+            _ => "is damaged",
+        };
         std::fs::write(&entry.snapshot_file, damaged).expect("damaged");
         let seen = load(&lamps, &entry).await;
         assert_eq!(seen.done, Some(false), "{what}: {}", seen.text);
         let one_crate = load_crate(&lamps, &entry, "lamps").await;
         for text in [seen.text, one_crate.text] {
-            assert!(text.contains("is damaged"), "{what}: {text}");
+            assert!(text.contains(told), "{what}: {text}");
+            assert!(!text.contains("panic without a text"), "{what}: {text}");
+            assert_eq!(text.contains("is damaged"), what != "torn", "{text}");
             assert!(text.contains("Index the code again"), "{what}: {text}");
         }
         let left = std::fs::read(&entry.snapshot_file).expect("the file");

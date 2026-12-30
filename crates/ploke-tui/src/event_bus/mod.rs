@@ -91,13 +91,9 @@ pub async fn run_event_bus(event_bus: Arc<EventBus>) -> Result<()> {
                             continue;
                         }
                         IndexStatus::Cancelled => {
-                            // Treat as failure-equivalent for UI in M0
-                            let result = event_bus.realtime_tx.send(AppEvent::IndexingFailed);
-                            tracing::warn!(
-                                "event bus sending {:?} with result {:?}",
-                                status.status,
-                                result
-                            );
+                            let _ = event_bus
+                                .realtime_tx
+                                .send(AppEvent::IndexingCancelled(status));
                             // reset for next run
                             started_sent = false;
                             continue;

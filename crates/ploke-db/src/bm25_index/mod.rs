@@ -16,7 +16,7 @@ use cozo::{DataValue, UuidWrapper};
 use ploke_core::{CrateId, EmbeddingData, RetrievalScope, TrackingHash};
 use uuid::Uuid;
 
-use crate::{Database, DbError, NodeType};
+use crate::{Database, DbError, NodeType, item_docs::all_docs};
 
 pub mod bm25_service;
 
@@ -743,7 +743,10 @@ pub(crate) fn collect_rebuild_sources(
         ))
     });
     let named = |source: &Result<(Uuid, String, TrackingHash, Uuid), DbError>| !matches!(source, Ok((_, name, _, _)) if name.is_empty());
-    sources.filter(named).collect()
+    let mut sources = sources.filter(named).collect::<Result<Vec<_>, _>>()?;
+    let docs = all_docs(db)?.into_iter();
+    sources.extend(docs.map(|docs| (docs.id, docs.name, docs.node_tracking_hash, docs.namespace)));
+    Ok(sources)
 }
 
 // ------------------------- Tests -------------------------
