@@ -7,17 +7,9 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::discovery::CrateContext;
-use crate::parser::expand::KnownPackages;
+
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
 use crate::parser::nodes::MacroKind;
-
-/// What a package depends on, by its manifest and `Cargo.lock`.
-pub fn dependencies_of(context: &CrateContext) -> Vec<Dependency> {
-    let known = KnownPackages::default();
-    let packages = known.scan().packages_of(context);
-    packages.dependencies_of(context)
-}
 
 /// A path that starts with the name of a dependency: `["serde", "de", "Error"]`.
 pub type OutsidePath = Vec<String>;

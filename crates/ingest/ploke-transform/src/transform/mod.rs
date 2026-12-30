@@ -398,6 +398,23 @@ mod tests {
     use super::transform_parsed_graph;
 
     #[test]
+    fn a_crate_whose_packages_were_not_read_is_refused() {
+        let db = Db::new(MemStorage::default()).expect("a database");
+        db.initialize().expect("an empty database");
+        create_schema_all(&db).expect("the schema");
+        let graphs = test_run_phases_and_collect("fixture_nodes");
+        let mut merged = ParsedCodeGraph::merge_new(graphs).expect("one graph");
+        let tree = merged.build_tree_and_prune().expect("a tree");
+        merged.crate_context.as_mut().expect("the crate").packages = None;
+        let error = transform_parsed_graph(&db, merged, std::slice::from_ref(&tree));
+        let error = error.expect_err("its dependencies would be missing");
+        assert!(
+            error.to_string().contains("were not read"),
+            "another error: {error}"
+        );
+    }
+
+    #[test]
     fn test_insert_all() -> Result<(), TransformError> {
         // initialize db
         let db = Db::new(MemStorage::default()).expect("Failed to create database");

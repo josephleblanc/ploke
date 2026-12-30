@@ -6,7 +6,7 @@ use syn_parser::discovery::CrateContext;
 use syn_parser::discovery::derive_crate_namespace;
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
 use syn_parser::resolve::unresolved::outside::{
-    DependencyKind, ExportTo, Exports, MoreNames, OutsidePath, PackageSource, dependencies_of,
+    DependencyKind, ExportTo, Exports, MoreNames, OutsidePath, PackageSource,
 };
 use syn_parser::resolve::unresolved::{Importable, UnresolvedTypeSource};
 
@@ -38,7 +38,11 @@ pub(super) fn transform_dependencies(
     context: &CrateContext,
 ) -> Result<(), TransformError> {
     let schema = &DependencySchema::SCHEMA;
-    for dependency in dependencies_of(context) {
+    let packages = context.packages.clone().ok_or_else(|| {
+        let name = &context.name;
+        TransformError::Transformation(format!("the packages that `{name}` needs were not read"))
+    })?;
+    for dependency in packages {
         let kind = match dependency.kind {
             DependencyKind::Normal => "Normal",
             DependencyKind::Dev => "Dev",
