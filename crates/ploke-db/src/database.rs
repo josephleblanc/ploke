@@ -2119,26 +2119,9 @@ impl Database {
         Ok(vector)
     }
 
-    /// Returns whether the active database has the typed type-graph relations
-    /// required for type-context expansion (`type_contains`, `type_use`, `type_relation`).
+    /// Whether a search by type can find something. [`Self::type_link_gap`] says why not.
     pub fn has_typed_type_graph_relations(&self) -> Result<bool, DbError> {
-        const REQUIRED: [&str; 3] = ["type_contains", "type_use", "type_relation"];
-        let rows = self.raw_query("::relations")?;
-        let registered = rows
-            .rows
-            .iter()
-            .filter_map(|row| row.first().and_then(|value| value.get_str()))
-            .collect::<std::collections::HashSet<_>>();
-        if !REQUIRED.iter().all(|name| registered.contains(name)) {
-            return Ok(false);
-        }
-        // Plain-import fixtures register typed-graph relations from schema but leave them empty.
-        let populated = self.raw_query(
-            r#"?[parent_type_id, child_type_id] :=
-                *type_contains { parent_type_id, child_type_id @ 'NOW' }
-            :limit 1"#,
-        )?;
-        Ok(!populated.rows.is_empty())
+        Ok(self.type_link_gap()?.is_none())
     }
 
     pub fn relations_vec_no_hnsw(&self) -> Result<Vec<String>, PlokeError> {
@@ -2694,24 +2677,6 @@ desc[id] := parent_of[id, parent], desc[parent]
         let active_embedding_set = self.with_active_set(|set| set.clone())?;
         self.deref()
             .get_nodes_ordered_for_set(nodes, &active_embedding_set)
-    }
-
-    /// Those of `items` that have an embedding in the active set.
-    pub fn embedded_among(&self, items: &BTreeSet<Uuid>) -> Result<HashSet<Uuid>, DbError> {
-        let set = self.with_active_set(|set| set.clone())?;
-        let mut params = Self::ids_param(items);
-        params.insert(
-            "embedding_set_id".to_string(),
-            DataValue::from(set.hash_id().into_inner() as i64),
-        );
-        let script = format!(
-            "wanted[id] <- $ids
-             ?[id] := wanted[id], *{}{{ node_id: id, embedding_set_id: set_id @ 'NOW' }},
-                set_id = $embedding_set_id",
-            set.rel_name.as_ref().replace('-', "_")
-        );
-        let found = self.run_script(&script, params, ScriptMutability::Immutable)?;
-        found.rows.iter().map(|row| to_uuid(&row[0])).collect()
     }
 
     /// Retrieves ordered node metadata suitable for snippet reads without requiring embeddings.
@@ -3592,11 +3557,14 @@ mod tests {
             .map(to_uuid)
             .try_collect()?;
         let mut unique_common_hashes: HashSet<Uuid> = HashSet::new();
+        // Those of derives are not among the common nodes.
+        let mut method_count = 0;
         for node_id in node_ids {
             let anynode_th = db
                 .get_anynode_th(node_id)
                 .expect("all common nodes should have a tracking hash");
             if method_ids.contains(&node_id) {
+                method_count += 1;
                 continue;
             }
             let is_unique = unique_common_hashes.insert(anynode_th);
@@ -3605,7 +3573,7 @@ mod tests {
         let unique_common_count = unique_common_hashes.len();
         assert_eq!(
             common_nodes_count,
-            unique_common_count + method_ids.len(),
+            unique_common_count + method_count,
             "Expect common items to all have tracking hashes"
         );
         info!(target: TRACKING_HASH_TARGET, "All {unique_common_count}/{common_nodes_count} common nodes are unique and have tracking_hash as expected");

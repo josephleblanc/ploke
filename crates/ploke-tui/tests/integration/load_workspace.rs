@@ -25,7 +25,7 @@ use tokio::sync::{MutexGuard, mpsc};
 use uuid::Uuid;
 
 use super::rescan_equals_index::assert_same_rows;
-use super::search_after_indexing::{Indexed, SOURCE};
+use super::search_after_indexing::{Indexed, SHOP, SOURCE, shown};
 
 const OTHER_SOURCE: &str = "pub struct Kettle;\npub fn lid() {}\nimpl Kettle { pub fn boil(&self) -> &'static str { \"samovar\" } }\n";
 
@@ -758,4 +758,36 @@ async fn a_command_that_nothing_handles_is_an_error() {
         assert!(seen.text.contains(&told), "{name}: {:?}", seen.text);
     }
     assert_same_tables("after all", &tables(&indexed.state.db), &before);
+}
+
+/// Related items come from tables that are computed when the code is stored, so a load has to bring them.
+#[tokio::test]
+async fn related_items_are_shown_after_a_load() {
+    let registry = Registry::new().await;
+    let saved = Indexed::with_files(&[("lib.rs", SHOP)]).await;
+    let entry = registry.save(&saved).await;
+    let loaded = saved.with_new_state();
+    let seen = load(&loaded, &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+
+    let found = tables(&loaded.state.db);
+    assert!(!found["type_user"].is_empty());
+    assert_same_tables("loaded", &found, &saved_tables(&entry).await);
+    let rag = |indexed: &Indexed| indexed.state.rag.clone().expect("rag service");
+    assert!(
+        rag(&loaded)
+            .type_context_gap()
+            .expect("the types")
+            .is_none()
+    );
+    let expected = shown(&rag(&saved)).await;
+    assert!(
+        expected.iter().any(|line| line.contains("crate::sell")),
+        "{expected:?}"
+    );
+    // The load has asked for the keyword index, which is built beside it.
+    let keywords = rag(&loaded);
+    let wait = keywords.bm25_status_with_timeout(std::time::Duration::from_secs(60));
+    wait.await.expect("the keyword index");
+    assert_eq!(shown(&keywords).await, expected);
 }

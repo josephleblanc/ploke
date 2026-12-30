@@ -359,8 +359,10 @@ async fn items_of_a_macro_call_are_found_and_shown() {
     let budget = TokenBudget::default();
     let context = rag.get_context("zanzibar", 5, &budget, &strategy, everywhere);
     let parts = context.await.expect("context").parts;
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].canon_path.as_ref(), "crate::Floor::glow");
+    let paths: Vec<_> = parts.iter().map(|part| part.canon_path.as_ref()).collect();
+    // The second one is there for its type
+    assert_eq!(paths, ["crate::Floor::glow", "crate::Floor"]);
+    assert!(parts[0].type_context.is_none() && parts[1].type_context.is_some());
     let note = "// Made by `lamps!` in line 13 of this file.";
     let text = &parts[0].text;
     assert!(
@@ -454,4 +456,76 @@ async fn lookup_accepts_the_path_that_search_shows() {
     assert!(found.contains("tungsten") && found.contains("crate::Lamp::glow"));
     assert!(lookup("crate").await.is_ok());
     lookup("crate::Torch").await.expect_err("no such type");
+}
+
+/// `zanzibar` is only in `shine`. The other items are related to it by their types.
+pub(crate) const SHOP: &str = r#"
+pub struct Bulb;
+
+macro_rules! lamp {
+    ($name:ident) => {
+        pub struct $name { pub bulb: Bulb }
+        impl $name { pub fn dim(&self) {} }
+    };
+}
+lamp! { Desk }
+
+pub fn shine(lamp: &Desk) -> &'static str { "zanzibar" }
+pub fn sell(lamps: Vec<Desk>) {}
+pub fn apart() {}
+"#;
+
+/// The app makes its search service before anything is indexed or loaded.
+#[tokio::test]
+async fn related_items_are_shown_after_indexing_and_loading() {
+    let indexed = Indexed::with_files(&[("lib.rs", SHOP)]).await;
+    let loaded = indexed.with_new_state();
+    let rag = |indexed: &Indexed| indexed.state.rag.clone().expect("rag service");
+
+    let gap = rag(&loaded).type_context_gap().expect("the types");
+    let reason = gap.expect("nothing is loaded yet").to_string();
+    assert!(reason.contains("holds no types"), "{reason}");
+
+    let file = tempfile::tempdir().expect("temp folder");
+    let file = file.path().join("lamps.sqlite");
+    indexed.state.db.backup_db(&file).expect("saved");
+    let import = loaded.state.db.import_backup_with_embeddings(&file);
+    import.expect("loaded");
+    let keywords = rag(&loaded);
+    keywords.bm25_rebuild().await.expect("keywords");
+    let wait = keywords.bm25_status_with_timeout(Duration::from_secs(60));
+    wait.await.expect("the keyword index");
+
+    // `dim` has it in `&self`, `sell` in `Vec<Desk>`
+    let expected = [
+        "crate::shine: found",
+        "crate::Desk: UsesTypeNested of shine",
+        "crate::Desk::dim: UsesTypeNested of shine",
+        "crate::sell: UsesTypeNested of shine",
+    ];
+    for state in [&indexed, &loaded] {
+        let rag = rag(state);
+        assert!(rag.type_context_gap().expect("the types").is_none());
+        assert_eq!(shown(&rag).await, expected);
+    }
+}
+
+/// What a search for `zanzibar` shows, and why. The related items are sorted, since those of one score come by their IDs.
+pub(crate) async fn shown(rag: &RagService) -> Vec<String> {
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let everywhere = RetrievalScope::LoadedWorkspace;
+    let budget = TokenBudget::default();
+    let context = rag.get_context("zanzibar", 5, &budget, &strategy, everywhere);
+    let parts = context.await.expect("context").parts;
+    let first = parts.first().map(|part| part.id);
+    let lines = parts.iter().map(|part| {
+        let why = part.type_context.map_or("found".to_string(), |why| {
+            assert_eq!(Some(why.seed_id), first);
+            format!("{} of shine", why.relation.to_static_str())
+        });
+        format!("{}: {why}", part.canon_path.as_ref())
+    });
+    let mut lines: Vec<_> = lines.collect();
+    lines[1..].sort();
+    lines
 }

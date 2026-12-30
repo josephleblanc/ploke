@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, SimpleFixedRule};
+use ploke_transform::schema::edges::MAX_TYPE_DEPTH;
 
 pub(crate) const TYPE_TARGET_PATHS_RULE: &str = "ploke.TypeTargetPaths";
 const TYPE_TARGET_PATHS_ARITY: usize = 7;
-const MAX_TYPE_DEPTH: u32 = 32;
 
 pub(crate) fn register_ploke_fixed_rules(db: &Db<MemStorage>) -> Result<(), cozo::Error> {
     db.unregister_fixed_rule(TYPE_TARGET_PATHS_RULE)?;

@@ -136,6 +136,8 @@ struct Expected {
     item: ItemText,
     module: Vec<String>,
     canon: String,
+    /// The method of a `#[derive(..)]`, whose text is the same for every type. It gets no vector.
+    is_of_derive: bool,
 }
 
 fn expected(tables: &Tables) -> Vec<Expected> {
@@ -180,6 +182,10 @@ fn expected(tables: &Tables) -> Vec<Expected> {
             let file_hash = FileHash::from_bytes(&fs::read(&file_path).expect("the file"));
             let namespace = id(file, "namespace");
             let hash = ploke_core::TrackingHash(id(row, "tracking_hash"));
+            let is_of_derive = kind == NodeType::Method
+                && of_call.get(&id(row, "id")).is_some_and(|of_call| {
+                    calls[&id(of_call, "call_id")]["derives_on"] != DataValue::Null
+                });
             let item = if row["span"] == DataValue::Null {
                 let of_call = &of_call[&id(row, "id")];
                 let (start, end) = ends(&of_call["made_span"]);
@@ -228,6 +234,7 @@ fn expected(tables: &Tables) -> Vec<Expected> {
                 item,
                 module,
                 canon: canon.join("::"),
+                is_of_derive,
             });
         }
     }
@@ -248,7 +255,9 @@ fn check(db: &Database, all: &[Expected]) {
         // Files are items of the index too. Their text is not asked for one by one
         found.retain(|item| all.iter().any(|expected| expected.item.id() == item.id()));
         let mut found: Vec<_> = found.iter().map(printed).collect();
-        let of_kind = all.iter().filter(|expected| expected.kind == kind);
+        let of_kind = all
+            .iter()
+            .filter(|expected| expected.kind == kind && !expected.is_of_derive);
         let mut expected: Vec<_> = of_kind.map(|expected| printed(&expected.item)).collect();
         (found.sort(), expected.sort());
         assert_eq!(found, expected, "to embed, {kind:?}");
@@ -292,6 +301,8 @@ fn queries_give_the_values_of_the_rows() {
         for source in [ITEMS.to_string(), made(ITEMS)] {
             let package = stored(edition, &source);
             let all = expected(&Tables::read(&package.db));
+            let of_derive = all.iter().filter(|item| item.is_of_derive);
+            assert_eq!(of_derive.count(), 1, "`clone` of `Lamp`");
             let kinds = NodeType::primary_and_assoc_nodes().into_iter();
             let missing: Vec<_> = kinds
                 .filter(|kind| all.iter().all(|item| item.kind != *kind))

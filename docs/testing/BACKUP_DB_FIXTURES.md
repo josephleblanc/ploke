@@ -65,6 +65,8 @@ and validated before it is copied or staged.
 - 2026-12-30: `function` and `method` got `is_const`, `is_async`, `is_unsafe`, `is_extern`, `abi`, `is_variadic` and `variadic_name`,
   `impl` got `is_unsafe`, `trait` got `is_unsafe` and `is_auto`, and the table `unread_item` is new. A backup made before does not
   import. Not made again yet, as above.
+- 2026-12-30: the table `type_user` takes the place of `type_impl`, and `type_use` has its owner first in the key. A backup made before does
+  not import. Not made again yet, as above.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

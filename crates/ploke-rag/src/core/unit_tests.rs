@@ -1042,8 +1042,7 @@ mod tests {
             snippets: Default::default(),
         })
         .expect("pre-fill BM25 mailbox");
-        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None)
-            .expect("RAG service with backpressured BM25 mailbox");
+        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None);
 
         let err = tokio::time::timeout(Duration::from_millis(50), rag.bm25_rebuild())
             .await
@@ -1065,8 +1064,7 @@ mod tests {
         let runtime = runtime_for(&db, EmbeddingProcessor::new_mock());
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         drop(rx);
-        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None)
-            .expect("RAG service with closed BM25 mailbox");
+        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None);
 
         let err = rag
             .bm25_rebuild()
@@ -1091,8 +1089,7 @@ mod tests {
             snippets: Default::default(),
         })
         .expect("pre-fill BM25 mailbox");
-        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None)
-            .expect("RAG service with backpressured BM25 mailbox");
+        let rag = RagService::assemble(db, runtime, tx, crate::RagConfig::default(), None);
 
         let err = tokio::time::timeout(
             Duration::from_millis(50),
@@ -1661,8 +1658,8 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             rag
         };
         assert!(
-            rag.type_context_degraded(),
-            "RagService must record degraded type-context when relations are absent"
+            rag.type_context_gap().map_err(Error::from)?.is_some(),
+            "RagService must say why it adds no related types"
         );
 
         rag.get_context(
@@ -1718,6 +1715,71 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             .expect("expanded type neighbor should carry type-context provenance");
         assert_eq!(provenance.seed_id, seed);
         assert_eq!(provenance.relation, TypeContextKind::TypeDefinitionImpact);
+        Ok(())
+    }
+
+    /// Keyword search works without embeddings, and so do the related items of what it finds.
+    #[cfg(feature = "typed_type_graph")]
+    #[tokio::test]
+    async fn expansion_needs_no_embeddings() -> Result<(), Error> {
+        init_tracing_once();
+        let db = Arc::new(Database::new(setup_db_full_multi_embedding(
+            "fixture_nodes",
+        )?));
+        let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
+        let rag = init_test_rag_mock(Arc::clone(&db));
+        let bare = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        assert!(bare.0.len() > 1, "nothing related to the seed");
+
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let items = db.get_common_nodes()?;
+        let vectors = items.rows.iter().map(|row| {
+            let id = to_uuid(&row[0]).map_err(Error::from)?;
+            Ok((id, vec![0.5; dims]))
+        });
+        db.update_embeddings_batch(vectors.collect::<Result<_, Error>>()?)?;
+        let embedded = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        assert_eq!(bare, embedded);
+        Ok(())
+    }
+
+    /// Type parameters and fields are found too, but have no code to show.
+    #[cfg(feature = "typed_type_graph")]
+    #[tokio::test]
+    async fn expansion_limit_counts_shown_items() -> Result<(), Error> {
+        init_tracing_once();
+        let db = Arc::new(Database::new(setup_db_full_multi_embedding(
+            "fixture_nodes",
+        )?));
+        let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
+        let embedding_set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&embedding_set)?;
+        let dims = embedding_set.dims() as usize;
+        let items = db.get_common_nodes()?;
+        let vectors = items.rows.iter().map(|row| {
+            let id = to_uuid(&row[0]).map_err(Error::from)?;
+            Ok((id, vec![0.5; dims]))
+        });
+        db.update_embeddings_batch(vectors.collect::<Result<_, Error>>()?)?;
+
+        let mut rag = init_test_rag_mock(db);
+        let mut shown = |limit| {
+            rag.cfg.type_context.max_expanded_hits = limit;
+            let (hits, context) = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+            assert_eq!(
+                hits.len(),
+                context.len() + 1,
+                "each added item has a reason"
+            );
+            Ok::<_, Error>(hits)
+        };
+        let all = shown(1000)?;
+        assert!(all.len() > 2, "too few to compare: {all:?}");
+        for limit in 1..all.len() {
+            assert_eq!(shown(limit)?, all[..=limit], "limit {limit}");
+        }
         Ok(())
     }
 

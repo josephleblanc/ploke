@@ -1,6 +1,7 @@
 use ploke_core::rag_types::{
     AssembledContext, AssembledMeta, ConciseContext, ContextStats, RequestCodeContextResult,
 };
+use ploke_db::TypeLinkGap;
 use ploke_db::get_by_id::{GetNodeInfo, NodePaths};
 
 use super::*;
@@ -74,22 +75,23 @@ fn stale_context_next_steps() -> Vec<String> {
     ]
 }
 
-fn type_context_degraded_note() -> String {
-    "Type-context expansion is unavailable for this workspace index; results reflect BM25/dense retrieval only (no typed-graph neighbors)."
-        .to_string()
+fn type_context_degraded_note(gap: &TypeLinkGap) -> String {
+    format!(
+        "Type-context expansion is unavailable for this workspace index: {gap}. Results reflect BM25/dense retrieval only (no typed-graph neighbors)."
+    )
 }
 
 fn type_context_degraded_next_steps() -> Vec<String> {
     vec![
-        "Re-index the workspace with a typed type-graph build if typed neighbors are required."
+        "Re-index the workspace if typed neighbors are required."
             .to_string(),
         "Use code_item_lookup or read_file when you need exact definitions rather than broad retrieval."
             .to_string(),
     ]
 }
 
-fn apply_type_context_degraded_note(result: &mut RequestCodeContextResult) {
-    let note = type_context_degraded_note();
+fn apply_type_context_degraded_note(result: &mut RequestCodeContextResult, gap: &TypeLinkGap) {
+    let note = type_context_degraded_note(gap);
     match result.note.as_mut() {
         Some(existing) => {
             existing.push_str("\n\n");
@@ -284,8 +286,8 @@ impl super::Tool for RequestCodeContextGat {
         tracing::debug!(?parts, ?stats);
         let mut result = RequestCodeContextResult::from_assembled(parts, assembled_meta);
         let summary = summarize_request_code_context_result(&mut result, &stats);
-        if rag.type_context_degraded() {
-            apply_type_context_degraded_note(&mut result);
+        if let Some(gap) = rag.type_context_gap()? {
+            apply_type_context_degraded_note(&mut result, &gap);
         }
         let mut ui_payload = super::ToolUiPayload::new(Self::name(), ctx.call_id.clone(), summary)
             .with_field("search_term", result.search_term.as_str())
@@ -399,8 +401,8 @@ mod gat_tests {
             .expect("test runtime should provide RagService")
             .clone();
         assert!(
-            rag.type_context_degraded(),
-            "RagService must record degraded type-context when relations are absent"
+            rag.type_context_gap()?.is_some(),
+            "RagService must say why it adds no related types"
         );
         rag.bm25_rebuild().await?;
         let mut ready = false;
@@ -442,7 +444,8 @@ mod gat_tests {
             .as_deref()
             .expect("degraded type-context must surface a note for the model");
         assert!(
-            note.contains("Type-context expansion is unavailable"),
+            note.contains("Type-context expansion is unavailable")
+                && note.contains("holds no types"),
             "unexpected note: {note}"
         );
         assert!(

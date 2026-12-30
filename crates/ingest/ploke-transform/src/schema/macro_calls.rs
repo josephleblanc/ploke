@@ -8,6 +8,8 @@ define_schema!(MacroCallSchema {
     path: "String",
     // The module, impl, trait, const or static that the made items belong to.
     owner_id: "Uuid",
+    // Of a derive: the struct, enum or union that it is on.
+    derives_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
     // The definition that the name means here.
