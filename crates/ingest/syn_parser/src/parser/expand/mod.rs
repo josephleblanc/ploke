@@ -32,8 +32,8 @@ use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
+    AnyNodeId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId,
+    MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -58,7 +58,7 @@ pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages, Scan};
-pub use packages::{Dependency, DependencyKind, PackageSource};
+pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
 pub(crate) use types::{Reserved, TypesOfCalls, Waiting};
@@ -87,7 +87,14 @@ impl MadeText {
 impl Source {
     /// Whether this is the impl of a built-in derive. The bodies in it are empty, since only the compiler knows them.
     pub(crate) fn is_derived(&self) -> bool {
-        matches!(self, Self::Made(made) if made.is_derived)
+        self.derived().is_some()
+    }
+
+    pub(crate) fn derived(&self) -> Option<&Derived> {
+        match self {
+            Self::Made(made) => made.derived.as_ref(),
+            Self::File(_) => None,
+        }
     }
 
     fn text(&self, bytes: Range<usize>) -> &str {
@@ -130,9 +137,20 @@ pub(crate) struct MadeText {
     pub(crate) depth: usize,
     /// How many calls this one is inside of.
     pub(crate) level: usize,
-    is_derived: bool,
+    derived: Option<Derived>,
     /// The file that this is, or is in, if `include!` has brought it.
     included: Option<PathBuf>,
+}
+
+/// Where the types in the impl of a derive belong. An item has many such impls with the same few types in them.
+#[derive(Debug)]
+pub(crate) struct Derived {
+    /// The struct, enum or union, which `Self` means in all of its impls.
+    pub(crate) item: AnyNodeId,
+    /// Where the item stands. A type without `Self` and without a parameter means the same for all items there.
+    pub(crate) place: AnyNodeId,
+    /// The names of the parameters. They belong to one impl.
+    pub(crate) params: Arc<[String]>,
 }
 
 /// What a call gives before it is visited.
@@ -228,6 +246,8 @@ pub(crate) struct Call {
 pub(crate) struct Derives {
     /// What they need of the item, or why it cannot be read.
     pub(crate) item: Result<DeriveItem, String>,
+    /// See [`Derived::params`].
+    pub(crate) params: Arc<[String]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -509,10 +529,9 @@ fn names_in_text(
     scope: &Scope,
     module: &Module,
     around: Builds,
-    edition: Edition,
 ) -> Vec<(usize, Vec<Named>)> {
     // There the path of a `use` starts at the root, and no macro of the text is there.
-    if edition == Edition::E2015 {
+    if file.edition == cargo_toml::Edition::E2015 {
         return Vec::new();
     }
     let builds = around.and(line.builds);
@@ -561,7 +580,6 @@ fn edition_of(edition: cargo_toml::Edition) -> Edition {
 struct Rules<'a> {
     packages: &'a Packages,
     as_dependency: Option<AsDependency>,
-    edition: Edition,
     /// How many calls can be inside of each other.
     deepest: usize,
     package: &'a CrateContext,
@@ -602,7 +620,6 @@ impl<'a> Expansion<'a> {
         });
         Self {
             rules: Rules {
-                edition: edition_of(package.edition),
                 packages,
                 deepest: DEEPEST,
                 package,
@@ -858,8 +875,8 @@ impl<'a> Expansion<'a> {
                     scope = scope.with_unread(mount.builds.and(*builds));
                 }
                 Step::Use(line) => {
-                    let (file, edition) = (&open[file], self.rules.edition);
-                    let lines = names_in_text(line, file, &scope, &module, mount.builds, edition);
+                    let file = &open[file];
+                    let lines = names_in_text(line, file, &scope, &module, mount.builds);
                     for (index, names) in lines {
                         if !names.is_empty() && names.iter().all(Named::is_sure) {
                             uses_in_text.insert(index);
@@ -1053,7 +1070,7 @@ impl<'a> Expansion<'a> {
                         let derive = names.derive(rules.packages, &question);
                         let made = derive
                             .map_err(CallGap::from)
-                            .and_then(|derive| expand_derive(index, derive, &derives, file, rules));
+                            .and_then(|derive| expand_derive(index, derive, &derives, file));
                         file.set_outcome(
                             index,
                             match made {
@@ -1101,7 +1118,7 @@ impl<'a> Expansion<'a> {
             };
             let mut left = file.take_entries();
             left.extend(steps.left);
-            file.visit_rest(left, self.rules.package, &gap);
+            file.visit_rest(left, &gap);
             file.settle_places();
         }
         let mut names = self.names;
@@ -1242,7 +1259,7 @@ impl Walk {
                 // The macros of a dependency do not depend on its types.
                 Entry::Call(call) if call.is_type && rules.as_dependency.is_some() => None,
                 Entry::Visit(waiting) => {
-                    with_texts(|| file.visit_waiting(waiting, rules.package));
+                    with_texts(|| file.visit_waiting(waiting));
                     steps.left.extend(file.take_entries().into_iter().rev());
                     None
                 }
@@ -1273,6 +1290,12 @@ impl Walk {
         Ok(gained)
     }
 
+    fn place_for(&self, module: &ModuleNode, file: &OpenFile) -> Result<Place, ModuleTreeError> {
+        let calls = &file.state.code_graph.macro_calls;
+        self.place
+            .for_module(module, |id| calls.iter().find(|call| call.id == id))
+    }
+
     /// Takes one step.
     fn pass(
         &mut self,
@@ -1299,12 +1322,13 @@ impl Walk {
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
                 if let Entered::Module { module, .. } = entered {
-                    self.place = self.place.of_inline(module_of(file, *module));
+                    let module = module_of(file, *module);
+                    self.place = self.place_for(module, file)?.of_inline(module);
                 }
             }
             Step::Use(line) => {
                 let (scope, module) = (&self.scope, &self.module);
-                let lines = names_in_text(line, file, scope, module, self.builds, rules.edition);
+                let lines = names_in_text(line, file, scope, module, self.builds);
                 let lines = lines.into_iter();
                 let new = lines.filter(|(index, _)| !self.uses_in_text.contains(index));
                 gained.names.extend(new.flat_map(|(_, names)| names));
@@ -1327,7 +1351,7 @@ impl Walk {
                 }
                 let module = module_of(file, *module);
                 let mount = Mount {
-                    files: self.place.files_of(module)?,
+                    files: self.place_for(module, file)?.files_of(module)?,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
@@ -1483,7 +1507,7 @@ impl Walk {
     fn include(
         &self,
         call: &Call,
-        file: &OpenFile,
+        file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
     ) -> Result<Option<Made>, CallGap> {
@@ -1493,7 +1517,10 @@ impl Walk {
         };
         let from = from.unwrap_or(file.path());
         let argument = call.source.text(call.argument.clone());
-        let (path, text) = include::read(argument, from, rules.package)?;
+        let path = include::file(argument, from, rules.package)?;
+        let (included, text) = include::read(path.clone());
+        file.state.code_graph.macro_calls[call.index].included = Some(included);
+        let text = text?;
         if rules.as_dependency.is_some() && !names.has_declaration(&text) {
             return Ok(None);
         }
@@ -1529,7 +1556,7 @@ impl Walk {
             root,
         });
         let edition = match home {
-            Home::Own(_) => rules.edition,
+            Home::Own(target) => edition_of(rules.package.targets[target].edition),
             Home::Package(number) => {
                 recorded.package = Some(rules.packages.label(number));
                 edition_of(rules.packages.edition(number))
@@ -1591,7 +1618,7 @@ impl Walk {
             depth: call.site.scopes.len(),
             level,
             included,
-            is_derived: false,
+            derived: None,
         };
         if call.is_type {
             let made = file
@@ -1604,7 +1631,7 @@ impl Walk {
             owner: call.site.owner,
             in_extern_block: call.in_extern_block,
         };
-        visit_made(text, &call.site, place, file, rules)
+        visit_made(text, &call.site, place, file)
     }
 }
 
@@ -1619,12 +1646,11 @@ fn visit_made(
     site: &Site,
     place: MadePlace,
     file: &mut OpenFile,
-    rules: &Rules,
 ) -> Result<(), CallGap> {
     let text = Arc::new(text);
     file.state.source = Source::Made(text.clone());
     file.stand_at(site.clone());
-    let visited = visit_made_items(file, text.tokens.text(), place, rules.package);
+    let visited = visit_made_items(file, text.tokens.text(), place);
     if visited.is_ok() {
         file.keep_made_text();
     }
@@ -1659,30 +1685,34 @@ fn expand_derive(
     derive: BuiltinDerive,
     derives: &Derives,
     file: &mut OpenFile,
-    rules: &Rules,
 ) -> Result<(), CallGap> {
     let item = derives.item.as_ref();
     let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
     let made = item.expand(derive);
     let made = made.map_err(|error| CallGap::Derive(error.to_string()))?;
-    let tokens = Tokens::made(&made).map_err(|error| CallGap::Derive(error.to_string()))?;
+    let call = &file.state.code_graph.macro_calls[index];
+    let on = call.derives_on.expect("the call is a derive");
     let text = MadeText {
-        call: file.state.code_graph.macro_calls[index].id,
+        call: call.id,
         index,
-        tokens,
+        tokens: Tokens::unread(made),
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),
         depth: derives.site.scopes.len(),
         level: derives.level + 1,
-        is_derived: true,
+        derived: Some(Derived {
+            item: on.into(),
+            place: derives.site.owner.into(),
+            params: derives.params.clone(),
+        }),
         included: None,
     };
     let place = MadePlace {
         owner: derives.site.owner,
         in_extern_block: false,
     };
-    visit_made(text, &derives.site, place, file, rules)
+    visit_made(text, &derives.site, place, file)
 }
 
 impl From<Elsewhere> for CallGap {

@@ -54,6 +54,7 @@ fn made(db: &Database, file: &Path, name: &str) -> MadeItem {
     match find(db, file, name) {
         ItemText::Made(item) => item,
         ItemText::InFile(item) => panic!("no file has {item:?}"),
+        ItemText::Docs(item) => panic!("no docs were asked for: {item:?}"),
     }
 }
 
@@ -138,6 +139,7 @@ fn made_items_wait_for_an_embedding_with_their_text() {
         .map(|item| match item {
             ItemText::Made(item) => (item.name, item.text.split_whitespace().collect()),
             ItemText::InFile(item) => (item.name, String::new()),
+            ItemText::Docs(item) => panic!("this source has no docs: {item:?}"),
         })
         .collect();
     texts.sort();
@@ -215,5 +217,9 @@ fn a_call_in_a_type_hides_no_item() {
     let alias = db.raw_query("?[id] := *type_alias{ id @ 'NOW' }");
     let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
     let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
+    assert_eq!(inside, found);
+    let root = db.raw_query("?[id] := *module{ id @ 'NOW' }");
+    let root = ploke_db::to_uuid(&root.expect("a result").rows[0][0]).expect("an ID");
+    let inside = ploke_db::macro_calls::gaps_in(&db, root).expect("gaps");
     assert_eq!(inside, found);
 }

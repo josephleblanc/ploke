@@ -14,6 +14,7 @@ use ploke_rag::{
     assemble_context,
 };
 use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
+use ploke_tui::tools::get_code_edges::CodeItemEdges;
 use ploke_tui::tools::{Ctx, Tool};
 use uuid::Uuid;
 
@@ -86,6 +87,9 @@ async fn every_item_keeps_its_own_text_to_the_end() {
                     let line = line.expect("the call") + 1;
                     let note = format!("// Made by `make!` in line {line} of this file.");
                     (item.text.clone(), Some(note))
+                }
+                ItemText::Docs(item) => {
+                    panic!("no item of these kinds is found by its docs alone: {item:?}")
                 }
             };
             assert!(text.contains(item.name()), "{}: {text}", paths.canon);
@@ -220,4 +224,78 @@ async fn an_item_beside_a_hit_says_how_far_it_is() {
             "{name}"
         );
     }
+}
+
+/// The lookup of a large item, as `(text of the item, note below it)`.
+async fn cut_lookup(indexed: &Indexed, name: &str, end: &str) -> (String, String) {
+    let ctx = || Ctx {
+        state: Arc::clone(&indexed.state),
+        event_bus: Arc::clone(&indexed.event_bus),
+        request_id: Uuid::new_v4(),
+        parent_id: Uuid::new_v4(),
+        call_id: ArcStr::from("lookup"),
+    };
+    let params = || LookupParams {
+        item_name: name.to_string().into(),
+        file_path: "src/lib.rs".into(),
+        node_kind: "const".into(),
+        module_path: "crate".into(),
+    };
+    let lookup = CodeItemLookup::execute(params(), ctx()).await;
+    let lookup = lookup.expect("the item").content;
+    let shown: ConciseContext = serde_json::from_str(&lookup).expect("a result");
+    let args = serde_json::to_string(&serde_json::json!({
+        "item_name": name, "file_path": "src/lib.rs", "node_kind": "const", "module_path": "crate",
+    }));
+    let args = args.expect("arguments");
+    let params = CodeItemEdges::deserialize_params(&args).expect("parameters");
+    let edges = CodeItemEdges::execute(params, ctx()).await;
+    let edges = edges.expect("the item").content;
+    let edges: serde_json::Value = serde_json::from_str(&edges).expect("a result");
+    assert_eq!(edges["node_info"]["snippet"], shown.snippet.as_str());
+
+    assert!(shown.snippet.len() < 33 * 1024, "{}", shown.snippet.len());
+    assert!(!shown.snippet.contains(end));
+    let (text, note) = shown.snippet.split_once("\n// Cut here: ").expect("a note");
+    (text.to_string(), note.to_string())
+}
+
+#[tokio::test]
+async fn a_large_item_is_cut_and_says_where_to_read_on() {
+    let rows: String = (0..5000).map(|row| format!("    {row},\n")).collect();
+    let table = format!("pub const TABLE: [u32; 5000] = [\n{rows}];");
+    let line = format!("pub const LINE: &str = \"{}\";", "ab ".repeat(20_000));
+    let made = format!(
+        "macro_rules! make {{ () => {{ pub const MADE: [u32; 5000] = [{}]; }} }}\nmake!();",
+        rows.replace('\n', "")
+    );
+    let lib = format!("pub struct Hall;\n\n{table}\n{line}\n{made}\n");
+    let indexed = Indexed::with_files(&[("lib.rs", &lib)]).await;
+
+    let (text, note) = cut_lookup(&indexed, "TABLE", "4999").await;
+    let start = note.split_once("`start_line` ").expect("a line").1;
+    let start: usize = start
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .expect("a number");
+    let rest: Vec<_> = lib.lines().skip(start - 1).collect();
+    assert_eq!(
+        format!("pub struct Hall;\n\n{text}\n{}\n", rest.join("\n")),
+        lib
+    );
+
+    // No whole line of it fits
+    let (text, note) = cut_lookup(&indexed, "LINE", "\";").await;
+    assert!(line.starts_with(&text) && text.len() > 32_000);
+    let place = lib.lines().position(|one| one == line).expect("the line") + 1;
+    assert!(
+        note.contains(&format!("`start_line` {place} and a larger `max_bytes`")),
+        "{note}"
+    );
+
+    let (text, note) = cut_lookup(&indexed, "MADE", "4999").await;
+    assert!(text.starts_with("// Made by `make!`"), "{text:.80}");
+    assert!(note.contains("No file has the rest"), "{note}");
 }

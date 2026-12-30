@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cozo::DataValue;
+use ploke_core::embeddings::{
+    EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
+};
 use ploke_core::{ArcStr, RetrievalScope};
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::observability::{ObservabilityStore, ToolCallReq, Validity};
@@ -30,14 +33,14 @@ use super::search_after_indexing::{Indexed, SHOP, SOURCE, shown};
 const OTHER_SOURCE: &str = "pub struct Kettle;\npub fn lid() {}\nimpl Kettle { pub fn boil(&self) -> &'static str { \"samovar\" } }\n";
 
 /// A registry of saved workspaces of its own, in place of the user's.
-struct Registry {
-    folder: tempfile::TempDir,
+pub(super) struct Registry {
+    pub(super) folder: tempfile::TempDir,
     before: Option<std::ffi::OsString>,
     _lock: MutexGuard<'static, ()>,
 }
 
 impl Registry {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let lock = crate::workspace_registry_env_lock().lock().await;
         let folder = tempfile::tempdir().expect("a folder for the registry");
         let before = std::env::var_os(PLOKE_WORKSPACE_REGISTRY_PATH_ENV);
@@ -51,7 +54,7 @@ impl Registry {
     }
 
     /// Saves the workspace as `/save db` does and gives its entry.
-    async fn save(&self, indexed: &Indexed) -> WorkspaceRegistryEntry {
+    pub(super) async fn save(&self, indexed: &Indexed) -> WorkspaceRegistryEntry {
         let seen = run(indexed, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
         assert_eq!(seen.done, Some(true), "{}", seen.text);
         self.entry(indexed)
@@ -79,12 +82,12 @@ impl Drop for Registry {
 }
 
 /// What a command showed: whether it reported success or failure, and every message.
-struct Seen {
-    done: Option<bool>,
-    text: String,
+pub(super) struct Seen {
+    pub(super) done: Option<bool>,
+    pub(super) text: String,
 }
 
-async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
+pub(super) async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
     let known: BTreeSet<Uuid> = {
         let chat = indexed.state.chat.0.read().await;
         chat.messages.keys().copied().collect()
@@ -125,7 +128,7 @@ async fn run(indexed: &Indexed, command: StateCommand) -> Seen {
 }
 
 /// `/load workspace <name>`. The workspace that is open is refused by its name, so this takes the ID.
-async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
+pub(super) async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
     let command = LoadCmd {
         kind: LoadKind::Workspace,
         name: Some(entry.workspace_id.clone()),
@@ -134,7 +137,11 @@ async fn load(indexed: &Indexed, entry: &WorkspaceRegistryEntry) -> Seen {
     run(indexed, StateCommand::Load(command)).await
 }
 
-async fn load_crate(indexed: &Indexed, entry: &WorkspaceRegistryEntry, name: &str) -> Seen {
+pub(super) async fn load_crate(
+    indexed: &Indexed,
+    entry: &WorkspaceRegistryEntry,
+    name: &str,
+) -> Seen {
     let command = WorkspaceCmd::LoadWorkspaceCrates {
         workspace_ref: entry.workspace_id.clone(),
         crate_ref: name.to_string(),
@@ -412,6 +419,17 @@ async fn an_edit_after_loading_is_found_by_a_rescan() {
     assert!(code.contains("neon"), "{code}");
 }
 
+#[tokio::test]
+async fn a_load_tells_that_the_folder_is_gone() {
+    let registry = Registry::new().await;
+    let saved = Indexed::new().await;
+    let entry = registry.save(&saved).await;
+    std::fs::remove_dir_all(saved.root()).expect("the folder is deleted");
+    let seen = load(&saved.with_new_state(), &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert!(seen.text.contains("is not there any more"), "{}", seen.text);
+}
+
 /// Saved databases that lack a table or have another data format, and one that the registry describes wrongly.
 #[tokio::test]
 async fn a_load_that_fails_changes_nothing() {
@@ -563,6 +581,33 @@ async fn what_could_not_be_loaded_is_not_saved() {
     assert!(after == good, "the saved database changed");
 }
 
+/// Two workspaces in one database: which one is open cannot be told, so neither is taken without a word.
+#[tokio::test]
+async fn a_database_of_two_workspaces_is_not_saved() {
+    let registry = Registry::new().await;
+    let indexed = Indexed::workspace(SOURCE, "pub fn attic() {}\n").await;
+    let entry = registry.save(&indexed).await;
+    let good = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    // Its root sorts last, so that the row of the open workspace is the first.
+    let second = "?[id, namespace, root_path, resolver, members, exclude, package_version, left_out, at] :=
+        *workspace_metadata { namespace, resolver, members, exclude, package_version, left_out @ 'NOW' },
+        id = to_uuid('ffffffff-ffff-ffff-ffff-ffffffffffff'), root_path = '/zzz', at = 'ASSERT'
+        :put workspace_metadata { id, at => namespace, root_path, resolver, members, exclude, package_version, left_out }";
+    indexed
+        .state
+        .db
+        .raw_query_mut(second)
+        .expect("a second row");
+
+    let seen = run(&indexed, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
+
+    assert_eq!(seen.done, Some(false), "{}", seen.text);
+    let reason = "contains 2 workspace_metadata rows, expected at most one";
+    assert!(seen.text.contains(reason), "{}", seen.text);
+    let after = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    assert!(after == good, "the saved database changed");
+}
+
 /// Members are unloaded and loaded again in a session that had another package open before.
 #[tokio::test]
 async fn members_come_and_go_after_another_package() {
@@ -622,6 +667,13 @@ async fn members_come_and_go_after_another_package() {
     assert_eq!(members(&loaded).await, BTreeSet::from([desk.clone()]));
     let left_out = loaded.state.db.members_left_out(&root).expect("a list");
     assert_eq!(left_out, Some(vec![shelf.clone()]));
+    let seen = run(
+        &loaded,
+        StateCommand::Workspace(WorkspaceCmd::WorkspaceUpdate),
+    )
+    .await;
+    let refused = format!("unloaded, not added: {}.", shelf.display());
+    assert!(seen.text.contains(&refused), "{}", seen.text);
 
     // The save with both, as another session would have left it.
     for (path, bytes) in [&list, &entry.snapshot_file].into_iter().zip(whole) {
@@ -643,6 +695,33 @@ async fn members_come_and_go_after_another_package() {
     let seen = load(&loaded, &registry.entry(&session)).await;
     assert_eq!(seen.done, Some(true), "{}", seen.text);
     assert_same_rows("loaded", &loaded.state.db, &alone.state.db);
+}
+
+/// The saved workspace is the open one then, and can be searched by word, but the load does not report success.
+#[tokio::test]
+async fn a_load_without_a_vector_index_fails() {
+    let registry = Registry::new().await;
+    let lamps = Indexed::new().await;
+    // Cozo makes no index of vectors without a dimension.
+    let shape = EmbeddingShape::new_dims_default(0);
+    let [provider, model] = ["none", "no-dimension"];
+    let set = EmbeddingSet::new(
+        EmbeddingProviderSlug::new_from_str(provider),
+        EmbeddingModelId::new_from_str(model),
+        shape,
+    );
+    lamps.state.db.set_active_set(set).expect("another model");
+    let entry = registry.save(&lamps).await;
+
+    let loaded = lamps.with_new_state();
+    let seen = load(&loaded, &entry).await;
+
+    assert_eq!(seen.done, Some(false), "{}", seen.text);
+    let reason = "is open now, but the vector index for";
+    assert!(seen.text.contains(reason), "{}", seen.text);
+    let root = loaded.state.system.loaded_workspace_root_for_test().await;
+    assert_eq!(root, Some(lamps.root()));
+    assert_eq!(words(&loaded, "tungsten").await, ["glow"]);
 }
 
 /// Cozo panics when it opens such a file, which stopped every later command.
@@ -667,12 +746,19 @@ async fn a_damaged_file_is_told_and_changes_nothing() {
         ("no database", &b"not a database ".repeat(1000)[..]),
         ("torn", &torn[..]),
     ] {
+        let told = match what {
+            // Cozo panics on this one, and nothing knows why.
+            "torn" => "ended in a panic: ",
+            _ => "is damaged",
+        };
         std::fs::write(&entry.snapshot_file, damaged).expect("damaged");
         let seen = load(&lamps, &entry).await;
         assert_eq!(seen.done, Some(false), "{what}: {}", seen.text);
         let one_crate = load_crate(&lamps, &entry, "lamps").await;
         for text in [seen.text, one_crate.text] {
-            assert!(text.contains("is damaged"), "{what}: {text}");
+            assert!(text.contains(told), "{what}: {text}");
+            assert!(!text.contains("panic without a text"), "{what}: {text}");
+            assert_eq!(text.contains("is damaged"), what != "torn", "{text}");
             assert!(text.contains("Index the code again"), "{what}: {text}");
         }
         let left = std::fs::read(&entry.snapshot_file).expect("the file");

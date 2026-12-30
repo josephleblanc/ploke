@@ -74,3 +74,76 @@ With `syn`, the tokens, the buffer and the tree alone take about 260 ms for `syn
 than rust-analyzer needs for everything (207 and 310 ms). So with one thread and the present allocator, ploke cannot be
 as fast as rust-analyzer while it uses `syn`, whatever happens to the rest. A faster allocator would lower this too, by
 how much is not measured. With four threads, `tokio` takes ploke as long as rust-analyzer with one.
+
+## Storing: rows in one piece (2026-12-30, second part)
+
+After the first part, storing took 6.7 of 10.6 s for ploke's workspace with four threads, since it uses one thread. Each
+row was a map with copies of the column names, then a key and values in a tree, then a copy for the import. Now it is one
+list from the parse to the import. Medians of five alternating rounds, in ms, and peak of the process in MB, both on
+`wren/merged` at `a9e5570dd`:
+
+| Package | Threads | Storing | All | Memory |
+|---|---|---|---|---|
+| ploke, all members | 1 | 6024 -> 5165 | 13558 -> 12870 | 752 -> 640 |
+| | 4 | 6707 -> 5086 | 10556 -> 8881 | 790 -> 673 |
+| `syn` 2.0.100 | 1 | 467 -> 405 | 1100 -> 1024 | 155 -> 135 |
+| | 4 | 437 -> 322 | 815 -> 707 | 178 -> 159 |
+| `tokio` 1.52.3 | 1 | 157 -> 131 | 944 -> 914 | 101 -> 92 |
+| | 4 | 156 -> 131 | 452 -> 439 | 111 -> 102 |
+
+Storing the same workspace once more, with nothing changed (three rounds, four threads, time with parsing it again left
+out): 9.2 -> 7.9 s, peak 1056 -> 952 MB. Most of that time is Cozo reading the old rows by their IDs.
+
+What remains while storing, by share of the whole run with one thread, from one profile before the last merge:
+
+- The import of Cozo: 14%.
+- `put_type_users`: 2.7%, and 15% of the memory at the peak. IDs as `Uuid` instead of `DataValue`, and dropping its maps
+  before the rows are made, would help. Lane `reach` has the file.
+- `dependencies_of`: 1.8%. It reads `Cargo.lock` again for each member. Lane `cache` has the file.
+- Making the other rows: about 10%, on one thread. The tables do not depend on each other.
+- With one arena of glibc (`MALLOC_ARENA_MAX=1`) the peak is about 150 MB lower with one thread, and parsing with four threads
+  takes five times as long. So a good part of the memory of the process is free memory that another thread cannot use.
+
+The programs are in `tools/pace`: copy `pace.rs` and `rows.rs` to `crates/ingest/ploke-transform/examples` to build them.
+
+## One crate stored again after an edit (2026-12-30, third part)
+
+Measured with `tools/pace/edit.rs`: ploke's workspace at `69c448be0` is stored, one function is added to
+`ploke-eval/src/spec.rs`, and the crate is parsed and stored again as the app does it. Without the keyword index and
+vectors, so the peak is lower than that of the whole app. "Live" is what the program holds, "process" what the system
+gives it. MB; before is `0806f4812`, nomon is `796c51eca`; four threads.
+
+| | nomon | before | now |
+|---|---|---|---|
+| Live before the scan: the database | 134 | 215 | 215 |
+| Live after the parse | 188 | 314 | 314 |
+| Live at the peak | 341 | 486 | 384 |
+| Of that above the database | 206 | 271 | 169 |
+| Process, peak of the first scan | 531 | 760 | 670 |
+| Second and third scan, ms | 2,830 to 3,110 | 3,400 to 3,510 | 3,500 to 3,550 |
+| First index: live at the peak | 256 | 389 | 405 |
+
+The shares and counts below are from the same measurement at `bc17f0d14`, before lanes `reach` and `derives`.
+
+**What was alive at the peak, before:** the database 44%, all new rows of the crate 51% (put there before the first
+table was compared), what was left of the graph 4%. Old rows were not in it: they were read later, one table at a time.
+
+**Now** a table is compared as soon as it has all its rows, and rows that are stored already are dropped at once. Old rows are read
+for 2,000 IDs at a time, because Cozo holds each row of a result twice, and the lists of IDs (`crate_ids`) for one
+table at a time. The changes of all tables still wait for the one import at the end, so a failure leaves the old
+state. A row that comes for a table after its comparison is an error that names the table.
+
+What is alive at the peak now: the database 56%, the graph of the crate about 27%, the rows of `type_use`,
+`type_contains` and the like 14%.
+
+**The database itself is larger than nomon's by 81 MB** (97 then), because it has more: implementations that derives make (18,100
+rows of `impl`, nomon 3,621), so also more `type_use` (136,000, nomon 74,000), `type_user` (74,000 rows, 14 MB), calls of
+macros (19,661 rows, 14 MB) and the links between packages.
+
+**The time** of a scan is 1 s for the parse and 2.6 s for storing (3.2 then). Half of storing is Cozo reading the old rows by their
+IDs; a hash for each table would spare most of it (question to the owner). Nomon stores in 1.9 to 2.1 s, with fewer rows.
+
+**Free memory that the process keeps:** after the first index the process has 640 MB, of which 231 are in use. One call of
+glibc's `malloc_trim(0)` gives back about 270 MB in 30 ms; with one after the index and one after each scan the peak of the scan
+is 670 to 690 MB instead of 720, and 360 to 400 MB remain between scans. It is no other allocator, but an `unsafe` call that only
+glibc has. Not built.

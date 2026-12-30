@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 28] = [
+const TABLES: [&str; 29] = [
     "function",
     "method",
     "assoc_const",
@@ -50,6 +50,7 @@ const TABLES: [&str; 28] = [
     "macro_gap",
     "item_of_call",
     "used_macro",
+    "included_file",
     "unread_item",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
@@ -781,10 +782,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
+            all.around(*id),
         ]);
         all.row("import", values);
         all.attributes(*id, attributes);
     }
+    let mut included_files = BTreeMap::new();
     let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
         if let Some(UsedMacro {
@@ -807,10 +810,19 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             outer,
             definition,
             package,
+            included,
             made_text,
             written,
             outcome,
         } = call;
+        let included_path = included
+            .as_ref()
+            .map(|file| file.path.display().to_string());
+        if let Some(IncludedFile { path, hash }) = included {
+            let hash = hash.map(|hash| DataValue::Bytes(hash.0.to_vec()));
+            let row = [uuid(namespace), hash.unwrap_or(DataValue::Null)];
+            included_files.insert(path.display().to_string(), row);
+        }
         let (outcome, gap) = match outcome {
             CallOutcome::Expanded => ("Expanded", None),
             CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
@@ -868,6 +880,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
+            ("included_path", maybe(&included_path)),
             ("made_text", maybe(made_text)),
             ("written", DataValue::List(written.collect())),
         ];
@@ -888,6 +901,14 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ),
         ];
         all.row("used_macro", values);
+    }
+    for (path, [namespace, hash]) in included_files {
+        let values = vec![
+            ("namespace", namespace),
+            ("file_path", string(&path)),
+            ("file_hash", hash),
+        ];
+        all.row("included_file", values);
     }
     let mut counts = HashMap::<AnyNodeId, usize>::new();
     for item in unread_items {
@@ -1019,7 +1040,14 @@ fn type_users(tables: &Tables) -> Vec<String> {
             .into_group_map()
     };
     let inside = links("type_contains", "parent_type_id", "child_type_id");
-    let named = links("type_relation", "source_id", "target_id");
+    let mut named = links("type_relation", "source_id", "target_id");
+    // A type that leads to another package has its users under its own ID
+    for row in tables.of("outside_name") {
+        let source = id(&row["source_id"]);
+        if text(&row["kind"]) != "Import" {
+            named.insert(source, vec![(source, row.clone())]);
+        }
+    }
     let mut nearest = BTreeMap::new();
     for row in tables.of("type_use") {
         let mut types = vec![(id(&row["root_type_id"]), 0_i64, false)];

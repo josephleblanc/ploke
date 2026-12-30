@@ -47,9 +47,8 @@ fn a_manifest_that_changes_after_discovery_does_not_mix_editions() {
     assert_eq!(functions_and_gaps(rewrite), (1, 0));
 }
 
-/// Cargo reads the library with the edition in `[lib]`; ploke takes that of the package (F128).
+/// Cargo reads the library with the edition in `[lib]` (F128).
 #[test]
-#[ignore = "F128: `[lib] edition` is not used"]
 fn a_library_can_have_an_edition_of_its_own() {
     let own = format!("{MANIFEST}edition = \"2021\"\n[lib]\nedition = \"2015\"\n");
     assert_eq!(functions_and_gaps_of(&own, |_| ()), (1, 0));

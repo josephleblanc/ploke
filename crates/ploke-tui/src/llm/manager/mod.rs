@@ -342,7 +342,8 @@ fn handle_event(
                 let req = pending_requests
                     .remove(&event_key)
                     .expect("Event key-val must exist");
-                tokio::spawn(
+                crate::panics::spawn_told(
+                    "The request to the language model",
                     process_llm_request(req, context, args, cancel_rx)
                         .instrument(prototype1_chat_request_span()),
                 );
@@ -370,7 +371,7 @@ fn handle_event(
                 parent_id,
                 call_id: tool_call.call_id.clone(),
             };
-            tokio::task::spawn(tools::process_tool(tool_call, ctx));
+            tokio::spawn(tools::process_told(tool_call, ctx));
         }
         AppEvent::Llm(LlmEvent::Endpoint(endpoint::Event::Request {
             model_key,
@@ -380,7 +381,7 @@ fn handle_event(
             use ploke_llm::handle_endpoint_request_async;
             let event_bus_clone = args.event_bus.clone();
             let client_clone = args.client.clone();
-            tokio::task::spawn(async move {
+            crate::panics::spawn_told("The request for model endpoints", async move {
                 let response =
                     handle_endpoint_request_async(client_clone, model_key, variant).await;
                 event_bus_clone.send(AppEvent::Llm(LlmEvent::Endpoint(response)));
@@ -394,7 +395,7 @@ fn handle_event(
             let event_bus = Arc::clone(&args.event_bus);
             let client = args.client.clone();
 
-            tokio::task::spawn(async move {
+            crate::panics::spawn_told("The request for models", async move {
                 use models::Event;
                 let result = OpenRouter::fetch_models(&client)
                     .await

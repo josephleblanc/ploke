@@ -53,6 +53,8 @@ struct LoadedCrateScanTarget {
 struct WorkspaceDriftStatus {
     added_member_roots: Vec<PathBuf>,
     removed_member_roots: Vec<PathBuf>,
+    /// Members of the manifest that were unloaded.
+    unloaded_member_roots: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +193,14 @@ fn restored_workspace_members_from_db(
 ) -> Result<Option<(PathBuf, Vec<PathBuf>)>, ploke_error::Error> {
     let db_res = db
         .raw_query("?[root_path, members] := *workspace_metadata { root_path, members @ 'NOW' }")?;
+    if db_res.rows.len() > 1 {
+        return Err(ploke_error::Error::Domain(DomainError::Ui {
+            message: format!(
+                "Restored database contains {} workspace_metadata rows, expected at most one; refusing ambiguous workspace restore.",
+                db_res.rows.len()
+            ),
+        }));
+    }
     let Some(row) = db_res.rows.first() else {
         return Ok(None);
     };
@@ -436,7 +446,7 @@ fn crate_name_for_root_path(
     Ok(name.to_string())
 }
 
-/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, and are no change.
+/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, not added.
 fn workspace_drift_status(
     workspace_root: &std::path::Path,
     loaded_members: &[PathBuf],
@@ -458,19 +468,22 @@ fn workspace_drift_status(
     let loaded: BTreeSet<_> = loaded_members.iter().cloned().collect();
     let current: BTreeSet<_> = workspace.members.into_iter().collect();
 
-    let added_member_roots = current.difference(&loaded);
-    let added_member_roots = added_member_roots
-        .filter(|root| !left_out.contains(root))
+    let (unloaded_member_roots, added_member_roots): (Vec<_>, Vec<_>) = current
+        .difference(&loaded)
         .cloned()
-        .collect::<Vec<_>>();
+        .partition(|root| left_out.contains(root));
     let removed_member_roots = loaded.difference(&current).cloned().collect::<Vec<_>>();
 
-    if added_member_roots.is_empty() && removed_member_roots.is_empty() {
+    if added_member_roots.is_empty()
+        && removed_member_roots.is_empty()
+        && unloaded_member_roots.is_empty()
+    {
         Ok(None)
     } else {
         Ok(Some(WorkspaceDriftStatus {
             added_member_roots,
             removed_member_roots,
+            unloaded_member_roots,
         }))
     }
 }
@@ -569,6 +582,66 @@ async fn freshness_for_target(
     }
 }
 
+fn workspace_drift(
+    state: &AppState,
+    workspace_root: Option<&Path>,
+    targets: &[LoadedCrateScanTarget],
+) -> Result<Option<WorkspaceDriftStatus>, ploke_error::Error> {
+    let Some(root) = workspace_root else {
+        return Ok(None);
+    };
+    // A package outside a workspace is loaded as its own root and has no list of members.
+    let left_out = state.db.members_left_out(root)?;
+    if left_out.is_none() && targets.len() < 2 {
+        return Ok(None);
+    }
+    let member_roots: Vec<_> = targets.iter().map(|one| one.root_path.clone()).collect();
+    workspace_drift_status(root, &member_roots, &left_out.unwrap_or_default())
+}
+
+/// Tells the user once if the manifest of the workspace has other members than those that are loaded.
+async fn warn_of_drift(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    workspace_root: Option<&Path>,
+    targets: &[LoadedCrateScanTarget],
+) {
+    let (added, removed) = match workspace_drift(state, workspace_root, targets) {
+        Ok(Some(drift)) => (drift.added_member_roots, drift.removed_member_roots),
+        Ok(None) => Default::default(),
+        Err(err) => {
+            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format!("Failed to look for new members of the workspace: {err}"),
+                severity: crate::error::ErrorSeverity::Warning,
+            }));
+            return;
+        }
+    };
+    let found: Vec<_> = added.iter().chain(&removed).cloned().collect();
+    let told = state
+        .with_system_txn(|txn| txn.note_changed_members(found.clone()))
+        .await
+        .result;
+    if found.is_empty() || told {
+        return;
+    }
+    let list = |label: &str, roots: &[PathBuf]| {
+        let names = roots.iter().map(|root| root.display()).join(", ");
+        (!roots.is_empty()).then(|| format!("\n{label}: {names}"))
+    };
+    let lists = [
+        list("Not indexed yet", &added),
+        list("No member any more", &removed),
+    ];
+    event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+        message: format!(
+            "The members of the workspace changed; `/index` reads them again.{}",
+            lists.into_iter().flatten().join("")
+        ),
+        severity: crate::error::ErrorSeverity::Warning,
+    }));
+}
+
 async fn collect_workspace_status_report(
     state: &Arc<AppState>,
 ) -> Result<WorkspaceStatusReport, ploke_error::Error> {
@@ -580,21 +653,7 @@ async fn collect_workspace_status_report(
         }));
     }
 
-    // A package outside a workspace is loaded as its own root and has no list of members.
-    let left_out = match &workspace_root {
-        Some(root) => state.db.members_left_out(root)?,
-        None => None,
-    };
-    let drift = match workspace_root.as_ref().zip(left_out) {
-        Some((root, left_out)) => {
-            let member_roots = targets
-                .iter()
-                .map(|target| target.root_path.clone())
-                .collect::<Vec<_>>();
-            workspace_drift_status(root, &member_roots, &left_out)?
-        }
-        None => None,
-    };
+    let drift = workspace_drift(state, workspace_root.as_deref(), &targets)?;
 
     let mut members = Vec::with_capacity(targets.len());
     for target in targets {
@@ -643,9 +702,35 @@ fn format_workspace_status_report(report: &WorkspaceStatusReport) -> String {
                 lines.push(format!("- removed {}", path.display()));
             }
         }
+        if !drift.unloaded_member_roots.is_empty() {
+            lines.push("Unloaded workspace members, not in the graph:".to_string());
+            for path in &drift.unloaded_member_roots {
+                lines.push(format!("- unloaded {}", path.display()));
+            }
+        }
     }
 
     lines.join("\n")
+}
+
+/// Why `/workspace update` does not run.
+fn update_refusal(drift: &WorkspaceDriftStatus) -> String {
+    let mut reasons = Vec::new();
+    if !drift.added_member_roots.is_empty() || !drift.removed_member_roots.is_empty() {
+        reasons.push(format!(
+            "Workspace member drift detected (added: {}, removed: {}); re-index the workspace before updating.",
+            drift.added_member_roots.len(),
+            drift.removed_member_roots.len()
+        ));
+    }
+    if !drift.unloaded_member_roots.is_empty() {
+        let unloaded = drift.unloaded_member_roots.iter();
+        reasons.push(format!(
+            "Workspace members are unloaded, not added: {}. An update needs all members: load them with `/load crates`, or index the workspace again.",
+            unloaded.map(|path| path.display()).join(", ")
+        ));
+    }
+    reasons.join(" ")
 }
 
 /// Attempt to construct or reuse an embedder that matches the restored embedding set so the runtime
@@ -996,7 +1081,17 @@ pub(super) async fn load_db(
         is_success: loaded.is_ok(),
         error: loaded.as_ref().err().map(ToString::to_string),
     }));
-    loaded.map(|_| ())
+    let root = loaded?;
+    if !root.is_dir() {
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: format!(
+                "The folder {} is not there any more. If it was moved, `/index start <folder>` reads it in its new place.",
+                root.display()
+            ),
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
+    Ok(())
 }
 
 /// Gives the root of the workspace. `file` is set once the saved database is known.
@@ -1058,6 +1153,7 @@ async fn load_snapshot(
     // workspace that is set here.
     publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
 
+    let mut indexed = Ok(());
     if let Some(set) = restored_set {
         state
             .db
@@ -1151,7 +1247,15 @@ async fn load_snapshot(
             }
         }
 
-        make_vector_index(state, event_bus, &set).await;
+        indexed = ploke_db::create_index_for_set(&state.db, &set).map_err(|err| {
+            ploke_error::Error::Domain(DomainError::Ui {
+                message: format!(
+                    "Workspace '{}' is open now, but the vector index for '{}' could not be built: {err}",
+                    entry.workspace_name,
+                    set.rel_name()
+                ),
+            })
+        });
     } else {
         let msg = "Workspace snapshot restored without an active embedding set; embedding searches will be unavailable until a set is selected or rebuilt.";
         warn!("{msg}");
@@ -1167,6 +1271,7 @@ async fn load_snapshot(
 
     // The keyword index is in memory only, and still that of the workspace that was open before.
     crate::rag::search::bm25_rebuild(state, event_bus).await;
+    indexed?;
 
     Ok(restored_snapshot.workspace.root_path)
 }
@@ -1271,12 +1376,14 @@ pub async fn load_workspace_crates_for_test(
     load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
 }
 
-/// `must_read`: also if no file of the package changed.
+/// `must_read`: also if no file of the package changed. `told`: what the user has been told about other packages of this
+/// scan, which is not said again.
 async fn scan_for_change_target(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
     must_read: bool,
+    told: &mut HashSet<String>,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
@@ -1290,6 +1397,20 @@ async fn scan_for_change_target(
         crate_path = %crate_path.display(),
         "scan_for_change_target_start"
     );
+    if let Ok(false) = crate_path.join("Cargo.toml").try_exists() {
+        let message = format!(
+            "The package {crate_name} is not there any more: there is no Cargo.toml in {}. `/index` reads the workspace without it. Until then, search and edits by name are refused.",
+            crate_path.display()
+        );
+        state
+            .with_system_txn(|txn| txn.record_parse_failure(crate_path.clone(), message.clone()))
+            .await;
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: message.clone(),
+            severity: crate::error::ErrorSeverity::Error,
+        }));
+        return Err(ploke_error::Error::Domain(DomainError::Ui { message }));
+    }
     let is_current = !must_read
         && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
@@ -1317,20 +1438,8 @@ async fn scan_for_change_target(
             "scan_for_change_target_parse_start"
         );
         let parse_started = Instant::now();
-        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path)
-        }))
-        .unwrap_or_else(|payload| {
-            let detail = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("non-string panic payload");
-            Err(SynParserError::InternalState(format!(
-                "Parser invariant panic while refreshing {crate_name}: {detail}"
-            ))
-            .into())
-        });
+        let parse_result =
+            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path);
         let change = match parse_result {
             Ok(change) => {
                 info!(
@@ -1373,6 +1482,9 @@ async fn scan_for_change_target(
             }
         };
         for message in format_left_out(&change) {
+            if !told.insert(message.clone()) {
+                continue;
+            }
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
                 message,
                 severity: crate::error::ErrorSeverity::Warning,
@@ -1408,7 +1520,20 @@ pub(super) async fn scan_for_change(
     event_bus: &Arc<EventBus>,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
-    let (_, targets) = loaded_crate_targets(state).await?;
+    let unread = state
+        .with_system_txn(|txn| txn.take_unread_folder())
+        .await
+        .result;
+    if let Some(folder) = unread {
+        let folder = folder.display();
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: format!(
+                "{folder} is not loaded, since the last `/index` of it failed. It is not read again by itself: when it is repaired, run `/index start {folder}`."
+            ),
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
+    let (root, targets) = loaded_crate_targets(state).await?;
     if targets.is_empty() {
         let e = ploke_error::Error::from(StateError::MissingCrateFocus {
             msg: "No crate is loaded; there is nothing to scan",
@@ -1416,6 +1541,7 @@ pub(super) async fn scan_for_change(
         e.emit_warning();
         return Err(e);
     }
+    warn_of_drift(state, event_bus, root.as_deref(), &targets).await;
     let changed_paths = scan_targets(state, event_bus, targets).await?;
     let _ = scan_tx.send(changed_paths);
     Ok(())
@@ -1495,10 +1621,11 @@ async fn scan_targets(
     let mut failed = None;
     let before = chrono::Utc::now().timestamp_micros();
     let mut queue = ScanQueue::new(targets);
+    let mut told = HashSet::new();
     while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
         if let Err(error) =
-            scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
+            scan_for_change_target(state, event_bus, &target, is_user, &mut told, target_tx).await
         {
             failed.get_or_insert(error);
             continue;
@@ -1593,11 +1720,7 @@ pub(super) async fn workspace_update(
             severity: crate::error::ErrorSeverity::Error,
         }));
         return Err(ploke_error::Error::Domain(DomainError::Ui {
-            message: format!(
-                "Workspace member drift detected (added: {}, removed: {}); re-index the workspace before updating.",
-                drift.added_member_roots.len(),
-                drift.removed_member_roots.len()
-            ),
+            message: update_refusal(drift),
         }));
     }
 
@@ -1625,9 +1748,10 @@ pub(super) async fn workspace_update(
     }
 
     let mut queue = ScanQueue::new(stale_targets);
+    let mut told = HashSet::new();
     while let Some((target, is_user)) = queue.next(state).await? {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, &target, is_user, scan_tx).await?;
+        scan_for_change_target(state, event_bus, &target, is_user, &mut told, scan_tx).await?;
         if let Ok(Some(_)) = scan_rx.await {
             queue.changed.push(target.root_path);
         }

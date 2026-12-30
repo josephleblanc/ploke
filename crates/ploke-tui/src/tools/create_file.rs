@@ -479,7 +479,7 @@ Deny:     create deny {request_id}{auto}"#,
     if editing_cfg.auto_confirm_edits {
         let state2 = Arc::clone(&state);
         let event_bus2 = Arc::clone(&event_bus);
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The approval of a new file", async move {
             editing::approve_creations(&state2, &event_bus2, request_id).await;
         });
     }

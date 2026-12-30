@@ -55,7 +55,7 @@ parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: ite
 macro_rules! outer_rules {
     ($rule:literal, $from:literal) => {
         outer_rules!(@each $rule, $from,
-            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module";
+            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module" "import";
             "owner_id": "method" "assoc_const" "assoc_type";)
     };
     (@each $rule:literal, $from:literal, $($column:literal: $($table:literal)+;)+) => {
@@ -371,29 +371,9 @@ not embedded[id]
     }
 
     fn is_embedding_set_row_present(&self, embedding_set: &EmbeddingSet) -> Result<bool, DbError> {
-        let mut params = BTreeMap::new();
-        params.insert(
-            "embedding_set_id".into(),
-            cozo::DataValue::from(embedding_set.hash_id.into_inner() as i64),
-        );
-
-        let get_rel_name_script =
-            "?[rel_name] := *embedding_set{id: $embedding_set_id, rel_name @ 'NOW'}";
-        let result = self
-            .run_script(
-                get_rel_name_script,
-                params,
-                cozo::ScriptMutability::Immutable,
-            )
-            .map_err(|e| DbError::Cozo(e.to_string()))?;
-
-        let is_present = result
-            .rows
-            .first()
-            .and_then(|row| row.first())
-            .map(|v| v.get_str().is_some())
-            .unwrap_or(false);
-        Ok(is_present)
+        let found = self.get_rel_name_by_id(embedding_set.hash_id)?;
+        let name = found.rows.first().and_then(|row| row.first());
+        Ok(name.and_then(|name| name.get_str()) == Some(embedding_set.rel_name.as_ref()))
     }
 
     fn is_embedding_id_present(&self, embedding_set_id: EmbeddingSetId) -> Result<bool, DbError> {
@@ -769,10 +749,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
 
         let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
         let vectors = updates.iter().map(|(id, vector)| (*id, vector.as_slice()));
-        let steps = match index.exists()? {
-            true => Some(index.steps_to_put(vectors)),
-            false => None,
-        };
+        let (steps, more) = index.steps_to_put(vectors);
 
         // Convert updates into cozo-friendly values after validation.
         let mut updates_data = Vec::with_capacity(updates.len());
@@ -784,10 +761,8 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
 
         let mut params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
         let mut script = embedding_set.script_put_vector_with_param_batch();
-        if let Some((steps, more)) = steps {
-            script.push_str(&steps);
-            params.extend(more);
-        }
+        script.push_str(&steps);
+        params.extend(more);
 
         self.run_script(&script, params, ScriptMutability::Mutable)
             .map_err(DbError::from)?;
@@ -905,6 +880,10 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         Ok(())
     }
     fn put_embedding_set(&self, embedding_set: &EmbeddingSet) -> Result<(), PlokeError> {
+        // Tables keep history: the same row again would be one more
+        if self.is_embedding_set_row_present(embedding_set)? {
+            return Ok(());
+        }
         let script_put = embedding_set.script_put();
         let db_result = self
             .run_script(&script_put, BTreeMap::new(), ScriptMutability::Mutable)
@@ -1016,7 +995,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     fn get_rel_name_by_id(&self, embedding_set_id: EmbeddingSetId) -> Result<NamedRows, DbError> {
         let params = BTreeMap::from([(
             "embedding_set_name".into(),
-            cozo::DataValue::from(embedding_set_id.into_inner() as i64),
+            cozo::DataValue::from(embedding_set_id.to_string()),
         )]);
 
         let get_rel_name_script = format!(

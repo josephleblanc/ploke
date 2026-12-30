@@ -105,7 +105,8 @@ impl ParsedFiles {
                 Err(error) => errors.push(error),
             }
         }
-        if errors.is_empty() || !files.graphs.is_empty() {
+        // Without the root file there is no context, and the error says why.
+        if errors.is_empty() {
             files.context()?;
         }
         match (errors.is_empty(), files.graphs.is_empty()) {
@@ -288,14 +289,14 @@ impl ParsedCodeGraph {
 
     // TODO: Turn this test back on once we complete the migration to using typed ids.
     /// Whether `name`, as the first part of a path, is a dependency of this package. Tests may also name
-    /// those of `[dev-dependencies]`. Cargo allows `-` in names, where paths have `_`.
+    /// those of `[dev-dependencies]`.
     pub fn is_dependency(&self, name: &str) -> bool {
         self.crate_context.as_ref().is_some_and(|context| {
             let normal = context.dependencies().inner_map().keys();
             let dev = context.dev_dependencies().inner_map().keys();
             normal
                 .chain(dev)
-                .any(|dependency| dependency.replace('-', "_") == name)
+                .any(|dependency| context.name_in_source(dependency) == name)
         })
     }
 
@@ -807,7 +808,9 @@ impl ParsedCodeGraph {
         // 1. Register the modules under the paths that their declarations give them.
         let context = self.crate_context.as_ref();
         let context = context.ok_or(ParsedGraphError::MissingCrateContext)?;
-        let mut tree = ModuleTree::new_from_root(root_module, context.edition)?;
+        let root = root_module.file_path();
+        let edition = root.map_or(context.edition, |root| context.edition_of(root));
+        let mut tree = ModuleTree::new_from_root(root_module, edition)?;
         for module in modules {
             log_build_tree_processing_module(module);
             let Some(path) = files.path(module.id) else {

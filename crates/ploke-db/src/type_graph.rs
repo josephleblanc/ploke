@@ -473,13 +473,36 @@ impl Database {
             .collect()
     }
 
+    /// Those of `ids` that are in the crate `namespace`.
+    pub fn ids_in_crate(
+        &self,
+        ids: &BTreeSet<Uuid>,
+        namespace: Uuid,
+    ) -> Result<BTreeSet<Uuid>, DbError> {
+        let script = "wanted[id] <- $ids
+            of_crate[id] := namespace = $namespace, *crate_ids { namespace, ids }, id in ids
+            ?[id] := wanted[id], of_crate[id]";
+        let mut params = Self::ids_param(ids);
+        let namespace = DataValue::Uuid(UuidWrapper(namespace));
+        params.insert("namespace".to_string(), namespace);
+        let found = self.run_script(script, params, ScriptMutability::Immutable)?;
+        found.rows.iter().map(|row| to_uuid(&row[0])).collect()
+    }
+
     /// Why no search by type can find anything: the database has no table for it, or nothing in it. An index changes
     /// both, so this has to be asked for each search and not kept.
     pub fn type_link_gap(&self) -> Result<Option<TypeLinkGap>, DbError> {
         let stored = self.raw_query("::relations")?.rows;
         let stored: BTreeSet<_> = stored.iter().filter_map(|row| row[0].get_str()).collect();
-        let needed = ["type_use", "type_contains", "type_relation"];
-        let needed = needed.into_iter().chain([TypeUserSchema::RELATION]);
+        let needed = [
+            "type_use",
+            "type_contains",
+            "type_relation",
+            TypeUserSchema::RELATION,
+            "outside_link",
+            "outside_user",
+        ];
+        let needed = needed.into_iter();
         let missing: Vec<_> = needed.filter(|table| !stored.contains(table)).collect();
         if !missing.is_empty() {
             return Ok(Some(TypeLinkGap::NoTables(missing)));
@@ -490,6 +513,7 @@ impl Database {
 
     /// Returns resolved definition targets reachable through an owner's root
     /// type uses, structural containment closure, and terminal type relations.
+    /// They can be in other packages.
     pub fn type_targets_reachable_from_owner(
         &self,
         owner_id: Uuid,
@@ -593,7 +617,8 @@ impl Database {
         let mut used = targets.clone();
         for owner in owners {
             let targets = reach.targets(owner)?;
-            used.extend(targets.iter().map(|target| target.path.target_id));
+            let targets = targets.iter().filter(|target| !target.is_outside);
+            used.extend(targets.map(|target| target.path.target_id));
         }
         reach.load_users(used)?;
 
@@ -669,7 +694,10 @@ impl Database {
             );
         }
 
-        for OwnerTarget { path: target, role } in reach.targets(owner_id)? {
+        for OwnerTarget {
+            path: target, role, ..
+        } in reach.targets(owner_id)?
+        {
             // What an alias stands for, and not its bounds.
             let relation = if role == TypeUseRole::TypeAliasTarget {
                 if self.is_const_generic_alias(owner_id)? {
@@ -838,8 +866,13 @@ impl Database {
                 options,
             );
 
-            for OwnerTarget { path: target, .. } in reach.targets(user.owner_id)? {
-                if target.relation_kind == TypeRelationKind::Ordinary {
+            for OwnerTarget {
+                path: target,
+                is_outside,
+                ..
+            } in reach.targets(user.owner_id)?
+            {
+                if target.relation_kind == TypeRelationKind::Ordinary && !is_outside {
                     self.insert_type_context_candidate(
                         candidates,
                         target.target_id,
@@ -948,13 +981,14 @@ impl Database {
     }
 }
 
-/// The owners that lead to the same targets as `owner_id`.
+/// The owners that lead to the same targets as `owner_id`, all in one package: a type that all packages share has hundreds
+/// of users, and they have little to do with each other.
 fn related_owners(reach: &mut TypeReach, owner_id: Uuid) -> Result<Vec<TypeRelatedOwner>, DbError> {
     let targets = reach.targets(owner_id)?;
     let mut related = BTreeSet::new();
-    for OwnerTarget { path: target, .. } in &targets {
+    for OwnerTarget { path: target, .. } in targets.iter().filter(|target| !target.is_outside) {
         for other in reach.users(target.target_id)? {
-            if other.owner_id != owner_id {
+            if other.owner_id != owner_id && !other.is_outside {
                 related.insert((
                     target.depth + other.depth,
                     other.depth,

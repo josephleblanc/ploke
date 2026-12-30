@@ -49,7 +49,7 @@ copy `tests/rustc_items` of `796c51eca` to `~/keep/lists`. For the three, also b
 | 9 | types | Names in `fn(first: u8, second: u16)` are kept | **wrong** | **wrong** | right | right |
 | 10 | types | `impl Tr + use<'a, T>` keeps what it captures; `use<>` is not nothing | **wrong** | right | right | right |
 | 11 | types | `impl Tr + use<..>` in edition 2015 | **refused** | **refused** | **refused** | right |
-| 12 | types | `T: ~const Tr` is stored and differs from `T: Tr` | **wrong** | **refused** | right | right |
+| 12 | types | `T: ~const Tr` is stored and differs from `T: Tr` (refused on purpose since `cbe14efdf`, as the stable rustc does) | **wrong** | **refused** | right | right |
 | 13 | types | In `<S as Tr<A>>::X`, `A` is an argument of the trait only | **wrong** | right | right | right |
 | 14 | types | Types of files that no target reaches are not stored | **wrong** | right | right | right |
 | 15 | types | Generic parameters of methods, traits, aliases, associated types; defaults of consts | **wrong** | right | right | right |

@@ -93,7 +93,7 @@ pub fn execute(app: &mut App, command: Command) {
         Command::ModelRefresh { remote } => {
             let state = app.state.clone();
             let cmd_tx = app.cmd_tx.clone();
-            tokio::spawn(async move {
+            crate::panics::spawn_told("The command `/model refresh`", async move {
                 let _ = cmd_tx
                     .send(StateCommand::AddMessageImmediate {
                         msg: if remote {
@@ -115,7 +115,7 @@ pub fn execute(app: &mut App, command: Command) {
             });
             let state = app.state.clone();
             let cmd_tx = app.cmd_tx.clone();
-            tokio::spawn(async move {
+            crate::panics::spawn_told("The command `/model load`", async move {
                 let default_path = UserConfig::default_config_path();
                 let path_str =
                     path_opt.unwrap_or_else(|| default_path.to_string_lossy().to_string());
@@ -176,7 +176,7 @@ pub fn execute(app: &mut App, command: Command) {
             });
             let state = app.state.clone();
             let cmd_tx = app.cmd_tx.clone();
-            tokio::spawn(async move {
+            crate::panics::spawn_told("The command `/model save`", async move {
                 let cfg = state.config.read().await;
                 let default_path = UserConfig::default_config_path();
                 let path_buf = path.map(PathBuf::from).unwrap_or(default_path);
@@ -212,7 +212,7 @@ pub fn execute(app: &mut App, command: Command) {
         Command::ProviderStrictness(mode) => {
             let state = app.state.clone();
             let cmd_tx = app.cmd_tx.clone();
-            tokio::spawn(async move {
+            crate::panics::spawn_told("The command `/provider strictness`", async move {
                 {
                     let mut cfg = state.config.write().await;
                     cfg.model_registry.strictness = mode.clone();
@@ -229,7 +229,7 @@ pub fn execute(app: &mut App, command: Command) {
         Command::ProviderToolsOnly(enabled) => {
             let state = app.state.clone();
             let cmd_tx = app.cmd_tx.clone();
-            tokio::spawn(async move {
+            crate::panics::spawn_told("The command `/provider tools-only`", async move {
                 let _ = cmd_tx
                         .send(StateCommand::AddMessageImmediate {
                             msg: if enabled {
@@ -383,7 +383,7 @@ pub fn execute(app: &mut App, command: Command) {
 fn show_model_info_async(app: &App) {
     let state = app.state.clone();
     let cmd_tx = app.cmd_tx.clone();
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The command `/model info`", async move {
         let cfg = state.config.read().await;
         use crate::llm::ProviderSlug as _;
         let active = cfg.active_model.to_string();
@@ -490,7 +490,7 @@ fn show_topic_help(app: &App, topic_prefix: &str) {
 fn list_models_async(app: &App) {
     let state = app.state.clone();
     let cmd_tx = app.cmd_tx.clone();
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The command `/model list`", async move {
         let cfg = state.config.read().await;
         use crate::llm::ProviderSlug as _;
         let active = cfg.active_model.to_string();
@@ -532,7 +532,7 @@ fn list_models_async(app: &App) {
 fn set_or_show_model_router(app: &App, router: Option<String>) {
     let state = app.state.clone();
     let cmd_tx = app.cmd_tx.clone();
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The command `/model router`", async move {
         let msg = match router.as_deref().map(str::trim) {
             None | Some("") => {
                 let cfg = state.config.read().await;
@@ -656,7 +656,7 @@ fn list_model_providers_async(app: &App, model_id: &str) {
     let state = app.state.clone();
     let cmd_tx = app.cmd_tx.clone();
     let model_id = model_id.to_string();
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The command `/model providers`", async move {
         let span = info_span!("list_model_providers", model_id = model_id.as_str());
         let _guard = span.enter();
         use std::str::FromStr;
@@ -760,7 +760,7 @@ fn open_model_search(app: &mut App, keyword: &str) {
     let cmd_tx = app.cmd_tx.clone();
     let keyword_str = keyword.to_string();
 
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The search for models", async move {
         let span = debug_span!("open_model_search", keyword = keyword_str.as_str());
         let _guard = span.enter();
 
@@ -828,7 +828,7 @@ fn open_embedding_search(app: &mut App, keyword: &str) {
     let cmd_tx = app.cmd_tx.clone();
     let keyword_str = keyword.to_string();
 
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The search for embedding models", async move {
         let span = debug_span!("open_embedding_search", keyword = keyword_str.as_str());
         let _guard = span.enter();
 
@@ -890,7 +890,7 @@ pub(crate) fn open_context_search(app: &mut App, query_id: u64, search_term: &st
     let cmd_tx = app.cmd_tx.clone();
     let keyword_str = search_term.to_string();
 
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The search in the context browser", async move {
         let span = debug_span!(
             "open_context_search",
             keyword = keyword_str.as_str(),

@@ -28,6 +28,23 @@ impl EmbeddingData {
 pub enum ItemText {
     InFile(EmbeddingData),
     Made(MadeItem),
+    Docs(ItemDocs),
+}
+
+/// The docs of something that search does not show whole: of a file, or of an impl.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemDocs {
+    pub id: Uuid,
+    /// That of the module, or `Shape for Lamp`.
+    pub name: String,
+    pub node_tracking_hash: TrackingHash,
+    /// The lines of the docs, and below them the impl that they are of, without its items.
+    pub text: String,
+    pub file_path: PathBuf,
+    pub file_hash: FileHash,
+    pub namespace: Uuid,
+    /// Where the impl starts. A file has none, and neither has an impl that a macro made.
+    pub start_byte: Option<usize>,
 }
 
 /// An item that a macro call made. No file has its text.
@@ -70,6 +87,7 @@ impl ItemText {
         match self {
             Self::InFile(item) => item.id,
             Self::Made(item) => item.id,
+            Self::Docs(item) => item.id,
         }
     }
 
@@ -77,6 +95,7 @@ impl ItemText {
         match self {
             Self::InFile(item) => &item.name,
             Self::Made(item) => &item.name,
+            Self::Docs(item) => &item.name,
         }
     }
 
@@ -85,6 +104,7 @@ impl ItemText {
         match self {
             Self::InFile(item) => &item.file_path,
             Self::Made(item) => &item.call.file_path,
+            Self::Docs(item) => &item.file_path,
         }
     }
 }

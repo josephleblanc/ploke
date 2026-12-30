@@ -43,6 +43,7 @@ pub mod utils; // Don't re-export `LogStyle` to keep it clear its a utility trai
 
 use std::path::{Path, PathBuf};
 
+use crate::parser::diagnostics::with_place;
 use discovery::run_discovery_phase;
 use discovery::run_discovery_phase_with_target;
 use error::SynParserError;
@@ -173,7 +174,9 @@ pub fn parse_workspace_with_packages(
                 rel_path = %rel_path
             )
             .entered();
-            merge_parsed_files(parse_files(member, config.target_selector, &scan)?)
+            with_place(member, || {
+                merge_parsed_files(parse_files(member, config.target_selector, &scan)?)
+            })
         })
         .partition_result();
 
@@ -1281,5 +1284,32 @@ edition = "2021"
                 .any(|p| p.ends_with("benches/bench_a.rs")),
             "expected the bench to be parsed"
         );
+    }
+
+    /// No source is known that makes the parser panic, so a file with this name does.
+    #[test]
+    fn a_panic_names_the_package_and_the_file_and_leaves_nothing_half_read() {
+        let workspace = create_workspace_fixture();
+        let planted = workspace.path().join("crate_b/src/planted_panic.rs");
+        let library = workspace.path().join("crate_b/src/lib.rs");
+        fs::write(&planted, "").unwrap();
+        fs::write(&library, "mod planted_panic;\n").unwrap();
+        let known = KnownPackages::default();
+        let parse = || {
+            let config = ParseWorkspaceConfig::default();
+            parse_workspace_with_packages(workspace.path(), &config, &known)
+        };
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse))
+            .err()
+            .expect("the panic goes on");
+        let text = ploke_core::panics::panic_text(&*payload);
+        let package = workspace.path().join("crate_b");
+        let place = format!("{}: {}: ", package.display(), planted.display());
+        assert!(text.starts_with(&place), "{text}");
+        assert!(text.contains("planted"), "{text}");
+
+        fs::write(&library, "pub fn crate_b_fn() {}\n").unwrap();
+        fs::remove_file(&planted).unwrap();
+        assert_eq!(parse().expect("the next one parses").crates.len(), 2);
     }
 }

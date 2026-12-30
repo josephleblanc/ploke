@@ -1,9 +1,11 @@
 use std::{
     env, fmt,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+use ploke_core::panics::panic_text;
 use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
@@ -185,6 +187,17 @@ pub fn run_parse(
     run_parse_resolved(db, &resolved)
 }
 
+/// The file in the folder of a package that makes a test panic. It has the stage at which: `parse`, `store` or `index`.
+#[cfg(test)]
+pub(crate) const PLANTED: &str = "planted_panic";
+
+#[cfg(test)]
+pub(crate) fn planted_panic(root: &Path, stage: &str) {
+    if std::fs::read_to_string(root.join(PLANTED)).is_ok_and(|planted| planted == stage) {
+        panic!("planted: {stage}");
+    }
+}
+
 /// Like [`run_parse_with_packages`], without earlier scans.
 pub fn run_parse_resolved(
     db: Arc<Database>,
@@ -200,6 +213,16 @@ pub fn run_parse_with_packages(
     known: &KnownPackages,
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<CrateChange>, SynParserError> {
+    or_panic(&resolved.workspace_root, || {
+        parse_target(&db, known, resolved)
+    })
+}
+
+fn parse_target(
+    db: &Database,
+    known: &KnownPackages,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
     use syn_parser::utils::LogStyle;
 
     tracing::info!(
@@ -211,7 +234,7 @@ pub fn run_parse_with_packages(
 
     let changes = match resolved.kind {
         IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(&db, known, &resolved.focused_root);
+            let change = parse_and_store_crate(db, known, &resolved.focused_root);
             vec![change.map_err(|err| match err {
                 StoreCrateError::Parse(err) => err,
                 StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
@@ -259,6 +282,29 @@ pub fn parse_and_store_crate(
     known: &KnownPackages,
     root: &Path,
 ) -> Result<CrateChange, StoreCrateError> {
+    or_panic(root, || parse_and_store(db, known, root))
+}
+
+/// What `read` returns, or an error if it panics. `root` is where it reads.
+fn or_panic<T, E: From<SynParserError>>(
+    root: &Path,
+    read: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|payload| {
+        let error = format!(
+            "Parser invariant panic while reading {}: {}",
+            root.display(),
+            panic_text(&*payload)
+        );
+        Err(SynParserError::InternalState(error).into())
+    })
+}
+
+fn parse_and_store(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
         let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
             root,
@@ -272,11 +318,15 @@ pub fn parse_and_store_crate(
         let compilation_units = parser_output.extract_compilation_units();
         Ok(db.store_crate_with_units(graphs, compilation_units)?)
     } else {
+        #[cfg(test)]
+        planted_panic(root, "parse");
         let mut parser_output = parse_crate_with_packages(root, known)?;
         let merged = parser_output.extract_merged_graph().ok_or_else(|| {
             SynParserError::InternalState("Missing parsed code graph".to_string())
         })?;
         let trees = parser_output.extract_module_trees();
+        #[cfg(test)]
+        planted_panic(root, "store");
         Ok(db.store_crate(merged, &trees)?)
     }
 }

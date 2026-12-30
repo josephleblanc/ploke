@@ -17,11 +17,13 @@
 //! - `syn_parser::invariants`
 //! - `syn_parser::panic_context`
 //!
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ploke_core::panics::panic_text;
 use serde::Serialize;
 
 pub const TRACE_TARGET_MERGE: &str = "syn_parser::merge";
@@ -57,6 +59,15 @@ pub fn with_debug_artifact_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
         Ok(value) => value,
         Err(payload) => std::panic::resume_unwind(payload),
     }
+}
+
+/// Runs something that reads `place`. A panic goes on with `place` in front of its text, so that whoever catches it
+/// can say where it was.
+pub(crate) fn with_place<T>(place: &Path, read: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|payload| {
+        let text = panic_text(&*payload);
+        resume_unwind(Box::new(format!("{}: {text}", place.display())))
+    })
 }
 
 pub fn current_debug_artifact_dir() -> Option<PathBuf> {

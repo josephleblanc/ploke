@@ -26,7 +26,7 @@ use tokio::{
     sync::{
         Mutex,
         broadcast::{self, error::TryRecvError},
-        mpsc,
+        watch,
     },
     time::{self, Instant},
 };
@@ -36,7 +36,10 @@ use tracing_subscriber::{EnvFilter, filter, fmt, prelude::*};
 use crate::{
     cancel_token::CancellationToken,
     error::EmbedError,
-    indexer::{EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask, IndexingStatus},
+    indexer::{
+        EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerCommand, IndexerTask,
+        IndexingStatus,
+    },
     local::{EmbeddingConfig, EmbeddingError, LocalEmbedder},
     runtime::EmbeddingRuntime,
 };
@@ -297,7 +300,7 @@ async fn test_local_model_embedding_processor() -> Result<(), ploke_error::Error
 //  5. Creates an `EmbeddingProcessor` with the `LocalEmbedder`.
 //  6. Creates a `CancellationToken` and its handle.
 //  7. Creates an `IndexerTask` with the database, I/O handle, embedding processor, cancellation token, and a batch size of 100.
-//  8. Creates a broadcast channel for progress and an mpsc channel for control commands.
+//  8. Creates a broadcast channel for progress and a watch channel for control commands.
 //  9. Spawns the `IndexerTask::run` in a separate tokio task.
 //  10. Then it waits for the indexing to complete by listening to progress updates and the task handle.
 // async fn test_next_batch(fixture: &'static str) -> Result<(), ploke_error::Error> {
@@ -337,7 +340,7 @@ async fn test_next_batch(fixture: &'static str) -> Result<(), ploke_error::Error
     .with_bm25_tx(bm25_cmd.clone());
     let (progress_tx_nonarc, mut progress_rx) = broadcast::channel(1000);
     let progress_tx_arc = Arc::new(progress_tx_nonarc);
-    let (control_tx, control_rx) = mpsc::channel(4);
+    let (control_tx, control_rx) = watch::channel(IndexerCommand::Resume);
 
     let callback_handler = std::thread::spawn(move || callback_manager.run());
     let mut idx_handle =
@@ -611,7 +614,7 @@ async fn test_next_batch_ss(target_crate: &'static str) -> Result<(), ploke_erro
     .with_bm25_tx(bm25_cmd.clone());
     let (progress_tx_nonarc, mut progress_rx) = broadcast::channel(1000);
     let progress_tx_arc = Arc::new(progress_tx_nonarc);
-    let (control_tx, control_rx) = mpsc::channel(4);
+    let (control_tx, control_rx) = watch::channel(IndexerCommand::Resume);
 
     let callback_handler = std::thread::spawn(move || callback_manager.run());
     let mut idx_handle =

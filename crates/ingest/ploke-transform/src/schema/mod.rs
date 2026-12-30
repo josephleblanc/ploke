@@ -61,7 +61,9 @@ use data_format::create_data_format;
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema};
 use itertools::Itertools;
-use macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema};
+use macro_calls::{
+    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+};
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
@@ -85,7 +87,7 @@ impl CozoField {
 }
 
 impl CozoField {
-    pub fn st(&self) -> &str {
+    pub fn st(&self) -> &'static str {
         self.st
     }
 
@@ -114,6 +116,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     MacroGapSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
     UsedMacroSchema::create_and_insert_schema(db)?;
+    IncludedFileSchema::create_and_insert_schema(db)?;
     UnreadItemSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;
@@ -238,7 +241,7 @@ macro_rules! define_schema {
                 $($field_name: CozoField { st: stringify!($field_name), dv: $dv }),+
             };
 
-            $(pub fn $field_name(&self) -> &str {
+            $(pub fn $field_name(&self) -> &'static str {
                 self.$field_name.st()
             })*
 

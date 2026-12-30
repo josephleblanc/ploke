@@ -9,6 +9,7 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
+use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
     ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, FILE_CONTENTS_RULES, METHOD_NODE_ANCESTOR_RULE,
@@ -558,10 +559,7 @@ impl Database {
             return Ok(());
         }
         for table in self.list_embedding_vector_relations()? {
-            let index = VectorIndex::of(self, &table);
-            if index.exists()? {
-                index.leave(items)?;
-            }
+            VectorIndex::of(self, &table).leave(items)?;
         }
         Ok(())
     }
@@ -600,6 +598,18 @@ impl Database {
             .into_iter()
             .map(WorkspaceRow::from_values)
             .collect())
+    }
+
+    /// The row of the open workspace. More than one is an error; only [`Self::keep_only_workspace`] may meet several.
+    fn only_workspace_row(&self) -> Result<Option<WorkspaceRow>, DbError> {
+        let mut rows = self.workspace_rows()?;
+        if rows.len() > 1 {
+            return Err(DbError::QueryExecution(format!(
+                "expected at most one workspace_metadata row, found {}",
+                rows.len()
+            )));
+        }
+        Ok(rows.pop())
     }
 
     /// `at` is `ASSERT` or `RETRACT`.
@@ -809,17 +819,20 @@ impl Database {
             return Ok(false);
         };
         let exported = WorkspaceRow::from_values(exported.clone());
-        let root = exported.root()?;
-        for mut row in self.workspace_rows()? {
-            if row.root()? == root {
-                for member in exported.roots_in(WorkspaceRow::MEMBERS)? {
-                    row.move_to(WorkspaceRow::MEMBERS, &member)?;
-                }
-                self.put_workspace_row(row, "ASSERT")?;
-                return Ok(true);
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            self.put_workspace_row(exported, "ASSERT")?;
+            return Ok(true);
+        };
+        let members = exported.roots_in(WorkspaceRow::MEMBERS)?;
+        if members.is_empty() {
+            return Err(DbError::QueryExecution(
+                "exported workspace metadata had no member".into(),
+            ));
         }
-        self.put_workspace_row(exported, "ASSERT")?;
+        for member in members {
+            row.move_to(WorkspaceRow::MEMBERS, &member)?;
+        }
+        self.put_workspace_row(row, "ASSERT")?;
         Ok(true)
     }
 
@@ -883,21 +896,20 @@ impl Database {
         &self,
         removed_root_path: &str,
     ) -> Result<bool, DbError> {
-        let mut was_member = false;
-        for mut row in self.workspace_rows()? {
-            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
-            if !members.contains(removed_root_path) {
-                continue;
-            }
-            was_member = true;
-            if members.len() == 1 {
-                self.put_workspace_row(row, "RETRACT")?;
-            } else {
-                row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
-                self.put_workspace_row(row, "ASSERT")?;
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            return Ok(false);
+        };
+        let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+        if !members.contains(removed_root_path) {
+            return Ok(false);
         }
-        Ok(was_member)
+        if members.len() == 1 {
+            self.put_workspace_row(row, "RETRACT")?;
+        } else {
+            row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
+            self.put_workspace_row(row, "ASSERT")?;
+        }
+        Ok(true)
     }
 
     /// Read-only access via closure (keeps lock scope tiny).
@@ -1576,11 +1588,32 @@ impl Database {
     }
 
     /// Write a Cozo backup of the current database to `path`, without vector indices: they are made from the embeddings.
+    ///
+    /// Cozo can only write all tables, and SQLite keeps the space of removed ones. So a database with an index is written
+    /// to a file beside `path` first, and copied from there without the index.
     pub fn write_backup_to_path(&self, path: impl AsRef<std::path::Path>) -> Result<(), DbError> {
-        self.db
-            .backup_db(path.as_ref())
+        let path = path.as_ref();
+        let names = self
+            .relations_vec()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
-        remove_indices(&cozo::new_cozo_sqlite(path)?)
+        if !names
+            .iter()
+            .any(|name| name.contains(':') || is_index_table(name))
+        {
+            return Ok(self.db.backup_db(path)?);
+        }
+        let mut whole = path.as_os_str().to_owned();
+        whole.push(format!(".{}", Uuid::new_v4()));
+        let copy = || -> Result<(), DbError> {
+            self.db.backup_db(&whole)?;
+            let saved = cozo::new_cozo_sqlite(&whole)?;
+            remove_indices(&saved)?;
+            Ok(saved.backup_db(path)?)
+        };
+        let copied = copy();
+        let removed = std::fs::remove_file(&whole);
+        copied?;
+        removed.map_err(|error| DbError::Cozo(format!("{}: {error}", Path::new(&whole).display())))
     }
 
     /// Ensure the relation used to persist the active embedding set for a crate exists.
@@ -1621,6 +1654,11 @@ impl Database {
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError> {
         self.ensure_active_embedding_relation()?;
+        // Tables keep history: the same row again would be one more. A row that cannot be read is written anew.
+        if matches!(self.get_active_embedding_set_meta(crate_name), Ok(Some(now)) if now == *embedding_set)
+        {
+            return Ok(());
+        }
 
         let mut params = BTreeMap::new();
         params.insert("crate_name".to_string(), cozo::DataValue::from(crate_name));
@@ -1867,10 +1905,12 @@ impl Database {
     /// come along as they are.
     pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
         // Cozo panics when it meets a torn page or value. All that it was filling is dropped then.
-        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|_| {
-            Err(DbError::BackupDamaged {
+        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|panic| {
+            let text = panic.downcast_ref::<String>().map(String::as_str);
+            let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+            Err(DbError::BackupPanicked {
                 path: backup.to_path_buf(),
-                reason: "its content cannot be read".to_string(),
+                panic: text.unwrap_or("a panic without a text").to_string(),
             }
             .into())
         })
@@ -1899,16 +1939,17 @@ impl Database {
         root: &Path,
         members: &[PathBuf],
     ) -> Result<Vec<String>, DbError> {
+        // Before the crates, since none is removed while there are several workspaces.
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) != root {
+                self.put_workspace_row(row, "RETRACT")?;
+            }
+        }
         let mut removed = Vec::new();
         for row in self.list_crate_context_rows()? {
             if !members.iter().any(|member| *member == *row.root_path) {
                 self.remove_namespace(row.namespace).await?;
                 removed.push(row.name);
-            }
-        }
-        for row in self.workspace_rows()? {
-            if Path::new(&row.root()?) != root {
-                self.put_workspace_row(row, "RETRACT")?;
             }
         }
         Ok(removed)
@@ -2487,14 +2528,13 @@ desc[id] := parent_of[id, parent], desc[parent]
         let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
         self.write_rows(&exports.cloned().collect_vec())
             .map_err(NamespaceImportError::from)?;
-
-        // Names in the crates that use this one lead to its items again
-        let change = CrateChange {
+        // The imported links say where its names led in the other database, and crates that are here can name it.
+        let imported = CrateChange {
             crates: BTreeSet::from([artifact.namespace]),
             is_seen_by_others: true,
             ..CrateChange::default()
         };
-        link_packages(self, &[change])
+        link_packages(self, &[imported])
             .map_err(transform_failed)
             .map_err(NamespaceImportError::from)?;
 
@@ -2755,16 +2795,19 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Like [`Self::get_snippet_nodes_ordered`], and for an item that a macro made its text.
     pub fn get_item_texts_ordered(&self, nodes: Vec<Uuid>) -> Result<Vec<ItemText>, PlokeError> {
-        self.snippet_nodes_in_modules(nodes)
+        self.found_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
-    /// Retrieves what is needed to read the code of every item that search covers, except whole files.
+    /// Retrieves what is needed to read the text of all that word search covers: the code of every item, and the docs
+    /// of files and impls.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
-        Ok(items_with_texts(self, &self.all_items()?)?)
+        let mut items = items_with_texts(self, &self.all_items()?)?;
+        items.extend(all_docs(self)?.into_iter().map(ItemText::Docs));
+        Ok(items)
     }
 
-    /// The row of every item that search covers, except whole files, as [`items_with_texts`] takes it.
+    /// The row of every item whose code search covers, as [`items_with_texts`] takes it.
     pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
         self.raw_query(&Self::all_items_script())
     }
@@ -2814,7 +2857,7 @@ file_row[file, file_path, file_hash, namespace] :=
         let associated = associated.rows.iter().map(|row| to_uuid(&row[0]));
         let associated = associated.collect::<Result<HashSet<Uuid>, _>>()?;
 
-        let mut found = self.snippet_nodes_in_modules(nodes)?;
+        let mut found = self.found_in_modules(nodes)?;
         for (node, paths) in &mut found {
             if associated.contains(&node.id()) {
                 let owner = assoc_owner(self, node.id())?;
@@ -2823,6 +2866,26 @@ file_row[file, file_path, file_hash, namespace] :=
             }
         }
         Ok(found)
+    }
+
+    /// In the order of `nodes`: items by their code, files and impls by their docs. What has neither is left out.
+    fn found_in_modules(&self, nodes: Vec<Uuid>) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
+        let items = self.snippet_nodes_in_modules(nodes.clone())?;
+        if items.len() == nodes.len() {
+            return Ok(items);
+        }
+        let mut others: BTreeSet<Uuid> = nodes.iter().copied().collect();
+        for (item, _) in &items {
+            others.remove(&item.id());
+        }
+        let docs = docs_of(self, &others)?;
+        let mut items = items.into_iter().peekable();
+        let in_order = nodes.iter().filter_map(|id| {
+            items
+                .next_if(|(item, _)| item.id() == *id)
+                .or_else(|| docs.get(id).cloned())
+        });
+        Ok(in_order.collect())
     }
 
     /// Retrieves ordered snippet metadata and the path `module::name` in one strict batch query.
@@ -3492,6 +3555,36 @@ mod tests {
         let expected: Vec<_> = rows(&db).into_keys().collect();
         assert_eq!(saved.relations_vec()?, expected);
         assert_eq!(items_in_index(&db)?.len(), 1);
+        Ok(())
+    }
+
+    /// SQLite keeps the space of removed rows in the file, so an index that was removed from it would still take its size.
+    #[test]
+    fn a_vector_index_takes_no_space_in_a_saved_file() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let item = |place: usize| {
+            let mut vector = vec![0.5; set.dims() as usize];
+            // Cozo takes a minute for 100 vectors that are all equally far from each other
+            vector[place] = 1.0 + place as f32;
+            (Uuid::new_v4(), vector)
+        };
+        db.update_embeddings_batch((0..100).map(item).collect())?;
+        let dir = tempfile::tempdir().unwrap();
+        let saved_size = |name: &str| -> Result<u64, PlokeError> {
+            let file = dir.path().join(name);
+            db.write_backup_to_path(&file)?;
+            Ok(std::fs::metadata(file).unwrap().len())
+        };
+        let without = saved_size("without")?;
+        crate::create_index_for_set(&db, &set)?;
+        let with = saved_size("with")?;
+
+        let page = 4096;
+        assert!(with <= without + 2 * page, "{without} -> {with} bytes");
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 2, "a file is left behind");
         Ok(())
     }
 
@@ -4206,6 +4299,51 @@ mod tests {
             restored.rel_name(),
             "round-tripped rel_name should match"
         );
+        Ok(())
+    }
+
+    /// Tables keep history, so writing the same set again would add a row for each `/index` and each `/save db`.
+    #[test]
+    fn a_set_that_is_written_again_adds_no_row() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let of_provider = |provider: &str, dims| {
+            EmbeddingSet::new(
+                EmbeddingProviderSlug::new_from_str(provider),
+                EmbeddingModelId::new_from_str("test/model"),
+                EmbeddingShape::new_dims_default(dims),
+            )
+        };
+        // The second has the vector table of the first, and is another set all the same
+        let sets = [
+            of_provider("openrouter", 768),
+            of_provider("openai", 768),
+            of_provider("openai", 512),
+        ];
+        let with_history = |table: &str, id: &str| -> Result<usize, DbError> {
+            let rows = db.raw_query(&format!("?[{id}, at] := *{table}{{ {id}, at }}"))?;
+            Ok(rows.rows.len())
+        };
+        for set in &sets {
+            assert!(!db.is_embedding_set_row_present(set)?, "{set:?}");
+            for _ in 0..3 {
+                db.put_embedding_set(set)?;
+                assert!(db.is_embedding_set_row_present(set)?, "{set:?}");
+                assert_eq!(db.get_embedding_rel_name(set.hash_id())?, *set.rel_name());
+            }
+        }
+        // With the default set
+        assert_eq!(with_history("embedding_set", "id")?, 4);
+        assert_eq!(db.list_embedding_sets()?.len(), 4);
+
+        for (set, rows) in [(&sets[0], 1), (&sets[0], 1), (&sets[1], 2), (&sets[0], 3)] {
+            db.put_active_embedding_set_meta("lamps", set)?;
+            assert_eq!(with_history(ACTIVE_EMBEDDING_SET_REL, "crate_name")?, rows);
+            assert_eq!(
+                db.get_active_embedding_set_meta("lamps")?,
+                Some(set.clone())
+            );
+        }
         Ok(())
     }
 

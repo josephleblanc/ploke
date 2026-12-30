@@ -2,12 +2,15 @@ pub mod database_tests;
 pub mod debug_cozo;
 mod impls_between_packages;
 pub mod index_test;
+mod item_docs;
 mod links_between_packages;
 mod links_of_items;
 mod made_items;
 pub mod method_embeddable;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;
+#[cfg(feature = "typed_type_graph")]
+mod parts_together;
 mod raw_names;
 #[cfg(feature = "typed_type_graph")]
 mod rows_as_items;

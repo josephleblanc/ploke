@@ -526,7 +526,13 @@ async fn indexing_setup_failure_emits_warning_and_keeps_app_loop_alive() {
         .expect("timeout waiting for indexing warning");
 
         assert!(matches!(warning_event.severity, ErrorSeverity::Warning));
-        assert!(warning_event.message.contains("before the next release"));
+        let source = crate_root.join("src/lib.rs").display().to_string();
+        assert!(
+            warning_event.message.contains(&source),
+            "{}",
+            warning_event.message
+        );
+        assert!(!warning_event.message.contains("before the next release"));
 
         timeout(Duration::from_secs(2), async {
             loop {

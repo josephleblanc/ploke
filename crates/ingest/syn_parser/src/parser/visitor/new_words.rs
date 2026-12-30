@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use proc_macro2::{Delimiter, Group, Ident, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Ident, Literal, TokenStream, TokenTree};
 
 /// The words that were taken out of a file, by the place where the token after them starts.
 #[derive(Default)]
@@ -124,6 +124,42 @@ fn is_block(token: &TokenTree) -> bool {
     matches!(token, TokenTree::Group(group) if group.delimiter() == Delimiter::Brace)
 }
 
+/// An error for a string such as `c"x"`. It came with edition 2021, and `syn` 1 panics when it reads one.
+pub(super) fn refuse_c_strings(text: &str) -> syn::Result<()> {
+    fn first_in(tokens: TokenStream) -> Option<Literal> {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        tokens
+            .iter()
+            .enumerate()
+            .find_map(|(index, token)| match token {
+                TokenTree::Group(group) if !is_of_macro(&tokens[..index]) => {
+                    first_in(group.stream())
+                }
+                TokenTree::Literal(literal) => {
+                    let is_c = literal.to_string().starts_with('c');
+                    is_c.then(|| literal.clone())
+                }
+                _ => None,
+            })
+    }
+    if !["c\"", "cr\"", "cr#"]
+        .iter()
+        .any(|start| text.contains(start))
+    {
+        return Ok(());
+    }
+    let without_mark = super::blank_cut_prefix(text, None);
+    // As in `NewWords::blank`, the parser reports what is no tokens.
+    let tokens = without_mark.as_deref().unwrap_or(text).parse();
+    match tokens.ok().and_then(first_in) {
+        Some(literal) => {
+            let message = format!("`{literal}` needs edition 2021 or later");
+            Err(syn::Error::new(literal.span(), message))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Whether a block after these tokens is that of `extern {}` or `extern "C" {}`.
 fn follows_extern(before: &[TokenTree]) -> bool {
     let last = before.iter().rfind(|token| !is_literal(token));
@@ -136,9 +172,17 @@ fn is_of_macro(before: &[TokenTree]) -> bool {
     let is_bang =
         |token: &TokenTree| matches!(token, TokenTree::Punct(mark) if mark.as_char() == '!');
     let is_macro = |token: &TokenTree| matches!(token, TokenTree::Ident(word) if word == "macro");
+    // Not as in `if !(a)`, where the `!` belongs to the brackets
+    let is_name = |token: &TokenTree| {
+        let before_value = ["break", "if", "in", "match", "return", "while"];
+        matches!(token, TokenTree::Ident(word) if before_value.iter().all(|other| word != other))
+    };
     match before {
-        [.., bang] if is_bang(bang) => true,
-        [.., bang, TokenTree::Ident(_)] if is_bang(bang) => true,
+        [.., name, bang] | [.., name, bang, TokenTree::Ident(_)]
+            if is_bang(bang) && is_name(name) =>
+        {
+            true
+        }
         [.., word, TokenTree::Ident(_)] | [.., word, TokenTree::Ident(_), TokenTree::Group(_)] => {
             is_macro(word)
         }
@@ -193,6 +237,7 @@ mod tests {
                 0,
             ),
             ("macro m() { unsafe extern \"C\" {} }", 0),
+            ("fn f() { if !{ unsafe extern \"C\" {} true } {} }", 1),
         ];
         for (text, count) in words {
             let (words, known) = blanked(text);

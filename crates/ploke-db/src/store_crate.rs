@@ -1,6 +1,7 @@
 //! Storing a parsed crate in the place of what the database has of it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
@@ -40,6 +41,7 @@ impl Database {
         self.write_update(update, |update| update.write(self))
     }
 
+    /// If a member is refused, the workspace that is open can still be worked with: see [`store_parsed_workspace`].
     pub fn store_workspace(
         &self,
         workspace: ParsedWorkspace,
@@ -53,33 +55,40 @@ impl Database {
     /// Whether the stored rows of a crate were made from its files as they are now, by this code, and with the macros
     /// that other packages have.
     pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
-        let stored = self.crate_inputs_hash(context.namespace)?;
-        if stored.is_none() || stored != stored_inputs_hash(context) {
+        let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
+            return Ok(false);
+        };
+        let now = context.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        if Some(stored) != stored_inputs_hash(now) {
             return Ok(false);
         }
         let root = context.root_path.normalize();
         Ok(!outdated_users(self)?.contains(&root) && !uses_changed_file(self, context.namespace)?)
     }
 
-    fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<ParsedHash>, DbError> {
+    /// The hash of what a stored crate was made from, and its files.
+    fn crate_inputs(&self, namespace: Uuid) -> Result<Option<(ParsedHash, Vec<PathBuf>)>, DbError> {
         let params = BTreeMap::from([(
             "namespace".to_string(),
             DataValue::Uuid(UuidWrapper(namespace)),
         )]);
-        let script =
-            "?[inputs_hash] := *crate_context { id, inputs_hash @ 'NOW' }, id = $namespace";
+        let script = "?[inputs_hash, files] := *crate_context { id, inputs_hash, files @ 'NOW' }, id = $namespace";
         let found = self
             .run_script(script, params, ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        match found.rows.first().map(|row| &row[0]) {
-            None | Some(DataValue::Null) => Ok(None),
-            Some(DataValue::Bytes(bytes)) => {
+        let Some([hash, DataValue::List(files)]) = found.rows.first().map(Vec::as_slice) else {
+            return Ok(None);
+        };
+        match hash {
+            DataValue::Null => Ok(None),
+            DataValue::Bytes(bytes) => {
                 let hash = bytes.as_slice().try_into().map_err(|_| {
                     DbError::QueryExecution(format!("inputs_hash has {} bytes", bytes.len()))
                 })?;
-                Ok(Some(ParsedHash(hash)))
+                let files = files.iter().filter_map(DataValue::get_str);
+                Ok(Some((ParsedHash(hash), files.map(PathBuf::from).collect())))
             }
-            Some(other) => Err(DbError::QueryExecution(format!(
+            other => Err(DbError::QueryExecution(format!(
                 "inputs_hash is not bytes: {other:?}"
             ))),
         }
@@ -216,6 +225,49 @@ mod tests {
         std::fs::remove_file(package.path().join("src/other/doomed.rs")).expect("removed");
         store(&db, package.path()).expect("stored again");
         assert_eq!(embedded(&db), [ids["kept"]].into());
+    }
+
+    /// Discovery lists the `.rs` files of the usual folders. The parse finds the others.
+    #[test]
+    fn a_change_in_a_file_that_only_the_parse_finds_is_noticed() {
+        let package = package();
+        let root = package.path().to_path_buf();
+        std::fs::create_dir_all(root.join("elsewhere/linked")).expect("a folder");
+        write(
+            &root,
+            "src/lib.rs",
+            "#[path = \"../elsewhere/part.rs\"] mod part;\nmod linked;\ninclude!(\"items.in\");\n",
+        );
+        let files = [
+            "elsewhere/part.rs",
+            "elsewhere/linked/mod.rs",
+            "src/items.in",
+        ];
+        for file in files {
+            write(&root, file, "");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("elsewhere/linked"), root.join("src/linked"))
+            .expect("a link");
+        let db = Database::init_with_schema().expect("database");
+        let is_current = || {
+            let found = syn_parser::discovery::run_discovery_phase(None, &[root.clone()]);
+            let found = found.expect("discovery");
+            db.is_crate_current(&found.crate_contexts[&root])
+                .expect("an answer")
+        };
+        assert!(!is_current());
+        for (index, file) in files.iter().enumerate() {
+            store(&db, &root).expect("stored");
+            assert!(is_current(), "{file}");
+            write(&root, file, &format!("pub fn new_{index}() {{}}\n"));
+            assert!(!is_current(), "{file}");
+        }
+        store(&db, &root).expect("stored");
+        assert_eq!(ids_by_name(&db).keys().join(" "), "new_0 new_1 new_2");
+        assert!(is_current());
+        std::fs::remove_file(root.join("src/items.in")).expect("removed");
+        assert!(!is_current());
     }
 
     /// A macro in one file can change what it makes in another, whose text stays the same.
@@ -454,6 +506,77 @@ mod tests {
         );
         assert_eq!(ids_by_name(&db)["bright"], bright);
         assert_eq!(embedded(&db), [].into());
+    }
+
+    /// The row of a workspace whose crates are not there, or a crate that no row lists, would stop every later save.
+    #[test]
+    fn new_members_go_if_a_later_one_is_refused() {
+        let open = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, open.path()).expect("stored");
+        let now = || {
+            let mut rows = BTreeMap::new();
+            for table in db.relations_vec().expect("tables") {
+                let columns = db
+                    .raw_query(&format!("::columns {table}"))
+                    .expect("columns");
+                let names = columns.rows.iter().filter_map(|row| row[0].get_str());
+                let is_timed = names.clone().any(|name| name == "at");
+                let names = names.filter(|name| *name != "at").join(", ");
+                let when = if is_timed { " @ 'NOW'" } else { "" };
+                let script = format!("?[{names}] := *{table} {{ {names}{when} }}");
+                rows.insert(
+                    table,
+                    format!("{:?}", db.raw_query(&script).expect("rows").rows),
+                );
+            }
+            rows
+        };
+        let before = now();
+
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"desk\", \"lamp\"]\n",
+        );
+        for name in ["desk", "lamp"] {
+            std::fs::create_dir_all(root.join(name).join("src")).expect("folders");
+            let manifest = MANIFEST.replace("lamp", name);
+            write(root, &format!("{name}/Cargo.toml"), &manifest);
+            write(root, &format!("{name}/src/lib.rs"), "pub fn made() {}\n");
+        }
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("a second `lamp`");
+        assert!(
+            matches!(error, TransformError::CrateInTwoPlaces { .. }),
+            "{error}"
+        );
+        assert_eq!(now(), before);
+    }
+
+    /// They would have the same IDs, so one would take the place of the other.
+    #[test]
+    fn two_members_with_one_name_are_refused() {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        let members = "[workspace]\nmembers = [\"desk\", \"shelf\"]\n";
+        write(root, "Cargo.toml", members);
+        for folder in ["desk", "shelf"] {
+            std::fs::create_dir_all(root.join(folder).join("src")).expect("folders");
+            write(root, &format!("{folder}/Cargo.toml"), MANIFEST);
+            write(root, &format!("{folder}/src/lib.rs"), "");
+        }
+        let db = Database::init_with_schema().expect("database");
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("two times `lamp`");
+        assert!(
+            matches!(&error, TransformError::CrateInTwoPlaces { stored, parsed, .. }
+                if stored.ends_with("desk") && parsed.ends_with("shelf")),
+            "{error}"
+        );
+        assert_eq!(db.list_crate_context_rows().expect("crates"), []);
     }
 
     #[test]

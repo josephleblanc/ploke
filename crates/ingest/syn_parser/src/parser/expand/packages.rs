@@ -7,13 +7,14 @@
 //! with versions that are not on disk. Then it is the highest version on disk that the manifest takes, and what
 //! its macros make is marked as a guess.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
+use ploke_core::file_hash::FileHash;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -52,6 +53,13 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
+
+/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnreadFile {
+    pub path: PathBuf,
+    pub error: String,
+}
 
 /// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
 /// holds this. It has the packages of the last scan only, so another workspace replaces them.
@@ -181,7 +189,7 @@ impl Root {
 pub(crate) struct Packages {
     cargo_home: Option<PathBuf>,
     root: Root,
-    lock: OnceLock<Lock>,
+    lock: OnceLock<Result<Lock, UnreadFile>>,
     build: OnceLock<Build>,
     /// By name, those of the registries.
     on_disk: OnceLock<HashMap<String, Vec<(Version, PathBuf)>>>,
@@ -196,7 +204,7 @@ pub(crate) struct Packages {
 /// Something that is different after a change.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Mark {
-    Text(Vec<u8>),
+    Text(FileHash),
     /// A folder has a new time when something is added or removed in it.
     Folder(SystemTime),
 }
@@ -205,7 +213,10 @@ impl Mark {
     pub(super) fn of(path: &Path) -> Option<Self> {
         match path.is_dir() {
             true => path.metadata().ok()?.modified().ok().map(Self::Folder),
-            false => std::fs::read(path).ok().map(Self::Text),
+            false => {
+                let bytes = std::fs::read(path).ok()?;
+                Some(Self::Text(FileHash::from_bytes(&bytes)))
+            }
         }
     }
 }
@@ -219,6 +230,24 @@ fn is_same((path, mark): &(PathBuf, Option<Mark>)) -> bool {
     Mark::of(path) == *mark
 }
 
+/// What a build script told Cargo, and what is in the files that it wrote. Cargo can run it again.
+#[derive(PartialEq, Eq)]
+struct Script {
+    told: Option<BuildScript>,
+    written: Vec<(PathBuf, Option<Mark>)>,
+}
+
+impl Script {
+    fn of(context: Option<&CrateContext>) -> Self {
+        let told = context.and_then(|context| context.build_script.clone());
+        let written = told.as_ref().map(BuildScript::inputs).unwrap_or_default();
+        Self {
+            written: written.into_iter().map(marked).collect(),
+            told,
+        }
+    }
+}
+
 /// One package with the features that some other one asks for.
 struct Package {
     source: Source,
@@ -228,8 +257,9 @@ struct Package {
     is_sure: bool,
     /// `None` if the package has no library.
     context: Option<CrateContext>,
-    /// What its build script has written. Cargo can run that again.
-    written: Vec<(PathBuf, Option<Mark>)>,
+    script: Script,
+    /// For [`Reading::AllFeatures`], once that is read.
+    full_script: OnceLock<Script>,
     /// By [`Reading`].
     names: [OnceLock<Arc<Names>>; 3],
     /// See [`Self::declares`].
@@ -269,18 +299,12 @@ impl Trail {
 impl Package {
     /// Whether the build script has told Cargo nothing new since this was read. `root`: where Cargo builds.
     fn has_same_script(&self, root: &Path) -> bool {
-        let script = self
-            .context
-            .as_ref()
-            .and_then(|one| one.build_script.as_ref());
-        let Some(script) = script else {
-            return true;
+        let is_same = |known: &Script, asked: &AskedFeatures| {
+            let now = || library_context(&self.source.folder, asked, root).ok();
+            known.told.is_none() || *known == Script::of(now().flatten().as_ref())
         };
-        let now = library_context(&self.source.folder, &self.asked, root);
-        let is_other_reading = self.names[Reading::AllFeatures as usize].get().is_some();
-        !is_other_reading
-            && self.written.iter().all(is_same)
-            && matches!(now, Ok(Some(now)) if now.build_script.as_ref() == Some(script))
+        let mut full = self.full_script.get().into_iter();
+        is_same(&self.script, &self.asked) && full.all(|full| is_same(full, &AskedFeatures::All))
     }
 
     /// The packages that a name in this one was found to lead to.
@@ -314,7 +338,7 @@ impl Package {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Dependency {
     pub kind: DependencyKind,
-    /// In the source: `md_5`, or the new name if the manifest gives one.
+    /// In the source: `md5`, the name of the library, or the new name if the manifest gives one.
     pub name: String,
     /// In its own manifest: `md-5`.
     pub package: String,
@@ -452,7 +476,10 @@ impl Packages {
         package
             .context
             .as_ref()
-            .map_or_else(Default::default, |context| context.edition)
+            .map_or_else(Default::default, |context| {
+                let library = context.targets.first();
+                library.map_or(context.edition, |library| library.edition)
+            })
     }
 
     pub(super) fn build(&self) -> &Build {
@@ -523,10 +550,9 @@ impl Packages {
         if let Some(number) = known.iter().position(is_same) {
             return Ok(number as Number);
         }
-        let script = context.as_ref().and_then(|one| one.build_script.as_ref());
-        let written = script.map(BuildScript::inputs).unwrap_or_default();
         let package = Some(Arc::new(Package {
-            written: written.into_iter().map(marked).collect(),
+            script: Script::of(context.as_ref()),
+            full_script: OnceLock::new(),
             source,
             asked,
             part,
@@ -621,7 +647,7 @@ impl Packages {
     ) -> Option<&Locked> {
         let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
         let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
-        self.lock().find(name, dependent, takes)
+        self.lock().as_ref().ok()?.find(name, dependent, takes)
     }
 
     pub(super) fn has_lock(&self) -> bool {
@@ -644,7 +670,8 @@ impl Packages {
         let mut reached = HashSet::new();
         while let Some(package) = open.pop() {
             if !reached.contains(&package) {
-                open.extend(self.lock().needs_of(&package.0, &package.1));
+                let lock = self.lock().iter();
+                open.extend(lock.flat_map(|lock| lock.needs_of(&package.0, &package.1)));
                 reached.insert(package);
             }
         }
@@ -683,6 +710,25 @@ impl Packages {
         })
     }
 
+    /// `library_names` of `context` for the dependencies without a `path`.
+    pub(crate) fn library_names(&self, context: &CrateContext) -> BTreeMap<String, String> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map().iter();
+        let all = normal.chain(context.dev_dependencies.inner_map());
+        // A name that the manifest gives counts for all.
+        let own = all.filter(|(_, spec)| spec.package().is_none() && spec.path().is_none());
+        let names = own.filter_map(|(key, spec)| {
+            let source = self.source_of(key, spec, &dependent)?;
+            let name = self.build().library(&source.folder)?;
+            (name != key.replace('-', "_")).then(|| (key.clone(), name.to_string()))
+        });
+        names.collect()
+    }
+
     /// What the manifest of `context` depends on.
     pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
         let dependent = Dependent {
@@ -701,7 +747,7 @@ impl Packages {
             let folder = folder.filter(|source| !source.is_guess);
             Dependency {
                 kind,
-                name: name.replace('-', "_"),
+                name: context.name_in_source(name),
                 package: package.to_string(),
                 requirement: spec.requirement().map(str::to_string),
                 locked: locked.map(|locked| locked.version.clone()),
@@ -720,12 +766,25 @@ impl Packages {
         all
     }
 
-    fn lock(&self) -> &Lock {
+    fn lock(&self) -> &Result<Lock, UnreadFile> {
         self.lock.get_or_init(|| {
-            let text = self.root.lock_file.as_ref().map(std::fs::read_to_string);
-            let lock = text.and_then(|text| toml::from_str(&text.ok()?).ok());
-            Lock::with_index(lock.unwrap_or_default())
+            let Some(path) = &self.root.lock_file else {
+                return Ok(Lock::default());
+            };
+            let unread = |error: String| UnreadFile {
+                path: path.clone(),
+                error,
+            };
+            let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
+            let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;
+            Ok(lock.with_index())
         })
+    }
+
+    /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
+    pub(crate) fn unread_files(&self) -> Vec<UnreadFile> {
+        let lock = self.lock().as_ref().err().into_iter();
+        lock.chain(&self.build().unread).cloned().collect()
     }
 
     fn on_disk(&self) -> &HashMap<String, Vec<(Version, PathBuf)>> {
@@ -868,6 +927,7 @@ impl Packages {
                 &self.root.folder,
             )
         {
+            let _ = package.full_script.set(Script::of(Some(&all)));
             context.cfg = all.cfg;
         }
         let mut above = above.to_vec();
@@ -1120,5 +1180,42 @@ mod tests {
         );
         assert_eq!(folder(&packages, "other", "bits", "3"), None);
         assert_eq!(folder(&packages, "app", "far", "*"), None);
+    }
+
+    /// Without a lock file nobody knows the features, so `load` is read with all of them too.
+    #[test]
+    fn a_download_with_a_build_script_stays() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+            std::fs::write(path, text).expect("a file");
+        };
+        let load = "home/registry/src/index/load-0.1.0";
+        let package = |name: &str, rest: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")
+        };
+        write(
+            "app/Cargo.toml",
+            &package("app", "[dependencies]\nload = \"0.1\"\n"),
+        );
+        write("app/src/lib.rs", "load::load! {}");
+        write(
+            &format!("{load}/Cargo.toml"),
+            &package("load", "[features]\nmore = []\n"),
+        );
+        write(&format!("{load}/build.rs"), "fn main() {}");
+        write(&format!("{load}/.cargo-ok"), "");
+        let library = "#[cfg(feature = \"more\")]\n#[macro_export]\nmacro_rules! load { () => {} }";
+        write(&format!("{load}/src/lib.rs"), library);
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        crate::parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+        let kept = known.kept.lock().expect("no panic").pop();
+        let kept = kept
+            .and_then(Packages::still_valid)
+            .expect("nothing has changed");
+        let load = kept.get(0);
+        assert!(load.names[Reading::AllFeatures as usize].get().is_some());
+        assert!(load.script.told.is_some());
     }
 }
