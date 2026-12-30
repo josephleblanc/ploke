@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
-use syn_parser::SkippedTarget;
 use syn_parser::parser::UnreadFile;
 use syn_parser::parser::nodes::UnreadItem;
+use syn_parser::{SkippedTarget, UnparsedFile};
 use uuid::Uuid;
 
 use crate::error::TransformError;
@@ -60,6 +60,8 @@ pub struct CrateChange {
     pub unread_files: Vec<UnreadFile>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
+    /// See `ParsedCodeGraph::unused_files`.
+    pub unused_files: Vec<UnparsedFile>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.

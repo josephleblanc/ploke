@@ -170,6 +170,7 @@ pub fn compare_parsed_graph(
     let context = parsed_graph.crate_context.as_ref();
     let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
     let unread_items = parsed_graph.graph.unread_items.clone();
+    let unused_files = parsed_graph.unused_files();
     let parsed = ParsedRows::new(db)?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(parsed)?;
@@ -177,6 +178,7 @@ pub fn compare_parsed_graph(
     update.change.build_script_problem = build_script_problem;
     update.change.unread_files = unread_files;
     update.change.unread_items = unread_items;
+    update.change.unused_files = unused_files;
     Ok(update)
 }
 

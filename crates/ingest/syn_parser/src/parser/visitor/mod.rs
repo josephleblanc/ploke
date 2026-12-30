@@ -1923,7 +1923,7 @@ struct ParseInput {
     edition: Edition,
     logical_path: Vec<String>,
     /// Whether an error in this file concerns only the targets that use it. Folders such as `tests/ui` hold
-    /// files that are wrong on purpose and that no target uses.
+    /// files that are wrong on purpose and that no target uses, and `include!` can read one in `src` as a value.
     is_optional: bool,
 }
 
@@ -1978,7 +1978,7 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
             file_path: file_path.clone(),
             edition,
             logical_path: guessed_module_path(root_path, file_path),
-            is_optional: !in_src,
+            is_optional: true,
         });
     }
     parse_inputs
