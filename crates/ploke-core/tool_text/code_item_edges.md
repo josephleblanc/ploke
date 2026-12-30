@@ -11,7 +11,7 @@ Shows all edges for the target item, and the items around it. Use it to move thr
 
 - `made_by`: the macro call or derive that made the item, which text to edit for a change, and what else the same call made.
 - `used_by`, for a `macro`: its calls in all loaded packages, and what they make. All of that can change with an edit of it.
-- `missing`: the calls in the item that are not expanded, with the reasons. The items that they make are in no answer of any tool. For a module, `reasons` names only the calls that can make items of it. Derives, attribute macros and calls in the place of a type at the items in the module are only counted, in `on_items`: ask for the item to see which of them it has.
+- `missing`: the calls in the item that are not expanded, with the reasons. The items that they make are in no answer of any tool. For a module, `reasons` names only the calls that can make items of it. Derives, attribute macros and calls in the place of a type at the items in the module are only counted, in `on_items`: ask for the item to see which of them it has. The `missing` in `made_by` and `used_by` is about what the calls made, and counts in the same way.
 
 A derive such as `derive(Clone)` counts as a call. An attribute macro such as `#[tokio::main]` is never expanded: its item is shown as it is written, `missing` of the item names the macro, and what else the macro makes is not known. Calls inside function bodies are not recorded and not counted.
 

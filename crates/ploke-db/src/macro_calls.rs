@@ -102,6 +102,8 @@ pub struct MadeBy {
     pub others: MadeItems,
     /// Calls that it made and that are not expanded.
     pub gaps: Vec<Gap>,
+    /// The same for what is at the items it made, and hides none of them: count it with [`ItemGaps::of`].
+    pub on_items: Vec<Gap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +160,8 @@ pub struct MacroUse {
     pub site: CallSite,
     pub made: MadeItems,
     pub gaps: Vec<Gap>,
+    /// As in [`MadeBy`].
+    pub on_items: Vec<Gap>,
 }
 
 /// How the items that macro calls make differ from an earlier time.
@@ -225,9 +229,8 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
-    let mut gaps = gaps_of(now, &calls_in(now, &root)?)?;
-    // [`gaps_in`] tells of a derive with the type that it is on
-    gaps.retain(Gap::hides_items);
+    let gaps = gaps_of(now, &calls_in(now, &root)?)?;
+    let (gaps, on_items) = gaps.into_iter().partition(Gap::hides_items);
     Ok(Some(MadeBy {
         site,
         included,
@@ -235,6 +238,7 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
         text,
         others: show(&Named::find(now, &others)?, &others),
         gaps,
+        on_items,
     }))
 }
 
@@ -517,11 +521,11 @@ picked[id, kind] := no_derive[id, owner, kind], under[owner]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GapsInside {
     pub gaps: Vec<Gap>,
-    /// For a module: what `gaps` leaves out. It hides no item of the module, and is in `gaps` of the item that has it.
+    /// What `gaps` leaves out, since it hides no item: for a module, and for [`gaps_in_items`].
     pub on_items: Option<ItemGaps>,
 }
 
-/// Derives, attributes and calls in the place of a type that are not expanded, at the items in a module.
+/// Derives, attributes and calls in the place of a type that are not expanded, at some items.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemGaps {
     pub derives: usize,
@@ -529,6 +533,44 @@ pub struct ItemGaps {
     pub types: usize,
     /// The most frequent one.
     pub cause: CallGap,
+}
+
+impl ItemGaps {
+    /// Counts those that do not [hide items](Gap::hides_items). `None` if there are none.
+    pub fn of(gaps: &[Gap]) -> Option<Self> {
+        let gaps = gaps.iter().filter(|gap| !gap.hides_items());
+        Self::sum(gaps.map(|gap| (gap.place, gap.cause.clone(), 1)))
+    }
+
+    fn sum(counts: impl Iterator<Item = (Place, CallGap, usize)>) -> Option<Self> {
+        let (mut derives, mut attributes, mut types) = (0, 0, 0);
+        let mut causes = BTreeMap::<String, (usize, CallGap)>::new();
+        for (place, cause, count) in counts {
+            match place {
+                Place::Derive => derives += count,
+                Place::Attribute => attributes += count,
+                Place::Type => types += count,
+                Place::Items => unreachable!("a call in the place of an item is not at one"),
+            }
+            causes.entry(cause.to_string()).or_insert((0, cause)).0 += count;
+        }
+        let most = causes.into_values().max_by_key(|(count, _)| *count);
+        most.map(|(_, cause)| Self {
+            derives,
+            attributes,
+            types,
+            cause,
+        })
+    }
+}
+
+impl GapCounts {
+    /// All but `calls`.
+    pub fn on_items(&self) -> Option<ItemGaps> {
+        let counts = [&self.types, &self.derives, &self.attributes];
+        let counts = counts.into_iter().flatten();
+        ItemGaps::sum(counts.map(|found| (found.place, found.cause.clone(), found.count)))
+    }
 }
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
@@ -551,45 +593,35 @@ on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, k
     );
     let now = Moment::now(db);
     let mut calls = BTreeSet::new();
-    let (mut derives, mut attributes, mut types) = (0, 0, 0);
-    let mut causes = BTreeMap::<String, (usize, CallGap)>::new();
+    let mut on_items = Vec::new();
     for row in pick_gaps(now, &rules, Database::ids_param(&[item].into()))? {
         let DataValue::List(cause) = &row[2] else {
             calls.insert(to_uuid(&row[0])?);
             continue;
         };
-        let count = to_usize(&row[3])?;
-        match row[1].get_str() {
-            Some("Derive") => derives += count,
-            Some("Attribute") => attributes += count,
-            Some("Type") => types += count,
-            _ => {
-                return Err(DbError::Cozo(format!(
-                    "no kind of a call at an item: {row:?}"
-                )));
-            }
+        let place = Place::read(&row[1])?;
+        if place == Place::Items {
+            return Err(DbError::Cozo(format!("no kind of a call at an item: {row:?}")));
         }
-        let cause = cause_of(cause)?;
-        causes.entry(cause.to_string()).or_insert((0, cause)).0 += count;
+        on_items.push((place, cause_of(cause)?, to_usize(&row[3])?));
     }
-    let most = causes.into_values().max_by_key(|(count, _)| *count);
-    let on_items = most.map(|(_, cause)| ItemGaps {
-        derives,
-        attributes,
-        types,
-        cause,
-    });
-    let gaps = gaps_of(now, &calls)?;
-    Ok(GapsInside { gaps, on_items })
+    Ok(GapsInside {
+        gaps: gaps_of(now, &calls)?,
+        on_items: ItemGaps::sum(on_items.into_iter()),
+    })
 }
 
 /// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
-pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
+pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<GapsInside, DbError> {
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
-         asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n?[id] := picked[id, 'Items']"
+         asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n\
+         ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]"
     );
-    gaps_where(Moment::now(db), &rules, Database::ids_param(items))
+    let gaps = gaps_where(Moment::now(db), &rules, Database::ids_param(items))?;
+    let on_items = ItemGaps::of(&gaps);
+    let gaps = gaps.into_iter().filter(Gap::hides_items).collect();
+    Ok(GapsInside { gaps, on_items })
 }
 
 /// The gaps that `rules` pick by their `id`, as for [`pick_gaps`].
@@ -851,8 +883,7 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
             .copied()
             .collect(),
     )?;
-    let mut gaps = gaps_of(now, &inside.values().flatten().copied().collect())?;
-    gaps.retain(Gap::hides_items);
+    let gaps = gaps_of(now, &inside.values().flatten().copied().collect())?;
     let mut shown = Vec::new();
     for (site, items, calls) in uses.into_values() {
         let inside: BTreeSet<_> = calls
@@ -860,14 +891,13 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
             .filter_map(|call| inside.get(call))
             .flatten()
             .collect();
+        let gaps = gaps.iter().filter(|gap| inside.contains(&gap.call)).cloned();
+        let (gaps, on_items) = gaps.partition(Gap::hides_items);
         shown.push(MacroUse {
             site,
             made: show(&known, &items),
-            gaps: gaps
-                .iter()
-                .filter(|gap| inside.contains(&gap.call))
-                .cloned()
-                .collect(),
+            gaps,
+            on_items,
         });
     }
     shown.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));

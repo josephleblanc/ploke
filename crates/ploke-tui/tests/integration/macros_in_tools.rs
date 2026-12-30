@@ -665,6 +665,68 @@ async fn a_search_with_results_tells_only_of_gaps_that_matter() {
     assert!(!note.contains("not expanded"), "{note}");
 }
 
+/// What is not expanded at an item hides no other one. No answer names it, but each says how much there is.
+#[tokio::test]
+async fn an_answer_counts_what_is_not_expanded_at_its_items() {
+    let source = "macro_rules! rooms {\n\
+        ($name:ident $door:ident) => { #[derive(Clone, gone::Paint)] pub struct $name; #[gone::wrap] pub fn $door() {} };\n}\n\
+        rooms!(Attic attic_door);\nrooms!(Cellar cellar_door);\npub fn garden() {}\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let file = "src/lib.rs";
+    let line = |items: &str, counts: &str| {
+        format!(
+            "{items} have macros that are not expanded ({counts}). Most frequent reason: \
+             no macro with this name is in scope. `code_item_edges` of an item has the details."
+        )
+    };
+    let made = macros(&indexed, "struct", file, "crate", "Attic").await;
+    let missing = made.expect("macros").made_by.expect("a call").missing;
+    let missing = missing.expect("a count");
+    let expected = line(
+        "The items that this call made",
+        "derives: 1, attribute macros: 1",
+    );
+    assert_eq!((missing.calls, missing.on_items), (0, Some(expected)));
+    let used = macros(&indexed, "macro", file, "crate", "rooms").await;
+    let missing = used.expect("macros").used_by.expect("uses").missing;
+    let missing = missing.expect("a count");
+    let expected = line(
+        "The items that these calls made",
+        "derives: 2, attribute macros: 2",
+    );
+    assert_eq!((missing.calls, missing.on_items), (0, Some(expected)));
+
+    let ask = async |term: &str| {
+        let arguments = serde_json::json!({ "search_term": term }).to_string();
+        let params = RequestCodeContextGat::deserialize_params(&arguments).expect("arguments");
+        let result = RequestCodeContextGat::execute(params, ctx(&indexed)).await;
+        let content = result.expect("an answer").content;
+        serde_json::from_str::<RequestCodeContextResult>(&content).expect("a result")
+    };
+    let nothing = ask("Veranda").await;
+    assert!(nothing.context.is_empty(), "{:?}", nothing.context);
+    let expected = line(
+        "The items in the loaded packages",
+        "derives: 2, attribute macros: 2",
+    );
+    let note = nothing.note.expect("a note");
+    assert!(note.contains(&expected), "{note}");
+    let found = ask("Attic").await;
+    let paths = found.context.iter().map(|part| part.canon_path.as_ref());
+    let paths: Vec<&str> = paths.collect();
+    let count = |end: &str| paths.iter().filter(|path| path.ends_with(end)).count();
+    let (derives, attributes) = (count("Attic") + count("Cellar"), count("_door"));
+    assert!(derives > 0, "{paths:?}");
+    let counts = match attributes {
+        0 => format!("derives: {derives}"),
+        _ => format!("derives: {derives}, attribute macros: {attributes}"),
+    };
+    let note = found.note.expect("a note");
+    assert!(note.contains(&line("The found items", &counts)), "{note}");
+    let note = ask("garden").await.note.unwrap_or_default();
+    assert!(!note.contains("not expanded"), "{note}");
+}
+
 // Some editors put a byte order mark in front.
 const PARTS: &str = "\u{feff}// A comment.\n/// Docs.\npub fn brought() {}\nlamps! { Shelf \"cellar\" }\n\
     absent! { Pantry }\n#[macro_export]\nmacro_rules! hook { ($name:ident) => { pub fn $name() {} }; }\n";

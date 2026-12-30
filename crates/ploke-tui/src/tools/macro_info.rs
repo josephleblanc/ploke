@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use ploke_core::{IncludedPlace, ItemText};
 use ploke_db::macro_calls::{
     CallSite, ContainerName, Gap, GapCount, GapCounts, GapsInside, ItemGaps, MacroUse, MadeBy,
-    MadeChanges, MadeItems, Place, TextOrigin, UsedMacro, call_gaps, gaps_at, gaps_in,
+    MadeChanges, MadeItems, Place, TextOrigin, UsedMacro, call_gaps, gap_counts, gaps_at, gaps_in,
     gaps_in_items, made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
@@ -103,7 +103,8 @@ pub struct MissingInfo {
     pub reasons: Vec<Missing>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reasons_not_shown: usize,
-    /// For a module: how many derives, attributes and calls in types are not expanded at the items in it.
+    /// How many derives, attributes and calls in types are not expanded at the items in a module, or at those that a
+    /// call made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_items: Option<String>,
 }
@@ -246,8 +247,22 @@ impl<'a> Texts<'a> {
     }
 }
 
-/// What a module says of the items in it: a list would have hundreds of lines, and no items of the module.
-fn on_items_line(gaps: &ItemGaps) -> String {
+/// Adds what is not expanded at `items`. It is only counted: a list could have hundreds of lines, and hides no item.
+fn with_items(
+    missing: Option<MissingInfo>,
+    items: &str,
+    gaps: Option<ItemGaps>,
+) -> Option<MissingInfo> {
+    let Some(gaps) = gaps else {
+        return missing;
+    };
+    let mut missing = missing.unwrap_or_default();
+    missing.on_items = Some(on_items_line(items, &gaps));
+    Some(missing)
+}
+
+/// `items`: whose macros they are, such as "The items in this module".
+fn on_items_line(items: &str, gaps: &ItemGaps) -> String {
     let counts = [
         (gaps.derives, "derives"),
         (gaps.attributes, "attribute macros"),
@@ -258,7 +273,7 @@ fn on_items_line(gaps: &ItemGaps) -> String {
         .map(|(count, what)| format!("{what}: {count}"))
         .collect();
     format!(
-        "The items in this module have macros that are not expanded ({}). Most frequent reason: {}. `code_item_edges` of an item has the details.",
+        "{items} have macros that are not expanded ({}). Most frequent reason: {}. `code_item_edges` of an item has the details.",
         counts.join(", "),
         cut(&gaps.cause.to_string())
     )
@@ -310,10 +325,7 @@ impl MacroInfo {
             all.extend(sites(&found.gaps));
         }
         let texts = Texts::read(&state.io_handle, root, all).await?;
-        let mut missing = texts.missing(&gaps);
-        if let Some(on_items) = on_items {
-            missing.get_or_insert_default().on_items = Some(on_items_line(&on_items));
-        }
+        let missing = with_items(texts.missing(&gaps), "The items in this module", on_items);
         let info = Self {
             made_by: made.map(|made| made_by_info(made, &texts)),
             used_by: uses.map(|uses| used_by_info(&uses, &texts)),
@@ -335,6 +347,7 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
         text,
         others: MadeItems { items, unnamed, .. },
         gaps,
+        on_items,
     } = made;
     let name = &from.path;
     let definition = match (&from.definition, &from.package) {
@@ -383,7 +396,11 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
             .definition
             .and_then(|found| group(vec![found], texts.root).pop()),
         also_made: list(items, unnamed, texts.root),
-        missing: texts.missing(&gaps),
+        missing: with_items(
+            texts.missing(&gaps),
+            "The items that this call made",
+            ItemGaps::of(&on_items),
+        ),
     }
 }
 
@@ -436,17 +453,21 @@ fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
             item_names,
         });
     }
-    let gaps: Vec<_> = uses
-        .iter()
-        .flat_map(|found| found.gaps.iter().cloned())
-        .collect();
+    let gaps = uses.iter().flat_map(|found| found.gaps.iter().cloned());
+    let gaps: Vec<_> = gaps.collect();
+    let on_items = uses.iter().flat_map(|found| found.on_items.iter().cloned());
+    let on_items: Vec<_> = on_items.collect();
     UsedByInfo {
         note: USES_NOTE.to_string(),
         calls: uses.len(),
         items_made: uses.iter().map(|found| found.made.count()).sum(),
         files,
         files_not_shown: by_file.len().saturating_sub(GROUPS),
-        missing: texts.missing(&gaps),
+        missing: with_items(
+            texts.missing(&gaps),
+            "The items that these calls made",
+            ItemGaps::of(&on_items),
+        ),
     }
 }
 
@@ -531,10 +552,12 @@ pub(super) async fn search_note(
     root: &Path,
     search: &str,
 ) -> Result<Option<String>, Error> {
-    // A search for an item is not for the impl of a derive or for a type
+    // A search for an item is not for the impl of a derive or for a type, so these are only counted
+    let on_items = gap_counts(&state.db)?.on_items();
+    let on_items = on_items.map(|gaps| on_items_line("The items in the loaded packages", &gaps));
     let gaps = call_gaps(&state.db)?;
     if gaps.is_empty() {
-        return Ok(None);
+        return Ok(on_items);
     }
     let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
     let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
@@ -553,6 +576,9 @@ pub(super) async fn search_note(
             .to_string(),
         found => format!(" Words of the search are in:{}", reasons(found)),
     };
+    if let Some(on_items) = on_items {
+        note += &format!(" {on_items}");
+    }
     Ok(Some(note))
 }
 
@@ -565,11 +591,10 @@ pub(super) async fn found_note(
     found: &BTreeSet<Uuid>,
 ) -> Result<Option<String>, Error> {
     let mut gaps = call_gaps(&state.db)?;
-    if gaps.is_empty() {
-        return Ok(None);
-    }
     let inside = gaps_in_items(&state.db, found)?;
-    let inside: BTreeSet<_> = inside.iter().map(|gap| gap.call).collect();
+    let on_items = inside.on_items;
+    let on_items = on_items.map(|gaps| on_items_line("The found items", &gaps));
+    let inside: BTreeSet<_> = inside.gaps.iter().map(|gap| gap.call).collect();
     let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
     let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
     let words: Vec<_> = words.filter(|word| word.len() > 2).collect();
@@ -583,13 +608,15 @@ pub(super) async fn found_note(
         inside.contains(&gap.call)
             || text.is_some_and(|text| names.iter().any(|name| has_word(text, name)))
     });
-    Ok(texts.missing(&gaps).map(|missing| {
+    let calls = texts.missing(&gaps).map(|missing| {
         format!(
             "More can exist: {} macro calls that bear on this search are not expanded.{}",
             gaps.len(),
             reasons(Some(missing))
         )
-    }))
+    });
+    let notes: Vec<_> = calls.into_iter().chain(on_items).collect();
+    Ok((!notes.is_empty()).then(|| notes.join(" ")))
 }
 
 /// Why the text of a file shows no such module, trait or impl, for the end of a sentence. It can stand in a macro call, or
