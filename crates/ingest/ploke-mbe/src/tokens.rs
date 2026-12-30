@@ -170,8 +170,9 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it. A call in it is one that is
-    /// not expanded in the item either, so nobody asks for its argument.
+    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it. A call in it is
+    /// not expanded: for a built-in derive it is one that is not expanded in the item either, and one that a derive of a
+    /// package repeats comes too late. So nobody asks for its argument.
     pub fn unread(text: String) -> Self {
         Self {
             text,
@@ -181,11 +182,22 @@ impl Tokens {
 
     /// The tokens of a text that no file has, or that `include!` brings from another file.
     pub fn made(text: &str) -> Result<Self, LexError> {
-        let mut tokens = Self::written(text.parse()?, text);
-        for token in &mut tokens.table {
+        Ok(Self::written(text.parse()?, text).without_origins())
+    }
+
+    /// The same tokens as if no file had them.
+    pub fn without_origins(mut self) -> Self {
+        for token in &mut self.table {
             token.origin = Origin::MADE;
         }
-        Ok(tokens)
+        self
+    }
+
+    /// Where each token starts in this text, and where it was written.
+    pub fn starts(&self) -> impl Iterator<Item = (usize, Origin)> {
+        self.table
+            .iter()
+            .map(|token| (token.at as usize, token.origin))
     }
 
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.

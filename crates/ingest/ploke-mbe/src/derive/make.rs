@@ -5,7 +5,7 @@ use crate::error::DeriveFault;
 
 const COPY: &str = "::core::marker::Copy";
 /// The parameter of `hash`, the only method here that has one.
-const HASHER: &str = "__H";
+pub(super) const HASHER: &str = "__H";
 
 /// The path of the trait, and its methods. rustc writes the body of a method in a way that changes from release to
 /// release. It follows from the fields, and the graph has no bodies, so it is left out, with a word in its place.
@@ -80,10 +80,22 @@ impl Param {
     }
 }
 
+impl BuiltinDerive {
+    /// The trait that it implements.
+    pub fn implements(self) -> &'static str {
+        text_of(self).0
+    }
+}
+
 impl DeriveItem {
-    /// The names, lifetimes too, that mean something else in each impl of the item.
-    pub fn names_of_params(&self) -> impl Iterator<Item = &str> {
-        self.params.iter().map(Param::name).chain([HASHER])
+    /// The item as `self`, which has the types that macro calls made, with what rustc says to the text with the calls:
+    /// a derive comes before the calls inside its item, and refuses some.
+    pub fn as_written(self, written: Self) -> Self {
+        let projections = written.projections.and(self.projections);
+        Self {
+            projections,
+            ..self
+        }
     }
 
     /// The impl that rustc makes for the derive, as one item.

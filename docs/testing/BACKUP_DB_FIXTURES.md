@@ -61,6 +61,8 @@ and validated before it is copied or staged.
   that changed their meaning while the columns stayed. A backup made before does not import. The test `the_data_format_is_known`
   says when they have to be made again.
 - 2026-12-30: `macro_call` got `place` and `type_id`, for calls in types. A backup made before does not import.
+- 2026-12-30: `macro_call` got `outer_span` and `included_file` got `lines`: the line of a file that `include!` brings. A backup made before
+  does not import.
 - 2026-12-30: `macro_call` got `written`, `item_ids` and `inner_ids`, and the table `used_macro` is new. A backup made before does not import.
 - 2026-12-30: `type_use` and `type_contains` got `is_tilde_const`, `function_type` got `param_names` and `variadic_name`, and `macro_type` got
   `brackets`. `workspace_metadata` got `left_out`, the members that were unloaded. A backup made before does not import. Not made again yet: this is done once after the merge of the two branches.
@@ -73,6 +75,9 @@ and validated before it is copied or staged.
   new. A backup made before does not import.
 - 2026-12-30: the table `included_file` is new, `macro_call` got `included_path` and `build_script` got `out_dir`. A backup made before
   does not import.
+- 2026-12-30: `macro_call` got `outer_span` and `on_id`, which takes the place of `derives_on`, and `place` also says `Derive` and `Attribute`.
+  `included_file` got `lines`. A backup made before does not import. `fixtures regenerate --typed` stops at the first database that needs an
+  OpenRouter key, so make each `corpus_*_type_graph` with `recreate-backup-db --fixture <id>` and give the dated file its registered name.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

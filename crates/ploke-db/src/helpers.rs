@@ -15,10 +15,10 @@ use std::{
 };
 use uuid::Uuid;
 
-type Params = BTreeMap<String, DataValue>;
+pub(crate) type Params = BTreeMap<String, DataValue>;
 
 /// The two ways to write a name. `r#match` and `match` are one name for Rust, and the tables have it as the source does.
-fn spellings(name: &str) -> Vec<DataValue> {
+pub(crate) fn spellings(name: &str) -> Vec<DataValue> {
     let bare = name.strip_prefix("r#").unwrap_or(name);
     match bare.contains('#') {
         // No name in Rust.
@@ -32,7 +32,7 @@ fn spellings(name: &str) -> Vec<DataValue> {
 ///
 /// What the user gives is in the parameters. In the text of a query, Cozo takes a `#` for the start of a comment, even
 /// inside quotes.
-fn module_rules(module_path: &[String]) -> (&'static str, Params) {
+pub(crate) fn module_rules(module_path: &[String]) -> (&'static str, Params) {
     let (root, inner) = module_path.split_at(module_path.len().min(1));
     let names = inner.iter().zip(1i64..).flat_map(|(name, depth)| {
         let row = move |name| DataValue::List(vec![depth.into(), name]);
@@ -63,8 +63,20 @@ fn item_rules(
     module_path: &[String],
     item_name: &str,
 ) -> (String, Params) {
-    let (module_rules, mut params) = module_rules(module_path);
+    let (inside, mut params) = inside_rules(file_path, module_path);
     params.insert("names".to_string(), DataValue::List(spellings(item_name)));
+    let rules = format!(
+        r#"{inside}
+item[id, name, hash, span, file] := inside[id, file],
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name in $names
+"#
+    );
+    (rules, params)
+}
+
+/// `inside[id, file]`: the module with this path, and what is in it.
+pub(crate) fn inside_rules(file_path: Option<&Path>, module_path: &[String]) -> (String, Params) {
+    let (module_rules, mut params) = module_rules(module_path);
     let in_file = file_path.map_or("", |file| {
         let file = file.to_string_lossy();
         params.insert("file_path".to_string(), file.as_ref().into());
@@ -80,8 +92,6 @@ inside[id, file] := within[id, file], *file_mod{{ owner_id: file, file_path @ 'N
 inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name in $names
 "#
     );
     (rules, params)
@@ -147,6 +157,10 @@ impl<'a> Moment<'a> {
     }
 
     /// The rows at this time. The script says `@ 'NOW'` for each table.
+    pub fn db(&self) -> &'a Database {
+        self.db
+    }
+
     pub fn rows(
         self,
         script: &str,
@@ -186,8 +200,35 @@ pub(crate) fn owner_label(moment: Moment, owner_id: Uuid) -> Result<String, DbEr
     let (kind, value) = one_by_id(moment, script, owner_id)?;
     match kind.as_str() {
         "trait" => to_string(&value),
-        _ => type_label(moment, to_uuid(&value)?),
+        _ => {
+            let type_id = to_uuid(&value)?;
+            TypeLabels::read(moment, BTreeSet::from([type_id]))?.of(type_id)
+        }
     }
+}
+
+/// [`owner_label`] of many, read at once.
+fn owner_labels(
+    moment: Moment,
+    owners: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, String>, DbError> {
+    let script = r#"
+wanted[id] <- $ids
+?[id, name, self_type] := wanted[id], *trait{id, name @ 'NOW'}, self_type = null
+?[id, name, self_type] := wanted[id], *impl{id, self_type @ 'NOW'}, name = null
+"#;
+    let rows = moment.rows(script, Database::ids_param(owners))?;
+    let types = rows.iter().map(|row| &row[2]);
+    let types = types.filter(|id| **id != DataValue::Null).map(to_uuid);
+    let types = TypeLabels::read(moment, types.collect::<Result<_, _>>()?)?;
+    let labels = rows.iter().map(|row| {
+        let label = match &row[2] {
+            DataValue::Null => to_string(&row[1])?,
+            id => types.of(to_uuid(id)?)?,
+        };
+        Ok((to_uuid(&row[0])?, label))
+    });
+    labels.collect()
 }
 
 /// Found items, with or without a place in a file.
@@ -215,9 +256,28 @@ pub fn keep_items_of<T: HasItemId>(
 ) -> Result<Vec<T>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
     let owner = owner.replace("r#", "");
+    let now = Moment::now(db);
+    let ids: BTreeSet<_> = items.iter().map(HasItemId::item_id).collect();
+    let script = r#"
+wanted[id] <- $ids
+?[id, owner_id] := wanted[id], *method{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_const{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_type{id, owner_id @ 'NOW'}
+"#;
+    let rows = now.rows(script, Database::ids_param(&ids))?;
+    let owners = rows
+        .iter()
+        .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+    let owners = owners.collect::<Result<BTreeMap<_, _>, DbError>>()?;
+    let labels = owner_labels(now, &owners.values().copied().collect())?;
     let mut kept = Vec::new();
     for item in items {
-        if assoc_owner(db, item.item_id())?.replace("r#", "") == owner {
+        let id = item.item_id();
+        let label = owners.get(&id).and_then(|owner| labels.get(owner));
+        let label = label.ok_or_else(|| {
+            DbError::QueryExecution(format!("the associated item {id} has no owner"))
+        })?;
+        if label.replace("r#", "") == owner {
             kept.push(item);
         }
     }
@@ -247,12 +307,8 @@ pub fn keep_modules_at<T: HasItemId>(
     Ok(items)
 }
 
-/// A type as text, without lifetimes, generic arguments or the path in front of its name.
-pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
-    TypeLabels::read(moment, BTreeSet::from([type_id]))?.of(type_id)
-}
-
-/// What is needed to write types as [`type_label`] does: for each type its kind, and its name or the types in it.
+/// Writes types as text, without lifetimes, generic arguments or the path in front of a name. Holds for each type its
+/// kind, and its name or the types in it.
 pub(crate) struct TypeLabels(HashMap<Uuid, (String, DataValue)>);
 
 impl TypeLabels {

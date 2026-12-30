@@ -16,7 +16,8 @@ use syn_parser::{
 
 use super::macro_calls::{functions, makes, names, outcomes};
 
-/// `files`: by their path. A manifest is written as `name edition` and the lines after the package.
+/// `files`: by their path. A manifest is written as `name edition` or `name@version edition`, and the lines after the
+/// package.
 fn output(files: &[(&str, &str)]) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
     write_files(dir.path(), files);
@@ -34,8 +35,9 @@ fn write_files(folder: &Path, files: &[(&str, &str)]) {
         let text = if path.ends_with("Cargo.toml") {
             let (package, rest) = text.split_once('\n').unwrap_or((text, ""));
             let (name, edition) = package.split_once(' ').expect("name and edition");
+            let (name, version) = name.split_once('@').unwrap_or((name, "0.1.0"));
             format!(
-                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{rest}"
+                "[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"{edition}\"\n{rest}"
             )
         } else {
             text.to_string()

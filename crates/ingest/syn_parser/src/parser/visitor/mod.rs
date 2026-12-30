@@ -913,20 +913,27 @@ impl OpenFile {
         std::mem::take(&mut self.state.entries)
     }
 
-    /// Those that are called as `name!`, and the names of derives, with `true`. An attribute macro of the same name
-    /// is never meant by either.
-    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = (&str, bool)> {
+    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = expand::Procedural> {
+        use super::expand::{NameKind, Procedural};
         use super::nodes::{MacroKind, ProcMacroKind};
         self.state.code_graph.macros.iter().filter_map(|node| {
             let MacroKind::ProcedureMacro { kind } = &node.kind else {
                 return None;
             };
-            let is_derive = match kind {
-                ProcMacroKind::Function => false,
-                ProcMacroKind::Derive => true,
-                ProcMacroKind::Attribute => return None,
+            let mut helpers = Vec::new();
+            let kind = match kind {
+                ProcMacroKind::Function => NameKind::Bang,
+                ProcMacroKind::Attribute => NameKind::Attribute,
+                ProcMacroKind::Derive => {
+                    helpers = node.derive_helpers();
+                    NameKind::Derive
+                }
             };
-            Some((node.name_for_users()?, is_derive))
+            Some(Procedural {
+                name: node.name_for_users()?.to_string(),
+                kind,
+                helpers,
+            })
         })
     }
 
@@ -938,9 +945,23 @@ impl OpenFile {
         self.state.code_graph.macro_calls[call].outcome = outcome;
     }
 
+    /// See [`attribute_processing::is_standard_macro`].
+    pub(in crate::parser) fn is_standard_attribute(&self, call: usize) -> bool {
+        let call = &self.state.code_graph.macro_calls[call];
+        call.place.attribute_on().is_some() && attribute_processing::is_standard_macro(&call.path)
+    }
+
+    /// Takes these out of the list, by their place in it.
+    pub(in crate::parser) fn remove_calls(&mut self, calls: &std::collections::HashSet<usize>) {
+        let mut index = 0..;
+        let calls_of_file = &mut self.state.code_graph.macro_calls;
+        calls_of_file.retain(|_| !index.next().is_some_and(|index| calls.contains(&index)));
+    }
+
     fn close(mut self) -> ParsedCodeGraph {
         let left = self.take_entries().into_iter().rev().collect();
-        self.visit_rest(left, &CallGap::TurnedOff);
+        let no_macros = self.visit_rest(left, &CallGap::TurnedOff);
+        self.remove_calls(&no_macros);
         let graph = self.state.code_graph;
         let mut parsed = ParsedCodeGraph::new(self.path, self.state.crate_namespace, graph);
         parsed.undecided_cfgs = self.undecided_cfgs;
@@ -1815,7 +1836,7 @@ fn open_package(
                 Err(error) => errors.push(error),
             }
         }
-        let mut named_by = |files: &[OpenFile]| {
+        let mut named_by = |files: &[OpenFile], wanted: Option<BTreeSet<PathBuf>>| {
             let mut named = BTreeMap::new();
             for file in files {
                 match declared_files(&file.state.code_graph) {
@@ -1828,20 +1849,21 @@ fn open_package(
                 }
             }
             named.retain(|file, _| {
-                file.starts_with(&package) && !known.contains(file) && file.is_file()
+                let is_wanted = wanted.as_ref().is_none_or(|wanted| wanted.contains(file));
+                is_wanted && file.starts_with(&package) && !known.contains(file) && file.is_file()
             });
             named
         };
         // What a call makes can have a `mod` line too.
         let named = loop {
             let Some(expansion) = expansion.as_mut() else {
-                break named_by(&open[first..]);
+                break named_by(&open[first..], None);
             };
             if let Err(error) = expansion.advance(&mut open) {
                 errors.push(error.into());
                 break BTreeMap::new();
             }
-            let named = named_by(&open);
+            let named = named_by(&open, expansion.wanted_files());
             if !named.is_empty() {
                 break named;
             }
@@ -1911,7 +1933,7 @@ struct ParseInput {
     edition: Edition,
     logical_path: Vec<String>,
     /// Whether an error in this file concerns only the targets that use it. Folders such as `tests/ui` hold
-    /// files that are wrong on purpose and that no target uses.
+    /// files that are wrong on purpose and that no target uses, and `include!` can read one in `src` as a value.
     is_optional: bool,
 }
 
@@ -1966,7 +1988,7 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
             file_path: file_path.clone(),
             edition,
             logical_path: guessed_module_path(root_path, file_path),
-            is_optional: !in_src,
+            is_optional: true,
         });
     }
     parse_inputs

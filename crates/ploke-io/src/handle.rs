@@ -2,8 +2,8 @@ use crate::write::NsWriteResult;
 
 use super::*;
 use ploke_core::{
-    CallDoubt, CallPlace, CreateFileData, CreateFileResult, ItemDocs, ItemText, MadeItem,
-    TrackingHash, WriteResult, WriteSnippetData,
+    CallDoubt, CallPlace, CreateFileData, CreateFileResult, IncludedPlace, ItemDocs, ItemText,
+    MadeItem, TrackingHash, WriteResult, WriteSnippetData,
 };
 use std::time::Instant;
 
@@ -214,9 +214,9 @@ impl IoManagerHandle {
             ItemText::Made(item) => read.map(|before| {
                 let line = line_after(&before);
                 format!(
-                    "// Made by `{}!` in line {line} of this file. \
-                     To change it, edit that call or the macro.\n{}{}",
-                    item.call.path,
+                    "// Made by `{}` in line {line} of this file. {}\n{}{}",
+                    item.call.shown(),
+                    item.call.advice(),
                     doubt_note(&item.call),
                     item.text
                 )
@@ -544,6 +544,8 @@ mod tests {
             call: CallPlace {
                 id: Uuid::from_u128(3),
                 path: "lamp".to_string(),
+                is_derive: false,
+                included: None,
                 file_path: file_path.clone(),
                 file_hash,
                 start_byte: 17,
@@ -555,6 +557,20 @@ mod tests {
         let mut doubtful = made.clone();
         if let ItemText::Made(item) = &mut doubtful {
             item.call.doubt = Some(CallDoubt::UnreadFile);
+        }
+        let mut derived = made.clone();
+        if let ItemText::Made(item) = &mut derived {
+            item.call.path = "Clone".to_string();
+            item.call.is_derive = true;
+        }
+        let mut included = made.clone();
+        if let ItemText::Made(item) = &mut included {
+            item.call.path = "include".to_string();
+            item.call.included = Some(IncludedPlace {
+                file_path: "/out/parts.rs".into(),
+                line: 7,
+                is_built: true,
+            });
         }
         let docs = |text: &str, start_byte| {
             ItemText::Docs(ItemDocs {
@@ -570,7 +586,8 @@ mod tests {
         };
         let of_impl = docs("/// Glows.\nimpl Lamp", Some(17));
         let of_file = docs("//! Lamps.", None);
-        let items = vec![made.clone(), written.clone(), doubtful, of_impl, of_file];
+        let made_ones = [made.clone(), written.clone(), doubtful, derived, included];
+        let items = [made_ones.as_slice(), &[of_impl, of_file]].concat();
         let io = IoManagerHandle::new();
         let texts = |read: Vec<Result<String, PlokeError>>| {
             let read = read.into_iter().collect::<Result<Vec<_>, _>>();
@@ -584,6 +601,8 @@ mod tests {
                 "fn desk() {}",
                 "fn written() {}",
                 "fn desk() {}",
+                "fn desk() {}",
+                "fn desk() {}",
                 "/// Glows.\nimpl Lamp",
                 "//! Lamps."
             ]
@@ -591,10 +610,16 @@ mod tests {
         let shown = io.show_items(items.clone()).await.expect("an answer");
         let note = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n";
         let doubt = "// Not certain: a file that is not read can define another `lamp!`.\n";
+        let derive = "// Made by `#[derive(Clone)]` in line 3 of this file. \
+             To change it, write the impl by hand and take `Clone` out of the derive.\n";
+        let built = "// Made by `include!` in line 3 of this file. It comes from line 7 of `/out/parts.rs`, \
+             which the build script wrote. To change it, edit `build.rs` or what that reads.\n";
         let expected = [
             format!("{note}fn desk() {{}}"),
             "fn written() {}".to_string(),
             format!("{note}{doubt}fn desk() {{}}"),
+            format!("{derive}fn desk() {{}}"),
+            format!("{built}fn desk() {{}}"),
             "// In line 3 of this file.\n/// Glows.\nimpl Lamp".to_string(),
             "//! Lamps.".to_string(),
         ];

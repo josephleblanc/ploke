@@ -12,8 +12,8 @@ use crate::helpers::assoc_owner;
 use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, AROUND_RULES, COMPUTE_ONCE, EmbeddingExt, FileModules,
-    METHOD_NODE_ANCESTOR_RULE, PendingItem,
+    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
+    MODULES_IN_FILES_RULES, PendingItem,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2809,57 +2809,31 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// The row of every item whose code search covers, as [`items_with_texts`] takes it.
     pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
-        let found = self.raw_query(&Self::all_items_script())?;
-        let (mut modules, mut files) = (FileModules::default(), HashMap::new());
-        let mut rows = Vec::with_capacity(found.rows.len());
-        for mut row in found.rows {
-            let outer = row.pop().expect("the query has six columns");
-            match row.remove(0).get_int() {
-                Some(Self::AROUND) => modules.add(&row[0], &outer)?,
-                Some(Self::FILE) => {
-                    files.insert(to_uuid(&row.remove(0))?, row);
-                }
-                Some(Self::ITEM) => {
-                    if let Some(file) = modules.of(&outer)?.and_then(|file| files.get(&file)) {
-                        row.extend_from_slice(file);
-                        rows.push(row);
-                    }
-                }
-                _ => unreachable!("the query has three parts"),
-            }
-        }
-        let headers = ["id", "name", "hash", "span"].into_iter();
-        let headers = headers.chain(["file_path", "file_hash", "namespace"]);
-        let headers = headers.map(String::from).collect();
-        Ok(QueryResult { rows, headers })
+        self.raw_query(&Self::all_items_script())
     }
 
-    const AROUND: i64 = 0;
-    const FILE: i64 = 1;
-    const ITEM: i64 = 2;
-
-    /// Gives what is around the items, then the files, then the items. The files are not joined with the items: that
-    /// takes longer than all the rest.
     fn all_items_script() -> String {
-        let of_kind = |ty: &NodeType| {
-            let rows = ty.embeddable_rows_in("id, name: a, tracking_hash: b, span: c");
-            format!(
-                "?[part, id, a, b, c, outer] := {rows}, part = {}",
-                Self::ITEM
-            )
-        };
-        let kinds = NodeType::primary_and_assoc_nodes();
+        let item_rules = NodeType::primary_and_assoc_nodes()
+            .iter()
+            .map(|ty| {
+                let rows = ty.embeddable_in_module("id, name, tracking_hash: hash, span");
+                format!("item[id, name, hash, span, module] := {rows}")
+            })
+            .join("\n");
+        // The row of a file lists all that is in it, so it is read once and not again for each item.
         format!(
             r#"
-{AROUND_RULES}
-?[part, id, a, b, c, outer] := around[id, outer], part = {around}, a = null, b = null, c = null
-?[part, id, a, b, c, outer] := *file_mod{{owner_id: id, file_path: a, file_hash: b, namespace: c @ 'NOW'}},
-    part = {file}, outer = null
-{items}
-"#,
-            around = Self::AROUND,
-            file = Self::FILE,
-            items = kinds.iter().map(of_kind).join("\n"),
+{item_rules}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{MODULES_IN_FILES_RULES}
+file_row[file, file_path, file_hash, namespace] :=
+    *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
+?[id, name, file_path, file_hash, hash, span, namespace] :=
+    item[id, name, hash, span, module],
+    module_in[module, file],
+    file_row[file, file_path, file_hash, namespace]
+{COMPUTE_ONCE}
+"#
         )
     }
 
@@ -3368,33 +3342,44 @@ mod tests {
             .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
             .collect();
         assert!(joins.is_empty(), "{joins:?}");
+        // The links are not read: many of them lead to derived impls, which no search shows.
+        let mut tables = plan.rows.iter().map(|row| &row[table]);
+        assert!(tables.all(|name| name.get_str() != Some(":syntax_edge")));
         Ok(())
     }
 
-    /// Search finds the file of an item from the item up. The links from each file down lead to the same items.
+    /// The columns `module_id` and `owner_id` lead to the same files as the links do.
     #[test]
-    fn items_are_in_the_file_whose_links_lead_to_them() -> Result<(), PlokeError> {
+    fn all_items_are_what_the_links_lead_to() -> Result<(), PlokeError> {
         let db = fresh_local_backup_fixture_db(&FIXTURE_NODES_CANONICAL)?;
-        let kinds = NodeType::primary_and_assoc_nodes();
-        let items = kinds.map(|kind| format!("item[id] := {}\n", kind.embeddable_rows("id")));
+        let rules = NodeType::primary_and_assoc_nodes().map(|ty| {
+            let rows = ty.embeddable_rows("id");
+            format!("item[id] := {rows}")
+        });
         let script = format!(
             r#"
 {}
 wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
 {FILE_CONTENTS_RULES}
-?[id, path, namespace] := item[id], in_file[id, file], id != file,
-    *file_mod{{owner_id: file, file_path: path, namespace @ 'NOW'}}
+?[id, file_path] := item[id], in_file[id, file], id != file, *file_mod{{owner_id: file, file_path @ 'NOW'}}
+{COMPUTE_ONCE}
 "#,
-            items.concat()
+            rules.join("\n")
         );
-        let by_links = db.raw_query(&script)?.rows;
-        let items = db.all_items()?;
-        let found = items.row_refs().map(|row| {
-            ["id", "file_path", "namespace"].map(|name| row.value(name).cloned().expect(name))
-        });
-        let found: Vec<_> = found.map(Vec::from).collect();
-        assert!(found.len() > 100, "{}", found.len());
-        assert_eq!(found, by_links);
+        let by_links: BTreeSet<_> = db.raw_query(&script)?.rows.into_iter().collect();
+        let found = db.all_items()?.rows.into_iter();
+        let found: Vec<_> = found
+            .map(|row| vec![row[0].clone(), row[2].clone()])
+            .collect();
+        assert_eq!(found.len(), by_links.len(), "no item twice");
+        assert_eq!(found.into_iter().collect::<BTreeSet<_>>(), by_links);
+        // Nothing has a vector yet.
+        db.ensure_vector_embedding_relation(&EmbeddingSet::default())?;
+        let pending = db.list_pending()?;
+        let pending: BTreeSet<_> = pending.iter().map(|item| item.id).collect();
+        let ids = by_links.iter().map(|row| to_uuid(&row[0]));
+        assert_eq!(pending, ids.collect::<Result<_, _>>()?);
+        assert!(!pending.is_empty());
         Ok(())
     }
 
@@ -3402,8 +3387,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     use crate::Database;
     use crate::DbError;
     use crate::RestoredEmbeddingSet;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
-    use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
+    use crate::multi_embedding::db_ext::{EmbeddingExt, FILE_CONTENTS_RULES};
     use crate::multi_embedding::hnsw_ext::HnswExt;
     use crate::multi_embedding::schema::CozoEmbeddingSetExt;
     use cozo::{Db, MemStorage, ScriptMutability};
@@ -3411,7 +3395,6 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     use ploke_core::embeddings::{
         EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
     };
-    use ploke_test_utils::FIXTURE_NODES_CANONICAL;
     use ploke_test_utils::fixture_dbs::FixtureDb;
     use ploke_transform::schema::assoc_nodes::MethodNodeSchema;
     use ploke_transform::schema::create_schema_all;
@@ -3440,7 +3423,9 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     use tracing_subscriber::util::SubscriberInitExt;
     use uuid::Uuid;
 
-    use ploke_test_utils::{WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root};
+    use ploke_test_utils::{
+        FIXTURE_NODES_CANONICAL, WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root,
+    };
 
     fn setup_db() -> Database {
         let db = Db::new(MemStorage::default()).unwrap();
