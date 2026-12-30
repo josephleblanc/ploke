@@ -223,10 +223,6 @@ pub async fn create_assistant_message(
     }
 }
 
-pub async fn prune_history() {
-    todo!("Handle PruneHistory")
-}
-
 pub async fn add_tool_msg_immediate(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,

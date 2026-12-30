@@ -96,6 +96,9 @@ mod load_db_crate_focus;
 #[path = "integration/made_items.rs"]
 mod made_items;
 
+#[path = "integration/load_workspace.rs"]
+mod load_workspace;
+
 #[path = "integration/no_workspace_fallback.rs"]
 mod no_workspace_fallback;
 
