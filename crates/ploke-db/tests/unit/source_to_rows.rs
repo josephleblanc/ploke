@@ -74,7 +74,15 @@ impl Tables {
         if let Some(file) = self.with("file_mod", "owner_id", item).next() {
             return text(&file["file_path"]);
         }
-        let above = ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"];
+        if let Some(call) = self.with("macro_call", "id", item).next() {
+            return self.file_of(to_uuid(&call["owner_id"]).unwrap());
+        }
+        let above = [
+            "Contains",
+            "InitializerItem",
+            "ImplAssociatedItem",
+            "TraitAssociatedItem",
+        ];
         let mut edges = self.with("syntax_edge", "target_id", item);
         let edge = edges.find(|edge| above.contains(&text(&edge["relation_kind"]).as_str()));
         let edge = edge.unwrap_or_else(|| panic!("nothing contains {item}"));
@@ -105,9 +113,17 @@ impl Tables {
                 _ => {
                     let file = self.file_of(id);
                     let source = std::fs::read_to_string(&file).unwrap();
-                    let start = row["span"].get_slice().unwrap()[0].get_int().unwrap() as usize;
+                    // What a call made has the line of the call.
+                    let call = row["span"].get_slice().is_none().then(|| {
+                        let made = self.with("item_of_call", "item_id", id).next().unwrap();
+                        let call = to_uuid(&made["call_id"]).unwrap();
+                        self.with("macro_call", "id", call).next().unwrap()
+                    });
+                    let span = &call.unwrap_or(row)["span"];
+                    let start = span.get_slice().unwrap()[0].get_int().unwrap() as usize;
                     let line = source[..start].matches('\n').count() + 1;
-                    let name = row.get("name").map_or("impl".to_string(), text);
+                    let name = row.get("name").or(row.get("path"));
+                    let name = name.map_or("impl".to_string(), text);
                     let stem = Path::new(&file).file_stem().unwrap().to_string_lossy();
                     format!("{name}@{stem}:{line}")
                 }
@@ -367,8 +383,11 @@ fn lines(tables: &Tables) -> Vec<String> {
                 if [DataValue::Null, DataValue::List(vec![])].contains(value) {
                     continue;
                 }
+                // A use of a type is found by its owner, which is listed
+                let is_use = table == "type_use" && column == "id";
                 if let DataValue::Uuid(id) = value
                     && !column.ends_with("hash")
+                    && !is_use
                 {
                     assert!(
                         owned.contains(&id.0),
@@ -458,6 +477,8 @@ variants!(role: TypeUseRole {
     StaticType,
     GenericBound,
     GenericParamBound,
+    GenericParamDefault,
+    ConstParamType,
     WherePredicateSubject,
     WherePredicateBound,
     WhereGenericParamBound,

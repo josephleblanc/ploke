@@ -10,6 +10,9 @@ pub mod canon_resolver;
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;
 #[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "expand_macros")]
+mod derives;
+#[cfg(feature = "typed_type_graph")]
 pub mod every_variant;
 pub mod extern_blocks;
 #[cfg(feature = "typed_type_graph")]

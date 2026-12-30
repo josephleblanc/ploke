@@ -1,0 +1,44 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2018 --emit metadata -o /tmp/ploke-mbe-expansions -Ztrace-macros accepted_2018.rs
+note: trace_macro
+  --> accepted_2018.rs:11:1
+   = note: expanding `or_token! { a + b }`
+   = note: to `sink! { expr }`
+   = note: expanding `sink! { expr }`
+   = note: to ``
+
+note: trace_macro
+  --> accepted_2018.rs:12:1
+   = note: expanding `or_token! { _ }`
+   = note: to `sink! { tokens }`
+   = note: expanding `sink! { tokens }`
+   = note: to ``
+
+note: trace_macro
+  --> accepted_2018.rs:13:1
+   = note: expanding `or_token! { const { 1 } }`
+   = note: to `sink! { tokens }`
+   = note: expanding `sink! { tokens }`
+   = note: to ``
+
+note: trace_macro
+  --> accepted_2018.rs:16:1
+   = note: expanding `arms! { a | Some(b) }`
+   = note: to `sink! { [a] [Some(b)] }`
+   = note: expanding `sink! { [a] [Some(b)] }`
+   = note: to ``
+
+note: trace_macro
+  --> accepted_2018.rs:21:1
+   = note: expanding `or_pattern! { | a }`
+   = note: to `sink! { tokens }`
+   = note: expanding `sink! { tokens }`
+   = note: to ``
+
+note: trace_macro
+  --> accepted_2018.rs:22:1
+   = note: expanding `or_pattern! { a }`
+   = note: to `sink! { pattern }`
+   = note: expanding `sink! { pattern }`
+   = note: to ``
+

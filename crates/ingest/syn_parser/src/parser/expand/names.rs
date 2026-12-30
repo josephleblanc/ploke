@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use ploke_mbe::PackageIndex;
+use ploke_mbe::{BuiltinDerive, PackageIndex};
 
 use super::packages::{AsDependency, BUILT_IN, Dependent, Needed, Number, Packages, Trail};
 use super::scope::{Builds, Definition};
@@ -423,6 +423,8 @@ pub(super) enum Elsewhere {
         package: String,
         name: String,
     },
+    /// It is built into the compiler.
+    Derive(BuiltinDerive),
     /// The package has no macro of this name.
     Missing(String),
     /// It can be in this package, whose manifest or some file has an error.
@@ -452,6 +454,8 @@ pub(super) struct Question {
     /// The crate that `$crate` means, if the path starts with it.
     pub(super) home: Option<Home>,
     pub(super) builds: Builds,
+    /// Whether it stands in a `#[derive(..)]`. No `macro_rules!` is meant there.
+    pub(super) is_derive: bool,
 }
 
 /// A package by the name that it has in the text.
@@ -481,8 +485,8 @@ pub(crate) struct Names {
     made_outside: OnceLock<HashSet<String>>,
     /// Of a dependency: all definitions, by name.
     definitions: HashMap<String, Vec<Definition>>,
-    /// The functions of a library of procedural macros, by the name that others use.
-    procedural: HashSet<String>,
+    /// The functions of a library of procedural macros, by the name that others use, and whether it is a derive.
+    procedural: HashSet<(String, bool)>,
     /// Why a file of a dependency was not read, for the first of them.
     error: Option<String>,
     dependencies: BTreeMap<String, Dependency>,
@@ -601,8 +605,8 @@ impl Names {
         self.version += 1;
     }
 
-    pub(super) fn add_procedural(&mut self, name: &str) {
-        self.procedural.insert(plain(name).to_string());
+    pub(super) fn add_procedural(&mut self, name: &str, is_derive: bool) {
+        self.procedural.insert((plain(name).to_string(), is_derive));
         self.macro_names.insert(plain(name).to_string());
     }
 
@@ -700,6 +704,7 @@ impl Names {
         let trail = Trail {
             lines: Vec::new(),
             is_shallow: true,
+            is_derive: false,
         };
         let (mut made, mut needs) = (HashSet::new(), Vec::new());
         let mut read: Vec<(Definition, bool)> = Vec::new();
@@ -768,7 +773,7 @@ impl Names {
     /// What is meant, as far as the names are known.
     pub(super) fn find(&self, packages: &Packages, question: &Question) -> Answer<Meant> {
         let who = (question.module.target, question.builds.shown());
-        let mut search = Search::new(self, packages, who, &Trail::default());
+        let mut search = Search::new(self, packages, who, &Trail::of(question));
         let start = Start {
             module: &question.module,
             home: question.home,
@@ -790,7 +795,7 @@ impl Names {
             return Some(Meant::Elsewhere(Elsewhere::Standard("std".to_string())));
         }
         let who = (question.module.target, question.builds.shown());
-        let mut search = Search::new(self, packages, who, &Trail::default());
+        let mut search = Search::new(self, packages, who, &Trail::of(question));
         let start = Start {
             module: &question.module,
             home: question.home,
@@ -798,6 +803,32 @@ impl Names {
         };
         search.called(start, &question.path);
         search.not_read.take().map(Meant::Elsewhere)
+    }
+
+    /// The built-in derive that a name in a `#[derive(..)]` means, or what else it is.
+    ///
+    /// A name that is found nowhere is that of the prelude. A `use package::*` of a package that is not on disk could
+    /// hide it, which nobody does with these names.
+    pub(super) fn derive(
+        &self,
+        packages: &Packages,
+        question: &Question,
+    ) -> Result<BuiltinDerive, Elsewhere> {
+        let in_prelude = || match &question.path[..] {
+            [name] => BuiltinDerive::from_name(plain(name)),
+            _ => None,
+        };
+        match self.find(packages, question) {
+            Answer::Found(Meant::Elsewhere(Elsewhere::Derive(derive))) => Ok(derive),
+            Answer::Found(Meant::Elsewhere(elsewhere)) => Err(elsewhere),
+            Answer::Found(Meant::Macro { .. }) => unreachable!("no `macro_rules!` is a derive"),
+            Answer::Unknown | Answer::Needs(_) => {
+                in_prelude().ok_or_else(|| match self.fallback(packages, question) {
+                    Some(Meant::Elsewhere(elsewhere)) => elsewhere,
+                    _ => Elsewhere::NotAsked,
+                })
+            }
+        }
     }
 
     /// The macro that others find at `path::name`.
@@ -928,6 +959,7 @@ impl<'a> Search<'a> {
             trail: Trail {
                 lines: trail.lines.clone(),
                 is_shallow: trail.is_shallow,
+                is_derive: trail.is_derive,
             },
             needs: Vec::new(),
             missing: None,
@@ -993,6 +1025,10 @@ impl<'a> Search<'a> {
                         self.missing = Some(self.packages.why_missing(number));
                     }
                     found
+                }
+                Way::Closed(Elsewhere::Standard(_)) if self.trail.is_derive => {
+                    let derive = BuiltinDerive::from_name(name)?;
+                    Some(Meant::Elsewhere(Elsewhere::Derive(derive)))
                 }
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };
@@ -1061,7 +1097,7 @@ impl<'a> Search<'a> {
         }
         let contents = self.contents(home)?;
         for entry in contents.macros.get(name).into_iter().flatten() {
-            if self.is_there(entry, viewer, home) {
+            if !self.trail.is_derive && self.is_there(entry, viewer, home) {
                 return Some(Meant::Macro {
                     definition: entry.value.definition.clone(),
                     is_sure: entry.value.is_sure,
@@ -1088,10 +1124,11 @@ impl<'a> Search<'a> {
         let is_library =
             matches!(&self.names.library, Some((_, library)) if *library == home.target);
         let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
+        let asked = (name.to_string(), self.trail.is_derive);
         let is_procedural = is_library
             && is_outside
             && home.path.is_empty()
-            && self.names.procedural.contains(name);
+            && self.names.procedural.contains(&asked);
         is_procedural.then(|| {
             let package = format!("{} {}", self.names.package, self.names.version_of_package);
             let name = name.to_string();

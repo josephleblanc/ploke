@@ -574,12 +574,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         }},
         set_id = $embedding_set_id
 
-    ?[id, name, hash, span, string_id] := *{node_relation_name} {{
-            id,
-            name,
-            tracking_hash: hash,
-            span @ 'NOW'
-        }},
+    ?[id, name, hash, span, string_id] := {rows},
         string_id = to_string(id),
         string_id > to_string($cursor),
         not has_embedding[id]
@@ -597,7 +592,7 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
         {COMPUTE_ONCE}
 }}
      "#,
-            node_relation_name = node_relation_name,
+            rows = node_type.embeddable_rows("id, name, tracking_hash: hash, span"),
             embed_rel = embed_rel,
         );
 

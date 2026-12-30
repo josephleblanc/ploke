@@ -84,7 +84,7 @@ item_rows! {
             "crate",
             "fixture_lamps/src/lib.rs",
             vec!["Form", "shapes::*", "inner", "Nothing", "base", "Off"],
-            (23, vec![], true),
+            (25, vec![], true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
