@@ -1,0 +1,402 @@
+Programs with an impl inside of code, which has no node in the graph but counts for the whole crate, as in rustc. Most of them
+stand in a function that nobody calls. In the first ones the impl decides what a call elsewhere runs. The form is that of
+`cases.txt`.
+
+== hidden_wins
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } #[allow(dead_code)] fn hide() { impl L { pub fn go() { door() } } } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_const
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } const _: () = { { impl L { pub fn go() { door() } } } }; fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_len
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } #[allow(dead_code)] struct A([u8; { impl L { pub fn go() { door() } } 1 }]); fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_arg
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } struct A<const N: usize>; #[allow(dead_code)] type B = A<{ impl L { pub fn go() { door() } } 1 }>; fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_default
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } #[allow(dead_code)] struct A<const N: usize = { impl L { pub fn go() { door() } } 1 }>; fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_number
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } #[allow(dead_code)] enum A { B = { impl L { pub fn go() { door() } } 1 } } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_const_value
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait C { const RUN: fn() = quiet; } impl C for L {} fn quiet() {} #[allow(dead_code)] fn hide() { impl L { const RUN: fn() = door; } } fn start() { L::RUN() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_marker
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait M {} trait A { fn go() {} } trait B<X> { fn go() { door() } } impl A for u8 {} impl<X: M> B<X> for u8 {} fn hide() { impl M for L {} } fn start() { <u8 as B<L>>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_macro
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } macro_rules! mk { ($($t:tt)*) => { $($t)* } } #[allow(dead_code)] fn hide() { mk!(impl L { pub fn go() { door() } }); } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_wins_alias
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+impl G for L { fn go() {} } #[allow(dead_code)] fn hide() { type O = L; impl O { pub fn go() { door() } } } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_deref
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl std::ops::Deref for L { type Target = T; fn deref(&self) -> &T { door(); &OF } } } fn start() { let _: &T = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_deref_star
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl std::ops::Deref for L { type Target = T; fn deref(&self) -> &T { door(); &OF } } } fn start() { let _ = &*OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_drop
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl Drop for L { fn drop(&mut self) { door() } } } fn start() { let _x = L; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_drop_param
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl Drop for L { fn drop(&mut self) { door() } } } fn take(_: L) {} fn start() { take(L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_inherent
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl L { pub fn go() { door() } } } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_default
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl H for L { fn hi(&self) { door() } } } fn start() { H::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_default_as
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl H for L { fn hi(&self) { door() } } } fn start() { <L as H>::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_trait_only
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl G for L { fn go() { door() } } } fn start() { <L as G>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_method
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl L { fn m(&self) { door() } } } fn start() { OWN.m() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_number
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl H for u8 { fn hi(&self) { door() } } } fn start() { H::hi(&1u8) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_self_const
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait K { const N: u8 = 1; } #[allow(dead_code)] fn hide() { impl K for L { const N: u8 = { 2 }; } } fn start() { door(); let _ = <L as K>::N; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_add
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { impl std::ops::Add<L> for u8 { type Output = u8; fn add(self, _: L) -> u8 { door(); 1 } } } fn start() { let _ = 1u8 + L; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_in_module
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] fn hide() { mod m { impl super::H for super::L { fn hi(&self) { crate::door() } } } } fn start() { H::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_by_macro
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+macro_rules! mk { ($t:ty) => { impl H for $t { fn hi(&self) { door() } } } } #[allow(dead_code)] fn hide() { mk!(L); } fn start() { H::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_unsafe_const
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+const _: () = unsafe { impl H for L { fn hi(&self) { door() } } }; fn start() { H::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_len
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+#[allow(dead_code)] struct A([u8; { impl H for L { fn hi(&self) { door() } } 1 }]); fn start() { H::hi(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_same_name
+--- src/main.rs
+#![allow(warnings)]
+fn start() { { struct In; impl In { fn go() {} } In::go() } { struct In; impl In { fn go() { door() } } In::go() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_never_called
+--- src/main.rs
+#![allow(warnings)]
+fn start() { fn inner() { door() } let _ = 1; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_method_wins
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait S { fn go(self: &&Self) {} } impl S for L {} #[allow(dead_code)] fn hide() { impl L { pub fn go(&self) { door() } } } fn start() { let l = L; l.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_marker
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait M {} trait A { fn go(&self) { } } impl<X: M> A for X { fn go(&self) { door() } } #[allow(dead_code)] fn hide() { impl M for L {} } fn start() { let l = L; l.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_assoc
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait W { type Out; fn out(&self) -> Self::Out; } struct Z; impl Z { fn end(&self) { door() } } #[allow(dead_code)] fn hide() { impl W for L { type Out = Z; fn out(&self) -> Z { Z } } } fn start() { let l = L; l.out().end() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_second_impl
+--- src/main.rs
+#![allow(warnings)]
+struct L; struct T; static OF: T = T; static OWN: L = L; trait G { fn go(); } trait H { fn hi(&self) {} }
+trait V<X> { fn go(_: X); } impl V<u8> for L { fn go(_: u8) {} } #[allow(dead_code)] fn hide() { impl V<u16> for L { fn go(_: u16) { door() } } } fn start() { L::go(1u16) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_any_impl
+--- src/main.rs
+#![allow(warnings)]
+trait R { fn go(); } fn start<X: R>() { X::go() } fn hide() { struct I; impl R for I { fn go() { door() } } start::<I>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { hide() }
+
+== hidden_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(); } impl G for ext::L { fn go() {} } fn start() { ext::L::go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; fn hide() { impl L { pub fn go() { door() } } }
+
+== hidden_in_package_with_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use ext::G; fn start() { ext::L::go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait G { fn go(); } impl G for L { fn go() {} } fn hide() { impl L { pub fn go() { door() } } }
+
+== hidden_in_package_by_alias
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use ext::G; type O = ext::L; fn start() { O::go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait G { fn go(); } impl G for L { fn go() {} } fn hide() { impl L { pub fn go() { door() } } }
+
+== hidden_in_package_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use ext::G; fn start() { ext::L.go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait G { fn go(&self); } impl G for L { fn go(&self) {} } fn hide() { impl L { pub fn go(&self) { door() } } }
+
+== hidden_in_package_of_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(); } impl<T: ext::M> G for T { fn go() { ext::L::open() } } fn start() { ext::L::go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait M {} fn hide() { impl L { pub fn open() { door() } } impl M for L {} }
+
+== hidden_in_app_for_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use ext::G; struct L; fn hide() { impl G for L { fn go() { ext::open() } } } fn start() { L::go() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub trait G { fn go() {} } pub fn open() { door() }
+
