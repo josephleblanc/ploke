@@ -269,6 +269,21 @@ mod tests {
         assert!(!is_current());
     }
 
+    /// No `mod` line can lead to such a file, so it concerns nobody.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_name_is_no_text_does_not_cost_the_package() {
+        use std::os::unix::ffi::OsStrExt;
+        let package = package();
+        let root = package.path().to_path_buf();
+        write(&root, "src/lib.rs", "pub fn found() {}\n");
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.rs");
+        std::fs::write(root.join("src").join(name), "pub fn lost() {}\n").expect("a file");
+        let db = Database::init_with_schema().expect("database");
+        store(&db, &root).expect("stored");
+        assert_eq!(ids_by_name(&db).keys().join(" "), "found");
+    }
+
     /// A macro in one file can change what it makes in another, whose text stays the same.
     #[test]
     fn an_item_that_changed_in_an_unchanged_file_loses_its_embedding() {

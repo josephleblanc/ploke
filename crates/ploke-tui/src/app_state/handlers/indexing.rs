@@ -186,12 +186,11 @@ pub async fn index_workspace(
                 // To index the workspace again names no other crate.
                 let is_workspace = resolved.requested_path == resolved.workspace_root;
                 let kept = txn.focused_crate_root().filter(|_| is_workspace);
-                let kept = kept.or_else(|| Some(resolved.focused_root.clone()));
                 let kept = kept.filter(|root| member_roots.contains(root));
                 txn.set_loaded_workspace(
                     resolved.workspace_root.clone(),
                     member_roots.clone(),
-                    kept.or_else(|| member_roots.first().cloned()),
+                    kept.or_else(|| Some(resolved.focused_root.clone())),
                 );
             }
             if needs_parse {
