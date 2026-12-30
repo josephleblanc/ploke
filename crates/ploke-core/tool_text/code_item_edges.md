@@ -9,11 +9,11 @@ Shows all edges for the target item, and the items around it. Use it to move thr
 
 `macros` is there if the item has to do with `macro_rules!` macros:
 
-- `made_by`: the macro call that made the item, which text to edit for a change, and what else the same call made.
+- `made_by`: the macro call or derive that made the item, which text to edit for a change, and what else the same call made.
 - `used_by`, for a `macro`: its calls in all loaded packages, and what they make. All of that can change with an edit of it.
 - `missing`, for a module or a type: the calls in it that are not expanded, with the reasons. The items that they make are in no answer of any tool.
 
-What derives, attribute macros and calls inside function bodies make is not recorded and not counted.
+A derive such as `derive(Clone)` counts as a call. What attribute macros and calls inside function bodies make is not recorded and not counted.
 
 Use this tool when you know the file path, item name, node kind, and crate-relative module path. `module_path` must start with `crate`, for example `crate` or `crate::module::submodule`; it is not the Cargo package name. Except for a module, it does not include the target item name.
 

@@ -78,15 +78,12 @@
 //  experience with queries.
 //
 
-use std::collections::HashMap;
-
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
 use tracing::instrument;
 
 use super::*;
 use crate::schema::edges::SyntacticRelationSchema;
-use crate::schema::edges::TypeImplSchema;
 use crate::schema::edges::TypeRelationSchema;
 
 #[instrument(skip_all)]
@@ -109,48 +106,6 @@ pub(super) fn transform_type_relations(
     let schema = &TypeRelationSchema::SCHEMA;
     for relation in relations {
         schema.insert_relation(db, relation)?;
-    }
-    Ok(())
-}
-
-/// One row for each impl whose type is an item of the crate.
-#[instrument(skip_all)]
-pub(super) fn transform_type_impls(
-    db: &impl PutRow,
-    impls: &[ImplNode],
-    relations: &[TypeRelation],
-) -> Result<(), TransformError> {
-    let schema = &TypeImplSchema::SCHEMA;
-    // In a file of two targets a type can lead to an item of each
-    let mut items_of = HashMap::<_, Vec<_>>::new();
-    for relation in relations {
-        let TypeRelation::Ordinary { source, target } = relation else {
-            continue;
-        };
-        match target {
-            OrdinaryTypeTargetId::Struct(_)
-            | OrdinaryTypeTargetId::Enum(_)
-            | OrdinaryTypeTargetId::Union(_)
-            | OrdinaryTypeTargetId::TypeAlias(_) => {
-                let items = items_of.entry(*source).or_default();
-                items.push(AnyNodeId::from(*target));
-            }
-            // `impl<T> Trait for T`
-            OrdinaryTypeTargetId::GenericParam(_) => {}
-        }
-    }
-    for imple in impls {
-        // Only a named type can be an item
-        let Ok(named) = OrdinaryTypeSourceId::try_from(imple.self_type) else {
-            continue;
-        };
-        for item in items_of.get(&named).into_iter().flatten() {
-            let row = BTreeMap::from([
-                (schema.target_id().to_string(), item.to_cozo_uuid()),
-                (schema.impl_id().to_string(), imple.id.into()),
-            ]);
-            db.put_row(schema.relation, row)?;
-        }
     }
     Ok(())
 }

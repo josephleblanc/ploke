@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::error::{DefinitionError, ExpandError};
+use crate::expression::Expression;
 use crate::fragment::{Edition, Fragment};
 use crate::matching::first_match;
 use crate::tokens::{Bracket, PackageIndex, TokenKind, Tokens};
@@ -77,6 +78,8 @@ pub(crate) enum Part {
     Name(usize),
     /// `$crate`
     Crate,
+    /// `${..}`
+    Expression(Expression),
     Repeat {
         parts: Vec<Part>,
         separator: Option<Range<usize>>,
@@ -94,6 +97,17 @@ impl Rules {
                 tokens: &tokens,
                 edition,
             };
+            // A rule for `#[name]` or `#[derive(name)]`, which only the nightly rustc has. No call means it.
+            let is_unsafe = reader.is(at, "unsafe", tokens.len());
+            let word = at + usize::from(is_unsafe);
+            let is_other = match tokens.get(word).map_or("", |_| tokens.whole(word)) {
+                "attr" => true,
+                "derive" => !is_unsafe,
+                _ => false,
+            };
+            if is_other {
+                at = reader.brackets(word + 1, "`(`")?.end + 1;
+            }
             let matcher = reader.brackets(at, "a matcher in brackets")?;
             at = matcher.end + 1;
             if at >= tokens.len() || tokens.whole(at) != "=>" {
@@ -114,7 +128,9 @@ impl Rules {
             };
             reader.read_matcher(matcher, 0, &mut rule)?;
             rule.template = reader.read_template(template, &rule.names)?;
-            rules.push(rule);
+            if !is_other {
+                rules.push(rule);
+            }
         }
         Ok(Self {
             tokens,
@@ -264,10 +280,14 @@ impl Reader<'_> {
     }
 
     fn unsupported(&self, at: usize, end: usize) -> DefinitionError {
-        let after = if at + 1 < end {
-            self.tokens.whole(at + 1)
-        } else {
-            ""
+        let after = at + 1..end;
+        let after = match after
+            .clone()
+            .next()
+            .map(|next| self.tokens.after_tree(next))
+        {
+            Some(tree) => &self.tokens.text()[self.tokens.bytes(after.start..tree)],
+            None => "",
         };
         DefinitionError::Unsupported(format!("${after}"))
     }
@@ -362,6 +382,19 @@ impl Reader<'_> {
                 flush(parts, copied, *at);
                 *at += 2;
                 Part::Name(bound)
+            } else if self.is(*at + 1, "$", end) {
+                // `$$` is a `$` for the macro that this one defines
+                flush(parts, copied, *at);
+                *at += 2;
+                Part::Copy(*at - 1..*at)
+            } else if self.tokens.is_bracket(*at + 1, Bracket::Brace) {
+                let inside = self.brackets(*at + 1, "`{`")?;
+                let after = inside.end + 1;
+                let read = Expression::read(&self.tokens.slice(inside), names);
+                let expression = read.ok_or_else(|| self.unsupported(*at, end))?;
+                flush(parts, copied, *at);
+                *at = after;
+                Part::Expression(expression)
             } else {
                 return Err(self.unsupported(*at, end));
             };

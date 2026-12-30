@@ -159,12 +159,13 @@ impl<'a> Texts<'a> {
         Some(before.matches('\n').count() + 1)
     }
 
-    /// `lamps! src/lib.rs:13`
+    /// `lamps! src/lib.rs:13` or `derive(Clone) src/lib.rs:13`
     fn place(&self, site: &CallSite) -> String {
+        let name = shown_call(&site.path, site.is_derive);
         let file = self.relative(&site.file_path);
         match self.line(site) {
-            Some(line) => format!("{}! {file}:{line}", site.path),
-            None => format!("{}! {file} (changed since it was indexed)", site.path),
+            Some(line) => format!("{name} {file}:{line}"),
+            None => format!("{name} {file} (changed since it was indexed)"),
         }
     }
 
@@ -172,7 +173,10 @@ impl<'a> Texts<'a> {
         let place = self.place(&gap.site);
         match gap.path == gap.site.path {
             true => place,
-            false => format!("{}! inside {place}", gap.path),
+            false => {
+                let name = shown_call(&gap.path, gap.derives_on.is_some());
+                format!("{name} inside {place}")
+            }
         }
     }
 
@@ -203,6 +207,13 @@ impl<'a> Texts<'a> {
             reasons: shown.collect(),
             reasons_not_shown,
         })
+    }
+}
+
+fn shown_call(path: &str, is_derive: bool) -> String {
+    match is_derive {
+        true => format!("derive({path})"),
+        false => format!("{path}!"),
     }
 }
 
@@ -279,6 +290,9 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
     };
     let mut from_call = Vec::new();
     let edit = match text {
+        _ if site.is_derive && from.path == site.path => format!(
+            "A derive made it from the type. Change the type, or write the impl instead of `derive({name})`."
+        ),
         TextOrigin::InCall => {
             "The item stands word for word in the call. Edit it like any other.".to_string()
         }
@@ -434,7 +448,9 @@ pub(super) async fn search_note(
     root: &Path,
     search: &str,
 ) -> Result<Option<String>, Error> {
-    let gaps = gaps(&state.db)?;
+    // A search for an item is not for the impl of a derive
+    let mut gaps = gaps(&state.db)?;
+    gaps.retain(|gap| gap.derives_on.is_none());
     if gaps.is_empty() {
         return Ok(None);
     }
@@ -547,7 +563,7 @@ pub(crate) fn gaps_note(gaps: &[Gap]) -> Option<String> {
         others => format!("\nAnd {others} other reasons."),
     };
     Some(format!(
-        "{} macro calls are not expanded, so what they make cannot be found:\n{}{others}",
+        "{} macro calls and derives are not expanded, so what they make cannot be found:\n{}{others}",
         gaps.len(),
         shown.join("\n")
     ))

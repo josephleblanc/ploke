@@ -33,6 +33,7 @@ use crate::parser::nodes::{
 use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacroKind};
 // Imported Kinds from ploke-core
 use ploke_core::ItemKind;
+use ploke_mbe::DeriveInput;
 
 use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, Step};
 use crate::parser::relations::*;
@@ -251,15 +252,18 @@ impl<'a> CodeVisitor<'a> {
             match item {
                 syn::ImplItem::Fn(method) => {
                     let span = self.state.item_span(method.span().byte_range());
-                    methods.push(self.impl_method(FunctionItem {
-                        attrs: &method.attrs,
-                        vis: &method.vis,
-                        sig: &method.sig,
-                        body: Some(method.block.to_token_stream().to_string()),
-                        span,
-                        tokens: method.to_token_stream(),
-                        block: None,
-                    }));
+                    methods.push(
+                        self.impl_method(FunctionItem {
+                            attrs: &method.attrs,
+                            vis: &method.vis,
+                            sig: &method.sig,
+                            body: (!self.state.source.is_derived())
+                                .then(|| method.block.to_token_stream().to_string()),
+                            span,
+                            tokens: method.to_token_stream(),
+                            block: None,
+                        }),
+                    );
                 }
                 syn::ImplItem::Verbatim(tokens) => match BareMethod::read(tokens) {
                     Some(method) => {
@@ -1570,6 +1574,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the struct's scope using the helper
         self.pop_primary_scope(&struct_name);
+        self.state
+            .record_derives(struct_node_id.into(), DeriveInput::Struct(item_struct));
     }
 
     // Visit struct definitions
@@ -1723,6 +1729,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the struct's scope using the helper
         self.pop_primary_scope(&struct_name);
+        self.state
+            .record_derives(struct_node_id.into(), DeriveInput::Struct(item_struct));
     }
 
     // Visit type alias definitions
@@ -1976,6 +1984,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the union's scope using the helper *after* visiting children
         self.pop_primary_scope(&union_name);
+        self.state
+            .record_derives(union_node_id.into(), DeriveInput::Union(item_union));
     }
 
     // Visit enum definitions
@@ -2256,6 +2266,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the enum's scope using the helper *after* visiting children
         self.pop_primary_scope(&enum_name);
+        self.state
+            .record_derives(enum_node_id.into(), DeriveInput::Enum(item_enum));
     }
 
     // Visit impl blocks

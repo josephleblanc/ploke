@@ -264,9 +264,8 @@ async fn functions_are_related_through_made_and_written_types() {
     assert_eq!(related, ["crate::takes_part"]);
 }
 
-/// The field is found, and has no text of its own to show, so the struct is lost.
+/// The field is found, and has no text of its own to show, so the struct is shown.
 #[tokio::test]
-#[ignore = "lane related"]
 async fn a_struct_with_the_type_in_a_field_is_related() {
     let indexed = Indexed::with_files(&[("lib.rs", HUB)]).await;
     let related = indexed
@@ -279,7 +278,6 @@ async fn a_struct_with_the_type_in_a_field_is_related() {
 
 /// The search service of the app is made before anything is indexed.
 #[tokio::test]
-#[ignore = "lane related"]
 async fn the_app_itself_shows_related_items() {
     let indexed = Indexed::with_files(&[("lib.rs", HUB)]).await;
     let rag = indexed.state.rag.as_ref().expect("rag service");

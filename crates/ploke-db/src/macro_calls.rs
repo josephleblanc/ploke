@@ -29,6 +29,8 @@ pub struct CallSite {
     pub file_hash: FileHash,
     pub namespace: Uuid,
     pub bytes: Range<usize>,
+    /// It is a name in `#[derive(..)]`, not a call with `!`.
+    pub is_derive: bool,
 }
 
 /// Items that calls made.
@@ -93,6 +95,8 @@ pub struct Gap {
     pub module_path: Vec<String>,
     /// The modules around it, up to the crate, and the impl or trait that it is in.
     around: BTreeSet<Uuid>,
+    /// The type with the `#[derive(..)]`, if it is one. That makes impls only.
+    pub derives_on: Option<Uuid>,
 }
 
 /// One place in a file where a macro is used.
@@ -219,13 +223,13 @@ asked[id] <- $ids
 from[id, id] := asked[id]
 from[id, outer] := from[id, inner],
     *macro_call{{ id: inner, span, outer_id: outer @ 'NOW' }}, is_null(span), !is_null(outer)
-site[id, root, path, span, owner] := from[id, root],
-    *macro_call{{ id: root, path, span, owner_id: owner @ 'NOW' }}, !is_null(span)
-wanted[owner] := site[id, root, path, span, owner]
+site[id, root, path, span, owner, derives_on] := from[id, root],
+    *macro_call{{ id: root, path, span, owner_id: owner, derives_on @ 'NOW' }}, !is_null(span)
+wanted[owner] := site[id, root, path, span, owner, derives_on]
 {ABOVE_WANTED_RULES}
 file_of[owner, file] := wanted[owner], *file_mod{{ owner_id: owner @ 'NOW' }}, file = owner
 file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }}
-?[id, root, path, span, file_path, file_hash, namespace] := site[id, root, path, span, owner],
+?[id, root, path, span, file_path, file_hash, namespace, derives_on] := site[id, root, path, span, owner, derives_on],
     file_of[owner, file], *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
 {COMPUTE_ONCE}
 "#
@@ -245,6 +249,7 @@ file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }
             file_hash: FileHash(hash),
             namespace: to_uuid(&row[6])?,
             bytes: start..end,
+            is_derive: row[7] != DataValue::Null,
         };
         Ok((to_uuid(&row[0])?, site))
     });
@@ -312,13 +317,14 @@ pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
     if gaps.is_empty() {
         return Ok(gaps);
     }
-    let script = "?[id] := *type_impl{ target_id: $id, impl_id: id @ 'NOW' }";
+    let script =
+        "?[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth: 0 @ 'NOW' }";
     let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
     let mut inside = BTreeSet::from([item]);
     for row in Moment::now(db).rows(script, params)? {
         inside.insert(to_uuid(&row[0])?);
     }
-    gaps.retain(|gap| !gap.around.is_disjoint(&inside));
+    gaps.retain(|gap| !gap.around.is_disjoint(&inside) || gap.derives_on == Some(item));
     Ok(gaps)
 }
 
@@ -349,7 +355,9 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
         }
         last -= 1;
     }
-    gaps.retain(|gap| gap.module_path.len() == last);
+    // A derive makes no item of a module, and it can make a method of a type, which is on the path like a module
+    let is_in_type = path.len() > last;
+    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.derives_on.is_none()));
     Ok(gaps)
 }
 
@@ -384,7 +392,7 @@ is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
 module_of[id, module] := owner_of[id, module], is_module[module]
 module_of[id, module] := owner_of[id, owner], not is_module[owner], outer_of[owner, module]
 all_around[id, collect(outer)] := around[id, outer]
-?[id, name, cause, package, detail, path, outer] := gap[id], *macro_call{{ id, path: name @ 'NOW' }},
+?[id, name, cause, package, detail, path, outer, derives_on] := gap[id], *macro_call{{ id, path: name, derives_on @ 'NOW' }},
     *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
     module_of[id, module], *module{{ id: module, path @ 'NOW' }}, all_around[id, outer]
 {COMPUTE_ONCE}
@@ -405,6 +413,10 @@ all_around[id, collect(outer)] := around[id, outer]
             cause: cause.ok_or_else(|| DbError::Cozo(format!("no gap: {row:?}")))?,
             module_path: to_string_list(&row[5])?,
             around: around.collect::<Result<_, _>>()?,
+            derives_on: match &row[7] {
+                DataValue::Null => None,
+                id => Some(to_uuid(id)?),
+            },
         });
     }
     gaps.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));
@@ -681,9 +693,13 @@ pub fn made_changes(db: &Database, time: i64) -> Result<MadeChanges, DbError> {
 }
 
 /// The calls whose row was written or removed after `time`.
+/// Without derives: what they make changes with each edit of their type.
 fn calls_written_after(moment: Moment, time: i64) -> Result<BTreeSet<Uuid>, DbError> {
     let mut calls = BTreeSet::new();
-    for row in moment.rows("?[id, at] := *macro_call{ id, at }", BTreeMap::new())? {
+    for row in moment.rows(
+        "?[id, at] := *macro_call{ id, at, derives_on }, is_null(derives_on)",
+        BTreeMap::new(),
+    )? {
         let DataValue::Validity(at) = &row[1] else {
             return Err(DbError::Cozo(format!("no time: {:?}", row[1])));
         };

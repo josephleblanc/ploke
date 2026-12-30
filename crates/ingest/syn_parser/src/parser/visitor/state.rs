@@ -1,15 +1,16 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Entered, Entry, Home, Marks, RestatedItems, Site, Source, Step, Use,
+    Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, RestatedItems, Site, Source,
+    Step, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
-    MacroNodeId, PrimaryNodeId, ReadFile, UnreadCause, UnreadItem,
+    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, DeriveInputId, ItemSpan, MacroCall,
+    MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile, UnreadCause, UnreadItem,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -19,6 +20,7 @@ use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
+use ploke_mbe::{DeriveInput, DeriveItem, DerivePath};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::{ParseStream, Parser as _};
@@ -211,7 +213,7 @@ impl VisitorState {
             path.retain(|name| !name.is_empty());
             path[0] = "$crate".to_string();
         }
-        let id = self.macro_call_id(&path.join("::"), outer, &cfgs);
+        let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
         let gap = match kind {
             CallKind::Rules { .. } => CallGap::TurnedOff,
             CallKind::Attribute => CallGap::Attribute,
@@ -243,6 +245,7 @@ impl VisitorState {
             id,
             path,
             owner,
+            derives_on: None,
             span,
             cfgs,
             outer,
@@ -252,6 +255,103 @@ impl VisitorState {
             written: Vec::new(),
             outcome: CallOutcome::Gap(gap),
         });
+    }
+
+    /// Records each entry of the `#[derive(..)]` on an item. The scope has to be the one around the item.
+    pub(crate) fn record_derives(&mut self, on: DeriveInputId, item: DeriveInput) {
+        let attributes = item.attributes();
+        if !DerivePath::has_some(attributes) {
+            return;
+        }
+        let own_cfgs = extract_cfg_strings(attributes);
+        match DerivePath::all(attributes) {
+            Ok(paths) => {
+                let active_cfg = &self.active_cfg;
+                let is_active = |attributes: &[_]| should_include_item(attributes, active_cfg);
+                let item = DeriveItem::read(item, &is_active);
+                let item = item.map_err(|error| error.to_string());
+                let outcome = CallOutcome::Gap(CallGap::TurnedOff);
+                let Some((calls, site)) = self.push_derives(on, own_cfgs, paths, outcome) else {
+                    return;
+                };
+                let builds = &self.code_graph.macro_calls[calls.clone()];
+                let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
+                self.entries.push(Entry::Derives(Derives {
+                    item,
+                    builds: self.active_cfg.builds(builds),
+                    calls,
+                    level: match &self.source {
+                        Source::File(_) => 0,
+                        Source::Made(made) => made.level,
+                    },
+                    site,
+                }));
+            }
+            Err(error) => {
+                let is_derive =
+                    |it: &&syn::Attribute| DerivePath::has_some(std::slice::from_ref(*it));
+                let attribute = attributes.iter().find(is_derive).expect("there is one");
+                let bytes = attribute.span().byte_range();
+                self.record_unread_derive(on, own_cfgs, bytes, error.to_string());
+            }
+        }
+    }
+
+    /// Records a `#[derive(..)]` whose entries or whose item cannot be read.
+    pub(crate) fn record_unread_derive(
+        &mut self,
+        on: DeriveInputId,
+        own_cfgs: Vec<String>,
+        bytes: Range<usize>,
+        error: String,
+    ) {
+        let names = vec!["derive".to_string()];
+        let outcome = CallOutcome::Gap(CallGap::Derive(error));
+        self.push_derives(on, own_cfgs, vec![DerivePath { names, bytes }], outcome);
+    }
+
+    fn push_derives(
+        &mut self,
+        on: DeriveInputId,
+        own_cfgs: Vec<String>,
+        paths: Vec<DerivePath>,
+        outcome: CallOutcome,
+    ) -> Option<(Range<usize>, Site)> {
+        let scope = self.current_primary_defn_scope.last().copied();
+        let owner = scope.and_then(MacroCallOwner::in_scope)?;
+        let own_cfgs = self.with_call_cfgs(own_cfgs);
+        let cfgs = [&self.current_scope_cfgs[..], &own_cfgs].concat();
+        let outer = match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(made.call),
+        };
+        let first = self.code_graph.macro_calls.len();
+        for path in paths {
+            let id = self.macro_call_id(&path.names.join("::"), Some(on.into()), &cfgs);
+            let span = self.item_span(path.bytes);
+            self.code_graph.macro_calls.push(MacroCall {
+                id,
+                path: path.names,
+                owner,
+                derives_on: Some(on),
+                written: Vec::new(),
+                span,
+                cfgs: cfgs.clone(),
+                outer,
+                definition: None,
+                package: None,
+                made_text: None,
+                outcome: outcome.clone(),
+            });
+        }
+        let site = Site {
+            owner,
+            module_path: self.current_module_path.clone(),
+            scopes: self.current_primary_defn_scope.clone(),
+            scope_cfgs: self.current_scope_cfgs.clone(),
+            own_cfgs,
+        };
+        Some((first..self.code_graph.macro_calls.len(), site))
     }
 
     /// Records code in the place of an item that the parser cannot name. In a function body it is no part of the graph.

@@ -474,7 +474,7 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
+    let expected = "2 macro calls and derives are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
     assert_eq!(told, expected);
 }
 
@@ -500,4 +500,33 @@ async fn a_call_that_makes_hundreds_of_items_has_a_short_answer() {
 
 fn names_of(list: &ItemList) -> usize {
     list.items.iter().map(|group| group.item_names.len()).sum()
+}
+
+/// A derive makes impls. So it says who made a method, and it is no reason for a missing struct.
+#[tokio::test]
+async fn derives_are_told_apart_from_calls() {
+    let source = "#[derive(Clone, Nowhere)]\npub struct Desk { pub lamp: u8 }\npub fn kept() {}\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let file = "src/lib.rs";
+    let made = macros(&indexed, "method", file, "crate::Desk", "clone").await;
+    let made = made.expect("macros").made_by.expect("a derive");
+    assert_eq!(made.call, "derive(Clone) src/lib.rs:1");
+    assert!(made.edit.starts_with("A derive made it"), "{}", made.edit);
+    let missing = macros(&indexed, "struct", file, "crate", "Desk").await;
+    let missing = missing.expect("macros").missing.expect("a gap");
+    let expected = "derive(Nowhere) src/lib.rs:1: no `macro_rules!` with this name is in scope";
+    assert_eq!(reasons(&missing), set(&[expected]));
+
+    let ask = async |kind, module, name| {
+        let arguments = arguments(kind, file, module, name);
+        lookup(&indexed, &arguments).await.expect_err("not there")
+    };
+    let proof = "This does not prove";
+    let error = ask("struct", "crate", "Chair").await;
+    assert!(!error.contains(proof), "{error}");
+    let error = ask("method", "crate::Desk", "nowhere").await;
+    assert!(
+        error.contains(proof) && error.contains("derive(Nowhere)"),
+        "{error}"
+    );
 }

@@ -1,0 +1,293 @@
+//! The derives in `rustc/derives.rs` and `rustc/derives_rejected.rs`, and what rustc makes of them, which
+//! `rustc/make.sh` has saved. Compared is what this crate makes of an impl: see `wanted_impl`.
+
+use std::collections::{BTreeMap, HashMap};
+
+use ploke_mbe::{
+    BuiltinDerive, DeriveError, DeriveFault, DeriveInput, DeriveItem, DerivePath, Edition,
+    PackageIndex, Rules, Tokens,
+};
+use quote::ToTokens;
+use syn::punctuated::Punctuated;
+use syn::{Attribute, Fields, Item, Meta};
+
+fn read(name: &str) -> String {
+    let path = format!("{}/tests/rustc/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// The conditions of the test files.
+fn holds(condition: &Meta) -> bool {
+    match &*condition.to_token_stream().to_string().replace(' ', "") {
+        "all()" | "not(any())" => true,
+        "any()" => false,
+        other => panic!("`{other}` is unknown"),
+    }
+}
+
+fn is_active(attributes: &[Attribute]) -> bool {
+    let mut conditions = attributes.iter().filter(|it| it.path().is_ident("cfg"));
+    conditions.all(|it| holds(&it.parse_args().expect("a condition")))
+}
+
+/// Puts what a `cfg_attr` holds in its place, as the parser does before it reads an item.
+fn open_conditions(attributes: &mut Vec<Attribute>) {
+    let mut opened = Vec::new();
+    for attribute in attributes.drain(..) {
+        if !attribute.path().is_ident("cfg_attr") {
+            opened.push(attribute);
+            continue;
+        }
+        let parts = attribute.parse_args_with(Punctuated::<Meta, syn::Token![,]>::parse_terminated);
+        let mut parts = parts.expect("a list").into_iter();
+        if holds(&parts.next().expect("a condition")) {
+            let mut inner = parts.map(|meta| Attribute {
+                meta,
+                ..attribute.clone()
+            });
+            let mut inner = inner.by_ref().collect();
+            open_conditions(&mut inner);
+            opened.append(&mut inner);
+        }
+    }
+    *attributes = opened;
+}
+
+fn open_all(item: &mut Item) {
+    let open_fields = |fields: &mut Fields| {
+        for field in fields {
+            open_conditions(&mut field.attrs);
+        }
+    };
+    match item {
+        Item::Struct(item) => {
+            open_conditions(&mut item.attrs);
+            open_fields(&mut item.fields);
+        }
+        Item::Enum(item) => {
+            open_conditions(&mut item.attrs);
+            for variant in &mut item.variants {
+                open_conditions(&mut variant.attrs);
+                open_fields(&mut variant.fields);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn input(item: &Item) -> Option<DeriveInput<'_>> {
+    match item {
+        Item::Struct(item) => Some(DeriveInput::Struct(item)),
+        Item::Enum(item) => Some(DeriveInput::Enum(item)),
+        Item::Union(item) => Some(DeriveInput::Union(item)),
+        _ => None,
+    }
+}
+
+/// The impls for an item, or what is refused. Every path in the files means the derive of `std`.
+fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
+    open_all(&mut item);
+    let input = input(&item).expect("a type");
+    let paths = match DerivePath::all(input.attributes()) {
+        Ok(paths) => paths,
+        Err(error) => return vec![Err(error)],
+    };
+    let read = DeriveItem::read(input, &is_active);
+    let made = paths.iter().map(|path| {
+        let name = path.names.last().expect("a name");
+        let derive = BuiltinDerive::from_name(name).expect("built in");
+        let read = read.clone().and_then(|item| item.expand(derive));
+        read.map_err(|error| {
+            let at = error.at.or(Some(path.bytes.start));
+            DeriveError { at, ..error }
+        })
+    });
+    made.collect()
+}
+
+/// The text of an impl. What only the compiler uses is not made: two traits, the hidden method of `Eq`, the
+/// bodies, and attributes other than the one that says where the impl comes from.
+fn wanted_impl(mut item: syn::ItemImpl) -> Option<String> {
+    let trait_name = item.trait_.as_ref()?.1.segments.last()?.ident.to_string();
+    if ["StructuralPartialEq", "TrivialClone"].contains(&trait_name.as_str()) {
+        return None;
+    }
+    let is_mark = |it: &Attribute| it.path().is_ident("automatically_derived");
+    item.attrs.retain(is_mark);
+    item.items.retain_mut(|part| {
+        let syn::ImplItem::Fn(method) = part else {
+            panic!("a derive makes only methods");
+        };
+        method.attrs.clear();
+        method.block.stmts.clear();
+        method.sig.ident != "assert_fields_are_eq"
+    });
+    // rustc does not repeat `r#` where a name needs none.
+    Some(item.to_token_stream().to_string().replace("r#", ""))
+}
+
+/// The texts of the impls for each type, sorted, since rustc puts those of a later attribute first.
+type Impls = BTreeMap<String, Vec<String>>;
+
+fn add(impls: &mut Impls, item: syn::ItemImpl) {
+    let syn::Type::Path(on) = &*item.self_ty else {
+        panic!("a derive is on a named type");
+    };
+    let name = on.path.segments[0].ident.to_string();
+    if let Some(text) = wanted_impl(item) {
+        let texts = impls.entry(name).or_default();
+        texts.push(text);
+        texts.sort();
+    }
+}
+
+fn inner_items(item: Item) -> Vec<Item> {
+    match item {
+        Item::Mod(item) => item.content.expect("a body").1,
+        Item::Fn(item) => {
+            let items = item.block.stmts.into_iter().filter_map(|it| match it {
+                syn::Stmt::Item(item) => Some(item),
+                _ => None,
+            });
+            items.collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The impls that rustc has made, of these items and those in modules and functions.
+fn saved_impls(items: Vec<Item>, impls: &mut Impls) {
+    for item in items {
+        match item {
+            Item::Impl(item) => {
+                let is_derived = |it: &Attribute| it.path().is_ident("automatically_derived");
+                if item.attrs.iter().any(is_derived) {
+                    add(impls, item);
+                }
+            }
+            other => saved_impls(inner_items(other), impls),
+        }
+    }
+}
+
+/// All types that a text has or makes.
+fn types(text: &str, macros: &mut HashMap<String, Rules>) -> Vec<Item> {
+    let mut found = Vec::new();
+    let mut open = syn::parse_file(text).expect("Rust").items;
+    open.reverse();
+    while let Some(item) = open.pop() {
+        match item {
+            Item::Macro(item) => {
+                let tokens = Tokens::written(item.mac.tokens, text);
+                if let Some(name) = item.ident {
+                    let rules = Rules::new(tokens, Edition::E2024).expect("rules");
+                    macros.insert(name.to_string(), rules);
+                    continue;
+                }
+                let name = item.mac.path.segments[0].ident.to_string();
+                let made = macros[&name].expand(&tokens, PackageIndex(0));
+                found.extend(types(made.expect("a match").text(), macros));
+            }
+            Item::Mod(_) | Item::Fn(_) => open.extend(inner_items(item)),
+            item if input(&item).is_some() => found.push(item),
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn impls_are_those_of_rustc() {
+    let mut impls = Impls::new();
+    let mut made = 0;
+    for item in types(&read("derives.rs"), &mut HashMap::new()) {
+        for text in derive(item) {
+            let text = text.expect("an impl");
+            add(&mut impls, syn::parse_str(&text).expect("an impl"));
+            made += 1;
+        }
+    }
+    let text = read("derives.txt");
+    let expanded = text.splitn(3, '\n').nth(2).expect("after two lines");
+    let mut saved = Impls::new();
+    saved_impls(syn::parse_file(expanded).expect("Rust").items, &mut saved);
+
+    for (name, saved) in &saved {
+        assert_eq!(impls.get(name), Some(saved), "{name}");
+    }
+    let count: usize = saved.values().map(Vec::len).sum();
+    assert_eq!((impls.len(), made), (saved.len(), count));
+    assert_eq!(saved.len(), 55, "none was lost on the way");
+}
+
+/// What rustc says in place of this fault.
+fn message(fault: &DeriveFault) -> &'static str {
+    match fault {
+        DeriveFault::NoList => "malformed `derive` attribute",
+        DeriveFault::NoPath => "expected path to a trait, found literal",
+        DeriveFault::Arguments => "traits in `#[derive(...)]` don't accept",
+        DeriveFault::Union => "this trait cannot be derived for unions",
+        DeriveFault::PackedEnum => "the `repr(packed)` attribute cannot be used on enums",
+        DeriveFault::MacroInField => "`derive` cannot be used on items with type macros",
+        DeriveFault::NoDefault => "`#[derive(Default)]` on enum with no `#[default]`",
+        DeriveFault::TwoDefaults => "multiple declared defaults",
+        DeriveFault::DefaultFields | DeriveFault::DefaultPlace => {
+            "the `#[default]` attribute may only be used on unit enum variants"
+        }
+        DeriveFault::DefaultOpen => "default variant must be exhaustive",
+        DeriveFault::DefaultRepeated => "multiple `#[default]` attributes",
+        DeriveFault::DefaultArguments => "`#[default]` attribute does not accept a value",
+        other => panic!("not one of rustc's: {other}"),
+    }
+}
+
+#[test]
+fn what_rustc_refuses_is_refused_at_the_same_line() {
+    let text = read("derives_rejected.rs");
+    let mut refused = BTreeMap::new();
+    let mut accepted = 0;
+    for item in syn::parse_file(&text).expect("Rust").items {
+        if input(&item).is_none_or(|input| !DerivePath::has_some(input.attributes())) {
+            continue;
+        }
+        for made in derive(item) {
+            let Err(error) = made else {
+                accepted += 1;
+                continue;
+            };
+            let start = error.at.expect("a place");
+            let line = text[..start].matches('\n').count() + 1;
+            refused.insert(line, error.fault);
+        }
+    }
+    // `derives_rejected.rs:13:1: error[E0774]: message`
+    let saved = read("derives_rejected.txt");
+    let mut count = 0;
+    for error in saved.lines() {
+        let Some(error) = error.strip_prefix("derives_rejected.rs:") else {
+            continue;
+        };
+        // On another item than a type. The parser does not ask for a derive there.
+        if error.contains("may only be applied to") {
+            continue;
+        }
+        let line: usize = error.split(':').next().unwrap().parse().expect("a line");
+        let fault = refused.get(&line).unwrap_or_else(|| panic!("{error}"));
+        assert!(error.contains(message(fault)), "{fault:?}, but {error}");
+        count += 1;
+    }
+    assert_eq!((refused.len(), accepted), (count, 1), "{refused:#?}");
+}
+
+/// rustc accepts these, so nothing may be left out in silence.
+#[test]
+fn what_is_not_supported_is_an_error() {
+    let fault = |text: &str| {
+        let mut made = derive(syn::parse_str(text).expect("an item"));
+        made.pop().expect("a derive").expect_err("an error").fault
+    };
+    let made = fault("#[derive_const(Clone)] struct S;");
+    assert_eq!(made, DeriveFault::Const);
+    let made = fault("#[derive(Clone)] struct S<T>(T, [u8; { #[cfg(any())] {} 1 }]);");
+    assert_eq!(made, DeriveFault::ConditionInField);
+}

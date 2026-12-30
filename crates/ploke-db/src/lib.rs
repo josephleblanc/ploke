@@ -52,6 +52,6 @@ pub use result::typed_rows;
 pub use result::{CodeSnippet, QueryResult, ResultFormatter};
 pub use type_graph::{
     TypeContainmentEdge, TypeContainmentKind, TypeContextCandidate, TypeContextOptions,
-    TypeContextRelation, TypeContextSeed, TypeRelationKind, TypeTargetPath, TypeUseCoordinate,
-    TypeUseRole, TypeUseRoot,
+    TypeContextRelation, TypeContextSeed, TypeLinkGap, TypeRelationKind, TypeTargetPath,
+    TypeUseCoordinate, TypeUseRole, TypeUseRoot,
 };
