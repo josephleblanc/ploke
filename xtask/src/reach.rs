@@ -4,6 +4,7 @@
 //! provisional. How it is computed is in `docs/active/agents/2026-12-27_project-survey/design-check-reach.md`.
 
 mod against;
+mod binary;
 mod facts;
 mod limits;
 mod lists;
@@ -33,6 +34,7 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
        cargo xtask check-reach --programs [--ask-rustc]
        cargo xtask check-reach --mir <package>...
        cargo xtask check-reach --limits <package>...
+       cargo xtask check-reach --binary <package>... | --programs
 
   dir           a package or workspace, `.` if it is left out. Runs with no protected code, then with the list
   --json        writes all numbers, to compare two runs
@@ -41,7 +43,8 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --programs    runs the small programs with a known answer
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees
-  --limits      counts how many functions of these packages each kind of work could settle at most";
+  --limits      counts how many functions of these packages each kind of work could settle at most
+  --binary      judges the answers by the machine code of the programs of these packages. Needs `objdump`";
 
 struct Args {
     dir: PathBuf,
@@ -59,6 +62,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         Some("--limits") => {
             return limits::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?);
+        }
+        Some("--binary") => {
+            return binary::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?);
         }
         Some("--mir") => return mir::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?),
         _ => {}
