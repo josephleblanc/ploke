@@ -629,3 +629,9 @@ edition = "2021"
 pub mod inner { pub trait Wide { fn wide() { crate::door() } } impl Wide for u32 {} }
 pub use inner::Wide as _;
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== changes_the_folder
+--- src/main.rs
+use std::env; fn start() { door() }
+fn door() { println!("DOOR"); let _ = env::set_current_dir("/"); }
+fn main() { start() }

@@ -53,3 +53,4 @@ left_out_field_value	door	door; get; main; start
 module_named_str	door	main; start
 struct_named_u16	door	main; start
 trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start
+changes_the_folder	door	door; main; start

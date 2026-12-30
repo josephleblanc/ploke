@@ -113,6 +113,11 @@ std::process::ExitCode::exit_process
 std::process::abort
 std::intrinsics::abort
 
+# Not a loss by itself: every relative path in protected code leads to another place after it, so that code writes and starts what
+# it was not asked to. It is safe Rust.
+[changes the folder of the process]
+std::env::set_current_dir
+
 [network]
 std::net::TcpStream
 std::net::TcpListener
