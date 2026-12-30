@@ -8,6 +8,7 @@ use syn_parser::parser::nodes::{
 use syn_parser::parser::relations::TypeRelation;
 use syn_parser::parser::types::{GenericParamNode, TypeNode};
 use syn_parser::resolve::type_resolution_v2::{TypeRelationReport, resolve_types_of_trees};
+use syn_parser::resolve::unresolved::UnresolvedTypeSource;
 use syn_parser::{GraphAccess, ParsedCodeGraph};
 
 const EDITIONS: [&str; 2] = ["2015", "2021"];
@@ -82,8 +83,47 @@ impl Package {
                 param.kind.name().expect("a name")
             );
         }
+        for node in self.graph.traits() {
+            if let Some(found) = node.assoc_types.iter().find(|n| n.id.as_any() == target) {
+                return format!("{} of trait {}", found.name, node.name);
+            }
+        }
+        for node in self.graph.impls() {
+            if let Some(found) = node.assoc_types.iter().find(|n| n.id.as_any() == target) {
+                return format!("{} of impl", found.name);
+            }
+        }
         let item = self.graph.find_node_unique(target).expect("the target");
         format!("{:?} {}", item.kind(), item.name())
+    }
+
+    /// The links of the types whose path ends in `name` after something else, or their causes with a `-`.
+    fn associated(&self, name: &str) -> Vec<String> {
+        let is_meant = |id: AnyTypeId| match self.node(id) {
+            TypeNode::Named(node) => {
+                node.path.last().is_some_and(|last| last == name)
+                    && (node.path.len() > 1 || node.qualifier.is_some())
+            }
+            _ => false,
+        };
+        let mut found = Vec::new();
+        for report in &self.reports {
+            for relation in &report.relations {
+                if let TypeRelation::Ordinary { source, target } = relation
+                    && is_meant((*source).into())
+                {
+                    found.push(self.target_name(target.as_any()));
+                }
+            }
+            for missed in &report.unresolved {
+                if let UnresolvedTypeSource::Ordinary(source) = missed.source
+                    && is_meant(source.into())
+                {
+                    found.push(format!("-{}", missed.cause.label()));
+                }
+            }
+        }
+        found
     }
 
     /// What the types written as `path` are linked to.
@@ -149,6 +189,23 @@ mod self_type {
                    impl<T> Tr for T { fn f(self) -> Self { self } }\n";
         let expected = ["parameter T of impl"];
         assert_eq!(both(lib, |p| p.links(&["Self"])), [expected; 2]);
+    }
+
+    /// The type of the header is no item, so there is nothing to link to.
+    #[test]
+    fn header_without_a_name() {
+        for header in ["&'static u8", "[u8; 3]", "(u8, u16)"] {
+            let lib = format!(
+                "pub trait Tr {{ fn f(self) -> Self; }}\n\
+                 impl Tr for {header} {{ fn f(self) -> Self {{ self }} }}\n"
+            );
+            let found = both(&lib, |p| {
+                let mut causes = p.causes(&["Self"]);
+                causes.sort();
+                causes.join(", ")
+            });
+            assert_eq!(found, ["`Self` of a header, trait `Self`"; 2], "{header}");
+        }
     }
 
     #[test]
@@ -308,7 +365,7 @@ mod names {
         for text in uses {
             let lib = format!("{MODULE_T}{text}\n");
             let found = both(&lib, |p| links_or_causes(p, &["T", "Out"]));
-            assert_eq!(found, [["needs types"]; 2], "{text}");
+            assert_eq!(found, [["Out of trait Tr"]; 2], "{text}");
         }
     }
 
@@ -441,10 +498,8 @@ mod names {
     #[test]
     fn qualified_name() {
         let lib = "pub trait Tr { type Out; }\npub fn f<T: Tr, Out>(_: <T>::Out, _: T) {}\n";
-        let found = both(lib, |p| {
-            (p.links(&["Out"]).len(), p.causes(&["Out"]).join(","))
-        });
-        assert_eq!(found, EDITIONS.map(|_| (0, "needs types".to_string())));
+        let found = both(lib, |p| p.links(&["Out"]));
+        assert_eq!(found, [["Out of trait Tr"]; 2]);
     }
 }
 
@@ -453,4 +508,163 @@ mod names {
 fn extern_crate_makes_no_type() {
     let found = both("extern crate core;\n", |p| p.graph.type_graph().len());
     assert_eq!(found, [0; 2]);
+}
+
+/// `T::Out`, `Self::Out` and `<T as Tr>::Out`, which rustc looks up in the traits that are asked of `T`.
+mod associated_types {
+    use super::*;
+
+    /// What rustc says of `Out` in the last line of each text.
+    fn check(cases: &[(&str, &str)]) {
+        for &(text, expected) in cases {
+            let found = both(text, |p| {
+                let mut found = p.associated("Out");
+                found.sort();
+                found.join(", ")
+            });
+            assert_eq!(found, [expected; 2], "{text}");
+        }
+    }
+
+    #[test]
+    fn of_a_parameter() {
+        check(&[
+            (
+                "pub trait Tr { type Out; }\npub fn f<T: Tr>(_: T::Out) {}",
+                "Out of trait Tr",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub fn f<T>(_: T::Out) where T: Tr {}",
+                "Out of trait Tr",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub fn f<T>(_: <T>::Out) where T: Tr {}",
+                "Out of trait Tr",
+            ),
+            // The bound is on the impl, or on the method only.
+            (
+                "pub trait Tr { type Out; }\npub struct S<T>(T);\nimpl<T: Tr> S<T> { pub fn m(_: T::Out) {} }",
+                "Out of trait Tr",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub struct S<T>(T);\nimpl<T> S<T> { pub fn m(_: T::Out) where T: Tr {} }",
+                "Out of trait Tr",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub trait Q<T: Tr> { const C: Option<T::Out>; }",
+                "Out of trait Tr",
+            ),
+            // Another trait of the bounds has other types.
+            (
+                "pub trait Tr { type Out; }\npub trait No { type Other; }\npub fn f<T: No + Clone + Tr>(_: T::Out) {}",
+                "Out of trait Tr",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn of_a_supertrait() {
+        let traits = "pub mod m { pub trait Top { type Out; } pub trait Mid: Top {} }\n\
+                      pub trait Low where Self: m::Mid {}\n";
+        for text in [
+            "pub fn f<T: Low>(_: T::Out) {}",
+            "pub fn f<T: m::Mid>(_: T::Out) {}",
+            "pub trait Q: Low { fn m(_: Self::Out); }",
+            "pub trait Q { fn m(_: Self::Out) where Self: Low; }",
+            "pub struct S<T>(T);\nimpl<T: m::Mid> S<T> { pub fn m(_: T::Out) {} }",
+        ] {
+            check(&[(&format!("{traits}{text}"), "Out of trait Top")]);
+        }
+    }
+
+    /// In an impl it is what the impl gives, also for a trait of another package.
+    #[test]
+    fn of_self_in_an_impl() {
+        check(&[
+            (
+                "pub struct S;\nimpl Iterator for S { type Item = u8; type Out = u8; fn next(&mut self) -> Option<Self::Out> { None } }",
+                "Out of impl",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub trait Low: Tr { fn f(_: Self::Out); }\n\
+                 impl<T: Tr> Low for T { fn f(_: Self::Out) {} }",
+                "Out of trait Tr, Out of trait Tr",
+            ),
+            // Only the trait of the impl counts, not what is asked of the type.
+            (
+                "pub trait Tr { type Out; }\npub trait No {}\nimpl<T: Tr> No for T { const C: Option<Self::Out> = None; }",
+                "-no such associated type",
+            ),
+            (
+                "pub trait Tr { type Out; }\nimpl<T: Tr> Drop for T { const C: Option<Self::Out> = None; }",
+                "-trait without link",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn of_a_named_trait() {
+        check(&[
+            (
+                "pub trait Tr { type Out; }\npub fn f<T: Tr>(_: <T as Tr>::Out) {}",
+                "Out of trait Tr",
+            ),
+            (
+                "pub trait Tr { type Out; }\npub fn f(_: <Vec<u8> as Tr>::Out) {}",
+                "Out of trait Tr",
+            ),
+            // E0576 in rustc: a supertrait does not count here.
+            (
+                "pub trait Tr { type Out; }\npub trait Low: Tr {}\npub fn f<T: Low>(_: <T as Low>::Out) {}",
+                "-no such associated type",
+            ),
+            (
+                "pub fn f<T: Iterator>(_: <T as Iterator>::Out) {}",
+                "-trait without link",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn without_a_link() {
+        check(&[
+            // `Iterator` and `Clone` are in `std`.
+            (
+                "pub trait No {}\npub fn f<T: Iterator + No>(_: T::Out) {}",
+                "-trait without link",
+            ),
+            (
+                "pub trait No {}\npub fn f<T: No>(_: T::Out) {}",
+                "-no such associated type",
+            ),
+            // `?Tr` asks for nothing.
+            (
+                "pub trait Tr { type Out; }\npub fn f<T: ?Tr>(_: T::Out) {}",
+                "-no such associated type",
+            ),
+            // E0221 in rustc
+            (
+                "pub trait A { type Out; }\npub trait B { type Out; }\npub fn f<T: A + B>(_: T::Out) {}",
+                "-several candidates",
+            ),
+            // E0223 in rustc
+            ("pub fn f(_: <Vec<u8>>::Out) {}", "-needs types"),
+            (
+                "pub trait Tr { type Out; }\npub fn f<T: Tr>(_: T::A::Out) {}",
+                "-needs types",
+            ),
+        ]);
+    }
+
+    /// The bounds of a trait of the library mean what they mean there, not in the test that uses it.
+    #[test]
+    fn of_a_trait_in_the_library() {
+        let lib = "pub mod inner { pub trait Real { type Out; } }\nuse inner::Real as Top;\npub trait Low: Top {}\n";
+        let main = "use parts::Low;\npub trait Top { type Out; }\nfn f<T: Low>(_: T::Out) {}\nfn main() {}\n";
+        let found = EDITIONS.map(|edition| {
+            let files = [("src/lib.rs", lib), ("src/main.rs", main)];
+            Package::parse(edition, &files).associated("Out")
+        });
+        assert_eq!(found, [["Out of trait Real"]; 2]);
+    }
 }

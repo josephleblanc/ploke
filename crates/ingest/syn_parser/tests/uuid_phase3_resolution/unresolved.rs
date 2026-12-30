@@ -79,7 +79,7 @@ use made::Made;
 use other_crate::Thing;
 use test_tool::Tool;
 use plain::Real;
-use plain::Pick::One;
+use plain::Pick::Two;
 use plain::Absent;
 use tree::branch;
 pub use std::fmt::Debug;
@@ -91,12 +91,14 @@ pub struct Uses<T: Shape + Clone + Debug> {
     built_in: u8,
     prelude: Option<Thing>,
     projection: T::Unit,
+    of_a_missing_trait: T::Item,
     made: Made,
     function: plain::act,
     nothing: Nowhere,
 }
 pub struct Sized<const N: usize>;
 pub fn sized<const N: usize>(_: Sized<N>) {}
+pub fn other<T: Shape>(_: T::Other) {}
 "#;
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
     let expected = [
@@ -107,8 +109,8 @@ pub fn sized<const N: usize>(_: Sized<N>) {}
         ("Nowhere", "not found"),
         ("Option", "other crate"),
         ("Self", "trait `Self`"),
-        ("Self::Unit", "needs types"),
-        ("T::Unit", "needs types"),
+        ("T::Item", "trait without link"),
+        ("T::Other", "no such associated type"),
         ("Thing", "other crate"),
         ("plain::act", "other kind"),
         ("u8", "builtin"),
@@ -116,7 +118,7 @@ pub fn sized<const N: usize>(_: Sized<N>) {}
         ("use made::Made", "macro?"),
         ("use other_crate::Thing", "other crate"),
         ("use plain::Absent", "not found"),
-        ("use plain::Pick::One", "inside item"),
+        ("use plain::Pick::Two", "inside item"),
         ("use std::fmt::Debug", "other crate"),
         ("use test_tool::Tool", "other crate"),
     ];

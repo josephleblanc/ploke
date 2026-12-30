@@ -133,13 +133,13 @@ impl<'a> ModuleNames<'a> {
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
                 for binding in place.lookup_beside(name, *namespace, user, open)? {
-                    if let PrimaryNodeId::Import(id) = binding.id
+                    if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
                         && binding.items.is_empty()
                     {
                         found.extend(self.ends_of(id, open)?);
                     }
                     inner = inner.or(binding.items.iter().find_map(|(names, id)| match id {
-                        PrimaryNodeId::Module(id) => Some(names.at(*id)),
+                        Importable::Item(PrimaryNodeId::Module(id)) => Some(names.at(*id)),
                         _ => None,
                     }));
                 }
@@ -202,7 +202,7 @@ impl<'a> ModuleNames<'a> {
         let mut found = Vec::new();
         let sources = names.sources_of(id);
         for source in &sources {
-            if let PrimaryNodeId::Import(source) = source {
+            if let Importable::Item(PrimaryNodeId::Import(source)) = source {
                 found.extend(names.ends_of(*source, open)?);
             }
         }
@@ -349,7 +349,9 @@ impl<'a> ModuleNames<'a> {
                     is_outside |= binding.items.is_empty();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
-                        let items = binding.items.iter().map(|(names, id)| names.defined(*id));
+                        // Variants are not listed yet: `pub use Mode::Off;`
+                        let items = binding.items.iter();
+                        let items = items.filter_map(|(names, id)| Some(names.defined(id.item()?)));
                         let targets = offered.entry(name.to_string()).or_default();
                         targets.extend(items.map(|item| in_namespace(namespace, item)));
                     }

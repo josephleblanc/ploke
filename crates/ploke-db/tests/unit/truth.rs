@@ -97,6 +97,7 @@ impl Stored {
             "field",
             "variant",
             "generic_type",
+            "assoc_type",
         ];
         for kind in kinds {
             let mut rows = self.0.of(kind).iter();
@@ -423,7 +424,7 @@ pub fn direct(module: T::Out) {}
 "#;
     for edition in EDITIONS {
         let stored = Stored::library(edition, source);
-        assert_eq!(stored.param("under", "T::Out"), [""; 0]);
+        assert_eq!(stored.param("under", "T::Out"), ["assoc_type Out"]);
         assert_eq!(stored.param("module", "T::Out"), ["struct Out"]);
     }
 }
