@@ -200,7 +200,7 @@ Written code without tests, 35,009 pieces of all 30 members:
 | ... with reason `unsafe` | 6 | 1,018 |
 
 - **Nothing more is clear.** `package` was the only reason of 15 pieces. Behind it stand unknown types: of the 5,246 pieces that had it (derived ones counted here), 5,190 have `drop` now, 5,126 `method`, 5,041 `coercion`. From our code only 1,690 pieces in 71 packages are reached, since the way ends at the first method call. So this pays after types are known, and is needed then.
-- **The new "forbidden" are nearly all one question for the list.** Of 822 such pieces (derived ones counted here) 794 have only the kind "foreign code": 450 end at `transmute` (`log::max_level`, `uuid::new_v4`, `syn`), 343 at `libc::sysconf` (`dirs::home_dir`). A rule for our own code does not fit the inside of packages.
+- **The new "forbidden" are nearly all one question for the list.** Of 821 such pieces (derived ones counted here) 794 have only the kind "foreign code": 450 end at `transmute` (`log::max_level`, `uuid::new_v4`, `syn`), 343 at `libc::sysconf` (`dirs::home_dir`). A rule for our own code does not fit the inside of packages.
 - **`use unread::*`:** 2,011 places had such an alternative. Reading alone leaves 1,849: ploke does not take a feature as surely off, so `rayon` "may" have a `Some`. With the features taken as certain, which is what B brings, 415 are left, most of them from `syn_parser`, `serde` (its derives) and `eframe` (not in this build).
 - **`Type::f` of a package** (`DataValue::from`) leads to the trait now, and waits for types.
 - **`NotLoaded`:** 5,036 places, then 1,244. 1,080 of these are `$crate` in a macro of `tracing-core`, which our package does not name as a dependency. The path has a name, and would need the package.
@@ -211,7 +211,8 @@ They do nothing while packages are not read. The numbers above are without the f
 
 1. The list names functions of packages (`tokio::spawn`), and is only compared with names that lead outside. Once `tokio` is read, 328 pieces went from "forbidden" or "allowed" to "can't tell".
 2. A type named `str` or `bool` in any package makes these names doubtful in all. It is so in 9 packages.
-3. `is_doubtful` (repair 2 in the gaps doc) doubts `impl ValueSet<'_>`: the 1,800 above.
+
+The rise of `doubtful-link` is not such a fault: 3,705 of its places are `new` and `len` in macros of `tracing`, which has them in `impl<const N: usize> FieldName<N>` and `impl FieldName<0>`. Which impl is meant depends on the arguments, and `check-reach` is right to doubt that until it knows them.
 
 ### Three ways, no choice yet
 
