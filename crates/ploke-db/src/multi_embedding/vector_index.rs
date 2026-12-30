@@ -13,10 +13,50 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
+use ploke_core::embeddings::EmbeddingSet;
 use uuid::Uuid;
 
 use crate::database::{HNSW_SUFFIX, to_uuid};
+use crate::multi_embedding::schema::EmbeddingSetExt;
 use crate::{Database, DbError};
+
+/// The items with the `k` vectors nearest to `query`, and their distances. All items of equal vectors are among them.
+///
+/// Every current vector is compared, and the index is not used. A link of Cozo's index leads one way only, and when a vector is
+/// removed, those that hung on it are not joined. So a search may never reach a part of it (`vector-index-wren.md`).
+pub(crate) fn nearest_items(
+    db: &Db<MemStorage>,
+    set: &EmbeddingSet,
+    query: DataValue,
+    k: usize,
+    radius: Option<f64>,
+) -> Result<Vec<(Uuid, f64)>, DbError> {
+    let script = format!(
+        "?[node_id, distance] := query = vec($query),
+            *{}{{ node_id, vector, embedding_set_id: $set_id @ 'NOW' }},
+            distance = l2_dist(vector, query)",
+        set.rel_name
+    );
+    let set_id = DataValue::from(set.hash_id().into_inner() as i64);
+    let params = [("query".to_string(), query), ("set_id".to_string(), set_id)];
+    let rows = db.run_script(&script, params.into(), ScriptMutability::Immutable)?;
+    let of_row = |row: &Vec<DataValue>| {
+        let distance = row[1].get_float();
+        let distance = distance.ok_or_else(|| DbError::Cozo(format!("no distance: {row:?}")))?;
+        Ok((to_uuid(&row[0])?, distance))
+    };
+    let items = rows.rows.iter().map(of_row);
+    let mut items = items.collect::<Result<Vec<_>, DbError>>()?;
+    items.retain(|(_, distance)| radius.is_none_or(|radius| *distance <= radius));
+
+    let mut distances: Vec<f64> = items.iter().map(|(_, distance)| *distance).collect();
+    distances.sort_by(f64::total_cmp);
+    distances.dedup();
+    distances.truncate(k);
+    let farthest = distances.last().copied();
+    items.retain(|(_, distance)| farthest.is_some_and(|farthest| *distance <= farthest));
+    Ok(items)
+}
 
 /// The end of the name of the table with the vectors, over which the index is made.
 pub(crate) const DISTINCT_SUFFIX: &str = "_distinct";
@@ -278,25 +318,14 @@ impl<'a> VectorIndex<'a> {
         )
     }
 
-    /// The rule `rule[node_id, distance]`: the items with the `$k` vectors nearest to `$vector_query`. `more` are
-    /// further settings of the search, each with a comma after it.
-    pub(crate) fn rule_of_nearest(&self, rule: &str, more: &str) -> String {
-        self.search_rule(rule, "query = vec($vector_query)", more)
-    }
-
-    /// The same for each vector of the index in place of `$vector_query`.
+    /// The rule `rule[node_id, distance]`: for each vector of the index, the items with the `$k` vectors that the index gives
+    /// for it. `more` are further settings of the search, each with a comma after it.
     pub(crate) fn rule_of_neighbors(&self, rule: &str, more: &str) -> String {
-        let each = format!("*{}{DISTINCT_SUFFIX}{{ vector: query }}", self.table);
-        self.search_rule(rule, &each, more)
-    }
-
-    /// Only the vector that an item has now counts, so nothing is found by an old one if a write went past the index.
-    fn search_rule(&self, rule: &str, query: &str, more: &str) -> String {
         let table = self.table;
         format!(
             r#"
 {rule}[node_id, distance] :=
-    {query},
+    *{table}{DISTINCT_SUFFIX}{{ vector: query }},
     ~{table}{DISTINCT_SUFFIX}{HNSW_SUFFIX}{{ vector_id, vector |
         query: query,
         k: $k,
@@ -314,10 +343,7 @@ impl<'a> VectorIndex<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::multi_embedding::{
-        db_ext::EmbeddingExt, hnsw_ext::HnswExt, schema::EmbeddingSetExt,
-    };
-    use ploke_core::embeddings::EmbeddingSet;
+    use crate::multi_embedding::{db_ext::EmbeddingExt, hnsw_ext::HnswExt};
 
     /// The index holds what the current embeddings give, whichever way it came about.
     pub(crate) fn assert_index_follows(db: &Database, set: &EmbeddingSet, step: &str) {
