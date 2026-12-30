@@ -16,12 +16,15 @@ define_schema!(MacroCallSchema {
     derives_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
-    // Its bytes in the `made_text` of that call. Null if it is written in the file.
+    // Its bytes in the `made_text` of that call if that is an `include!`, and null for all others: they are not needed to
+    // find the line that an item in such a file comes from.
     outer_span: "[Int; 2]?",
     // The definition that the name means here.
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
     macro_package: "String?",
+    // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
+    included_path: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
@@ -29,12 +32,6 @@ define_schema!(MacroCallSchema {
     made_text: "String?",
     // Which bytes of `made_text` stand in the call that is written in the file: `[made, made, file, file]`.
     written: "[[Int; 4]]",
-    // The file that an `include!` brings: `made_text` is its text. Null for every other call.
-    included_file: "String?",
-    // Whether the build script wrote that file. An edit of it would be lost.
-    is_built: "Bool",
-    // The first byte in `made_text` of each line of that file, and the number of the line: `[made, line]`.
-    included_lines: "[[Int; 2]]",
     // The items in `item_of_call` with this call, and the calls with it as `outer_id`.
     item_ids: "[Uuid]",
     inner_ids: "[Uuid]",
@@ -73,4 +70,17 @@ define_schema!(UsedMacroSchema {
     file_path: "String",
     file_hash: "Bytes",
     call_ids: "[Uuid]",
+});
+
+// The files that `include!` brought into a crate, and their hashes. The crate comes first, as in `used_macro`. Discovery
+// does not find them, as their paths are known only when the calls are expanded.
+define_schema!(IncludedFileSchema {
+    "included_file" keyed_by [namespace, file_path],
+    namespace: "Uuid",
+    file_path: "String",
+    // Null if there was no such file.
+    file_hash: "Bytes?",
+    // The text of the file has its tokens only when it is a `made_text`. For each line with tokens, the first byte there
+    // and the number of the line: `[made, line]`.
+    lines: "[[Int; 2]]",
 });

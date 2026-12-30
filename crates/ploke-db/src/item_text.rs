@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
 use ploke_core::{
@@ -12,6 +12,7 @@ use ploke_core::{
 use uuid::Uuid;
 
 use crate::database::{to_usize, to_uuid};
+use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 use crate::result::{Row, get_pos};
 use crate::{DbError, NodeType, QueryResult, TypedEmbedData};
 
@@ -176,7 +177,7 @@ wanted[id] <- $ids
 
     let starts = places.iter().map(|row| {
         let (start, end) = two_numbers(&row[2])?;
-        Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, start..end)))
+        Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, Some(start..end))))
     });
     let mut included = included_texts(db, starts.collect::<Result<_, DbError>>()?)?;
 
@@ -210,50 +211,56 @@ pub struct IncludedText {
 }
 
 /// What a file that is brought has at some places of made texts. A place is given as a call and bytes in what
-/// it made. If a call in the file made that text, it is this call.
+/// it made, which can be missing if that call is not the `include!`: see `macro_call.outer_span`. If a call in the file made that text, it is this call.
 pub(crate) fn included_texts(
     db: &Db<MemStorage>,
-    mut places: BTreeMap<Uuid, (Uuid, Range<usize>)>,
+    mut places: BTreeMap<Uuid, (Uuid, Option<Range<usize>>)>,
 ) -> Result<BTreeMap<Uuid, IncludedText>, DbError> {
     let mut found = BTreeMap::new();
-    // From call to call up to the file: `outer_span` is where a call stands in the text that `outer_id` made
+    // From call to call up to the file
     while !places.is_empty() {
         let calls: BTreeSet<_> = places.values().map(|(call, _)| *call).collect();
         let rows = rows_of(
             db,
             r#"
 wanted[id] <- $ids
-?[id, outer_id, outer_span, included_file, is_built, made_text, lines] := wanted[id],
-    *macro_call{ id, outer_id, outer_span, included_file, is_built, made_text: text, included_lines: lines @ 'NOW' },
-    made_text = if(is_null(included_file), null, text)
+?[id, outer_id, outer_span, included_path, made_text] := wanted[id],
+    *macro_call{ id, outer_id, outer_span, included_path, made_text: text @ 'NOW' },
+    made_text = if(is_null(included_path), null, text)
 "#,
             calls.into_iter(),
         )?;
         let rows = rows.iter().map(|row| Ok((to_uuid(&row[0])?, row)));
         let rows = rows.collect::<Result<HashMap<_, _>, DbError>>()?;
+        let brought = rows.iter().filter(|(_, row)| row[3] != DataValue::Null);
+        let files = included_files(db, brought.map(|(call, _)| *call).collect())?;
         let mut above = BTreeMap::new();
         for (item, (call, bytes)) in places {
             let row = rows
                 .get(&call)
                 .ok_or_else(|| DbError::QueryExecution(format!("there is no macro call {call}")))?;
-            if let Some(file) = row[3].get_str() {
-                let all = row[5].get_str().unwrap_or_default();
-                let line = line_at(&row[6], bytes.start)?;
-                let (Some(line), Some(text)) = (line, all.get(bytes.clone())) else {
+            if let Some(path) = row[3].get_str() {
+                let all = row[4].get_str().unwrap_or_default();
+                let text = bytes.clone().and_then(|bytes| all.get(bytes));
+                let file = files.get(&call);
+                let line = match (file, &bytes) {
+                    (Some(file), Some(bytes)) => line_at(&file.lines, bytes.start)?,
+                    _ => None,
+                };
+                let (Some(file), Some(line), Some(text)) = (file, line, text) else {
                     return Err(DbError::QueryExecution(format!(
-                        "`{file}` has no bytes {bytes:?}"
+                        "`{path}` has no bytes {bytes:?} of the call {call}"
                     )));
                 };
                 let place = IncludedPlace {
-                    file_path: PathBuf::from(file),
+                    file_path: PathBuf::from(path),
                     line,
-                    is_built: row[4].get_bool().unwrap_or_default(),
+                    is_built: file.is_built,
                 };
                 let text = text.to_string();
                 found.insert(item, IncludedText { place, text });
             } else if row[1] != DataValue::Null {
-                let (start, end) = two_numbers(&row[2])?;
-                above.insert(item, (to_uuid(&row[1])?, start..end));
+                above.insert(item, (to_uuid(&row[1])?, bytes_of(&row[2])?));
             }
         }
         places = above;
@@ -261,7 +268,53 @@ wanted[id] <- $ids
     Ok(found)
 }
 
-/// The line of the file that a byte of the made text is from. `lines` is `macro_call.included_lines`.
+struct IncludedFile {
+    /// `included_file.lines`
+    lines: DataValue,
+    is_built: bool,
+}
+
+/// The files that these calls of `include!` bring.
+fn included_files(
+    db: &Db<MemStorage>,
+    calls: BTreeSet<Uuid>,
+) -> Result<HashMap<Uuid, IncludedFile>, DbError> {
+    if calls.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let script = format!(
+        r#"
+asked[id, owner, path] := given[id], *macro_call{{ id, owner_id: owner, included_path: path @ 'NOW' }}
+given[id] <- $ids
+wanted[owner] := asked[_, owner, _]
+{ABOVE_WANTED_RULES}
+file_of[owner, file] := wanted[owner], *file_mod{{ owner_id: owner @ 'NOW' }}, file = owner
+file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }}
+in_package[id, path, namespace] := asked[id, owner, path], file_of[owner, file],
+    *file_mod{{ owner_id: file, namespace @ 'NOW' }}
+folder_of[namespace, collect(folder)] := in_package[_, _, namespace],
+    *build_script{{ id: namespace, out_dir: folder @ 'NOW' }}, !is_null(folder)
+folders[namespace, all] := folder_of[namespace, all]
+folders[namespace, all] := in_package[_, _, namespace], not folder_of[namespace, _], all = []
+?[id, path, lines, all] := in_package[id, path, namespace], folders[namespace, all],
+    *included_file{{ namespace, file_path: path, lines @ 'NOW' }}
+{COMPUTE_ONCE}
+"#
+    );
+    let rows = rows_of(db, &script, calls.into_iter())?;
+    let rows = rows.iter().map(|row| {
+        let path = Path::new(row[1].get_str().unwrap_or_default());
+        let mut folders = row[3].get_slice().unwrap_or_default().iter();
+        let file = IncludedFile {
+            lines: row[2].clone(),
+            is_built: folders.any(|folder| folder.get_str().is_some_and(|it| path.starts_with(it))),
+        };
+        Ok((to_uuid(&row[0])?, file))
+    });
+    rows.collect()
+}
+
+/// The line of the file that a byte of the made text is from. `lines` is `included_file.lines`.
 fn line_at(lines: &DataValue, byte: usize) -> Result<Option<usize>, DbError> {
     let mut found = None;
     for line in lines.get_slice().unwrap_or_default() {
@@ -299,6 +352,14 @@ fn rows_of(
     db.run_script(script, params, ScriptMutability::Immutable)
         .map(|result| result.rows)
         .map_err(DbError::from)
+}
+
+/// `None` if it is null.
+pub(crate) fn bytes_of(span: &DataValue) -> Result<Option<Range<usize>>, DbError> {
+    if *span == DataValue::Null {
+        return Ok(None);
+    }
+    two_numbers(span).map(|(start, end)| Some(start..end))
 }
 
 pub(crate) fn two_numbers(span: &DataValue) -> Result<(usize, usize), DbError> {

@@ -18,12 +18,11 @@ use crate::{
     utils::path_scoping,
 };
 use ploke_core::{
-    PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData, file_hash::FileHash,
-    rag_types::ApplyCodeEditResult,
+    PROJECT_NAMESPACE_UUID, TrackingHash, WriteSnippetData, rag_types::ApplyCodeEditResult,
 };
 use ploke_db::macro_calls::ContainerName;
 
-use super::macro_info::{self, InCall};
+use super::macro_info::why_no_container;
 use super::{Ctx, Tool};
 
 pub struct InsertRustItem;
@@ -213,9 +212,8 @@ async fn plan_insert_edit(
             })
         })
     };
-    let in_call = async |canon: &str, path: &[String], name: ContainerName<'_>| {
-        let file = (abs_path, expected_file_hash);
-        container_in_call(state, root, file, canon, path, name).await
+    let not_found = async |canon: &str, path: &[String], name: ContainerName<'_>| {
+        no_container(state, root, abs_path, canon, path, name).await
     };
     let (start_byte, replacement) = match params.container_kind {
         InsertRustContainerKind::File => plan_file_scope_insert(&content, &params.code),
@@ -226,7 +224,7 @@ async fn plan_insert_edit(
             let found = find_inline_module_span(&parse()?.items, &target_modules);
             let module = match found {
                 Some(module) => module,
-                None => in_call(canon, &segments, ContainerName::Module).await?,
+                None => return Err(not_found(canon, &segments, ContainerName::Module).await?),
             };
             plan_braced_container_insert(&content, module, &params.code)?
         }
@@ -238,7 +236,7 @@ async fn plan_insert_edit(
             let span = match matches.is_empty() {
                 true => {
                     let around = &segments[..segments.len() - 1];
-                    in_call(canon, around, ContainerName::Trait(trait_name)).await?
+                    return Err(not_found(canon, around, ContainerName::Trait(trait_name)).await?);
                 }
                 false => single_container_match("trait", canon, abs_path, matches)?,
             };
@@ -252,7 +250,7 @@ async fn plan_insert_edit(
             let span = match matches.is_empty() {
                 true => {
                     let around = &segments[..segments.len() - 1];
-                    in_call(canon, around, ContainerName::Impl(owner_name)).await?
+                    return Err(not_found(canon, around, ContainerName::Impl(owner_name)).await?);
                 }
                 false => single_container_match("inherent impl", canon, abs_path, matches)?,
             };
@@ -272,40 +270,27 @@ async fn plan_insert_edit(
     })
 }
 
-/// A container that is not among the items that the file shows. It can stand in a macro call.
-async fn container_in_call(
+/// For a container that is not among the items that the file shows.
+async fn no_container(
     state: &AppState,
     root: &Path,
-    file: (&Path, FileHash),
+    file: &Path,
     canon: &str,
     path: &[String],
     name: ContainerName<'_>,
-) -> Result<ContainerSpan, ploke_error::Error> {
+) -> Result<ploke_error::Error, ploke_error::Error> {
     let label = match name {
         ContainerName::Module => "inline module",
         ContainerName::Trait(_) => "trait",
         ContainerName::Impl(_) => "inherent impl",
     };
-    let not_found = |why: String| {
-        ploke_error::Error::Domain(ploke_error::DomainError::Ui {
-            message: format!(
-                "No {label} container found for {canon} in {}{why}",
-                file.0.display()
-            ),
-        })
-    };
-    match macro_info::container_in_call(state, root, file, path, name).await? {
-        InCall::Written(places) => {
-            let spans = places.into_iter().map(|place| ContainerSpan {
-                start: place.start,
-                end: place.end,
-            });
-            single_container_match(label, canon, file.0, spans.collect())
-        }
-        InCall::Made(why) => Err(not_found(format!(": {why}"))),
-        InCall::Nowhere(missing) if missing.is_empty() => Err(not_found(String::new())),
-        InCall::Nowhere(missing) => Err(not_found(format!(".{missing}"))),
-    }
+    let why = why_no_container(state, root, file, path, name).await?;
+    Ok(ploke_error::Error::Domain(ploke_error::DomainError::Ui {
+        message: format!(
+            "No {label} container found for {canon} in {}{why}",
+            file.display()
+        ),
+    }))
 }
 
 fn validate_params(params: &InsertRustItemParams<'_>) -> Result<(), ToolInvocationError> {

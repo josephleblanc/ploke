@@ -32,8 +32,8 @@ use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ImportKind, IncludedFile, ItemSpan, MacroCallNodeId,
-    MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
+    CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
+    ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -133,7 +133,7 @@ pub(crate) struct MadeText {
     pub(crate) level: usize,
     is_derived: bool,
     /// The file that this is, or is in, if `include!` has brought it.
-    included: Option<Arc<IncludedFile>>,
+    included: Option<Arc<ReadFile>>,
 }
 
 /// What a call gives before it is visited.
@@ -142,7 +142,7 @@ struct Made {
     /// What stands in the brackets of the call.
     argument: Tokens,
     /// The file, if it is an `include!`.
-    included: Option<Arc<IncludedFile>>,
+    included: Option<Arc<ReadFile>>,
 }
 
 /// A step in the text of a file.
@@ -1484,33 +1484,31 @@ impl Walk {
     fn include(
         &self,
         call: &Call,
-        file: &OpenFile,
+        file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
     ) -> Result<Option<Made>, CallGap> {
         let from = match &call.source {
-            Source::Made(made) => made
-                .included
-                .as_ref()
-                .map(|found| found.file.path.as_path()),
+            Source::Made(made) => made.included.as_ref().map(|found| found.path.as_path()),
             Source::File(_) => None,
         };
         let from = from.unwrap_or(file.path());
         let argument = call.source.text(call.argument.clone());
-        let (path, text) = include::read(argument, from, rules.package)?;
+        let path = include::file(argument, from, rules.package)?;
+        let (included, text) = include::read(path.clone());
+        file.state.code_graph.macro_calls[call.index].included = Some(included);
+        let text = text?;
         if rules.as_dependency.is_some() && !names.has_declaration(&text) {
             return Ok(None);
         }
         let tokens = Tokens::lex(&text, 0..text.len());
         let tokens = tokens.map_err(|error| CallGap::Items(error.to_string()))?;
-        let out_dir = rules.package.variable("OUT_DIR").ok().flatten();
-        let included = IncludedFile {
-            is_built: out_dir.is_some_and(|folder| path.starts_with(folder)),
-            lines: lines_of(&tokens, &text),
-            file: ReadFile {
-                hash: FileHash::from_bytes(text.as_bytes()),
-                path,
-            },
+        if let Some(included) = &mut file.state.code_graph.macro_calls[call.index].included {
+            included.lines = lines_of(&tokens, &text);
+        }
+        let included = ReadFile {
+            hash: FileHash::from_bytes(text.as_bytes()),
+            path,
         };
         Ok(Some(Made {
             tokens: tokens.without_origins(),
@@ -1656,7 +1654,7 @@ fn visit_made(
     let around = text
         .included
         .as_ref()
-        .map(|included| std::mem::replace(&mut file.state.file, Arc::new(included.file.clone())));
+        .map(|included| std::mem::replace(&mut file.state.file, included.clone()));
     let visited = visit_made_items(file, text.tokens.text(), place, rules.package);
     if let Some(around) = around {
         file.state.file = around;
@@ -1683,25 +1681,12 @@ impl OpenFile {
         let Source::Made(made) = &self.state.source else {
             return;
         };
-        let brings = made_by_include(made);
-        if self.state.restated.has_made || brings.is_some() {
-            let recorded = &mut self.state.code_graph.macro_calls[made.index];
+        let recorded = &mut self.state.code_graph.macro_calls[made.index];
+        if self.state.restated.has_made || recorded.included.is_some() {
             recorded.made_text = Some(made.tokens.text().to_string());
             recorded.written = pieces_of(made);
-            recorded.included = brings.map(|included| (**included).clone());
         }
     }
-}
-
-/// The file, if this is the whole of it and not what a call in it made.
-fn made_by_include(text: &MadeText) -> Option<&Arc<IncludedFile>> {
-    let around = text
-        .outer
-        .as_ref()
-        .and_then(|(outer, _)| outer.included.as_ref());
-    let is_same =
-        |included: &&Arc<IncludedFile>| around.is_some_and(|around| Arc::ptr_eq(around, included));
-    text.included.as_ref().filter(|included| !is_same(included))
 }
 
 /// Expands one derive on an item.

@@ -578,21 +578,14 @@ async fn an_insert_into_what_a_macro_made_names_the_macro() {
     let error = refused("trait", "crate::full::Nowhere").await;
     assert!(!error.contains("does not prove"), "{error}");
 
-    // These stand in a call word for word, so they are edited like others
+    // They stand in a call word for word
     for (kind, canon) in [("impl", "crate::Stool"), ("module", "crate::shed")] {
-        insert(&indexed, kind, canon, code).await.expect(canon);
+        let error = refused(kind, canon).await;
+        let expected =
+            "it stands in the macro call as_is! src/lib.rs:31, where this tool inserts nothing";
+        assert!(error.contains(expected), "{error}");
     }
-    let proposals = indexed.state.proposals.read().await;
-    let texts: Vec<_> = proposals
-        .values()
-        .map(|proposal| format!("{:?}", proposal.preview))
-        .collect();
-    let has = |text: &str| texts.iter().any(|shown| shown.contains(text));
-    assert_eq!(texts.len(), 2);
-    assert!(
-        has("pub fn sit(&self) {}") && has("pub fn added() {}"),
-        "{texts:?}"
-    );
+    assert!(indexed.state.proposals.read().await.is_empty());
 }
 
 /// Edits of what a derive or a call made are refused with what to do instead.
@@ -648,7 +641,7 @@ async fn an_included_item_is_told_of_with_its_own_file() {
     let found = macros(&indexed, "function", file, "crate", "brought").await;
     let made = found.expect("macros").made_by.expect("a call");
     assert_eq!(made.call, "include! src/lib.rs:31");
-    let expected = "The text of the item is in src/parts.rs:2. Edit that file.";
+    let expected = "Its text is in src/parts.rs:2, which the call brings in. Edit that file.";
     assert_eq!(made.edit, expected);
     let missing = made.missing.expect("a gap");
     let absent = "absent! src/parts.rs:5: no `macro_rules!` with this name is in scope";
@@ -656,7 +649,7 @@ async fn an_included_item_is_told_of_with_its_own_file() {
 
     let found = macros(&indexed, "struct", file, "crate", "Shelf").await;
     let made = found.expect("macros").made_by.expect("a call");
-    let expected = "`lamps!` in src/parts.rs:4 made it. Edit that file.";
+    let expected = "The call of `lamps!` is in src/parts.rs:4. Edit that file. The rest is in the definition of `lamps!`.";
     assert_eq!(made.edit, expected);
     let found = macros(&indexed, "macro", file, "crate", "lamps").await;
     let used = found.expect("macros").used_by.expect("uses");
@@ -797,4 +790,78 @@ macro_rules! late { () => {}; }
         lookup(&indexed, &arguments).await.expect(name);
     }
     assert!(!causes().contains("NotInPackage"));
+}
+
+const SCRIPT: &str = "fn main() {
+    let file = format!(\"{}/made.rs\", std::env::var(\"OUT_DIR\").unwrap());
+    std::fs::write(file, \"pub struct Made;\").unwrap();
+}
+";
+
+/// No macro has the text of an included item, and a file that the build script writes is there after a build only.
+#[tokio::test]
+async fn an_included_item_says_which_file_to_edit() {
+    let lib = "macro_rules! lamp { ($name:ident) => { pub struct $name { pub bulb: u8 } }; }\n\
+        include!(\"parts/shelves.in\");\n\
+        pub mod built { include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\")); }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", lib)]).await;
+    let root = indexed.root();
+    std::fs::create_dir(root.join("src/parts")).expect("a folder");
+    let shelves = "#[derive(Clone)]\npub struct Shelf;\nlamp!(Desk);\n";
+    std::fs::write(root.join("src/parts/shelves.in"), shelves).expect("the file");
+    std::fs::write(root.join("build.rs"), SCRIPT).expect("the script");
+    indexed.index(true).await;
+
+    let file = "src/lib.rs";
+    let made = async |name: &str| {
+        let found = macros(&indexed, "struct", file, "crate", name).await;
+        found.expect("macros").made_by.expect("a call")
+    };
+    let shelf = made("Shelf").await;
+    assert_eq!(shelf.call, "include! src/lib.rs:2");
+    assert_eq!(
+        shelf.edit,
+        "Its text is in src/parts/shelves.in:1, which the call brings in. Edit that file."
+    );
+    let found = macros(&indexed, "method", file, "crate::Shelf", "clone").await;
+    let clone = found.expect("macros").made_by.expect("a derive");
+    assert!(
+        clone
+            .edit
+            .starts_with("`derive(Clone)` made it from the type in src/parts/shelves.in:1. Edit"),
+        "{}",
+        clone.edit
+    );
+    let desk = made("Desk").await;
+    assert_eq!(desk.call, "include! src/lib.rs:2");
+    assert_eq!(
+        desk.edit,
+        "The call of `lamp!` is in src/parts/shelves.in:3. Edit that file. The rest is in the definition of `lamp!`."
+    );
+    assert_eq!(
+        names(&[desk.definition.expect("the macro")]),
+        set(&["macro crate::lamp"])
+    );
+
+    let missing = macros(&indexed, "module", file, "crate::built", "built").await;
+    let missing = missing.expect("macros").missing.expect("a gap");
+    let [reason] = &missing.reasons[..] else {
+        panic!("{missing:?}")
+    };
+    assert!(
+        reason.reason.contains("cargo check -p lamps@0.1.0"),
+        "{}",
+        reason.reason
+    );
+
+    super::parts_together::build(&root);
+    indexed.index(true).await;
+    let found = macros(&indexed, "struct", file, "crate::built", "Made").await;
+    let made = found.expect("macros").made_by.expect("a call");
+    assert!(
+        made.edit
+            .contains("edit `build.rs` or what that reads, and build again"),
+        "{}",
+        made.edit
+    );
 }

@@ -1,0 +1,144 @@
+//! `gaps_in` starts from the calls that are not expanded and goes up. Here its answers are compared with a walk down from
+//! each item.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ploke_db::macro_calls::{Gap, gaps, gaps_in};
+use ploke_db::{Database, to_uuid};
+use uuid::Uuid;
+
+use super::links_between_packages::{index, write};
+
+const HOUSE: &str = r#"
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+absent! { one }
+pub mod room;
+#[path = "elsewhere/cellar.rs"]
+pub mod cellar;
+pub mod hall {
+    pub mod niche { absent! { two } #[derive(Nowhere)] pub struct Vase; }
+    pub struct Mirror;
+    impl Mirror { pub fn shine(&self) {} absent! { three } }
+}
+pub trait Shine { absent! { four } fn glow(&self); }
+as_is! {
+    pub mod shed { absent! { five } pub struct Rake; impl Rake { absent! { six } } }
+    #[derive(Clone, Nowhere)]
+    pub enum Tool { Saw(absent!()) }
+}
+impl cellar::Barrel { absent! { seven } pub fn roll(&self) -> absent!() {} }
+impl Shine for cellar::Barrel { absent! { eight } fn glow(&self) {} }
+pub const SIZE: absent!() = 1;
+"#;
+
+const ROOM: &str = "pub mod shelf;\nabsent! { nine }\npub fn sit() {}\n";
+const SHELF: &str = "pub struct Book { pub pages: absent!() }\nabsent! { ten }\n";
+const CELLAR: &str = "#[derive(Debug, Nowhere)]\npub struct Barrel;\npub type Wine = absent!();\nmod deep { absent! { eleven } }\n";
+
+/// The items inside each one, with itself: what a module contains and the file of a `mod` line, the items of an impl or a
+/// trait, and the impls of a type. Down from `asked`.
+fn inside(db: &Database, asked: Uuid) -> BTreeSet<Uuid> {
+    let script = format!(
+        r#"
+inside[id] := id = to_uuid("{asked}")
+inside[id] := *type_user{{ target_id: type, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }}, depth == 0,
+    type = to_uuid("{asked}")
+inside[id] := inside[outer], *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
+    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
+?[id] := inside[id]
+"#
+    );
+    let rows = db.raw_query(&script).expect("the items").rows;
+    let ids = rows.iter().map(|row| to_uuid(&row[0]));
+    ids.collect::<Result<_, _>>().expect("IDs")
+}
+
+/// What `gaps_in` has to answer. `owners`: what each call belongs to.
+fn expected(
+    db: &Database,
+    all: &[Gap],
+    owners: &BTreeMap<Uuid, Uuid>,
+    asked: (Uuid, bool),
+) -> BTreeSet<Uuid> {
+    let (item, is_module) = asked;
+    let inside = inside(db, item);
+    let found = all.iter().filter(|gap| match gap.derives_on {
+        Some(on) => on == item,
+        None => inside.contains(&owners[&gap.call]) && (!is_module || !gap.is_type),
+    });
+    found.map(|gap| gap.call).collect()
+}
+
+/// How many items were compared, and how many of them have a gap.
+fn compare(db: &Database) -> (usize, usize) {
+    let all = gaps(db).expect("gaps");
+    let ids = |script: &str| {
+        let rows = db.raw_query(script).expect(script).rows;
+        let ids = rows.into_iter().map(|row| {
+            let ids = row.iter().map(|id| to_uuid(id).expect("an ID"));
+            ids.collect::<Vec<_>>()
+        });
+        ids.collect::<Vec<_>>()
+    };
+    let owners = ids("?[id, owner_id] := *macro_call{ id, owner_id @ 'NOW' }");
+    let owners = owners.iter().map(|row| (row[0], row[1])).collect();
+    let mut counts = (0, 0);
+    for table in [
+        "module",
+        "struct",
+        "enum",
+        "union",
+        "trait",
+        "impl",
+        "function",
+        "method",
+        "const",
+        "type_alias",
+        "macro",
+    ] {
+        for row in ids(&format!("?[id] := *{table}{{ id @ 'NOW' }}")) {
+            let found = gaps_in(db, row[0]).expect("gaps");
+            let found: BTreeSet<_> = found.iter().map(|gap| gap.call).collect();
+            let wanted = expected(db, &all, &owners, (row[0], table == "module"));
+            assert_eq!(found, wanted, "{table} {}", row[0]);
+            counts.0 += 1;
+            counts.1 += usize::from(!found.is_empty());
+        }
+    }
+    counts
+}
+
+#[test]
+fn the_gaps_in_an_item_are_those_below_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"house\", \"yard\"]\n",
+        ),
+        (
+            "house/Cargo.toml",
+            "[package]\nname = \"house\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("house/src/lib.rs", HOUSE),
+        ("house/src/room.rs", ROOM),
+        ("house/src/room/shelf.rs", SHELF),
+        ("house/src/elsewhere/cellar.rs", CELLAR),
+        (
+            "yard/Cargo.toml",
+            "[package]\nname = \"yard\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhouse = { path = \"../house\" }\n",
+        ),
+        (
+            "yard/src/lib.rs",
+            "pub trait Paint { fn paint(&self); }\nimpl Paint for house::hall::Mirror { absent! { twelve } fn paint(&self) {} }\n",
+        ),
+    ] {
+        write(root, path, text);
+    }
+    let db = index(root);
+    // Eleven calls in `house` and one in `yard`, five in types, and three derives
+    assert_eq!(gaps(&db).expect("gaps").len(), 12 + 5 + 3);
+    let (compared, with_gaps) = compare(&db);
+    assert!(compared > 25 && with_gaps > 15, "{compared} {with_gaps}");
+}

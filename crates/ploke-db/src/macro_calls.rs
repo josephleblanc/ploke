@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::helpers::{Moment, inside_rules, module_rules, owner_label, spellings};
 pub use crate::item_text::IncludedText;
-use crate::item_text::{included_texts, two_numbers};
+use crate::item_text::{bytes_of, included_texts, two_numbers};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 use crate::neighbors::{ItemAddress, addresses};
 use crate::{Database, DbError};
@@ -84,6 +84,7 @@ pub enum TextOrigin {
 pub struct UsedMacro {
     /// As written in the call.
     pub path: String,
+    /// It is a name in `#[derive(..)]`.
     pub is_derive: bool,
     /// Another package that has the definition: `bitflags 2.9.1`.
     pub package: Option<String>,
@@ -177,15 +178,12 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
         package,
         definition,
     };
-    let mut site = sites(now, &[call].into())?.remove(&call);
-    let included = match &row[1] {
-        DataValue::Null => None,
-        span => {
-            let (start, end) = two_numbers(span)?;
-            included_texts(db, [(item, (call, start..end))].into())?.remove(&item)
-        }
+    let site = sites(now, &[call].into())?.remove(&call);
+    let included = match bytes_of(&row[1])? {
+        None => None,
+        bytes => included_texts(db, [(item, (call, bytes))].into())?.remove(&item),
     };
-    let site = site.take().ok_or_else(|| no_site(call))?;
+    let site = site.ok_or_else(|| no_site(call))?;
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
@@ -283,18 +281,17 @@ file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }
     rows.collect()
 }
 
-/// Those of the calls that are in a file that `include!` brings.
+/// Those of the calls that are in a file that `include!` brings. A call that stands in the file of a module is not.
 fn included_calls(
     moment: Moment,
     calls: &BTreeSet<Uuid>,
 ) -> Result<BTreeMap<Uuid, IncludedText>, DbError> {
     let script = "asked[id] <- $ids\n\
-        ?[id, outer_id, outer_span] := asked[id], *macro_call{ id, outer_id, outer_span @ 'NOW' }, !is_null(outer_span)";
+        ?[id, outer_id, outer_span] := asked[id], *macro_call{ id, outer_id, outer_span @ 'NOW' }, !is_null(outer_id)";
     let rows = moment.rows(script, Database::ids_param(calls))?;
-    let places = rows.iter().map(|row| {
-        let (start, end) = two_numbers(&row[2])?;
-        Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, start..end)))
-    });
+    let places = rows
+        .iter()
+        .map(|row| Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, bytes_of(&row[2])?))));
     included_texts(moment.db(), places.collect::<Result<_, DbError>>()?)
 }
 
@@ -469,19 +466,13 @@ picked[id, kind] := of_call[id, owner, _, kind], around[owner, outer], inside[ou
 /// the derives on it. Derives on the types in a module are left out, since they make no item of it. A module can be
 /// given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
-    // A workspace can have thousands of gaps, so those of the item are picked before more is read about them
-    let rules = r#"
-inside[id] := id = $id
-inside[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
-inside[id] := inside[outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
-    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
-is_module[id] := id = $id, *module{ id @ 'NOW' }
-?[id] := of_call[id, owner, _, 'Items'], inside[owner]
-?[id] := of_call[id, owner, _, 'Type'], inside[owner], item = $id, not is_module[item]
-?[id] := of_call[id, _, derives_on, _], derives_on == $id
-"#;
-    let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
-    gaps_where(Moment::now(db), rules, params)
+    let rules = format!(
+        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']\n\
+         is_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
+         ?[id] := picked[id, 'Type'], asked[item], not is_module[item]\n\
+         ?[id] := of_call[id, _, derives_on, _], asked[derives_on]"
+    );
+    gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
 }
 
 /// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
@@ -513,8 +504,8 @@ fn gaps_where(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MadeContainer {
     pub site: CallSite,
-    /// Its bytes in the file of the call, if that has it word for word.
-    pub bytes: Option<Range<usize>>,
+    /// The call has it word for word.
+    pub is_in_call: bool,
 }
 
 /// What names a [`MadeContainer`].
@@ -563,16 +554,9 @@ pub fn made_containers(
         }
         let call = to_uuid(&row[2])?;
         let site = sites(now, &[call].into())?.remove(&call);
-        let bytes = match &row[1] {
-            DataValue::Null => None,
-            span => {
-                let (start, end) = two_numbers(span)?;
-                Some(start..end)
-            }
-        };
         found.push(MadeContainer {
             site: site.ok_or_else(|| no_site(call))?,
-            bytes,
+            is_in_call: row[1] != DataValue::Null,
         });
     }
     Ok(found)
@@ -839,22 +823,34 @@ pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
     Ok(shared.roots(&users))
 }
 
-/// Whether a file with a macro that this crate used is different now, for packages that are not loaded. Reads the files.
+/// The hash of a file, or null if it is not there.
+fn hash_now(file: &DataValue) -> Result<DataValue, DbError> {
+    let bytes = std::fs::read(to_string(file)?).ok();
+    let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
+    Ok(hash.unwrap_or(DataValue::Null))
+}
+
+/// Whether a file is different now that is no source file of this crate and that its items come from: one that it includes,
+/// or one with a macro that it used, for packages that are not loaded. Reads the files.
 pub(crate) fn uses_changed_file(db: &Database, namespace: Uuid) -> Result<bool, DbError> {
     let now = Moment::now(db);
+    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+    let script = "?[file, hash] := *included_file{ namespace: $id, file_path: file, file_hash: hash @ 'NOW' }";
+    for row in now.rows(script, params.clone())? {
+        if hash_now(&row[0])? != row[1] {
+            return Ok(true);
+        }
+    }
     let script = r#"
 ?[file, hash, root] := *used_macro{ namespace: $id, package_root: root, file_path: file, file_hash: hash @ 'NOW' }
 "#;
-    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
     let crates = stored_crates(now)?;
     for row in now.rows(script, params)? {
         let root = Path::new(&to_string(&row[2])?).normalize();
         if crates.iter().any(|known| known.root == root) {
             continue;
         }
-        let bytes = std::fs::read(to_string(&row[0])?).ok();
-        let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
-        if hash.as_ref() != Some(&row[1]) {
+        if hash_now(&row[0])? != row[1] {
             return Ok(true);
         }
     }
