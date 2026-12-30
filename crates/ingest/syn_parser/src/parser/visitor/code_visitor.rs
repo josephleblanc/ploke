@@ -8,6 +8,7 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn::ImplItemConst)
 
+use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing::{extract_attributes, extract_cfg_strings, extract_docstring};
 use super::signatures::{ExternBlock, Signature};
@@ -51,7 +52,7 @@ use quote::ToTokens;
 use std::ops::Range;
 use syn::spanned::Spanned;
 use syn::{
-    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait, Type,
+    ItemEnum, ItemFn, ItemImpl, ItemStruct, ItemTrait,
     visit::{self, Visit},
 };
 use tracing::{error, instrument, trace}; // Import error macro
@@ -142,10 +143,58 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
+    /// Lets an item wait if there are macro calls in its types that are not expanded yet. `list`: where the items
+    /// are that `made_file` put into this one.
+    fn waits_for_types(&mut self, item: &syn::Item, list: Option<MadePlace>) -> bool {
+        if !self.state.types.are_here {
+            return false;
+        }
+        let calls = super::type_calls::in_item(item, &self.state.active_cfg);
+        if self.state.has_types_of(&calls) {
+            return false;
+        }
+        if let Some(place) = list {
+            self.state.wait_for_types(calls, place, None, None);
+            return true;
+        }
+        let scope = self.state.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return false;
+        };
+        let repeatable = match item {
+            syn::Item::Impl(item) => {
+                Some((name_impl(item, self.state), ItemKind::Impl, &item.attrs))
+            }
+            syn::Item::Const(item) if item.ident == "_" => {
+                Some(("_".to_string(), ItemKind::Const, &item.attrs))
+            }
+            _ => None,
+        };
+        let reserved = repeatable.map(|(name, kind, attributes)| {
+            let cfgs = extract_cfg_strings(attributes);
+            self.state.reserve_node_id(&name, kind, cfgs)
+        });
+        let place = MadePlace {
+            owner,
+            in_extern_block: false,
+        };
+        let range = item.span().byte_range();
+        self.state
+            .wait_for_types(calls, place, Some(range), reserved);
+        true
+    }
+
     /// Visits what a macro call made. Around a list that is not one of items stands the item that
     /// `made_file` put there.
-    pub(super) fn visit_made(&mut self, made: &syn::File, owner: MacroCallOwner) {
-        match (owner, &made.items[..]) {
+    pub(super) fn visit_made(&mut self, made: &syn::File, place: MadePlace) {
+        let is_list = matches!(
+            place.owner,
+            MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_)
+        ) || place.in_extern_block;
+        if is_list && self.waits_for_types(&made.items[0], Some(place)) {
+            return;
+        }
+        match (place.owner, &made.items[..]) {
             (MacroCallOwner::Impl(id), [syn::Item::Impl(around)]) => {
                 let items = self.impl_items(&around.items);
                 self.state.add_impl_items(id, items);
@@ -560,7 +609,9 @@ impl<'a> CodeVisitor<'a> {
         self.debug_new_id(&static_name, static_any_id); // Now uses trace!
 
         // Process the type (no need to push/pop scope)
+        self.state.types.of_value = static_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, item.ty);
+        self.state.types.of_value = None;
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -1236,6 +1287,9 @@ impl<'a> CodeVisitor<'a> {
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn::Item) {
+        if self.waits_for_types(item, None) {
+            return;
+        }
         if let Some((kind, name, attributes)) = named_item(item)
             && attribute_macro(attributes).is_some()
             && super::attribute_processing::should_include_item(attributes, &self.state.active_cfg)
@@ -2268,7 +2322,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     // Visit impl blocks
     fn visit_item_impl(&mut self, item_impl: &'ast ItemImpl) {
         let impl_span = self.state.item_span(range_of_impl(item_impl));
-
         #[cfg(feature = "cfg_eval")]
         {
             use crate::parser::visitor::attribute_processing::should_include_item;
@@ -2278,7 +2331,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 return; // Skip this item due to cfg
             }
         }
-        let impl_name = name_impl(item_impl); // Use helper to generate a name for the impl block
+        let impl_name = name_impl(item_impl, self.state); // Use helper to generate a name for the impl block
 
         // --- CFG Handling (Raw Strings) ---
         let scope_cfgs = self.state.current_scope_cfgs.clone();
@@ -2956,7 +3009,9 @@ use statement ident: {:?}
         let span = self.state.item_span(written.range.clone());
 
         // Process the type
+        self.state.types.of_value = const_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, &item_const.ty);
+        self.state.types.of_value = None;
 
         // Extract the value expression as a string
         let value = Some(item_const.expr.to_token_stream().to_string());
@@ -3186,7 +3241,7 @@ fn range_of_impl(item: &ItemImpl) -> Range<usize> {
     first.byte_range().start..item.brace_token.span.close().byte_range().end
 }
 
-fn name_impl(item_impl: &ItemImpl) -> String {
+fn name_impl(item_impl: &ItemImpl, state: &VisitorState) -> String {
     // Naming:
     // `impl MyStruct { ... }`
     // `self_type_str`: `"MyStruct"`
@@ -3214,10 +3269,10 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     //         None => format!("impl {}", self_type_str),
     //     }
     // }
-    let self_type_str = type_to_string(&item_impl.self_ty);
+    let self_type_str = type_to_string(state.with_types(&item_impl.self_ty));
 
     // Get the impl's own generics (e.g., <T: Debug> in impl<T: Debug> MyType<T>)
-    let impl_generics_str = format_generics_for_name(&item_impl.generics);
+    let impl_generics_str = format_generics_for_name(&item_impl.generics, state);
 
     let mut name_parts = vec!["impl".to_string()];
 
@@ -3226,7 +3281,7 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     }
 
     if let Some((_, trait_path, _)) = &item_impl.trait_ {
-        let trait_str = trait_path.to_token_stream().to_string();
+        let trait_str = state.with_types(trait_path).to_string();
         let normalized_trait_str = trait_str
             .split_whitespace()
             .collect::<Vec<&str>>()
@@ -3240,7 +3295,7 @@ fn name_impl(item_impl: &ItemImpl) -> String {
     name_parts.join(" ")
 }
 // Helper to format generics (params and where clause) into a canonical string
-fn format_generics_for_name(generics: &syn::Generics) -> String {
+fn format_generics_for_name(generics: &syn::Generics, state: &VisitorState) -> String {
     let mut parts = Vec::new();
 
     if !generics.params.is_empty() {
@@ -3248,7 +3303,7 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
             .params
             .iter()
             .map(|p| {
-                let s = p.to_token_stream().to_string();
+                let s = state.with_types(p).to_string();
                 s.split_whitespace().collect::<Vec<&str>>().join(" ")
             })
             .collect::<Vec<_>>()
@@ -3257,7 +3312,7 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
     }
 
     if let Some(where_clause) = &generics.where_clause {
-        let s = where_clause.to_token_stream().to_string();
+        let s = state.with_types(where_clause).to_string();
         let where_str = s.split_whitespace().collect::<Vec<&str>>().join(" ");
         parts.push(where_str);
     }
@@ -3267,9 +3322,9 @@ fn format_generics_for_name(generics: &syn::Generics) -> String {
 // This is a conceptual helper; actual resolution of "Self" is complex and
 // might not be fully possible at this stage without more context.
 // For now, we'll rely on what syn gives us for self_ty.
-fn type_to_string(ty: &Type) -> String {
+fn type_to_string(ty: proc_macro2::TokenStream) -> String {
     // Normalize whitespace and remove extra spaces from token stream
-    let s = ty.to_token_stream().to_string();
+    let s = ty.to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
@@ -3308,7 +3363,7 @@ fn named_trait_item(item: &syn::TraitItem) -> Option<(ItemKind, &syn::Ident)> {
 }
 
 /// The first attribute that is a macro.
-fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
+pub(super) fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
     let mut paths = attributes.iter().map(|attribute| {
         let path = attribute.path().segments.iter();
         path.map(|segment| segment.ident.to_string())
@@ -3318,7 +3373,7 @@ fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Vec<String>> {
 }
 
 /// The bytes between the brackets of a macro call or definition.
-fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
+pub(super) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
     let whole = brackets.span().join().byte_range();
     whole.start + 1..whole.end - 1
 }
