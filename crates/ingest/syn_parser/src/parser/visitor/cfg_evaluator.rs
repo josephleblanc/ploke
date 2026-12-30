@@ -82,6 +82,10 @@ impl ActiveCfg {
         cfg.as_ref().serialize(out)
     }
 
+    pub fn has_feature(&self, name: &str) -> bool {
+        self.features.contains(name)
+    }
+
     /// The default features of a package, on the platform named by `$TARGET` or x86-64 Linux.
     pub(crate) fn of_package(
         features: &Features,

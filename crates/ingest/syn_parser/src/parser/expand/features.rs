@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cargo_toml::{DepsSet, Edition, Manifest, Resolver};
-use rayon::prelude::*;
 
 use super::packages::{Dependent, Mark, Packages};
 use crate::discovery::single_crate::{dependencies_from_cargo_toml, features_from_cargo_toml};
@@ -398,8 +397,10 @@ impl Resolution<'_> {
         let new: HashSet<_> = folders
             .filter(|folder| !self.manifests.contains_key(folder))
             .collect();
+        let new: Vec<_> = new.into_iter().collect();
         let (packages, platform) = (self.packages, &self.platform);
-        let read = new.into_par_iter().map(|folder| {
+        let read = |folder: &Arc<Path>| {
+            let folder = folder.clone();
             let is_final = packages.is_final(&folder);
             // Before it is read, so that a later change is seen.
             let mark = (!is_final).then(|| {
@@ -409,8 +410,19 @@ impl Resolution<'_> {
             });
             let listed = Listed::read(&folder, is_final, platform);
             (folder, mark, listed)
+        };
+        // Not with `rayon`: others wait for the lock around this, and a thread of `rayon` that waits here could take
+        // up one of them, and then waits for itself.
+        let count = std::thread::available_parallelism().map_or(1, |count| count.get());
+        let size = new.len().div_ceil(count).max(4);
+        let read: Vec<_> = std::thread::scope(|scope| {
+            let read = |part: &[Arc<Path>]| part.iter().map(read).collect::<Vec<_>>();
+            let parts = new.chunks(size).map(|part| scope.spawn(move || read(part)));
+            let threads: Vec<_> = parts.collect();
+            let parts = threads.into_iter().map(|thread| thread.join());
+            parts.flat_map(|part| part.expect("no panic")).collect()
         });
-        for (folder, mark, listed) in read.collect::<Vec<_>>() {
+        for (folder, mark, listed) in read {
             self.changeable.extend(mark);
             self.is_blind |= listed.is_none() && self.packages.has_lock();
             self.manifests.insert(folder, listed);
@@ -572,7 +584,7 @@ mod tests {
         found
     }
 
-    fn features_here(root: &Path, for_tests: bool) -> Features {
+    fn packages(root: &Path) -> Packages {
         let home = Path::new(env!("CARGO"))
             .ancestors()
             .find(|f| f.ends_with(".cargo"));
@@ -580,7 +592,11 @@ mod tests {
             .map(PathBuf::from)
             .or(home.map(Path::to_path_buf));
         let home = home.or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".cargo")));
-        let packages = Packages::new(Root::with_lock(root), home);
+        Packages::new(Root::with_lock(root), home)
+    }
+
+    fn features_here(root: &Path, for_tests: bool) -> Features {
+        let packages = packages(root);
         let build = Build::new(&packages, Selection::of(root)).expect("a platform");
         let mut found = Features::new();
         for ((folder, part), enabled) in &build.enabled {
@@ -650,6 +666,32 @@ mod tests {
                 format!("[workspace]\nmembers = [\"app\", \"extra\"]\nresolver = \"{resolver}\"\n");
             std::fs::write(root.join("Cargo.toml"), workspace).expect("a file");
             check(&root);
+        }
+    }
+
+    /// With the manifests read by `rayon`, a thread that waited for them took up the next question, and that one
+    /// waited for the first.
+    #[test]
+    fn questions_that_come_while_the_build_is_read_are_answered() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let root = root.canonicalize().expect("a folder");
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build();
+        let pool = pool.expect("threads");
+        for _ in 0..8 {
+            let packages = Arc::new(packages(&root));
+            let (answered, answers) = channel();
+            for _ in 0..8 {
+                let (packages, answered) = (packages.clone(), answered.clone());
+                pool.spawn(move || answered.send(packages.build().is_some()).expect("sent"));
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            for _ in 0..8 {
+                let answer = answers.recv_timeout(Duration::from_secs(20));
+                assert_eq!(answer, Ok(true));
+            }
         }
     }
 
