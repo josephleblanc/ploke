@@ -1,6 +1,6 @@
 # Design: what the code of built-in derives runs
 
-2026-12-30, lane `derived`, branch `wren/m-derived`. Not built. The numbers are from a prototype (branch `wren/m-derived-probe`, not to be merged).
+2026-12-30, lane `derived`, branch `wren/m-derived`. Steps 1 and 2 are built: `ploke-mbe` writes the code, and nothing asks for it yet. The numbers are from a prototype (branch `wren/m-derived-probe`, not to be merged).
 
 ploke has the impls and methods of `#[derive(Clone, ..)]`, and each method says "gap: made by a derive". So `lamp.clone()` ends there, and nobody sees that `Glass::clone`, written by
 hand, opens a file. ploke's workspace has 12,634 such methods.
@@ -15,7 +15,7 @@ fn clone(&self) -> Self { Lamp { a: ::core::clone::Clone::clone(&self.a), b: ::c
 ```
 
 New in `DeriveItem`: variants, fields, and what other derives the item has. New file `derive/body.rs`, about 400 lines in the prototype. For the 55 types of `tests/rustc/derives.rs` **the prototype's bodies equal
-rustc's, word for word** (expected text: `derives.txt`, which has the bodies already), except for `let _: AssertParamIsClone<u8>;`, which runs nothing and is left out.
+rustc's, word for word** (expected text: `derives_<release>.txt`), except for `let _: AssertParamIsClone<u8>;`, which runs nothing and is left out.
 
 ## Compared with other ways
 
@@ -50,7 +50,7 @@ Read in `rustc_builtin_macros/src/deriving` (1.101) and in what rustc prints for
 |---|---|
 | `Clone` on a `Copy` type | `*self`: nothing of the fields runs. **Only without type parameters, and only if `Copy` is in the same `#[derive]` or an earlier one.** `#[derive(Clone)] #[derive(Copy)]` runs each field's `clone` |
 | `PartialOrd` beside `Ord` | `Some(Ord::cmp(self, other))`: the fields' `cmp`, not their `partial_cmp`. The same condition as above. An `Ord` written by hand is not used |
-| `PartialEq` | `self.a == other.a`, numbers first. An operator, so lane `runs` answers it |
+| `PartialEq` | `self.a == other.a`; first the fields with a number, `bool`, `char` or `()`, but not `usize` and `isize`. An operator, so lane `runs` answers it |
 | `Debug` | Each field goes to `Formatter` as `&dyn Debug`. Its `fmt` runs, but the text does not call it: this is a value handed over, and needs the conversion to `dyn` from `calls`. The writer behind the `Formatter` is chosen by whoever made it |
 | `Hash` | `state` is an `__H: Hasher` of the caller, whose `write` runs. An ordinary type parameter |
 | Enums | `discriminant_value(self)`, a function of the compiler that runs nothing of ours. It gives an `isize`, or the number of `#[repr]`, whose `==`, `cmp` and `hash` are `std`'s |
@@ -87,12 +87,11 @@ and memory" (`hir-def/src/builtin_derive.rs`). An editor needs no more; a check 
 ## How it is judged
 
 1. `derives.rs` compares bodies too, and gets the cases above that it lacks (`#[repr(u8)]`, more than 5 fields, `PartialOrd` before `Ord`).
-2. The same for all impls of the 47 packages that were used for the headers (20,320), against `-Zunpretty=expanded`.
+2. Done for 141 packages (instead of the 47 used for the headers), against `-Zunpretty=expanded`: 22,972 impls equal, 116 not. Of these, 105 are not made (`object`, `gimli`: `core` is also the name of a package there that is not on disk, a gap with that text), 8 are on an enum that a procedural macro makes (`json5`), and 3 have one field more (`#[cfg(test)]`, `regex-automata`). It found a mistake that the single types did not show: `usize` and `isize` do not count as numbers. The command, `compare-rustc --derived`, comes with step 3, since only then the code is in the graph.
 3. `check-reach --programs`: a door behind each trait's field method, one behind each condition in the table, one in a local type. `--mir` for derived methods: each call that rustc has must be there.
 4. `read-packages` before and after. The prototype: 939 packages, none lost, no ID changed, no row gone, 55,277 methods with code, 56,064 new rows in `body_user`, the same time.
 
-**Other releases of rustc write other code**, and it can run other functions of ours (`PartialOrd` does not always go through `Ord`). `derives.txt` has the release in its first line. Proposal: for a toolchain that was not compared, derived methods keep the gap, with the release in its text.
-One command compares.
+**Other releases of rustc write other code**, and it can run other functions of ours (`PartialOrd` does not always go through `Ord`). So for a toolchain that was not compared, derived methods keep the gap, with the release in its text. `COMPARED` in `derive/body.rs` lists the releases, and each has its `derives_<release>.txt`: `make.sh` makes it, and the test compares. Without a `ComparedRustc` nobody gets the code from `ploke-mbe`.
 
 ## Resolved, open, missed
 
