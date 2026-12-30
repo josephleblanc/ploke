@@ -8,7 +8,7 @@ of call shapes for tests.
 >
 > - **Earlier attempts.** One is left as a branch, `feature/call-site-tracking-clean-20260802` (`9f09e8d32`; PR 74). Two decisions of it hold: a call is not a node, and one without a proven target gets a row with a status and no edge. It had its own
 >   resolver for paths (`resolve/call_resolution.rs`), and it recorded only calls. Here the lookup is the one that imports and types use, and values, literals and patterns are recorded too.
-> - **No `CallId`.** The key is the owner and the place where the name starts, in bytes from the start of the owner. A number in the body would change for all later calls when one is added, and so does the place; but the place also finds the text.
+> - **No `CallId`.** The key is the owner and the place where the name starts, in bytes from the start of the owner, docs included. A number in the body would change for all later calls when one is added, and so does the place; but the place also finds the text.
 >   Edits outside the item change nothing. IDs of existing nodes did not change.
 > - **Names in code** (`parser/visitor/bodies.rs`, `resolve/type_resolution_v2/bodies.rs`), as the ribs of rustc: `let` holds from the next statement to the end of the block, parameters of closures and names of patterns in their arm or body. Items and `use` in a
 >   block hold in the whole block, also above their line. An item in code does not see the locals around it. A name alone in a pattern is a constant or unit struct if there is one, and otherwise a new local name. Assumption: a name in lower case in a pattern
@@ -18,6 +18,8 @@ of call shapes for tests.
 >   Code of items that a macro made is read, but it is in no file, so the comparison with rustc only counts its links.
 > - **Stored:** `body_link {owner_id, start, target_id => end, kind, owner_kind, target_kind}` and `body_gap {owner_id, start => end, kind, owner_kind, path, cause}`. If the builds of a package differ, a name can have several links, and it has a gap only if no
 >   build has a link.
+> - **Saved databases:** one made with the feature is refused without it, and the other way round, since the number of its data format is negative. Before that, it opened, and then storing a crate failed each time. All other rows and IDs are the same with and
+>   without the feature; the test `the_data_format_is_known` compares them.
 > - **The judge** is not MIR but two other outputs: `-Zunpretty=hir-tree` has what names decide, `-Zunpretty=thir-tree` what types decide (`Lamp::new`, and the method of every `x.glow()`, which the next step can use). Both have the place in the text, so each
 >   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
 > - **Against rustc**, 12 packages: 4,409 links are the same and none is wrong. 1,116 links in code that a macro made and 668 at places where rustc prints nothing (585 in tests, 44 patterns such as `Self::Off`, 39 behind a `cfg` that is off) are **not checked**. Of the names

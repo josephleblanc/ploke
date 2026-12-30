@@ -17,7 +17,13 @@ const FORMATS: &[&str] = &[
 ];
 
 /// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.
-pub const DATA_FORMAT: i64 = FORMATS.len() as i64;
+///
+/// Negative with the feature `body_uses`. Without it, ploke would open such a database, and then fail each time it stores a
+/// crate, because it does not have the tables that `crate_ids` lists.
+pub const DATA_FORMAT: i64 = match cfg!(feature = "body_uses") {
+    true => -(FORMATS.len() as i64),
+    false => FORMATS.len() as i64,
+};
 
 /// The fingerprint of the current format.
 pub const FINGERPRINT: &str = FORMATS[FORMATS.len() - 1];

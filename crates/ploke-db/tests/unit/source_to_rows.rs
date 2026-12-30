@@ -435,8 +435,14 @@ fn every_row_of_a_package() {
         .map(|line| line.replace(root, "ROOT"))
         .collect();
     let mut missing = Vec::new();
+    // `price(1)` and `level` have no row, since these names are local.
+    let of_code = match cfg!(feature = "body_uses") {
+        true => include_str!("source_to_rows_body_uses.txt"),
+        false => "",
+    };
+    let expected = include_str!("source_to_rows.txt").lines();
     // One by one, so that a row stored twice is noticed.
-    for line in include_str!("source_to_rows.txt").lines() {
+    for line in expected.chain(of_code.lines()) {
         // After `//`: the finding, if the parser or the schema gives a wrong or incomplete value.
         let line = line.split("  // ").next().unwrap_or(line);
         match extra.iter().position(|found| found == line) {
@@ -736,6 +742,16 @@ fn fingerprint() -> String {
         for row in crates {
             row.remove("inputs_hash").expect("the hash of the files");
         }
+        // These are there only with the feature `body_uses`. Whether a database has a table is checked apart from its
+        // format, and `every_row_of_a_package` has their rows. So this also shows that the feature changes no other row.
+        let of_code = ["body_link", "body_gap"];
+        tables.retain(|table, _| !of_code.contains(&&table[..]));
+        let listed = tables.get_mut("crate_ids").expect("the lists of IDs");
+        listed.retain(|row| {
+            !row["relation"]
+                .get_str()
+                .is_some_and(|table| of_code.contains(&table))
+        });
         let tables = tables.into_iter();
         let tables = tables.filter(|(_, rows)| !rows.is_empty());
         let sorted = tables.map(|(table, rows)| (table, BTreeSet::from_iter(rows)));

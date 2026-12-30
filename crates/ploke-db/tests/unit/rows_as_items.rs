@@ -337,7 +337,8 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
                     DataValue::List(all) => matches!(all.first(), Some(DataValue::Uuid(_))),
                     _ => false,
                 };
-                !is_id && !column.ends_with("span")
+                let is_place = column.ends_with("span") || ["start", "end"].contains(&&column[..]);
+                !is_id && !is_place
             });
             let shown: Vec<_> = shown
                 .map(|(column, value)| format!("{column}={value}"))
