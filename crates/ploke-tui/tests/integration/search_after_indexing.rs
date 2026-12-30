@@ -150,7 +150,10 @@ impl Indexed {
         Self::members_with(members, &[]).await
     }
 
-    async fn members_with(members: &[(&str, &str, &str)], files: &[(&str, &str)]) -> Self {
+    pub(crate) async fn members_with(
+        members: &[(&str, &str, &str)],
+        files: &[(&str, &str)],
+    ) -> Self {
         let folder = tempfile::tempdir().expect("temp workspace");
         let root = std::fs::canonicalize(folder.path()).expect("canonical root");
         let names: Vec<_> = members.iter().map(|(name, ..)| name).collect();

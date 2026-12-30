@@ -71,7 +71,9 @@ which they differ in one name.
 The most frequent with `MaybeFromFeature` are `None` 686, `Ok` 282, `Some` 231, `to_string` 63, `Vec` 47 (gaps; a place can have
 several). In signatures and `use` lines the same cause has 1,255 names.
 
-## Why a name behind a feature that is off is "maybe"
+## Why a name behind a feature that is off was "maybe"
+
+How it was before the next section.
 
 For one build it is not: the name is there or it is not. It is "maybe" because the graph is that of no build of a workspace.
 `discovery/mod.rs` reads each member with `ActiveCfg::of_package`: the default features of that member alone. Cargo builds it once
@@ -109,6 +111,72 @@ mark such a name and still not have the item.
 `parser/expand/features.rs` (`Build`) works these features out already, for the macros of dependencies, and its tests compare them
 with Cargo. Where it is not sure (`Enabled::is_sure`), the name has to stay "maybe". A narrower command has fewer features:
 `cargo build -p ploke-tui` builds `syn_parser` without `test_tables` and `convert_keyword_2015`.
+
+## Features: a member is read as `cargo build --workspace` compiles it
+
+Branch `wren/m-build-features`. The owner said yes on 2026-12-30 (question 26): ploke reads what Cargo builds.
+
+`discovery/mod.rs` took the default features of the member alone, and Cargo builds it once with all that the others ask for. Now
+discovery asks `Build` (`parser/expand/features.rs`), which already worked these features out for the macros of dependencies.
+
+- **Two sets.** `cargo test` can turn on more, by `[dev-dependencies]`. Normal code is checked against the features of a normal
+  build, tests against those of a test build, as `cfg(test)` already was. Columns `is_on` and `in_tests` of `crate_feature`.
+- **A name behind a feature that is off** is not there. It stays "maybe" where the features are not known: a package that could ask for more
+  is not on this machine, or the library also runs while others are compiled, with a feature that it does not have here.
+- **Another member's manifest changes what this one has.** The features are part of the hash of what a member was read from. After
+  a scan of one package the app also asks which others have other features now (`crates_with_other_features`) and reads those.
+
+| | Before | Now |
+|---|---:|---:|
+| Members with features that were on and not read | 8 | 0 |
+| Items in the graph: functions, methods, impls (on `4eab1161e`) | | +185, +723, +811 |
+| structs, enums, modules, others | | +108, +29, +36, +10 |
+| Items gone | | 1: `try_parse_file_with_legacy_keyword_fallback` for `not(feature = "convert_keyword_2015")` |
+| Items of the libraries that rustc has and ploke lacks (`--members`, macros of our own below) | 560 | 184 |
+| `check-reach`, written code without tests: clear, of all | 1,793 of 37,053 | 2,561 of 37,262 |
+| ... of these functions, methods and closures | 411 | 761 |
+| forbidden, can't tell | 1,342, 33,918 | 1,345, 33,356 |
+| Pieces with the reason "package read without the features of the build" | in 8 packages | 0 |
+| First index of ploke, two runs | 26.6, 27.4 s; 1,737 MB | 28.7, 29.4 s; 1,752 MB |
+| One new line in `ploke-core`, six edits | 2.6 to 2.9 s | 2.9 to 3.1 s |
+| One new line in `ploke-tui`, six edits | 4.0 to 4.4 s | 4.3 to 4.6 s |
+| A scan without a change | 31 to 57 ms | 50 to 93 ms |
+
+Measured on `9b069e8e7` (before) and `9001317ae`, release, 4 cores; the pieces of `check-reach` after on `3f1678d0c`, which has some more code. The IDs of all other items are the same. No piece went from
+"forbidden" to "clear" or from "clear" to anything else. The time goes into the items that were missing, and into asking for the features of
+all members at each scan.
+
+`check-reach --binary ploke-tui ploke-eval`: 463 clear functions compared, none reaches the list. It still ends with an error for two groups of
+closures, in `Impls::at_place` and `Impls::fits`: the judge has one name for all closures of a function, and one of the group is clear (only a
+`matches!`: #4 and #1), while another one uses a `HashMap` (#5 and #0). Before, no closure there was clear. The judge can tell them
+apart by the number that rustc gives them.
+
+**Compared with rustc:** `cargo xtask compare-rustc --members` checks the workspace and takes what rustc makes of each member. For
+all 27 members with a library, ploke reads with the features that rustc was called with. No item is missing or extra because of a
+feature. What differs has other causes:
+
+| Count | What |
+|---:|---|
+| 183 missing in `syn_parser`, 1 in `ploke-core` | made by procedural macros, which ploke does not run |
+| 3 missing, 1 extra in each of 4 packages | the frame that rustc puts around procedural macros |
+| 29 methods with another signature | `#[async_trait]` rewrites them |
+| 7 extra in `syn_parser_fixtures` | **an error of ploke**: a file that starts with `#![cfg(..)]` which does not hold is not left out. Older than this |
+| 5 other signatures | variants for tests only, and `std::error` for `core::error` |
+
+**The loop builds less than the workspace:** `cargo build -p ploke-eval --bin ploke-eval` has the same features in all members but one:
+`syn_parser` has no `test_tables` there. No code in ploke is for `not(feature = "test_tables")`, so the loop has nothing that the
+graph lacks. Nothing watches this: a new `cfg(not(feature = ..))` can change it.
+
+**One more way into F138.** A module that is declared once for tests and once for the rest stops the package with an error. Now
+a feature that only `[dev-dependencies]` turn on can do that too: `tokio` 1.52.3, read alone, has two `crate::runtime`. Of 945
+packages from the registry it is the only one, and no member of ploke has it. As a dependency tokio is read as before: there
+tests and `[dev-dependencies]` do not count (`ActiveCfg::of_dependency`).
+
+**Files under a `#![cfg(..)]` that does not hold** are question 5 in [test-targets.md](test-targets.md), parked by the owner. In ploke
+these are the 7 items of `syn_parser_fixtures`, in `debug_printers.rs` and `paranoid/module_helpers.rs`. A known fault, no repair here.
+
+**While others are compiled**, `syn_parser`, `ploke-core` and `ploke-error` also run with fewer features. The graph has them once, with
+those of the program.
 
 ## One answer for types and code
 

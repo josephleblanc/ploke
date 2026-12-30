@@ -158,7 +158,7 @@ impl Guard {
 }
 
 /// `<a::B as T>::f` is below `a` and `a::B`, as its code stands there.
-fn is_below(piece: &str, path: &str) -> bool {
+pub fn is_below(piece: &str, path: &str) -> bool {
     [piece, piece.trim_start_matches('<')].iter().any(|piece| {
         let rest = piece.strip_prefix(path);
         rest.is_some_and(|rest| {

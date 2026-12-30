@@ -20,13 +20,22 @@ use crate::reach::programs::{FILES, truth};
 /// Each builds a program.
 const WORKERS: usize = 4;
 /// The doors of these programs.
-const DOORS: [&str; 2] = ["std::process::Command", "std::process::exit"];
+const DOORS: [&str; 6] = [
+    "std::process::Command",
+    "std::process::exit",
+    "std::env::set_current_dir",
+    "std::env::set_var",
+    "std::panic::set_hook",
+    "std::net::ToSocketAddrs",
+];
 const FOREIGN: &str = "abs";
-/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`.
-const NOT_SEEN: [&str; 3] = [
+/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. The `tokio` of
+/// `takes_the_signal` is not the one that rustc was asked about.
+const NOT_SEEN: [&str; 4] = [
     "outside_panic_hook_from_before",
     "outside_unwrap_prints_error",
     "result_of_main",
+    "takes_the_signal",
 ];
 
 struct Case {
@@ -103,13 +112,7 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
     }
 }
 
-/// Builds a program, and says what its `start` reaches, or its `main` if it has none.
-fn walked(
-    folder: &Path,
-    files: &str,
-    doors: &Doors,
-    cut: &Cuts,
-) -> Result<BTreeSet<Entry>, XtaskError> {
+fn built(folder: &Path, files: &str, doors: &Doors, cut: &Cuts) -> Result<Program, XtaskError> {
     let name = folder.display();
     write_case(folder, files).map_err(|e| failed(&name, e))?;
     let output = Command::new("cargo")
@@ -124,13 +127,23 @@ fn walked(
         return Err(failed(&name, String::from_utf8_lossy(&output.stderr)));
     }
     let ours = HashSet::from(["app".to_string()]);
-    let program = Program::read(&folder.join("target/debug/app"), doors, cut, &ours)?;
+    Program::read(&folder.join("target/debug/app"), doors, cut, &ours)
+}
+
+/// Builds a program, and says what its `start` reaches, or its `main` if it has none.
+fn walked(
+    folder: &Path,
+    files: &str,
+    doors: &Doors,
+    cut: &Cuts,
+) -> Result<BTreeSet<Entry>, XtaskError> {
+    let program = built(folder, files, doors, cut)?;
     let start = match &program.ending("start")[..] {
         [] => program.ending("main"),
         found => found.to_vec(),
     };
     if start.is_empty() {
-        return Err(failed(&name, "no function `start`"));
+        return Err(failed(folder.display(), "no function `start`"));
     }
     Ok(start
         .into_iter()
@@ -140,7 +153,10 @@ fn walked(
 
 #[cfg(test)]
 mod tests {
+    use super::super::compare;
     use super::*;
+    use crate::reach::facts::PieceKind;
+    use ploke_core::Answer;
 
     /// What `start` reaches in a program with this code.
     fn reached(code: &str) -> String {
@@ -191,5 +207,83 @@ mod tests {
         );
         let nothing = reached("fn start() -> usize { [1, 2].len() } fn main() { start(); }");
         assert_eq!(nothing, "");
+    }
+
+    /// The functions with a closure that is `clear`, although one with its name reaches the list. In the second answer, each closure
+    /// that reaches it was taken for `clear`: the judge has to find all of these.
+    fn holes(code: &str) -> [Vec<String>; 2] {
+        let root = &Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let forbidden = Forbidden::read(&root.join(crate::reach::FORBIDDEN)).expect("the list");
+        let cut = Cuts::read(root).expect("the list");
+        let doors = Doors::ask(root, &forbidden, false).expect("rustc knows the entries");
+        let folder = tempfile::tempdir().expect("a folder");
+        let files = format!("--- src/main.rs\n{code}");
+        let program = [built(folder.path(), &files, &doors, &cut).expect("it builds")];
+        let mut facts = crate::reach::facts_of(folder.path(), &forbidden).expect("ploke reads it");
+        let names = |facts: &_| {
+            let found = compare(facts, &forbidden, &program).holes.into_iter();
+            let name = |hole: String| {
+                let path = hole.split(" ").next().expect("a path").to_string();
+                path.replace("app::", "").replace("::{closure}", "")
+            };
+            found.map(name).sorted().collect()
+        };
+        let right = names(&facts);
+        for piece in &mut facts.pieces {
+            if piece.kind == PieceKind::Closure {
+                piece.runs = Answer::All(Vec::new());
+            }
+        }
+        [right, names(&facts)]
+    }
+
+    const GONE: &str = "fn gone() { let _ = std::fs::remove_file(\"none\"); }\n";
+
+    #[test]
+    fn each_closure_is_judged_by_itself() {
+        let code = "
+            fn before() { let a = || 1; let b = || gone(); a(); b(); }
+            fn after() { let a = || gone(); let b = || 1; a(); b(); }
+            fn nested() { let a = || { let b = || gone(); let c = || 1; b(); c() }; let d = || 2; a(); d(); }
+            fn main() { before(); after(); nested(); }";
+        let [right, wrong] = holes(&(GONE.to_string() + code));
+        assert_eq!(right, [""; 0]);
+        // In `nested` it is the inner one, and the outer one with it.
+        assert_eq!(wrong, ["after", "before", "nested", "nested"]);
+    }
+
+    /// An `async fn` is a closure of its own, `async` blocks have numbers too, and what macros make comes after all else.
+    #[test]
+    fn closures_are_counted_as_rustc_does() {
+        let code = "
+            use std::future::Future; use std::pin::pin; use std::task::{Context, Waker};
+            fn run(one: impl Future) { let _ = pin!(one).poll(&mut Context::from_waker(Waker::noop())); }
+            macro_rules! twice { ($x:expr) => { ($x, $x) } }
+            async fn code() { let a = || 1; let b = || gone(); a(); b(); }
+            fn block() { run(async { let d = || gone(); d() }); let a = || 1; let b = || gone(); a(); b(); }
+            fn asks() { let a = async || { let b = || 1; let c = || gone(); b(); c() }; run(a()); }
+            fn first() { let (a, _) = twice!(|| 1); let b = || gone(); a(); b(); }
+            fn last() { let (a, _) = twice!(|| gone()); let b = || 1; a(); b(); }
+            fn deep() { let (a, _) = twice!(|| { let c = || gone(); c() }); let b = || { let d = || 2; d() }; a(); b(); }
+            fn main() { run(code()); block(); asks(); first(); last(); deep(); }";
+        let [right, wrong] = holes(&(GONE.to_string() + code));
+        assert_eq!(right, [""; 0]);
+        // One for each closure, or for all that a macro makes together.
+        let all = [
+            "asks", "asks", "block", "block", "code", "deep", "first", "last",
+        ];
+        assert_eq!(wrong, all);
+    }
+
+    /// Where the number of a closure is not certain, all of a function are judged together.
+    #[test]
+    fn closures_without_a_certain_number_stay_together() {
+        let code = "
+            fn with_cfg() { #[cfg(debug_assertions)] let _c = || 3; let a = || 1; let b = || gone(); a(); b(); }
+            fn with_item() { fn inner() { let c = || 3; c(); } let a = || 1; let b = || gone(); a(); b(); inner(); }
+            fn main() { with_cfg(); with_item(); }";
+        let [right, wrong] = holes(&(GONE.to_string() + code));
+        assert_eq!(right, ["with_cfg", "with_item"]);
+        assert_eq!(wrong, right);
     }
 }

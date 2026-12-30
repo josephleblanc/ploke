@@ -1,4 +1,4 @@
-//! Which features of a package the build of its workspace turns on, beside those with which it was read.
+//! With which features a package of a workspace is read: those that the build of the workspace turns on.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,16 +35,21 @@ fn app(asked: &str) -> String {
     format!("[dependencies]\nlamps = {{ path = \"../lamps\", features = [{asked}] }}\n")
 }
 
-/// Each feature with whether it was on when the package was read, and whether the build turns it on.
+/// Each feature with whether it was on when the package was read, the same for its tests, and whether the build turns it on.
 fn features(db: &Database, package: &str) -> BTreeMap<String, String> {
     let script = format!(
-        "?[name, is_on, in_build] := *crate_context {{ id, name: '{package}' @ 'NOW' }},
-            *crate_feature {{ owner_id: id, name, is_on, in_build @ 'NOW' }}"
+        "?[name, is_on, in_tests, in_build] := *crate_context {{ id, name: '{package}' @ 'NOW' }},
+            *crate_feature {{ owner_id: id, name, is_on, in_tests, in_build @ 'NOW' }}"
     );
     let rows = db.raw_query(&script).expect("the features").rows;
     let rows = rows.iter();
-    rows.map(|row| (text(&row[0]), format!("{:?} {:?}", row[1], row[2])))
-        .collect()
+    rows.map(|row| {
+        (
+            text(&row[0]),
+            format!("{:?} {:?} {:?}", row[1], row[2], row[3]),
+        )
+    })
+    .collect()
 }
 
 fn expected(features: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -55,11 +60,11 @@ fn expected(features: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 const ONLY_DEFAULT: [(&str, &str); 5] = [
-    ("base", "true true"),
-    ("default", "true true"),
-    ("extra", "false false"),
-    ("more", "false false"),
-    ("unused", "false false"),
+    ("base", "true true true"),
+    ("default", "true true true"),
+    ("extra", "false false false"),
+    ("more", "false false false"),
+    ("unused", "false false false"),
 ];
 
 #[test]
@@ -73,11 +78,26 @@ fn what_another_member_asks_for_is_known() {
     workspace(root, "\"extra\", \"small\"");
     let mut asked = expected(&ONLY_DEFAULT);
     for name in ["extra", "more", "small"] {
-        asked.insert(name.to_string(), "false true".to_string());
+        asked.insert(name.to_string(), "true true true".to_string());
     }
     let db = index(root);
     assert_eq!(features(&db, "lamps"), asked);
     assert_eq!(features(&db, "small"), expected(&[]));
+
+    // Only the tests of `app` ask for it.
+    let for_tests = app("\"extra\"").replace("[dep", "[dev-dep");
+    let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(
+        root,
+        "app/Cargo.toml",
+        &(manifest.to_string() + &*for_tests),
+    );
+    let mut in_tests = expected(&ONLY_DEFAULT);
+    for name in ["extra", "more"] {
+        in_tests.insert(name.to_string(), "false true true".to_string());
+    }
+    assert_eq!(features(&index(root), "lamps"), in_tests);
+    workspace(root, "\"extra\", \"small\"");
 
     // Reading `lamps` alone, as after an edit, gives the same.
     write(
@@ -120,9 +140,9 @@ fn what_nobody_can_know_is_not_said_to_be_off() {
     write(root, "Cargo.lock", &lock.concat());
 
     let known = features(&index(root), "lamps");
-    assert_eq!(known["extra"], "false true");
-    assert_eq!(known["base"], "true true");
-    assert_eq!(known["unused"], "false null");
+    assert_eq!(known["extra"], "true true true");
+    assert_eq!(known["base"], "true true true");
+    assert_eq!(known["unused"], "false false null");
     // In no table, so only this row says that it can be on.
-    assert_eq!(known["small"], "false null");
+    assert_eq!(known["small"], "false false null");
 }

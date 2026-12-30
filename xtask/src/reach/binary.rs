@@ -58,7 +58,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         _ => {}
     }
     let doors = Doors::ask(Path::new("."), forbidden, true)?;
-    let facts = super::facts_of(Path::new("."))?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let files = built(args)?;
     let ours = facts
         .pieces
@@ -168,7 +168,7 @@ impl Judged {
 #[derive(Debug, Default)]
 struct Compared {
     counts: BTreeMap<(Verdict, Judged), usize>,
-    /// Pieces that share their name with one of another verdict, such as the closures of a function.
+    /// Pieces that cannot be told from one of another verdict, such as closures of a function whose numbers are not certain.
     mixed: usize,
     /// `clear` pieces that reach something on the list, with the way.
     holes: Vec<String>,
@@ -194,14 +194,22 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         }
     }
     let mut compared = Compared::default();
-    for pieces in by_name.values() {
-        let verdicts = pieces.iter().map(|piece| spread.reach[*piece].verdict);
+    let of_name = by_name.values().flat_map(|pieces| {
+        let number = |piece: &&usize| facts.pieces[**piece].closure.clone();
+        pieces.iter().into_group_map_by(number).into_iter().sorted()
+    });
+    for (closure, pieces) in of_name {
+        let verdicts = pieces.iter().map(|piece| spread.reach[**piece].verdict);
         let verdicts: BTreeSet<_> = verdicts.collect();
-        let piece = &facts.pieces[pieces[0]];
+        let piece = &facts.pieces[*pieces[0]];
         let name = Name::read(&piece.path);
         let mut found = Vec::new();
         for program in programs {
-            found.extend(program.named(&name).into_iter().map(|at| (program, at)));
+            let own = match &closure {
+                Some(number) => program.numbered(&name, number),
+                None => program.named(&name),
+            };
+            found.extend(own.into_iter().map(|at| (program, at)));
         }
         let reached = found.iter().flat_map(|(program, at)| program.reached(*at));
         let reached: BTreeSet<_> = reached.collect();

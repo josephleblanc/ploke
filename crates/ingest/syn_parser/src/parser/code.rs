@@ -780,6 +780,8 @@ pub struct Generics {
     pub params: Box<[Name]>,
     /// What stands before each `:`, and one of the traits after it.
     pub bounds: Box<[(TypeRefId, PathId)]>,
+    /// The same with no trait after it: `T: 'static`.
+    pub without_traits: Box<[TypeRefId]>,
 }
 
 impl Code {

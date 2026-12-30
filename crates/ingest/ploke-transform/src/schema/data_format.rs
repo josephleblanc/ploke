@@ -28,6 +28,8 @@ const FORMATS: &[&str] = &[
     "5056a942-cbd0-5c91-af87-af4e8940ac65",
     // An answer about code is not whole if nothing says which release of Rust the package is for.
     "78032437-1b57-5187-92c3-ef7b7617a3e6",
+    // A member has the features of the build around it. `crate_feature.in_tests`
+    "3369da91-cfed-528d-9e0a-9e95f136cb23",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
