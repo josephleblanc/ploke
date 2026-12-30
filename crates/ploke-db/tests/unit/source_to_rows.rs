@@ -383,8 +383,11 @@ fn lines(tables: &Tables) -> Vec<String> {
                 if [DataValue::Null, DataValue::List(vec![])].contains(value) {
                     continue;
                 }
+                // A use of a type is found by its owner, which is listed
+                let is_use = table == "type_use" && column == "id";
                 if let DataValue::Uuid(id) = value
                     && !column.ends_with("hash")
+                    && !is_use
                 {
                     assert!(
                         owned.contains(&id.0),
@@ -474,6 +477,8 @@ variants!(role: TypeUseRole {
     StaticType,
     GenericBound,
     GenericParamBound,
+    GenericParamDefault,
+    ConstParamType,
     WherePredicateSubject,
     WherePredicateBound,
     WhereGenericParamBound,

@@ -3,14 +3,14 @@
 //! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
 //! says why it is not.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use cozo::{DataValue, UuidWrapper};
 use itertools::Itertools;
 use ploke_common::fixtures_crates_dir;
 use ploke_core::file_hash::FileHash;
-use ploke_db::Database;
+use ploke_db::{Database, to_uuid};
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::relations::SyntacticRelation;
@@ -40,7 +40,7 @@ const TABLES: [&str; 27] = [
     "module",
     "file_mod",
     "module_at",
-    "type_impl",
+    "type_user",
     "field",
     "variant",
     "param",
@@ -941,23 +941,44 @@ fn stored(tables: &Tables) -> Vec<String> {
     rows
 }
 
-/// `type_impl` is the way back from a type to its impls: `impl.self_type`, then `type_relation`, read the other way.
-fn type_impls(tables: &Tables) -> Vec<String> {
-    let mut rows = Vec::new();
-    for item in tables.of("impl") {
-        let links = tables.of("type_relation").iter();
-        for link in links.filter(|link| link["source_id"] == item["self_type"]) {
-            let is_param = tables.of("generic_type").iter();
-            if is_param
-                .map(|param| &param["id"])
-                .contains(&link["target_id"])
-            {
-                continue;
+/// `type_user` is the way back from an item to those that name it in a type, read here from the use down to the item.
+fn type_users(tables: &Tables) -> Vec<String> {
+    let id = |value: &DataValue| to_uuid(value).expect("an ID");
+    let text = |value: &DataValue| value.get_str().expect("text").to_string();
+    let links = |table: &str, from: &str, to: &str| {
+        let rows = tables.of(table).iter();
+        rows.map(|row| (id(&row[from]), (id(&row[to]), row.clone())))
+            .into_group_map()
+    };
+    let inside = links("type_contains", "parent_type_id", "child_type_id");
+    let named = links("type_relation", "source_id", "target_id");
+    let mut nearest = BTreeMap::new();
+    for row in tables.of("type_use") {
+        let mut types = vec![(id(&row["root_type_id"]), 0_i64, false)];
+        while let Some((ty, depth, through)) = types.pop() {
+            for (item, _) in named.get(&ty).into_iter().flatten() {
+                let user = (*item, text(&row["role"]), id(&row["owner_id"]));
+                let found = nearest.entry(user).or_insert((depth, false));
+                *found = (found.0.min(depth), found.1 || through && depth == 1);
             }
-            let row = [("target_id", &link["target_id"]), ("impl_id", &item["id"])];
-            let row = row.map(|(column, value)| (column.to_string(), value.clone()));
-            put(&mut rows, "type_impl", row);
+            for (inner, link) in inside.get(&ty).into_iter().flatten() {
+                let wraps =
+                    ["Referenced", "Pointee", "Inner"].contains(&text(&link["kind"]).as_str());
+                types.push((*inner, depth + 1, wraps));
+            }
         }
+    }
+    let mut rows = Vec::new();
+    for ((item, role, owner), (depth, through)) in nearest {
+        let row = [
+            ("target_id", uuid(item)),
+            ("role", role.into()),
+            ("owner_id", uuid(owner)),
+            ("depth", depth.into()),
+            ("through", through.into()),
+        ];
+        let row = row.map(|(column, value)| (column.to_string(), value));
+        put(&mut rows, "type_user", row);
     }
     rows
 }
@@ -991,7 +1012,7 @@ fn assert_stored(root: &Path) -> Tables {
     let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
     let tables = Tables::read(&db);
-    expected.extend(type_impls(&tables));
+    expected.extend(type_users(&tables));
     let mut stored = stored(&tables);
     stored.extend(types_as_rows::stored(&tables));
     let (lost, extra) = (without(&expected, &stored), without(&stored, &expected));
@@ -1122,7 +1143,9 @@ fn a_file_of_two_targets_belongs_to_the_types_of_both() {
         std::fs::write(root.join(path), text).expect("write file");
     }
     let tables = assert_stored(&root);
-    assert_eq!(tables.of("type_impl").len(), 2);
+    let impls = tables.of("type_user").iter();
+    let impls = impls.filter(|user| user["role"].get_str() == Some("ImplSelf"));
+    assert_eq!(impls.count(), 2);
 }
 
 /// Each word in front of an item, and what the parser cannot read, in the file and in what a macro makes.
