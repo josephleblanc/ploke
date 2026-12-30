@@ -63,3 +63,9 @@ For most attribute macros an agent wants to know one thing: can I trust the sign
 So I propose a closed list of (package, major version, name), as for derives, and a column `macro_call.keeps` with `Signature` or `SignatureButAsync`. Anything else stays unknown. It is
 about 40 lines. With it the tools could say "`async` is taken away; callers see a plain function", which matters for `#[tokio::main]` and for calls between tests. The risk is a new version
 that does something else, which the major version covers only by convention.
+
+## 4. What changed in storage
+
+New columns of `macro_call`: `form` (`Bang`, `Derive`, `Attribute`), `attribute_on`, `modelled_on`. IDs of written nodes are as before. The rows of the same source are different, so
+`FORMATS` in `ploke-transform/src/schema/data_format.rs` has a new line, and `STARTING_DB_CACHE_VERSION` in `ploke-eval` is 6: a database saved before is refused until its code is indexed again.
+A lane that also changes rows meets this line as a conflict. Then the fingerprint of the merged code has to be taken from the test, neither side's is right.
