@@ -85,7 +85,7 @@ impl CozoField {
 }
 
 impl CozoField {
-    pub fn st(&self) -> &str {
+    pub fn st(&self) -> &'static str {
         self.st
     }
 
@@ -238,7 +238,7 @@ macro_rules! define_schema {
                 $($field_name: CozoField { st: stringify!($field_name), dv: $dv }),+
             };
 
-            $(pub fn $field_name(&self) -> &str {
+            $(pub fn $field_name(&self) -> &'static str {
                 self.$field_name.st()
             })*
 
