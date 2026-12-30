@@ -3,3 +3,8 @@ xtask = "run -p xtask --"
 
 [target.wasm32-unknown-unknown]
 rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
+
+# The same as in `Cargo.toml`. It is here too because this file beats a `~/.cargo/config.toml`: on our machines that one has
+# `debug = 0` for tests, so that each of our crates was built twice, once for tests and once for all else.
+[profile.test]
+debug = "line-tables-only"
