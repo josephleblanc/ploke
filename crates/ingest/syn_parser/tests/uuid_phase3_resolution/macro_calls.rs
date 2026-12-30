@@ -586,7 +586,7 @@ fn a_c_string_is_an_error_in_edition_2015() {
         let error = parse("2015", &[("lib.rs", &format!("\n{line}\n"))]).expect_err(line);
         let error = error.to_string();
         assert!(error.contains("needs edition 2021 or later"), "{error}");
-        assert!(error.contains("src/lib.rs, line 2)"), "{error}");
+        assert!(error.contains("src/lib.rs:2)"), "{error}");
     }
     let lib = "macro_rules! drop { ($($t:tt)*) => {} }\ndrop!(c\"x\");\n\
         macro_rules! keep { ($t:expr) => { fn f() { $t; } } }\nkeep!(c\"x\");\n";

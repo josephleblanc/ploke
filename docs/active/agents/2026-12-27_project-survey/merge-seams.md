@@ -57,12 +57,14 @@ commit, so that each can be taken back alone.
 
 | | Now | Commit | Affected in the registry (938 packages) |
 |---|---|---|---:|
-| 3 | An error in every edition: "`~const` is unstable: `~ const Tr` (file: .., line 3)". In what a macro makes, a gap | `cbe14efdf` | 0 packages |
+| 3 | An error in every edition: "`~const` is unstable: `~ const Tr` (file: ../lib.rs:3)". In what a macro makes, a gap | `cbe14efdf` | 0 packages |
 | 4 | Stays | | |
 | 5 | A gap: "`${count($i)}` in a definition is unstable". The switch is `TOOLCHAIN` in `parser/expand/scope.rs` | `191a51062` | 0 of 6,168 definitions |
 | | `c"x"` in 2015 is an error with file and line, no longer a panic | see F143 | |
 | | A macro whose matcher rustc refuses, such as `$a:expr + ..`, is a gap | `9b4dfc5b3` | 0 of 6,168 definitions |
 
+- With this, all 42 sources give what nomon's version gave, but for the valid ones of point 4. `impl ~const` and `&dyn ~const` in
+  2018 and later are refused by `syn` itself, which says "`~const` is not allowed here".
 - The code that stores `~const` stays, with its columns, which hold `false` for now.
 - The rules for unstable macros stay too. The tests against rustc read the definitions as the nightly one.
 - Macros of `std` and `core` do not change: ploke never reads their source, so a call of one was and is the gap "other package".
@@ -81,7 +83,7 @@ saved and loaded. After each edit its rows, words and vectors equal those of a n
 | typecalls | yes | |
 | cache | yes | |
 | pace | yes | By reading. The last check for IDs that are there twice stays |
-| save | yes, with `wren/m-strict` | Two checks were loosened in `18b777e39` and are put back there |
+| save | yes | Two checks were loosened in `18b777e39`; they are back since `5a533aa91` |
 | vectors | yes | Each search compares with every vector, so nothing is lost. The index is still made and held, though no search reads it: a question to the owner |
 
 ## What to change first

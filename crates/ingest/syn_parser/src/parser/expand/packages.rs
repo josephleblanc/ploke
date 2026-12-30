@@ -476,7 +476,10 @@ impl Packages {
         package
             .context
             .as_ref()
-            .map_or_else(Default::default, |context| context.edition)
+            .map_or_else(Default::default, |context| {
+                let library = context.targets.first();
+                library.map_or(context.edition, |library| library.edition)
+            })
     }
 
     pub(super) fn build(&self) -> &Build {

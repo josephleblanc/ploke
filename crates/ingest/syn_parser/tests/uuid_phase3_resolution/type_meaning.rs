@@ -48,7 +48,7 @@ fn tilde_const_is_refused_in_every_place() {
         for (edition, result) in results(&lib) {
             let error = result.map(drop).expect_err(place).to_string();
             assert!(error.contains("`~const` is"), "{edition}: {error}");
-            assert!(error.contains("src/lib.rs, line 3)"), "{edition}: {error}");
+            assert!(error.contains("src/lib.rs:3)"), "{edition}: {error}");
         }
     }
     let call = "macro_rules! make { ($name:ident) => { pub fn f<T: ~const $name>(_: &T) {} } }\nmake!(Tr);\n";

@@ -394,10 +394,7 @@ async fn a_file_that_a_parser_cannot_take_is_told() {
     }
     let session = Session::new().await;
     let file = session.app.root().join("tools/src/lib.rs");
-    let place = format!(
-        "needs edition 2021 or later (file: {}, line ",
-        file.display()
-    );
+    let place = format!("needs edition 2021 or later (file: {}:", file.display());
     let (good, wrong) = (
         "pub struct Switch;",
         "pub struct Switch; fn f() { c\"x\"; }",
