@@ -1,97 +1,101 @@
 # Library of hyper-1.7.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc type crate::body::incoming::<Body for Incoming>::Data
-1 assoc type crate::body::incoming::<Body for Incoming>::Error
-1 assoc type crate::service::http::<HttpService for T>::Error
-1 assoc type crate::service::http::<HttpService for T>::Future
-1 assoc type crate::service::http::<HttpService for T>::ResBody
-1 assoc type crate::service::http::HttpService::Error
-1 assoc type crate::service::http::HttpService::Future
-1 assoc type crate::service::http::HttpService::ResBody
-2 assoc type crate::service::service::<Service for &S>::Error
-2 assoc type crate::service::service::<Service for &S>::Future
-2 assoc type crate::service::service::<Service for &S>::Response
-1 assoc type crate::service::service::<Service for Arc>::Error
-1 assoc type crate::service::service::<Service for Arc>::Future
-1 assoc type crate::service::service::<Service for Arc>::Response
-1 assoc type crate::service::service::<Service for Box>::Error
-1 assoc type crate::service::service::<Service for Box>::Future
-1 assoc type crate::service::service::<Service for Box>::Response
-1 assoc type crate::service::service::<Service for Rc>::Error
-1 assoc type crate::service::service::<Service for Rc>::Future
-1 assoc type crate::service::service::<Service for Rc>::Response
-1 assoc type crate::service::service::Service::Error
-1 assoc type crate::service::service::Service::Future
-1 assoc type crate::service::service::Service::Response
-1 assoc type crate::service::util::<Service for ServiceFn>::Error
-1 assoc type crate::service::util::<Service for ServiceFn>::Future
-1 assoc type crate::service::util::<Service for ServiceFn>::Response
-1 assoc type crate::upgrade::<Future for OnUpgrade>::Output
-1 enum crate::body::incoming::Kind
-1 enum crate::error::Kind
-1 enum crate::error::Parse
-1 enum crate::error::User
+1 assoc type crate::body::incoming::<Body for Incoming>::Data	type=Bytes
+1 assoc type crate::body::incoming::<Body for Incoming>::Error	type=crate::Error
+1 assoc type crate::service::http::<HttpService for T>::Error	type=T::Error
+1 assoc type crate::service::http::<HttpService for T>::Future	type=T::Future
+1 assoc type crate::service::http::<HttpService for T>::ResBody	type=B2
+1 assoc type crate::service::http::HttpService::Error	bounds=Into<Box<dyn StdError+Send+Sync>>	vis=pub
+1 assoc type crate::service::http::HttpService::Future	bounds=Future<Output=Result<Response<Self::ResBody>,Self::Error>>	vis=pub
+1 assoc type crate::service::http::HttpService::ResBody	bounds=Body	vis=pub
+2 assoc type crate::service::service::<Service for &S>::Error	type=S::Error
+2 assoc type crate::service::service::<Service for &S>::Future	type=S::Future
+2 assoc type crate::service::service::<Service for &S>::Response	type=S::Response
+1 assoc type crate::service::service::<Service for Arc>::Error	type=S::Error
+1 assoc type crate::service::service::<Service for Arc>::Future	type=S::Future
+1 assoc type crate::service::service::<Service for Arc>::Response	type=S::Response
+1 assoc type crate::service::service::<Service for Box>::Error	type=S::Error
+1 assoc type crate::service::service::<Service for Box>::Future	type=S::Future
+1 assoc type crate::service::service::<Service for Box>::Response	type=S::Response
+1 assoc type crate::service::service::<Service for Rc>::Error	type=S::Error
+1 assoc type crate::service::service::<Service for Rc>::Future	type=S::Future
+1 assoc type crate::service::service::<Service for Rc>::Response	type=S::Response
+1 assoc type crate::service::service::Service::Error	vis=pub
+1 assoc type crate::service::service::Service::Future	bounds=Future<Output=Result<Self::Response,Self::Error>>	vis=pub
+1 assoc type crate::service::service::Service::Response	vis=pub
+1 assoc type crate::service::util::<Service for ServiceFn>::Error	type=E
+1 assoc type crate::service::util::<Service for ServiceFn>::Future	type=Ret
+1 assoc type crate::service::util::<Service for ServiceFn>::Response	type=crate::Response<ResBody>
+1 assoc type crate::upgrade::<Future for OnUpgrade>::Output	type=Result<Upgraded,crate::Error>
+1 enum crate::body::incoming::Kind	variants=Empty
+1 enum crate::error::Kind	variants=Parse(Parse),User(User),Canceled	vis=pub(super)
+1 enum crate::error::Parse	variants=Method,Uri,Status	vis=pub(super)
+1 enum crate::error::User	variants=NoUpgrade	vis=pub(super)
 1 fn crate::body::_assert_send_sync
-1 fn crate::rt::io::pin_as_deref_mut
-1 fn crate::service::util::service_fn
-1 fn crate::upgrade::on
-1 impl crate::body::incoming::<Body for Incoming>
-1 impl crate::body::incoming::<Debug for Incoming>
-1 impl crate::body::incoming::<Incoming>
-1 impl crate::common::io::rewind::<Debug for Rewind> (derived)
-1 impl crate::common::io::rewind::<Read for Rewind>
-1 impl crate::common::io::rewind::<Rewind>
-1 impl crate::common::io::rewind::<Write for Rewind>
-1 impl crate::error::<Debug for Error>
-1 impl crate::error::<Debug for Kind> (derived)
-1 impl crate::error::<Debug for Parse> (derived)
-1 impl crate::error::<Debug for TimedOut> (derived)
-1 impl crate::error::<Debug for User> (derived)
-1 impl crate::error::<Display for Error>
-1 impl crate::error::<Display for TimedOut>
-1 impl crate::error::<Error>
-1 impl crate::error::<From for Error>
-4 impl crate::error::<From for Parse>
-1 impl crate::error::<StdError for Error>
-1 impl crate::error::<StdError for TimedOut>
-1 impl crate::rt::io::<Debug for ReadBuf>
-1 impl crate::rt::io::<Debug for ReadBufCursor> (derived)
-1 impl crate::rt::io::<Read for &T>
-1 impl crate::rt::io::<Read for Box>
-1 impl crate::rt::io::<Read for Pin>
-1 impl crate::rt::io::<ReadBuf>
-1 impl crate::rt::io::<ReadBufCursor>
-1 impl crate::rt::io::<Write for &T>
-1 impl crate::rt::io::<Write for Box>
-1 impl crate::rt::io::<Write for Pin>
-1 impl crate::rt::timer::<dyn Sleep>
-1 impl crate::service::http::<HttpService for T>
-1 impl crate::service::http::<Sealed for T>
-2 impl crate::service::service::<Service for &S>
-1 impl crate::service::service::<Service for Arc>
-1 impl crate::service::service::<Service for Box>
-1 impl crate::service::service::<Service for Rc>
-1 impl crate::service::util::<Clone for ServiceFn>
-1 impl crate::service::util::<Copy for ServiceFn>
-1 impl crate::service::util::<Debug for ServiceFn>
-1 impl crate::service::util::<Service for ServiceFn>
-1 impl crate::upgrade::<Clone for OnUpgrade> (derived)
-1 impl crate::upgrade::<Debug for OnUpgrade>
-1 impl crate::upgrade::<Debug for Parts> (derived)
-1 impl crate::upgrade::<Debug for UpgradeExpected> (derived)
-1 impl crate::upgrade::<Debug for Upgraded>
-1 impl crate::upgrade::<Display for UpgradeExpected>
-1 impl crate::upgrade::<Future for OnUpgrade>
-1 impl crate::upgrade::<Io for T>
-1 impl crate::upgrade::<OnUpgrade>
-1 impl crate::upgrade::<Read for Upgraded>
-1 impl crate::upgrade::<StdError for UpgradeExpected>
-1 impl crate::upgrade::<Upgraded>
-1 impl crate::upgrade::<Write for Upgraded>
-1 impl crate::upgrade::<dyn Io + Send>
-1 impl crate::upgrade::sealed::<CanUpgrade for &Request>
-1 impl crate::upgrade::sealed::<CanUpgrade for &Response>
-1 impl crate::upgrade::sealed::<CanUpgrade for Request>
-1 impl crate::upgrade::sealed::<CanUpgrade for Response>
+1 fn crate::rt::io::pin_as_deref_mut	params=pin:Pin<&mut Pin<P>>	return=Pin<&mut P::Target>	generics=P:DerefMut
+1 fn crate::service::util::service_fn	params=f:F	return=ServiceFn<F,R>	vis=pub	generics=F:,R:,S:	where=F:Fn(Request<R>)->S,S:Future
+1 fn crate::upgrade::on	params=msg:T	return=OnUpgrade	vis=pub	generics=T:sealed::CanUpgrade
+1 impl crate::body::incoming::<Body for Incoming>	trait=Body	type=Incoming
+1 impl crate::body::incoming::<Debug for Incoming>	trait=fmt::Debug	type=Incoming
+1 impl crate::body::incoming::<Incoming>	type=Incoming
+1 impl crate::common::io::rewind::<Debug for Rewind> (derived)	trait=core::fmt::Debug	type=Rewind<T>	generics=T:core::fmt::Debug
+1 impl crate::common::io::rewind::<Read for Rewind>	trait=Read	type=Rewind<T>	generics=T:	where=T:Read+Unpin
+1 impl crate::common::io::rewind::<Rewind>	type=Rewind<T>	generics=T:
+1 impl crate::common::io::rewind::<Write for Rewind>	trait=Write	type=Rewind<T>	generics=T:	where=T:Write+Unpin
+1 impl crate::error::<Debug for Error>	trait=fmt::Debug	type=Error
+1 impl crate::error::<Debug for Kind> (derived)	trait=core::fmt::Debug	type=Kind
+1 impl crate::error::<Debug for Parse> (derived)	trait=core::fmt::Debug	type=Parse
+1 impl crate::error::<Debug for TimedOut> (derived)	trait=core::fmt::Debug	type=TimedOut
+1 impl crate::error::<Debug for User> (derived)	trait=core::fmt::Debug	type=User
+1 impl crate::error::<Display for Error>	trait=fmt::Display	type=Error
+1 impl crate::error::<Display for TimedOut>	trait=fmt::Display	type=TimedOut
+1 impl crate::error::<Error>	type=Error
+1 impl crate::error::<From for Error>	trait=From<Parse>	type=Error
+1 impl crate::error::<From for Parse>	trait=From<http::method::InvalidMethod>	type=Parse
+1 impl crate::error::<From for Parse>	trait=From<http::status::InvalidStatusCode>	type=Parse
+1 impl crate::error::<From for Parse>	trait=From<http::uri::InvalidUri>	type=Parse
+1 impl crate::error::<From for Parse>	trait=From<http::uri::InvalidUriParts>	type=Parse
+1 impl crate::error::<StdError for Error>	trait=StdError	type=Error
+1 impl crate::error::<StdError for TimedOut>	trait=StdError	type=TimedOut
+1 impl crate::rt::io::<Debug for ReadBuf>	trait=fmt::Debug	type=ReadBuf<'_>
+1 impl crate::rt::io::<Debug for ReadBufCursor> (derived)	trait=core::fmt::Debug	type=ReadBufCursor<'a>	generics='a:
+1 impl crate::rt::io::<Read for &T>	trait=Read	type=&mut T	generics=T:?Sized+Read+Unpin
+1 impl crate::rt::io::<Read for Box>	trait=Read	type=Box<T>	generics=T:?Sized+Read+Unpin
+1 impl crate::rt::io::<Read for Pin>	trait=Read	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:Read
+1 impl crate::rt::io::<ReadBuf>	type=ReadBuf<'data>	generics='data:
+1 impl crate::rt::io::<ReadBufCursor>	type=ReadBufCursor<'_>
+1 impl crate::rt::io::<Write for &T>	trait=Write	type=&mut T	generics=T:?Sized+Write+Unpin
+1 impl crate::rt::io::<Write for Box>	trait=Write	type=Box<T>	generics=T:?Sized+Write+Unpin
+1 impl crate::rt::io::<Write for Pin>	trait=Write	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:Write
+1 impl crate::rt::timer::<dyn Sleep>	type=dyn Sleep
+1 impl crate::service::http::<HttpService for T>	trait=HttpService<B1>	type=T	generics=T:,B1:,B2:	where=T:Service<Request<B1>,Response=Response<B2>>,B2:Body,T::Error:Into<Box<dyn StdError+Send+Sync>>
+1 impl crate::service::http::<Sealed for T>	trait=sealed::Sealed<B1>	type=T	generics=T:,B1:,B2:	where=T:Service<Request<B1>,Response=Response<B2>>,B2:Body
+1 impl crate::service::service::<Service for &S>	trait=Service<Request>	type=&'_ S	generics=Request:,S:Service<Request>+?Sized
+1 impl crate::service::service::<Service for &S>	trait=Service<Request>	type=&'_ mut S	generics=Request:,S:Service<Request>+?Sized
+1 impl crate::service::service::<Service for Arc>	trait=Service<Request>	type=std::sync::Arc<S>	generics=Request:,S:Service<Request>+?Sized
+1 impl crate::service::service::<Service for Box>	trait=Service<Request>	type=Box<S>	generics=Request:,S:Service<Request>+?Sized
+1 impl crate::service::service::<Service for Rc>	trait=Service<Request>	type=std::rc::Rc<S>	generics=Request:,S:Service<Request>+?Sized
+1 impl crate::service::util::<Clone for ServiceFn>	trait=Clone	type=ServiceFn<F,R>	generics=F:,R:	where=F:Clone
+1 impl crate::service::util::<Copy for ServiceFn>	trait=Copy	type=ServiceFn<F,R>	generics=F:,R:	where=F:Copy
+1 impl crate::service::util::<Debug for ServiceFn>	trait=fmt::Debug	type=ServiceFn<F,R>	generics=F:,R:
+1 impl crate::service::util::<Service for ServiceFn>	trait=Service<Request<ReqBody>>	type=ServiceFn<F,ReqBody>	generics=F:,ReqBody:,Ret:,ResBody:,E:	where=F:Fn(Request<ReqBody>)->Ret,ReqBody:Body,Ret:Future<Output=Result<Response<ResBody>,E>>,E:Into<Box<dyn StdError+Send+Sync>>,ResBody:Body
+1 impl crate::upgrade::<Clone for OnUpgrade> (derived)	trait=core::clone::Clone	type=OnUpgrade
+1 impl crate::upgrade::<Debug for OnUpgrade>	trait=fmt::Debug	type=OnUpgrade
+1 impl crate::upgrade::<Debug for Parts> (derived)	trait=core::fmt::Debug	type=Parts<T>	generics=T:core::fmt::Debug
+1 impl crate::upgrade::<Debug for UpgradeExpected> (derived)	trait=core::fmt::Debug	type=UpgradeExpected
+1 impl crate::upgrade::<Debug for Upgraded>	trait=fmt::Debug	type=Upgraded
+1 impl crate::upgrade::<Display for UpgradeExpected>	trait=fmt::Display	type=UpgradeExpected
+1 impl crate::upgrade::<Future for OnUpgrade>	trait=Future	type=OnUpgrade
+1 impl crate::upgrade::<Io for T>	trait=Io	type=T	generics=T:Read+Write+Unpin+'static
+1 impl crate::upgrade::<OnUpgrade>	type=OnUpgrade
+1 impl crate::upgrade::<Read for Upgraded>	trait=Read	type=Upgraded
+1 impl crate::upgrade::<StdError for UpgradeExpected>	trait=StdError	type=UpgradeExpected
+1 impl crate::upgrade::<Upgraded>	type=Upgraded
+1 impl crate::upgrade::<Write for Upgraded>	trait=Write	type=Upgraded
+1 impl crate::upgrade::<dyn Io + Send>	type=dyn Io+Send
+1 impl crate::upgrade::sealed::<CanUpgrade for &Request>	trait=CanUpgrade	type=&'_ mut http::Request<B>	generics=B:
+1 impl crate::upgrade::sealed::<CanUpgrade for &Response>	trait=CanUpgrade	type=&'_ mut http::Response<B>	generics=B:
+1 impl crate::upgrade::sealed::<CanUpgrade for Request>	trait=CanUpgrade	type=http::Request<B>	generics=B:
+1 impl crate::upgrade::sealed::<CanUpgrade for Response>	trait=CanUpgrade	type=http::Response<B>	generics=B:
 1 macro crate::cfg::cfg_feature
 1 macro crate::cfg::cfg_proto
 1 macro crate::rt::io::deref_async_read
@@ -107,166 +111,169 @@
 1 macro crate::trace::trace_span
 1 macro crate::trace::warn
 1 macro crate::trace::warn_span
-1 method crate::body::incoming::<Body for Incoming>::is_end_stream
-1 method crate::body::incoming::<Body for Incoming>::poll_frame
-1 method crate::body::incoming::<Body for Incoming>::size_hint
-1 method crate::body::incoming::<Debug for Incoming>::fmt
-1 method crate::body::incoming::<Incoming>::empty
-1 method crate::body::incoming::<Incoming>::new
-1 method crate::common::io::rewind::<Debug for Rewind>::fmt (derived)
-1 method crate::common::io::rewind::<Read for Rewind>::poll_read
-1 method crate::common::io::rewind::<Rewind>::into_inner
-1 method crate::common::io::rewind::<Rewind>::new_buffered
-1 method crate::common::io::rewind::<Write for Rewind>::is_write_vectored
-1 method crate::common::io::rewind::<Write for Rewind>::poll_flush
-1 method crate::common::io::rewind::<Write for Rewind>::poll_shutdown
-1 method crate::common::io::rewind::<Write for Rewind>::poll_write
-1 method crate::common::io::rewind::<Write for Rewind>::poll_write_vectored
-1 method crate::error::<Debug for Error>::fmt
-1 method crate::error::<Debug for Kind>::fmt (derived)
-1 method crate::error::<Debug for Parse>::fmt (derived)
-1 method crate::error::<Debug for TimedOut>::fmt (derived)
-1 method crate::error::<Debug for User>::fmt (derived)
-1 method crate::error::<Display for Error>::fmt
-1 method crate::error::<Display for TimedOut>::fmt
-1 method crate::error::<Error>::description
-1 method crate::error::<Error>::find_source
-1 method crate::error::<Error>::is_body_write_aborted
-1 method crate::error::<Error>::is_canceled
-1 method crate::error::<Error>::is_closed
-1 method crate::error::<Error>::is_incomplete_message
-1 method crate::error::<Error>::is_parse
-1 method crate::error::<Error>::is_parse_status
-1 method crate::error::<Error>::is_shutdown
-1 method crate::error::<Error>::is_timeout
-1 method crate::error::<Error>::is_user
-1 method crate::error::<Error>::new
-1 method crate::error::<Error>::new_canceled
-1 method crate::error::<Error>::new_user
-1 method crate::error::<Error>::new_user_no_upgrade
-1 method crate::error::<Error>::with
-1 method crate::error::<From for Error>::from
-4 method crate::error::<From for Parse>::from
-1 method crate::error::<StdError for Error>::source
-1 method crate::rt::Executor::execute
-1 method crate::rt::io::<Debug for ReadBuf>::fmt
-1 method crate::rt::io::<Debug for ReadBufCursor>::fmt (derived)
-1 method crate::rt::io::<Read for &T>::poll_read
-1 method crate::rt::io::<Read for Box>::poll_read
-1 method crate::rt::io::<Read for Pin>::poll_read
-1 method crate::rt::io::<ReadBuf>::capacity
-1 method crate::rt::io::<ReadBuf>::filled
-1 method crate::rt::io::<ReadBuf>::new
-1 method crate::rt::io::<ReadBuf>::remaining
-1 method crate::rt::io::<ReadBuf>::unfilled
-1 method crate::rt::io::<ReadBuf>::uninit
-1 method crate::rt::io::<ReadBufCursor>::advance
-1 method crate::rt::io::<ReadBufCursor>::as_mut
-1 method crate::rt::io::<ReadBufCursor>::put_slice
-1 method crate::rt::io::<ReadBufCursor>::remaining
-1 method crate::rt::io::<Write for &T>::is_write_vectored
-1 method crate::rt::io::<Write for &T>::poll_flush
-1 method crate::rt::io::<Write for &T>::poll_shutdown
-1 method crate::rt::io::<Write for &T>::poll_write
-1 method crate::rt::io::<Write for &T>::poll_write_vectored
-1 method crate::rt::io::<Write for Box>::is_write_vectored
-1 method crate::rt::io::<Write for Box>::poll_flush
-1 method crate::rt::io::<Write for Box>::poll_shutdown
-1 method crate::rt::io::<Write for Box>::poll_write
-1 method crate::rt::io::<Write for Box>::poll_write_vectored
-1 method crate::rt::io::<Write for Pin>::is_write_vectored
-1 method crate::rt::io::<Write for Pin>::poll_flush
-1 method crate::rt::io::<Write for Pin>::poll_shutdown
-1 method crate::rt::io::<Write for Pin>::poll_write
-1 method crate::rt::io::<Write for Pin>::poll_write_vectored
-1 method crate::rt::io::Read::poll_read
-1 method crate::rt::io::Write::is_write_vectored
-1 method crate::rt::io::Write::poll_flush
-1 method crate::rt::io::Write::poll_shutdown
-1 method crate::rt::io::Write::poll_write
-1 method crate::rt::io::Write::poll_write_vectored
-1 method crate::rt::timer::<dyn Sleep>::downcast_mut_pin
-1 method crate::rt::timer::<dyn Sleep>::is
-1 method crate::rt::timer::Sleep::__type_id
-1 method crate::rt::timer::Timer::reset
-1 method crate::rt::timer::Timer::sleep
-1 method crate::rt::timer::Timer::sleep_until
-1 method crate::service::http::<HttpService for T>::call
-1 method crate::service::http::HttpService::call
-2 method crate::service::service::<Service for &S>::call
-1 method crate::service::service::<Service for Arc>::call
-1 method crate::service::service::<Service for Box>::call
-1 method crate::service::service::<Service for Rc>::call
-1 method crate::service::service::Service::call
-1 method crate::service::util::<Clone for ServiceFn>::clone
-1 method crate::service::util::<Debug for ServiceFn>::fmt
-1 method crate::service::util::<Service for ServiceFn>::call
-1 method crate::upgrade::<Clone for OnUpgrade>::clone (derived)
-1 method crate::upgrade::<Debug for OnUpgrade>::fmt
-1 method crate::upgrade::<Debug for Parts>::fmt (derived)
-1 method crate::upgrade::<Debug for UpgradeExpected>::fmt (derived)
-1 method crate::upgrade::<Debug for Upgraded>::fmt
-1 method crate::upgrade::<Display for UpgradeExpected>::fmt
-1 method crate::upgrade::<Future for OnUpgrade>::poll
-1 method crate::upgrade::<OnUpgrade>::none
-1 method crate::upgrade::<Read for Upgraded>::poll_read
-1 method crate::upgrade::<Upgraded>::downcast
-1 method crate::upgrade::<Write for Upgraded>::is_write_vectored
-1 method crate::upgrade::<Write for Upgraded>::poll_flush
-1 method crate::upgrade::<Write for Upgraded>::poll_shutdown
-1 method crate::upgrade::<Write for Upgraded>::poll_write
-1 method crate::upgrade::<Write for Upgraded>::poll_write_vectored
-1 method crate::upgrade::<dyn Io + Send>::__hyper_downcast
-1 method crate::upgrade::<dyn Io + Send>::__hyper_is
-1 method crate::upgrade::Io::__hyper_type_id
-1 method crate::upgrade::sealed::<CanUpgrade for &Request>::on_upgrade
-1 method crate::upgrade::sealed::<CanUpgrade for &Response>::on_upgrade
-1 method crate::upgrade::sealed::<CanUpgrade for Request>::on_upgrade
-1 method crate::upgrade::sealed::<CanUpgrade for Response>::on_upgrade
-1 method crate::upgrade::sealed::CanUpgrade::on_upgrade
-1 mod crate::body
+1 method crate::body::incoming::<Body for Incoming>::is_end_stream	params=self:&Self	return=bool
+1 method crate::body::incoming::<Body for Incoming>::poll_frame	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Option<Result<Frame<Self::Data>,Self::Error>>>
+1 method crate::body::incoming::<Body for Incoming>::size_hint	params=self:&Self	return=SizeHint
+1 method crate::body::incoming::<Debug for Incoming>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::body::incoming::<Incoming>::empty	return=Incoming	vis=pub(crate)
+1 method crate::body::incoming::<Incoming>::new	params=kind:Kind	return=Incoming
+1 method crate::common::io::rewind::<Debug for Rewind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::common::io::rewind::<Read for Rewind>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,mut buf:ReadBufCursor<'_>	return=Poll<io::Result<()>>
+1 method crate::common::io::rewind::<Rewind>::into_inner	params=self:Self	return=(T,Bytes)	vis=pub(crate)
+1 method crate::common::io::rewind::<Rewind>::new_buffered	params=io:T,buf:Bytes	return=Self	vis=pub(crate)
+1 method crate::common::io::rewind::<Write for Rewind>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::common::io::rewind::<Write for Rewind>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::common::io::rewind::<Write for Rewind>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::common::io::rewind::<Write for Rewind>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::common::io::rewind::<Write for Rewind>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[io::IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::error::<Debug for Error>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::error::<Debug for Kind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Debug for Parse>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Debug for TimedOut>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Debug for User>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Display for Error>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::error::<Display for TimedOut>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::error::<Error>::description	params=self:&Self	return=&str
+1 method crate::error::<Error>::find_source	params=self:&Self	return=Option<&E>	vis=pub(crate)	generics=E:StdError+'static
+1 method crate::error::<Error>::is_body_write_aborted	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_canceled	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_closed	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_incomplete_message	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_parse	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_parse_status	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_shutdown	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_timeout	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_user	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::new	params=kind:Kind	return=Error	vis=pub(super)
+1 method crate::error::<Error>::new_canceled	return=Error	vis=pub(super)
+1 method crate::error::<Error>::new_user	params=user:User	return=Error
+1 method crate::error::<Error>::new_user_no_upgrade	return=Error	vis=pub(super)
+1 method crate::error::<Error>::with	params=mut self:Self,cause:C	return=Error	vis=pub(super)	generics=C:Into<Cause>
+1 method crate::error::<From for Error>::from	params=err:Parse	return=Error
+1 method crate::error::<From for Parse>::from	params=_:http::method::InvalidMethod	return=Parse
+1 method crate::error::<From for Parse>::from	params=_:http::status::InvalidStatusCode	return=Parse
+1 method crate::error::<From for Parse>::from	params=_:http::uri::InvalidUri	return=Parse
+1 method crate::error::<From for Parse>::from	params=_:http::uri::InvalidUriParts	return=Parse
+1 method crate::error::<StdError for Error>::source	params=self:&Self	return=Option<&(dyn StdError+'static)>
+1 method crate::rt::Executor::execute	params=self:&Self,fut:Fut	vis=pub
+1 method crate::rt::io::<Debug for ReadBuf>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::rt::io::<Debug for ReadBufCursor>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::rt::io::<Read for &T>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:ReadBufCursor<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Read for Box>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:ReadBufCursor<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Read for Pin>::poll_read	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:ReadBufCursor<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<ReadBuf>::capacity	params=self:&Self	return=usize
+1 method crate::rt::io::<ReadBuf>::filled	params=self:&Self	return=&[u8]	vis=pub
+1 method crate::rt::io::<ReadBuf>::new	params=raw:&'data mut[u8]	return=Self	vis=pub
+1 method crate::rt::io::<ReadBuf>::remaining	params=self:&Self	return=usize
+1 method crate::rt::io::<ReadBuf>::unfilled	params=mut self:&'cursor mut Self	return=ReadBufCursor<'cursor>	vis=pub	generics='cursor:
+1 method crate::rt::io::<ReadBuf>::uninit	params=raw:&'data mut[MaybeUninit<u8>]	return=Self	vis=pub
+1 method crate::rt::io::<ReadBufCursor>::advance	words=unsafe	params=mut self:&mut Self,n:usize	vis=pub
+1 method crate::rt::io::<ReadBufCursor>::as_mut	words=unsafe	params=mut self:&mut Self	return=&mut[MaybeUninit<u8>]	vis=pub
+1 method crate::rt::io::<ReadBufCursor>::put_slice	params=mut self:&mut Self,src:&[u8]	vis=pub
+1 method crate::rt::io::<ReadBufCursor>::remaining	params=self:&Self	return=usize	vis=pub
+1 method crate::rt::io::<Write for &T>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::rt::io::<Write for &T>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for &T>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for &T>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::<Write for &T>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[std::io::IoSlice<'_>]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::<Write for Box>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::rt::io::<Write for Box>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for Box>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for Box>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::<Write for Box>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[std::io::IoSlice<'_>]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::<Write for Pin>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::rt::io::<Write for Pin>::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for Pin>::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<std::io::Result<()>>
+1 method crate::rt::io::<Write for Pin>::poll_write	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::<Write for Pin>::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[std::io::IoSlice<'_>]	return=Poll<std::io::Result<usize>>
+1 method crate::rt::io::Read::poll_read	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:ReadBufCursor<'_>	return=Poll<Result<(),std::io::Error>>	vis=pub
+1 method crate::rt::io::Write::is_write_vectored	params=self:&Self	return=bool	vis=pub
+1 method crate::rt::io::Write::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Result<(),std::io::Error>>	vis=pub
+1 method crate::rt::io::Write::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Result<(),std::io::Error>>	vis=pub
+1 method crate::rt::io::Write::poll_write	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<Result<usize,std::io::Error>>	vis=pub
+1 method crate::rt::io::Write::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[std::io::IoSlice<'_>]	return=Poll<Result<usize,std::io::Error>>	vis=pub
+1 method crate::rt::timer::<dyn Sleep>::downcast_mut_pin	params=self:Pin<&mut Self>	return=Option<Pin<&mut T>>	vis=pub	generics=T:	where=T:Sleep+'static
+1 method crate::rt::timer::<dyn Sleep>::is	params=self:&Self	return=bool	vis=pub	generics=T:	where=T:Sleep+'static
+1 method crate::rt::timer::Sleep::__type_id	params=self:&Self,_:private::Sealed	return=TypeId	vis=pub	where=Self:'static
+1 method crate::rt::timer::Timer::reset	params=self:&Self,sleep:&mut Pin<Box<dyn Sleep>>,new_deadline:Instant	vis=pub
+1 method crate::rt::timer::Timer::sleep	params=self:&Self,duration:Duration	return=Pin<Box<dyn Sleep>>	vis=pub
+1 method crate::rt::timer::Timer::sleep_until	params=self:&Self,deadline:Instant	return=Pin<Box<dyn Sleep>>	vis=pub
+1 method crate::service::http::<HttpService for T>::call	params=mut self:&mut Self,req:Request<B1>	return=Self::Future
+1 method crate::service::http::HttpService::call	params=mut self:&mut Self,req:Request<ReqBody>	return=Self::Future	vis=pub
+2 method crate::service::service::<Service for &S>::call	params=self:&Self,req:Request	return=Self::Future
+1 method crate::service::service::<Service for Arc>::call	params=self:&Self,req:Request	return=Self::Future
+1 method crate::service::service::<Service for Box>::call	params=self:&Self,req:Request	return=Self::Future
+1 method crate::service::service::<Service for Rc>::call	params=self:&Self,req:Request	return=Self::Future
+1 method crate::service::service::Service::call	params=self:&Self,req:Request	return=Self::Future	vis=pub
+1 method crate::service::util::<Clone for ServiceFn>::clone	params=self:&Self	return=Self
+1 method crate::service::util::<Debug for ServiceFn>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::service::util::<Service for ServiceFn>::call	params=self:&Self,req:Request<ReqBody>	return=Self::Future
+1 method crate::upgrade::<Clone for OnUpgrade>::clone (derived)	params=self:&Self	return=Self
+1 method crate::upgrade::<Debug for OnUpgrade>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::upgrade::<Debug for Parts>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::upgrade::<Debug for UpgradeExpected>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::upgrade::<Debug for Upgraded>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::upgrade::<Display for UpgradeExpected>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::upgrade::<Future for OnUpgrade>::poll	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Self::Output>
+1 method crate::upgrade::<OnUpgrade>::none	return=Self	vis=pub(super)
+1 method crate::upgrade::<Read for Upgraded>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:ReadBufCursor<'_>	return=Poll<io::Result<()>>
+1 method crate::upgrade::<Upgraded>::downcast	params=self:Self	return=Result<Parts<T>,Self>	vis=pub	generics=T:Read+Write+Unpin+'static
+1 method crate::upgrade::<Write for Upgraded>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::upgrade::<Write for Upgraded>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::upgrade::<Write for Upgraded>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::upgrade::<Write for Upgraded>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::upgrade::<Write for Upgraded>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[io::IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::upgrade::<dyn Io + Send>::__hyper_downcast	params=self:Box<Self>	return=Result<Box<T>,Box<Self>>	generics=T:Io
+1 method crate::upgrade::<dyn Io + Send>::__hyper_is	params=self:&Self	return=bool	generics=T:Io
+1 method crate::upgrade::Io::__hyper_type_id	params=self:&Self	return=TypeId	vis=pub(super)
+1 method crate::upgrade::sealed::<CanUpgrade for &Request>::on_upgrade	params=self:Self	return=OnUpgrade
+1 method crate::upgrade::sealed::<CanUpgrade for &Response>::on_upgrade	params=self:Self	return=OnUpgrade
+1 method crate::upgrade::sealed::<CanUpgrade for Request>::on_upgrade	params=mut self:Self	return=OnUpgrade
+1 method crate::upgrade::sealed::<CanUpgrade for Response>::on_upgrade	params=mut self:Self	return=OnUpgrade
+1 method crate::upgrade::sealed::CanUpgrade::on_upgrade	params=self:Self	return=OnUpgrade	vis=pub
+1 mod crate::body	vis=pub
 1 mod crate::body::incoming
 1 mod crate::cfg
 1 mod crate::common
-1 mod crate::common::io
+1 mod crate::common::io	vis=pub(crate)
 1 mod crate::common::io::rewind
 1 mod crate::error
-1 mod crate::ext
-1 mod crate::rt
-1 mod crate::rt::bounds
+1 mod crate::ext	vis=pub
+1 mod crate::rt	vis=pub
+1 mod crate::rt::bounds	vis=pub
 1 mod crate::rt::io
 1 mod crate::rt::timer
 1 mod crate::rt::timer::private
-1 mod crate::service
+1 mod crate::service	vis=pub
 1 mod crate::service::http
 1 mod crate::service::http::sealed
 1 mod crate::service::service
 1 mod crate::service::util
 1 mod crate::trace
-1 mod crate::upgrade
+1 mod crate::upgrade	vis=pub
 1 mod crate::upgrade::sealed
-1 struct crate::body::incoming::Incoming
-1 struct crate::common::io::rewind::Rewind
-1 struct crate::error::Error
-1 struct crate::error::ErrorImpl
-1 struct crate::error::TimedOut
-1 struct crate::rt::io::ReadBuf
-1 struct crate::rt::io::ReadBufCursor
-1 struct crate::rt::timer::private::Sealed
-1 struct crate::service::util::ServiceFn
-1 struct crate::upgrade::OnUpgrade
-1 struct crate::upgrade::Parts
+1 struct crate::body::incoming::Incoming	fields={kind:Kind}	vis=pub
+1 struct crate::common::io::rewind::Rewind	fields={pre:Option<Bytes>,inner:T}	vis=pub(crate)	generics=T:
+1 struct crate::error::Error	fields={inner:Box<ErrorImpl>}	vis=pub
+1 struct crate::error::ErrorImpl	fields={kind:Kind,cause:Option<Cause>}
+1 struct crate::error::TimedOut	vis=pub(super)
+1 struct crate::rt::io::ReadBuf	fields={raw:&'a mut[MaybeUninit<u8>],filled:usize,init:usize}	vis=pub	generics='a:
+1 struct crate::rt::io::ReadBufCursor	fields={buf:&'a mut ReadBuf<'a>}	vis=pub	generics='a:
+1 struct crate::rt::timer::private::Sealed	vis=pub
+1 struct crate::service::util::ServiceFn	fields={f:F,_req:PhantomData<fn(R)>}	vis=pub	generics=F:,R:
+1 struct crate::upgrade::OnUpgrade	fields={rx:Option<Arc<Mutex<oneshot::Receiver<crate::Result<Upgraded>>>>>}	vis=pub
+1 struct crate::upgrade::Parts	fields={pub io:T,pub read_buf:Bytes}	vis=pub	generics=T:
 1 struct crate::upgrade::UpgradeExpected
-1 struct crate::upgrade::Upgraded
-1 trait crate::rt::Executor
-1 trait crate::rt::io::Read
-1 trait crate::rt::io::Write
-1 trait crate::rt::timer::Sleep
-1 trait crate::rt::timer::Timer
-1 trait crate::service::http::HttpService
-1 trait crate::service::http::sealed::Sealed
-1 trait crate::service::service::Service
-1 trait crate::upgrade::Io
-1 trait crate::upgrade::sealed::CanUpgrade
-1 type crate::error::Cause
-1 type crate::error::Result
+1 struct crate::upgrade::Upgraded	fields={io:Rewind<Box<dyn Io+Send>>}	vis=pub
+1 trait crate::rt::Executor	vis=pub	generics=Fut:
+1 trait crate::rt::io::Read	vis=pub
+1 trait crate::rt::io::Write	vis=pub
+1 trait crate::rt::timer::Sleep	supers=Send+Sync+Future<Output=()>	vis=pub
+1 trait crate::rt::timer::Timer	vis=pub
+1 trait crate::service::http::HttpService	supers=sealed::Sealed<ReqBody>	vis=pub	generics=ReqBody:
+1 trait crate::service::http::sealed::Sealed	vis=pub	generics=T:
+1 trait crate::service::service::Service	vis=pub	generics=Request:
+1 trait crate::upgrade::Io	supers=Read+Write+Unpin+'static	vis=pub(super)
+1 trait crate::upgrade::sealed::CanUpgrade	vis=pub
+1 type crate::error::Cause	type=Box<dyn StdError+Send+Sync>
+1 type crate::error::Result	type=std::result::Result<T,Error>	vis=pub	generics=T:
