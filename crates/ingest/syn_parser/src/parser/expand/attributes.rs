@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use super::names::Meant;
 use super::{Builds, Elsewhere, Expansion, Home, Module, NameKind, Question};
 use crate::parser::nodes::{
-    AnyNodeId, CallGap, CallOutcome, DeriveInputId, MacroCall, PrimaryNodeId,
+    AnyNodeId, AttributeInputId, CallGap, CallOutcome, DeriveInputId, MacroCall, PrimaryNodeId,
 };
 use crate::parser::visitor::OpenFile;
 
@@ -36,7 +36,7 @@ pub(crate) struct AttributeCall {
 pub(super) struct Helpers(HashMap<AnyNodeId, Vec<String>>);
 
 impl Helpers {
-    pub(super) fn add(&mut self, on: DeriveInputId, names: &[String]) {
+    pub(super) fn add(&mut self, on: AttributeInputId, names: &[String]) {
         let known = self.0.entry(on.into()).or_default();
         known.extend_from_slice(names);
     }
@@ -66,8 +66,11 @@ fn unread_derives(calls: &[MacroCall]) -> HashSet<AnyNodeId> {
         let on = call.place.derives_on()?;
         let is_unread = match &call.outcome {
             CallOutcome::Gap(CallGap::Procedural { .. }) => false,
-            // A built-in one, unless the list of derives itself could not be read.
-            CallOutcome::Gap(CallGap::Derive(_)) => call.path == ["derive"],
+            // A built-in one, unless the list of derives itself could not be read. No macro is asked if it is on
+            // something else than a type.
+            CallOutcome::Gap(CallGap::Derive(_)) => {
+                call.path == ["derive"] && DeriveInputId::try_from(AnyNodeId::from(on)).is_ok()
+            }
             CallOutcome::Gap(_) => true,
             _ => false,
         };

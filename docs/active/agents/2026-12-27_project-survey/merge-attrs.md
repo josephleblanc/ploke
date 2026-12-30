@@ -121,7 +121,7 @@ Nothing that was an error or a gap may be accepted without a word. Checked in th
 | The same without a `Cargo.lock` | gap | impls, with the outcome `ExpandedVersionGuess` |
 | `#[from] list!(u8)`: the impl `From<list!(u8)>` | nothing | the call in the impl is a row with a gap, since all other calls are done by then. Its reason, `Circular`, is not the true one. A call that failed in the item itself is repeated with its true reason, as in built-in derives |
 | `#[derive(Serialize, Serialize)]`: rustc finds two impls of one trait | gap | the first one makes the impl, the second is a gap that says so, as for built-in derives |
-| `#[some_macro] #[derive(Clone)] fn f() {}` | nothing said about the derive | the same: the row is the attribute macro, which gets the derive and can take it away. In the other order rustc refuses the derive, and it is a gap |
+| `#[some_macro] #[derive(Clone)] fn f() {}` | nothing said about the derive | the same: the row is the attribute macro, which gets the derive and can take it away. In the other order rustc refuses the derive, and it is a gap with `place = "Derive"` that names the item in `derives_on` |
 | An attribute on an `extern` block | gap `Attribute` | gap with the exact reason (`Procedural`, `NotFound`, ..) |
 | An unknown attribute after or inside an attribute macro, or beside a derive that cannot be read | nothing | **still nothing**: rustc would refuse it if the macro does not take it away, and ploke cannot know. The text stays on the item |
 | An attribute macro on an item that is found by its name | nothing | a row and a gap, shown for the item. A search in its module does **not** list it |

@@ -71,19 +71,18 @@ pub enum CallPlace {
         /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
         made: Option<OrdinaryTypeUseId>,
     },
-    /// An entry of `#[derive(..)]`: impls beside the item.
+    /// An entry of `#[derive(..)]`: impls beside the item. rustc refuses it if the item is not a type.
     Derive {
         owner: MacroCallOwner,
-        /// The item that it is on. The impls follow from it.
-        on: DeriveInputId,
+        /// The item that it is on. The impls follow from it. `None` as below.
+        on: Option<AttributeInputId>,
     },
     /// `#[name(..)]`: what replaces the item. Nobody but the macro knows what that is, and the node is the item as it is
     /// written.
     Attribute {
         owner: MacroCallOwner,
         /// `None`: there is no node. That is so for an `extern` block, for another macro call, and for an item whose
-        /// name occurs twice until the macro gives it another one. It is also `None` for a `#[derive(..)]` that rustc
-        /// refuses since the item is not a type.
+        /// name occurs twice until the macro gives it another one.
         on: Option<AttributeInputId>,
     },
 }
@@ -99,9 +98,9 @@ impl CallPlace {
     }
 
     /// The item that has the derive.
-    pub fn derives_on(self) -> Option<DeriveInputId> {
+    pub fn derives_on(self) -> Option<AttributeInputId> {
         match self {
-            Self::Derive { on, .. } => Some(on),
+            Self::Derive { on, .. } => on,
             Self::Items(_) | Self::Type { .. } | Self::Attribute { .. } => None,
         }
     }

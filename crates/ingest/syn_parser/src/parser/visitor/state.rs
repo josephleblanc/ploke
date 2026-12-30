@@ -28,7 +28,9 @@ use syn::parse::{ParseStream, Parser as _};
 use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
-use super::attribute_processing::{extract_cfg_strings, possible_macros, should_include_item};
+use super::attribute_processing::{
+    extract_cfg_strings, possible_macros, refused_derive, should_include_item,
+};
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
@@ -239,13 +241,16 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
-        let attribute = |on| CallPlace::Attribute { owner, on };
         let (path_start, place, parent) = match &kind {
             CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
             CallKind::Attribute { path_start, on } => {
-                (*path_start, attribute(*on), on.map(AnyNodeId::from))
+                let place = CallPlace::Attribute { owner, on: *on };
+                (*path_start, place, on.map(AnyNodeId::from))
             }
-            CallKind::WrongDerive => (range.start, attribute(None), None),
+            CallKind::WrongDerive(on) => {
+                let place = CallPlace::Derive { owner, on: *on };
+                (range.start, place, on.map(AnyNodeId::from))
+            }
         };
         let (path, home) = self.macro_path(path, path_start);
         let parent = parent.or(outer.map(AnyNodeId::from));
@@ -281,7 +286,7 @@ impl VisitorState {
                 scopes: self.current_primary_defn_scope.clone(),
                 builds,
             })),
-            CallKind::WrongDerive => gap = CallGap::Derive(DeriveFault::Place.to_string()),
+            CallKind::WrongDerive(_) => gap = CallGap::Derive(DeriveFault::Place.to_string()),
         }
         self.code_graph.macro_calls.push(MacroCall {
             id,
@@ -299,7 +304,7 @@ impl VisitorState {
         });
     }
 
-    /// Records each attribute of an item that can be a macro. The scope has to be the one around the item. `block`: the
+    /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
     /// conditions on the `extern` block around it.
     pub(crate) fn record_attributes(
         &mut self,
@@ -307,14 +312,32 @@ impl VisitorState {
         attributes: &[syn::Attribute],
         block: &[String],
     ) {
+        if DeriveInputId::try_from(AnyNodeId::from(on)).is_err() {
+            self.refuse_derive(Some(on), attributes, block);
+        }
+        let cfgs = [block, &extract_cfg_strings(attributes)].concat();
         for path in possible_macros(attributes) {
-            let cfgs = [block, &extract_cfg_strings(attributes)].concat();
             let kind = CallKind::Attribute {
                 path_start: path.bytes.start,
                 on: Some(on),
             };
-            self.record_macro_call(path.names, cfgs, path.bytes, kind);
+            self.record_macro_call(path.names, cfgs.clone(), path.bytes, kind);
         }
+    }
+
+    /// Records a derive on something that is not a type, if rustc refuses it. `on`: its node, if it has one.
+    pub(crate) fn refuse_derive(
+        &mut self,
+        on: Option<AttributeInputId>,
+        attributes: &[syn::Attribute],
+        block: &[String],
+    ) {
+        let Some(place) = refused_derive(attributes) else {
+            return;
+        };
+        let cfgs = [block, &extract_cfg_strings(attributes)].concat();
+        let (path, range) = (vec!["derive".into()], attributes[place].span().byte_range());
+        self.record_macro_call(path, cfgs, range, CallKind::WrongDerive(on));
     }
 
     /// The path of a macro that is called, and the crate that `$crate` means if the path starts with it there.
@@ -444,7 +467,10 @@ impl VisitorState {
             self.code_graph.macro_calls.push(MacroCall {
                 id,
                 path: path.names,
-                place: CallPlace::Derive { owner, on },
+                place: CallPlace::Derive {
+                    owner,
+                    on: Some(on.into()),
+                },
                 written: Vec::new(),
                 span,
                 cfgs: cfgs.clone(),

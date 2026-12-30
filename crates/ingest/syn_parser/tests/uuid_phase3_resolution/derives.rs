@@ -608,15 +608,16 @@ fn a_derive_that_rustc_refuses_says_why() {
 #[test]
 fn a_macro_before_a_derive_can_take_it_away() {
     let refused = CallGap::Derive("only a struct, an enum or a union can have a derive".into());
+    // How many gaps an attribute after the derive has: what has no node is not asked for more.
     let items = [
-        "fn f() {}",
-        "mod m {}",
-        "extern \"C\" { fn e(); }",
-        "pass! { struct S; }",
+        ("fn f() {}", 1),
+        ("mod m {}", 1),
+        ("extern \"C\" { fn e(); }", 0),
+        ("pass! { struct S; }", 0),
     ];
     let rules = "macro_rules! pass { ($($t:tt)*) => { $($t)* } }\n";
     for edition in ["2015", "2021"] {
-        for item in items {
+        for (item, after) in items {
             let refusals = |attributes: &str| {
                 let text = format!("{rules}{attributes} {item}\n");
                 let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
@@ -626,10 +627,55 @@ fn a_macro_before_a_derive_can_take_it_away() {
             };
             let before = refusals("#[unknown::entry] #[derive(Clone)]");
             assert_eq!(before, (0, 1), "{edition} {item}");
-            let (after, _) = refusals("#[derive(Clone)] #[unknown::entry]");
-            assert_eq!(after, 1, "{edition} {item}");
+            let found = refusals("#[derive(Clone)] #[unknown::entry]");
+            assert_eq!(found, (1, after), "{edition} {item}");
             let beside = refusals("#[allow(unused)] #[test] #[derive(Clone)]");
             assert_eq!(beside, (1, 0), "{edition} {item}");
+        }
+    }
+}
+
+/// An item that has a node is named by its refused derive, so that a question about the item finds the gap.
+#[test]
+fn a_refused_derive_names_its_item() {
+    let items = [
+        ("fn f() {}", Some("Function")),
+        ("mod m {}", Some("Module")),
+        ("type A = u8;", Some("TypeAlias")),
+        ("trait T {}", Some("Trait")),
+        ("impl S {}", Some("Impl")),
+        ("const C: u8 = 1;", Some("Const")),
+        ("static C: u8 = 1;", Some("Static")),
+        ("use std::{vec, string};", Some("Import")),
+        ("extern crate core;", Some("Import")),
+        ("macro_rules! none { () => {} }", Some("Macro")),
+        ("use std::{};", None),
+        ("extern \"C\" {}", None),
+        ("pass! {}", None),
+    ];
+    let inner = [
+        ("impl S { @ fn f() {} }", "Method"),
+        ("trait T { @ fn f(); }", "Method"),
+        ("trait T { @ const C: u8; }", "AssocConst"),
+        ("trait T { @ type A; }", "AssocType"),
+        ("extern \"C\" { @ fn e(); }", "Function"),
+        ("extern \"C\" { @ static E: u8; }", "Static"),
+    ];
+    let outer = items.map(|(item, kind)| (format!("@ {item}"), kind));
+    let inner = inner.map(|(item, kind)| (item.to_string(), Some(kind)));
+    for (item, kind) in outer.iter().chain(&inner) {
+        for edition in ["2015", "2021"] {
+            let item = item.replace('@', "#[derive(Clone)]");
+            let text = format!("struct S; macro_rules! pass {{ () => {{}} }}\n{item}\n");
+            let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
+            let calls = graph.macro_calls().iter();
+            let mut refused = calls.filter(|it| it.path == ["derive"]);
+            let call = refused.next().expect("the derive");
+            assert!(refused.next().is_none(), "{edition} {item}");
+            assert_eq!(call.place.kind_str(), "Derive", "{edition} {item}");
+            let on = call.place.derives_on().map(|on| format!("{on:?}"));
+            let on = on.as_deref().and_then(|on| on.split('(').next());
+            assert_eq!(on, *kind, "{edition} {item}");
         }
     }
 }
@@ -650,5 +696,22 @@ fn a_modelled_derive_is_refused_the_second_time() {
         let gaps: Vec<_> = gaps.collect();
         let expected = vec![second.clone(); 2 - impls];
         assert_eq!(gaps, expected, "{derives}");
+    }
+}
+
+/// The second item of a name that a macro makes has no node, since an attribute macro gives it another name.
+#[test]
+fn a_derive_on_an_item_without_a_node_is_refused_only_beside_types() {
+    for (item, refused) in [("fn f() {}", 2), ("struct S;", 0)] {
+        for edition in ["2015", "2021"] {
+            let text = format!(
+                "macro_rules! twice {{ () => {{ #[derive(Clone)] #[unknown::entry] {item} \
+                 #[derive(Clone)] #[unknown::entry] {item} }} }}\ntwice!();\n"
+            );
+            let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
+            let calls = graph.macro_calls().iter();
+            let refusals = calls.filter(|it| it.path == ["derive"]);
+            assert_eq!(refusals.count(), refused, "{edition} {item}");
+        }
     }
 }

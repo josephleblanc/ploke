@@ -1419,6 +1419,16 @@ define_category_enum!(
     ]
 );
 
+impl From<DeriveInputId> for AttributeInputId {
+    fn from(id: DeriveInputId) -> Self {
+        match id {
+            DeriveInputId::Struct(id) => Self::Struct(id),
+            DeriveInputId::Enum(id) => Self::Enum(id),
+            DeriveInputId::Union(id) => Self::Union(id),
+        }
+    }
+}
+
 impl From<InitializerId> for PrimaryNodeId {
     fn from(id: InitializerId) -> Self {
         match id {

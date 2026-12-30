@@ -234,7 +234,7 @@ pub(crate) enum CallKind {
         on: Option<AttributeInputId>,
     },
     /// `#[derive(..)]` on an item that is not a type.
-    WrongDerive,
+    WrongDerive(Option<AttributeInputId>),
 }
 
 #[derive(Debug)]

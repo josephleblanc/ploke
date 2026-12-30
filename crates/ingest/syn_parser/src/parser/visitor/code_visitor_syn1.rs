@@ -741,7 +741,6 @@ impl<'a> CodeVisitor<'a> {
         ) {
             if let Some((kind, name)) = named_impl_item(item) {
                 let attributes = super::attribute_processing_syn1::impl_item_attributes(item);
-                self.refuse_derive(attributes, &[]);
                 if self.is_renamed(kind, name, attributes, &[], item) {
                     continue;
                 }
@@ -896,7 +895,6 @@ impl<'a> CodeVisitor<'a> {
         ) {
             if let Some((kind, name)) = named_trait_item(item) {
                 let attributes = super::attribute_processing_syn1::trait_item_attributes(item);
-                self.refuse_derive(attributes, &[]);
                 if self.is_renamed(kind, name, attributes, &[], item) {
                     continue;
                 }
@@ -1212,6 +1210,9 @@ impl<'a> CodeVisitor<'a> {
         let Some(attribute) = attribute_macro(attributes) else {
             return false;
         };
+        if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
+            self.refuse_derive(attributes, block_cfgs);
+        }
         let range = item.span().byte_range();
         let kind = CallKind::Attribute {
             path_start: attribute.bytes.start,
@@ -1264,19 +1265,10 @@ impl<'a> CodeVisitor<'a> {
         self.state.record_attributes(on.into(), attributes, block);
     }
 
-    /// Records a derive on something that is not a type, if rustc refuses it. `block` as in [`Self::record_macro_call`].
+    /// Records a derive on what has no node, if rustc refuses it. `block` as in [`Self::record_macro_call`].
     fn refuse_derive(&mut self, attributes: &[syn1::Attribute], block: &[String]) {
-        let Some(place) = refused_derive(attributes).filter(|_| self.is_active(attributes)) else {
-            return;
-        };
-        let own = super::attribute_processing_syn1::extract_cfg_strings(attributes);
-        let (path, range) = (
-            vec!["derive".to_string()],
-            attributes[place].span().byte_range(),
-        );
-        let kind = CallKind::WrongDerive;
-        self.state
-            .record_macro_call(path, [block, &own].concat(), range, kind);
+        let attributes = &super::attribute_processing_syn1::convert(attributes);
+        self.state.refuse_derive(None, attributes, block);
     }
 
     /// `block`: the conditions on the `extern` block around it.
@@ -1526,7 +1518,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             }
         }
         use syn1::Item::*;
-        self.refuse_derive(attributes_beside_types(item), &[]);
         match item {
             Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
             | Mod(_) | Static(_) | Struct(_) | Trait(_) | Type(_) | Union(_) | Use(_) => {
@@ -1666,7 +1657,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             match &item {
                 ForeignItem::Fn(item) if self.is_active(&item.attrs) => {
-                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let (kind, name) = (ItemKind::Function, &item.sig.ident);
                     if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
                         continue;
@@ -1687,7 +1677,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Static(item) if self.is_active(&item.attrs) => {
-                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let (kind, name) = (ItemKind::Static, &item.ident);
                     if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
                         continue;
@@ -3104,6 +3093,9 @@ use statement ident: {:?}
             .record_uses(first, &parts, &provisional_effective_cfgs);
         if let Some(node) = self.state.code_graph.use_statements.get(first) {
             self.record_attributes(node.id, &use_item.attrs, &[]);
+        } else {
+            // `use name::{};` has no node.
+            self.refuse_derive(&use_item.attrs, &[]);
         }
     }
 
@@ -3589,24 +3581,6 @@ fn named_item(item: &syn1::Item) -> Option<(ItemKind, &syn1::Ident, &[syn1::Attr
         syn1::Item::Union(item) => (ItemKind::Union, &item.ident, &item.attrs),
         _ => return None,
     })
-}
-
-/// The attributes of an item that no derive can be on. Those of an `extern` block and of a call are looked at there.
-fn attributes_beside_types(item: &syn1::Item) -> &[syn1::Attribute] {
-    use syn1::Item::*;
-    match item {
-        Const(item) => &item.attrs,
-        ExternCrate(item) => &item.attrs,
-        Fn(item) => &item.attrs,
-        Impl(item) => &item.attrs,
-        Macro(item) if item.ident.is_some() => &item.attrs,
-        Mod(item) => &item.attrs,
-        Static(item) => &item.attrs,
-        Trait(item) => &item.attrs,
-        Type(item) => &item.attrs,
-        Use(item) => &item.attrs,
-        _ => &[],
-    }
 }
 
 fn named_impl_item(item: &syn1::ImplItem) -> Option<(ItemKind, &syn1::Ident)> {
