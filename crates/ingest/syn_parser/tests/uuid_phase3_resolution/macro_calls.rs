@@ -569,6 +569,40 @@ fn a_macro_with_a_wrong_matcher_is_not_expanded() {
     assert!(functions(&graph).is_empty());
 }
 
+/// `c"x"` is one token only since edition 2021, and `syn` 1 stops the program at it. What is given to a macro is no Rust
+/// yet, and rustc reads two tokens there.
+#[test]
+fn a_c_string_is_an_error_in_edition_2015() {
+    let wrong = [
+        "fn f() { g(c\"x\"); }",
+        "fn f() { if !(g(cr#\"x\"#)) {} }",
+        "fn f(a: bool) { if !a { g(c\"x\"); } }",
+        "const C: &'static T = c\"x\";",
+        "#![doc = c\"x\"]",
+        // Only `syn` 2 reads the function, and it would take the string too
+        "fn f<'a>() -> impl Send + use<'a> { c\"x\" }",
+    ];
+    for line in wrong {
+        let error = parse("2015", &[("lib.rs", &format!("\n{line}\n"))]).expect_err(line);
+        let error = error.to_string();
+        assert!(error.contains("needs edition 2021 or later"), "{error}");
+        assert!(error.contains("src/lib.rs, line 2)"), "{error}");
+    }
+    let lib = "macro_rules! drop { ($($t:tt)*) => {} }\ndrop!(c\"x\");\n\
+        macro_rules! keep { ($t:expr) => { fn f() { $t; } } }\nkeep!(c\"x\");\n";
+    let graph = parse("2015", &[("lib.rs", lib)]).expect("parses");
+    let outcomes: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| &call.outcome)
+        .collect();
+    assert_eq!(outcomes[0], &CallOutcome::Expanded);
+    let CallOutcome::Gap(CallGap::Items(reason)) = outcomes[1] else {
+        panic!("{outcomes:?}");
+    };
+    assert!(reason.contains("needs edition 2021 or later"), "{reason}");
+}
+
 /// The stable rustc refuses the definition, though the call needs only its first rule.
 #[test]
 fn a_macro_with_unstable_syntax_is_not_expanded() {

@@ -380,3 +380,49 @@ async fn an_unreadable_lock_file_is_told_once() {
     session.check("the lock file is whole again").await;
     assert_eq!(told(&mut events), [] as [String; 0]);
 }
+
+/// `syn` 1, which reads edition 2015, stopped the whole program at such a string.
+#[tokio::test]
+async fn a_file_that_a_parser_cannot_take_is_told() {
+    fn told(events: &mut tokio::sync::broadcast::Receiver<AppEvent>) -> Vec<String> {
+        let events = std::iter::from_fn(|| events.try_recv().ok());
+        let errors = events.filter_map(|event| match event {
+            AppEvent::Error(error) => Some(error.message),
+            _ => None,
+        });
+        errors.collect()
+    }
+    let session = Session::new().await;
+    let file = session.app.root().join("tools/src/lib.rs");
+    let place = format!(
+        "needs edition 2021 or later (file: {}, line ",
+        file.display()
+    );
+    let (good, wrong) = (
+        "pub struct Switch;",
+        "pub struct Switch; fn f() { c\"x\"; }",
+    );
+    session.edit("tools/src/lib.rs", good, wrong);
+
+    let mut events = session.app.event_bus.subscribe(EventPriority::Background);
+    let (sender, _receiver) = tokio::sync::oneshot::channel();
+    let scan = scan_for_change_for_test(&session.app.state, &session.app.event_bus, sender).await;
+    assert!(scan.is_err());
+    let messages = told(&mut events);
+    assert!(
+        messages.iter().any(|text| text.contains(&place)),
+        "{messages:#?}"
+    );
+
+    let fresh = session.app.with_new_state();
+    fresh.index(true).await;
+    let failure = fresh
+        .state
+        .with_system_read(|system| system.last_parse_failure().cloned())
+        .await
+        .expect("a failure");
+    assert!(failure.message.contains(&place), "{}", failure.message);
+
+    session.edit("tools/src/lib.rs", wrong, good);
+    session.check("the string is gone").await;
+}
