@@ -43,8 +43,10 @@ Shares are of parsing and linking with one thread, unless another whole is named
 
 | # | What | Known | Note |
 |---|---|---|---|
-| 11 | Freed memory is not given back | About 130 MB of 467 in ploke at rest (87 in an earlier measurement), nomon about 10 | `malloc_trim` gives about 270 MB back in 30 ms, but needs `unsafe` and works with glibc only |
+| 11 | Freed memory is not given back | About 130 MB of 467 in ploke at rest (87 in an earlier measurement), nomon about 10. It is not only holes: with one arena for all threads (`MALLOC_ARENA_MAX=1`) the peak was about 150 MB lower, but parsing with four threads took five times as long. Six rescans of `ploke-eval` let the process grow from 768 to 804 MB, five new keyword indexes from 720 to 808. Not yet tried: `MALLOC_ARENA_MAX=2`, `MALLOC_TRIM_THRESHOLD_`, fewer large temporary buffers | `malloc_trim` gives about 270 MB back in 30 ms, but needs `unsafe` and works with glibc only |
 | 12 | The database holds more than nomon's | 81 MB, mostly implementations that derives make and their types | Question 2 for the owner |
+| 12a | What each further derive costs, in rows, for a struct with one field | `Clone` 23, `Debug` 25, `Serialize` 46, `Deserialize` 49, `Debug` with `thiserror::Error` 50 (three impls). About 40% are uses of types (`type_use`, `type_user`, `type_use_*_slot`). In all of ploke since `dc8c8cab8`: 4,029 more impls, 39 rows and 8.6 KB for each, database 236 to 270 MB, first index 7.1 to 8.9 s. With one thread 1.9 s more, 1.2 of it reading the packages of the macros (0.7 less since `a92b6784b`) | Equal types are shared already (`bcc6068ed`). The types of `Deserializer<'de>` and its bounds are still made for each impl. Whether all could share those was not looked into |
+| 12b | `included_file.lines` | 350 KB in ploke for 4 files: two numbers for each line, each a value of Cozo | As bytes it would be about a tenth. Changes a table |
 | 13 | Facts that are stored twice | `macro_call.item_ids` (0.8 MB in ploke) says the same as `item_of_call`, `inner_ids` (0.1) the same as `outer_id`; `type_use_param_slot` has a row for each `param` | Read in the tables, small. Changes tables |
 
 ## Looked at, gains little
