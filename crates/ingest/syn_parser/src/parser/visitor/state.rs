@@ -34,8 +34,8 @@ use super::type_processing::{as_written, for_lifetimes, get_or_create_type, spli
 
 use {
     crate::parser::nodes::ParamData,
+    fxhash::{FxHashMap, FxHashSet},
     ploke_core::TrackingHash,
-    std::collections::{HashMap, HashSet},
     std::ops::Range,
     std::sync::Arc,
     uuid::Uuid,
@@ -81,13 +81,13 @@ pub struct VisitorState {
 
     /// The targets of the first links in `code_graph`, and how many links that is. See
     /// [`Self::is_named_again`].
-    linked: (HashSet<AnyNodeId>, usize),
+    linked: (FxHashSet<AnyNodeId>, usize),
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
-    pub(crate) repeats: HashMap<AnyNodeId, usize>,
+    pub(crate) repeats: FxHashMap<AnyNodeId, usize>,
 
     /// The types in `code_graph`.
-    pub(crate) type_ids: HashSet<AnyTypeId>,
+    pub(crate) type_ids: FxHashSet<AnyTypeId>,
     /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
     pub(super) new_words: NewWords,
 }
@@ -159,8 +159,8 @@ impl VisitorState {
             restated: RestatedItems::default(),
             blocks: 0,
             linked: Default::default(),
-            repeats: HashMap::new(),
-            type_ids: HashSet::new(),
+            repeats: FxHashMap::default(),
+            type_ids: FxHashSet::default(),
             new_words: NewWords::default(),
         }
     }
@@ -478,6 +478,11 @@ impl VisitorState {
     /// The code of a body or value.
     pub(super) fn source_text(&self, code: impl ToTokens) -> String {
         self.new_words.restore(code.to_token_stream()).to_string()
+    }
+
+    /// The same from the text of the tokens.
+    pub(crate) fn tracking_hash_of(&self, text: &str) -> TrackingHash {
+        TrackingHash::of_text(self.crate_namespace, &self.current_file_path, text)
     }
 
     // --- End Conditional Methods ---
