@@ -1588,7 +1588,7 @@ impl Joining<'_> {
             GapCause::InBody => Reason::InBody,
             GapCause::MaybeMade | GapCause::Name => Reason::NameUnknown,
             GapCause::Foreign => Reason::Foreign,
-            GapCause::Derived => Reason::Derived,
+            GapCause::Derived | GapCause::PackageDerive => Reason::Derived,
             GapCause::Unread | GapCause::UnreadPart => Reason::Unread,
             GapCause::Attribute => Reason::AttributeMacro,
         };

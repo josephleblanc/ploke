@@ -132,9 +132,12 @@ impl GapCause {
             Self::OfValue | Self::Foreign => Limit::Nothing,
             Self::NeedsTypes | Self::NoSuchItem | Self::Doubt => Limit::SameName,
             Self::Name | Self::InBody | Self::MaybeMade => Limit::Renamed,
-            Self::MacroCall | Self::Derived | Self::Unread | Self::UnreadPart | Self::Attribute => {
-                Limit::Anything
-            }
+            Self::MacroCall
+            | Self::Derived
+            | Self::PackageDerive
+            | Self::Unread
+            | Self::UnreadPart
+            | Self::Attribute => Limit::Anything,
         }
     }
 }
@@ -175,8 +178,10 @@ stored_names! {
         Name,
         /// A function in an `extern` block, which is not written in Rust.
         Foreign,
-        /// The code that the compiler makes for a derive.
+        /// The code that the compiler makes for a derive of `std`.
         Derived,
+        /// The code that the derive of another package makes.
+        PackageDerive,
         /// None of the code can be read.
         Unread,
         /// This part of the code cannot be read.

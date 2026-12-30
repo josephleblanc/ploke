@@ -12,7 +12,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
 use super::body_names::{parse_with, reports, uses_of_parsed};
 
 /// Cargo writes this in a build. ploke only expands the macros of the standard library that it knows.
-fn build_with(release: &str) -> impl Fn(&Path) {
+pub(super) fn build_with(release: &str) -> impl Fn(&Path) {
     let stdout = format!("rustc {release} (4fe83d837 2026-12-22)\\n");
     let info = format!(r#"{{"outputs":{{"1":{{"stdout":"{stdout}"}}}}}}"#);
     move |folder: &Path| {

@@ -428,10 +428,11 @@ fn stored(root: &Path) -> Database {
 /// changes them, check the new ones in the same way.
 #[test]
 fn every_row_of_a_package() {
-    let root = ploke_common::fixtures_crates_dir().join("fixture_lamps");
-    let db = stored(&root);
+    // A build in the folder of the fixture would change the rows.
+    let folder = copied_lamps();
+    let db = stored(folder.path());
 
-    let root = root.to_str().expect("path");
+    let root = folder.path().to_str().expect("path");
     let mut extra: Vec<_> = lines(&Tables::read(&db))
         .into_iter()
         .map(|line| line.replace(root, "ROOT"))
@@ -719,7 +720,8 @@ fn copied_lamps() -> tempfile::TempDir {
     to
 }
 
-/// Items that calls make or repeat, and calls that could not be expanded.
+/// Items that calls make or repeat, and calls that could not be expanded. Nothing was built, so the code of derives is not
+/// known.
 const CALLS: &str = "
 macro_rules! lamp { ($name:ident) => { pub fn $name() {} }; }
 macro_rules! lamps { ($($name:ident)*) => { $( lamp!($name); )* }; }
@@ -728,9 +730,11 @@ lamps!(floor wall);
 as_is! { pub struct Written; }
 absent!(desk);
 pub fn sit(_: Desk) {}
+#[derive(Clone)] pub struct Rug;
 ";
 
-/// Two packages: a feature that only the build turns on, and names of the one in the other, with and without a link.
+/// Two packages: a feature that only the build turns on, and names of the one in the other, with and without a link. They
+/// were built with the rustc whose derives are known.
 fn stored_members(root: &Path) -> Database {
     use super::links_between_packages::{index, write};
 
@@ -744,7 +748,10 @@ fn stored_members(root: &Path) -> Database {
     let far = "pub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn light() -> Lamp { Lamp }\n\
                absent!(desk);\npub struct Cord<'a, 'b: 'a>(pub &'a u8, pub &'b u8, pub absent!());\n\
                pub struct Held<'a, T: 'a>(pub &'a T);\n\
-               include!(\"more.in\");\n";
+               include!(\"more.in\");\n\
+               #[derive(Clone, Debug)] pub struct Shade { height: u8 }\n";
+    let built = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}"#;
+    write(root, "target/.rustc_info.json", built);
     write(root, "far/src/lib.rs", far);
     write(root, "far/src/more.in", "pub fn included() {}\n");
     let near = "[dependencies]\nfar = { path = \"../far\", features = [\"loud\"] }\n";

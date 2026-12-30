@@ -24,6 +24,8 @@ const FORMATS: &[&str] = &[
     "f46e08a1-9444-51ad-a8aa-f15bf58b0c40",
     // `open_code_at` and `open_code_total`
     "0d5bc325-761f-5d30-9c3d-29f00a31e715",
+    // The code of derives of `std`, and why it is missing. A trait of `std` in a path is no type.
+    "5056a942-cbd0-5c91-af87-af4e8940ac65",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

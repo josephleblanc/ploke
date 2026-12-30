@@ -4,14 +4,18 @@
 //! which only running them can expand. Left out, since only the compiler has a use for them: the impls of
 //! `StructuralPartialEq` and `TrivialClone`, the hidden method of `Eq`, and `#[inline]` and the like.
 
+mod body;
 mod make;
 pub(crate) mod read;
 mod search;
 
 use std::ops::Range;
 
+pub use body::{Around, ComparedRustc};
+
 use crate::error::DeriveFault;
 use crate::modelled::ModelledDerive;
+use body::Variant;
 
 /// A derive that this crate expands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,12 +91,14 @@ pub struct DerivePath {
     pub names: Vec<String>,
     /// Its place in the text of the item.
     pub bytes: Range<usize>,
+    /// Which of the attributes of the item has it.
+    pub attribute: usize,
 }
 
 /// A struct, enum or union, as far as a derive needs it. The parts of it are texts, so it can go to another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeriveItem {
-    kind: ItemKind,
+    data: Data,
     name: String,
     params: Vec<Param>,
     predicates: Vec<String>,
@@ -100,8 +106,8 @@ pub struct DeriveItem {
     projections: Result<Vec<Projection>, DeriveError>,
     /// The place of `#[repr(packed)]`.
     packed: Option<usize>,
-    /// Whether a variant is marked with `#[default]`, or why `derive(Default)` refuses the item.
-    default: Result<bool, DeriveError>,
+    /// The first `#[default]` that is not on a variant. `derive(Default)` refuses the item for it.
+    misplaced: Option<DeriveError>,
 }
 
 /// Why a derive makes no impl. rustc refuses it too, except where [`DeriveFault`] says otherwise. It checks more
@@ -114,10 +120,15 @@ pub struct DeriveError {
     pub fault: DeriveFault,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ItemKind {
-    Struct,
-    Enum,
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Data {
+    /// With the name of the struct.
+    Struct(Variant),
+    Enum {
+        variants: Vec<Variant>,
+        /// The variant with `#[default]`, or why there is not one.
+        default: Result<String, DeriveError>,
+    },
     Union,
 }
 

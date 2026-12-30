@@ -353,7 +353,9 @@ fn all_parameters_of_the_made_impls_are_listed() {
             let paths = DerivePath::all(input.attributes()).expect("a list");
             let names = paths.iter().filter_map(|path| path.names.last());
             let derives = names.filter_map(|name| BuiltinDerive::from_name(name));
-            let mut made: Vec<_> = derives.filter_map(|it| built_in.expand(it).ok()).collect();
+            let mut made: Vec<_> = derives
+                .filter_map(|it| built_in.expand(it, None).ok())
+                .collect();
             made.extend(
                 derive(item, versions)
                     .into_iter()

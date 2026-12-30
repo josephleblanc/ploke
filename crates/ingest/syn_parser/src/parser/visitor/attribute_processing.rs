@@ -1,7 +1,9 @@
 #[cfg(feature = "cfg_eval")]
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::rustversion::Decided;
+use ploke_mbe::DerivePath;
 use quote::ToTokens;
+use std::slice;
 use syn::parse::Parser;
 
 use crate::parser::nodes::{Attribute, AttributeState};
@@ -125,7 +127,7 @@ pub(crate) fn should_include_item(attrs: &[syn::Attribute], active_cfg: &ActiveC
 }
 
 /// The attributes that rustc 1.101 knows by itself (`BUILTIN_ATTRIBUTES`) and that leave an item where it is.
-const BUILT_IN: [&str; 50] = [
+const BUILT_IN: [&str; 48] = [
     "allow",
     "automatically_derived",
     "cfg",
@@ -175,9 +177,6 @@ const BUILT_IN: [&str; 50] = [
     "used",
     "warn",
     "windows_subsystem",
-    // A `#[derive(..)]` is a call for each of its entries.
-    "derive",
-    "derive_const",
 ];
 
 /// The others, without those that begin with `rustc_`. Nearly all of them are only in nightly Rust.
@@ -246,7 +245,7 @@ fn is_unstable(name: &str) -> bool {
 fn state_of(path: &[String]) -> AttributeState {
     match path {
         _ if is_unclear(path) => AttributeState::Unclear,
-        [_, _, ..] if is_reserved(path) => AttributeState::Tool,
+        [_, _, ..] if is_reserved(path) && !DerivePath::is_list(path) => AttributeState::Tool,
         _ if is_reserved(path) => AttributeState::Inert,
         _ if is_standard_macro(path) => state_of_standard(path),
         _ => AttributeState::Unknown,
@@ -264,9 +263,11 @@ const STANDARD_MACROS: [&str; 7] = [
     "test_case",
 ];
 
-/// Whether the name alone says that an attribute is none of a package: rustc or a tool reads it.
+/// Whether the name alone says that an attribute is none of a package: rustc or a tool reads it. A `#[derive(..)]` is
+/// a call for each of its entries.
 fn is_reserved(path: &[String]) -> bool {
     match path {
+        _ if DerivePath::is_list(path) => true,
         [name] => BUILT_IN.contains(&name.as_str()) || is_unstable(name),
         [tool, ..] => matches!(
             tool.as_str(),
@@ -363,10 +364,7 @@ pub(crate) fn unclear_attribute(
 /// The first `#[derive(..)]`, by its place, on something that is not a type. rustc refuses it, unless a macro stands
 /// before it: that one gets the derive with the item, and can take it away.
 pub(crate) fn refused_derive(attributes: &[syn::Attribute], decided: &Decided) -> Option<usize> {
-    let is_derive = |attribute: &syn::Attribute| {
-        let path = attribute.path();
-        path.is_ident("derive") || path.is_ident("derive_const")
-    };
+    let is_derive = |attribute: &syn::Attribute| DerivePath::has_some(slice::from_ref(attribute));
     let place = attributes.iter().position(is_derive)?;
     attribute_macro(&attributes[..place], decided)
         .is_none()
