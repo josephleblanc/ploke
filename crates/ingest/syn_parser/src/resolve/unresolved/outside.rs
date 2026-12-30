@@ -41,9 +41,9 @@ pub struct Export {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ExportTo {
-    Type(PrimaryNodeId),
-    Value(PrimaryNodeId),
-    Macro(PrimaryNodeId),
+    Type(Importable),
+    Value(Importable),
+    Macro(Importable),
     /// `pub use other::Name`. What kinds of items that brings is known only to the other package.
     Outside(OutsidePath),
 }
@@ -294,7 +294,7 @@ impl<'a> ModuleNames<'a> {
                 targets.sort_unstable();
                 targets.dedup();
                 for to in targets {
-                    if let ExportTo::Type(PrimaryNodeId::Module(id)) = to
+                    if let ExportTo::Type(Importable::Item(PrimaryNodeId::Module(id))) = to
                         && seen.insert(id)
                     {
                         open.push(self.at(id));
@@ -349,9 +349,8 @@ impl<'a> ModuleNames<'a> {
                     is_outside |= binding.items.is_empty();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
-                        // Variants are not listed yet: `pub use Mode::Off;`
                         let items = binding.items.iter();
-                        let items = items.filter_map(|(names, id)| Some(names.defined(id.item()?)));
+                        let items = items.map(|(names, id)| names.defined(*id));
                         let targets = offered.entry(name.to_string()).or_default();
                         targets.extend(items.map(|item| in_namespace(namespace, item)));
                     }
@@ -371,6 +370,22 @@ impl<'a> ModuleNames<'a> {
                 continue;
             }
             let Some(inner) = self.read_by(glob) else {
+                // `pub use Mode::*;`
+                for source in self.target_of(glob).sources_of(glob) {
+                    let Importable::Variant(id) = source else {
+                        continue;
+                    };
+                    let Some(node) = self.index.variants.get(&id) else {
+                        continue;
+                    };
+                    for namespace in Namespace::ALL {
+                        let is_hidden = hidden.contains(&(node.name.as_str(), Some(namespace)));
+                        if !is_hidden && self.variant(id, namespace).is_some() {
+                            let targets = offered.entry(node.name.clone()).or_default();
+                            targets.push(in_namespace(namespace, source));
+                        }
+                    }
+                }
                 let ends = self.outside_of_import(glob, &mut FxHashSet::from_iter([glob]))?;
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
@@ -394,9 +409,11 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// For `mod name;`, the module of the file.
-    fn defined(&'a self, id: PrimaryNodeId) -> PrimaryNodeId {
+    fn defined(&'a self, id: Importable) -> Importable {
         match id {
-            PrimaryNodeId::Module(module) => self.at(module).definition().module.into(),
+            Importable::Item(PrimaryNodeId::Module(module)) => {
+                Importable::Item(self.at(module).definition().module.into())
+            }
             _ => id,
         }
     }
@@ -411,7 +428,7 @@ impl<'a> ModuleNames<'a> {
             };
             if is_exported {
                 let targets = offered.entry(name_for_users(node)).or_default();
-                targets.push(ExportTo::Macro(node.id.into()));
+                targets.push(ExportTo::Macro(Importable::Item(node.id.into())));
             }
         }
     }
@@ -438,7 +455,7 @@ impl<'a> Place<'a> {
     }
 }
 
-fn in_namespace(namespace: Namespace, item: PrimaryNodeId) -> ExportTo {
+fn in_namespace(namespace: Namespace, item: Importable) -> ExportTo {
     match namespace {
         Namespace::Type => ExportTo::Type(item),
         Namespace::Value => ExportTo::Value(item),

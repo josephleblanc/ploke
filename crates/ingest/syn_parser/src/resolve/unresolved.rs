@@ -177,7 +177,7 @@ impl Namespace {
 
 /// What an import can bring in: an item, or a variant, which only its enum contains.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub(super) enum Importable {
+pub enum Importable {
     Item(PrimaryNodeId),
     Variant(VariantNodeId),
 }
@@ -213,7 +213,7 @@ impl Importable {
         }
     }
 
-    pub(super) fn as_any(self) -> AnyNodeId {
+    pub fn as_any(self) -> AnyNodeId {
         match self {
             Self::Item(id) => id.as_any(),
             Self::Variant(id) => id.into(),
