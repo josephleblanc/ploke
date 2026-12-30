@@ -137,3 +137,40 @@ fn a_made_macro_with_the_attribute_is_in_the_root() {
     let expected = ["use crate::a::m : not found", "use crate::m -> made"];
     assert_eq!(links_of(lib), all(&expected));
 }
+
+/// `$crate` in the macro of another package is that package, also if this one has the same path.
+#[test]
+#[ignore = "`$crate` in made items is kept as `crate`, without the crate that it means"]
+fn dollar_crate_of_a_dependency_is_not_this_crate() {
+    let tools = "pub mod t { pub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
+        /// made\npub struct Made(pub $crate::t::Thing);\npub mod inner { use $crate::t::Thing; pub fn f(_: Thing) {} } } }\n";
+    let lib = "pub mod t {\n/// own\npub struct Thing; }\ntools::make! {}\n";
+    let found = links(&[
+        (
+            "app/Cargo.toml",
+            &manifest("app", "[dependencies]\ntools = { path = \"../tools\" }\n"),
+        ),
+        ("app/src/lib.rs", lib),
+        ("tools/Cargo.toml", &manifest("tools", "")),
+        ("tools/src/lib.rs", tools),
+    ]);
+    let wrong: Vec<_> = found.iter().filter(|line| line.ends_with("own")).collect();
+    assert_eq!(wrong, Vec::<&String>::new(), "{found:?}");
+}
+
+/// The same in a test that calls a macro of the package's library.
+#[test]
+#[ignore = "`$crate` in made items is kept as `crate`, without the crate that it means"]
+fn dollar_crate_of_the_library_is_not_the_test() {
+    let lib = "pub mod t {\n/// library\npub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
+        pub fn f(_: $crate::t::Thing) {} } }\n";
+    let test = "mod t {\n/// test\npub struct Thing; }\napp::make! {}\n";
+    let found = links(&[
+        ("app/Cargo.toml", &manifest("app", "")),
+        ("app/src/lib.rs", lib),
+        ("app/tests/it.rs", test),
+    ]);
+    let linked: Vec<_> = found.iter().filter(|line| line.contains("Thing")).collect();
+    assert_eq!(linked.len(), 1, "{found:?}");
+    assert!(linked[0].ends_with("-> library"), "{found:?}");
+}

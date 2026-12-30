@@ -447,3 +447,10 @@ mod names {
         assert_eq!(found, EDITIONS.map(|_| (0, "needs types".to_string())));
     }
 }
+
+/// A crate is a module and not a type.
+#[test]
+fn extern_crate_makes_no_type() {
+    let found = both("extern crate core;\n", |p| p.graph.type_graph().len());
+    assert_eq!(found, [0; 2]);
+}
