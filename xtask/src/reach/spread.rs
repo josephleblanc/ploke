@@ -59,14 +59,24 @@ pub struct Spread {
 
 /// The pieces and steps as one side sees them.
 struct Side {
-    steps: Vec<Vec<(u32, usize)>>,
+    steps: Vec<Vec<Way>>,
     group_of: Vec<u32>,
     groups: usize,
     kinds: Vec<u32>,
     reasons: Vec<u32>,
     panics: Vec<bool>,
-    /// The next step on the shortest way to a forbidden function, and its line.
+    /// The next step on a way to a forbidden function: on the shortest of the certain ways, if there is one.
     next: Vec<Option<Next>>,
+    /// Whether each step of that way is certain.
+    is_sure: Vec<bool>,
+}
+
+/// A step to a piece.
+#[derive(Debug, Clone, Copy)]
+struct Way {
+    to: u32,
+    line: usize,
+    is_sure: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -79,7 +89,8 @@ struct Own {
     kinds: Vec<u32>,
     reasons: Vec<u32>,
     panics: Vec<bool>,
-    doors: Vec<Option<(String, usize)>>,
+    /// The forbidden function that it names, with the line, and whether it is certain that this one is meant.
+    doors: Vec<Option<(String, usize, bool)>>,
 }
 
 pub fn parts(runs: &Answer<Vec<Step>, Gap>) -> (&[Step], &[Gap]) {
@@ -106,11 +117,25 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
         let mut to = Vec::new();
         for step in steps {
             match &step.to {
-                Target::Piece(id) => to.push((id.0, step.line)),
+                Target::Piece(id) => to.push(Way {
+                    to: id.0,
+                    line: step.line,
+                    is_sure: step.is_sure,
+                }),
                 Target::Outside(path) => match forbidden.kind_of(path) {
                     Some(kind) => {
                         own.kinds[number] |= 1 << kind;
-                        own.doors[number].get_or_insert_with(|| (path.clone(), step.line));
+                        let door = &mut own.doors[number];
+                        if door.as_ref().is_none_or(|known| step.is_sure && !known.2) {
+                            *door = Some((path.clone(), step.line, step.is_sure));
+                        }
+                        if !step.is_sure {
+                            known.push(Gap {
+                                reason: Reason::MayReach,
+                                name: path.clone(),
+                                line: step.line,
+                            });
+                        }
                     }
                     None => {
                         let start = path.split("::").next().unwrap_or_default();
@@ -136,10 +161,20 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
     let mut outer = inner.clone();
     for (from, steps) in outer.iter_mut().enumerate() {
         if !guard.is_protected[from] {
-            steps.retain(|(to, _)| !guard.is_entry[*to as usize]);
+            steps.retain(|step| !guard.is_entry[step.to as usize]);
         }
     }
     let (outside, inside) = (Side::new(outer, &own), Side::new(inner, &own));
+    for (number, gaps) in gaps.iter_mut().enumerate() {
+        let is_inside = guard.is_protected[number];
+        let side = if is_inside { &inside } else { &outside };
+        let steps = side.steps[number].iter();
+        gaps.extend(steps.filter(|step| side.may_reach(step)).map(|step| Gap {
+            reason: Reason::MayReach,
+            name: facts.pieces[step.to as usize].path.clone(),
+            line: step.line,
+        }));
+    }
 
     let reach: Vec<_> = (0..count)
         .map(|number| {
@@ -147,11 +182,11 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
             let side = if is_inside { &inside } else { &outside };
             let group = side.group_of[number] as usize;
             let (kinds, reasons) = (side.kinds[group], side.reasons[group]);
-            let verdict = match (kinds, reasons, is_inside) {
-                (1.., _, false) => Verdict::Forbidden,
-                (1.., _, true) => Verdict::Allowed,
-                (0, 1.., _) => Verdict::CannotTell,
-                (0, 0, _) => Verdict::Clear,
+            let verdict = match (side.is_sure[number], kinds | reasons, is_inside) {
+                (true, _, false) => Verdict::Forbidden,
+                (true, _, true) => Verdict::Allowed,
+                (false, 1.., _) => Verdict::CannotTell,
+                (false, 0, _) => Verdict::Clear,
             };
             Reach {
                 verdict,
@@ -181,33 +216,50 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
 }
 
 impl Side {
-    fn new(steps: Vec<Vec<(u32, usize)>>, own: &Own) -> Self {
+    fn new(steps: Vec<Vec<Way>>, own: &Own) -> Self {
         let (group_of, groups) = groups_of(&steps);
         let mut side = Self {
             kinds: vec![0; groups],
             reasons: vec![0; groups],
             panics: vec![false; groups],
-            next: Vec::new(),
+            next: vec![None; steps.len()],
+            is_sure: Vec::new(),
             steps,
             group_of,
             groups,
         };
-        for number in side.callees_first() {
+        let order = side.callees_first();
+        for number in &order {
+            let mut kinds = own.kinds[*number];
+            for step in &side.steps[*number] {
+                kinds |= side.kinds[side.group_of[step.to as usize] as usize];
+            }
+            side.kinds[side.group_of[*number] as usize] |= kinds;
+        }
+        // After that: of a group, all has to be known before one of its steps is judged.
+        for number in order {
             let group = side.group_of[number] as usize;
-            let (mut kinds, mut reasons) = (own.kinds[number], own.reasons[number]);
-            let mut can_panic = own.panics[number];
-            for (to, _) in &side.steps[number] {
-                let to = side.group_of[*to as usize] as usize;
-                kinds |= side.kinds[to];
+            let (mut reasons, mut can_panic) = (own.reasons[number], own.panics[number]);
+            for step in &side.steps[number] {
+                let to = side.group_of[step.to as usize] as usize;
                 reasons |= side.reasons[to];
                 can_panic |= side.panics[to];
+                if side.may_reach(step) {
+                    reasons |= Reason::MayReach.bit();
+                }
             }
-            side.kinds[group] |= kinds;
             side.reasons[group] |= reasons;
             side.panics[group] |= can_panic;
         }
-        side.next = side.ways(own);
+        side.find_ways(own, true);
+        side.is_sure = side.next.iter().map(Option::is_some).collect();
+        side.find_ways(own, false);
         side
+    }
+
+    /// Whether it is only one of several that it can be, and leads to a forbidden function.
+    fn may_reach(&self, step: &Way) -> bool {
+        !step.is_sure && self.kinds[self.group_of[step.to as usize] as usize] != 0
     }
 
     /// The pieces, sorted so that all that a group runs comes before it.
@@ -217,30 +269,32 @@ impl Side {
         order
     }
 
-    /// One search backwards from all pieces that name a forbidden function.
-    fn ways(&self, own: &Own) -> Vec<Option<Next>> {
+    /// One search backwards from all pieces that name a forbidden function, or that have a way already.
+    fn find_ways(&mut self, own: &Own, only_sure: bool) {
         let mut callers = vec![Vec::new(); self.steps.len()];
         for (from, steps) in self.steps.iter().enumerate() {
-            for (to, line) in steps {
-                callers[*to as usize].push((from, *line));
+            for step in steps.iter().filter(|step| step.is_sure || !only_sure) {
+                callers[step.to as usize].push((from, step.line));
             }
         }
-        let doors = own.doors.iter().cloned();
-        let mut next: Vec<_> = doors
-            .map(|door| door.map(|(path, line)| Next::Door(path, line)))
-            .collect();
-        let mut todo: VecDeque<_> = (0..next.len())
-            .filter(|number| next[*number].is_some())
+        for (next, door) in self.next.iter_mut().zip(&own.doors) {
+            if let (None, Some((path, line, is_sure))) = (&next, door)
+                && (*is_sure || !only_sure)
+            {
+                *next = Some(Next::Door(path.clone(), *line));
+            }
+        }
+        let mut todo: VecDeque<_> = (0..self.next.len())
+            .filter(|number| self.next[*number].is_some())
             .collect();
         while let Some(to) = todo.pop_front() {
             for (from, line) in &callers[to] {
-                if next[*from].is_none() {
-                    next[*from] = Some(Next::Piece(to as u32, *line));
+                if self.next[*from].is_none() {
+                    self.next[*from] = Some(Next::Piece(to as u32, *line));
                     todo.push_back(*from);
                 }
             }
         }
-        next
     }
 
     /// How many pieces that `counts` takes reach one of `marked`.
@@ -257,7 +311,7 @@ impl Side {
             let group = self.group_of[number] as usize;
             has[group] |= self.steps[number]
                 .iter()
-                .any(|(to, _)| has[self.group_of[*to as usize] as usize]);
+                .any(|step| has[self.group_of[step.to as usize] as usize]);
         }
         let all = (0..self.steps.len()).filter(|number| counts(*number));
         all.filter(|number| has[self.group_of[*number] as usize])
@@ -275,7 +329,7 @@ impl Side {
             let from = self.group_of[from];
             let steps = steps
                 .iter()
-                .map(|(to, _)| (from, self.group_of[*to as usize]));
+                .map(|step| (from, self.group_of[step.to as usize]));
             between.extend(steps.filter(|(from, to)| from != to));
         }
         between.sort_unstable();
@@ -304,7 +358,7 @@ impl Side {
 
 /// The group of each piece, and how many there are: Tarjan's algorithm, without recursion. A group has a higher number than
 /// all others that it runs.
-fn groups_of(steps: &[Vec<(u32, usize)>]) -> (Vec<u32>, usize) {
+fn groups_of(steps: &[Vec<Way>]) -> (Vec<u32>, usize) {
     const NEW: u32 = u32::MAX;
     let count = steps.len();
     let (mut found, mut low) = (vec![NEW; count], vec![0; count]);
@@ -321,13 +375,13 @@ fn groups_of(steps: &[Vec<(u32, usize)>]) -> (Vec<u32>, usize) {
                 time += 1;
                 open.push(piece);
             } else {
-                let last = steps[piece][at - 1].0 as usize;
+                let last = steps[piece][at - 1].to as usize;
                 low[piece] = low[piece].min(low[last]);
             }
             let mut at = at;
             let mut deeper = None;
-            while let Some((to, _)) = steps[piece].get(at) {
-                let to = *to as usize;
+            while let Some(step) = steps[piece].get(at) {
+                let to = step.to as usize;
                 at += 1;
                 if found[to] == NEW {
                     deeper = Some(to);
@@ -386,7 +440,7 @@ impl Spread {
         blocked
     }
 
-    /// The shortest way from a piece to a forbidden function: each piece with the line of the step, then the function.
+    /// A way from a piece to a forbidden function, the shortest if it is certain: each piece with the line of the step, then the function.
     pub fn way(&self, facts: &Facts, guard: &Guard, from: PieceId) -> Vec<String> {
         let side = if guard.is_protected[from.index()] {
             &self.inside
@@ -420,13 +474,15 @@ mod tests {
     use crate::reach::facts::{Piece, PieceKind};
     use crate::reach::lists::Forbidden as List;
 
-    /// `a > b x` runs `b` and names `x`, which is on the list if it starts with `bad`, and `?` is a gap.
+    /// `a b x` runs `b` and names `x`, which is on the list if it starts with `bad`, and `?` is a gap. `~b` is perhaps `b`.
     fn facts(lines: &[&str]) -> Facts {
         let name = |line: &&str| line.split(' ').next().unwrap().to_string();
         let names: Vec<_> = lines.iter().map(name).collect();
         let pieces = lines.iter().map(|line| {
             let (mut steps, mut gaps) = (Vec::new(), Vec::new());
             for word in line.split(' ').skip(1) {
+                let is_sure = !word.starts_with('~');
+                let word = word.trim_start_matches('~');
                 let to = names.iter().position(|name| name == word);
                 match to {
                     _ if word == "?" => {
@@ -439,10 +495,12 @@ mod tests {
                     Some(to) => steps.push(Step {
                         to: Target::Piece(PieceId(to as u32)),
                         line: 1,
+                        is_sure,
                     }),
                     None => steps.push(Step {
                         to: Target::Outside(word.into()),
                         line: 1,
+                        is_sure,
                     }),
                 }
             }
@@ -491,6 +549,46 @@ mod tests {
             [
                 Forbidden, Forbidden, Forbidden, Clear, Clear, CannotTell, CannotTell
             ]
+        );
+    }
+
+    #[test]
+    fn only_a_way_that_is_certain_is_forbidden() {
+        let lines = [
+            "a ~b",
+            "b bad::door",
+            "c ~d",
+            "d",
+            "e ~bad::door",
+            "f a",
+            "g ~b b",
+            // A cycle that is entered by a guess, with a certain way out of it.
+            "h i",
+            "i ~h j",
+            "j h ~b",
+        ];
+        let facts = facts(&lines);
+        let list = List::parse("[bad]\nbad::door").unwrap();
+        let guard = Guard::none(&facts);
+        let spread = spread(&facts, &list, &guard);
+        let found: Vec<_> = spread.reach.iter().map(|reach| reach.verdict).collect();
+        assert_eq!(
+            found,
+            [
+                CannotTell, Forbidden, Clear, Clear, CannotTell, CannotTell, Forbidden,
+                CannotTell, CannotTell, CannotTell
+            ]
+        );
+        let gaps = |number: usize| -> Vec<&str> {
+            let gaps = spread.gaps[number].iter();
+            gaps.map(|gap| &gap.name[..]).collect()
+        };
+        assert_eq!(gaps(0), ["b"]);
+        assert_eq!(gaps(4), ["bad::door"]);
+        assert_eq!(gaps(9), ["b"]);
+        assert_eq!(
+            spread.way(&facts, &guard, PieceId(6)),
+            ["g (f:1)", "b (f:1)", "bad::door"]
         );
     }
 

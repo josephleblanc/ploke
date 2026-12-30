@@ -150,6 +150,8 @@ struct Link {
     bytes: Range<usize>,
     kind: UseKind,
     target: Id,
+    /// Whether it is this one, and not perhaps another.
+    is_sure: bool,
     /// As in `TARGET_TABLES`.
     target_kind: &'static str,
 }
@@ -267,7 +269,8 @@ enum To {
 struct Draft {
     /// Where a closure starts.
     start: usize,
-    steps: Vec<(To, usize)>,
+    /// What it runs, where, and whether it is certain.
+    steps: Vec<(To, usize, bool)>,
     /// Where each item in `steps` is. For `x.fmt()` there can be thousands, and code has many such calls.
     items: HashMap<Id, usize>,
     gaps: Vec<(Reason, String, usize)>,
@@ -738,8 +741,9 @@ impl Graph {
                     own.is_ok_and(|own| own.starts_with("tests") || own.starts_with("benches"))
                 });
             for (number, draft) in drafts.into_iter().enumerate() {
-                let steps = draft.steps.into_iter().map(|(to, at)| Step {
+                let steps = draft.steps.into_iter().map(|(to, at, is_sure)| Step {
                     line: line(at),
+                    is_sure,
                     to: match to {
                         To::Item(id) => Target::Piece(PieceId(known.owners[&id] as u32)),
                         To::Closure(number) => Target::Piece(PieceId((first + number) as u32)),
@@ -1065,6 +1069,7 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
                             bytes,
                             kind: one.kind,
                             target,
+                            is_sure: one.how == Meant::One,
                             target_kind: kind
                                 .ok_or_else(|| failed("a name in code", "it leads to no item"))?,
                         });
@@ -1354,7 +1359,7 @@ impl Joining<'_> {
             let number = self.drafts.len() - 2;
             self.drafts[around]
                 .steps
-                .push((To::Closure(number), closure.bytes.start));
+                .push((To::Closure(number), closure.bytes.start, true));
         }
         let mut used_links = HashSet::new();
         let mut used_outside = HashSet::new();
@@ -1442,7 +1447,7 @@ impl Joining<'_> {
                         if runs {
                             self.drafts[draft]
                                 .steps
-                                .push((To::Outside(name.clone()), at));
+                                .push((To::Outside(name.clone()), at, true));
                         }
                     }
                     if !is_known && runs {
@@ -1542,15 +1547,17 @@ impl Joining<'_> {
                 .push((Reason::DoubtfulLink, name, at));
             return;
         }
+        let is_sure = link.is_sure && !self.has_gap(&link.bytes);
         let own = &mut self.drafts[draft];
         match own.items.entry(link.target) {
             Entry::Occupied(known) => {
-                let first = &mut own.steps[*known.get()].1;
+                let (_, first, was_sure) = &mut own.steps[*known.get()];
                 *first = at.min(*first);
+                *was_sure |= is_sure;
             }
             Entry::Vacant(free) => {
                 free.insert(own.steps.len());
-                own.steps.push((To::Item(link.target), at));
+                own.steps.push((To::Item(link.target), at, is_sure));
             }
         }
         if link.kind == UseKind::Call
@@ -1561,6 +1568,12 @@ impl Joining<'_> {
         {
             own.gaps.push((Reason::FunctionValue, name, at));
         }
+    }
+
+    /// Whether something else can be meant there. `f()` for a constant `f` is certain: it says only that the value is not known.
+    fn has_gap(&self, bytes: &Range<usize>) -> bool {
+        let mut missing = self.body.missing.iter();
+        missing.any(|one| one.bytes == *bytes && one.cause != GapCause::OfValue)
     }
 
     /// Faults 1 and 2 of the review of the call graph: `L::go` leads to an item of the type itself although this code cannot
@@ -1620,12 +1633,13 @@ impl Joining<'_> {
                 gaps.push((Reason::NameUnknown, paths.join(" or "), at));
             }
         }
+        let is_sure = unsure.is_empty() && !self.has_gap(&one.bytes);
         for end in sure {
-            self.end(end, at, draft);
+            self.end(end, is_sure, at, draft);
         }
     }
 
-    fn end(&mut self, end: &End, at: usize, draft: usize) {
+    fn end(&mut self, end: &End, is_sure: bool, at: usize, draft: usize) {
         let gaps = &mut self.drafts[draft].gaps;
         let path = &end.path;
         let full = path.join("::");
@@ -1644,7 +1658,8 @@ impl Joining<'_> {
         }
         match &end.cause {
             None | Some(Cause::Outside(LinkGap::NotLoaded(_))) => {
-                self.drafts[draft].steps.push((To::Outside(full), at));
+                let step = (To::Outside(full), at, is_sure);
+                self.drafts[draft].steps.push(step);
             }
             Some(Cause::OfTrait) => gaps.push((Reason::TraitItem, full, at)),
             Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause:?})"), at)),
