@@ -201,7 +201,6 @@ fn without_vars(mut method: Method) -> Method {
 }
 
 fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
-
     match answer {
         Answer::All(found) => (found, Vec::new()),
         Answer::AtLeast(more) => {
@@ -322,7 +321,6 @@ impl<'a> Impls<'a> {
         self.convert(solver, &from, &to, &mut running)?;
         Ok(Answer::new(running.methods, running.gaps))
     }
-
 
     // ---- Operators ----
 
@@ -687,7 +685,7 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'static str, &'t [Arg])> {
+    fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'a str, &'t [Arg])> {
         let known = self.links.known;
         match ty {
             Ty::Item(TypeKey::Std(id), args) => Some((&known.type_of(*id).path, args)),

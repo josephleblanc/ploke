@@ -1,6 +1,7 @@
 use super::*;
 use crate::schema::macro_calls::{
-    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+    GapAtSchema, IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema,
+    UsedMacroSchema,
 };
 
 fn cozo_id(id: impl Into<AnyNodeId>) -> DataValue {
@@ -37,6 +38,19 @@ pub(super) fn transform_macro_calls(
     for call in calls {
         if let CallOutcome::Gap(gap) = &call.outcome {
             transform_gap(db, call.id, gap)?;
+            let schema = &GapAtSchema::SCHEMA;
+            let owner = Some(cozo_id(call.owner()));
+            let items: BTreeSet<_> = [owner, call.place.on().map(cozo_id)]
+                .into_iter()
+                .flatten()
+                .collect();
+            for item in items {
+                let row = [
+                    (schema.item_id(), item),
+                    (schema.call_id(), cozo_id(call.id)),
+                ];
+                db.put_row(schema.relation, row)?;
+            }
         }
         let owner = cozo_id(call.owner());
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();

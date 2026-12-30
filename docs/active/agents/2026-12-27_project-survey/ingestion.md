@@ -154,7 +154,7 @@ This matters most for the loop, which edits, rescans and then looks things up.
 | 4 | Two items never share an ID | Run time, after merging | Yes, since 2026-12-28 (F52) |
 | 5 | An associated item has exactly one owner edge | Nothing | In every run I did |
 | 6 | `Contains` comes only from modules and does not cross files | Types for the first half, nothing for the second | Yes |
-| 7 | A module's path is that of its declarations | One walk from the root, before the tree is built | Yes, since 2026-12-28. A file used by two targets under different paths has the first one |
+| 7 | A module's path is that of its declarations | One walk from the root, before the tree is built | Yes, since 2026-12-28. Since 2026-12-30 a file with several `mod` lines is a module for each, with its own path |
 | 8 | Two modules never share a path | Run time | Yes |
 | 9 | A link is stored only when proved | Types and resolver | Yes. Misses are reported with a cause (`cargo xtask unresolved`) |
 | 10 | The database holds exactly the items in the source | One function for every write, and `rescan_equals_index.rs` | Yes, for indexed code. Not for a crate that left its workspace (F74) |

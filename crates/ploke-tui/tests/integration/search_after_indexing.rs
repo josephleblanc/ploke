@@ -461,9 +461,9 @@ async fn items_of_a_macro_call_are_found_and_shown() {
     assert!(!text.contains("tungsten"), "{text}");
 }
 
-/// The library and the program share `shared.rs`, and `lamp!` means another macro in each.
+/// The library and the program share `shared.rs`, and `lamp!` means another macro in each. Each has its own item.
 #[tokio::test]
-async fn a_made_item_that_differs_between_targets_says_so() {
+async fn a_made_item_that_differs_between_targets_is_found_in_each() {
     let lamp = |text: &str| {
         format!(
             "macro_rules! lamp {{ () => {{ pub fn glow() -> &'static str {{ \"{text}\" }} }} }}\nmod shared;\n"
@@ -480,15 +480,17 @@ async fn a_made_item_that_differs_between_targets_says_so() {
     let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
     let budget = TokenBudget::default();
     let everywhere = RetrievalScope::LoadedWorkspace;
-    let context = rag.get_context("tungsten", 5, &budget, &strategy, everywhere);
-    let parts = context.await.expect("context").parts;
-    let made: Vec<_> = parts
-        .iter()
-        .filter(|part| part.text.contains("Made by"))
-        .collect();
-    assert_eq!(made.len(), 1);
-    let doubt = "// In another target or in the tests, `lamp!` means something else";
-    assert!(made[0].text.contains(doubt), "{}", made[0].text);
+    for (word, other) in [("tungsten", "zanzibar"), ("zanzibar", "tungsten")] {
+        let context = rag.get_context(word, 5, &budget, &strategy, everywhere);
+        let parts = context.await.expect("context").parts;
+        let made: Vec<_> = parts
+            .iter()
+            .filter(|part| part.text.contains("Made by"))
+            .collect();
+        assert_eq!(made.len(), 1, "{word}");
+        assert!(made[0].text.contains(word), "{}", made[0].text);
+        assert!(!made[0].text.contains(other), "{}", made[0].text);
+    }
 }
 
 #[tokio::test]

@@ -451,3 +451,25 @@ fn the_text_says_which_crate_is_meant() {
     let call = start("x }");
     assert_eq!(named.part(call..call + 1).text(), "x");
 }
+
+#[test]
+fn the_rules_of_a_macro_item() {
+    let expand = |rules: &str, call: &str| -> Result<String, String> {
+        let lex = |text: &str| Tokens::lex(text, 0..text.len()).expect("tokens");
+        let rules = Rules::of_item(lex(rules), Edition::E2024).map_err(|e| e.to_string())?;
+        let made = rules.expand(&lex(call), PackageIndex(0));
+        Ok(made.map_err(|e| e.to_string())?.text().to_string())
+    };
+    // `macro name($a:ident) { struct $a; }`
+    assert_eq!(
+        expand("($a:ident) { struct $a; }", "A").as_deref(),
+        Ok("struct A;")
+    );
+    let several = "($a:ident) => { struct $a; }, () => { enum E {} } $(,)?";
+    assert!(expand(several, "A").is_err());
+    let several = "($a:ident) => { struct $a; }, () => { enum E {} },";
+    assert_eq!(expand(several, "").as_deref(), Ok("enum E {}"));
+    for wrong in ["() => {}; () => {}", "() {} () {}", "() {},", "()"] {
+        assert!(expand(wrong, "").is_err(), "{wrong}");
+    }
+}

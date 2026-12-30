@@ -35,14 +35,17 @@ use rayon::prelude::*;
 
 use super::nodes::{
     AnyNodeId, AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan,
-    MacroCallNodeId, MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
+    MacroCallNodeId, MacroCallOwner, ModuleNode, ModuleNodeId, PrimaryNodeId, ReadFile, UsedMacro,
+    WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
 use crate::parser::graph::CodeGraph;
+use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
+use crate::resolve::readings::Readings;
 
 mod attributes;
 mod features;
@@ -56,8 +59,8 @@ mod types;
 mod version;
 mod words;
 
-pub(crate) use attributes::AttributeCall;
 use attributes::Helpers;
+pub(crate) use attributes::{AttributeCall, NoMacros};
 use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
@@ -66,7 +69,7 @@ use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
-pub(crate) use scope::{Builds, Definition, Marks, Scope};
+pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
@@ -233,6 +236,8 @@ pub(crate) enum CallKind {
     Attribute {
         path_start: usize,
         on: Option<AttributeInputId>,
+        /// See [`CallPlace::Attribute`].
+        index: usize,
     },
     /// `#[derive(..)]` on an item that is not a type.
     WrongDerive(Option<AttributeInputId>),
@@ -285,7 +290,6 @@ pub(crate) struct Site {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Lookup {
-    call: usize,
     path: Vec<String>,
     /// The crate that `$crate` means, if the path starts with it.
     home: Option<Home>,
@@ -428,6 +432,8 @@ struct Steps {
     passed: Vec<Step>,
     has_walk: bool,
     is_done: bool,
+    /// The first reading of the file, see [`crate::resolve::readings`].
+    first: usize,
 }
 
 /// What a walk needs to go on.
@@ -448,8 +454,8 @@ enum Wait {
 }
 
 /// The way through a file from one `mod` line that leads to it, or from the root of a target. The first walk
-/// expands the calls. The graph has the file once, so each further walk passes the same steps with its own
-/// macros in scope. It says where a call would mean something else.
+/// expands the calls. In a dependency, each file is read once, so each further walk passes the same steps with its own
+/// macros in scope. In the package itself, each line has its own reading, see [`crate::resolve::readings`].
 struct Walk {
     file: usize,
     /// How many of the steps are done.
@@ -489,14 +495,14 @@ enum Meaning {
     Same {
         is_sure: bool,
     },
-    /// Another macro, or none.
+    /// Another macro or none, or the builds that have the file do not have the call.
     Other,
-    /// The builds that have the file do not have the call.
-    Absent,
 }
 
 /// A `mod name;` that a walk has passed: the files that it can stand for, and what goes with it.
 struct Mount {
+    /// `None` for the root of a target.
+    line: Option<ModuleNodeId>,
     files: Vec<(PathBuf, Place)>,
     module: Module,
     scope: Scope,
@@ -527,8 +533,16 @@ fn names_of(
     is_sure: bool,
 ) -> Vec<(Named, bool)> {
     match step {
-        Step::Define(definition) if definition.is_exported() => {
-            let name = Named::exported(module.target, definition, around, is_sure);
+        Step::Define(definition) => {
+            let name = match definition.item() {
+                Some(visibility) => {
+                    Named::macro_item(module, definition, visibility, around, is_sure)
+                }
+                None if definition.is_exported() => {
+                    Named::exported(module.target, definition, around, is_sure)
+                }
+                None => return Vec::new(),
+            };
             vec![(name, definition.is_made())]
         }
         Step::Enter(Entered::Module {
@@ -699,18 +713,27 @@ impl<'a> Expansion<'a> {
     }
 
     /// Expands what can be expanded with the files that are open. `open` only grows from call to call.
-    pub(crate) fn advance(&mut self, open: &mut [OpenFile]) -> Result<(), ModuleTreeError> {
+    ///
+    /// `readings`: which file is for which `mod` line. Without them, each file is there once, and lines share it.
+    pub(crate) fn advance(
+        &mut self,
+        open: &mut [OpenFile],
+        readings: Option<&Readings>,
+    ) -> Result<(), ModuleTreeError> {
         for (index, file) in open.iter_mut().enumerate().skip(self.steps.len()) {
             let path = file.path().normalize();
             let keeps_macros = file.has_attribute("macro_use");
-            self.files.insert(path, (index, keeps_macros));
-            for procedural in file.procedural_macros() {
-                self.names.add_procedural(procedural);
+            if !readings.is_some_and(|readings| readings.is_copy(index)) {
+                self.files.insert(path.clone(), (index, keeps_macros));
+                for procedural in file.procedural_macros() {
+                    self.names.add_procedural(procedural);
+                }
             }
             let mut left = file.take_entries();
             left.reverse();
             self.steps.push(Steps {
                 left,
+                first: self.files[&path].0,
                 ..Steps::default()
             });
         }
@@ -720,6 +743,7 @@ impl<'a> Expansion<'a> {
             let limit = limit.and_then(|(index, _)| open[*index].recursion_limit());
             self.rules.deepest = self.rules.deepest.max(limit.unwrap_or(0));
             self.mounts.push(Mount {
+                line: None,
                 files: vec![(root.clone(), Place::of_file(&root, None)?)],
                 module: Module::root(target),
                 scope: Scope::default(),
@@ -730,7 +754,7 @@ impl<'a> Expansion<'a> {
         }
         loop {
             for mount in std::mem::take(&mut self.mounts) {
-                let mount = self.mount(mount, open);
+                let mount = self.mount(mount, open, readings);
                 self.mounts.extend(mount);
             }
             self.pass_on_macros();
@@ -780,6 +804,7 @@ impl<'a> Expansion<'a> {
     pub(crate) fn give_up_waiting(
         &mut self,
         open: &mut [OpenFile],
+        readings: Option<&Readings>,
     ) -> Result<bool, ModuleTreeError> {
         let mut waiting: Vec<_> = self.walks.iter_mut().collect();
         waiting.retain(|walk| matches!(walk.wait, Some(Wait::File(_))));
@@ -799,7 +824,7 @@ impl<'a> Expansion<'a> {
                 self.walks[number].wait = None;
                 self.walks[number].has_given_up = true;
             }
-            self.advance(open)?;
+            self.advance(open, readings)?;
         }
         Ok(true)
     }
@@ -830,8 +855,10 @@ impl<'a> Expansion<'a> {
             self.read_words(&files);
         }
         let only_here = numbers(&|file, name, _| {
+            // Another reading of the same file has the same words, and makes the name for itself.
+            let first = |file: usize| self.steps[file].first;
             let mut others = self.words.get(name).into_iter().flatten();
-            !others.any(|other| *other != file && files.contains(other))
+            !others.any(|other| first(*other) != first(file) && files.contains(other))
         });
         match only_here.is_empty() {
             true => waiting
@@ -868,21 +895,33 @@ impl<'a> Expansion<'a> {
     }
 
     /// Starts a walk through the file of a `mod` line. Gives the line back if its file is not open.
-    fn mount(&mut self, mut mount: Mount, open: &[OpenFile]) -> Option<Mount> {
+    fn mount(
+        &mut self,
+        mut mount: Mount,
+        open: &[OpenFile],
+        readings: Option<&Readings>,
+    ) -> Option<Mount> {
         let is_open = |(path, _): &(PathBuf, Place)| self.files.contains_key(path);
         let Some(found) = mount.files.iter().position(is_open) else {
             return Some(mount);
         };
-        let (path, place) = mount.files.swap_remove(found);
-        let (file, says_macro_use) = self.files[&path];
+        let (first, says_macro_use) = self.files[&mount.files[found].0];
         // A module that contains itself is an error in Rust.
         let mut above = mount.above.map(|(walk, _)| walk);
         let is_around = std::iter::from_fn(|| {
             let walk = &self.walks[above?];
             above = walk.above;
-            Some(walk.file)
+            Some(self.steps[walk.file].first)
         })
-        .any(|around| around == file);
+        .any(|around| around == first);
+        let file = match (readings, mount.line) {
+            (Some(readings), Some(line)) if !is_around => match readings.of_line(line) {
+                Some(file) => file,
+                None => return Some(mount),
+            },
+            _ => first,
+        };
+        let (_, place) = mount.files.swap_remove(found);
         let number = self.walks.len();
         if let Some((above, line)) = mount.above {
             let keeps_macros = (mount.keeps_macros || says_macro_use) && !is_around;
@@ -895,6 +934,10 @@ impl<'a> Expansion<'a> {
             return None;
         }
         let steps = &mut self.steps[file];
+        debug_assert!(
+            readings.is_none() || !steps.has_walk,
+            "each `mod` line has its own reading"
+        );
         let left = steps.left.iter().rev().filter_map(|entry| match entry {
             Entry::Step(step) => Some(step),
             Entry::Call(_) | Entry::Derives(_) | Entry::Attribute(_) | Entry::Visit(_) => None,
@@ -914,7 +957,9 @@ impl<'a> Expansion<'a> {
             }
             match step {
                 // What a call makes cannot hide what is written: rustc refuses that.
-                Step::Define(definition) if !definition.is_made() => {
+                Step::Define(definition)
+                    if !definition.is_made() && definition.item().is_none() =>
+                {
                     scope = scope.with(definition.clone(), mount.builds, true);
                 }
                 Step::Enter(_) => around.push(scope.clone()),
@@ -1032,24 +1077,9 @@ impl<'a> Expansion<'a> {
                         break;
                     };
                     match meaning {
-                        Meaning::Same { is_sure } => {
-                            walk.enter_call(is_sure);
-                            let outcome = file.outcome(lookup.call);
-                            if !is_sure && is_for_all(outcome) {
-                                file.set_outcome(lookup.call, CallOutcome::ExpandedUnsure);
-                            }
-                        }
-                        Meaning::Absent => {
-                            walk.skip_call(&steps.passed);
-                            continue;
-                        }
+                        Meaning::Same { is_sure } => walk.enter_call(is_sure),
                         Meaning::Other => {
-                            for step in walk.skip_call(&steps.passed) {
-                                if let Step::Called(lookup) = step {
-                                    let outcome = CallOutcome::ExpandedForFirstMount;
-                                    file.set_outcome(lookup.call, outcome);
-                                }
-                            }
+                            walk.skip_call(&steps.passed);
                             continue;
                         }
                     }
@@ -1132,9 +1162,14 @@ impl<'a> Expansion<'a> {
                             kind: NameKind::Derive,
                         };
                         let derive = names.derive(rules.packages, &question);
-                        if let Err(Elsewhere::Procedural { helpers: names, .. }) = &derive {
-                            let on = file.state.code_graph.macro_calls[index].place.derives_on();
-                            helpers.add(on.expect("it is a derive"), names);
+                        let on = file.state.code_graph.macro_calls[index].place.derives_on();
+                        let on = on.expect("it is a derive");
+                        match &derive {
+                            Err(Elsewhere::Procedural { helpers: names, .. }) => {
+                                helpers.add(on, names);
+                            }
+                            Ok(BuiltinDerive::Default) => helpers.add(on, &["default".to_string()]),
+                            _ => {}
                         }
                         let made =
                             KnownDerive::new(derive, &derives).and_then(|derive| {
@@ -1156,7 +1191,7 @@ impl<'a> Expansion<'a> {
 
     /// Settles what can only be known once every file is read. Gives what others can call.
     pub(crate) fn finish(mut self, open: &mut [OpenFile]) -> Names {
-        let mut no_macros = vec![HashSet::new(); open.len()];
+        let mut no_macros = vec![HashMap::new(); open.len()];
         if self.rules.as_dependency.is_none() {
             let helpers = self.expand_derives(open);
             no_macros = self.resolve_attributes(open, &helpers);
@@ -1169,9 +1204,7 @@ impl<'a> Expansion<'a> {
                     (
                         None | Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)),
                         Some(Meant::Macro { .. }),
-                    ) => {
-                        CallOutcome::Gap(CallGap::Late)
-                    }
+                    ) => CallOutcome::Gap(CallGap::Late),
                     (
                         Some(Meant::Macro { definition, .. }),
                         Some(Meant::Macro {
@@ -1196,7 +1229,7 @@ impl<'a> Expansion<'a> {
             no_macros.extend(file.visit_rest(left, &gap));
             file.settle_places();
             // From here on nobody needs the place of a call in the list.
-            file.remove_calls(&no_macros);
+            file.settle_attributes(&no_macros);
         }
         let mut names = self.names;
         for walk in self.walks {
@@ -1232,11 +1265,12 @@ impl Walk {
     /// What a macro path at this place means.
     fn look_up(&self, question: &Question, names: &Names, rules: &Rules) -> Answer<Meant> {
         if let Some(found) = self.in_text(question) {
-            return Answer::Found(Meant::Macro {
-                definition: found.definition.clone(),
-                is_sure: found.is_sure,
-                home: names.home(self.module.target),
-            });
+            return Answer::Found(Meant::defined(
+                found.definition,
+                found.is_sure,
+                names.home(self.module.target),
+                question.kind,
+            ));
         }
         names.find(rules.packages, question)
     }
@@ -1258,7 +1292,7 @@ impl Walk {
     fn meaning_here(&mut self, lookup: &Lookup, names: &Names, rules: &Rules) -> Option<Meaning> {
         let builds = self.builds.and(lookup.builds);
         if self.builds.has_any() && !builds.has_any() {
-            return Some(Meaning::Absent);
+            return Some(Meaning::Other);
         }
         let question = Question {
             module: self.module.clone(),
@@ -1301,9 +1335,8 @@ impl Walk {
             .push(is_sure && self.calls.last() != Some(&false));
     }
 
-    /// Passes a call and what it makes, which this walk does not have, and gives these steps.
-    fn skip_call<'s>(&mut self, steps: &'s [Step]) -> &'s [Step] {
-        let first = self.next;
+    /// Passes a call and what it makes, which this walk does not have.
+    fn skip_call(&mut self, steps: &[Step]) {
         let mut open = 0;
         loop {
             match &steps[self.next] {
@@ -1313,7 +1346,7 @@ impl Walk {
             }
             self.next += 1;
             if open == 0 {
-                return &steps[first..self.next];
+                return;
             }
         }
     }
@@ -1404,7 +1437,9 @@ impl Walk {
         match step {
             Step::Define(definition) => {
                 gained.definitions.push(definition.clone());
-                self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
+                if definition.item().is_none() {
+                    self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
+                }
             }
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
@@ -1442,6 +1477,7 @@ impl Walk {
                     return Ok(());
                 }
                 let mount = Mount {
+                    line: Some(module.id),
                     files: paths,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
@@ -1591,7 +1627,6 @@ impl Walk {
         self.enter_call(is_sure);
         file.set_outcome(index, outcome);
         Some(Step::Called(Lookup {
-            call: index,
             path: question.path,
             home: question.home,
             builds,
@@ -1671,20 +1706,26 @@ impl Walk {
         rules: &Rules,
         names: &Names,
     ) -> Result<Made, CallGap> {
-        let recorded = &mut file.state.code_graph.macro_calls[call.index];
         let root = match home {
             Home::Own(_) => rules.package.root_path.normalize(),
             Home::Package(number) => rules.packages.folder(number),
         };
+        let path = root.join(&definition.file().path);
+        let is_elsewhere = path.normalize() != file.path().normalize();
+        let recorded = &mut file.state.code_graph.macro_calls[call.index];
         recorded.definition = Some(UsedMacro {
             id: definition.id(),
             hash: definition.hash(),
             file: ReadFile {
-                path: root.join(&definition.file().path),
+                path,
                 hash: definition.file().hash,
             },
             root,
         });
+        if definition.has_own_names() && is_elsewhere && !has_same_names(definition.name()) {
+            let error = "its names are those of another file".to_string();
+            return Err(CallGap::Definition(error));
+        }
         let edition = match home {
             Home::Own(target) => edition_of(rules.package.targets[target].edition),
             Home::Package(number) => {

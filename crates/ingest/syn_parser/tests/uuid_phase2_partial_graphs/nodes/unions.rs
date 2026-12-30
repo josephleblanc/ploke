@@ -14,7 +14,7 @@ use syn_parser::parser::nodes::GraphNode;
 use syn_parser::parser::nodes::ModDisc;
 use syn_parser::parser::nodes::PrimaryNodeIdTrait;
 use syn_parser::parser::nodes::UnionNodeId;
-use syn_parser::parser::nodes::{Attribute, ExpectedFieldNode, ExpectedUnionNode};
+use syn_parser::parser::nodes::{Attribute, AttributeState, ExpectedFieldNode, ExpectedUnionNode};
 use syn_parser::parser::type_nodes::TypeNode;
 use syn_parser::parser::types::VisibilityKind;
 
@@ -230,6 +230,7 @@ lazy_static! {
                     name: "repr".to_string(),
                     args: vec!["C".to_string()],
                     value: None,
+                    state: AttributeState::Inert,
                 }],
                 docstring: None,
                 text: text("#[repr(C)]\npub union ReprCUnion {", "\n}"),

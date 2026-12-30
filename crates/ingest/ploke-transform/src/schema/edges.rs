@@ -64,9 +64,6 @@ impl TypeUserSchema {
     }
 }
 
-/// How far a type is followed into the types inside it.
-pub const MAX_TYPE_DEPTH: u32 = 32;
-
 /// An enum that is stored by the names of its variants. The transform writes them and `ploke-db` reads them, both by
 /// this one list.
 macro_rules! stored_names {

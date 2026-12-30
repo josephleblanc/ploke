@@ -54,13 +54,17 @@ define_schema!(FieldNodeSchema {
 // NOTE: Leaving it in for now, but may remove
 //  - owner_id (AnyNodeId)
 //  - attr_index (possibly, could actually be useful)
+//
+// `state` is an `AttributeState`: whether the item is there as it is written. The reason why a `Macro` is not expanded
+// is in `macro_gap`.
 define_schema!(AttributeNodeSchema {
     "attribute" keyed_by [index],
     name: "String",
     owner_id: "Uuid",
     index: "Int",
     args: "[String]",
-    value: "String?"
+    value: "String?",
+    state: "String"
 });
 
 // NOTE: Split GenericParamNode into:

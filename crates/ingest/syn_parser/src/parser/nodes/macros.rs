@@ -84,6 +84,8 @@ pub enum CallPlace {
         /// `None`: there is no node. That is so for an `extern` block, for another macro call, and for an item whose
         /// name occurs twice until the macro gives it another one.
         on: Option<AttributeInputId>,
+        /// Its place among the attributes of the node.
+        index: usize,
     },
 }
 
@@ -194,10 +196,6 @@ pub enum CallOutcome {
     /// What it makes is in the graph, but for the items in `CodeGraph::unread_items`.
     Expanded,
     Gap(CallGap),
-    /// The items are those for the first `mod` line that leads to the file. For another one, of another
-    /// target or for tests only, the name means another macro or none. The graph has one set of nodes for a
-    /// file.
-    ExpandedForFirstMount,
     /// Between the call and the definition above it is a `#[macro_use]` file that is not read. If that defines
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
@@ -212,7 +210,6 @@ impl CallOutcome {
         match self {
             Self::Expanded => "Expanded",
             Self::Gap(_) => "Gap",
-            Self::ExpandedForFirstMount => "ExpandedForFirstMount",
             Self::ExpandedUnsure => "ExpandedUnsure",
             Self::ExpandedVersionGuess => "ExpandedVersionGuess",
         }
