@@ -534,6 +534,7 @@ impl SyntacticRelationSchema {
             SyntacticRelation::ImplAssociatedItem { .. } => ("Impl", "AssociatedItem"),
             SyntacticRelation::TraitAssociatedItem { .. } => ("Trait", "AssociatedItem"),
             SyntacticRelation::ImportedBy { .. } => ("Primary", "Import"),
+            SyntacticRelation::VariantImportedBy { .. } => ("Variant", "Import"),
         };
         // ANCHOR_END: impl_trait_associated_edges
 

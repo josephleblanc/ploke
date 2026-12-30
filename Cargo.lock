@@ -9395,6 +9395,7 @@ dependencies = [
  "derive_test_helpers",
  "env_logger 0.11.8",
  "flume",
+ "fxhash",
  "itertools 0.14.0",
  "lazy_static",
  "log",
