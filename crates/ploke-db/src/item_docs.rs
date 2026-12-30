@@ -4,7 +4,7 @@
 //! docs at the top of the file (`//!`), and those above the impl. Word search finds them, and shows them with their
 //! place and without the code below.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use cozo::DataValue;
@@ -14,11 +14,11 @@ use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list};
 use crate::get_by_id::NodePaths;
-use crate::helpers::{Moment, owner_label};
+use crate::helpers::Moment;
 use crate::item_text::two_numbers;
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
-use crate::neighbors::impl_label;
-use crate::result::Row;
+use crate::neighbors::Labels;
+use crate::result::{QueryResult, Row};
 use crate::{Database, DbError};
 
 /// `$from` limits the files and impls. The query must define it, or leave it empty for all.
@@ -55,9 +55,8 @@ macro_rules! docs_script {
 
 /// The docs of every file and every impl that has some.
 pub(crate) fn all_docs(db: &Database) -> Result<Vec<ItemDocs>, DbError> {
-    let rows = db.raw_query(&docs_script!(""))?;
-    let docs = rows.row_refs().map(|row| Ok(read_docs(db, &row)?.0));
-    docs.collect()
+    let docs = read_docs(db, &db.raw_query(&docs_script!(""))?)?;
+    Ok(docs.into_iter().map(|(docs, _)| docs).collect())
 }
 
 /// The docs of those among `ids` that are a file or an impl and have some.
@@ -70,24 +69,36 @@ pub(crate) fn docs_of(
     }
     let script = format!("asked[id] <- $ids\n{}", docs_script!("asked[id], "));
     let rows = db.raw_query_params(&script, Database::ids_param(ids))?;
-    let docs = rows.row_refs().map(|row| {
-        let (docs, canon) = read_docs(db, &row)?;
+    let docs = read_docs(db, &rows)?.into_iter().map(|(docs, canon)| {
         let file = docs.file_path.display().to_string();
-        Ok((docs.id, (ItemText::Docs(docs), NodePaths { file, canon })))
+        (docs.id, (ItemText::Docs(docs), NodePaths { file, canon }))
     });
+    Ok(docs.collect())
+}
+
+/// Each with the path of the module, or of the type that the impl is for, as methods have it.
+fn read_docs(db: &Database, rows: &QueryResult) -> Result<Vec<(ItemDocs, String)>, DbError> {
+    let mut impls = BTreeSet::new();
+    for row in rows.row_refs() {
+        if *row.value("name")? == DataValue::Null {
+            impls.insert(row.get::<Uuid>("id")?);
+        }
+    }
+    // At once: a query for each impl costs more than all else here
+    let labels = Labels::of(Moment::now(db), &impls)?;
+    let docs = rows.row_refs().map(|row| read_row(&labels, &row));
     docs.collect()
 }
 
-/// With the path of the module, or of the type that the impl is for, as methods have it.
-fn read_docs(db: &Database, row: &Row<'_>) -> Result<(ItemDocs, String), DbError> {
+fn read_row(labels: &Labels, row: &Row<'_>) -> Result<(ItemDocs, String), DbError> {
     let id = row.get::<Uuid>("id")?;
     let docs = row.get::<String>("docs")?;
     let mut path = to_string_list(row.value("path")?)?;
     let (name, text) = match row.value("name")? {
         DataValue::Null => {
-            let now = Moment::now(db);
-            path.push(owner_label(now, id)?);
-            let name = format!("{}{}", row.get::<String>("sign")?, impl_label(now, id)?);
+            let label = |of: &BTreeMap<Uuid, String>| of.get(&id).cloned().ok_or(DbError::NotFound);
+            path.push(label(&labels.owners)?);
+            let name = format!("{}{}", row.get::<String>("sign")?, label(&labels.impls)?);
             let text = format!("{}\nimpl {name}", with_marks("///", &docs));
             (name, text)
         }

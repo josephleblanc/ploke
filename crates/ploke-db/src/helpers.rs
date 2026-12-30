@@ -304,69 +304,95 @@ pub fn keep_modules_at<T: HasItemId>(
     Ok(items)
 }
 
-/// [`type_label`] of many types. Those with a name are read at once.
+/// [`type_labels`] of one type.
+pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
+    let mut labels = type_labels(moment, &BTreeSet::from([type_id]))?;
+    Ok(labels.remove(&type_id).expect("each has a label"))
+}
+
+/// Types as text, without lifetimes, generic arguments or the path in front of a name.
+///
+/// All types are read at once, then all that are directly inside them, and so on.
 pub(crate) fn type_labels(
     moment: Moment,
     ids: &BTreeSet<Uuid>,
 ) -> Result<BTreeMap<Uuid, String>, DbError> {
     let script = r#"
 wanted[id] <- $ids
-?[id, path] := wanted[id], *named_type{type_id: id, path @ 'NOW'}
-?[id, path] := wanted[id], *trait_ref_type{type_id: id, path @ 'NOW'}
+?[id, kind, value] := wanted[id], *named_type{type_id: id, path: value @ 'NOW'}, kind = 'named'
+?[id, kind, value] := wanted[id], *reference_type{type_id: id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[id, kind, value] := wanted[id], *reference_type{type_id: id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[id, kind, value] := wanted[id], *raw_pointer_type{type_id: id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[id, kind, value] := wanted[id], *raw_pointer_type{type_id: id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
+?[id, kind, value] := wanted[id], *paren_type{type_id: id, inner_type: value @ 'NOW'}, kind = ''
+?[id, kind, value] := wanted[id], *slice_type{type_id: id, element_type: value @ 'NOW'}, kind = 'slice'
+?[id, kind, value] := wanted[id], *array_type{type_id: id, element_type: value @ 'NOW'}, kind = 'array'
+?[id, kind, value] := wanted[id], *tuple_type{type_id: id, element_types: value @ 'NOW'}, kind = 'tuple'
+?[id, kind, value] := wanted[id], *trait_object_type{type_id: id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
+?[id, kind, value] := wanted[id], *trait_ref_type{type_id: id, path: value @ 'NOW'}, kind = 'named'
+?[id, kind, value] := wanted[id], *function_type{type_id: id @ 'NOW'}, kind = 'fn', value = null
+?[id, kind, value] := wanted[id], *never_type{type_id: id @ 'NOW'}, kind = 'never', value = null
+?[id, kind, value] := wanted[id], *macro_type{type_id: id, name: value @ 'NOW'}, kind = 'macro'
 "#;
-    let mut labels = BTreeMap::new();
-    for row in moment.rows(script, Database::ids_param(ids))? {
-        if let Some(name) = row[1].get_slice().and_then(|path| path.last()) {
-            labels.insert(to_uuid(&row[0])?, to_string(name)?);
+    let mut types = BTreeMap::new();
+    let mut wanted = ids.clone();
+    while !wanted.is_empty() {
+        let mut inside = BTreeSet::new();
+        for row in moment.rows(script, Database::ids_param(&wanted))? {
+            let (id, kind) = (to_uuid(&row[0])?, to_string(&row[1])?);
+            match (kind.as_str(), &row[2]) {
+                ("named" | "fn" | "never" | "macro", _) => {}
+                (_, DataValue::List(ids)) => {
+                    inside.extend(ids.iter().map(to_uuid).collect::<Result<Vec<_>, _>>()?);
+                }
+                (_, id) => {
+                    inside.insert(to_uuid(id)?);
+                }
+            }
+            if types.insert(id, (kind, row[2].clone())).is_some() {
+                return Err(DbError::QueryExecution(format!(
+                    "expected one row for {id}, found more"
+                )));
+            }
         }
-    }
-    for id in ids {
-        if !labels.contains_key(id) {
-            labels.insert(*id, type_label(moment, *id)?);
+        if let Some(id) = wanted.iter().find(|id| !types.contains_key(id)) {
+            return Err(DbError::QueryExecution(format!(
+                "expected one row for {id}, found 0"
+            )));
         }
+        inside.retain(|id| !types.contains_key(id));
+        wanted = inside;
     }
-    Ok(labels)
+    let labels = ids.iter().map(|id| Ok((*id, label_of(&types, *id)?)));
+    labels.collect()
 }
 
-/// A type as text, without lifetimes, generic arguments or the path in front of its name.
-pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
-    let script = r#"
-?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
-?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
-?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
-?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
-?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
-?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
-?[kind, value] := type_id = $id, *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
-?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
-?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
-"#;
-    let (kind, value) = one_by_id(moment, script, type_id)?;
+/// The label of one of `types`, which has the kind and value of each type and of all inside it.
+fn label_of(types: &BTreeMap<Uuid, (String, DataValue)>, id: Uuid) -> Result<String, DbError> {
+    let (kind, value) = &types[&id];
+    let inner = || label_of(types, to_uuid(value)?);
     let labels = |separator: &str| -> Result<String, DbError> {
         let ids = value.get_slice().unwrap_or(&[]).iter();
-        let labels = ids.map(|id| type_label(moment, to_uuid(id)?));
+        let labels = ids.map(|id| label_of(types, to_uuid(id)?));
         Ok(labels.collect::<Result<Vec<_>, _>>()?.join(separator))
     };
     Ok(match kind.as_str() {
         "named" => {
             let name = value.get_slice().and_then(|path| path.last());
-            to_string(name.ok_or_else(|| {
-                DbError::QueryExecution(format!("type {type_id} has an empty path"))
-            })?)?
+            to_string(
+                name.ok_or_else(|| {
+                    DbError::QueryExecution(format!("type {id} has an empty path"))
+                })?,
+            )?
         }
-        "slice" => format!("[{}]", type_label(moment, to_uuid(&value)?)?),
-        "array" => format!("[{}; _]", type_label(moment, to_uuid(&value)?)?),
+        "slice" => format!("[{}]", inner()?),
+        "array" => format!("[{}; _]", inner()?),
         "tuple" => format!("({})", labels(", ")?),
         "dyn" => format!("dyn {}", labels(" + ")?),
         "fn" => "fn(_)".to_string(),
         "never" => "!".to_string(),
-        "macro" => format!("{}!", to_string(&value)?),
-        prefix => format!("{prefix}{}", type_label(moment, to_uuid(&value)?)?),
+        "macro" => format!("{}!", to_string(value)?),
+        prefix => format!("{prefix}{}", inner()?),
     })
 }
 
