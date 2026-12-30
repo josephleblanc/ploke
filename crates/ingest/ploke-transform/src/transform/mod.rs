@@ -170,14 +170,75 @@ pub fn compare_parsed_graph(
     let context = parsed_graph.crate_context.as_ref();
     let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
     let unread_items = parsed_graph.graph.unread_items.clone();
-    let parsed = ParsedRows::new()?;
+    let parsed = ParsedRows::new(db)?;
     write_graph(&parsed, parsed_graph, trees)?;
-    let mut update = compare_crate(db, parsed)?;
+    let mut update = compare_crate(parsed)?;
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
     update.change.unread_files = unread_files;
     update.change.unread_items = unread_items;
     Ok(update)
+}
+
+/// The tables that [`write_graph`] has filled after one of its steps. Those that come late or have few rows are in none.
+mod filled {
+    /// What `transform_type_graph_edges` writes, but for `type_use` and `type_contains`, which `put_type_users` reads.
+    pub(super) const BY_TYPE_EDGES: [&str; 11] = [
+        "type_argument",
+        "lifetime_bound",
+        "type_use_associated_type_bound_slot",
+        "type_use_field_slot",
+        "type_use_generic_bound_slot",
+        "type_use_generic_param_bound_slot",
+        "type_use_param_slot",
+        "type_use_trait_super_slot",
+        "type_use_where_bound_slot",
+        "type_use_where_generic_param_bound_slot",
+        "type_use_where_subject_slot",
+    ];
+    pub(super) const BY_CALLS: [&str; 5] = [
+        "included_file",
+        "item_of_call",
+        "macro_call",
+        "macro_gap",
+        "used_macro",
+    ];
+    pub(super) const BY_TYPES: [&str; 14] = [
+        "array_type",
+        "function_type",
+        "impl_trait_type",
+        "inferred_type",
+        "macro_type",
+        "named_type",
+        "never_type",
+        "paren_type",
+        "raw_pointer_type",
+        "reference_type",
+        "slice_type",
+        "trait_object_type",
+        "trait_ref_type",
+        "tuple_type",
+    ];
+    /// Functions, types, traits and impls. They share the tables of parameters.
+    pub(super) const BY_ITEMS: [&str; 16] = [
+        "assoc_const",
+        "assoc_type",
+        "enum",
+        "field",
+        "function",
+        "generic_const",
+        "generic_lifetime",
+        "generic_type",
+        "impl",
+        "method",
+        "param",
+        "struct",
+        "trait",
+        "type_alias",
+        "union",
+        "variant",
+    ];
+    pub(super) const BY_RELATIONS: [&str; 1] = ["syntax_edge"];
 }
 
 /// Hands over the rows of a crate.
@@ -252,10 +313,13 @@ fn write_graph(
     })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph, &type_relations)?;
+    db.complete(&filled::BY_TYPE_EDGES)?;
     transform_macro_calls(db, code_graph.macro_calls, items_of_calls, namespace)?;
+    db.complete(&filled::BY_CALLS)?;
     transform_unread_items(db, &code_graph.unread_items)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
+    db.complete(&filled::BY_TYPES)?;
     tracing::trace!("{}: Starting", "functions".log_step());
     transform_functions(db, code_graph.functions, &parents)?;
 
@@ -266,6 +330,7 @@ fn write_graph(
     transform_traits(db, code_graph.traits, &parents)?;
     tracing::trace!("{}: Starting", "impls".log_step());
     transform_impls(db, code_graph.impls, &parents)?;
+    db.complete(&filled::BY_ITEMS)?;
     tracing::trace!("{}: Starting", "modules".log_step());
     transform_modules(db, code_graph.modules, namespace, &parents)?;
     tracing::trace!("{}: Starting", "consts".log_step());
@@ -279,6 +344,7 @@ fn write_graph(
     tracing::trace!("{}: Starting", "relations".log_step());
     transform_relations(db, code_graph.relations)?;
     transform_relations(db, links)?;
+    db.complete(&filled::BY_RELATIONS)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
     outside.transform(db)?;
