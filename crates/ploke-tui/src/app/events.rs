@@ -106,9 +106,7 @@ pub(crate) async fn handle_event(app: &mut App, app_event: AppEvent) {
             warn!("Indexing failed. {}", INDEXING_FAILURE_CONTAINMENT_NOTE);
             app.indexing_state = None;
             app.send_cmd(StateCommand::AddMessageImmediate {
-                msg: String::from(
-                    "Indexing failed. Runtime kept alive for inspection. Temporary stopgap; fix the underlying setup issue before the next release.",
-                ),
+                msg: "Indexing failed. `/index` tries again.".to_string(),
                 kind: MessageKind::SysInfo,
                 new_msg_id: Uuid::new_v4(),
             })

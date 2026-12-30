@@ -368,7 +368,7 @@ Deny:     edit deny {proposal_id}{auto_confirm}"#,
     if editing_cfg.auto_confirm_edits {
         let state2 = Arc::clone(&state);
         let event_bus2 = Arc::clone(&event_bus);
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The approval of an edit", async move {
             approve_edits(&state2, &event_bus2, proposal_id).await;
         });
     }

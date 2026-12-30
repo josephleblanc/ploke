@@ -359,6 +359,69 @@ async fn a_scan_tells_once_that_the_members_changed() {
     assert_eq!(told().await, Vec::<String>::new());
 }
 
+async fn scan_errors(state: &Arc<AppState>, event_bus: &Arc<EventBus>) -> Vec<String> {
+    let mut errors = event_bus.subscribe(tui::EventPriority::Background);
+    let (scan_tx, _) = tokio::sync::oneshot::channel();
+    let scan = scan_for_change_for_test(state, event_bus, scan_tx).await;
+    scan.expect_err("the scan fails");
+    let mut told = Vec::new();
+    while let Ok(event) = errors.try_recv() {
+        if let AppEvent::Error(error) = event {
+            told.push(error.message);
+        }
+    }
+    told
+}
+
+#[tokio::test]
+async fn a_deleted_member_is_an_error_that_says_what_helps() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    let member = workspace_root.join("nested/member_nested");
+    std::fs::remove_dir_all(&member).expect("delete a member");
+
+    for _ in 0..2 {
+        let told = scan_errors(&state, &event_bus).await;
+        let place = format!("no Cargo.toml in {}. `/index` reads", member.display());
+        let about = told.iter().filter(|told| told.contains(&place));
+        assert_eq!(about.count(), 1, "{told:?}");
+        assert!(
+            told.iter().all(|told| !told.contains("cargo check")),
+            "{told:?}"
+        );
+    }
+    let failure = state
+        .with_system_read(|sys| sys.last_parse_failure().cloned())
+        .await;
+    assert_eq!(failure.expect("a failure").target_dir, member);
+}
+
+#[tokio::test]
+async fn a_folder_that_was_never_read_is_named_at_the_next_scan() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let broken = workspace_root.join("member_root/src/lib.rs");
+    let text = std::fs::read_to_string(&broken).expect("the first member");
+    std::fs::write(&broken, "pub fn {").expect("break the first member");
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target.clone()), true).await;
+
+    let told = scan_errors(&state, &event_bus).await;
+    let command = format!("`/index start {}`", workspace_root.display());
+    assert!(told.len() == 1 && told[0].contains(&command), "{told:?}");
+    assert_eq!(scan_errors(&state, &event_bus).await, Vec::<String>::new());
+
+    std::fs::write(&broken, text).expect("repair it");
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    let (scan_tx, _) = tokio::sync::oneshot::channel();
+    let scan = scan_for_change_for_test(&state, &event_bus, scan_tx).await;
+    scan.expect("all is read");
+}
+
 /// A crate that does not parse is reported, and does not hide edits in the crates after it.
 #[tokio::test]
 async fn a_broken_crate_does_not_stop_the_scan() {

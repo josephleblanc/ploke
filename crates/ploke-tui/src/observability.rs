@@ -82,7 +82,7 @@ fn init_tool_persist_worker(state: &Arc<AppState>) {
     let (tx, mut rx) = mpsc::channel::<crate::tools::ToolCallRecord>(1024);
     crate::tools::set_tool_persist_sender(tx);
     let state = Arc::clone(state);
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The record of tool calls", async move {
         while let Some(rec) = rx.recv().await {
             let args_json = match Arc::try_unwrap(rec.params_json) {
                 Ok(s) => s,

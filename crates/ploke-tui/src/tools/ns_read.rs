@@ -17,7 +17,7 @@ const START_LINE_DESC: &str = "Optional 1-based line from which to start reading
 const END_LINE_DESC: &str = "Optional 1-based line at which to stop reading (inclusive).";
 const MAX_BYTES_DESC: &str = "Maximum number of UTF-8 bytes to return. Defaults to editor config.";
 /// Default byte cap (32 KiB) applied when callers omit `max_bytes`, keeping NsRead outputs concise.
-const DEFAULT_READ_BYTE_CAP: usize = 32 * 1024;
+pub(super) const DEFAULT_READ_BYTE_CAP: usize = 32 * 1024;
 
 lazy_static::lazy_static! {
     static ref NS_READ_PARAMETERS: serde_json::Value = serde_json::json!({
@@ -303,7 +303,7 @@ fn slice_content_lines(
     (content[start_byte..end_clamped].to_string(), truncated)
 }
 
-fn truncate_utf8_to_limit(mut content: String, max_bytes: usize) -> (String, bool) {
+pub(super) fn truncate_utf8_to_limit(mut content: String, max_bytes: usize) -> (String, bool) {
     if max_bytes > 0 && content.len() > max_bytes {
         let mut cut = max_bytes.min(content.len());
         while cut > 0 && !content.is_char_boundary(cut) {

@@ -11,6 +11,7 @@ use crate::{config::CozoConfig, error::truncate_string};
 use cozo::{CallbackOp, DataValue, NamedRows};
 use ploke_core::ItemText;
 use ploke_core::embeddings::EmbeddingSet;
+use ploke_core::panics::panic_text;
 use ploke_db::multi_embedding::db_ext::PendingItem;
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
@@ -322,6 +323,31 @@ pub async fn read_all_snippets(
     Ok(snippets)
 }
 
+/// Reports an error that nobody has reported yet as the end of a run. Without this the user waits for one.
+fn report_failure<E: std::fmt::Display>(
+    reports: &broadcast::Sender<IndexingStatus>,
+    error: E,
+) -> E {
+    let detail = error.to_string();
+    // Fails only if nobody listens
+    let _ = reports.send(IndexingStatus {
+        status: IndexStatus::Failed(detail.clone()),
+        recent_processed: 0,
+        num_not_proc: 0,
+        current_file: None,
+        errors: vec![detail],
+    });
+    error
+}
+
+/// Why a task did not end by itself.
+fn join_text(error: tokio::task::JoinError) -> String {
+    match error.try_into_panic() {
+        Ok(payload) => panic_text(&*payload).to_string(),
+        Err(error) => error.to_string(),
+    }
+}
+
 /// Waits while the run is paused. Returns false if it was cancelled, or if nobody is left who could resume it.
 async fn may_go_on(
     control_rx: &mut watch::Receiver<IndexerCommand>,
@@ -416,8 +442,11 @@ impl IndexerTask {
         // let (cancellation_token, cancel_handle) = CancellationToken::new();
         tracing::info!("Starting index_workspace: {}", &workspace_dir);
         let db_clone = Arc::clone(&task.db);
-        ploke_db::create_index_primary(&db_clone)?;
-        let total_count_not_indexed = db_clone.count_unembedded_nonfiles()?;
+        let reports = Arc::clone(&progress_tx);
+        ploke_db::create_index_primary(&db_clone).map_err(|e| report_failure(&reports, e))?;
+        let total_count_not_indexed = db_clone
+            .count_unembedded_nonfiles()
+            .map_err(|e| report_failure(&reports, e))?;
 
         let limit = task.watch_limit;
         // Over when both the run and this are done
@@ -504,18 +533,24 @@ impl IndexerTask {
                 }
 
                 res = &mut idx_handle => {
+                    let result = res.unwrap_or_else(|e| Err(EmbedError::JoinFailed(join_text(e))));
+                    if let Err(error) = result {
+                        // The run can have reported it after the look at the reports above
+                        while let Ok(report) = progress_rx.try_recv() {
+                            if matches!(report.status, IndexStatus::Failed(_)) {
+                                return Err(error.into());
+                            }
+                        }
+                        return Err(report_failure(&reports, error).into());
+                    }
                     if callback_handler.is_finished() {
                         callback_closed.store(true, std::sync::atomic::Ordering::Relaxed);
                         tracing::debug!("Callback Handler is Finished: {:?}", callback_handler);
                         callback_handler.join().expect("Callback errror - not finished")?;
-                        break;
                     } else {
                         tracing::warn!("Sending shutdown signal to CallbackManager.");
                         shutdown_callback_manager(&shutdown);
-                        // break;
                     }
-                    let task_result = res.expect("Task panicked");
-                    task_result?; // Propagate any errors
                     break;
                 }
                 // res = &mut idx_handle => {
@@ -545,7 +580,8 @@ impl IndexerTask {
         if !callback_closed.load(std::sync::atomic::Ordering::Relaxed) {
             tracing::warn!("CallbackManager not closed?");
         }
-        ploke_db::create_index_primary_with_index(&db_clone)?;
+        ploke_db::create_index_primary_with_index(&db_clone)
+            .map_err(|e| report_failure(&reports, e))?;
 
         let inner = counter.load(std::sync::atomic::Ordering::SeqCst);
         tracing::info!(
@@ -596,6 +632,13 @@ impl IndexerTask {
             progress_tx.send(state)?;
             return Err(e);
         }
+
+        #[cfg(test)]
+        assert_ne!(
+            self.batch_size_override,
+            Some(usize::MAX),
+            "planted: in a run"
+        );
 
         let mut pending = self.db.list_pending()?.into_iter();
         let mut embedded = EmbeddedTexts::new();
