@@ -279,7 +279,8 @@ Vec::new().fill();
         "fill MethodCall Method@3",
         "fill MethodCall Method@4",
         "fill MethodCall Method@4",
-        "fill MethodCall or Method@3, or Method@4, ? type from std",
+        // Of a type of which nothing is known, no list says more than the name.
+        "fill MethodCall ? type from std",
     ];
     assert_eq!(found, wanted);
 }

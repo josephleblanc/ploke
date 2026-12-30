@@ -461,8 +461,7 @@ fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
     path
 }
 
-/// A type of which nothing is known, or a reference to one. Each method with the name can be meant, whatever its impl asks. To
-/// ask that would go through all impls of each trait, for an answer that says no more.
+/// Whether nothing is known of this type, or of the one behind this reference.
 fn is_anything(own: &Ty) -> bool {
     match own {
         Ty::Reference(_, inner) => is_anything(inner),
@@ -824,9 +823,12 @@ impl<'a> Impls<'a> {
             return Ok(self.with_names(found, site, &steps, &[]));
         }
 
-        let candidates = self.candidates(site, &mut solver, &steps.types, &mut search)?;
+        // Of a type of which nothing is known, the list would have each method with this name, which is what its end says.
+        let known = steps.types.iter().take_while(|step| !is_anything(step));
+        let known = &steps.types[..known.count()];
+        let candidates = self.candidates(site, &mut solver, known, &mut search)?;
         search.has_all_foreign(&candidates, self);
-        for (at, step) in steps.types.iter().enumerate() {
+        for (at, step) in known.iter().enumerate() {
             let mut by: Vec<Adjust> = vec![Adjust::Deref; at];
             if at > 0
                 && matches!(step, Ty::Slice(_))
@@ -918,8 +920,11 @@ impl<'a> Impls<'a> {
         for key in bounds.filter(|key| matches!(key, TraitKey::Outside { .. })) {
             add(false, self.path_of(key));
         }
+        // If nothing is known of a type, its end says more than all imported names that can be a trait.
+        let is_open = steps.types.iter().any(is_anything);
         for doubt in &site.unread {
             match doubt {
+                Doubt::Names(_) if is_open => {}
                 Doubt::Names(path) => add(false, path.clone()),
                 doubt => gaps.push(doubt.clone()),
             }
@@ -1435,11 +1440,7 @@ impl<'a> Impls<'a> {
                 let Some(mut doubts) = solver.equate(&receiver.replace(&put), own)? else {
                     return Ok(None);
                 };
-                let asks = def.asks.iter().map(|goal| goal.replace(&put));
-                let asks = match is_anything(own) {
-                    true => Vec::new(),
-                    false => asks.collect(),
-                };
+                let asks = def.asks.iter().map(|goal| goal.replace(&put)).collect();
                 match solver.prove(asks)? {
                     Eval::Yes => {}
                     Eval::No => return Ok(None),
@@ -1455,7 +1456,7 @@ impl<'a> Impls<'a> {
                     of_std: None,
                     runs: Runs::One(node.id()),
                     by: by.to_vec(),
-                    output: self.output_for(solver, own, &output.replace(&put))?,
+                    output: self.closed(solver, &output.replace(&put))?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }
@@ -1470,15 +1471,13 @@ impl<'a> Impls<'a> {
                 let Some(mut doubts) = solver.equate(receiver, own)? else {
                     return Ok(None);
                 };
-                if !is_anything(own) {
-                    match solver.prove(of.around)? {
-                        Eval::Yes => {}
-                        Eval::No => return Ok(None),
-                        Eval::Maybe(more) => doubts.extend(more),
-                    }
-                    if self.has_no_output(solver, &of.output)? {
-                        return Ok(None);
-                    }
+                match solver.prove(of.around)? {
+                    Eval::Yes => {}
+                    Eval::No => return Ok(None),
+                    Eval::Maybe(more) => doubts.extend(more),
+                }
+                if self.has_no_output(solver, &of.output)? {
+                    return Ok(None);
                 }
                 let known = self.links.known;
                 let path = name_in_std(&own_type, known).unwrap_or_default();
@@ -1487,7 +1486,7 @@ impl<'a> Impls<'a> {
                     of_std: Some(*item),
                     runs: Runs::Outside,
                     by: by.to_vec(),
-                    output: self.output_for(solver, own, &of.output)?,
+                    output: self.closed(solver, &of.output)?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }
@@ -1611,7 +1610,7 @@ impl<'a> Impls<'a> {
         };
         let subject = solver.normal(&subject)?;
         let mut runs = Runs::Open(of_trait.key.clone());
-        if !is_bound && !is_anything(own) {
+        if !is_bound {
             match solver.prove(vec![subject.clone().has(of_trait.clone())])? {
                 Eval::Yes => {}
                 Eval::No => return Ok(None),
@@ -1644,17 +1643,9 @@ impl<'a> Impls<'a> {
             of_std,
             runs,
             by: by.to_vec(),
-            output: self.output_for(solver, own, &output)?,
+            output: self.closed(solver, &output)?,
         };
         Ok(Some(Fit { method, doubts }))
-    }
-
-    /// What the method gives for an `x` of type `own`.
-    fn output_for(&self, solver: &mut Solver<'_, 'a>, own: &Ty, output: &Ty) -> Found<Ty> {
-        match is_anything(own) {
-            true => Ok(Ty::Open(None)),
-            false => self.closed(solver, output),
-        }
     }
 
     fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
