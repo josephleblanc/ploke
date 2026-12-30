@@ -8,8 +8,9 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 use syn::{Attribute, GenericParam, Generics, Meta, Token as T};
 
+use super::body::{Field, Shape, Variant, is_scalar};
 use super::search::Search;
-use super::{DeriveError, DeriveInput, DeriveItem, DerivePath, ItemKind, Param};
+use super::{Data, DeriveError, DeriveInput, DeriveItem, DerivePath, Param};
 use crate::error::DeriveFault;
 
 /// Whether an item with these attributes is there.
@@ -73,7 +74,7 @@ impl DerivePath {
     /// The entries of all `#[derive(..)]` among these attributes, in order.
     pub fn all(attributes: &[Attribute]) -> Result<Vec<Self>, DeriveError> {
         let mut paths = Vec::new();
-        for attribute in attributes {
+        for (index, attribute) in attributes.iter().enumerate() {
             if is_named(attribute, "derive_const") {
                 return Err(error_at(attribute, DeriveFault::Const));
             }
@@ -106,6 +107,7 @@ impl DerivePath {
                 paths.push(Self {
                     names: start.chain(names).collect(),
                     bytes: path.span().byte_range(),
+                    attribute: index,
                 });
             }
         }
@@ -122,10 +124,10 @@ impl DeriveItem {
     /// `is_active`: whether what has these attributes is there. rustc removes what a `cfg` excludes before a derive
     /// sees the item. The attributes in a `cfg_attr` have to stand in the item by now.
     pub fn read(input: DeriveInput, is_active: IsActive) -> Result<Self, DeriveError> {
-        let (kind, attributes, name, generics) = match input {
-            DeriveInput::Struct(it) => (ItemKind::Struct, &it.attrs, &it.ident, &it.generics),
-            DeriveInput::Enum(it) => (ItemKind::Enum, &it.attrs, &it.ident, &it.generics),
-            DeriveInput::Union(it) => (ItemKind::Union, &it.attrs, &it.ident, &it.generics),
+        let (attributes, name, generics) = match input {
+            DeriveInput::Struct(it) => (&it.attrs, &it.ident, &it.generics),
+            DeriveInput::Enum(it) => (&it.attrs, &it.ident, &it.generics),
+            DeriveInput::Union(it) => (&it.attrs, &it.ident, &it.generics),
         };
         let mut misplaced = default_in(attributes);
         let (params, types) = params_of(generics, is_active, &mut misplaced);
@@ -146,21 +148,46 @@ impl DeriveItem {
                 search.visit_type(&field.ty);
             }
         }
-        let default = match misplaced {
-            Some(mark) => Err(error_at(mark, DeriveFault::DefaultPlace)),
-            None if kind == ItemKind::Enum => default_variant(&variants).map(|()| true),
-            None => Ok(false),
+        let data = match input {
+            DeriveInput::Struct(it) => Data::Struct(variant(&it.ident, &it.fields, is_active)),
+            DeriveInput::Union(_) => Data::Union,
+            DeriveInput::Enum(_) => Data::Enum {
+                default: default_variant(&variants).map(|it| it.ident.to_string()),
+                variants: (variants.iter())
+                    .map(|it| variant(&it.ident, &it.fields, is_active))
+                    .collect(),
+            },
         };
         let predicates = generics.where_clause.iter().flat_map(|it| &it.predicates);
         Ok(Self {
-            kind,
+            data,
             name: name.to_string(),
             params,
             predicates: texts(predicates),
             projections: search.fault.map_or(Ok(search.found), Err),
             packed: packed(attributes)?,
-            default,
+            misplaced: misplaced.map(|mark| error_at(mark, DeriveFault::DefaultPlace)),
         })
+    }
+}
+
+fn variant(name: &syn::Ident, fields: &syn::Fields, is_active: IsActive) -> Variant {
+    let active = fields.iter().filter(|field| is_active(&field.attrs));
+    let active = active.enumerate().map(|(at, field)| Field {
+        name: match &field.ident {
+            Some(name) => name.to_string(),
+            None => at.to_string(),
+        },
+        is_scalar: is_scalar(&field.ty),
+    });
+    Variant {
+        name: name.to_string(),
+        shape: match fields {
+            syn::Fields::Named(_) => Shape::Braces,
+            syn::Fields::Unnamed(_) => Shape::Tuple,
+            syn::Fields::Unit => Shape::Unit,
+        },
+        fields: active.collect(),
     }
 }
 
@@ -207,8 +234,8 @@ fn default_in(attributes: &[Attribute]) -> Option<&Attribute> {
     attributes.iter().find(|it| it.path().is_ident("default"))
 }
 
-/// Checks that one variant is the default, in the order in which rustc does.
-fn default_variant(variants: &[&syn::Variant]) -> Result<(), DeriveError> {
+/// The one variant that is the default. The checks have the order of those in rustc.
+fn default_variant<'v>(variants: &[&'v syn::Variant]) -> Result<&'v syn::Variant, DeriveError> {
     let mut marked = variants.iter().filter(|it| default_in(&it.attrs).is_some());
     let refuse = |fault| Err(DeriveError { at: None, fault });
     let Some(variant) = marked.next() else {
@@ -228,7 +255,7 @@ fn default_variant(variants: &[&syn::Variant]) -> Result<(), DeriveError> {
     let marks = variant.attrs.iter();
     let marks: Vec<_> = marks.filter(|it| it.path().is_ident("default")).collect();
     match &marks[..] {
-        [mark] if matches!(mark.meta, Meta::Path(_)) => Ok(()),
+        [mark] if matches!(mark.meta, Meta::Path(_)) => Ok(variant),
         [mark] => Err(error_at(mark, DeriveFault::DefaultArguments)),
         _ => fault(DeriveFault::DefaultRepeated),
     }

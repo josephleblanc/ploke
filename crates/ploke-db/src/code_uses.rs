@@ -117,7 +117,11 @@ impl fmt::Display for Cause {
             InBody => "an item or generic parameter in the code itself is not understood",
             NoSuchItem => "the type or trait has no such item",
             Foreign => "it is not written in Rust",
+            Derived if !detail.is_empty() => {
+                return write!(f, "the code that a derive makes is not known: {detail}");
+            }
             Derived => "the code that a derive makes is not known",
+            PackageDerive => "the code that the derive of a package makes is not known",
             Unread => "the code cannot be read",
             UnreadPart => "a part of the code cannot be read",
             Attribute => "an attribute in it can change the code",

@@ -315,11 +315,33 @@ impl AttributePath {
     }
 }
 
-/// Whether an attribute in code can change or add code. That a `cfg` leaves something out is known, and what a `cfg_attr`
-/// stands for is there as attributes of its own. The tree has the names in a `derive`.
+/// Whether an attribute in code can change or add code. That a `cfg` leaves something out is known. The tree has the names in a
+/// `derive`.
 pub(crate) fn can_change_code(attribute: &syn::Attribute) -> bool {
-    let names = AttributePath::of(attribute).names;
-    names == ["derive_const"] || !is_reserved(&names) || is_unclear(&names)
+    can_change(&attribute.meta)
+}
+
+fn can_change(attribute: &syn::Meta) -> bool {
+    if attribute.path().leading_colon.is_some() {
+        // Of a package, whatever its name is
+        return true;
+    }
+    let names = attribute.path().segments.iter();
+    let names: Vec<_> = names.map(|name| name.ident.to_string()).collect();
+    if names != ["cfg_attr"] {
+        return names == ["derive_const"] || !is_reserved(&names) || is_unclear(&names);
+    }
+    // In the code of a function it is not applied.
+    let syn::Meta::List(list) = attribute else {
+        return true;
+    };
+    let adds = |one: &syn::Meta| {
+        let is_known = one.path().is_ident("cfg") || one.path().is_ident("derive");
+        is_known || can_change(one)
+    };
+    let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+    let all = list.parse_args_with(parser);
+    all.map_or(true, |all| all.iter().skip(1).any(adds))
 }
 
 /// The attributes that a node keeps, each with its place among them.

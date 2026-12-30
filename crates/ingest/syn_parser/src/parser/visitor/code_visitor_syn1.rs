@@ -2685,6 +2685,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             trait_type: trait_type_id,
             is_negative: matches!(item_impl.trait_, Some((Some(_), _, _))),
             is_unsafe: unsafety.is_some(),
+            derived_by: self.state.source.derived().map(|derived| derived.by),
             methods: Vec::new(),
             assoc_consts: Vec::new(),
             assoc_types: Vec::new(),

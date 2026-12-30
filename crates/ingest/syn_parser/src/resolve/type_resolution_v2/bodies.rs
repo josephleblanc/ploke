@@ -6,6 +6,7 @@
 
 mod dropped;
 mod names;
+pub mod sites;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -19,9 +20,9 @@ use super::super::impls::{
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
-use crate::parser::code::Code;
+use crate::parser::code::{Code, LocalId, PathId};
 use crate::parser::nodes::{
-    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
+    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
 use crate::parser::visitor::parse_threads;
@@ -34,6 +35,8 @@ pub struct BodyReport<'g> {
     pub owner: BodyOwnerId,
     /// In the order of the text.
     pub uses: Vec<CodeUse<'g>>,
+    /// The local name that a path means, by path. In `A(x) | B(x)` each `x` has an ID, and it is the last one.
+    pub locals: Vec<(PathId, LocalId)>,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -94,6 +97,8 @@ pub enum BodyCause {
     MaybeMade,
     /// Macro calls in code are not expanded.
     MacroCall,
+    /// A derive of `std` on an item in the code itself. The code that rustc makes for it is not in the tree.
+    Derived,
     /// What the lookup of the item of a type does not know, in words.
     Doubt(String),
 }
@@ -109,6 +114,7 @@ impl BodyCause {
             Self::InBody => "in the body",
             Self::MaybeMade => "macro in the body?",
             Self::MacroCall => "macro call",
+            Self::Derived => "derived",
             Self::Doubt(_) => "doubt",
         }
     }
@@ -187,8 +193,10 @@ pub struct Member {
 pub enum NoCode {
     /// Its code is in another language, or in another program.
     Foreign,
-    /// The compiler makes the code of `#[derive(Clone)]`.
-    Derived,
+    /// A derive makes its code. One of `std` says why it is not known.
+    Derived(DerivedBy),
+    /// `fn go(&self);` in an impl. rustc takes that only if an attribute macro makes something else of it.
+    Attribute,
     /// An item of a trait that each impl has to give.
     Declared,
 }
@@ -279,15 +287,22 @@ fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, S
         }
     }
     let impls = graph.impls().iter();
-    let impls = impls.map(|node| (&node.methods, &node.assoc_consts, NoCode::Derived));
+    let impls = impls.map(|node| {
+        let why = match node.derived_by {
+            None => Some(NoCode::Attribute),
+            Some(DerivedBy::Compiler(DerivedCode::Known)) => None,
+            Some(by) => Some(NoCode::Derived(by)),
+        };
+        (&node.methods, &node.assoc_consts, why)
+    });
     let traits = graph.traits().iter();
-    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, NoCode::Declared));
+    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, Some(NoCode::Declared)));
     for (methods, consts, why) in impls.chain(traits) {
         for node in methods {
-            add(node.id.into(), node.body.is_some(), Some(why))?;
+            add(node.id.into(), node.body.is_some(), why)?;
         }
         for node in consts {
-            add(node.id.into(), node.value.is_some(), Some(why))?;
+            add(node.id.into(), node.value.is_some(), why)?;
         }
     }
     Ok(found)
@@ -297,7 +312,7 @@ fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, S
 fn uses_in_target<'g>(
     names: &Names<'_, '_>,
     codes: &'g [Arc<Code>],
-) -> Result<Vec<Option<Vec<CodeUse<'g>>>>, SynParserError> {
+) -> Result<Vec<Option<walk::Named<'g>>>, SynParserError> {
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
         let site = Site::of(names.names, code);
@@ -429,10 +444,11 @@ pub fn resolve_types_and_bodies<'g>(
                         code.owner
                     )));
                 }
-                (known, Some(uses)) => {
+                (known, Some(walk::Named { uses, locals })) => {
                     *known = Some(BodyReport {
                         owner: code.owner,
                         uses,
+                        locals,
                         code,
                     })
                 }

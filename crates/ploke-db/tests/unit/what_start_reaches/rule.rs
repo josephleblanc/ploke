@@ -275,6 +275,7 @@ loose[type] := *impl_trait_type{{ type_id: type @ 'NOW' }}
             Cause::Inside(Foreign, _) => "foreign code",
             Cause::Inside(Unread | UnreadPart, _) => "code that is not read",
             Cause::Inside(Attribute, _) => "an attribute macro",
+            Cause::Inside(PackageDerive, _) => "a derive of a package",
             Cause::Outside(_) | Cause::ThroughAlias => "a name of a package that is not stored",
         };
         self.end(owner, End::Open(open, gap.path.clone()));

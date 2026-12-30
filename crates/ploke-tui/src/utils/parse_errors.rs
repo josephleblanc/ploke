@@ -262,7 +262,10 @@ mod lost;
         let said = "rustc 1.101.0 (abc 2026-12-22)\ncommit-hash: abc\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\n";
         let info = serde_json::json!({ "outputs": { "1": { "stdout": said } } });
         let files = [
-            ("Cargo.toml", "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
             ("src/lib.rs", "pub fn go() {}\n"),
             ("target/.rustc_info.json", &info.to_string()),
         ];
