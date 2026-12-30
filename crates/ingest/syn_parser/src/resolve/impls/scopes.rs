@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 
-use super::lower::internal;
+use super::{Others, lower::internal};
 use crate::{
     error::SynParserError,
     parser::{
-        nodes::{AnyNodeId, InitializerId, ModuleNodeId, PrimaryNodeId},
+        nodes::{AnyNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
         relations::SyntacticRelation,
         types::VisibilityKind,
     },
@@ -19,6 +19,39 @@ use crate::{
 /// A module, or the block of a const or static in it.
 type Scope = (ModuleNodeId, Option<InitializerId>);
 
+/// `here` with the traits of other members of the workspace among its own.
+fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
+    let mut found = TraitsHere {
+        own: here.own.clone(),
+        ..TraitsHere::default()
+    };
+    for (id, path) in &here.outside {
+        if !others.can_be(AnyNodeId::from(*id).uuid(), path) {
+            continue;
+        }
+        match others.target(AnyNodeId::from(*id).uuid()) {
+            Some(items) => {
+                let traits = items.iter().filter_map(|item| TraitNodeId::try_from(*item).ok());
+                found.own.extend(traits);
+            }
+            None => found.outside.push((*id, path.clone())),
+        }
+    }
+    for (id, path) in &here.globs {
+        let items = others.target(AnyNodeId::from(*id).uuid()).unwrap_or_default();
+        let modules = items.iter().filter_map(|item| ModuleNodeId::try_from(*item).ok());
+        let mut is_known = false;
+        for module in modules {
+            is_known = true;
+            others.add_traits_of(module, *id, &mut found);
+        }
+        if !is_known {
+            found.globs.push((*id, path.clone()));
+        }
+    }
+    found
+}
+
 #[derive(Default)]
 pub(super) struct Scopes<'a> {
     /// The target, and the library if that is another one.
@@ -28,18 +61,16 @@ pub(super) struct Scopes<'a> {
 }
 
 impl<'a> Scopes<'a> {
-    pub(super) fn add(
-        &mut self,
+    pub(super) fn read(
         tree: &'a ModuleTree,
         resolver: &TypeRelationResolver<'_>,
-    ) -> Result<(), SynParserError> {
-        self.trees.push(tree);
+    ) -> Result<Self, SynParserError> {
+        let mut scopes = Self::default();
+        scopes.trees.push(tree);
         for id in tree.modules().keys() {
             let scope = (*id, None);
-            if let std::collections::hash_map::Entry::Vacant(traits) = self.traits.entry(scope) {
-                traits.insert(resolver.traits_in(*id)?);
-                self.homes.insert((*id).into(), scope);
-            }
+            scopes.traits.insert(scope, resolver.traits_in(*id)?);
+            scopes.homes.insert((*id).into(), scope);
         }
         for relation in tree.tree_relations() {
             let SyntacticRelation::Contains { source, target } = relation.rel() else {
@@ -50,12 +81,25 @@ impl<'a> Scopes<'a> {
             }
             let block = tree.initializer_of(*target);
             let scope = (*source, block);
-            if block.is_some() && !self.traits.contains_key(&scope) {
-                self.traits.insert(scope, resolver.traits_around(*target, *source)?);
+            if block.is_some() && !scopes.traits.contains_key(&scope) {
+                let traits = resolver.traits_around(*target, *source)?;
+                scopes.traits.insert(scope, traits);
             }
-            self.homes.entry((*target).into()).or_insert(scope);
+            scopes.homes.entry((*target).into()).or_insert(scope);
         }
-        Ok(())
+        Ok(scopes)
+    }
+
+    /// Adds those of another target. An item that is in both keeps its place.
+    pub(super) fn add(&mut self, other: &Self, others: &Others<'_, '_>) {
+        self.trees.extend(&other.trees);
+        for (item, scope) in &other.homes {
+            self.homes.entry(*item).or_insert(*scope);
+        }
+        for (scope, traits) in &other.traits {
+            let own = self.traits.entry(*scope);
+            own.or_insert_with(|| with_others(traits, others));
+        }
     }
 
     /// The module of an item, and the traits in scope there. For a module, those inside of it.

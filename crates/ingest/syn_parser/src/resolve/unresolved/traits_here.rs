@@ -3,16 +3,16 @@
 use super::*;
 use crate::parser::nodes::TraitNodeId;
 
-/// A path in another package, from its name on.
-type OutsidePath = Vec<String>;
+/// An import and a path in another package that it can mean, from the name of that package on.
+type OutsideImport = (ImportNodeId, Vec<String>);
 
 #[derive(Debug, Clone, Default)]
 pub(in crate::resolve) struct TraitsHere {
     pub(in crate::resolve) own: Vec<TraitNodeId>,
     /// Names from other packages. Each may be a trait.
-    pub(in crate::resolve) outside: Vec<OutsidePath>,
+    pub(in crate::resolve) outside: Vec<OutsideImport>,
     /// Modules of other packages whose names are all here.
-    pub(in crate::resolve) globs: Vec<OutsidePath>,
+    pub(in crate::resolve) globs: Vec<OutsideImport>,
 }
 
 impl<'a> ModuleNames<'a> {
@@ -71,7 +71,8 @@ impl<'a> Place<'a> {
                 if let PrimaryNodeId::Import(id) = id
                     && binding.items.is_empty()
                 {
-                    found.outside.extend(self.names.ends_of_import(id)?);
+                    let ends = self.names.ends_of_import(id)?.into_iter();
+                    found.outside.extend(ends.map(|path| (id, path)));
                 }
             }
         }
@@ -84,7 +85,10 @@ impl<'a> Place<'a> {
             }
             match self.names.read_by(glob) {
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
-                None => found.globs.extend(self.names.ends_of_import(glob)?),
+                None => {
+                    let ends = self.names.ends_of_import(glob)?.into_iter();
+                    found.globs.extend(ends.map(|path| (glob, path)));
+                }
             }
         }
         Ok(())

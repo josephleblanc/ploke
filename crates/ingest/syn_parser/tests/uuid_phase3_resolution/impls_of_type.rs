@@ -10,7 +10,7 @@ use syn_parser::{GraphAccess, ModuleTree};
 pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let dir = tempfile::tempdir().expect("temporary folder");
     std::fs::create_dir(dir.path().join("src")).expect("src");
-    let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhttp = \"1\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
@@ -481,6 +481,25 @@ impl<T: ?Sized + Shine> Of<u16> for T {{}} impl<T: ?Sized + Unit<Out = u8>> Of<i
             "dyn Shine: Of<i16>",
         ],
     );
+}
+
+/// `http` is another package. It can have an impl of `PartialEq` for `str` and its type, but nobody has one of `Fn`.
+#[test]
+fn types_of_other_packages() {
+    let lib = "use http::Request; pub struct Lamp;
+pub struct A0 where str: PartialEq<Request<u8>>; pub struct A1 where &'static str: Fn(Request<u8>); pub struct A2 where Lamp: Fn(Request<u8>);
+pub struct A3 where fn(Request<u8>) -> u8: Fn(Request<u8>) -> u8; pub struct A4 where Request<u8>: Clone;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let expected = [None, Some(false), Some(false), Some(true), None];
+    for (at, expected) in expected.into_iter().enumerate() {
+        let OrdinaryTypeDefId::Struct(id) = item(&graph, &format!("A{at}")) else {
+            panic!("a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("a question");
+        let answer = impls.hold(&[], &goals).expect("an answer");
+        assert_eq!(answer.ok(), expected, "A{at}");
+    }
 }
 
 /// A thread of a test has 2 MB of stack, and so has one of tokio.

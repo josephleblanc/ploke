@@ -5,6 +5,7 @@
 //! can have the impl is known. Everything else is not decided, with the reason.
 
 use std::collections::HashMap;
+use std::sync::RwLock;
 
 use itertools::Itertools;
 
@@ -106,6 +107,8 @@ pub(super) struct Solver<'s, 'a> {
     impls: &'s Impls<'a>,
     /// What is known of the parameters, with all supertraits.
     known: &'s [Goal],
+    /// Whether what is known says nothing of types without parameters.
+    is_general: bool,
     /// The same of unknowns: it counts for these only, and does not say what they are.
     pub(super) of_vars: Vec<Goal>,
     values: Vec<Option<Arg>>,
@@ -122,6 +125,23 @@ pub(super) struct Solver<'s, 'a> {
     work: usize,
 }
 
+/// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again.
+#[derive(Default)]
+pub(super) struct Shared {
+    settled: RwLock<HashMap<Goal, Eval>>,
+    assoc: RwLock<HashMap<AssocOf, AssocValue>>,
+}
+
+/// Whether nothing in the type has a meaning only in one place.
+fn is_same_everywhere(ty: &Ty) -> bool {
+    !ty.any(&mut |part| matches!(part, Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_)))
+}
+
+/// Another question can get to an end where this one had to stop.
+fn has_end(doubts: &[Doubt]) -> bool {
+    !doubts.contains(&Doubt::TooDeep)
+}
+
 fn add_doubts(all: &mut Vec<Doubt>, more: impl IntoIterator<Item = Doubt>) {
     for doubt in more {
         if !all.contains(&doubt) {
@@ -135,6 +155,11 @@ impl<'s, 'a> Solver<'s, 'a> {
         Self {
             impls,
             known,
+            is_general: known.iter().all(|goal| match goal {
+                Goal::Has(ty, _) => !is_same_everywhere(ty),
+                Goal::Equal(of, _) => !is_same_everywhere(&of.subject),
+                Goal::Unknown(_) => false,
+            }),
             of_vars: Vec::new(),
             values: Vec::new(),
             changes: Vec::new(),
@@ -539,6 +564,16 @@ impl<'s, 'a> Solver<'s, 'a> {
         if let Some(known) = self.settled.get(&goal) {
             return Ok(known.clone());
         }
+        let is_shared = self.is_general && self.of_vars.is_empty() && {
+            !goal.has(&mut |part| !is_same_everywhere(part))
+                && !of_trait.args.iter().any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
+        };
+        if is_shared {
+            let settled = self.impls.shared.settled.read().expect("no panic");
+            if let Some(known) = settled.get(&goal) {
+                return Ok(known.clone());
+            }
+        }
         if ty.size() > MAX_SIZE {
             return Ok(Eval::Maybe(vec![Doubt::TooDeep]));
         }
@@ -573,7 +608,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         self.open.pop();
         if self.leaves_circle() && self.of_vars.is_empty() && !goal.has_vars() {
-            self.settled.insert(goal, found.clone());
+            if is_shared && !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts)) {
+                let mut settled = self.impls.shared.settled.write().expect("no panic");
+                settled.insert(goal, found.clone());
+            } else {
+                self.settled.insert(goal, found.clone());
+            }
         }
         Ok(found)
     }
@@ -687,6 +727,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         if let Ty::Var(_) = ty {
             return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
+        }
+        // The impls of `<X as Shape>::Unit` are those of its value.
+        if let Some(choice) = self.unsettled(ty)? {
+            return Ok(choice);
         }
         if let Some(choice) = self.by_rule(ty, of_trait)? {
             return Ok(match choice {
@@ -1005,13 +1049,34 @@ impl<'s, 'a> Solver<'s, 'a> {
         if is_closed && let Some(known) = self.settled_assoc.get(of) {
             return Ok(known.clone());
         }
+        let is_shared = is_closed && self.is_general && {
+            let consts = of.of_trait.args.iter();
+            let mut consts = consts.filter(|arg| matches!(arg, Arg::Const(_)));
+            is_same_everywhere(&of.subject)
+                && consts.next().is_none()
+                && of.of_trait.args.iter().all(|arg| match arg {
+                    Arg::Type(ty) => is_same_everywhere(ty),
+                    Arg::Const(_) => false,
+                })
+        };
+        if is_shared {
+            let assoc = self.impls.shared.assoc.read().expect("no panic");
+            if let Some(known) = assoc.get(of) {
+                return Ok(known.clone());
+            }
+        }
         self.depth += 1;
         let found = self.value_inside(of);
         self.depth -= 1;
         let found = found?;
         let has_vars = matches!(&found, AssocValue::Known(ty) if ty.any(&mut is_var));
         if is_closed && !has_vars && self.leaves_circle() {
-            self.settled_assoc.insert(of.clone(), found.clone());
+            if is_shared && !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts)) {
+                let mut assoc = self.impls.shared.assoc.write().expect("no panic");
+                assoc.insert(of.clone(), found.clone());
+            } else {
+                self.settled_assoc.insert(of.clone(), found.clone());
+            }
         }
         Ok(found)
     }

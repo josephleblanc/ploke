@@ -8,6 +8,7 @@
 //! found. Then the answer is [`Lookup::Unknown`], with what was found and why it is not sure.
 
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use super::{
     By, Choice, ImplKey, Impls,
@@ -121,6 +122,8 @@ pub(super) struct Methods<'a> {
     /// Those that traits declare.
     of_traits: HashMap<&'a str, Vec<(TraitNodeId, &'a MethodNode)>>,
     owners: HashMap<MethodNodeId, Home>,
+    /// What a method takes as `self` and gives, as it is written. `None` for a function without `self`.
+    signatures: RwLock<HashMap<MethodNodeId, Option<Arc<(Ty, Ty)>>>>,
     nodes: HashMap<MethodNodeId, &'a MethodNode>,
 }
 
@@ -221,7 +224,7 @@ impl<'a> Impls<'a> {
             unread: Vec::new(),
         };
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
-        self.add_to_site(&mut site, own, &scope.outside, &scope.globs);
+        self.add_to_site(&mut site, own, scope.outside.iter().map(|(_, path)| path), scope.globs.iter().map(|(_, path)| path));
         Ok(site)
     }
 
@@ -235,23 +238,26 @@ impl<'a> Impls<'a> {
     ) -> CodeSite<'a> {
         let mut site = site.clone();
         let own = traits.iter().map(|id| TraitKey::Own(*id));
-        self.add_to_site(&mut site, own, outside, &[]);
+        self.add_to_site(&mut site, own, outside.iter(), [].iter());
         site
     }
 
-    fn add_to_site(
+    fn add_to_site<'p>(
         &self,
         site: &mut CodeSite<'a>,
         own: impl Iterator<Item = TraitKey>,
-        outside: &[Vec<String>],
-        globs: &[Vec<String>],
+        outside: impl Iterator<Item = &'p Vec<String>>,
+        globs: impl Iterator<Item = &'p Vec<String>>,
     ) {
         let known = self.links.known;
         site.traits.extend(own);
         for path in outside {
             if let Some(id) = known.trait_at(path) {
                 site.traits.push(TraitKey::Std(id));
-            } else if known.type_at(path).is_none() && !known.is_no_trait(path) {
+            } else if known.type_at(path).is_none()
+                && !known.is_no_trait(path)
+                && !self.links.types_outside.contains(path)
+            {
                 site.unread.push(Doubt::Names(path.clone()));
             }
         }
@@ -387,8 +393,6 @@ impl<'a> Impls<'a> {
         };
         let mut has_std_types = false;
         for (at, step) in steps.types.iter().enumerate() {
-            // Only `std` can give these methods, and it does not name them all here.
-            let of_std = known.with_own_method(step, name);
             let mut by: Vec<Adjust> = vec![Adjust::Deref; at];
             if at > 0
                 && matches!(step, Ty::Slice(_))
@@ -405,6 +409,8 @@ impl<'a> Impls<'a> {
                         Ty::Reference(is_mutable, Box::new(step.clone()))
                     }
                 };
+                // A method of `std` that the table does not have can be in this place.
+                let of_std = known.with_own_self(&own, name);
                 for is_first in [true, false] {
                     let mut sure: Vec<Method> = Vec::new();
                     let mut has_maybe = false;
@@ -563,8 +569,13 @@ impl<'a> Impls<'a> {
         args: &[Arg],
     ) -> Found<Option<Fit>> {
         let mark = solver.mark();
-        let found = self.fits_in(site, solver, candidate, own, by, args)?;
+        let mut found = self.fits_in(site, solver, candidate, own, by, args)?;
         solver.undo(mark);
+        // As in rustc, a condition that waits for a type which the rest of the code decides does not count against it.
+        if let Some(fit) = &mut found {
+            let is_known = |doubt: &Doubt| !matches!(doubt, Doubt::If(_) | Doubt::Several);
+            fit.doubts.retain(is_known);
+        }
         Ok(found)
     }
 
@@ -705,12 +716,35 @@ impl<'a> Impls<'a> {
         node: &'a MethodNode,
         args: &[Arg],
     ) -> Found<Option<(Ty, Ty)>> {
-        let Some(receiver) = node.parameters.iter().find(|param| param.is_self) else {
+        let signatures = &self.methods.signatures;
+        let known = signatures.read().expect("no panic").get(&node.id).cloned();
+        let signature = match known {
+            Some(known) => known,
+            None => {
+                let receiver = node.parameters.iter().find(|param| param.is_self);
+                let signature = match receiver {
+                    Some(receiver) => {
+                        let place = self.in_method(home, node)?;
+                        let (output, is_async) = (node.return_type, node.header.is_async);
+                        Some(Arc::new((
+                            self.links.lower(receiver.type_id, &place)?,
+                            self.output_of(node.id.into(), &place, output, is_async)?,
+                        )))
+                    }
+                    None => None,
+                };
+                let mut all = signatures.write().expect("no panic");
+                all.insert(node.id, signature.clone());
+                signature
+            }
+        };
+        let Some(signature) = signature else {
             return Ok(None);
         };
-        let place = self.in_method(home, node)?;
-        let receiver = self.links.lower(receiver.type_id, &place)?;
-        let output = self.output_of(node.id.into(), &place, node.return_type, node.header.is_async)?;
+        let (receiver, output) = &*signature;
+        if node.generic_params.is_empty() {
+            return Ok(Some((receiver.clone(), output.clone())));
+        }
         let (names, values) = self.arguments(solver, &node.generic_params, args);
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
         Ok(Some((receiver.replace(&put), output.replace(&put))))

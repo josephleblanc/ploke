@@ -1,6 +1,6 @@
 //! From types as written to [`Ty`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     known::Known,
@@ -79,6 +79,8 @@ pub(super) struct Links<'a> {
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
+    /// Paths in other packages that are used as types.
+    pub(super) types_outside: HashSet<Vec<String>>,
     pub(super) known: &'static Known,
 }
 

@@ -1263,6 +1263,9 @@ impl<T: marker::Send + marker::Sync + ?Sized> marker::Send for sync::Weak<T> {}
 impl<T: marker::Send + marker::Sync + ?Sized> marker::Sync for sync::Weak<T> {}
 
 impl<K: panic::RefUnwindSafe, V: panic::RefUnwindSafe> panic::UnwindSafe for collections::BTreeMap<K, V> {}
+impl<R, F: ops::FnOnce<(), Output = R>> ops::FnOnce<()> for panic::AssertUnwindSafe<F> {
+    type Output = R;
+}
 impl<T> panic::UnwindSafe for panic::AssertUnwindSafe<T> {}
 impl<T> panic::RefUnwindSafe for panic::AssertUnwindSafe<T> {}
 impl<T: ?Sized> !marker::Sync for cell::UnsafeCell<T> {}

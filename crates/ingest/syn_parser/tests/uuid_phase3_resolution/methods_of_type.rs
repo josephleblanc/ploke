@@ -87,7 +87,8 @@ fn check(lib: &str, asked: &[&str]) {
             Lookup::Outside => "outside".to_string(),
             Lookup::None => "none".to_string(),
         };
-        if answer != expected {
+        let listed = expected.split('/').next().expect("an answer");
+        if answer != listed {
             wrong.push(format!("{line}, ploke says {answer}"));
         }
         // rustc: the line has to compile, or not for `none`.
@@ -95,6 +96,8 @@ fn check(lib: &str, asked: &[&str]) {
         // No space in a type but for a lifetime
         let first = first.replace("'static ", "'static_");
         let first = first.split(' ').next().expect("a type").replace("'static_", "'static ");
+        // `Out1/usize`: ploke lists the first, and rustc takes the second.
+        let first = first.rsplit_once('/').map_or(first.clone(), |(_, taken)| taken.to_string());
         let given = match first.as_str() {
             "outside" | "none" | "?" => "_",
             first => first,
@@ -208,6 +211,49 @@ use a::One as _; use b::*; pub struct Four;";
     );
 }
 
+/// `http` is another package. A name that is used as a type is not that of a trait, which could have the method.
+#[test]
+fn names_of_other_packages() {
+    let answer = |uses: &str| {
+        let lib = format!(
+            "use http::Method; {uses} pub struct Lamp; pub struct Asked(Lamp);
+             pub trait Tr {{ fn a(&self); }} impl Tr for Lamp {{ fn a(&self) {{}} }}"
+        );
+        let (graph, trees) = parse(&lib);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == "Asked" => Some(node),
+            _ => None,
+        });
+        let node = asks.next().expect("the question");
+        let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
+        let ty = impls.type_at(&site, node.fields[0].type_id).expect("a type");
+        impls.method(&site, &ty, "a", &[]).expect("an answer")
+    };
+    let Lookup::Unknown { methods, because } = answer("") else {
+        panic!("`Method` can be a trait");
+    };
+    assert_eq!((methods.len(), because.len()), (1, 1));
+    assert!(matches!(answer("pub fn f(x: Method) {}"), Lookup::One(_)));
+    assert!(matches!(answer("pub fn f<T: Method>(x: T) {}"), Lookup::Unknown { .. }));
+}
+
+/// A method that `std` gives to `Vec` with `&self` comes before one of our trait for `&Vec<_>` too.
+#[test]
+fn own_methods_of_std() {
+    let lib = "pub trait Tr { fn len(&self) -> Out1; fn b(&self) -> Out2; } impl<T: ?Sized> Tr for T { fn len(&self) -> Out1 { Out1 } fn b(&self) -> Out2 { Out2 } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "&'static Vec<u8>.len = ? Out1/usize",
+            "&'static mut Vec<u8>.len = ? Out1",
+            "&'static [u8].len = ? Out1/usize",
+            "Box<u8>.len = Out1",
+            "&'static Box<u8>.len = Out1",
+        ],
+    );
+}
+
 /// Our impls of traits of `std` run too, and what `std` has first is not ours.
 #[test]
 fn traits_of_std() {
@@ -228,6 +274,45 @@ impl From<Bulb> for Lamp { fn from(_: Bulb) -> Lamp { Lamp } }";
             "Lamp.len = Out1",
         ],
     );
+}
+
+/// What only the rest of the call decides is no reason to doubt: `into()` is that of `Into`, whatever it gives. And a type
+/// of `std` that is imported is no trait.
+#[test]
+fn what_rustc_leaves_open() {
+    let lib = "use std::backtrace::Backtrace; use std::any::Any; pub struct Lamp;
+pub trait Tr<T> { fn a(&self) -> Out1; } impl Tr<u8> for Lamp { fn a(&self) -> Out1 { Out1 } } impl Tr<u16> for Lamp { fn a(&self) -> Out1 { Out1 } }
+pub trait Is { fn is(&self) -> Out2; fn b(&self) -> Out2; } impl<T: ?Sized> Is for T { fn is(&self) -> Out2 { Out2 } fn b(&self) -> Out2 { Out2 } }
+impl Lamp { pub fn into(&self) -> Out3 { Out3 } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "Lamp.b = Out2",
+            "&'static Lamp.into = Out3",
+            "&'static dyn Any.b = Out2",
+        ],
+    );
+    // `dyn Any` has a method `is`, with a parameter.
+    let (graph, trees) = parse(&format!("{OUTPUTS}{lib} pub struct Q(&'static dyn Any); pub struct R(Lamp);"));
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let answer = |of: &str, name: &str| {
+        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == of => Some(node),
+            _ => None,
+        });
+        let node = asks.next().expect("the question");
+        let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
+        let ty = impls.type_at(&site, node.fields[0].type_id).expect("a type");
+        impls.method(&site, &ty, name, &[]).expect("an answer")
+    };
+    assert!(matches!(answer("Q", "is"), Lookup::Unknown { .. }));
+    // `Into::into` takes `self`, so it is before `&self`. rustc asks for the type that it gives, and takes no other method.
+    assert_eq!(answer("R", "into"), Lookup::Outside);
+    // Two impls fit, so which one runs is open, but not which method it is.
+    let Lookup::One(method) = answer("R", "a") else {
+        panic!("one method");
+    };
+    assert_eq!(method.runs, None);
 }
 
 /// Parameters of the impl and the method are put into what a call gives.

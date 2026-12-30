@@ -9,6 +9,7 @@
 
 mod impls;
 mod links;
+mod methods;
 mod signatures;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -54,8 +55,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
         ["--impls", ref packages @ ..] => list_impls(packages),
+        ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --impls [<name-version>...] | --record <name-version>...]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --record <name-version>...]",
         )),
     }
 }
@@ -206,6 +208,47 @@ fn list_impls(packages: &[&str]) -> Result<(), XtaskError> {
     println!(
         "{:<20} {:>7} {:>7} {:>9} {:>9} {:>8} {:>8}",
         "crate", "yes", "no", "undecided", "wrong yes", "wrong no", "refused"
+    );
+    lines.iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+/// Prints each `x.name()` for which ploke names another method than rustc, and how many ploke cannot tell, by cause.
+fn list_methods(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut lines = Vec::new();
+    let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for package in chosen(packages)? {
+        let found = methods::compare(&package)?;
+        for wrong in &found.wrong {
+            println!("{package}\twrong\t{wrong}");
+        }
+        for (cause, asked) in found.unknown {
+            let known = causes.entry(cause).or_insert((0, asked[0].clone()));
+            known.0 += asked.len();
+        }
+        let line = format!(
+            "{package:<20} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>8} {:>9} {:>6}",
+            found.one,
+            found.outside,
+            found.none,
+            found.first,
+            found.other,
+            found.wrong.len(),
+            found.refused,
+            found.asked,
+            found.micros
+        );
+        eprintln!("{line}");
+        lines.push(line);
+    }
+    let causes = causes.into_iter();
+    for (cause, (count, asked)) in causes.sorted_by_key(|(_, (count, _))| std::cmp::Reverse(*count))
+    {
+        println!("{count}\t{cause}\t{asked}");
+    }
+    println!(
+        "{:<20} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>8} {:>9} {:>6}",
+        "crate", "one", "outside", "none", "first", "other", "wrong", "refused", "lookups", "us"
     );
     lines.iter().for_each(|line| println!("{line}"));
     Ok(())

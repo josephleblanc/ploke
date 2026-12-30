@@ -16,6 +16,8 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
+use syn_parser::parser::ParsedCodeGraph;
+use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::impls::{Doubt, impls_of_trees, known_traits, known_types};
 
 use super::{XtaskError, copy_package, failed};
@@ -59,10 +61,11 @@ const FORMS: [&str; 7] = [
     "::std::boxed::Box<{}>",
 ];
 
+/// The file of a module, and its end if it is written inside of one.
+pub(super) type ModulePlace = (PathBuf, Option<usize>);
+
 struct Question {
-    file: PathBuf,
-    /// Where the module of the type ends, if that is not the end of the file.
-    end: Option<usize>,
+    place: ModulePlace,
     ty: String,
     of_trait: String,
 }
@@ -98,21 +101,19 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
         STANDARD => some_of(of_standard(&copy), MOST_OF_STANDARD),
         _ => questions(&copy)?,
     };
-    let sources: BTreeSet<_> = questions.iter().map(|asked| asked.file.clone()).collect();
-    let sources = sources.into_iter().map(|file| {
-        let text = std::fs::read_to_string(&file).map_err(|e| failed(file.display(), e))?;
-        Ok((file, text))
-    });
-    let sources: BTreeMap<PathBuf, String> = sources.collect::<Result<_, XtaskError>>()?;
+    let places = questions.iter().map(|asked| asked.place.clone());
+    let places = places.collect_vec();
+    let sources = sources(&places)?;
 
-    let for_ploke = |at: usize, asked: &Question| {
+    let for_ploke = |at: usize| {
+        let asked = &questions[at];
         format!(
             "pub struct PlokeAsk{at} where {}: {};",
             asked.ty, asked.of_trait
         )
     };
     let all: Vec<_> = (0..questions.len()).collect();
-    write_questions(&sources, &questions, &all, "", for_ploke)?;
+    write_questions(&sources, &places, &all, "", for_ploke)?;
     let answers = answers(&copy, questions.len())?;
 
     let mut counts = Counts::default();
@@ -122,7 +123,8 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     // The two names are found by the order of rustc: an item of the type itself, if its conditions hold, comes before
     // that of a trait.
     let helper = "trait PlokeNot { const IS: bool = false; } impl<T: ?Sized> PlokeNot for T {}";
-    let for_rustc = |at: usize, asked: &Question| {
+    let for_rustc = |at: usize| {
+        let asked = &questions[at];
         // rustc says of the undecided ones only whether the question can be asked.
         let expected = match answers[at] {
             Some(Ok(true)) => "== true",
@@ -139,7 +141,7 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     };
     let mut wrong = BTreeSet::new();
     for round in 0.. {
-        let lines = write_questions(&sources, &questions, &left, helper, for_rustc)?;
+        let lines = write_questions(&sources, &places, &left, helper, for_rustc)?;
         let mut refused = BTreeSet::new();
         wrong.clear();
         for error in check(&copy)? {
@@ -283,8 +285,7 @@ fn of_standard(copy: &Path) -> Vec<Question> {
                 args.extend(["<str>", "<[u8]>", "<&'static str>", "<Full>"].map(str::to_string));
             }
             questions.extend(args.into_iter().map(|args| Question {
-                file: file.clone(),
-                end: None,
+                place: (file.clone(), None),
                 ty: ty.clone(),
                 of_trait: format!("::std::{path}{args}"),
             }));
@@ -306,20 +307,30 @@ fn with_std(text: &str) -> String {
     all
 }
 
+/// The files in `places` as they are now.
+pub(super) fn sources(places: &[ModulePlace]) -> Result<BTreeMap<PathBuf, String>, XtaskError> {
+    let files: BTreeSet<_> = places.iter().map(|(file, _)| file).collect();
+    let files = files.into_iter().map(|file| {
+        let text = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
+        Ok((file.clone(), text))
+    });
+    files.collect()
+}
+
 /// Puts the questions in `chosen` into the files, each on its own line. Returns the lines.
-fn write_questions(
+pub(super) fn write_questions(
     sources: &BTreeMap<PathBuf, String>,
-    questions: &[Question],
+    places: &[ModulePlace],
     chosen: &[usize],
     helper: &str,
-    text_of: impl Fn(usize, &Question) -> String,
+    text_of: impl Fn(usize) -> String,
 ) -> Result<HashMap<(PathBuf, usize), usize>, XtaskError> {
     let mut lines = HashMap::new();
     let mut by_file: BTreeMap<&PathBuf, BTreeMap<usize, Vec<usize>>> = BTreeMap::new();
     for &at in chosen {
-        let asked = &questions[at];
-        let end = asked.end.unwrap_or(sources[&asked.file].len());
-        let of_file = by_file.entry(&asked.file).or_default();
+        let (file, end) = &places[at];
+        let end = end.unwrap_or(sources[file].len());
+        let of_file = by_file.entry(file).or_default();
         of_file.entry(end).or_default().push(at);
     }
     for (file, source) in sources {
@@ -333,7 +344,7 @@ fn write_questions(
             for at in chosen {
                 line += 1;
                 lines.insert((file.clone(), line), at);
-                text += &text_of(at, &questions[at]);
+                text += &text_of(at);
                 text.push('\n');
             }
         }
@@ -383,14 +394,17 @@ fn answers(copy: &Path, count: usize) -> Result<Vec<Option<Answer>>, XtaskError>
     Ok(answers)
 }
 
-struct RustcError {
-    code: Option<String>,
-    text: String,
-    places: Vec<(PathBuf, usize)>,
+pub(super) struct RustcError {
+    pub(super) code: Option<String>,
+    pub(super) text: String,
+    pub(super) places: Vec<(PathBuf, usize)>,
+    /// For a call with the wrong arguments, the byte with the name of the method. If a macro made it, then also those of
+    /// the calls.
+    pub(super) method: Vec<(PathBuf, usize)>,
 }
 
 /// The errors of rustc in the library of the package.
-fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
+pub(super) fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
     let output = Command::new("cargo")
         .args(["check", "--lib", "--message-format=json"])
         .current_dir(copy)
@@ -420,10 +434,23 @@ fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
                 next = &next["expansion"]["span"];
             }
         }
+        let mut method = Vec::new();
+        let mut notes = message["children"].as_array().into_iter().flatten();
+        let note = notes.find(|note| note["message"] == "method defined here");
+        let mut spans = note.and_then(|note| note["spans"].as_array());
+        if let Some(spans) = spans.take() {
+            let mut next = spans.iter().find(|span| span["is_primary"] == true);
+            while let Some(span) = next.filter(|span| span.is_object()) {
+                let file = copy.join(span["file_name"].as_str().unwrap_or_default());
+                method.push((file, span["byte_start"].as_u64().unwrap_or(0) as usize));
+                next = Some(&span["expansion"]["span"]);
+            }
+        }
         errors.push(RustcError {
             code: message["code"]["code"].as_str().map(str::to_string),
             text: message["rendered"].as_str().unwrap_or(text).to_string(),
             places,
+            method,
         });
     }
     if errors.is_empty() && !output.status.success() {
@@ -435,14 +462,8 @@ fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
     Ok(errors)
 }
 
-fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
-    let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
-    let trees = output.extract_module_trees();
-    let graph = output.extract_merged_graph();
-    let graph = graph.ok_or_else(|| error(&"no graph"))?;
-    let tree = graph.library_tree(&trees);
-    let tree = tree.ok_or_else(|| error(&"no library"))?;
+/// The module around each item.
+pub(super) fn parents(tree: &ModuleTree) -> HashMap<AnyNodeId, ModuleNodeId> {
     let mut parents: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
     for relation in tree.tree_relations() {
         match relation.rel() {
@@ -456,8 +477,14 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
             _ => {}
         }
     }
-    // The file of a module, and its end if it is written inside of one.
-    let place_of = |module: &ModuleNode| -> Option<(PathBuf, Option<usize>)> {
+    parents
+}
+
+pub(super) fn place_of(
+    tree: &ModuleTree,
+    parents: &HashMap<AnyNodeId, ModuleNodeId>,
+    module: &ModuleNode,
+) -> Option<ModulePlace> {
         if let Some(file) = module.file_path() {
             return Some((file.clone(), None));
         }
@@ -472,24 +499,32 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
             }
             next = parents.get(&around.id.into())?;
         }
-    };
+}
 
-    // `<u8, 'static, 1>` for the parameters of an item
-    let args = |params: &[GenericParamNode], types: &str| {
-        let args = params.iter().map(|param| match &param.kind {
-            GenericParamKind::Type { .. } => types,
-            GenericParamKind::Lifetime { .. } => "'static",
-            GenericParamKind::Const { .. } => "1",
-        });
-        match params {
-            [] => String::new(),
-            _ => format!("<{}>", args.collect_vec().join(", ")),
-        }
-    };
-    let has_types = |params: &[GenericParamNode]| {
-        let mut params = params.iter();
-        params.any(|param| matches!(param.kind, GenericParamKind::Type { .. }))
-    };
+/// `<u8, 'static, 1>` for the parameters of an item.
+fn args(params: &[GenericParamNode], types: &str) -> String {
+    let args = params.iter().map(|param| match &param.kind {
+        GenericParamKind::Type { .. } => types,
+        GenericParamKind::Lifetime { .. } => "'static",
+        GenericParamKind::Const { .. } => "1",
+    });
+    match params {
+        [] => String::new(),
+        _ => format!("<{}>", args.collect_vec().join(", ")),
+    }
+}
+
+fn has_types(params: &[GenericParamNode]) -> bool {
+    let mut params = params.iter();
+    params.any(|param| matches!(param.kind, GenericParamKind::Type { .. }))
+}
+
+/// The types of the package, each with the place for questions about it and with some fillings for its parameters.
+pub(super) fn own_types(
+    graph: &ParsedCodeGraph,
+    tree: &ModuleTree,
+    parents: &HashMap<AnyNodeId, ModuleNodeId>,
+) -> Vec<(ModulePlace, Vec<String>)> {
     let mut plain = Vec::new();
     let mut types = Vec::new();
     for node in graph.defined_types() {
@@ -503,7 +538,7 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
             continue;
         };
         let module = &tree.modules()[module];
-        let Some(place) = place_of(module) else {
+        let Some(place) = place_of(tree, parents, module) else {
             continue;
         };
         if params.is_empty() && *node.visibility() == VisibilityKind::Public {
@@ -511,6 +546,31 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
         }
         types.push((place, node.name(), params));
     }
+    let types = types.into_iter().map(|(place, name, params)| {
+        let fillings = match has_types(params) {
+            true => {
+                let own = plain.iter().map(String::as_str).take(2);
+                PALETTE.into_iter().chain(own).collect_vec()
+            }
+            false => vec!["u8"],
+        };
+        let fillings = fillings.into_iter();
+        let types = fillings.map(|filling| format!("{name}{}", args(params, filling)));
+        (place, types.collect())
+    });
+    types.collect()
+}
+
+fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
+    let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
+    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
+    let trees = output.extract_module_trees();
+    let graph = output.extract_merged_graph();
+    let graph = graph.ok_or_else(|| error(&"no graph"))?;
+    let tree = graph.library_tree(&trees);
+    let tree = tree.ok_or_else(|| error(&"no library"))?;
+    let parents = parents(tree);
+    let types = own_types(&graph, tree, &parents);
     let mut traits = Vec::new();
     for node in graph.traits() {
         let Some(module) = parents.get(&node.id.into()) else {
@@ -521,31 +581,22 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
     }
 
     let mut questions = Vec::new();
-    let mut add = |place: &(PathBuf, Option<usize>), ty: String, of_trait: &str| {
+    let mut add = |place: &ModulePlace, ty: String, of_trait: &str| {
         questions.push(Question {
-            file: place.0.clone(),
-            end: place.1,
+            place: place.clone(),
             ty,
             of_trait: of_trait.to_string(),
         });
     };
     let std_traits = known_traits();
     let mut number = 0usize;
-    for (place, name, params) in &types {
-        let fillings = match has_types(params) {
-            true => {
-                let own = plain.iter().map(String::as_str).take(2);
-                PALETTE.into_iter().chain(own).collect_vec()
-            }
-            false => vec!["u8"],
-        };
-        for (at, filling) in fillings.into_iter().enumerate() {
-            let ty = format!("{name}{}", args(params, filling));
+    for (place, fillings) in &types {
+        for (at, ty) in fillings.iter().enumerate() {
             let mut asked: Vec<String> = Vec::new();
             for (path, params) in &traits {
                 asked.push(format!("{path}{}", args(params, "u8")));
                 if has_types(params) {
-                    asked.push(format!("{path}{}", args(params, &ty)));
+                    asked.push(format!("{path}{}", args(params, ty)));
                 }
             }
             for (path, count) in &std_traits {
@@ -562,13 +613,13 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
                 }
                 if number % 4 == 0 {
                     let form = FORMS[number / 4 % FORMS.len()];
-                    add(place, form.replace("{}", &ty), &of_trait);
+                    add(place, form.replace("{}", ty), &of_trait);
                 }
             }
         }
     }
     let root = &tree.modules()[&tree.root()];
-    if let Some(place) = place_of(root) {
+    if let Some(place) = place_of(tree, &parents, root) {
         for (path, params) in &traits {
             let object = format!("dyn {path}{}", args(params, "u8"));
             for (of_trait, params) in &traits {
@@ -591,7 +642,7 @@ fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
 }
 
 /// At most `most` of `questions`, with the same distance between them.
-fn some_of(mut questions: Vec<Question>, most: usize) -> Vec<Question> {
+pub(super) fn some_of<T>(mut questions: Vec<T>, most: usize) -> Vec<T> {
     let count = questions.len();
     let mut at = 0;
     questions.retain(|_| {

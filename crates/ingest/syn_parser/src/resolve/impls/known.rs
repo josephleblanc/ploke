@@ -777,11 +777,29 @@ impl Known {
         Some(traits.collect())
     }
 
-    /// Whether `path` names something else than a trait: a module, function or macro. Traits have a capital letter, in
-    /// `std` always, and in other packages unless a warning of rustc is turned off.
+    /// Whether `path`, which is not in the file, names something else than a trait of `std`.
     pub(super) fn is_no_trait(&self, path: &[String]) -> bool {
-        let name = path.last().and_then(|name| name.chars().next());
-        name.is_none_or(char::is_lowercase)
+        const OTHERS: [&str; 22] = [
+            "Allocator", "GlobalAlloc", "AsciiExt", "CoerceUnsized", "Concat", "Coroutine", "DispatchFromDyn",
+            "FromResidual", "IsTerminal", "Join", "Pattern", "RandomSource", "Residual", "Searcher",
+            "ReverseSearcher", "DoubleEndedSearcher", "SliceIndex", "Step", "Termination", "ToSocketAddrs", "Try",
+            "Unsize",
+        ];
+        let Some(path) = Self::canonical(path) else {
+            return false;
+        };
+        let (module, name) = path.rsplit_once("::").unwrap_or(("", &path));
+        // Those of one platform are not listed: `os::unix::fs::PermissionsExt`.
+        let is_other = ["os", "simd", "arch"].iter().any(|first| module.starts_with(first));
+        !is_other && !OTHERS.contains(&name)
+    }
+
+    pub(super) fn is_function_trait(&self, key: &TraitKey) -> bool {
+        let TraitKey::Std(id) = key else {
+            return false;
+        };
+        let path = &self.traits[id.0 as usize].path;
+        ["ops::Fn", "ops::FnMut", "ops::FnOnce"].contains(&path.as_str())
     }
 
     pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
@@ -817,11 +835,35 @@ impl Known {
         )
     }
 
-    /// The name of a type to which `std` may give a method `name` without a trait. The file does not have those.
+    /// The name of a type to which `std` may give a method `name` without a trait and with a `self` of the type `ty`: `Vec`
+    /// for `&Vec<u8>`. The file does not have those.
+    pub(super) fn with_own_self(&self, ty: &Ty, name: &str) -> Option<&str> {
+        match ty {
+            Ty::Reference(_, inner) => self.with_own_self(inner, name),
+            Ty::Item(TypeKey::Std(id), args) => self.with_own_method(ty, name).or_else(|| {
+                // `slice::into_vec(self: Box<[T]>)`, `Path::into_path_buf(self: Box<Path>)`
+                match args.first() {
+                    Some(Arg::Type(inner)) if self.type_of(*id).path == "boxed::Box" => match inner {
+                        Ty::Slice(_) | Ty::Builtin("str") | Ty::Object(_) => {
+                            self.with_own_method(inner, name)
+                        }
+                        Ty::Item(TypeKey::Std(_), _) => self.with_own_method(inner, name),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            }),
+            ty => self.with_own_method(ty, name),
+        }
+    }
+
+    /// The same for a method of the type itself, whatever its `self` is.
     pub(super) fn with_own_method(&self, ty: &Ty, name: &str) -> Option<&str> {
         // These pointers have functions instead, such as `Rc::downgrade(&x)`, to leave the names to what they point to.
         const OF_POINTERS: [&str; 4] = ["downcast", "downcast_unchecked", "assume_init", "into_array"];
         Some(match ty {
+            // `dyn Any` and `dyn Error`
+            Ty::Object(_) if ["is", "downcast_ref", "downcast_mut"].contains(&name) => "dyn",
             Ty::Item(TypeKey::Std(id), _)
                 if ["boxed::Box", "rc::Rc", "sync::Arc"].contains(&&self.type_of(*id).path[..])
                     && !OF_POINTERS.contains(&name) =>
