@@ -8,14 +8,15 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    ManifestKind,
+    FailedMember, ManifestKind, ParseWorkspaceConfig, ParsedMembers, ParsedWorkspace,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
+    parse_members, parse_workspace, try_run_phases_and_merge,
+    try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
 
@@ -184,43 +185,61 @@ pub fn run_parse(
     run_parse_resolved(db, &resolved)
 }
 
+/// Fails if a member of a workspace cannot be read, and then stores none of them.
 #[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<CrateChange>, SynParserError> {
-    use syn_parser::utils::LogStyle;
-
-    tracing::info!(
-        "{}: run the parser on {} ({:?})",
-        "Parse".log_step(),
-        resolved.requested_path.display(),
-        resolved.kind
-    );
-
-    let changes = match resolved.kind {
-        IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(&db, &resolved.focused_root);
-            vec![change.map_err(|err| match err {
-                StoreCrateError::Parse(err) => err,
-                StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
-            })?]
-        }
+    match resolved.kind {
+        IndexTargetKind::Crate => store_focused_crate(&db, resolved),
         IndexTargetKind::Workspace => {
-            let parsed_workspace = parse_workspace(&resolved.workspace_root, None)?;
-            db.store_workspace(parsed_workspace).map_err(|err| {
-                SynParserError::InternalState(format!(
-                    "Failed to transform parsed workspace: {err}"
-                ))
-            })?
+            store_workspace(&db, parse_workspace(&resolved.workspace_root, None)?)
         }
-    };
+    }
+}
 
-    tracing::info!(
-        "{}: Parsing and Database Transform Complete",
-        "Setup".log_step()
-    );
-    Ok(changes)
+/// Like [`run_parse_resolved`], but stores the members of a workspace that can be read, and gives back the others. What
+/// the database had of those stays. Fails if no member can be read.
+#[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+pub fn run_parse_members(
+    db: Arc<Database>,
+    resolved: &ResolvedIndexTarget,
+) -> Result<(Vec<CrateChange>, Vec<FailedMember>), SynParserError> {
+    match resolved.kind {
+        IndexTargetKind::Crate => Ok((store_focused_crate(&db, resolved)?, Vec::new())),
+        IndexTargetKind::Workspace => {
+            let config = ParseWorkspaceConfig::default();
+            let ParsedMembers { parsed, failed } =
+                parse_members(&resolved.workspace_root, &config)?;
+            if parsed.crates.is_empty() && !failed.is_empty() {
+                let errors = failed.into_iter().map(|member| member.error);
+                return Err(SynParserError::MultipleErrors(errors.collect()));
+            }
+            Ok((store_workspace(&db, parsed)?, failed))
+        }
+    }
+}
+
+fn store_focused_crate(
+    db: &Database,
+    resolved: &ResolvedIndexTarget,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    let change = parse_and_store_crate(db, &resolved.focused_root);
+    let change = change.map_err(|err| match err {
+        StoreCrateError::Parse(err) => err,
+        StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
+    })?;
+    Ok(vec![change])
+}
+
+fn store_workspace(
+    db: &Database,
+    parsed: ParsedWorkspace,
+) -> Result<Vec<CrateChange>, SynParserError> {
+    db.store_workspace(parsed).map_err(|err| {
+        SynParserError::InternalState(format!("Failed to transform parsed workspace: {err}"))
+    })
 }
 
 fn compilation_union_ingest_enabled() -> bool {

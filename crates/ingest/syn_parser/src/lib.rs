@@ -98,6 +98,20 @@ pub fn parse_workspace_with_config(
     target_workspace_dir: &Path,
     config: &ParseWorkspaceConfig<'_>,
 ) -> Result<ParsedWorkspace, SynParserError> {
+    let ParsedMembers { parsed, failed } = parse_members(target_workspace_dir, config)?;
+    if !failed.is_empty() {
+        let errors = failed.into_iter().map(|member| member.error);
+        return Err(SynParserError::MultipleErrors(errors.collect()));
+    }
+    Ok(parsed)
+}
+
+/// Like [`parse_workspace_with_config`], but a member that cannot be read does not cost the others. The caller has to
+/// tell the user about those in `failed`.
+pub fn parse_members(
+    target_workspace_dir: &Path,
+    config: &ParseWorkspaceConfig<'_>,
+) -> Result<ParsedMembers, SynParserError> {
     let path_buf = PathBuf::from(target_workspace_dir);
     let workspace_metadata = try_parse_manifest(&path_buf, discovery::ManifestKind::WorkspaceRoot)
         .map_err(SynParserError::from)?;
@@ -141,7 +155,7 @@ pub fn parse_workspace_with_config(
         }
     }
 
-    let (successes, errors): (Vec<ParserOutput>, Vec<SynParserError>) = workspace_data
+    let (crates, failed): (Vec<ParsedCrate>, Vec<FailedMember>) = workspace_data
         .members
         .iter()
         .map(PathBuf::as_path)
@@ -162,19 +176,20 @@ pub fn parse_workspace_with_config(
             )
             .entered();
             try_run_phases_and_merge_with_target(member, config.target_selector)
+                .and_then(ParsedCrate::try_from)
+                .map_err(|error| FailedMember {
+                    root: member.to_path_buf(),
+                    error,
+                })
         })
         .partition_result();
 
-    if !errors.is_empty() {
-        return Err(SynParserError::MultipleErrors(errors));
-    }
-
-    Ok(ParsedWorkspace {
-        crates: successes
-            .into_iter()
-            .map(ParsedCrate::try_from)
-            .collect::<Result<Vec<_>, _>>()?,
-        workspace: workspace_data,
+    Ok(ParsedMembers {
+        parsed: ParsedWorkspace {
+            crates,
+            workspace: workspace_data,
+        },
+        failed,
     })
 }
 
@@ -362,6 +377,20 @@ pub fn merge_parsed_files(files: impl Into<ParsedFiles>) -> Result<ParserOutput,
 pub struct ParsedWorkspace {
     pub workspace: WorkspaceMetadataSection,
     pub crates: Vec<ParsedCrate>,
+}
+
+/// The members of a workspace that can be read, and those that cannot.
+#[must_use = "the user has to know which members are missing"]
+pub struct ParsedMembers {
+    pub parsed: ParsedWorkspace,
+    pub failed: Vec<FailedMember>,
+}
+
+/// A member of a workspace that cannot be read.
+#[derive(Debug, Clone)]
+pub struct FailedMember {
+    pub root: PathBuf,
+    pub error: SynParserError,
 }
 
 /// Output of parsing a single crate within a workspace.
