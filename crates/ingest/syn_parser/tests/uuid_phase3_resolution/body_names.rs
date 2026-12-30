@@ -15,8 +15,9 @@ use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let manifest =
-        format!("[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
+    let manifest = format!(
+        "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nderive_more = \"1\"\nserde = \"1\"\n"
+    );
     std::fs::create_dir(dir.path().join("src")).expect("folder");
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), text).expect("source file");
@@ -120,7 +121,7 @@ fn uses_of(edition: &str, text: &str, is_asked: impl Fn(UseKind) -> bool) -> Vec
 
 fn uses_in(edition: &str, text: &str) -> Vec<String> {
     uses_of(edition, text, |kind| {
-        !matches!(kind, UseKind::Operator | UseKind::Type)
+        !matches!(kind, UseKind::Operator | UseKind::Type | UseKind::Impl)
     })
 }
 
@@ -654,6 +655,50 @@ fn types_and_operators_are_uses() {
         "Vec<Mode> Type std::prelude::v1::Vec",
         "Mode Type Enum",
         "Out Type ? not found",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// It runs wherever the type or trait is used, and nothing there names this function.
+#[test]
+fn an_impl_in_code_names_what_it_is_for() {
+    let code = "\
+fn go() {
+    impl Drop for Lamp { fn drop(&mut self) { helper() } }
+    impl Shape for &[Mode] { fn area() -> u8 { 1 } }
+    struct Own; impl Unit { fn own(_: Own) {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::Impl
+    });
+    let wanted = [
+        "Drop Impl std::prelude::v1::Drop",
+        "Lamp Impl Struct@4",
+        "Shape Impl Trait",
+        "Mode Impl Enum",
+        "Unit Impl Struct@5",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The code of the others is not in the tree, and nothing else says so.
+#[test]
+fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
+    let code = "\
+use derive_more::Debug;
+fn go() {
+    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+}
+";
+    let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
+        kind == UseKind::MacroCall
+    });
+    let wanted = [
+        "serde::Serialize MacroCall ? macro call",
+        "Debug MacroCall ? macro call",
+        "Parser MacroCall ? macro call",
     ];
     assert_eq!(found, wanted);
 }

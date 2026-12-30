@@ -103,6 +103,17 @@ impl Leads {
         }
     }
 
+    /// Whether nothing but an item of the standard library can be meant. `Debug` is no name of the prelude, only its derive is.
+    pub(super) fn is_of_std(&self) -> bool {
+        let is_std = |lead: &Lead| match &lead.to {
+            LeadTo::Std(_) => true,
+            LeadTo::Outside(path) => ["std", "core", "alloc"].contains(&&path[0][..]),
+            LeadTo::Item(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
+        };
+        let is_missing = |gap: &BodyCause| matches!(gap, BodyCause::Name(Cause::NotFound { .. }));
+        self.found.iter().all(is_std) && self.gaps.iter().all(is_missing)
+    }
+
     /// One of these or of `other`.
     fn or(mut self, other: Self) -> Self {
         self.found.extend(other.found);
@@ -946,7 +957,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         kind: UseKind,
         args: PathArgs<'g>,
     ) -> Known<Option<Leads>> {
-        let is_type = kind == UseKind::Type;
+        let is_type = matches!(kind, UseKind::Type | UseKind::Impl);
         Ok(Some(match end {
             End::Local | End::Param(_) | End::Builtin(_) => return Ok(None),
             End::CodeParam => return Ok(None),

@@ -10,6 +10,8 @@ use crate::parser::code::{
     TypeRefId,
 };
 
+use ploke_mbe::BuiltinDerive;
+
 type Done = Result<(), SynParserError>;
 
 pub(super) struct Walk<'w, 'r, 'a, 'g> {
@@ -148,11 +150,48 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         }
     }
 
+    /// The type that an impl is for.
+    fn subject(&mut self, id: TypeRefId) -> Done {
+        match &self.code[id] {
+            TypeRef::Path(path) => self.path(*path, UseKind::Impl, Namespace::Type),
+            TypeRef::Ref { of, .. } | TypeRef::Pointer { of, .. } | TypeRef::Slice(of) => {
+                self.subject(*of)
+            }
+            TypeRef::Tuple(_)
+            | TypeRef::Array { .. }
+            | TypeRef::Function { .. }
+            | TypeRef::Dyn(_)
+            | TypeRef::Impl(_)
+            | TypeRef::Macro(_)
+            | TypeRef::Never
+            | TypeRef::Infer
+            | TypeRef::Unread => self.ty(id),
+        }
+    }
+
     fn macro_call(&mut self, id: MacroCallId) {
-        let path = self.scope.written(&self.code[self.code[id].path]);
-        let place = self.code.place_of(id);
+        self.not_expanded(self.code[id].path, self.code.place_of(id));
+    }
+
+    fn not_expanded(&mut self, path: PathId, place: BodyPlace) {
+        let path = self.scope.written(&self.code[path]);
         let leads = Leads::gap(BodyCause::MacroCall);
         self.add(place, UseKind::MacroCall, path, leads);
+    }
+
+    /// The derives of `std` make impls that do the same for each field. The code of others is not known.
+    fn derive(&mut self, id: PathId) -> Done {
+        let names = &self.code[id].names;
+        let name = names.last().map(|name| self.code.text(*name));
+        let is_known = name.and_then(BuiltinDerive::from_name).is_some()
+            && match self.scope.leads(id, UseKind::Type, Namespace::Type)? {
+                Some(leads) => leads.is_of_std(),
+                None => false,
+            };
+        if !is_known {
+            self.not_expanded(id, self.code.place_of(id));
+        }
+        Ok(())
     }
 
     // ---- Patterns ----
@@ -414,10 +453,12 @@ impl<'g> Walk<'_, '_, '_, 'g> {
     fn inner_item(&mut self, item: &'g Item) -> Done {
         let Item {
             name: _,
-            derives: _,
+            derives,
             generics,
             kind,
         } = item;
+        self.all(derives, Self::derive)?;
+
         self.within(|walk| {
             walk.scope.ribs.push(Rib::Params(&generics.params));
             if let ItemKind::Impl { .. } | ItemKind::Trait { .. } = kind {
@@ -462,8 +503,11 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                     of,
                     items,
                 } => {
-                    walk.traits(of_trait.as_slice())?;
-                    walk.ty(*of)?;
+                    walk.all(of_trait.as_slice(), |walk, id| {
+                        walk.path(id, UseKind::Impl, Namespace::Type)
+                    })?;
+                    walk.subject(*of)?;
+
                     items.iter().try_for_each(|item| walk.inner_item(item))
                 }
                 ItemKind::Module(block) => {

@@ -20,8 +20,8 @@ use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use crate::parser::code::Code;
 use crate::parser::nodes::{
-    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MethodNodeId, OrdinaryTypeDefId,
-    StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
+    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
+    OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
 use names::{Names, Site};
 
@@ -179,9 +179,23 @@ pub struct Member {
     pub target: BodyTargetId,
 }
 
+/// Why an item that can have code has none that ploke reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoCode {
+    /// Its code is in another language, or in another program.
+    Foreign,
+    /// The compiler makes the code of `#[derive(Clone)]`.
+    Derived,
+    /// An item of a trait that each impl has to give.
+    Declared,
+}
+
 /// What the code of a package names, and what it has for the code of others.
 pub struct CodeReport<'g> {
     pub bodies: Vec<BodyReport<'g>>,
+    /// All others that can have code.
+    pub without: Vec<(BodyOwnerId, NoCode)>,
+
     /// Sorted by type and name. A name has several if impls for different arguments have it.
     pub members: Vec<Member>,
 }
@@ -273,6 +287,51 @@ impl<'r> Site<'r> {
             user,
         })
     }
+}
+
+/// The items that can have code and are not in `codes`.
+fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, SynParserError> {
+    let codes = graph.graph.codes.iter();
+    let known: HashSet<BodyOwnerId> = codes.map(|code| code.owner).collect();
+    let mut found = Vec::new();
+    // `has_text`: its code was there, so it is lost.
+    let mut add = |id: BodyOwnerId, has_text: bool, why: Option<NoCode>| match why {
+        _ if known.contains(&id) => Ok(()),
+        Some(why) if !has_text => {
+            found.push((id, why));
+            Ok(())
+        }
+        _ => Err(SynParserError::InternalState(format!(
+            "the code of {id:?} was not read, and nothing says why"
+        ))),
+    };
+    for node in graph.functions() {
+        add(node.id.into(), node.body.is_some(), Some(NoCode::Foreign))?;
+    }
+    for node in graph.statics() {
+        add(node.id.into(), node.value.is_some(), Some(NoCode::Foreign))?;
+    }
+    for node in graph.consts() {
+        add(node.id.into(), true, None)?;
+    }
+    for node in &graph.graph.macros {
+        if let MacroKind::ProcedureMacro { .. } = node.kind {
+            add(node.id.into(), true, None)?;
+        }
+    }
+    let impls = graph.impls().iter();
+    let impls = impls.map(|node| (&node.methods, &node.assoc_consts, NoCode::Derived));
+    let traits = graph.traits().iter();
+    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, NoCode::Declared));
+    for (methods, consts, why) in impls.chain(traits) {
+        for node in methods {
+            add(node.id.into(), node.body.is_some(), Some(why))?;
+        }
+        for node in consts {
+            add(node.id.into(), node.value.is_some(), Some(why))?;
+        }
+    }
+    Ok(found)
 }
 
 /// The uses of each of `codes`, in the same order. `None` for code that is not in this target.
@@ -413,8 +472,16 @@ pub fn resolve_types_and_bodies<'g>(
         }
     }
     let members = library.map(|at| members_of(graph, &impls[at]));
+    let bodies = all.into_iter().zip(codes).map(|(found, code)| {
+        found.ok_or_else(|| {
+            SynParserError::InternalState(format!("{:?} is in no target", code.owner))
+        })
+    });
     let code = CodeReport {
-        bodies: all.into_iter().flatten().collect(),
+        bodies: bodies.collect::<Result<_, _>>()?,
+
+        without: without_code(graph)?,
+
         members: members.transpose()?.unwrap_or_default(),
     };
     Ok((types, code))

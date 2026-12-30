@@ -533,7 +533,7 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         for one in report.uses {
             let label = match (one.kind, &one.leads) {
                 // The types of other code are not compared, and rustc has no path for an operator.
-                (UseKind::Type | UseKind::Operator, _) => continue,
+                (UseKind::Type | UseKind::Impl | UseKind::Operator, _) => continue,
                 (UseKind::MethodCall, _) => Err("method call"),
                 (_, Answer::All(found)) => only_item(found),
                 // The constant is known, and what it holds is not.

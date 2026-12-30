@@ -1,47 +1,185 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use ploke_core::Answer;
-use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace};
 use syn_parser::parser::code::Root;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyReport, BodyTargetId, CodeReport, CodeUse, How, Lead, LeadTo, Member,
+    BodyCause, BodyReport, BodyTargetId, CodeReport, CodeUse, How, Lead, LeadTo, Member, NoCode,
 };
 use syn_parser::resolve::unresolved::Importable;
-use syn_parser::resolve::unresolved::outside::{ExportTo, Exports, OutsidePath};
+use syn_parser::resolve::unresolved::outside::{ExportTo, Exports};
 
 use super::*;
 use crate::schema::body_uses::{
-    BodyGapSchema, BodyLinkSchema, BodyOutsideSchema, ExportedMemberSchema, TARGET_TABLES,
+    BodySchema, BodyUserSchema, CODE_ITSELF, ExportedMemberSchema, GapCause, Meant, TARGET_TABLES,
 };
 
-/// What the code of one owner names without a link.
+/// Values of a cell, in the order in which they were first seen, each with its places.
 #[derive(Default)]
-struct Gaps<'g> {
-    methods: BTreeSet<&'g str>,
-    macros: BTreeSet<String>,
-    others: BTreeSet<(&'static str, String)>,
+struct Cell {
+    rows: Vec<(Vec<DataValue>, Vec<BodyPlace>)>,
+    known: HashMap<Vec<DataValue>, usize>,
 }
 
-impl Gaps<'_> {
-    fn is_empty(&self) -> bool {
-        self.methods.is_empty() && self.macros.is_empty() && self.others.is_empty()
+impl Cell {
+    fn add(&mut self, row: Vec<DataValue>, places: &[BodyPlace]) {
+        let at = *self.known.entry(row).or_insert_with_key(|row| {
+            self.rows.push((row.clone(), Vec::new()));
+            self.rows.len() - 1
+        });
+        self.rows[at].1.extend(places);
     }
+
+    fn list(self) -> DataValue {
+        let rows = self.rows.into_iter().map(|(mut row, places)| {
+            row.push(cozo_places(places));
+            DataValue::List(row)
+        });
+        DataValue::List(rows.collect())
+    }
+}
+
+/// A row of `body`.
+#[derive(Default)]
+struct Row {
+    links: Cell,
+    outside: Cell,
+    gaps: Cell,
+    targets: BTreeSet<BodyTargetId>,
+}
+
+impl Row {
+    fn of(report: &BodyReport) -> Self {
+        let mut row = Self::default();
+        report.uses.iter().for_each(|one| row.add(one));
+        let code = report.code;
+        let mut of_code = |cause, places: &[BodyPlace]| {
+            row.add_gap(CODE_ITSELF, (cause, None), String::new(), places);
+        };
+        if code.root == Root::Unread {
+            of_code(GapCause::Unread, &[]);
+        }
+        if !code.unread.is_empty() {
+            of_code(GapCause::UnreadPart, &code.unread);
+        }
+        if !code.attributes.is_empty() {
+            of_code(GapCause::Attribute, &code.attributes);
+        }
+        row
+    }
+
+    fn without(why: NoCode) -> Self {
+        let mut row = Self::default();
+        let cause = match why {
+            NoCode::Foreign => GapCause::Foreign,
+            NoCode::Derived => GapCause::Derived,
+            // The impls have the code.
+            NoCode::Declared => return row,
+        };
+        row.add_gap(CODE_ITSELF, (cause, None), String::new(), &[]);
+        row
+    }
+
+    fn add(&mut self, one: &CodeUse) {
+        let kind = one.kind.as_str();
+        let place = [one.place];
+        let (found, gaps) = match &one.leads {
+            Answer::All(found) => (found, &[][..]),
+            Answer::AtLeast(more) => (&more.found, more.gaps()),
+        };
+        for Lead { how, to } in found {
+            let how = match how {
+                How::One => Meant::One,
+                How::OneOf => Meant::OneOf,
+                How::AnyImpl => Meant::AnyImpl,
+            };
+            let front = [kind, how.as_str()].map(DataValue::from).to_vec();
+            let mut add_path = |path: DataValue| {
+                self.outside
+                    .add([front.clone(), vec![path]].concat(), &place)
+            };
+            match to {
+                LeadTo::Item(id) => {
+                    self.targets.insert(*id);
+                    let id = AnyNodeId::from(*id).to_cozo_uuid();
+                    self.links.add([front, vec![id]].concat(), &place);
+                }
+                LeadTo::Outside(path) => add_path(names(path.iter().map(String::as_str))),
+                LeadTo::Std(path) => add_path(names(path.split("::"))),
+                LeadTo::Foreign(name) => {
+                    self.add_gap(kind, (GapCause::Foreign, None), name.clone(), &place)
+                }
+                // What it does is among the uses of the owner.
+                LeadTo::InCode => {}
+            }
+        }
+        for gap in gaps {
+            self.add_gap(kind, cause_of(gap), one.path.join("::"), &place);
+        }
+    }
+
+    fn add_gap(
+        &mut self,
+        kind: &str,
+        (cause, detail): (GapCause, Option<&str>),
+        path: String,
+        places: &[BodyPlace],
+    ) {
+        let detail = detail.map_or(DataValue::Null, DataValue::from);
+        let row = vec![kind.into(), cause.as_str().into(), detail, path.into()];
+        self.gaps.add(row, places);
+    }
+
+    fn put(self, db: &impl PutRow, owner: BodyOwnerId) -> Result<(), TransformError> {
+        let id = AnyNodeId::from(owner).to_cozo_uuid();
+        let schema = &BodyUserSchema::SCHEMA;
+        for target in self.targets {
+            let target = AnyNodeId::from(target).to_cozo_uuid();
+            let row = [
+                (schema.target_id(), target),
+                (schema.owner_id(), id.clone()),
+                (schema.owner_kind(), owner.kind_str().into()),
+            ];
+            db.put_row(schema.relation, row)?;
+        }
+        let schema = &BodySchema::SCHEMA;
+        let row = [
+            (schema.owner_id(), id),
+            (schema.owner_kind(), owner.kind_str().into()),
+            (schema.links(), self.links.list()),
+            (schema.outside(), self.outside.list()),
+            (schema.gaps(), self.gaps.list()),
+        ];
+        db.put_row(schema.relation, row)?;
+        Ok(())
+    }
+}
+
+fn cause_of(cause: &BodyCause) -> (GapCause, Option<&str>) {
+    let stored = match cause {
+        BodyCause::Name(cause) => return (GapCause::Name, Some(cause.label())),
+        BodyCause::Doubt(reason) => return (GapCause::Doubt, Some(reason)),
+        BodyCause::OfValue => GapCause::OfValue,
+        BodyCause::NeedsTypes => GapCause::NeedsTypes,
+        BodyCause::NoSuchItem => GapCause::NoSuchItem,
+        BodyCause::InBody => GapCause::InBody,
+        BodyCause::MaybeMade => GapCause::MaybeMade,
+        BodyCause::MacroCall => GapCause::MacroCall,
+    };
+    (stored, None)
 }
 
 fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
     DataValue::List(names.into_iter().map(DataValue::from).collect())
 }
 
-fn list(values: impl IntoIterator<Item = DataValue>) -> DataValue {
-    DataValue::List(values.into_iter().collect())
-}
-
 fn cozo_places(mut places: Vec<BodyPlace>) -> DataValue {
     places.sort_unstable();
-    list(places.into_iter().map(|place| {
-        let ends = [place.start, place.end];
-        list(ends.map(|byte| i64::from(byte).into()))
-    }))
+    let places = places.into_iter().map(|place| {
+        let ends = [place.start, place.end].map(|byte| i64::from(byte).into());
+        DataValue::List(ends.to_vec())
+    });
+    DataValue::List(places.collect())
 }
 
 /// `exports` are the names of the library that others can use.
@@ -52,109 +190,11 @@ pub(super) fn transform_code(
 ) -> Result<(), TransformError> {
     transform_members(db, code.members, exports)?;
     for report in &code.bodies {
-        let mut sorted = Sorted::default();
-        report.uses.iter().for_each(|one| sorted.add(one));
-        transform_outside(db, report.owner, &sorted.outside)?;
-        transform_links(db, report.owner, &sorted.links)?;
-        transform_gaps(db, report, sorted.gaps)?;
+        Row::of(report).put(db, report.owner)?;
     }
-    Ok(())
-}
-
-/// The uses of one owner, by the table that they go to.
-#[derive(Default)]
-struct Sorted<'g> {
-    links: Vec<(BodyPlace, &'static str, BodyTargetId)>,
-    outside: BTreeMap<(&'static str, Vec<&'g OutsidePath>), Vec<BodyPlace>>,
-    gaps: Gaps<'g>,
-}
-
-impl<'g> Sorted<'g> {
-    fn add(&mut self, one: &'g CodeUse<'g>) {
-        // Not in the tables yet
-        if let UseKind::Type | UseKind::Operator = one.kind {
-            return;
-        }
-        let (found, gaps) = match &one.leads {
-            Answer::All(found) => (found, &[][..]),
-            Answer::AtLeast(more) => (&more.found, more.gaps()),
-        };
-        let kind = one.kind.as_str();
-        let path = one.path.join("::");
-        let mut add_gap = |cause: &'static str| match (one.kind, cause) {
-            (UseKind::MethodCall, _) => self.gaps.methods.extend(&one.path),
-            (UseKind::MacroCall, _) => {
-                self.gaps.macros.insert(path.clone());
-            }
-            _ => {
-                self.gaps.others.insert((cause, path.clone()));
-            }
-        };
-        for Lead { how, to } in found {
-            match to {
-                LeadTo::Item(id) => self.links.push((one.place, kind, *id)),
-                LeadTo::Outside(path) => {
-                    let places = self.outside.entry((kind, vec![path])).or_default();
-                    places.push(one.place);
-                }
-                LeadTo::Foreign(_) => add_gap("foreign"),
-                // What it does is among the uses of the owner.
-                LeadTo::InCode | LeadTo::Std(_) => {}
-            }
-            if *how == How::AnyImpl {
-                add_gap("any impl");
-            }
-        }
-        gaps.iter().for_each(|gap| add_gap(gap.label()));
+    for (owner, why) in code.without {
+        Row::without(why).put(db, owner)?;
     }
-}
-
-fn transform_links(
-    db: &impl PutRow,
-    owner: BodyOwnerId,
-    links: &[(BodyPlace, &'static str, BodyTargetId)],
-) -> Result<(), TransformError> {
-    let mut items: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
-    for (place, kind, target) in links {
-        items.entry((*target, *kind)).or_default().push(*place);
-    }
-
-    let schema = &BodyLinkSchema::SCHEMA;
-    for ((target, kind), places) in items {
-        let row = [
-            (schema.owner_id(), AnyNodeId::from(owner).to_cozo_uuid()),
-            (schema.target_id(), AnyNodeId::from(target).to_cozo_uuid()),
-            (schema.kind(), kind.into()),
-            (schema.owner_kind(), owner.kind_str().into()),
-            (schema.target_kind(), target.kind_str().into()),
-            (schema.places(), cozo_places(places)),
-        ];
-        db.put_row(schema.relation, row)?;
-    }
-    Ok(())
-}
-
-/// They are linked when packages are linked, and have a gap there if that fails.
-fn transform_outside(
-    db: &impl PutRow,
-    owner: BodyOwnerId,
-    found: &BTreeMap<(&'static str, Vec<&OutsidePath>), Vec<BodyPlace>>,
-) -> Result<(), TransformError> {
-    if found.is_empty() {
-        return Ok(());
-    }
-    let found = found.iter().map(|((kind, paths), places)| {
-        let paths = paths.iter();
-        let paths = paths.map(|path| names(path.iter().map(String::as_str)));
-        list([(*kind).into(), list(paths), cozo_places(places.clone())])
-    });
-    let schema = &BodyOutsideSchema::SCHEMA;
-    let row = [
-        (schema.owner_id(), AnyNodeId::from(owner).to_cozo_uuid()),
-        (schema.owner_kind(), owner.kind_str().into()),
-        (schema.names(), list(found)),
-    ];
-    db.put_row(schema.relation, row)?;
     Ok(())
 }
 
@@ -198,41 +238,5 @@ fn transform_members(
         ];
         db.put_row(schema.relation, row)?;
     }
-    Ok(())
-}
-
-fn transform_gaps(
-    db: &impl PutRow,
-    report: &BodyReport,
-    mut known: Gaps,
-) -> Result<(), TransformError> {
-    // Nothing is known about such code, and without a row it would look as if it named nothing
-    if report.code.root == Root::Unread {
-        known.others.insert(("unread code", String::new()));
-    }
-    if !report.code.unread.is_empty() || !report.code.attributes.is_empty() {
-        known.others.insert(("part not read", String::new()));
-    }
-    if known.is_empty() {
-        return Ok(());
-    }
-
-    let schema = &BodyGapSchema::SCHEMA;
-    let others = known.others.iter();
-    let others = others.map(|(cause, path)| names([*cause, path]));
-    let row = [
-        (
-            schema.owner_id(),
-            AnyNodeId::from(report.owner).to_cozo_uuid(),
-        ),
-        (schema.owner_kind(), report.owner.kind_str().into()),
-        (schema.methods(), names(known.methods)),
-        (
-            schema.macros(),
-            names(known.macros.iter().map(String::as_str)),
-        ),
-        (schema.others(), list(others)),
-    ];
-    db.put_row(schema.relation, row)?;
     Ok(())
 }

@@ -16,8 +16,9 @@ mod code;
 use super::*;
 #[cfg(feature = "body_uses")]
 use crate::schema::body_uses::{
-    BodyOutsideGapSchema, BodyOutsideLinkSchema, BodyOutsideSchema, ExportedMemberSchema,
+    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema,
 };
+
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
     OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
@@ -29,16 +30,16 @@ pub(super) const LINK_TABLES: &[&str] = &[
     OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideLinkSchema::SCHEMA.relation,
+    BodyOutsideSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideGapSchema::SCHEMA.relation,
+    BodyOutsideUserSchema::SCHEMA.relation,
 ];
 
 /// The tables with what a crate names of others.
 const SOURCE_TABLES: &[&str] = &[
     OutsideNameSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
-    BodyOutsideSchema::SCHEMA.relation,
+    BodySchema::SCHEMA.relation,
 ];
 
 /// The tables that say what a crate offers.
@@ -248,7 +249,7 @@ pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, Tr
     let gaps = table_named(gaps)?;
     for (key, vals) in stored.rows(db, gaps)? {
         let cause = gaps.text(&vals, OutsideGapSchema::SCHEMA.cause())?;
-        if cause == Gap::StandardLibrary.columns().0 {
+        if cause == Gap::StandardLibrary(BTreeSet::new()).columns().0 {
             found.of_std.insert(first_id(&key)?);
         }
     }
@@ -362,7 +363,10 @@ impl Packages {
         stored
             .map(|dependency| dependency.id)
             .ok_or(match is_named {
-                false if ["std", "core", "alloc"].contains(&name) => Gap::StandardLibrary,
+                false if ["std", "core", "alloc"].contains(&name) => {
+                    Gap::StandardLibrary(BTreeSet::new())
+                }
+
                 _ => Gap::NotStored(missing),
             })
     }
@@ -491,8 +495,8 @@ impl Wanted {
 /// Why a path leads to no item of another package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Gap {
-    /// `std`, `core` or `alloc`, which are not read.
-    StandardLibrary,
+    /// `std`, `core` or `alloc`, which are not read, with the full paths that can be meant.
+    StandardLibrary(BTreeSet<Vec<String>>),
     /// The package is not in the database, or in another version.
     NotStored(String),
     NoLibrary(String),
@@ -519,7 +523,8 @@ enum Gap {
 impl Gap {
     fn columns(self) -> (&'static str, Option<String>, Option<Uuid>) {
         match self {
-            Self::StandardLibrary => ("StandardLibrary", None, None),
+            Self::StandardLibrary(_) => ("StandardLibrary", None, None),
+
             Self::NotStored(package) => ("NotStored", Some(package), None),
             Self::NoLibrary(package) => ("NoLibrary", Some(package), None),
             Self::NotExported(path) => ("NotExported", Some(path), None),
@@ -593,9 +598,16 @@ impl Lookup<'_> {
             return Ok(Err(Gap::MaybeFromGlob(missing)));
         }
         // No glob import has the name, so it is that of the prelude.
-        let of_std = gaps.contains(&Gap::StandardLibrary);
+        let of_std = gaps.iter().filter_map(|gap| match gap {
+            Gap::StandardLibrary(paths) => Some(paths),
+            _ => None,
+        });
+        let of_std: BTreeSet<_> = of_std.flatten().cloned().collect();
         let first = gaps.into_iter().next().unwrap_or(Gap::Ambiguous);
-        Ok(Err(if of_std { Gap::StandardLibrary } else { first }))
+        Ok(Err(match of_std.is_empty() {
+            true => first,
+            false => Gap::StandardLibrary(of_std),
+        }))
     }
 
     /// The items at `path`, which is written in the crate `user`.
@@ -616,6 +628,10 @@ impl Lookup<'_> {
         };
         let package = match self.packages.named(user, name) {
             Ok(package) => package,
+            Err(Gap::StandardLibrary(_)) => {
+                let path = BTreeSet::from([path.to_vec()]);
+                return Ok(Err(Gap::StandardLibrary(path)));
+            }
             Err(gap) => return Ok(Err(gap)),
         };
         if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {

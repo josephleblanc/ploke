@@ -55,3 +55,17 @@ member_private_and_argument	door	<ext::L<u16> as T>::go; door; main; start
 derived_method	door	<I as std::clone::Clone>::clone; <O as std::clone::Clone>::clone; door; main; start
 closure_handed_over	-	<L as std::cmp::Ord>::max; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; main; start
 outside_calls_ours	door	<L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<for<'a, 'b> fn(&'a L, &'b L) -> bool {<L as std::cmp::PartialOrd>::lt}>; <L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <L as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; <usize as std::iter::Step>::forward_overflowing; <usize as std::iter::Step>::forward_unchecked; door; main; start
+impl_method_in_other_fn	door	door; main; other::<impl G>::go; start
+impl_trait_in_other_fn	door	door; main; other::<impl T for S>::go; start
+impl_for_alias_in_other_fn	door	door; main; other::<impl std::ops::Drop for G>::drop; start
+assoc_type_of_argument	door	<L as Go>::go; door; g::<K>; main; start
+const_pointer_as_value	door	door; main; start
+constructor_as_value	door	<L as std::ops::Drop>::drop; L; door; main; start
+foreign_fn_in_body	door	main; start
+handed_generic	door	<L as std::ops::Drop>::drop; door; main; start::<L>
+handed_function	door	door; main; start
+handed_in_field	door	<L as std::any::Any>::type_id; <L as std::ops::Drop>::drop; door; main; start
+dyn_in_static	door	<L as std::any::Any>::type_id; <L as std::ops::Drop>::drop; door; main; start
+own_dyn_in_static	door	<L as std::ops::Drop>::drop; door; main; start
+function_in_static	door	door; main; start
+derive_in_body	door	<start::S as T>::go; door; g::<start::S>; main; start
