@@ -1143,7 +1143,20 @@ impl<'s, 'a> Solver<'s, 'a> {
                 bounds.iter().map(|goal| goal.replace(&put)).collect()
             }
             Ty::Opaque(_, bounds) => bounds.clone(),
-            Ty::Assoc(of) => self.impls.links.assoc_bounds(of)?,
+            Ty::Assoc(of) => {
+                let mut goals = self.impls.links.assoc_bounds(of)?;
+                // `type Inner: Iterator<Item: Shape>` says something of `<T::Inner as Iterator>::Item`
+                // (`for_each_item_bound` of rustc).
+                let mut inner = &of.subject;
+                while let Ty::Assoc(of) = inner {
+                    goals.extend(self.impls.links.assoc_bounds(of)?);
+                    inner = &of.subject;
+                }
+                if let Ty::Opaque(_, bounds) = inner {
+                    goals.extend(bounds.iter().cloned());
+                }
+                goals
+            }
             _ => return Ok(Vec::new()),
         };
         self.impls.with_supertraits(goals)

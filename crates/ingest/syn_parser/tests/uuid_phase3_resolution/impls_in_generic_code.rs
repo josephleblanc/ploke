@@ -305,6 +305,34 @@ pub trait Elaborate: Into<Self::Assoc> { type Assoc; }",
     );
 }
 
+/// `non-rigid-non-self-bound.rs`: the bound is about `<T::Inner as B>::Outer as Id>::This`, and that is the type itself.
+#[test]
+fn a_promise_two_steps_away() {
+    compare(
+        "pub trait Bound {} pub trait Id { type This; } impl<T> Id for T { type This = T; }
+pub trait B { type Outer; } pub trait A { type Inner: B<Outer: Id<This: Bound>>; }",
+        "T",
+        "T: A, <T::Inner as B>::Outer: Id<This = <T::Inner as B>::Outer>",
+        &["<T::Inner as B>::Outer: Bound", "T: Bound"],
+    );
+    compare(
+        "pub trait Bound {} pub trait B { type Outer; } pub trait A { type Inner: B<Outer: Bound>; }
+pub trait Twice { type Inner: Iterator<Item: IntoIterator<Item: Bound>>; } pub trait Low: Twice {}
+pub trait Of<X> { type Out: B<Outer: Into<X>>; }",
+        "T, U, V, X",
+        "T: A, U: Low, V: Of<X>",
+        &[
+            "<T::Inner as B>::Outer: Bound",
+            "T::Inner: Bound",
+            "<U::Inner as Iterator>::Item: IntoIterator",
+            "<<U::Inner as Iterator>::Item as IntoIterator>::Item: Bound",
+            "<U::Inner as Iterator>::Item: Bound",
+            "<V::Out as B>::Outer: Into<X>",
+            "?<V::Out as B>::Outer: Into<u8>",
+        ],
+    );
+}
+
 /// `param-env-alias-bound-conflict.rs`, `candidates-equal-modulo-norm-2.rs`, `cyclic-normalization-to-error-nalgebra.rs`.
 #[test]
 fn bounds_that_name_each_other() {
