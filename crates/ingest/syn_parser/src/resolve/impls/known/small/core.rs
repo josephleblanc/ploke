@@ -17,6 +17,9 @@ pub mod marker {
     #[rustc_deny_explicit_impl]
     pub trait Tuple {}
     pub trait StructuralPartialEq {}
+    impl<T: PointeeSized> !Send for *const T {}
+    #[lang = "phantom_data"]
+    pub struct PhantomData<T: PointeeSized>;
 }
 
 pub mod clone {

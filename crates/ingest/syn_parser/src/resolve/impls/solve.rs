@@ -1043,7 +1043,17 @@ impl<'s, 'a> Solver<'s, 'a> {
                 }
                 impls.parts_of(*id, args)?
             }
-            Ty::Item(TypeKey::Std(id), args) => impls.links.known.type_of(*id).parts_with(args),
+            Ty::Item(TypeKey::Std(id), args) => match impls.links.known.type_of(*id) {
+                // It has no field, but counts as one of its parameter.
+                of if of.path == "marker::PhantomData" => {
+                    let types = args.iter().filter_map(|arg| match arg {
+                        Arg::Type(ty) => Some(ty.clone()),
+                        Arg::Const(_) => None,
+                    });
+                    types.collect()
+                }
+                of => of.parts_with(args),
+            },
             Ty::Reference(_, inner)
             | Ty::Pointer(_, inner)
             | Ty::Slice(inner)

@@ -106,6 +106,21 @@ Rules that the source does not say and rustc has: methods behind a feature come 
 
 **Checked by rustc** (75 types, each of the 2,753 method names in `std`; `x.name((), ..)` with too many arguments, so that rustc names the impl): 3,465 methods found and all the same; 10,034 of the "does not exist" (one in 20) all right; 21 open, for 18 of them there is one; 2,803 outputs compared and all right, 662 calls that rustc could not judge for want of a type or `mut`. Another 1,927 answers ended in an error about the arguments or the feature before that; the method was there.
 
+**Traits, checked by rustc** (236 types; each public trait of `std` with at most one parameter, that one filled in seven ways; 161,188 questions, asked of rustc as `fn a() where Vec<u8>: Clone {}`):
+
+| | |
+|---|---|
+| Has the trait, rustc agrees | 6,544 |
+| Does not have it, rustc agrees | 131,092 |
+| Wrong | 0 |
+| Open, and rustc says yes | 819 |
+| Open, and rustc says no | 5,952 |
+| No question that means anything (`From<str>`, `Fn<u8>`, a private path) | 16,781 |
+| Associated types with the same value | 793, and 17 that cannot be written in a program |
+
+Most of the open ones are about nine traits whose impls nobody writes (`Unsize`, `Pointee`, `DiscriminantKind`, `Field`, ..) or about `CoerceUnsized` and `DispatchFromDyn`, of which each has an impl for a `pattern_type!`. The rest fail at types of `hashbrown` and `libc`, at `Thin` (`*const T: Default`) and at `Default` of arrays. Traits with two parameters or more were not asked.
+The first run found one fault: `PhantomData<T>` has no field in the source, but counts as one for `Send`, `UnwindSafe` and `Forget`. The solver has a rule for it now.
+
 **Runs that belong to a change of the reader or the record**, with `rust-src` of the toolchain in the folder:
 
     PLOKE_RUST_LIBRARY=<folder>/library cargo test --locked -p syn_parser --lib std_source -- --include-ignored
