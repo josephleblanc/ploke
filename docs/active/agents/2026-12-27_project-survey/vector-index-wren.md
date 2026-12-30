@@ -129,20 +129,26 @@ text, no history. The code graph without vectors is a file of 269 MB. In MB (10^
 The links are calculated from 4,000 vectors of 16 numbers (24.8 MB in memory, 29.2 MB in the file). An index of all 29,721 vectors was not
 made: it took more than 12 minutes. The two tables of items and places hold only IDs and were not measured.
 
-A saved file has the second copy and the links too, since Cozo's `backup_db` writes the whole store. Neither is used: loading makes
-the index from the embeddings.
+The links also depend on how alike the vectors are. Cozo takes very long when many different vectors are exactly equally far from each
+other: 21 s for 75 made-up ones, against under half a second for 100 random ones. Vectors of texts should not be like that (not checked), but those of tests can.
 
-1. **Leave the index out of the saved file.** About 280 MB less with 384 numbers and 460 MB with 1,536. Nothing is lost and no table changes.
-   Removing the tables from the written file would not make it smaller, since Cozo has no `VACUUM` for SQLite. So saving has to write
-   the other tables one by one from a single `export_relations`, which holds them twice in memory for that time.
-2. **Embeddings name a vector instead of holding one.** 50 or 187 MB less in memory, and the same copy less in the file. The current
-   vectors stay in `_distinct`. A vector that no item has now moves to a second table without an index, so that history stays; in
-   one table with the index, old vectors would take places in a search again. It changes the table of embeddings of each model, about ten
-   queries in `ploke-db`, and saved databases, which can be converted without a model.
-3. **Leave it.** In memory the links are the larger part for 384 numbers, so way 2 saves a sixth of all that vectors take there, and a
-   third for 1,536.
+**Done: a saved file has neither the second copy nor the links.** Loading makes the index from the embeddings, so they were of no use
+there. Lane `save` already removed them from the file, but SQLite kept their space: 800 vectors of 384 numbers took 10.7 MB with
+an index and 1.8 MB without. Now the file is copied once more without them (`write_backup_to_path`). By the table, that is about 280 MB
+less for ploke with 384 numbers and 460 MB with 1,536. While it saves, the larger file lies beside the new one.
 
-Suggested: way 1 now, way 2 if models with long vectors are used. Neither is done.
+In memory both copies are still there. The ways out:
+
+1. **Embeddings name a vector instead of holding one.** 50 or 187 MB less in memory. The current vectors stay in `_distinct`. A
+   vector that no item has now moves to a second table without an index, so that history stays; in one table with the index, old vectors
+   would take places in a search again. It changes the table of embeddings of each model, about ten queries in `ploke-db`, and saved
+   databases, which can be converted without a model.
+2. **Only current embeddings name a vector, old ones hold it.** The same saving, and no second table, but each query of the
+   history has to look in two places, and an edit has to write the old vector back before it goes.
+3. **Leave it.** With 384 numbers the links are the larger part, so ways 1 and 2 save a sixth of what vectors take in memory, and with
+   1,536 a third.
+
+Suggested: leave it for now, and way 1 if a model with long vectors is used. It was not done, since it changes stored tables.
 
 ## Repaired: hits by a vector that was replaced (`wren/1-old-hits`)
 
