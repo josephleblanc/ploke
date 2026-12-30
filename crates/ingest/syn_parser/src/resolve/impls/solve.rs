@@ -4,6 +4,7 @@
 //! to more goals. Of several impls, those whose own conditions fail do not count. "No" is only said if every place that
 //! can have the impl is known. Everything else is not decided, with the reason.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::RwLock;
 
@@ -11,7 +12,9 @@ use itertools::Itertools;
 
 use super::{
     ImplDef, ImplKey, Impls,
-    ty::{Arg, AssocOf, Const, Doubt, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+    ty::{
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, ParamKey, PutIn, TraitKey, TraitRef, Ty, TypeKey,
+    },
 };
 use crate::{error::SynParserError, parser::nodes::TypeDefNode};
 
@@ -22,7 +25,7 @@ const MAX_DEPTH: usize = 48;
 const MAX_WORK: usize = 20_000;
 
 /// How many types can be in a type. What an associated type stands for can have that type in it again.
-const MAX_SIZE: usize = 400;
+pub(super) const MAX_SIZE: usize = 400;
 
 /// The longest tuple for which `std` has impls such as that of `Debug`.
 const MAX_TUPLE: usize = 12;
@@ -72,6 +75,8 @@ pub(super) enum Choice {
         by: By,
         values: Values,
         more: Vec<Goal>,
+        /// Whether `more` does, if that is settled already, with all that follows for the unknowns.
+        eval: Option<Eval>,
     },
     No,
     Maybe(Vec<Doubt>),
@@ -90,15 +95,67 @@ pub(super) enum AssocValue {
     Unknown(Vec<Doubt>),
 }
 
+/// An impl that can be the answer, and what follows for the unknowns if it is.
+struct Fitting<'i> {
+    def: &'i ImplDef,
+    values: Values,
+    more: Vec<Goal>,
+    /// Doubts about the header itself.
+    own: Vec<Doubt>,
+    eval: Eval,
+    changes: Vec<(u32, Arg)>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Mark {
     changes: usize,
     doubts: usize,
 }
 
+/// The open goals that an answer was found with, as it met them again. One bit for each place in `Solver::open`.
+#[derive(Clone, Copy, Default)]
+struct Circles {
+    to: u64,
+    /// Those of `to` for which the answer also depends on which unknowns they are about.
+    bound: u64,
+}
+
+const _: () = assert!(MAX_DEPTH < 64);
+
+impl Circles {
+    fn add(&mut self, other: Circles) {
+        self.to |= other.to;
+        self.bound |= other.bound;
+    }
+
+    /// Those to the first `count` open goals.
+    fn below(self, count: usize) -> Self {
+        let mask = (1 << count) - 1;
+        Self {
+            to: self.to & mask,
+            bound: self.bound & mask,
+        }
+    }
+}
+
+/// The answer to a goal. Its unknowns are numbered in the order in which they stand in the goal, as rustc does it for its
+/// `evaluation_cache`, so that the same question about other unknowns finds it.
+#[derive(Clone)]
+struct Kept {
+    eval: Eval,
+    /// It only holds as long as these goals are open (`ProvisionalEvaluationCache` of rustc).
+    circles: Circles,
+    /// What each unknown of the goal turned out to be.
+    values: Vec<Option<Arg>>,
+    /// The kinds of the unknowns in `values` that are not in the goal.
+    made: Vec<Arg>,
+}
+
 struct OpenGoal {
     ty: Ty,
     of_trait: TraitRef,
+    /// The goal with its unknowns numbered.
+    numbered: Goal,
     /// `Send` and the like hold if nothing speaks against them, so a circle is fine.
     is_auto: bool,
 }
@@ -117,10 +174,14 @@ pub(super) struct Solver<'s, 'a> {
     open: Vec<OpenGoal>,
     /// Goals without unknowns that are settled.
     settled: HashMap<Goal, Eval>,
-    /// The same for `<Lamp as Shape>::Unit`.
+    /// Goals with unknowns, in the form where these are numbered, and what only holds inside of an open goal.
+    kept: HashMap<Goal, Kept>,
+    /// The goals in `kept` that only hold for now.
+    passing: Vec<Goal>,
+    /// The same as `settled` for `<Lamp as Shape>::Unit`.
     settled_assoc: HashMap<AssocOf, AssocValue>,
-    /// The outermost open goal that a circle led to. What is inside of that circle is only true there.
-    circle: usize,
+    /// The circles met since the innermost open goal was asked. What is inside of a circle is only true there.
+    circles: Circles,
     depth: usize,
     work: usize,
 }
@@ -166,8 +227,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             doubts: Vec::new(),
             open: Vec::new(),
             settled: HashMap::new(),
+            kept: HashMap::new(),
+            passing: Vec::new(),
             settled_assoc: HashMap::new(),
-            circle: usize::MAX,
+            circles: Circles::default(),
             depth: 0,
             work: 0,
         }
@@ -212,6 +275,18 @@ impl<'s, 'a> Solver<'s, 'a> {
         self.doubts.truncate(mark.doubts);
     }
 
+    /// The same as `undo`, and returns what was undone, for `set`.
+    fn take_back(&mut self, mark: Mark) -> Vec<(u32, Arg)> {
+        let changes = self.changes[mark.changes..].iter();
+        let changes = changes.map(|var| {
+            let value = self.values[*var as usize].clone();
+            (*var, value.expect("a change gave it a value"))
+        });
+        let changes = changes.collect();
+        self.undo(mark);
+        changes
+    }
+
     fn set(&mut self, var: u32, value: Arg) {
         self.values[var as usize] = Some(value);
         self.changes.push(var);
@@ -241,7 +316,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn known_of(&self, leaf: Leaf<'_>) -> Option<Arg> {
-        let Leaf::Var(var) = leaf else {
+        let (Leaf::Var(var) | Leaf::ConstVar(var)) = leaf else {
             return None;
         };
         Some(match self.values[var as usize].as_ref()? {
@@ -507,30 +582,36 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     /// Works on `goals` until all hold, one fails, or nothing more follows.
     pub(super) fn prove(&mut self, goals: Vec<Goal>) -> Solved<Eval> {
-        let mut waiting = goals;
+        // Each with what was known of it when it was asked last, and the doubts that it had then.
+        let mut waiting: Vec<_> = goals.into_iter().map(|goal| (goal, None)).collect();
         loop {
-            let before = waiting.iter().map(|goal| self.resolve_goal(goal));
-            let before: Vec<_> = before.collect();
-            let mut doubts = Vec::new();
+            let mut has_asked = false;
             let mut left = Vec::new();
-            for goal in waiting {
-                match self.prove_one(&goal)? {
-                    Eval::Yes => {}
-                    Eval::No => return Ok(Eval::No),
-                    Eval::Maybe(more) => {
-                        add_doubts(&mut doubts, more);
-                        left.push(goal);
+            for (goal, last) in waiting {
+                let of_vars = self.of_vars.iter().map(|own| self.resolve_goal(own));
+                let now = (self.resolve_goal(&goal), of_vars.collect::<Vec<_>>());
+                let last = match last {
+                    Some((then, doubts)) if then == now => (then, doubts),
+                    _ => {
+                        has_asked = true;
+                        match self.prove_one(&goal)? {
+                            Eval::Yes => continue,
+                            Eval::No => return Ok(Eval::No),
+                            Eval::Maybe(doubts) => (now, doubts),
+                        }
                     }
-                }
+                };
+                left.push((goal, Some(last)));
             }
             if left.is_empty() {
                 return Ok(Eval::Yes);
             }
-            if left.len() == before.len() {
-                let now = left.iter().map(|goal| self.resolve_goal(goal));
-                if now.eq(before) {
-                    return Ok(Eval::Maybe(doubts));
+            if !has_asked {
+                let mut doubts = Vec::new();
+                for (_, last) in left {
+                    add_doubts(&mut doubts, last.into_iter().flat_map(|(_, doubts)| doubts));
                 }
+                return Ok(Eval::Maybe(doubts));
             }
             waiting = left;
         }
@@ -598,7 +679,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         let mut circle = self.open.iter();
         let circle = circle.rposition(|goal| goal.ty == ty && goal.of_trait == of_trait);
         if let Some(at) = circle {
-            self.circle = self.circle.min(at);
+            self.circles.add(Circles {
+                to: 1 << at,
+                bound: (goal.has_vars() as u64) << at,
+            });
             // Two types that nobody knows can be different ones.
             if goal.has(&mut |ty| *ty == Ty::Open(None)) {
                 return Ok(Eval::Maybe(vec![Doubt::Type(None)]));
@@ -607,6 +691,23 @@ impl<'s, 'a> Solver<'s, 'a> {
                 true => Eval::Yes,
                 false => Eval::No,
             });
+        }
+        let mut vars = Vec::new();
+        let numbered = numbered(&goal, &mut vars);
+        // The same about other unknowns, which leads to itself without an end.
+        let mut circle = self.open.iter();
+        if let Some(at) = circle.rposition(|open| open.numbered == numbered) {
+            self.circles.add(Circles {
+                to: 1 << at,
+                bound: 0,
+            });
+            return Ok(Eval::Maybe(vec![Doubt::Circle]));
+        }
+        if self.of_vars.is_empty()
+            && let Some(kept) = self.kept.get(&numbered).cloned()
+        {
+            self.circles.add(kept.circles);
+            return Ok(self.answer(kept, vars));
         }
         let is_auto = match of_trait.key {
             TraitKey::Std(id) => {
@@ -617,31 +718,119 @@ impl<'s, 'a> Solver<'s, 'a> {
         self.open.push(OpenGoal {
             ty: ty.clone(),
             of_trait: of_trait.clone(),
+            numbered: numbered.clone(),
             is_auto,
         });
+        let outer = std::mem::take(&mut self.circles);
         let found = match self.choose_among(&ty, &of_trait)? {
+            Choice::Found {
+                eval: Some(eval), ..
+            } => eval,
             Choice::Found { more, .. } => self.prove(more)?,
             Choice::No => Eval::No,
             Choice::Maybe(doubts) => Eval::Maybe(doubts),
         };
         self.open.pop();
-        if self.leaves_circle() && self.of_vars.is_empty() && !goal.has_vars() {
-            if is_shared && !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts)) {
-                let mut settled = self.impls.shared.settled.write().expect("no panic");
-                settled.insert(goal, found.clone());
-            } else {
-                self.settled.insert(goal, found.clone());
+        let found = self.without_inner(found, &vars);
+        let at = self.open.len();
+        let kept = &mut self.kept;
+        self.passing.retain(|goal| {
+            let is_open = kept[goal].circles.to >> at == 0;
+            if !is_open {
+                kept.remove(goal);
             }
+            is_open
+        });
+        let circles = self.circles.below(at);
+        self.circles = outer;
+        self.circles.add(circles);
+        let has_end = !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts));
+        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 {
+            return Ok(found);
+        }
+        if circles.to != 0 || goal.has_vars() {
+            let kept = self.keep(&found, vars, circles);
+            if circles.to != 0 {
+                self.passing.push(numbered.clone());
+            }
+            self.kept.insert(numbered, kept);
+        } else if is_shared {
+            let mut settled = self.impls.shared.settled.write().expect("no panic");
+            settled.insert(goal, found.clone());
+        } else {
+            self.settled.insert(goal, found.clone());
         }
         Ok(found)
     }
 
-    /// Whether what was just found holds everywhere, and not only inside of the goals that are still open.
-    fn leaves_circle(&mut self) -> bool {
-        if self.circle >= self.open.len() {
-            self.circle = usize::MAX;
+    /// Nobody outside can say more of an unknown that is neither in the goal nor in what its unknowns turned out to be. Without
+    /// a name for each, the same reason is there once and not once for each way that led to it.
+    fn without_inner(&self, eval: Eval, vars: &[Arg]) -> Eval {
+        let mut outer = Vec::new();
+        for var in vars {
+            numbered(&self.resolve_arg(var), &mut outer);
         }
-        self.circle == usize::MAX
+        let close = |doubt: &Doubt| {
+            let doubt = doubt.replace(&|leaf| self.known_of(leaf));
+            doubt.replace(&|leaf| {
+                let (var, closed) = match leaf {
+                    Leaf::Var(var) => (Arg::Type(Ty::Var(var)), Arg::Type(Ty::Open(None))),
+                    Leaf::ConstVar(var) => {
+                        let closed = Const::Written("_".to_string());
+                        (Arg::Const(Const::Var(var)), Arg::Const(closed))
+                    }
+                    Leaf::Param(_) => return None,
+                };
+                (!outer.contains(&var)).then_some(closed)
+            })
+        };
+        match eval {
+            Eval::Maybe(doubts) => {
+                let mut closed = Vec::new();
+                add_doubts(&mut closed, doubts.iter().map(close));
+                Eval::Maybe(closed)
+            }
+            _ => eval,
+        }
+    }
+
+    /// `eval` and what is known by now of the unknowns `vars` of the goal.
+    fn keep(&self, eval: &Eval, mut vars: Vec<Arg>, circles: Circles) -> Kept {
+        let own = vars.clone();
+        let values = own.iter().map(|var| {
+            let value = self.resolve_arg(var);
+            (value != *var).then(|| numbered(&value, &mut vars))
+        });
+        let values = values.collect();
+        let eval = eval.each_doubt(|doubt| {
+            let doubt = doubt.replace(&|leaf| self.known_of(leaf));
+            numbered(&doubt, &mut vars)
+        });
+        let made = vars.split_off(own.len());
+        Kept {
+            eval,
+            circles,
+            values,
+            made,
+        }
+    }
+
+    /// The answer of an equal goal, put in for the unknowns `vars` of this one.
+    fn answer(&mut self, kept: Kept, mut vars: Vec<Arg>) -> Eval {
+        for of in &kept.made {
+            let var = self.new_var_for(of);
+            vars.push(var);
+        }
+        for (at, value) in kept.values.iter().enumerate() {
+            let (Some(value), Arg::Type(Ty::Var(var)) | Arg::Const(Const::Var(var))) =
+                (value, &vars[at])
+            else {
+                continue;
+            };
+            self.set(*var, value.replace(&|leaf| named_by(&vars, leaf)));
+        }
+        let named = |doubt: &Doubt| doubt.replace(&|leaf| named_by(&vars, leaf));
+        kept.eval.each_doubt(named)
     }
 
     /// The question with everything put in that is known, also for `<T as Shape>::Unit`.
@@ -767,53 +956,77 @@ impl<'s, 'a> Solver<'s, 'a> {
         mut doubts: Vec<Doubt>,
     ) -> Solved<Choice> {
         let impls = self.impls;
-        let mut fitting: Vec<(&ImplDef, Eval)> = Vec::new();
-        let candidates: Vec<_> = impls.of_trait(&of_trait.key).collect();
-        for def in candidates {
+        // If each header fits only with a doubt, and other places can have the impl too, nothing that these impls ask can
+        // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
+        let mut candidates: Vec<&ImplDef> = Vec::new();
+        let mut is_sure = false;
+        let mut of_headers = Vec::new();
+        for def in impls.of_trait(&of_trait.key) {
             let mark = self.mark();
-            if let Some((_, more)) = self.fit(def, ty, of_trait)? {
-                let own = self.doubts[mark.doubts..].to_vec();
-                match self.prove(more)? {
-                    Eval::No => {}
-                    Eval::Yes if own.is_empty() => fitting.push((def, Eval::Yes)),
-                    Eval::Yes => fitting.push((def, Eval::Maybe(own))),
-                    Eval::Maybe(mut more) => {
-                        add_doubts(&mut more, own);
-                        fitting.push((def, Eval::Maybe(more)));
-                    }
-                }
+            if self.fit(def, ty, of_trait)?.is_some() {
+                candidates.push(def);
+                is_sure |= self.doubts.len() == mark.doubts;
+                add_doubts(&mut of_headers, self.doubts[mark.doubts..].iter().cloned());
             }
             self.undo(mark);
         }
+        if !is_sure && !candidates.is_empty() && !impls.places_unread(ty, of_trait).is_empty() {
+            add_doubts(&mut doubts, of_headers);
+            return Ok(Choice::Maybe(doubts));
+        }
+        let mut fitting: Vec<Fitting<'_>> = Vec::new();
+        for def in candidates {
+            let mark = self.mark();
+            // More can be known by now than when the headers were compared.
+            let Some((values, more)) = self.fit(def, ty, of_trait)? else {
+                self.undo(mark);
+                continue;
+            };
+            let own = self.doubts[mark.doubts..].to_vec();
+            let eval = self.prove(more.clone())?;
+            let changes = self.take_back(mark);
+            if eval != Eval::No {
+                fitting.push(Fitting {
+                    def,
+                    values,
+                    more,
+                    own,
+                    eval,
+                    changes,
+                });
+            }
+        }
         let is_open = ty.clone().has(of_trait.clone()).has_vars();
         // Without unknowns, two impls never fit both: rustc refuses such a crate.
-        let sure = fitting.iter().position(|(_, eval)| *eval == Eval::Yes);
+        let sure = fitting
+            .iter()
+            .position(|one| one.eval == Eval::Yes && one.own.is_empty());
         let chosen = match (&fitting[..], sure) {
             ([_], _) => Some(0),
             (_, Some(at)) if !is_open => Some(at),
             _ => None,
         };
         if let Some(at) = chosen {
-            let (def, eval) = &fitting[at];
-            if def.is_negative {
-                return Ok(match eval {
+            let one = fitting.swap_remove(at);
+            if one.def.is_negative {
+                return Ok(match one.eval_with_own() {
                     Eval::Yes => Choice::No,
-                    Eval::Maybe(more) => Choice::Maybe(more.clone()),
+                    Eval::Maybe(more) => Choice::Maybe(more),
                     Eval::No => unreachable!("such an impl is left out"),
                 });
             }
-            let mark = self.mark();
-            let (values, more) = self.fit(def, ty, of_trait)?.expect("it fitted before");
-            let own = self.doubts.split_off(mark.doubts);
-            if !own.is_empty() {
-                self.undo(mark);
-                add_doubts(&mut doubts, own);
+            if !one.own.is_empty() {
+                add_doubts(&mut doubts, one.own);
                 return Ok(Choice::Maybe(doubts));
             }
+            for (var, value) in one.changes {
+                self.set(var, value);
+            }
             return Ok(Choice::Found {
-                by: By::Impl(def.key),
-                values,
-                more,
+                by: By::Impl(one.def.key),
+                values: one.values,
+                more: one.more,
+                eval: Some(one.eval),
             });
         }
         if fitting.is_empty() {
@@ -823,8 +1036,8 @@ impl<'s, 'a> Solver<'s, 'a> {
                 false => Choice::Maybe(doubts),
             });
         }
-        for (_, eval) in fitting {
-            match eval {
+        for one in fitting {
+            match one.eval_with_own() {
                 Eval::Maybe(more) => add_doubts(&mut doubts, more),
                 _ => add_doubts(&mut doubts, [Doubt::Several]),
             }
@@ -842,7 +1055,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let values = self.with_vars(def);
         let put = |leaf: Leaf<'_>| match leaf {
             Leaf::Param(key) => values.get(key).cloned(),
-            Leaf::Var(_) => None,
+            Leaf::Var(_) | Leaf::ConstVar(_) => None,
         };
         let header = def.of_trait.as_ref().map(|header| header.replace(&put));
         let is_same = self.unify(&def.self_type.replace(&put), ty)?
@@ -1085,12 +1298,16 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
         }
         self.depth += 1;
+        let outer = std::mem::take(&mut self.circles);
         let found = self.value_inside(of);
         self.depth -= 1;
         let found = found?;
+        let is_whole = self.circles.to == 0;
+        self.circles.add(outer);
         let has_vars = matches!(&found, AssocValue::Known(ty) if ty.any(&mut is_var));
-        if is_closed && !has_vars && self.leaves_circle() {
-            if is_shared && !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts)) {
+        let is_final = !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts));
+        if is_closed && !has_vars && is_whole && is_final {
+            if is_shared {
                 let mut assoc = self.impls.shared.assoc.write().expect("no panic");
                 assoc.insert(of.clone(), found.clone());
             } else {
@@ -1135,8 +1352,13 @@ impl<'s, 'a> Solver<'s, 'a> {
                 Choice::Maybe(doubts) => AssocValue::Unknown(doubts),
             });
         }
-        let (by, values, more) = match self.choose_among(&subject, &of_trait)? {
-            Choice::Found { by, values, more } => (by, values, more),
+        let (by, values, more, eval) = match self.choose_among(&subject, &of_trait)? {
+            Choice::Found {
+                by,
+                values,
+                more,
+                eval,
+            } => (by, values, more, eval),
             Choice::No => return Ok(AssocValue::None),
             Choice::Maybe(doubts) => return Ok(AssocValue::Unknown(doubts)),
         };
@@ -1147,7 +1369,11 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         };
         // `impl<I: Iterator<Item = T>, T> Shape for I`: only what it asks says what `T` is.
-        let doubts = match self.prove(more)? {
+        let eval = match eval {
+            Some(eval) => eval,
+            None => self.prove(more)?,
+        };
+        let doubts = match eval {
             Eval::Yes => Vec::new(),
             Eval::No => return Ok(AssocValue::None),
             Eval::Maybe(doubts) => doubts,
@@ -1162,7 +1388,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         let value = value.replace(&|leaf| match leaf {
             Leaf::Param(key) => values.get(key).cloned(),
-            Leaf::Var(_) => None,
+            Leaf::Var(_) | Leaf::ConstVar(_) => None,
         });
         let value = self.resolve(&value);
         let made: Vec<_> = values.values().cloned().collect();
@@ -1172,6 +1398,78 @@ impl<'s, 'a> Solver<'s, 'a> {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })
+    }
+}
+
+/// `of` with its unknowns numbered in the order in which they come, going on from those in `vars`.
+fn numbered<T: WithLeaves>(of: &T, vars: &mut Vec<Arg>) -> T {
+    let vars = RefCell::new(vars);
+    let number = |var: Arg| {
+        let mut vars = vars.borrow_mut();
+        let known = vars.iter().position(|own| *own == var);
+        known.unwrap_or_else(|| {
+            vars.push(var);
+            vars.len() - 1
+        }) as u32
+    };
+    of.put(&|leaf| match leaf {
+        Leaf::Var(var) => Some(Arg::Type(Ty::Var(number(Arg::Type(Ty::Var(var)))))),
+        Leaf::ConstVar(var) => Some(Arg::Const(Const::Var(number(Arg::Const(Const::Var(var)))))),
+        Leaf::Param(_) => None,
+    })
+}
+
+/// The unknown that has this number.
+fn named_by(vars: &[Arg], leaf: Leaf<'_>) -> Option<Arg> {
+    match leaf {
+        Leaf::Var(number) | Leaf::ConstVar(number) => Some(vars[number as usize].clone()),
+        Leaf::Param(_) => None,
+    }
+}
+
+impl Fitting<'_> {
+    fn eval_with_own(&self) -> Eval {
+        match &self.eval {
+            Eval::Yes if self.own.is_empty() => Eval::Yes,
+            Eval::Maybe(more) => {
+                let mut more = more.clone();
+                add_doubts(&mut more, self.own.iter().cloned());
+                Eval::Maybe(more)
+            }
+            Eval::Yes => Eval::Maybe(self.own.clone()),
+            Eval::No => Eval::No,
+        }
+    }
+}
+
+impl Eval {
+    fn each_doubt(&self, change: impl FnMut(&Doubt) -> Doubt) -> Eval {
+        match self {
+            Eval::Maybe(doubts) => Eval::Maybe(doubts.iter().map(change).collect()),
+            Eval::Yes | Eval::No => self.clone(),
+        }
+    }
+}
+
+trait WithLeaves {
+    fn put(&self, put: PutIn<'_>) -> Self;
+}
+
+impl WithLeaves for Goal {
+    fn put(&self, put: PutIn<'_>) -> Self {
+        self.replace(put)
+    }
+}
+
+impl WithLeaves for Doubt {
+    fn put(&self, put: PutIn<'_>) -> Self {
+        self.replace(put)
+    }
+}
+
+impl WithLeaves for Arg {
+    fn put(&self, put: PutIn<'_>) -> Self {
+        self.replace(put)
     }
 }
 
@@ -1213,6 +1511,7 @@ fn by_language(by: By, more: Vec<Goal>) -> Choice {
         by,
         values: Values::new(),
         more,
+        eval: None,
     }
 }
 
