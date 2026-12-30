@@ -8,16 +8,10 @@ use std::path::{Path, PathBuf};
 use ploke_core::file_hash::FileHash;
 use syn::parse::Parser as _;
 
-use super::names::Question;
 use crate::discovery::CrateContext;
 use crate::parser::nodes::{CallGap, IncludedFile};
 use crate::parser::visitor::{blank_cut_prefix, shebang_of};
 use crate::resolve::module_tree::PathNormalize as _;
-
-/// Whether a call of a macro of the standard library is an `include!`.
-pub(super) fn is_include(question: &Question) -> bool {
-    question.path.last().is_some_and(|name| name == "include")
-}
 
 /// The file that is included. `argument`: what stands in the brackets. `from`: the file that the path starts at.
 pub(super) fn file(

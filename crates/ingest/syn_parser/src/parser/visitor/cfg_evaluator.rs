@@ -239,6 +239,17 @@ impl ActiveCfg {
         })
     }
 
+    /// Whether `condition` holds in a normal or a test build, with the names as in [`Self::undecided`].
+    pub(in crate::parser) fn decide(
+        &self,
+        condition: &str,
+        test: bool,
+    ) -> Result<(bool, Vec<String>), String> {
+        let condition = parse_condition(condition)?;
+        let holds = self.eval(&condition, test, Some(false)) == Some(true);
+        Ok((holds, self.undecided(&condition)))
+    }
+
     /// The names in `condition` that only the build script could decide, if the result needs them.
     pub(super) fn undecided(&self, condition: &Expression) -> Vec<String> {
         let decided = [false, true]
