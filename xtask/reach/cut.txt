@@ -1,0 +1,95 @@
+# Functions that `check-reach --binary` does not enter, each with the reason. Checked by hand for Rust 1.101.0.
+# This file loosens a judge: a wrong line here hides what a piece reaches. Each line is a path, and everything below it.
+# Whole modules only where nothing in them runs a closure: `std::panicking::catch_unwind` does, so it is not here.
+
+# Not followed on purpose: a panic. `check-reach` says beside its answer that a piece can panic.
+[panic]
+core::panicking
+core::result::unwrap_failed
+core::option::expect_failed
+core::option::unwrap_failed
+core::cell::panic_already_borrowed
+core::cell::panic_already_mutably_borrowed
+core::slice::copy_from_slice_impl::len_mismatch_fail
+core::slice::index::slice_index_fail
+core::str::slice_error_fail
+core::str::slice_error_fail_rt
+std::panicking::begin_panic
+std::panicking::panic_handler
+std::panicking::panic_with_hook
+std::panicking::default_hook
+std::panicking::resume_unwind
+std::panicking::catch_unwind::cleanup
+std::rt::handle_rt_panic
+_Unwind_Resume
+_Unwind_RaiseException
+_Unwind_DeleteException
+_Unwind_Backtrace
+_Unwind_GetIP
+_Unwind_GetIPInfo
+_Unwind_GetLanguageSpecificData
+_Unwind_GetRegionStart
+_Unwind_GetTextRelBase
+_Unwind_GetDataRelBase
+_Unwind_SetGR
+_Unwind_SetIP
+rust_eh_personality
+__stack_chk_fail
+
+# Memory, and what the compiler calls for plain copies, thread locals and 128-bit numbers. Nothing here opens, starts or sends.
+[memory]
+alloc::alloc::handle_alloc_error
+alloc::raw_vec::handle_error
+alloc::raw_vec::capacity_overflow
+__rustc
+memcpy
+memmove
+memset
+memcmp
+bcmp
+strlen
+__tls_get_addr
+__cxa_thread_atexit_impl
+__cxa_atexit
+__cxa_finalize
+__umodti3
+__udivti3
+__modti3
+__divti3
+__multi3
+__popcountdi2
+# Calls the two functions that `catch_unwind` gives it. They are seen where they are given.
+__rust_try
+
+# These call something through a pointer. The walk accepts it, because the target is known by hand.
+[given]
+# Calls the function that makes the value. It is named in the `LocalKey`, and the caller gives the closure.
+std::thread::local::LocalKey::try_with
+std::thread::local::LocalKey::initialize_with
+std::thread::local::panic_access_error
+std::sys::thread_local
+# Closes a file: `close` of libc.
+std::os::fd::owned::OwnedFd::drop
+# Reads a thread local.
+std::thread::current::current
+# Write to the terminal, through a lock and `dyn Write` of their own types.
+std::io::stdio
+std::sys::stdio::unix
+# Calls the `fmt` of each argument. The code that makes the arguments takes their addresses.
+core::fmt
+alloc::fmt::format
+std::path::Display
+# Ask for the time: `clock_gettime`, found through a weak symbol.
+std::time::SystemTime::now
+std::time::Instant::now
+# Asks for random bytes: `getrandom`, found through a weak symbol.
+std::sys::random::linux::hashmap_random_keys
+# A `match` that the walk takes for a jump to somewhere else.
+core::sync::atomic::fence
+# Locks: `futex`.
+std::sys::sync
+# Wait for a thread or a program that was started elsewhere.
+std::sys::thread::unix::Thread::join
+std::process::Child::try_wait
+# Frees strings.
+std::sys::process::unix::common::cstring_array::CStringArray::drop
