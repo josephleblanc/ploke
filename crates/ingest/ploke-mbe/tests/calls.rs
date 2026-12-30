@@ -267,6 +267,51 @@ fn macros_that_define_macros() {
     );
 }
 
+/// Everything that a macro or `include!` puts there has the same place, and not only a comment.
+#[test]
+fn an_attribute_in_a_made_definition_is_no_comment() {
+    let source = "($(#[$attr:meta])* $i:ident) => { $(#[$attr])* struct $i; }";
+    let made = Tokens::of_included(source).expect("tokens");
+    let rules = Rules::new(made, Edition::E2021).expect("a definition");
+    let call = Tokens::lex("#[a] #[b] A", 0..11).expect("tokens");
+    let result = rules.expand(&call, PackageIndex(0)).expect("a result");
+    assert_eq!(words(result.text()), words("#[a] #[b] struct A;"));
+
+    let source = "(/// not asked for\n $i:ident) => { struct $i; }";
+    let made = Tokens::of_included(source).expect("tokens");
+    let rules = Rules::new(made, Edition::E2021).expect("a definition");
+    let call = Tokens::lex("A", 0..1).expect("tokens");
+    let result = rules.expand(&call, PackageIndex(0)).expect("a result");
+    assert_eq!(words(result.text()), words("struct A;"));
+}
+
+/// It would repeat for ever. rustc: "repetition matches empty token tree".
+#[test]
+fn a_repetition_of_nothing_is_refused() {
+    let rules = |source: &str| {
+        let stream = source.parse().expect("tokens");
+        Rules::new(Tokens::written(stream, source), Edition::E2021).map(drop)
+    };
+    for source in [
+        "($()*) => {}",
+        "($(/// text\n)+) => {}",
+        "($($v:vis)*) => {}",
+        "($($($i:ident)*)*) => {}",
+        "($($($i:ident)? $v:vis)*) => {}",
+    ] {
+        let refused = Err(DefinitionError::RepeatsNothing);
+        assert_eq!(rules(source), refused, "{source}");
+    }
+    for source in [
+        "($(),*) => {}",
+        "($($($i:ident)+)*) => {}",
+        "($($v:vis $i:ident)*) => {}",
+        "($([$($i:ident)*])*) => {}",
+    ] {
+        assert_eq!(rules(source), Ok(()), "{source}");
+    }
+}
+
 #[test]
 fn visibility_can_be_empty() {
     makes(

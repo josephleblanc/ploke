@@ -181,10 +181,29 @@ impl Reader<'_> {
         }
     }
 
-    /// A comment `/// text` stands at one place, and `#[doc = "text"]` at several.
+    /// A comment `/// text` stands at one place, and `#[doc = "text"]` at several. What a macro or `include!`
+    /// makes has no place, so the form counts too: `Tokens` has a comment as `#[doc = r"text"]`.
     fn is_doc_comment(&self, at: usize, end: usize) -> bool {
         let origin = |at: usize| self.tokens.get(at).map(|token| token.origin);
-        self.is(at, "#", end) && at + 1 < end && origin(at) == origin(at + 1)
+        let doc = at + 2 + usize::from(self.is(at + 1, "!", end));
+        self.is(at, "#", end)
+            && origin(at) == origin(at + 1)
+            && self.is(doc, "doc", end)
+            && self.is(doc + 1, "=", end)
+            && self.tokens.kind(doc + 2) == Some(TokenKind::Literal)
+            && self.tokens.text_of(doc + 2).starts_with('r')
+    }
+
+    /// Whether these steps can be taken without a token. The same rule as in rustc.
+    fn can_be_nothing(&self, rule: &Rule, mut step: usize) -> bool {
+        while let Some(found) = rule.matcher.get(step) {
+            step = match found {
+                Step::Fragment { name, .. } if rule.names[*name].kind == Fragment::Vis => step + 1,
+                Step::Start { repeat, after, .. } if *repeat != Repeat::OneOrMore => *after,
+                _ => return false,
+            };
+        }
+        true
     }
 
     fn read_matcher(
@@ -212,6 +231,9 @@ impl Reader<'_> {
                 rule.matcher.push(Step::Token(at));
                 self.read_matcher(inside, depth + 1, rule)?;
                 let first = start + 1;
+                if separator.is_none() && self.can_be_nothing(rule, first) {
+                    return Err(DefinitionError::RepeatsNothing);
+                }
                 match separator {
                     Some(separator) => {
                         rule.matcher.push(Step::Separator(separator.start));
