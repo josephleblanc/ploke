@@ -324,15 +324,35 @@ fn made_items(
     Ok(made)
 }
 
-/// The addresses of the first [`NAMED`] of some items.
+/// The addresses of [`NAMED`] of some items. Structs, functions and the like come first: what an impl has follows from its
+/// type.
 struct Named {
     asked: BTreeSet<Uuid>,
     known: BTreeMap<Uuid, ItemAddress>,
 }
 
+/// Impls, what is in an impl or trait, and `use` lines.
+const OF_IMPLS: &str = r#"
+wanted[id] <- $ids
+?[id] := wanted[id], *impl{ id @ 'NOW' }
+?[id] := wanted[id], *method{ id @ 'NOW' }
+?[id] := wanted[id], *assoc_const{ id @ 'NOW' }
+?[id] := wanted[id], *assoc_type{ id @ 'NOW' }
+?[id] := wanted[id], *import{ id @ 'NOW' }
+"#;
+
 impl Named {
     fn find(moment: Moment, ids: &BTreeSet<Uuid>) -> Result<Self, DbError> {
-        let asked: BTreeSet<_> = ids.iter().copied().take(NAMED).collect();
+        let asked = match ids.len() <= NAMED {
+            true => ids.clone(),
+            false => {
+                let of_impls = moment.rows(OF_IMPLS, Database::ids_param(ids))?;
+                let of_impls = of_impls.iter().map(|row| to_uuid(&row[0]));
+                let of_impls = of_impls.collect::<Result<BTreeSet<_>, _>>()?;
+                let others = ids.difference(&of_impls);
+                others.chain(&of_impls).copied().take(NAMED).collect()
+            }
+        };
         let known = addresses(moment, &asked)?;
         Ok(Self { asked, known })
     }
@@ -398,12 +418,19 @@ fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
     found.ok_or_else(|| DbError::Cozo(format!("no gap: {columns:?}")))
 }
 
-/// `inside[item, id]`: each `wanted[item]`, its impls if it is a type, and all that is in them.
+/// `picked[id]`: the calls that are in an `asked[item]`, or in an impl of one that is a type. Goes up from the calls that
+/// are not expanded, which are fewer than the items of a package. The query must have [`ABOVE_WANTED_RULES`].
 const INSIDE_RULES: &str = r#"
-inside[item, id] := wanted[item], id = item
-inside[item, id] := wanted[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
-inside[item, id] := inside[item, outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
-    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
+inside[id] := asked[id]
+inside[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+wanted[owner] := of_call[_, owner, derives_on], is_null(derives_on)
+# From a file to the `mod` lines that lead to it, and on
+line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
+climbed[line] := line_of[_, line]
+around[owner, owner] := wanted[owner]
+around[owner, outer] := around[owner, inner], outer_of[inner, outer]
+around[owner, line] := around[owner, file], line_of[file, line]
+picked[id] := of_call[id, owner, derives_on], is_null(derives_on), around[owner, outer], inside[outer]
 "#;
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
@@ -411,9 +438,8 @@ inside[item, id] := inside[item, outer], *syntax_edge{ source_id: outer, target_
 /// given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
     let rules = format!(
-        "wanted[id] <- $ids\n{INSIDE_RULES}\n\
-         ?[id] := of_call[id, owner, derives_on], is_null(derives_on), inside[_, owner]\n\
-         ?[id] := of_call[id, _, derives_on], wanted[derives_on]"
+        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id]\n\
+         ?[id] := of_call[id, _, derives_on], asked[derives_on]"
     );
     gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
 }
@@ -421,9 +447,8 @@ pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
 /// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
 pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
     let rules = format!(
-        "asked[id] <- $ids\nis_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
-         wanted[id] := asked[id], not is_module[id]\n{INSIDE_RULES}\n\
-         ?[id] := of_call[id, owner, derives_on], is_null(derives_on), inside[_, owner]"
+        "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
+         asked[id] := given[id], not is_module[id]\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id]"
     );
     gaps_where(Moment::now(db), &rules, Database::ids_param(items))
 }

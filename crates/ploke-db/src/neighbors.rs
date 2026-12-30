@@ -86,7 +86,10 @@ near[role, id] := parent[id], role = 'parent'
 near[role, id] := parent[outer], inside[outer, id], not focus[id], role = 'sibling'
 near[role, id] := focus[outer], inside[outer, id], role = 'child'
 
-wanted[id] := near[role, id]
+# These have no address, and a module can have hundreds. To look for one costs a read in each table of items
+nameless[id] := near[_, id], *impl{id @ 'NOW'}
+nameless[id] := near[_, id], *import{id @ 'NOW'}
+wanted[id] := near[_, id], not nameless[id]
 ?[role, id, kind, name, path, file, owner] := near[role, id], address[id, kind, name, path, file, owner]
 "#
 );
