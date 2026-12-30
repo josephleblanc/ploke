@@ -18,6 +18,7 @@ use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
+use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
 use super::tree::{self, Tree};
@@ -259,6 +260,7 @@ enum To {
 struct Draft {
     /// Where a closure starts.
     start: usize,
+    closure: Option<Number>,
     steps: Vec<(To, usize)>,
     gaps: Vec<(Reason, String, usize)>,
     can_panic: bool,
@@ -664,8 +666,15 @@ impl Graph {
         let code = self
             .text_of(owner.id, &owner.span, &home)
             .map(|(text, _)| parse(owner, text));
+        let mut numbers = Vec::new();
         let written = match (code, tree) {
             (Some(Ok(code)), Some(tree)) => {
+                // A macro can have made or changed the whole item.
+                if owner.span.is_some() && home.attribute.is_none() {
+                    let signature = code.signature();
+                    let is_async = signature.is_some_and(|own| own.asyncness.is_some());
+                    numbers = closures::numbers(tree, is_async);
+                }
                 let is_main = owner.name == "main" && home.module.len() == 1;
                 if is_main && code.signature().is_some_and(source::has_result) {
                     draft
@@ -693,6 +702,7 @@ impl Graph {
             home: &home,
             body,
             written: &written,
+            numbers,
             drafts: vec![draft],
         }
         .join()
@@ -764,6 +774,7 @@ impl Graph {
                     },
                     line: line(draft.start),
                     is_test,
+                    closure: draft.closure,
                     can_panic: draft.can_panic,
                     runs: Answer::new(steps.collect(), gaps.collect()),
                 };
@@ -822,6 +833,7 @@ impl Graph {
                 file: short(&file.path, &own.root),
                 line: file.line(at),
                 is_test,
+                closure: None,
                 can_panic: false,
                 runs: Answer::new(Vec::new(), vec![gap]),
             });
@@ -1329,15 +1341,19 @@ struct Joining<'g> {
     home: &'g Home,
     body: &'g Body,
     written: &'g Written,
+    /// Of its closures, or empty.
+    numbers: Vec<Number>,
     /// The owner, then its closures.
     drafts: Vec<Draft>,
 }
 
 impl Joining<'_> {
     fn join(mut self) -> Vec<Draft> {
-        for closure in &self.written.closures {
+        for (at, closure) in self.written.closures.iter().enumerate() {
+            let number = self.numbers.get(at).cloned();
             self.drafts.push(Draft {
                 start: closure.bytes.start,
+                closure: Some(number.unwrap_or_else(Number::any)),
                 ..Draft::default()
             });
             let around = closure.around.map_or(0, |number| number + 1);

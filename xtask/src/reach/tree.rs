@@ -23,10 +23,10 @@ use Known::{Number, NumberRef, Other, Plain, Reference};
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
-    code: Arc<Code>,
+    pub(super) code: Arc<Code>,
     /// Sorted by path.
     locals: Vec<(PathId, LocalId)>,
-    sites: Sites,
+    pub(super) sites: Sites,
     /// The names of the uses of the sites, by path.
     written: HashMap<PathId, String>,
 }

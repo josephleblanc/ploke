@@ -6,6 +6,7 @@
 mod against;
 mod binary;
 mod builds;
+mod closures;
 mod facts;
 mod limits;
 mod lists;

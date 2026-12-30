@@ -88,6 +88,13 @@ impl Name {
     }
 }
 
+/// The numbers of a closure in its function, from the outside. `None` if one of them is not a number.
+pub fn numbers(text: &str) -> Option<Vec<u32>> {
+    let own = text[around(text).len()..].split("::").skip(1);
+    let number = |part: &str| part.strip_prefix("{closure#")?.strip_suffix('}')?.parse().ok();
+    own.map(number).collect()
+}
+
 /// The function that a closure is written in: without each `::{closure#0}` at the end. For all else the same text.
 pub fn around(text: &str) -> &str {
     let mut text = text;
