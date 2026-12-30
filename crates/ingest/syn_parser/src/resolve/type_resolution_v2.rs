@@ -598,17 +598,30 @@ impl<'a> TypeRelationResolver<'a> {
         if !BUILTIN_TYPES.contains(&name.as_str()) {
             return Ok(false);
         }
-        let found = user.lookup(name, Namespace::Type, user, None)?;
-        Ok(found.iter().all(|binding| match binding.items[..] {
-            // The standard library has no types with these names, only modules.
-            [] => binding
-                .id
-                .item()
-                .is_some_and(|id| self.names.is_from_std(id)),
-            ref items => items
-                .iter()
-                .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
-        }))
+        for binding in user.lookup(name, Namespace::Type, user, None)? {
+            let is_module = match &binding.items[..] {
+                // The standard library has no types with these names, only modules. The import can lead there through
+                // others: `extern crate alloc as heap; use heap::str;`
+                [] => match binding.id.item() {
+                    Some(PrimaryNodeId::Import(id)) => {
+                        let ends = self.names.ends_of_import(id)?;
+                        let is_std = |path: &Vec<String>| match path.first() {
+                            Some(root) => ["std", "core", "alloc"].contains(&root.as_str()),
+                            None => false,
+                        };
+                        !ends.is_empty() && ends.iter().all(is_std)
+                    }
+                    _ => false,
+                },
+                items => items
+                    .iter()
+                    .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
+            };
+            if !is_module {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in

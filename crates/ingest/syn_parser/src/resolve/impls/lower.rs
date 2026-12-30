@@ -60,6 +60,17 @@ impl<'a> Place<'a> {
         self.asks.iter().flat_map(|asks| asks.params)
     }
 
+    /// The place in a method, where `self` is the impl or trait around it.
+    pub(super) fn with(
+        &self,
+        params: &'a [GenericParamNode],
+        predicates: &'a [WherePredicate],
+    ) -> Self {
+        let mut place = self.clone();
+        place.asks.insert(0, Asks { params, predicates });
+        place
+    }
+
     pub(super) fn deeper(mut self, steps: usize) -> Self {
         self.steps = steps + 1;
         self
@@ -102,7 +113,7 @@ pub(super) fn params_of(node: &TypeDefNode) -> &[GenericParamNode] {
     }
 }
 
-fn predicates_of(node: &TypeDefNode) -> &[WherePredicate] {
+pub(super) fn predicates_of(node: &TypeDefNode) -> &[WherePredicate] {
     match node {
         TypeDefNode::Struct(node) => &node.where_predicates,
         TypeDefNode::Enum(node) => &node.where_predicates,
@@ -205,11 +216,12 @@ impl<'a> Links<'a> {
     fn in_impl_after(&self, node: &'a ImplNode, steps: usize) -> Lowered<Place<'a>> {
         let mut place = Place::of(&node.generic_params, &node.where_predicates).deeper(steps);
         let self_type = self.lower(node.self_type, &place)?;
+        // `impl Add<Self> for Lamp`
+        place.self_type = Some(self_type.clone());
         if let Some(of_trait) = node.trait_type {
             let (of_trait, _) = self.lower_trait(of_trait, &self_type, &place)?;
             place.of_trait = Some(of_trait);
         }
-        place.self_type = Some(self_type);
         Ok(place)
     }
 
@@ -388,7 +400,14 @@ impl<'a> Links<'a> {
     /// `T::Out` or `<T as Shape>::Out`.
     fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
         let open = Ok(Ty::Open(Some(any)));
-        if place.steps >= MAX_STEPS || !node.args.is_empty() {
+        // `T::Out<'a>` is as good as `T::Out`, as lifetimes are left out everywhere.
+        let has_values = node.args.iter().any(|of| match &of.args {
+            GenericArgs::Angle(args) => {
+                args.iter().any(|arg| !matches!(arg, GenericArg::Lifetime(_)))
+            }
+            GenericArgs::Fn { .. } => true,
+        });
+        if place.steps >= MAX_STEPS || has_values {
             return open;
         }
         let (subject, of_trait, name) = match (&node.qualifier, &node.path[..]) {
@@ -574,22 +593,28 @@ impl<'a> Links<'a> {
             TraitKey::Std(id) => return Ok(self.known.assoc_bounds(*id, of)),
             TraitKey::Outside { .. } => return Ok(Vec::new()),
         };
-        let node = self.trait_node(id)?;
-        let place = self.in_trait(id)?;
         let whole = Ty::Assoc(Box::new(of.clone()));
-        let marker = Ty::Param(ParamKey::Object);
-        let bounds = node.associated_type_bounds.iter();
-        let bounds = bounds.filter(|bound| bound.associated_type_name == of.name);
-        let bounds: Vec<_> = bounds.map(|bound| bound.bound.clone()).collect();
-        let mut goals = Vec::new();
-        self.add_bounds(&marker, &bounds, &place, &mut goals)?;
-        self.add_sized(&marker, &bounds, &mut goals);
+        let goals = self.bounds_of_assoc(id, &of.name)?;
         let put = self.trait_values(id, &of.of_trait.args, &of.subject)?;
         let put = |leaf: Leaf<'_>| match leaf {
             Leaf::Param(ParamKey::Object) => Some(Arg::Type(whole.clone())),
             leaf => put(leaf),
         };
         Ok(goals.iter().map(|goal| goal.replace(&put)).collect())
+    }
+
+    /// The same as the trait says it, about [`ParamKey::Object`].
+    pub(super) fn bounds_of_assoc(&self, id: TraitNodeId, name: &str) -> Lowered<Vec<Goal>> {
+        let node = self.trait_node(id)?;
+        let place = self.in_trait(id)?;
+        let marker = Ty::Param(ParamKey::Object);
+        let bounds = node.associated_type_bounds.iter();
+        let bounds = bounds.filter(|bound| bound.associated_type_name == name);
+        let bounds: Vec<_> = bounds.map(|bound| bound.bound.clone()).collect();
+        let mut goals = Vec::new();
+        self.add_bounds(&marker, &bounds, &place, &mut goals)?;
+        self.add_sized(&marker, &bounds, &mut goals);
+        Ok(goals)
     }
 
     /// The trait written as `id`, asked of `subject`, and what its arguments ask besides, such as `Item = u8`.
@@ -741,30 +766,37 @@ impl<'a> Links<'a> {
     pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
         let mut goals = Vec::new();
         for asks in &place.asks {
-            for param in asks.params {
-                let GenericParamKind::Type { bounds, .. } = &param.kind else {
-                    continue;
-                };
-                let subject = Ty::Param(ParamKey::Own(param.id));
-                self.add_bounds(&subject, bounds, place, &mut goals)?;
-                let predicates = asks.predicates.iter().filter_map(|asked| match asked {
-                    WherePredicate::Type(asked) => Some(asked),
-                    WherePredicate::Lifetime { .. } => None,
-                });
-                let mut all = bounds.clone();
-                for asked in predicates {
-                    let has_maybe = asked.bounds.iter().any(|of| of.polarity == Polarity::Maybe);
-                    if has_maybe && self.lower(asked.subject, place)? == subject {
-                        all.extend(asked.bounds.iter().cloned());
-                    }
+            goals.extend(self.asked_by(asks, place)?);
+        }
+        Ok(goals)
+    }
+
+    /// What one of these items asks.
+    pub(super) fn asked_by(&self, asks: &Asks<'a>, place: &Place<'a>) -> Lowered<Vec<Goal>> {
+        let mut goals = Vec::new();
+        for param in asks.params {
+            let GenericParamKind::Type { bounds, .. } = &param.kind else {
+                continue;
+            };
+            let subject = Ty::Param(ParamKey::Own(param.id));
+            self.add_bounds(&subject, bounds, place, &mut goals)?;
+            let predicates = asks.predicates.iter().filter_map(|asked| match asked {
+                WherePredicate::Type(asked) => Some(asked),
+                WherePredicate::Lifetime { .. } => None,
+            });
+            let mut all = bounds.clone();
+            for asked in predicates {
+                let has_maybe = asked.bounds.iter().any(|of| of.polarity == Polarity::Maybe);
+                if has_maybe && self.lower(asked.subject, place)? == subject {
+                    all.extend(asked.bounds.iter().cloned());
                 }
-                self.add_sized(&subject, &all, &mut goals);
             }
-            for predicate in asks.predicates {
-                if let WherePredicate::Type(predicate) = predicate {
-                    let subject = self.lower(predicate.subject, place)?;
-                    self.add_bounds(&subject, &predicate.bounds, place, &mut goals)?;
-                }
+            self.add_sized(&subject, &all, &mut goals);
+        }
+        for predicate in asks.predicates {
+            if let WherePredicate::Type(predicate) = predicate {
+                let subject = self.lower(predicate.subject, place)?;
+                self.add_bounds(&subject, &predicate.bounds, place, &mut goals)?;
             }
         }
         Ok(goals)

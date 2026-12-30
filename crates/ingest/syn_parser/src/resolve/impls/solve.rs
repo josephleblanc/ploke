@@ -468,7 +468,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             (TraitKey::Outside { path, .. }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
                 let known = self.impls.links.known.trait_of(*id);
-                let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
+                let known: Vec<_> = known.path.names.split("::").map(str::to_string).collect();
                 (path.is_empty() || path.last() == known.last())
                     && self.doubt(Doubt::Paths(path.clone(), known))
             }
@@ -897,7 +897,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         if of.is_auto {
             return self.by_parts(ty, of_trait).map(Some);
         }
-        Ok(match (of.path.as_str(), ty) {
+        Ok(match (of.path.names.as_str(), ty) {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
             ("clone::Clone" | "marker::Copy", Ty::Tuple(parts)) => all_have(parts),
             ("clone::Clone" | "marker::Copy", Ty::Function { .. }) => all_have(&[]),

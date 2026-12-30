@@ -12,7 +12,7 @@ use std::sync::{Arc, RwLock};
 
 use super::{
     By, Choice, ImplKey, Impls,
-    known::Known,
+    known::{ItemPath, Known},
     lower::{Asks, Place, internal, own_args},
     solve::{Eval, Solver},
     ty::{
@@ -377,9 +377,8 @@ impl<'q> Search<'q> {
     }
 }
 
-/// `path` as in `std_items.rs`.
-fn path_in_std(path: &str) -> Vec<String> {
-    let names = std::iter::once("std").chain(path.split("::"));
+fn path_in_std(path: &ItemPath) -> Vec<String> {
+    let names = std::iter::once(&path.library[..]).chain(path.names.split("::"));
     names.map(str::to_string).collect()
 }
 
@@ -1253,8 +1252,10 @@ impl<'a> Impls<'a> {
             }
             TraitMethod::Std(id, at) => {
                 let known = self.links.known;
-                let (path, receiver, output) = known.method_with(id, at, &of_trait.args, &subject);
-                (receiver, output, Declared::Outside(path_in_std(&path)))
+                let (receiver, output) = known.method_with(id, at, &of_trait.args, &subject);
+                let path = path_in_std(&known.trait_of(id).path);
+                let path = with_name(path, known.method_name(id, at));
+                (receiver, output, Declared::Outside(path))
             }
         };
         let receiver = match (search.is_path, receiver) {
@@ -1389,7 +1390,7 @@ impl<'a> Impls<'a> {
             }
             (TraitKey::Outside { path, .. }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
-                let known = &self.links.known.trait_of(*id).path;
+                let known = &self.links.known.trait_of(*id).path.names;
                 path.last()
                     .is_none_or(|last| known.rsplit("::").next() == Some(last))
             }
@@ -1481,7 +1482,7 @@ impl<'a> Impls<'a> {
         (names, values)
     }
 
-    fn output_of(
+    pub(super) fn output_of(
         &self,
         owner: AnyNodeId,
         place: &Place<'a>,
@@ -1608,7 +1609,7 @@ impl<'a> Impls<'a> {
                 }
                 // The fields of a type of `std` or another package are not known.
                 Ty::Item(TypeKey::Std(id), _) if self.links.known.has_fields(*id) => {
-                    let path = self.links.known.type_of(*id).path.clone();
+                    let path = self.links.known.type_of(*id).path.names.clone();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
                 _ => None,

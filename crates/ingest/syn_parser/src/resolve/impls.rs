@@ -49,6 +49,7 @@ mod solve;
 mod ty;
 mod written;
 
+pub use known::StdRecord;
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod,
@@ -64,7 +65,7 @@ pub use written::Missing;
 pub enum ImplKey {
     Own(ImplNodeId),
     /// One of the impls of `std` that ploke knows.
-    Std(u16),
+    Std(u32),
 }
 
 /// The header of an impl with what it asks and gives.
@@ -145,7 +146,7 @@ pub struct Impls<'a> {
 pub fn known_traits() -> Vec<(String, usize)> {
     let traits = known::known().traits.iter();
     traits
-        .map(|of| (of.path.clone(), of.params_len()))
+        .map(|of| (of.path.names.clone(), of.params_len()))
         .collect()
 }
 
@@ -168,7 +169,7 @@ fn can_be_std(ty: &Ty) -> bool {
 pub fn known_types() -> Vec<(String, Vec<bool>)> {
     let types = known::known().types.iter().filter(|of| !of.is_alias());
     types
-        .map(|of| (of.path.clone(), of.params_are_const()))
+        .map(|of| (of.path.names.clone(), of.params_are_const()))
         .collect()
 }
 
@@ -615,7 +616,7 @@ impl<'a> Impls<'a> {
     fn def(&self, key: ImplKey) -> &ImplDef {
         match key {
             ImplKey::Own(id) => &self.own[self.places[&id]],
-            ImplKey::Std(at) => &self.links.known.impls[usize::from(at)],
+            ImplKey::Std(at) => &self.links.known.impls[at as usize],
         }
     }
 
@@ -731,7 +732,7 @@ impl<'a> Impls<'a> {
         {
             let of = self.links.known.trait_of(id);
             if of.is_partial {
-                add(Doubt::Partial(of.path.clone()));
+                add(Doubt::Partial(of.path.names.clone()));
             }
             for part in std::iter::once(ty).chain(args) {
                 part.any(&mut |part| {
@@ -739,7 +740,7 @@ impl<'a> Impls<'a> {
                         Ty::Item(TypeKey::Std(id), _) => {
                             let of = self.links.known.type_of(*id);
                             if of.is_partial && !is_deref {
-                                add(Doubt::Partial(of.path.clone()));
+                                add(Doubt::Partial(of.path.names.clone()));
                             }
                         }
                         // `impl Read for Arc<File>`
@@ -767,7 +768,7 @@ impl<'a> Impls<'a> {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
             Ty::Item(TypeKey::Std(id), args)
                 if matches!(
-                    &self.links.known.type_of(*id).path[..],
+                    &self.links.known.type_of(*id).path.names[..],
                     "boxed::Box" | "pin::Pin"
                 ) =>
             {

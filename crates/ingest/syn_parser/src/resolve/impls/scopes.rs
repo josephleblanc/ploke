@@ -6,7 +6,7 @@ use super::{Others, lower::internal};
 use crate::{
     error::SynParserError,
     parser::{
-        nodes::{AnyNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
+        nodes::{AnyNodeId, ImportNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
         relations::SyntacticRelation,
         types::VisibilityKind,
     },
@@ -106,6 +106,13 @@ impl<'a> Scopes<'a> {
             let own = self.traits.entry(*scope);
             own.or_insert_with(|| with_others(traits, others));
         }
+    }
+
+    /// The names from other packages that can be those of traits, by the import that has them.
+    pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
+        let all = self.traits.values();
+        let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
+        all.map(|(id, path)| (*id, path))
     }
 
     /// The module of an item, and the traits in scope there. For a module, those inside of it.
