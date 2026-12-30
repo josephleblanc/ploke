@@ -210,6 +210,49 @@ pub struct Attribute {
     pub name: String,          // e.g., "derive", "cfg", "serde"
     pub args: Vec<String>,     // Arguments or parameters of the attribute
     pub value: Option<String>, // Optional value (e.g., for `#[attr = "value"]`)
+    /// Stored with it, so that an item can say whether it is there as it is written.
+    pub state: AttributeState,
+}
+
+/// What an attribute can do to the item that has it.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AttributeState {
+    /// rustc knows it, and the item stays as it is written. What a `#[derive(..)]` makes stands beside the item.
+    Inert,
+    /// It is for a tool: `#[rustfmt::skip]`.
+    Tool,
+    /// A derive on the same item reads it: `#[serde(..)]`.
+    Helper,
+    /// An attribute macro, or what must be one. It gets the item and makes others in its place. The call is in
+    /// `CodeGraph::macro_calls`, with the reason why what it makes is not known.
+    Macro,
+    /// rustc knows it, and it can change the item or take it away, as `#[test]` does in a library, or ploke does not know
+    /// enough of it.
+    Unclear,
+    /// It means nothing here. rustc refuses that, unless a macro on or around the item takes it away.
+    Unknown,
+}
+
+impl AttributeState {
+    pub const ALL: [Self; 6] = [
+        Self::Inert,
+        Self::Tool,
+        Self::Helper,
+        Self::Macro,
+        Self::Unclear,
+        Self::Unknown,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Inert => "Inert",
+            Self::Tool => "Tool",
+            Self::Helper => "Helper",
+            Self::Macro => "Macro",
+            Self::Unclear => "Unclear",
+            Self::Unknown => "Unknown",
+        }
+    }
 }
 
 pub fn extract_attr_path_value(attrs: &[Attribute]) -> Option<&str> {

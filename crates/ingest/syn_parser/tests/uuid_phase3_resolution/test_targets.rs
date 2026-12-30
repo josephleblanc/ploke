@@ -38,7 +38,7 @@ fn functions(output: &ParserOutput) -> BTreeSet<&str> {
 }
 
 #[test]
-fn every_target_has_a_tree_and_shared_files_are_stored_once() {
+fn every_target_has_a_tree_and_its_own_modules() {
     let output = parse(&[
         ("src/lib.rs", "pub fn product() {}\n"),
         ("src/main.rs", "fn main() {}\n"),
@@ -78,6 +78,8 @@ fn every_target_has_a_tree_and_shared_files_are_stored_once() {
         ("src/lib.rs", "crate"),
         ("src/main.rs", "crate"),
         ("tests/common/deep.rs", "crate::common::deep"),
+        ("tests/common/deep.rs", "crate::common::deep"),
+        ("tests/common/mod.rs", "crate::common"),
         ("tests/common/mod.rs", "crate::common"),
         ("tests/first.rs", "crate"),
         ("tests/second.rs", "crate"),

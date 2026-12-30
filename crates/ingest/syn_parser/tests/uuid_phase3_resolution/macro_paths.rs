@@ -1,8 +1,6 @@
 //! Macros that are named by a path or brought by a `use`, and those that must not be found.
 
-use syn_parser::parser::nodes::CallOutcome;
-
-use super::macro_calls::{functions, made_with, makes, names, outcomes, parse};
+use super::macro_calls::{functions, made, makes, names, outcomes, parse};
 
 fn exported(name: &str, function: &str) -> String {
     format!("#[macro_export]\n{}", makes(name, function))
@@ -232,10 +230,12 @@ fn a_path_can_mean_something_else_in_another_target() {
         ("main.rs", &main),
         ("shared.rs", "crate::m! {}\n"),
     ];
-    let (functions, differs) = made_with(&files, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(differs, ["crate::m"]);
-    let expected = ["main.rs crate::main", "shared.rs crate::shared::from_lib"];
-    assert_eq!(functions, names(&expected));
+    let expected = [
+        "main.rs crate::main",
+        "shared.rs crate::shared::from_lib",
+        "shared.rs crate::shared::from_main",
+    ];
+    assert_eq!(made(&files), names(&expected));
 }
 
 /// The text above comes first, as in rustc.

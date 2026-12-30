@@ -147,8 +147,11 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     let lamp = links(&indexed, "struct", file, "crate::light", "Lamp").await;
     let users = lamp.used_by.as_ref().expect("users");
     assert_eq!((users.users, users.imports), (3, 1));
-    let bodies = "Code in the bodies of functions is not recorded.";
-    assert!(users.note.starts_with(bodies), "{}", users.note);
+    assert!(users.note.starts_with("At least these: "), "{}", users.note);
+    assert_eq!(
+        users.missing[0],
+        "what the code of functions and constants names is not part of this answer"
+    );
     assert_eq!(users.possible, []);
     let house = users_in(&lamp, "house 0.1.0");
     assert_eq!((house.impls, house.fields, house.signatures), (0, 1, 1));
@@ -172,11 +175,11 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     );
     assert_eq!(house.imported_in, ["house/src/lib.rs crate"]);
 
-    // Calls are not recorded, and the answer says so
+    // Calls are not in the answer, and it says so
     let glow = links(&indexed, "function", file, "crate::light", "glow").await;
     let users = glow.used_by.expect("users");
     assert_eq!((users.users, users.imports), (0, 1));
-    assert!(users.note.starts_with("Only `use` lines"), "{}", users.note);
+    assert!(users.note.contains("only `use` lines"), "{}", users.note);
 
     let nobody = links(&indexed, "struct", "house/src/lib.rs", "crate", "Room").await;
     let room = users_in(&nobody, "street 0.1.0");

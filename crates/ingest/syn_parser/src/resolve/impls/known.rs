@@ -584,7 +584,13 @@ impl Known {
         (of_trait, equal)
     }
 
-    fn declaring(&self, of_trait: &TraitRef, subject: &Ty, name: &str) -> Option<TraitRef> {
+    /// `of_trait` or the supertrait of it that has the associated type `name`.
+    pub(super) fn declaring(
+        &self,
+        of_trait: &TraitRef,
+        subject: &Ty,
+        name: &str,
+    ) -> Option<TraitRef> {
         let TraitKey::Std(id) = of_trait.key else {
             return None;
         };
@@ -955,6 +961,22 @@ impl Known {
 
     pub(super) fn declares(&self, id: StdId, name: &str) -> bool {
         self.traits[id.0 as usize].assoc.contains_key(name)
+    }
+
+    /// Whether the trait or one above it does.
+    pub(super) fn can_declare(&self, id: StdId, name: &str) -> bool {
+        let mut above = self.traits[id.0 as usize].above.iter();
+        self.declares(id, name)
+            || above.any(|goal| match goal {
+                Goal::Has(
+                    _,
+                    TraitRef {
+                        key: TraitKey::Std(id),
+                        ..
+                    },
+                ) => self.can_declare(*id, name),
+                _ => false,
+            })
     }
 
     pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {

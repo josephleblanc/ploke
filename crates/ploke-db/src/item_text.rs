@@ -347,7 +347,6 @@ fn doubt_of(outcomes: &DataValue) -> Result<Option<CallDoubt>, DbError> {
     let outcomes = outcomes.get_slice().unwrap_or_default().iter();
     let doubts = outcomes.map(|outcome| match outcome.get_str() {
         Some("Expanded") => Ok(None),
-        Some("ExpandedForFirstMount") => Ok(Some(CallDoubt::OtherTarget)),
         Some("ExpandedUnsure") => Ok(Some(CallDoubt::UnreadFile)),
         Some("ExpandedVersionGuess") => Ok(Some(CallDoubt::OtherVersion)),
         _ => Err(DbError::Cozo(format!(

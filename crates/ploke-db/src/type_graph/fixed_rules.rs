@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, SimpleFixedRule};
-use ploke_transform::schema::edges::MAX_TYPE_DEPTH;
 
 pub(crate) const TYPE_TARGET_PATHS_RULE: &str = "ploke.TypeTargetPaths";
 const TYPE_TARGET_PATHS_ARITY: usize = 7;
@@ -76,10 +75,6 @@ fn type_target_paths_rule() -> SimpleFixedRule {
                             DataValue::from(i64::from(depth)),
                         ]);
                     }
-                }
-
-                if depth >= MAX_TYPE_DEPTH {
-                    continue;
                 }
 
                 if let Some(children) = children_by_parent.get(&terminal_type_id) {

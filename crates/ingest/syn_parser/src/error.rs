@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::{
-    discovery::error::DiscoveryError,
+    discovery::{TargetKind, error::DiscoveryError},
     parser::nodes::{AnyNodeId, ImportNodeId, TryFromPrimaryError},
     resolve::ModuleTreeError,
 };
@@ -89,6 +89,18 @@ pub enum SynParserError {
     /// See [`ParsedFiles`](crate::parser::graph::ParsedFiles).
     #[error("`{}` is not parsed: {}", .0.path.display(), .0.error)]
     OptionalFile(Box<UnparsedFile>),
+
+    /// Two targets have one root file, and it is read for one of them. In the other, a path can lead elsewhere: if it has
+    /// another edition, or if the library or a `dev-dependency` is called like a crate of the standard library.
+    #[error(
+        "the {kind} `{name}` has the same root file as the {other_kind} `{other}`, and only that one is read"
+    )]
+    SameRoot {
+        kind: TargetKind,
+        name: String,
+        other_kind: TargetKind,
+        other: String,
+    },
 
     /// An error occurred in a test helper.
     #[error("Test helper error: {0}")]
@@ -518,6 +530,7 @@ impl DiagnosticInfo for SynParserError {
             SynParserError::MultipleErrors(_) => "multiple_errors",
             SynParserError::PartialParsing { .. } => "partial_parsing",
             SynParserError::OptionalFile(file) => file.error.diagnostic_kind(),
+            SynParserError::SameRoot { .. } => "same_root",
             SynParserError::Discovery(err) => err.diagnostic_kind(),
             SynParserError::Syn { .. } => "syn_parse",
             SynParserError::InternalState(_) => "internal_state",

@@ -170,3 +170,49 @@ fn bare_trait_object() {
         assert_eq!(users, [id("function")], "{edition}");
     }
 }
+
+/// The walk through a type ends with the type, however deep it is.
+#[test]
+fn a_type_that_is_deep_inside_is_used() {
+    let nested = |depth: usize| format!("{}Foo{}", "Option<".repeat(depth), ">".repeat(depth));
+    let lib = format!(
+        "pub struct Foo;\npub struct Near({});\npub struct Far({});\n",
+        nested(32),
+        nested(60)
+    );
+    let ids = |db: &Database, script: &str| {
+        let rows = db.raw_query(script).expect("IDs").rows;
+        let ids = rows.iter().map(|row| to_uuid(&row[0]).expect("an ID"));
+        ids.collect::<Vec<_>>()
+    };
+    for edition in ["2015", "2021"] {
+        let db = stored(edition, &lib);
+        let foo = ids(&db, "?[id] := *struct{id, name @ 'NOW'}, name == 'Foo'")[0];
+        let mut fields = ids(&db, "?[id] := *field{id @ 'NOW'}");
+        fields.sort_unstable();
+        let users = db
+            .raw_query(
+                "?[owner, depth] := *type_user{owner_id: owner, target_id, depth @ 'NOW'},
+                *struct{id: target_id @ 'NOW'} :order depth",
+            )
+            .expect("users");
+        let depths = users
+            .rows
+            .iter()
+            .map(|row| row[1].get_int().expect("a number"));
+        assert_eq!(depths.collect::<Vec<_>>(), [32, 60], "{edition}");
+        let owners = db.type_owners_for_target(foo).expect("owners");
+        let mut owners: Vec<_> = owners.iter().map(|path| path.owner_id).collect();
+        owners.sort_unstable();
+        assert_eq!(owners, fields, "{edition}");
+        for field in fields {
+            let targets = db
+                .type_targets_reachable_from_owner(field)
+                .expect("targets");
+            assert!(
+                targets.iter().any(|path| path.target_id == foo),
+                "{edition}"
+            );
+        }
+    }
+}

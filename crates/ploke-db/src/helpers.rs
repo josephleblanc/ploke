@@ -5,6 +5,7 @@ use crate::{
     get_by_id::COMMON_FIELDS_EMBEDDED,
     item_text::items_with_texts,
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE},
+    one_text::OneText,
     result::{get_pos, typed_rows::ResolvedEdgeData},
 };
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
@@ -105,6 +106,17 @@ pub fn find_item_texts(
     file_path: Option<&Path>,
     module_path: &[String],
     item_name: &str,
+) -> Result<Vec<OneText>, DbError> {
+    let items = find_each_item(db, relation, file_path, module_path, item_name)?;
+    Ok(OneText::of_items(items))
+}
+
+fn find_each_item(
+    db: &Database,
+    relation: &str,
+    file_path: Option<&Path>,
+    module_path: &[String],
+    item_name: &str,
 ) -> Result<Vec<ItemText>, DbError> {
     let (item_rules, params) = item_rules(relation, file_path, module_path, item_name);
     let script = format!(
@@ -127,6 +139,8 @@ pub fn find_item_texts(
 /// - item_name: simple item name at the tail of the canonical path
 ///
 /// The names may be written with or without `r#`.
+///
+/// Each item is here, also if several are one text, see [`OneText`].
 pub fn graph_resolve_exact(
     db: &Database,
     relation: &str,
@@ -134,7 +148,7 @@ pub fn graph_resolve_exact(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let items = find_item_texts(db, relation, Some(file_path), module_path, item_name)?;
+    let items = find_each_item(db, relation, Some(file_path), module_path, item_name)?;
     items.into_iter().map(place_in_file).collect()
 }
 
@@ -647,7 +661,7 @@ pub fn resolve_nodes_by_canon(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<EmbeddingData>, DbError> {
-    let items = find_item_texts(db, relation, None, module_path, item_name)?;
+    let items = find_each_item(db, relation, None, module_path, item_name)?;
     items.into_iter().map(place_in_file).collect()
 }
 

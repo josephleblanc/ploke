@@ -5,15 +5,15 @@ assoc_const: id=WATTS@lib:19 name="WATTS" owner_id=impl@lib:18 span="pub const W
 assoc_type: docstring="Of the area." id=Unit@shapes:4 name="Unit" owner_id=Shape@shapes:1 span="/// Of the area." to "t: Copy;" tracking_hash=some vis_kind="public"
 assoc_type: id=Cover@lib:52 name="Cover" owner_id=Shade@lib:49 span="#[allow(unused)]" to "over<C>;" tracking_hash=some vis_kind="public"
 assoc_type: id=Unit@lib:25 name="Unit" owner_id=impl@lib:23 span="type Unit = (u8, u16);" tracking_hash=some ty_id=(u8, u16) vis_kind="inherited"
-attribute: args=["Debug", "PartialEq"] index=0 name="derive" owner_id=Lamp@lib:9
-attribute: args=["always"] index=0 name="inline" owner_id=sell@lib:39
-attribute: args=["dead_code"] index=0 name="allow" owner_id=Bulb@lib:48.on
-attribute: args=["u8"] index=0 name="repr" owner_id=Mode@lib:28
-attribute: args=["unused"] index=0 name="allow" owner_id=Cover@lib:52
-attribute: index=0 name="deprecated" owner_id=DARK@lib:50
-attribute: index=0 name="macro_export" owner_id=lamp@lib:36
-attribute: index=0 name="must_use" owner_id=over@lib:54
-attribute: index=0 name="path" owner_id=placed@lib:4 value="odd/place.rs"
+attribute: args=["Debug", "PartialEq"] index=0 name="derive" owner_id=Lamp@lib:9 state="Inert"
+attribute: args=["always"] index=0 name="inline" owner_id=sell@lib:39 state="Inert"
+attribute: args=["dead_code"] index=0 name="allow" owner_id=Bulb@lib:48.on state="Inert"
+attribute: args=["u8"] index=0 name="repr" owner_id=Mode@lib:28 state="Inert"
+attribute: args=["unused"] index=0 name="allow" owner_id=Cover@lib:52 state="Inert"
+attribute: index=0 name="deprecated" owner_id=DARK@lib:50 state="Inert"
+attribute: index=0 name="macro_export" owner_id=lamp@lib:36 state="Inert"
+attribute: index=0 name="must_use" owner_id=over@lib:54 state="Inert"
+attribute: index=0 name="path" owner_id=placed@lib:4 state="Inert" value="odd/place.rs"
 const: docstring="How many." id=COUNT@lib:33 module_id=crate@lib:1 name="COUNT" span="/// How many.\npu" to "= 1 + 1;" tracking_hash=some ty_id=usize value="1 + 1" vis_kind="public"
 const: id=_@lib:42 module_id=crate@lib:1 name="_" span="const _: () = { " to " {} } };" tracking_hash=some ty_id=() value="{ fn hidden () -> ! { loop { } } }" vis_kind="inherited"
 crate_context: files=["ROOT/src/lib.rs", "ROOT/src/odd/place.rs", "ROOT/src/shapes.rs"] id=fixture_lamps inputs_hash=some name="fixture_lamps" namespace=fixture_lamps root_path="ROOT" version="0.1.0"

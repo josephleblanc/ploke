@@ -224,7 +224,40 @@ pub fn try_parse_manifest(
     kind: ManifestKind,
 ) -> Result<WorkspaceManifestMetadata, DiscoveryError> {
     let manifest = read_manifest(target_dir, kind)?;
-    WorkspaceManifestMetadata::new(target_dir, &manifest)
+    let metadata = WorkspaceManifestMetadata::new(target_dir, &manifest)?;
+    // Cargo looks at them only in the folder of the workspace.
+    if let (ManifestKind::WorkspaceRoot, Some(workspace), Some(found)) =
+        (kind, &manifest.workspace, &metadata.workspace)
+    {
+        check_default_members(&target_dir.normalize(), workspace, &found.members)?;
+    }
+    Ok(metadata)
+}
+
+/// Each package that `default-members` names has to be a member, or one that `members` lists and `exclude` leaves out.
+fn check_default_members(
+    root: &Path,
+    workspace: &Workspace,
+    members: &[PathBuf],
+) -> Result<(), DiscoveryError> {
+    for pattern in &workspace.default_members {
+        for folder in listed_folders(root, std::slice::from_ref(pattern))? {
+            let package = folder.normalize();
+            if members.contains(&package) {
+                continue;
+            }
+            let is_left_out = excludes(root, workspace, &package)
+                && listed_folders(root, &workspace.members)?.contains(&package);
+            if !is_left_out {
+                return Err(DiscoveryError::DefaultMember {
+                    workspace_path: root.to_path_buf(),
+                    pattern: pattern.clone(),
+                    package,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn read_manifest(target_dir: &Path, kind: ManifestKind) -> Result<Manifest, DiscoveryError> {
@@ -827,6 +860,33 @@ mod members {
         let manifest = "[workspace]\nmembers = [\"lib/*\"]\ndefault-members = [\"lib/n?w\"]\n";
         let packages = [("", manifest), ("lib/old", ""), ("lib/new", "")];
         check(&packages, &["ws", "ws/lib/new", "ws/lib/old"]);
+    }
+
+    /// One that `exclude` leaves out is allowed if `members` lists it.
+    #[test]
+    fn default_members_have_to_be_members() {
+        fn packages(manifest: &str) -> [(&str, &str); 3] {
+            [("", manifest), ("lib/old", ""), ("lib/new", "")]
+        }
+        let excluded = "[workspace]\nmembers = [\"lib/*\"]\nexclude = [\"lib/old\"]\ndefault-members = [\"lib/old\"]\n";
+        check(&packages(excluded), &["ws", "ws/lib/new"]);
+        for (default, named) in [
+            ("lib/old", "lib/old"),
+            ("lib/o?d", "lib/old"),
+            ("lib/none", "lib/none"),
+            ("lib/***", "lib/***"),
+        ] {
+            let manifest = format!(
+                "[workspace]\nmembers = [\"lib/new\"]\nexclude = [\"lib/old\"]\ndefault-members = [\"lib/new\", \"{default}\"]\n"
+            );
+            let root = write(&packages(&manifest));
+            assert!(!cargo_metadata(&root).status.success(), "Cargo takes it");
+            let path = root.path().join("ws");
+            let error = try_parse_manifest(&path, ManifestKind::WorkspaceRoot).unwrap_err();
+            assert!(error.to_string().contains(named), "{default}: {error}");
+            // For a member alone, Cargo does not look at them, and neither does ploke.
+            locate_workspace_manifest(&path.join("lib/new")).unwrap();
+        }
     }
 
     /// Files are passed over, and so is a pattern that finds only files.

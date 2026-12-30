@@ -12,21 +12,22 @@
 //! The other way was to visit all items at once and to put the types in later. Every type around such a call, the impl
 //! and all that is in it would need a new ID, in the nodes and in the relations.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
 use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens as _;
 
-use super::{Call, Entry, MadeText, Site, Source, pieces_of};
+use super::{Call, Entry, MadeText, NoMacros, Site, Source, pieces_of};
 use crate::parser::nodes::{
     AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
     PrimaryNodeId, TypeOwner,
 };
 use crate::parser::visitor::type_calls::{self, TypeCall};
 use crate::parser::visitor::{
-    MadePlace, OpenFile, VisitorState, check_type, get_or_create_type, visit_made_items,
+    MadePlace, OpenFile, VisitorState, check_type, get_or_create_type, state_of_standard,
+    visit_made_items,
 };
 
 /// A piece of a text that is visited when the calls in its types are done.
@@ -365,8 +366,8 @@ impl OpenFile {
 
     /// Visits what still waits when no more calls are expanded, with the calls as types. `left`: the next one last.
     /// Gives the places in the list of attributes that are no macro of a package, such as `#[test]`.
-    pub(crate) fn visit_rest(&mut self, mut left: Vec<Entry>, gap: &CallGap) -> HashSet<usize> {
-        let mut no_macros = HashSet::new();
+    pub(crate) fn visit_rest(&mut self, mut left: Vec<Entry>, gap: &CallGap) -> NoMacros {
+        let mut no_macros = NoMacros::new();
         while let Some(entry) = left.pop() {
             match entry {
                 Entry::Step(_) => {}
@@ -385,7 +386,8 @@ impl OpenFile {
                 Entry::Attribute(call) => {
                     self.set_outcome(call.index, CallOutcome::Gap(gap.clone()));
                     if self.is_standard_attribute(call.index) {
-                        no_macros.insert(call.index);
+                        let path = &self.state.code_graph.macro_calls[call.index].path;
+                        no_macros.insert(call.index, state_of_standard(path));
                     }
                 }
                 Entry::Visit(waiting) => {

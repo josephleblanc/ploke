@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use ploke_core::{IncludedPlace, ItemText};
 use ploke_db::macro_calls::{
     CallSite, ContainerName, Gap, GapCount, GapCounts, GapsInside, ItemGaps, MacroUse, MadeBy,
-    MadeChanges, MadeItems, Place, TextOrigin, UsedMacro, call_gaps, gap_counts, gaps_at, gaps_in,
-    gaps_in_items, made_by, made_containers, uses_of,
+    MadeChanges, MadeItems, OpenAttribute, Place, TextOrigin, UsedMacro, call_gaps, gap_counts,
+    gaps_at, gaps_in, gaps_in_items, made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
 use ploke_io::IoManagerHandle;
 use serde::{Deserialize, Serialize};
+use syn_parser::parser::nodes::AttributeState;
 use uuid::Uuid;
 
 use super::get_code_edges::{NeighborGroup, group};
@@ -43,6 +44,9 @@ pub struct MacroInfo {
     /// Attribute macros on the impl, trait or modules around the item. The item is shown as it is written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub may_change_it: Option<MissingInfo>,
+    /// Attributes on the item or around it that can change it and are no macros of a package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_attributes: Vec<String>,
 }
 
 /// The macro call that an item came through.
@@ -321,6 +325,7 @@ impl MacroInfo {
             gaps,
             on_items,
             around,
+            attributes,
         } = gaps_in(&state.db, item.id())?;
         let mut all = sites(&gaps);
         all.extend(sites(&around));
@@ -339,9 +344,29 @@ impl MacroInfo {
             used_by: uses.map(|uses| used_by_info(&uses, &texts)),
             missing,
             may_change_it: texts.missing(&around),
+            open_attributes: attributes
+                .iter()
+                .map(|found| attribute_note(found, item.id()))
+                .collect(),
         };
         Ok((info != Self::default()).then_some(info))
     }
+}
+
+fn attribute_note(attribute: &OpenAttribute, item: Uuid) -> String {
+    let place = match attribute.on == item {
+        true => "on the item",
+        false => "on its impl or on what is around it",
+    };
+    let effect = match attribute.state {
+        AttributeState::Unknown => {
+            "nothing here has this name. A macro on the item or around it has to take it away"
+        }
+        _ => {
+            "rustc can change the item for it or leave it out, as `#[test]` in a build without tests"
+        }
+    };
+    format!("#[{}] {place}: {effect}", attribute.name)
 }
 
 fn sites(gaps: &[Gap]) -> Vec<CallSite> {

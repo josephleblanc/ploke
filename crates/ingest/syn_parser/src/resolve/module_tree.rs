@@ -878,7 +878,7 @@ impl ModuleTree {
                 Some(read) => resolver.why_empty(read),
                 None => {
                     let base = self.import_base(module, import);
-                    Some(resolver.explain_unlinked(base, import))
+                    Some(resolver.explain_unlinked(base, import)?)
                 }
             };
             let Some(cause) = cause else {

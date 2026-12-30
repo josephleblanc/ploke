@@ -95,6 +95,34 @@ fn two_functions_with_one_id_are_an_error_that_names_both() {
     }
 }
 
+/// As in the tests of `anyhow`, where `rustversion` takes one of the two away.
+#[test]
+fn a_clash_of_items_with_other_attributes_is_the_same_error() {
+    let long = "#[since(1)] #[ignore] #[test] fn act() {}\n";
+    let short = "#[before(1)] #[test] fn act() {}\n";
+    for text in [[long, short], [short, long]].map(|items| items.concat()) {
+        let error = parse("2021", &[("lib.rs", &text)]).map(|_| ());
+        assert!(
+            matches!(error, Err(SynParserError::SharedId { .. })),
+            "{error:?}"
+        );
+        let dir = tempfile::tempdir().expect("temporary folder");
+        fs::create_dir_all(dir.path().join("tests")).expect("tests");
+        fs::write(dir.path().join("tests/it.rs"), &text).expect("source");
+        let graph = parse_in(dir.path(), "2021", &[("lib.rs", "pub fn used() {}\n")]);
+        let graph = graph.expect("the library parses");
+        let [skipped] = &graph.skipped_targets[..] else {
+            panic!("{:?}", graph.skipped_targets);
+        };
+        assert!(
+            matches!(skipped.error, SynParserError::SharedId { .. }),
+            "{:?}",
+            skipped.error
+        );
+        assert_eq!(graph.functions().len(), 1);
+    }
+}
+
 #[test]
 fn two_methods_with_one_id_are_an_error() {
     let lib = "pub struct Own;\nimpl Own {\n#[since(1)] fn act() {}\n#[before(1)] fn act() {}\n}\n";

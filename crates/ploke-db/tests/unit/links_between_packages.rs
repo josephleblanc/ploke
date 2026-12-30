@@ -5,9 +5,10 @@ use std::fs;
 use std::path::Path;
 
 use cozo::DataValue;
+use ploke_core::Answer;
 use ploke_db::neighbors::ItemAddress;
 use ploke_db::package_links::{
-    Package, PackageUsers, addresses_of, package_links, users_of, uses_of,
+    LinkGap, Package, PackageUsers, UserGap, addresses_of, package_links, users_of, uses_of,
 };
 use ploke_db::{Database, to_uuid};
 use ploke_transform::transform::rows_of_crate;
@@ -356,10 +357,28 @@ fn id_of(db: &Database, place: &str) -> Uuid {
     *found.next().unwrap_or_else(|| panic!("no {place}")).0
 }
 
+/// Those that are known.
+pub(super) fn found_users(db: &Database, item: Uuid) -> BTreeMap<Package, PackageUsers> {
+    match users_of(db, item).expect("users") {
+        Answer::All(found) => found,
+        Answer::AtLeast(at_least) => at_least.found,
+    }
+}
+
+/// Why there can be more, without the possible users.
+fn missing_users(db: &Database, place: &str) -> Vec<UserGap> {
+    let Answer::AtLeast(at_least) = users_of(db, id_of(db, place)).expect("users") else {
+        return Vec::new();
+    };
+    let gaps = at_least.gaps().iter();
+    let gaps = gaps.filter(|gap| !matches!(gap, UserGap::Names { .. }));
+    gaps.cloned().collect()
+}
+
 /// Each user of an item: its package, how it uses the item, and its address or the module of the `use` line.
 fn users(db: &Database, place: &str) -> BTreeSet<String> {
     let mut lines = BTreeSet::new();
-    for (package, users) in users_of(db, id_of(db, place)).expect("users").known {
+    for (package, users) in found_users(db, id_of(db, place)) {
         lines.extend(lines_of(db, &package, users));
     }
     lines
@@ -387,8 +406,14 @@ fn lines_of(db: &Database, package: &Package, users: PackageUsers) -> BTreeSet<S
 
 /// Those that may use an item, with the reason why it is not sure.
 fn possible_users(db: &Database, place: &str) -> BTreeSet<String> {
-    let possible = users_of(db, id_of(db, place)).expect("users").possible;
-    let lines = possible.into_iter().flat_map(|(cause, users)| {
+    let Answer::AtLeast(at_least) = users_of(db, id_of(db, place)).expect("users") else {
+        return BTreeSet::new();
+    };
+    let possible = at_least.gaps().iter().filter_map(|gap| match gap {
+        UserGap::Names { cause, users } => Some((cause.clone(), users.clone())),
+        _ => None,
+    });
+    let lines = possible.flat_map(|(cause, users)| {
         let lines = users
             .into_iter()
             .flat_map(|(package, users)| lines_of(db, &package, users));
@@ -1038,4 +1063,131 @@ fn a_name_behind_a_feature_that_is_off_has_its_own_cause() {
         "struct crate::Extra".into(),
     );
     assert!(outcomes(&index(root)).contains(&linked));
+}
+
+/// Of two glob imports or a glob import and the prelude, one can still have the name. So it is not known to be of `std`,
+/// and not known to be missing.
+#[test]
+fn a_name_is_of_std_only_if_nothing_else_can_have_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"base\", \"option\"]\n",
+    );
+    let member = |name: &str, more: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    };
+    let base = "
+        pub mod plain { pub struct Known; }
+        pub mod noisy { absent!(); }
+        pub mod both { pub use std::collections::*; absent!(); }
+        pub mod maps { pub use std::collections::*; }";
+    member("base", "", base);
+    member("option", "[features]\nmore = []\n", "pub struct Known;");
+    let app = "
+        pub mod a { use base::plain::*; pub type One = Vec<u8>; }
+        pub mod b { use base::noisy::*; pub type Two = String; }
+        pub mod c { use option::*; pub type Three = Option<u8>; }
+        pub mod d { use base::plain::*; use base::noisy::*; pub type Four = Missing; }
+        pub mod e { use base::both::*; pub type Five = HashMap; }
+        pub mod f { use base::maps::*; pub type Six = HashMap; }
+        pub mod g { use option::*; use base::noisy::*; pub type Seven = Box<u8>; }";
+    let uses = "[dependencies]\nbase = { path = \"../base\" }\noption = { path = \"../option\" }\n";
+    member("app", uses, app);
+
+    let found = outcomes(&index(root));
+    let causes = |name: &str| {
+        let of_name = found
+            .iter()
+            .filter(|(path, kind, _)| kind == "Ordinary" && path.rsplit("::").next() == Some(name));
+        of_name
+            .map(|(_, _, end)| end.as_str())
+            .collect::<BTreeSet<_>>()
+    };
+    let expected = [
+        ("Vec", "StandardLibrary"),
+        ("String", "MaybeFromMacro base::noisy::String"),
+        ("Option", "MaybeFromFeature option::Option"),
+        ("Missing", "MaybeFromMacro base::noisy::Missing"),
+        ("Box", "MaybeFromMacro base::noisy::Box"),
+    ];
+    for (name, cause) in expected {
+        assert_eq!(causes(name), BTreeSet::from([cause]), "{name}");
+    }
+    let of_maps = BTreeSet::from(["MaybeFromMacro base::both::HashMap", "StandardLibrary"]);
+    assert_eq!(causes("HashMap"), of_maps);
+}
+
+/// What each gap of an item is, but for the possible users: `(gap, package or cause, count)`.
+fn gaps_as_lines(gaps: &[UserGap]) -> BTreeSet<String> {
+    let of_packages = |what: &str, packages: &BTreeMap<Package, usize>| {
+        let lines = packages.iter();
+        let lines = lines.map(|(package, count)| format!("{what}: {count} in {}", package.name));
+        lines.collect::<Vec<_>>()
+    };
+    let lines = gaps.iter().flat_map(|gap| match gap {
+        UserGap::Bodies => vec!["bodies".to_string()],
+        UserGap::Names { .. } => Vec::new(),
+        UserGap::OtherNames { cause, count } => vec![format!("other names: {count} {cause:?}")],
+        UserGap::Macros(packages) => of_packages("macros", packages),
+        UserGap::Unread(packages) => of_packages("unread", packages),
+        UserGap::NotLoaded(packages) => vec![format!("not loaded: {packages:?}")],
+    });
+    lines.collect()
+}
+
+/// `users_of` never says that it has all if something could hide a user.
+#[test]
+fn what_can_hide_a_user_is_told() {
+    let folder = open_names();
+    let root = folder.path();
+    let db = index(root);
+    let missing = |db: &Database, place: &str| gaps_as_lines(&missing_users(db, place));
+    // Only `alone` is without anything open
+    assert_eq!(missing(&db, "struct crate::Sign"), lines(&["bodies"]));
+    let neon = missing(&db, "struct crate::signs::Neon");
+    let expected = [
+        "bodies",
+        "macros: 1 in middle",
+        // `base::Neo`, `base::Tube` and `base::Mode::Off`
+        "other names: 3 MaybeFromFeature",
+        // `middle::made::Bulb` and `middle::made::Globe`
+        "other names: 2 MaybeFromMacro",
+        "other names: 1 MaybeFromGlob(\"serde\")",
+    ];
+    assert_eq!(neon, lines(&expected));
+
+    // A name in its own package that a macro, or nothing that ploke knows, gives
+    let base = "
+pub struct Target;
+pub struct Other;
+pub mod made { absent! { pub use crate::Target; pub use crate::Other as Same; } }
+pub mod by_macro { use crate::made::*; pub fn first(_: Target) {} pub fn second(_: Same) {} }
+pub fn third(_: made::Target) {}
+#[gone::wrap] pub fn fourth() {}
+trait Quick = Send;
+";
+    write(root, "base/src/lib.rs", base);
+    store(&db, &root.join("base"));
+    let names = possible_users(&db, "struct crate::Target");
+    let user =
+        |place: &str, cause: LinkGap| format!("base 0.1.0 {{Signature}} function {place}: {cause}");
+    let by_glob = LinkGap::MaybeFromGlob(String::new());
+    let expected = [
+        user("crate::by_macro::first", by_glob),
+        user("crate::third", LinkGap::MaybeFromMacro),
+    ];
+    assert_eq!(names, expected.into());
+    let found = missing(&db, "struct crate::Target");
+    assert!(found.contains("macros: 2 in base"), "{found:?}");
+    assert!(found.contains("unread: 1 in base"), "{found:?}");
+    // `second` can have it too
+    let same = "other names: 1 MaybeFromGlob(\"\")";
+    assert!(found.contains(same), "{found:?}");
 }

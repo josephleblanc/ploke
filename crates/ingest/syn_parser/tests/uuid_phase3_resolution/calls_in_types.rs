@@ -275,9 +275,8 @@ fn a_call_in_an_expression_stays_text() {
     assert!(lengths[1].contains("some ! (_)") && lengths[2].contains("some ! (_)"));
 }
 
-/// As for items: the first `mod` line counts, and the call says that another one has another type.
 #[test]
-fn a_file_of_two_targets_says_where_types_differ() {
+fn a_file_of_two_targets_has_the_types_of_each() {
     let byte = |ty: &str| format!("macro_rules! byte {{ () => {{ {ty} }} }}\nmod shared;\n");
     let files = [
         ("lib.rs", byte("u8")),
@@ -286,11 +285,13 @@ fn a_file_of_two_targets_says_where_types_differ() {
     ];
     let files = files.each_ref().map(|(name, text)| (*name, text.as_str()));
     let graph = parse("2021", &files).expect("parses");
-    let [call] = graph.macro_calls() else {
-        panic!("one call");
-    };
-    assert_eq!(call.outcome, CallOutcome::ExpandedForFirstMount);
-    assert_eq!(call.made_text.as_deref(), Some("u8"));
+    let calls = graph.macro_calls().iter();
+    let mut made: Vec<_> = calls
+        .map(|call| (&call.outcome, call.made_text.as_deref()))
+        .collect();
+    made.sort_by_key(|(_, text)| *text);
+    let expanded = |text| (&CallOutcome::Expanded, Some(text));
+    assert_eq!(made, [expanded("u16"), expanded("u8")]);
 }
 
 /// The conditions of the item and of the field are those of the call: a test sees its own definition.

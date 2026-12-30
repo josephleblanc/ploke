@@ -16,6 +16,7 @@ mod item_text;
 pub mod macro_calls;
 pub mod neighbors;
 pub mod observability;
+pub mod one_text;
 pub mod package_links;
 mod query;
 mod result;

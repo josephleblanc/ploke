@@ -30,7 +30,8 @@ use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::attribute_processing::{
-    extract_cfg_strings, is_unclear, possible_macros, refused_derive, should_include_item,
+    decided_attributes, extract_cfg_strings, is_unclear, possible_macros, refused_derive,
+    should_include_item,
 };
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
@@ -103,6 +104,8 @@ pub struct VisitorState {
     pub(super) new_words: NewWords,
     /// What the conditions of `rustversion` in the text say.
     pub(super) decided: Decided,
+    /// The attributes that it leaves on an item, by their place among those of the item.
+    pub(crate) inert: Vec<(AnyNodeId, usize)>,
 }
 
 impl VisitorState {
@@ -198,6 +201,7 @@ impl VisitorState {
             type_owner: None,
             new_words: NewWords::default(),
             decided: Decided::default(),
+            inert: Vec::new(),
         }
     }
 
@@ -248,8 +252,13 @@ impl VisitorState {
         };
         let (path_start, place, parent) = match &kind {
             CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
-            CallKind::Attribute { path_start, on } => {
-                let place = CallPlace::Attribute { owner, on: *on };
+            CallKind::Attribute {
+                path_start,
+                on,
+                index,
+            } => {
+                let (on, index) = (*on, *index);
+                let place = CallPlace::Attribute { owner, on, index };
                 (*path_start, place, on.map(AnyNodeId::from))
             }
             CallKind::WrongDerive(on) => {
@@ -324,11 +333,14 @@ impl VisitorState {
             self.refuse_derive(Some(on), attributes, block);
         }
         let cfgs = [block, &extract_cfg_strings(attributes)].concat();
+        let inert = decided_attributes(attributes, &self.decided).into_iter();
+        self.inert.extend(inert.map(|index| (on.into(), index)));
         let paths: Vec<_> = possible_macros(attributes, &self.decided).collect();
         for path in paths {
             let kind = CallKind::Attribute {
                 path_start: path.bytes.start,
                 on: Some(on),
+                index: path.index,
             };
             self.record_macro_call(path.names, cfgs.clone(), path.bytes, kind);
         }
