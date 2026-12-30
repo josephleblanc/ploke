@@ -30,7 +30,28 @@ pub(super) fn read(
     let path = from.parent().unwrap_or(from).join(path);
     let text = std::fs::read_to_string(&path)
         .map_err(|error| CallGap::Include(format!("`{}`: {error}", path.display())))?;
+    if let Ok(file) = syn::parse_file(&text)
+        && let Some(module) = module_file(&file.items)
+    {
+        // Rust looks for it beside the included file, and ploke would look beside the one with the call.
+        let reason = format!(
+            "`{}` has `mod {module};`, which is not followed there",
+            path.display()
+        );
+        return Err(CallGap::Include(reason));
+    }
     Ok((path, text))
+}
+
+/// The first module whose text is in a file of its own.
+fn module_file(items: &[syn::Item]) -> Option<&syn::Ident> {
+    items.iter().find_map(|item| match item {
+        syn::Item::Mod(module) => match &module.content {
+            Some((_, items)) => module_file(items),
+            None => Some(&module.ident),
+        },
+        _ => None,
+    })
 }
 
 fn with_comma(input: syn::parse::ParseStream) -> syn::Result<syn::Expr> {

@@ -388,7 +388,8 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
              macro_rules! brings { ($file:literal) => { include! { $file } } }\n\
              pub mod a { include!(\"parts/first.rs\"); }\nstd::include!(\"parts/second.in\",);\n\
              brings! { \"parts/third.rs\" }\nlater! {}\n\
-             include!(\"parts/none.rs\");\ninclude!(concat!(env!(\"NOBODY\"), \"/x.rs\"));\ninclude!(\"../value.rs\");\n",
+             include!(\"parts/none.rs\");\ninclude!(concat!(env!(\"NOBODY\"), \"/x.rs\"));\ninclude!(\"../value.rs\");\n\
+             include!(\"../deep.rs\");\n",
         ),
         (
             "src/parts/first.rs",
@@ -404,6 +405,9 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
         ),
         ("src/parts/third.rs", "pub fn third() {}\n"),
         ("value.rs", "[1, 2]\n"),
+        // Rust would read `outer/beside.rs`.
+        ("deep.rs", "pub mod outer { pub mod beside; }\n"),
+        ("src/outer/beside.rs", "pub fn wrong() {}\n"),
     ];
     for edition in ["2015", "2021"] {
         let package = Package::new(edition, &files);
@@ -435,9 +439,10 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
                 _ => None,
             });
         let gaps: Vec<_> = gaps.sorted().collect();
-        let [missing, unknown, value] = &gaps[..] else {
+        let [deep, missing, unknown, value] = &gaps[..] else {
             panic!("{edition}: {gaps:?}");
         };
+        assert!(deep.contains("has `mod beside;`"), "{deep}");
         assert!(missing.contains("parts/none.rs"), "{missing}");
         assert!(
             unknown.contains("cannot work out `env ! (\"NOBODY\")`"),
