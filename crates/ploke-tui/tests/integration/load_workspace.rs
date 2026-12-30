@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use cozo::DataValue;
 use ploke_core::{ArcStr, RetrievalScope};
-use ploke_db::Database;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::observability::{ObservabilityStore, ToolCallReq, Validity};
+use ploke_db::{Database, NodeType, search_similar, to_uuid};
 use ploke_tui::app::commands::parser::LoadKind;
 use ploke_tui::app_state::commands::{LoadCmd, WorkspaceCmd};
 use ploke_tui::app_state::events::SystemEvent;
@@ -146,7 +146,8 @@ async fn load_crate(indexed: &Indexed, entry: &WorkspaceRegistryEntry, name: &st
 /// embedder writes the same row again.
 fn tables(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
     let names = db.relations_vec().expect("tables").into_iter();
-    let names = names.filter(|name| !name.contains(':'));
+    // A vector index has tables of its own, which follow from the embeddings and are in no file.
+    let names = names.filter(|name| !name.contains(':') && !name.contains("_distinct"));
     let tables = db.export_relations(names).expect("rows");
     let show = |(name, table): (String, cozo::NamedRows)| {
         let times = name != "embedding_set";
@@ -162,7 +163,11 @@ fn tables(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
 
 async fn saved_tables(entry: &WorkspaceRegistryEntry) -> BTreeMap<String, BTreeSet<String>> {
     let saved = Database::create_new_backup_default(&entry.snapshot_file).await;
-    tables(&saved.expect("the saved database"))
+    let saved = saved.expect("the saved database");
+    let mut names = saved.relations_vec().expect("tables").into_iter();
+    let index = names.find(|name| name.contains("_distinct") || name.contains(':'));
+    assert_eq!(index, None, "a vector index was saved");
+    tables(&saved)
 }
 
 #[track_caller]
@@ -228,6 +233,56 @@ fn vectors(indexed: &Indexed) -> BTreeSet<String> {
     let script = format!("?[id] := *{} {{ node_id: id @ 'NOW' }}", set.rel_name);
     let found = db.raw_query(&script).expect("vectors").rows;
     found.iter().map(|row| format!("{row:?}")).collect()
+}
+
+/// Fails unless search by meaning finds every item that has a vector, by its code, and nothing else.
+async fn assert_found_by_meaning(label: &str, indexed: &Indexed) {
+    let db = &indexed.state.db;
+    let set = db.with_active_set(|set| set.clone()).expect("a set");
+    let script = format!(
+        "?[id, vector] := *{} {{ node_id: id, vector @ 'NOW' }}",
+        set.rel_name
+    );
+    let rows = db.raw_query(&script).expect("vectors").rows;
+    assert!(!rows.is_empty(), "{label}: no vectors");
+    let script = |ty: NodeType| format!("?[id] := *{} {{ id @ 'NOW' }}", ty.relation_str());
+    let kinds = NodeType::primary_nodes().into_iter().map(script);
+    let present: BTreeSet<_> = kinds
+        .flat_map(|script| db.raw_query(&script).expect("items").rows)
+        .map(|row| to_uuid(&row[0]).expect("an ID"))
+        .collect();
+    let ids: BTreeSet<_> = rows
+        .iter()
+        .map(|row| to_uuid(&row[0]).expect("an ID"))
+        .collect();
+    let mut found = BTreeSet::new();
+    for row in &rows {
+        let DataValue::Vec(cozo::Vector::F32(vector)) = &row[1] else {
+            panic!("{label}: not a vector: {row:?}");
+        };
+        let vector = vector.to_vec();
+        for kind in NodeType::primary_nodes() {
+            let everywhere = RetrievalScope::LoadedWorkspace;
+            let hits = search_similar(db, vector.clone(), 100, 200, everywhere, kind);
+            found.extend(hits.expect("search").into_iter().map(|hit| hit.id));
+        }
+    }
+    let expected: BTreeSet<_> = ids.intersection(&present).copied().collect();
+    assert_eq!(
+        ids.difference(&present).count(),
+        0,
+        "{label}: vectors without items"
+    );
+    assert_eq!(found, expected, "{label}");
+}
+
+/// How many names lead to an item of another package, and how many do not.
+fn links(indexed: &Indexed) -> [usize; 2] {
+    ["outside_link", "outside_gap"].map(|table| {
+        let script = format!("?[source_id] := *{table} {{ source_id @ 'NOW' }}");
+        let found = indexed.state.db.raw_query(&script);
+        found.expect(table).rows.len()
+    })
 }
 
 fn has_vector_index(indexed: &Indexed) -> bool {
@@ -329,6 +384,7 @@ async fn a_workspace_is_loaded_over_itself_and_over_another() {
         assert_answers(label, &asking, saved, item).await;
         assert!(words(&asking, gone).await.is_empty(), "{label}: {gone}");
         assert!(has_vector_index(&user), "{label}: no vector index");
+        assert_found_by_meaning(label, &user).await;
     }
 }
 
@@ -409,6 +465,7 @@ async fn a_load_that_fails_changes_nothing() {
     let root = lamps.state.system.loaded_workspace_root_for_test().await;
     assert_eq!(root, Some(lamps.root()));
     assert_answers("after all", &lamps, &lamps, GLOW).await;
+    assert_found_by_meaning("after all", &lamps).await;
 }
 
 #[tokio::test]
@@ -456,6 +513,7 @@ async fn a_package_is_searched_and_saved_without_the_one_indexed_before() {
     assert!(method(&lamps, "Lamp", "glow").await.is_err());
     assert!(!vectors(&alone).is_empty());
     assert_eq!(vectors(&session), vectors(&alone));
+    assert_found_by_meaning("indexed", &session).await;
     assert_same_rows("indexed", &session.state.db, &alone.state.db);
     let entry = registry.save(&session).await;
 
@@ -472,6 +530,7 @@ async fn a_package_is_searched_and_saved_without_the_one_indexed_before() {
     let fresh = lamps.with_new_state();
     fresh.index(true).await;
     assert_eq!(vectors(&lamps), vectors(&fresh));
+    assert_found_by_meaning("back again", &lamps).await;
     assert_same_rows("back again", &lamps.state.db, &fresh.state.db);
     let entry = registry.save(&lamps).await;
     let loaded = lamps.with_new_state();
@@ -513,12 +572,17 @@ async fn members_come_and_go_after_another_package() {
     let root = workspace.root();
     let manifest = "[workspace]\nmembers = [\"desk\", \"shelf\"]\nresolver = \"2\"\n";
     std::fs::write(root.join("Cargo.toml"), manifest).expect("the manifest");
-    for name in ["desk", "shelf"] {
+    let needs = "[dependencies]\nshelf = { path = \"../shelf\" }\n";
+    for (name, needs, uses) in [
+        ("desk", needs, "use shelf::shelf_made;\n"),
+        ("shelf", "", ""),
+    ] {
         std::fs::create_dir_all(root.join(name).join("src")).expect("a folder");
-        let manifest =
-            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{needs}"
+        );
         std::fs::write(root.join(name).join("Cargo.toml"), manifest).expect("a manifest");
-        let source = format!("pub fn {name}_made() {{}}\n");
+        let source = format!("{uses}pub fn {name}_made() {{}}\n");
         std::fs::write(root.join(name).join("src/lib.rs"), source).expect("a source");
     }
     let alone = workspace.with_new_state();
@@ -537,6 +601,7 @@ async fn members_come_and_go_after_another_package() {
         BTreeSet::from_iter(roots.await)
     };
     let [desk, shelf] = ["desk", "shelf"].map(|name| root.join(name));
+    assert_eq!(links(&session), [1, 0], "to `shelf_made`");
 
     let remove = WorkspaceCmd::WorkspaceRemove {
         crate_ref: "shelf".to_string(),
@@ -548,6 +613,9 @@ async fn members_come_and_go_after_another_package() {
         seen.text
     );
     assert_eq!(members(&session).await, BTreeSet::from([desk.clone()]));
+    assert_eq!(links(&session), [0, 1], "`shelf` is gone");
+    assert_eq!(vectors(&session).len(), 1);
+    assert_found_by_meaning("removed", &session).await;
     let loaded = workspace.with_new_state();
     let seen = load(&loaded, &registry.entry(&session)).await;
     assert_eq!(seen.done, Some(true), "{}", seen.text);
@@ -566,6 +634,9 @@ async fn members_come_and_go_after_another_package() {
         seen.text
     );
     assert_eq!(members(&session).await, BTreeSet::from([desk, shelf]));
+    assert_eq!(links(&session), [1, 0], "`shelf` is back");
+    assert_eq!(vectors(&session), vectors(&alone));
+    assert_found_by_meaning("loaded again", &session).await;
     let left_out = session.state.db.members_left_out(&root).expect("a list");
     assert_eq!(left_out, Some(Vec::new()));
     let loaded = workspace.with_new_state();
