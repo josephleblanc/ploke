@@ -500,7 +500,6 @@ impl Database {
             "type_relation",
             TypeUserSchema::RELATION,
             "outside_link",
-            "outside_source",
             "outside_user",
         ];
         let needed = needed.into_iter();
@@ -514,6 +513,7 @@ impl Database {
 
     /// Returns resolved definition targets reachable through an owner's root
     /// type uses, structural containment closure, and terminal type relations.
+    /// They can be in other packages.
     pub fn type_targets_reachable_from_owner(
         &self,
         owner_id: Uuid,
@@ -617,7 +617,8 @@ impl Database {
         let mut used = targets.clone();
         for owner in owners {
             let targets = reach.targets(owner)?;
-            used.extend(targets.iter().map(|target| target.path.target_id));
+            let targets = targets.iter().filter(|target| !target.is_outside);
+            used.extend(targets.map(|target| target.path.target_id));
         }
         reach.load_users(used)?;
 
@@ -693,7 +694,10 @@ impl Database {
             );
         }
 
-        for OwnerTarget { path: target, role } in reach.targets(owner_id)? {
+        for OwnerTarget {
+            path: target, role, ..
+        } in reach.targets(owner_id)?
+        {
             // What an alias stands for, and not its bounds.
             let relation = if role == TypeUseRole::TypeAliasTarget {
                 if self.is_const_generic_alias(owner_id)? {
@@ -862,8 +866,13 @@ impl Database {
                 options,
             );
 
-            for OwnerTarget { path: target, .. } in reach.targets(user.owner_id)? {
-                if target.relation_kind == TypeRelationKind::Ordinary {
+            for OwnerTarget {
+                path: target,
+                is_outside,
+                ..
+            } in reach.targets(user.owner_id)?
+            {
+                if target.relation_kind == TypeRelationKind::Ordinary && !is_outside {
                     self.insert_type_context_candidate(
                         candidates,
                         target.target_id,
@@ -972,13 +981,14 @@ impl Database {
     }
 }
 
-/// The owners that lead to the same targets as `owner_id`.
+/// The owners that lead to the same targets as `owner_id`, all in one package: a type that all packages share has hundreds
+/// of users, and they have little to do with each other.
 fn related_owners(reach: &mut TypeReach, owner_id: Uuid) -> Result<Vec<TypeRelatedOwner>, DbError> {
     let targets = reach.targets(owner_id)?;
     let mut related = BTreeSet::new();
-    for OwnerTarget { path: target, .. } in &targets {
+    for OwnerTarget { path: target, .. } in targets.iter().filter(|target| !target.is_outside) {
         for other in reach.users(target.target_id)? {
-            if other.owner_id != owner_id {
+            if other.owner_id != owner_id && !other.is_outside {
                 related.insert((
                     target.depth + other.depth,
                     other.depth,

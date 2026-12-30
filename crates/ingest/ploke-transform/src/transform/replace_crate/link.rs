@@ -11,13 +11,13 @@ use std::collections::HashMap;
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema, OutsideSourceSchema,
+    OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
 pub(super) const LINK_TABLES: [&str; 3] = [
     OutsideLinkSchema::SCHEMA.relation,
-    OutsideSourceSchema::SCHEMA.relation,
+    OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
 ];
 
@@ -147,6 +147,7 @@ fn link_crate(
     }
     for (source, (kind, paths)) in sources {
         let wanted = Wanted::of(&kind)?;
+        let way_back = |item| vec![uuid_value(user), uuid_value(item), uuid_value(source)];
         let mut lookup = Lookup {
             db,
             packages,
@@ -159,15 +160,7 @@ fn link_crate(
         {
             Ok(found) => {
                 for item in found {
-                    if !matches!(wanted, Wanted::Anything) {
-                        let row = vec![
-                            uuid_value(user),
-                            uuid_value(item.id),
-                            uuid_value(source),
-                            kind.as_str().into(),
-                        ];
-                        add(OutsideSourceSchema::SCHEMA.relation, row, 3);
-                    }
+                    add(OutsideUserSchema::SCHEMA.relation, way_back(item.id), 3);
                     let row = vec![
                         uuid_value(source),
                         uuid_value(item.id),
@@ -179,6 +172,9 @@ fn link_crate(
             }
             Err(gap) => {
                 let (cause, detail, reached) = gap.columns();
+                if let Some(item) = reached {
+                    add(OutsideUserSchema::SCHEMA.relation, way_back(item), 3);
+                }
                 let row = vec![
                     uuid_value(source),
                     cause.into(),

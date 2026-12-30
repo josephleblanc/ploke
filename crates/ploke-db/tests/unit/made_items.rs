@@ -216,4 +216,8 @@ fn a_call_in_a_type_hides_no_item() {
     let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
     let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
     assert_eq!(inside, found);
+    let root = db.raw_query("?[id] := *module{ id @ 'NOW' }");
+    let root = ploke_db::to_uuid(&root.expect("a result").rows[0][0]).expect("an ID");
+    let inside = ploke_db::macro_calls::gaps_in(&db, root).expect("gaps");
+    assert_eq!(inside, found);
 }

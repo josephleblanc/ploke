@@ -333,16 +333,21 @@ async fn a_library_gets_another_name() {
     let session = Session::new().await;
     session.edit("room/src/lib.rs", "lamps::", "light::");
     session.check("a name that nobody has").await;
+    let links = || {
+        let script = "?[count(source)] := *crate_context { name: 'room', id: crate @ 'NOW' },
+            *struct { name: 'Lamp', id: target @ 'NOW' },
+            *outside_user { crate_id: crate, target_id: target, source_id: source @ 'NOW' }";
+        let found = session.app.state.db.raw_query(script).expect("links").rows;
+        found[0][0].get_int().expect("a count")
+    };
+    assert_eq!(links(), 0);
     session.edit(
         "lamps/Cargo.toml",
         "[dependencies]",
         "[lib]\nname = \"light\"\n[dependencies]",
     );
     session.check("the library has it").await;
-    let links = "?[count(source)] := *crate_context { name: 'lamps', id: crate @ 'NOW' },
-        *outside_source { crate_id: crate, source_id: source @ 'NOW' }";
-    let found = session.app.state.db.raw_query(links).expect("links").rows;
-    assert_ne!(found[0][0].get_int(), Some(0));
+    assert_ne!(links(), 0);
     session.edit("lamps/Cargo.toml", "name = \"light\"\n", "");
     session.edit("room/src/lib.rs", "light::", "lamps::");
     session.check("undone").await;

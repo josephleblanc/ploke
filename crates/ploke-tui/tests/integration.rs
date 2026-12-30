@@ -55,6 +55,9 @@ mod every_item_shown;
 
 #[path = "integration/file_changed_outside.rs"]
 mod file_changed_outside;
+#[path = "integration/links_in_tools.rs"]
+mod links_in_tools;
+
 #[path = "integration/macros_in_tools.rs"]
 mod macros_in_tools;
 #[path = "integration/rescan_equals_index.rs"]
