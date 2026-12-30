@@ -296,6 +296,8 @@ pub struct Closure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
+    /// Whether `impl` or another call stands in the brackets. If not, a macro that makes no impl itself passes none on.
+    pub has_impl: bool,
     pub made: Expanded,
 }
 

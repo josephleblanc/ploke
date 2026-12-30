@@ -408,7 +408,7 @@ struct Search<'q> {
     /// Whether an impl of the package for a trait of another one has such a method, and the trait may be in scope under
     /// another name.
     can_be_foreign: bool,
-    /// A macro call that can make a method.
+    /// Why there can be a method that has no node.
     unread: Option<Doubt>,
     has_std_types: bool,
     /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
@@ -1018,12 +1018,11 @@ impl<'a> Impls<'a> {
     /// The answer if the name alone gives it.
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
         let name = search.name;
-        if self.local_methods.contains(name) {
-            let doubt = Doubt::Local(name.to_string());
+        if let Some(doubt) = self.in_code.named(name) {
             return Some(Answer::new(Candidates::default(), vec![doubt]));
         }
 
-        search.unread = self.unread.calls.first().map(|call| Doubt::Macro(*call));
+        search.unread = self.without_node();
         search.can_be_foreign = self.methods.has_foreign(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
@@ -1155,7 +1154,10 @@ impl<'a> Impls<'a> {
                 return Ok(Some(Answer::All(Candidates::outside())));
             }
             let are_listed = !search.because.iter().any(|doubt| {
-                matches!(doubt, Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_))
+                matches!(
+                    doubt,
+                    Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_) | Doubt::Within(_)
+                )
             });
             sure.append(&mut search.maybe);
             let mut found = Candidates::of(sure);
@@ -1681,7 +1683,8 @@ impl<'a> Impls<'a> {
         let derives = derives.filter(|(item, _)| is_about(item));
         let derives = derives.flat_map(|(_, calls)| calls);
         let calls = self.unread.calls.iter().chain(derives).min();
-        calls.copied().map(Doubt::Macro).into_iter().for_each(add);
+        let calls = calls.copied().map(Doubt::Macro).into_iter();
+        calls.chain(self.in_code.of_trait()).for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
                 let node = self.links.trait_nodes[id];
