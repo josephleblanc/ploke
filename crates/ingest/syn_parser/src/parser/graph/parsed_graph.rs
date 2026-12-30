@@ -1,10 +1,10 @@
 #[cfg(feature = "validate")]
 use crate::parser::diagnostics::emit_json_diagnostic;
 use crate::{
-    discovery::{DependencyMap as _, TargetKind},
+    discovery::{BuildScript, DependencyMap as _, ScriptDoubt, TargetKind},
     error::PartialSuccess,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
-    parser::nodes::AnyTypeId,
+    parser::nodes::{AnyTypeId, CallGap, CallOutcome, MacroCall},
     resolve::{
         PruningResult, TreeRelation,
         module_files::ModuleFiles,
@@ -47,7 +47,8 @@ pub struct ParsedCodeGraph {
     pub graph: CodeGraph,
     /// Crate Context for target crate, such as name, dependencies, etc.
     pub crate_context: Option<CrateContext>,
-    /// `cfg` names on items that only the package's build script could decide. They count as unset.
+    /// `cfg` names on items that only the package's build script could decide, if its result is not known. They
+    /// count as unset. See [`Self::build_script_problem`].
     pub undecided_cfgs: BTreeSet<String>,
     /// Files that do not parse, with the error. It counts for the targets that use the file.
     #[serde(skip)]
@@ -199,6 +200,39 @@ impl ParsedCodeGraph {
             undecided_cfgs: BTreeSet::new(),
             unparsed_files: BTreeMap::new(),
             skipped_targets: Vec::new(),
+        }
+    }
+
+    /// What the user should know about the build script of the package: that its result is missing and something
+    /// needs it, or that it has changed since it ran. With what to do about it.
+    pub fn build_script_problem(&self) -> Option<String> {
+        let context = self.crate_context.as_ref()?;
+        let name = &context.name;
+        match context.build_script.as_ref()? {
+            BuildScript::Gap(gap) => {
+                let calls = self.graph.macro_calls.iter();
+                let is_by_script = |call: &&MacroCall| {
+                    matches!(call.outcome, CallOutcome::Gap(CallGap::BuildScript(_)))
+                };
+                let files = calls.filter(is_by_script).count();
+                let names = self.undecided_cfgs.iter().map(|name| format!("`{name}`"));
+                let names = names.collect::<Vec<_>>().join(", ");
+                let missing = match (names.is_empty(), files) {
+                    (true, 0) => return None,
+                    (false, 0) => format!("These conditions count as not set: {names}"),
+                    (true, _) => format!("Files that it writes are missing: {files}"),
+                    (false, _) => format!(
+                        "These conditions count as not set: {names}. Files that it writes are missing: {files}"
+                    ),
+                };
+                Some(format!("`{name}`: {gap}. {missing}"))
+            }
+            BuildScript::Ran(run) => match &run.doubt {
+                Some(doubt @ ScriptDoubt::ScriptChanged(_)) => Some(format!(
+                    "`{name}`: {doubt}. What it gave then still counts. `cargo check` runs it again"
+                )),
+                _ => None,
+            },
         }
     }
 

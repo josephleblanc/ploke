@@ -17,7 +17,7 @@ pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment};
 pub use rules::Rules;
 pub use structural::{MbeError, StructuralItem, collect_structural_items, parse_expanded_items};
-pub use tokens::{Bracket, Mark, Origin, PackageIndex, Restated, Token, TokenKind, Tokens};
+pub use tokens::{Bracket, Mark, Origin, PackageIndex, Piece, Restated, Token, TokenKind, Tokens};
 
 #[cfg(test)]
 mod tests {

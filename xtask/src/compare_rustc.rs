@@ -1,7 +1,8 @@
 //! `cargo xtask compare-rustc`: which items of a crate ploke has, compared with rustc.
 //!
 //! What rustc sees was saved once for each pinned crate, after macro expansion and `cfg`, with the
-//! package's default features. So comparing compiles nothing. `--record` makes the saved lists.
+//! package's default features. `--record` makes the saved lists. Comparing compiles nothing, but a package with a
+//! build script is checked once by Cargo, in `target/compare-rustc`: ploke reads what the script told Cargo.
 //!
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
@@ -79,7 +80,7 @@ fn compare_all() -> Result<(), XtaskError> {
     for package in pinned_packages()? {
         let (rustc, ploke) = (
             saved_items(&package)?,
-            ploke_items(&package_dir(&package)?)?,
+            ploke_items(&built_package(&package)?)?,
         );
         let differs = differing(&rustc, &ploke).len();
         let (rustc, ploke) = (by_name(&rustc), by_name(&ploke));
@@ -100,7 +101,10 @@ fn compare_all() -> Result<(), XtaskError> {
 }
 
 fn list_differences(package: &str) -> Result<(), XtaskError> {
-    let (rustc, ploke) = (saved_items(package)?, ploke_items(&package_dir(package)?)?);
+    let (rustc, ploke) = (
+        saved_items(package)?,
+        ploke_items(&built_package(package)?)?,
+    );
     let (rustc, ploke) = (by_name(&rustc), by_name(&ploke));
     for (sign, items) in [
         ("missing", minus(&rustc, &ploke)),
@@ -124,7 +128,7 @@ fn chosen(packages: &[&str]) -> Result<Vec<String>, XtaskError> {
 fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
     let mut counts = Vec::new();
     for package in chosen(packages)? {
-        let (_, ploke) = ploke_package(&package_dir(&package)?)?;
+        let (_, ploke) = ploke_package(&built_package(&package)?)?;
         let found = links::compare(&links::saved(&package)?, &ploke);
         let show = |name: &Name| match name {
             Name::Import { module, name } => format!("use\t{module}\t{name}"),
@@ -166,7 +170,7 @@ fn list_signatures(packages: &[&str]) -> Result<(), XtaskError> {
     for package in chosen(packages)? {
         let (rustc, ploke) = (
             saved_items(&package)?,
-            ploke_items(&package_dir(&package)?)?,
+            ploke_items(&built_package(&package)?)?,
         );
         for (item, left, right) in differing(&rustc, &ploke) {
             let (left, right) = (parts_of(&left), parts_of(&right));
@@ -293,17 +297,7 @@ fn saved_items(package: &str) -> Result<Items, XtaskError> {
 /// Asks rustc for the expanded source of a package and saves its items.
 fn record(package: &str) -> Result<(), XtaskError> {
     let work = tempfile::tempdir().map_err(|e| failed("temporary folder", e))?;
-    let copy = work.path().join(package);
-    let source = package_dir(package)?;
-    let copied = Command::new("cp").arg("-r").args([&source, &copy]).status();
-    if !copied.map_err(|e| failed("cp", e))?.success() {
-        return Err(failed(source.display(), "could not be copied"));
-    }
-    let manifest = copy.join("Cargo.toml");
-    let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
-    let text = without_test_packages(&text).map_err(|e| failed(manifest.display(), e))?;
-    std::fs::write(&manifest, text).map_err(|e| failed(manifest.display(), e))?;
-    let _ = std::fs::remove_file(copy.join("Cargo.lock"));
+    let copy = copy_package(package, work.path())?;
 
     // `-Zunpretty` needs a nightly compiler, or a variable that makes this one act as one. Build
     // scripts look for that and set other `cfg`s, so only the call that prints may have it.
@@ -361,6 +355,51 @@ fn record(package: &str) -> Result<(), XtaskError> {
         return Err(failed(package, "rustc did not print its tree of items"));
     }
     Ok(())
+}
+
+/// A copy of a package in this folder that Cargo can build by itself.
+fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
+    let copy = folder.join(package);
+    let source = package_dir(package)?;
+    let copied = Command::new("cp").arg("-r").args([&source, &copy]).status();
+    if !copied.map_err(|e| failed("cp", e))?.success() {
+        return Err(failed(source.display(), "could not be copied"));
+    }
+    let manifest = copy.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
+    let text = without_test_packages(&text).map_err(|e| failed(manifest.display(), e))?;
+    std::fs::write(&manifest, text).map_err(|e| failed(manifest.display(), e))?;
+    let _ = std::fs::remove_file(copy.join("Cargo.lock"));
+    Ok(copy)
+}
+
+/// The source of a package. If it has a build script, a copy that Cargo has checked, so that the result of the
+/// script is saved. It is made once.
+fn built_package(package: &str) -> Result<PathBuf, XtaskError> {
+    let source = package_dir(package)?;
+    if !source.join("build.rs").is_file() {
+        return Ok(source);
+    }
+    let folder = Path::new("target/compare-rustc");
+    let folder = std::path::absolute(folder).map_err(|e| failed(folder.display(), e))?;
+    let copy = folder.join(package);
+    if copy.join("target").is_dir() {
+        return Ok(copy);
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
+    let _ = std::fs::remove_dir_all(&copy);
+    copy_package(package, &folder)?;
+    let checked = Command::new("cargo")
+        .args(["check", "--lib"])
+        .current_dir(&copy)
+        .env_remove("RUSTC_BOOTSTRAP")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .map_err(|e| failed("cargo", e))?;
+    if !checked.status.success() {
+        return Err(failed(package, String::from_utf8_lossy(&checked.stderr)));
+    }
+    Ok(copy)
 }
 
 /// The manifest without the packages that only tests use, which would have to be downloaded.

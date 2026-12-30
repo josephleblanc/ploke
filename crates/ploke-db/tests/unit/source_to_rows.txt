@@ -238,8 +238,6 @@ type_relation: relation_kind="Trait" source_id=Form source_kind="TraitRefId" tar
 type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_use: id=AssociatedTypeBound of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="AssociatedTypeBound" root_type_id=Copy
 type_use: id=ConstParamType of Lamp@lib:9.N is_tilde_const=false owner_id=Lamp@lib:9.N role="ConstParamType" root_type_id=usize
-type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
-type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
 type_use: id=ConstParamType of over@lib:54.W is_tilde_const=false owner_id=over@lib:54.W role="ConstParamType" root_type_id=usize
 type_use: id=ConstType of COUNT@lib:33 is_tilde_const=false owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
 type_use: id=ConstType of DARK@lib:50 is_tilde_const=false owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
@@ -301,12 +299,6 @@ type_use: id=TypeAliasTarget of Unit@lib:25 is_tilde_const=false owner_id=Unit@l
 type_use: id=WhereGenericParamBound of sell@lib:39.F is_tilde_const=false owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send
 type_use: id=WherePredicateBound of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 polarity="Positive" role="WherePredicateBound" root_type_id=Send
 type_use: id=WherePredicateSubject of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="WherePredicateSubject" root_type_id=F
-type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
-type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
-type_user: depth=1 owner_id=eq@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
-type_user: depth=1 owner_id=fmt@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
-type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
-type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
 type_user: depth=0 owner_id=Pair@shapes:13.1 role="FieldType" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=impl@lib:18 role="ImplSelf" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=impl@lib:23 role="ImplSelf" target_id=Lamp@lib:9 through=false
@@ -385,8 +377,8 @@ item_of_call: call_id=Debug@lib:10 item_id=fmt@lib:10 made_span=[140, 234]
 item_of_call: call_id=Debug@lib:10 item_id=impl@lib:10 made_span=[0, 236]
 item_of_call: call_id=PartialEq@lib:10 item_id=eq@lib:10 made_span=[148, 208]
 item_of_call: call_id=PartialEq@lib:10 item_id=impl@lib:10 made_span=[0, 210]
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" place="Items" span="Debug"
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" place="Items" span="PartialEq"
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 item_ids=[fmt@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" place="Items" span="Debug"
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 item_ids=[eq@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" place="Items" span="PartialEq"
 macro_call: id=byte@place:4 macro_id=byte@place:3 made_text="u8" outcome="Expanded" owner_id=Byte@place:4 path="byte" place="Type" span="byte!()" type_id=u8
 method: id=eq@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="eq" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
 method: id=fmt@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="fmt" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
@@ -419,6 +411,14 @@ type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId"
 type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=T source_kind="NamedTypeId" target_id=impl@lib:10.T target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=T source_kind="NamedTypeId" target_id=impl@lib:10.T target_kind="GenericParam"
+type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
+type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
+type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=1 owner_id=eq@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=fmt@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
+type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
 type_use: id=GenericBound of impl@lib:10 is_tilde_const=false owner_id=impl@lib:10 polarity="Positive" role="GenericBound" root_type_id=::core::cmp::PartialEq
 type_use: id=GenericBound of impl@lib:10 is_tilde_const=false owner_id=impl@lib:10 polarity="Positive" role="GenericBound" root_type_id=::core::fmt::Debug
 type_use: id=GenericBound of impl@lib:10 is_tilde_const=false owner_id=impl@lib:10 polarity="Positive" role="GenericBound" root_type_id=Clone
@@ -457,3 +457,4 @@ type_use_param_slot: param_index=0 type_use_id=MethodParam of eq@lib:10
 type_use_param_slot: param_index=0 type_use_id=MethodParam of fmt@lib:10
 type_use_param_slot: param_index=1 type_use_id=MethodParam of eq@lib:10
 type_use_param_slot: param_index=1 type_use_id=MethodParam of fmt@lib:10
+used_macro: call_ids=[byte@place:4] file_hash=some file_path="ROOT/src/odd/place.rs" macro_hash=some macro_id=byte@place:3 namespace=fixture_lamps package_root="ROOT"

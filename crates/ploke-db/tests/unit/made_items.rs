@@ -124,6 +124,42 @@ fn pages_have_made_and_written_items() {
     }
 }
 
+/// The indexer lists all items once, and then reads each batch by its IDs.
+#[test]
+fn made_items_wait_for_an_embedding_with_their_text() {
+    let (_folder, db, _file) = stored();
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    let pending = db.list_pending().expect("listed");
+    let batch = db.read_pending(&pending).expect("read").into_iter();
+    let functions = batch.filter(|part| part.ty == NodeType::Function);
+    let mut texts: Vec<(String, String)> = functions
+        .flat_map(|part| part.into_items())
+        .map(|item| match item {
+            ItemText::Made(item) => (item.name, item.text.split_whitespace().collect()),
+            ItemText::InFile(item) => (item.name, String::new()),
+        })
+        .collect();
+    texts.sort();
+    let made = |name: &str| format!("pubfn{name}(){{glow(stringify!({name}))}}");
+    let expected = [
+        ("desk", made("desk")),
+        ("floor", made("floor")),
+        ("wall", made("wall")),
+        // A file has its text
+        ("written", String::new()),
+    ];
+    assert_eq!(texts, expected.map(|(name, text)| (name.to_string(), text)));
+
+    let vector = vec![0.5; set.dims() as usize];
+    let vectors = pending.iter().map(|item| (item.id, vector.clone()));
+    db.update_embeddings_batch(vectors.collect())
+        .expect("embedded");
+    assert_eq!(db.list_pending().expect("listed"), []);
+    let left = db.read_pending(&pending).expect("read");
+    assert!(left.is_empty(), "embedded since they were listed: {left:?}");
+}
+
 /// Its text is the same for every type, so it would only be in the way of what is searched for.
 #[test]
 fn the_method_of_a_derive_is_stored_and_not_searched() {
@@ -157,4 +193,27 @@ fn the_method_of_a_derive_is_stored_and_not_searched() {
     assert_eq!(names, ["dim", "glow", "shine"]);
     // With the struct, the trait and the module of the file.
     assert_eq!(db.count_pending_embeddings().expect("a count"), 6);
+    // The same without the file, for the indexer and for the keyword index.
+    assert_eq!(db.list_pending().expect("listed").len(), 5);
+    let items = db.get_all_snippet_nodes().expect("items").into_iter();
+    let mut names: Vec<_> = items.map(|item| item.name().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["Lamp", "Shine", "dim", "glow", "shine"]);
+}
+
+#[test]
+fn a_call_in_a_type_hides_no_item() {
+    let source = "macro_rules! two { () => { 1 + 1 }; }\npub type Lost = two!();\n";
+    let (_folder, db, file) = stored_from(source);
+    let found = ploke_db::macro_calls::gaps(&db).expect("gaps");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].is_type);
+    let module = ["crate".to_string()];
+    let at = ploke_db::macro_calls::gaps_at(&db, &file, &module).expect("gaps");
+    assert_eq!(at, []);
+
+    let alias = db.raw_query("?[id] := *type_alias{ id @ 'NOW' }");
+    let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
+    let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
+    assert_eq!(inside, found);
 }

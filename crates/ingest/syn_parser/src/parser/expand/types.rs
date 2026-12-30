@@ -19,7 +19,7 @@ use std::sync::Arc;
 use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens as _;
 
-use super::{Call, Entry, MadeText, Site, Source};
+use super::{Call, Entry, MadeText, Site, Source, pieces_of};
 use crate::discovery::CrateContext;
 use crate::parser::nodes::{
     AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
@@ -196,6 +196,7 @@ impl VisitorState {
             path,
             place: CallPlace::Type { owner, made: None },
             derives_on: None,
+            written: Vec::new(),
             span,
             cfgs,
             outer,
@@ -217,6 +218,7 @@ impl VisitorState {
         let ty = read_type(&text).map_err(|error| CallGap::Type(error.to_string()))?;
         let call = &mut self.code_graph.macro_calls[index];
         call.made_text = Some(text.tokens.text().to_string());
+        call.written = pieces_of(&text);
         let CallPlace::Type { owner, .. } = call.place else {
             unreachable!("only calls in types get here");
         };

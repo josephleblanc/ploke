@@ -2,6 +2,7 @@ pub mod db_ext;
 pub mod debug;
 pub mod hnsw_ext;
 pub mod schema;
+pub(crate) mod vector_index;
 
 #[cfg(test)]
 mod test_utils {
