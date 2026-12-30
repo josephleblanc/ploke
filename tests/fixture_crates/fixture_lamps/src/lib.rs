@@ -54,3 +54,4 @@ pub trait Shade {
     #[must_use]
     fn over<L: Clone, const W: usize>(&self, light: L) -> [L; W];
 }
+use Mode::Off;

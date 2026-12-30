@@ -1,10 +1,10 @@
 use super::*;
 
 pub trait RelationIndexer {
-    fn relations_by_source(&self) -> &HashMap<AnyNodeId, Vec<usize>>;
-    fn relations_by_source_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>>;
-    fn relations_by_target(&self) -> &HashMap<AnyNodeId, Vec<usize>>;
-    fn relations_by_target_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>>;
+    fn relations_by_source(&self) -> &FxHashMap<AnyNodeId, Vec<usize>>;
+    fn relations_by_source_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>>;
+    fn relations_by_target(&self) -> &FxHashMap<AnyNodeId, Vec<usize>>;
+    fn relations_by_target_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>>;
     fn tree_relations(&self) -> &Vec<TreeRelation>;
     fn tree_relations_mut(&mut self) -> &mut Vec<TreeRelation>;
 

@@ -48,6 +48,7 @@ mod names;
 mod names_only;
 mod packages;
 mod scope;
+mod types;
 mod version;
 mod words;
 
@@ -60,6 +61,7 @@ pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
+pub(crate) use types::{Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -95,6 +97,13 @@ impl Source {
         }
     }
 
+    fn len(&self) -> usize {
+        match self {
+            Self::File(text) => text.len(),
+            Self::Made(made) => made.tokens.text().len(),
+        }
+    }
+
     /// What stands between the brackets of a call or a definition, as another macro takes it.
     fn tokens(&self, bytes: Range<usize>) -> Result<Tokens, proc_macro2::LexError> {
         match self {
@@ -108,6 +117,8 @@ impl Source {
 #[derive(Debug)]
 pub(crate) struct MadeText {
     pub(crate) call: MacroCallNodeId,
+    /// Its place in `CodeGraph::macro_calls`.
+    index: usize,
     tokens: Tokens,
     /// The text that has the call, and where in it, if another call made that.
     outer: Option<(Arc<MadeText>, Range<usize>)>,
@@ -178,6 +189,8 @@ pub(crate) struct Use {
 pub(crate) enum Entry {
     Step(Step),
     Call(Call),
+    /// Something with calls in its types. It comes after them.
+    Visit(Waiting),
     Derives(Derives),
 }
 
@@ -204,6 +217,8 @@ pub(crate) struct Call {
     /// The crate that `$crate` means, if the path starts with it.
     pub(crate) home: Option<Home>,
     pub(crate) in_extern_block: bool,
+    /// Whether it stands for a type.
+    pub(crate) is_type: bool,
     pub(crate) site: Site,
     pub(crate) builds: Builds,
 }
@@ -222,7 +237,7 @@ pub(crate) struct Derives {
 }
 
 /// What a visitor has to know to go on at a call.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Site {
     pub(crate) owner: MacroCallOwner,
     pub(crate) module_path: Vec<String>,
@@ -761,10 +776,13 @@ impl<'a> Expansion<'a> {
                 continue;
             }
             for entry in &self.steps[*file].left {
-                let Entry::Call(call) = entry else {
-                    continue;
+                let text = match entry {
+                    Entry::Call(call) if !call.is_type => call.source.text(call.argument.clone()),
+                    // The block of a const can have calls.
+                    Entry::Visit(waiting) => waiting.text(),
+                    _ => continue,
                 };
-                let words = words::words(call.source.text(call.argument.clone()));
+                let words = words::words(text);
                 for word in words.filter(|word| !word.is_called()) {
                     let files = self.words.entry(word.text.to_string()).or_default();
                     if files.last() != Some(file) {
@@ -805,7 +823,7 @@ impl<'a> Expansion<'a> {
         let steps = &mut self.steps[file];
         let left = steps.left.iter().rev().filter_map(|entry| match entry {
             Entry::Step(step) => Some(step),
-            Entry::Call(_) | Entry::Derives(_) => None,
+            Entry::Call(_) | Entry::Derives(_) | Entry::Visit(_) => None,
         });
         let mut module = mount.module.clone();
         self.names.add(Named::root(module.clone()));
@@ -1077,21 +1095,14 @@ impl<'a> Expansion<'a> {
             }
         }
         for (file, steps) in open.iter_mut().zip(self.steps) {
-            file.settle_places();
             let gap = match steps.has_walk {
                 true => CallGap::Circular,
                 false => CallGap::NotReached,
             };
-            for entry in steps.left {
-                let calls = match entry {
-                    Entry::Step(_) => continue,
-                    Entry::Call(call) => call.index..call.index + 1,
-                    Entry::Derives(derives) => derives.calls,
-                };
-                for call in calls {
-                    file.set_outcome(call, CallOutcome::Gap(gap.clone()));
-                }
-            }
+            let mut left = file.take_entries();
+            left.extend(steps.left);
+            file.visit_rest(left, self.rules.package, &gap);
+            file.settle_places();
         }
         let mut names = self.names;
         for walk in self.walks {
@@ -1228,6 +1239,13 @@ impl Walk {
             };
             let step = match entry {
                 Entry::Step(step) => Some(step),
+                // The macros of a dependency do not depend on its types.
+                Entry::Call(call) if call.is_type && rules.as_dependency.is_some() => None,
+                Entry::Visit(waiting) => {
+                    with_texts(|| file.visit_waiting(waiting, rules.package));
+                    steps.left.extend(file.take_entries().into_iter().rev());
+                    None
+                }
                 Entry::Derives(derives) => {
                     self.derives.push((self.module.clone(), derives));
                     None
@@ -1565,6 +1583,7 @@ impl Walk {
         }
         let text = MadeText {
             call: id,
+            index: call.index,
             tokens: made.tokens,
             outer,
             outermost,
@@ -1574,11 +1593,18 @@ impl Walk {
             included,
             is_derived: false,
         };
+        if call.is_type {
+            let made = file
+                .state
+                .add_made_type(call.index, Arc::new(text), call.site);
+            file.release_text();
+            return made;
+        }
         let place = MadePlace {
             owner: call.site.owner,
             in_extern_block: call.in_extern_block,
         };
-        visit_made(call.index, text, &call.site, place, file, rules)
+        visit_made(text, &call.site, place, file, rules)
     }
 }
 
@@ -1589,7 +1615,6 @@ fn argument_of(call: &Call) -> Result<Tokens, CallGap> {
 
 /// Visits what a call made, where the call stands.
 fn visit_made(
-    index: usize,
     text: MadeText,
     site: &Site,
     place: MadePlace,
@@ -1598,21 +1623,34 @@ fn visit_made(
 ) -> Result<(), CallGap> {
     let text = Arc::new(text);
     file.state.source = Source::Made(text.clone());
-    file.state.current_module_path = site.module_path.clone();
-    file.state.current_primary_defn_scope = site.scopes.clone();
-    file.state.current_scope_cfgs = site.scope_cfgs.clone();
-    file.state.restated.has_made = false;
+    file.stand_at(site.clone());
     let visited = visit_made_items(file, text.tokens.text(), place, rules.package);
-    file.release_text();
-    visited.map_err(|error| CallGap::Items(error.to_string()))?;
-    if file.state.restated.has_made {
-        let made = text.tokens.text().to_string();
-        let written = pieces_of(&text);
-        let recorded = &mut file.state.code_graph.macro_calls[index];
-        recorded.made_text = Some(made);
-        recorded.written = written;
+    if visited.is_ok() {
+        file.keep_made_text();
     }
-    Ok(())
+    file.release_text();
+    visited.map_err(|error| CallGap::Items(error.to_string()))
+}
+
+impl OpenFile {
+    /// Lets the visitor go on at this place.
+    fn stand_at(&mut self, site: Site) {
+        self.state.current_module_path = site.module_path;
+        self.state.current_primary_defn_scope = site.scopes;
+        self.state.current_scope_cfgs = site.scope_cfgs;
+        self.state.restated.has_made = false;
+    }
+
+    /// Keeps the text that a call made if an item that was just visited is not in the file.
+    fn keep_made_text(&mut self) {
+        if let Source::Made(made) = &self.state.source
+            && self.state.restated.has_made
+        {
+            let recorded = &mut self.state.code_graph.macro_calls[made.index];
+            recorded.made_text = Some(made.tokens.text().to_string());
+            recorded.written = pieces_of(made);
+        }
+    }
 }
 
 /// Expands one derive on an item.
@@ -1630,6 +1668,7 @@ fn expand_derive(
     let tokens = Tokens::made(&made).map_err(|error| CallGap::Derive(error.to_string()))?;
     let text = MadeText {
         call: file.state.code_graph.macro_calls[index].id,
+        index,
         tokens,
         outer: None,
         outermost: Arc::default(),
@@ -1643,7 +1682,7 @@ fn expand_derive(
         owner: derives.site.owner,
         in_extern_block: false,
     };
-    visit_made(index, text, &derives.site, place, file, rules)
+    visit_made(text, &derives.site, place, file, rules)
 }
 
 impl From<Elsewhere> for CallGap {

@@ -345,8 +345,10 @@ async fn d13_related_types() {
     note("D13.0 the app itself, all embedded", format!("{} related items shown; note {:?}", whole.len(), json["note"]));
     say("D13.0 related items in the app", !whole.is_empty(), format!("{} shown", whole.len()));
     let whole = user.related_from_new_service("hubword").await.expect("search");
-    let count = whole.iter().filter(|name| name.contains("user_")).count();
-    say("D13.1 limit", count == 30, format!("{count} functions of {} related items shown", whole.len() - 1));
+    // 30 functions and 30 structs have the type, and 48 is the limit: each place goes to an item that can be shown.
+    let count = |word: &str| whole.iter().filter(|name| name.contains(word)).count();
+    let (users, holders) = (count("::user_"), count("::Holder"));
+    say("D13.1 limit", users + holders == 48 && whole.len() == 49, format!("{users} functions and {holders} structs of {} related items shown", whole.len() - 1));
 
     // Nothing embedded: the service refuses while it indexes, and answers the search.
     let service = Embeddings::start().await;

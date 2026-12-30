@@ -6,7 +6,53 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 - Results, one line for each check: [`results.tsv`](tools/app-checks/results.tsv).
 - Those that need no save or second package are also ordinary tests: `crates/ploke-tui/tests/integration/made_items.rs` (11 tests, 6 ignored with the reason).
 
-## Results
+## Merged at `2fe536c83`, 2026-12-30 02:12
+
+253 of 261 are right, with two checks corrected and one message of the app repaired. As the checks were: 244.
+
+| | start | nomon | wren | merged |
+|---|---|---|---|---|
+| ok | 95 | 151 | 138 | 253 |
+| wrong | 166 | 110 | 123 | 8 |
+
+**No check that is right in nomon's or Wren's version is wrong in merged.** One check looked like that, and was outdated:
+
+- `D13.1` wanted all 30 functions with a type among the related items. 30 structs have it too and are shown now, and 48 is the limit. It wants 48 of these 60 now (21 functions and 27 structs). Wren's version shows 30, no structs, so it is wrong there now.
+- `D23` "told" wants the name of the macro with its `!`. Before, "what they make" passed for the macro `make`. For an attribute macro it wants the attribute, since that is what is not expanded. No older version told anything, so their results stay.
+
+Repaired: the message after indexing said "no `macro_rules!` with this name is in scope" and not which name (8 checks of D23). It names up to 3 macros for each reason: `gaps_note` in `ploke-tui/src/tools/macro_info.rs`.
+
+### Items that search by meaning loses after an edit (D18.2)
+
+New in merged, from lane `vectors`. The check is wrong in all versions, in nomon's for another reason: there, the unchanged item was found.
+After the edit of a macro in `lamps_pkg`, the unchanged function `desk` of the package `other` is not found by its own code. In one run where it was looked at, the written function `written` could not be reached either. Lookup and word search find `desk`. `/workspace status` says `fresh`.
+D18.2 depends on chance: wrong in 16 of 18 runs, right in the last full run. It counts as wrong.
+
+Cause: an old vector now leaves the index (`step_without_items` in `ploke-db/src/multi_embedding/vector_index.rs`). Cozo removes its links and does not join the vectors that hung on it (`hnsw_remove_vec`, with the remark "this still has some probability of disconnecting the graph"). A search starts at one vector and follows links, so it never comes to a part that is cut off. In the same session, dropping and making the index again brought `desk` back each time (4 of 4).
+
+Measured with Cozo alone, debug build, vectors of 64 numbers. Three edits, each replaces a third of the vectors:
+
+| Vectors | Not found after the edits | With `keep_pruned_connections: true` | Time to make the index, without and with |
+|---|---|---|---|
+| 20, random, 10 times | 20 of 200 | 0 | 0.11 s, 0.17 s |
+| 60, random, 10 times | 60 of 600 | 0 | 1.1 s, 3.1 s |
+| 300, random | 0 of 300 | 0 | 3.3 s, 39 s |
+| 300, in 10 groups | 142 of 300 | 0 | 2.3 s, 34 s |
+
+Not repaired: that setting costs 12 to 15 times the time at 300 vectors, and nothing was measured with real embeddings or in a release build. The other way is to make the index again after vectors were removed. That is for lane `vectors`.
+
+### Wrong in all versions
+
+| Checks | Fault |
+|---|---|
+| D4, 3 checks | Members written with `**` in the middle, `?` or `[ab]`: indexing fails with an error. Needs a dependency for globs (asked before) |
+| D10.1, 2 checks | Each `/index` adds a row to `embedding_set` (2 -> 3) |
+| D12, 2 checks | Docs of a crate (`//!`) and of an `impl` are not found by word |
+| D18.2 | Above |
+
+The results below, and the two sections on faults, are of the earlier state.
+
+## Results at the earlier state
 
 | | start `69c448be0` | nomon `796c51eca` | wren `789265879` | merged `49b44c4f9` |
 |---|---|---|---|---|

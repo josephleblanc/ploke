@@ -185,6 +185,7 @@ pub fn run_parse(
     run_parse_resolved(db, &resolved)
 }
 
+/// Like [`run_parse_with_packages`], without earlier scans.
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
@@ -192,7 +193,7 @@ pub fn run_parse_resolved(
     run_parse_with_packages(db, &KnownPackages::default(), resolved)
 }
 
-/// [`run_parse_resolved`] with what earlier scans have read of the packages that these depend on.
+/// `known`: what earlier scans have read of the packages that these depend on.
 #[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_with_packages(
     db: Arc<Database>,
