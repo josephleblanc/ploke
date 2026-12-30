@@ -461,6 +461,15 @@ fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
     path
 }
 
+/// A type of which nothing is known, or a reference to one. Each method with the name can be meant, whatever its impl asks. To
+/// ask that would go through all impls of each trait, for an answer that says no more.
+fn is_anything(own: &Ty) -> bool {
+    match own {
+        Ty::Reference(_, inner) => is_anything(inner),
+        own => matches!(own, Ty::Open(_)),
+    }
+}
+
 /// Whether a value of this type, or behind this reference, has no other type. Not so for `T`, `impl Shape` and `dyn Shape`.
 fn is_concrete(own: &Ty) -> bool {
     match own {
@@ -1426,7 +1435,11 @@ impl<'a> Impls<'a> {
                 let Some(mut doubts) = solver.equate(&receiver.replace(&put), own)? else {
                     return Ok(None);
                 };
-                let asks = def.asks.iter().map(|goal| goal.replace(&put)).collect();
+                let asks = def.asks.iter().map(|goal| goal.replace(&put));
+                let asks = match is_anything(own) {
+                    true => Vec::new(),
+                    false => asks.collect(),
+                };
                 match solver.prove(asks)? {
                     Eval::Yes => {}
                     Eval::No => return Ok(None),
@@ -1442,7 +1455,7 @@ impl<'a> Impls<'a> {
                     of_std: None,
                     runs: Runs::One(node.id()),
                     by: by.to_vec(),
-                    output: self.closed(solver, &output.replace(&put))?,
+                    output: self.output_for(solver, own, &output.replace(&put))?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }
@@ -1457,13 +1470,15 @@ impl<'a> Impls<'a> {
                 let Some(mut doubts) = solver.equate(receiver, own)? else {
                     return Ok(None);
                 };
-                match solver.prove(of.around)? {
-                    Eval::Yes => {}
-                    Eval::No => return Ok(None),
-                    Eval::Maybe(more) => doubts.extend(more),
-                }
-                if self.has_no_output(solver, &of.output)? {
-                    return Ok(None);
+                if !is_anything(own) {
+                    match solver.prove(of.around)? {
+                        Eval::Yes => {}
+                        Eval::No => return Ok(None),
+                        Eval::Maybe(more) => doubts.extend(more),
+                    }
+                    if self.has_no_output(solver, &of.output)? {
+                        return Ok(None);
+                    }
                 }
                 let known = self.links.known;
                 let path = name_in_std(&own_type, known).unwrap_or_default();
@@ -1472,7 +1487,7 @@ impl<'a> Impls<'a> {
                     of_std: Some(*item),
                     runs: Runs::Outside,
                     by: by.to_vec(),
-                    output: self.closed(solver, &of.output)?,
+                    output: self.output_for(solver, own, &of.output)?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }
@@ -1596,7 +1611,7 @@ impl<'a> Impls<'a> {
         };
         let subject = solver.normal(&subject)?;
         let mut runs = Runs::Open(of_trait.key.clone());
-        if !is_bound {
+        if !is_bound && !is_anything(own) {
             match solver.prove(vec![subject.clone().has(of_trait.clone())])? {
                 Eval::Yes => {}
                 Eval::No => return Ok(None),
@@ -1629,9 +1644,17 @@ impl<'a> Impls<'a> {
             of_std,
             runs,
             by: by.to_vec(),
-            output: self.closed(solver, &output)?,
+            output: self.output_for(solver, own, &output)?,
         };
         Ok(Some(Fit { method, doubts }))
+    }
+
+    /// What the method gives for an `x` of type `own`.
+    fn output_for(&self, solver: &mut Solver<'_, 'a>, own: &Ty, output: &Ty) -> Found<Ty> {
+        match is_anything(own) {
+            true => Ok(Ty::Open(None)),
+            false => self.closed(solver, output),
+        }
     }
 
     fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
