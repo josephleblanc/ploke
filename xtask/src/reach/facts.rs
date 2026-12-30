@@ -169,6 +169,7 @@ reasons! {
         InBody "item-in-code" "an item that stands inside a body, or came from there"
         NotInGraph "not-in-graph" "written in the source, and the graph does not mention it"
         Unread "unread" "code that could not be read"
+        LeftOut "left-out" "code under a `cfg` that is off here, and can be on in another build"
         UnreadFeature "unread-feature" "the build has code in this package under a feature with which it was not read"
     }
     Memory {

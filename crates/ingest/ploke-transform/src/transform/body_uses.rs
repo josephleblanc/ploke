@@ -63,8 +63,10 @@ impl Row {
         if !code.unread.is_empty() {
             of_code(GapCause::UnreadPart, &code.unread);
         }
-        if !code.attributes.is_empty() {
-            of_code(GapCause::Attribute, &code.attributes);
+        let open = code.attributes.iter().filter(|one| one.is_open);
+        let open: Vec<_> = open.map(|one| one.place).collect();
+        if !open.is_empty() {
+            of_code(GapCause::Attribute, &open);
         }
         row
     }

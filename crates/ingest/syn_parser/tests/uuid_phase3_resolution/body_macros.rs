@@ -21,7 +21,7 @@ pub(super) fn build_with(release: &str) -> impl Fn(&Path) {
     }
 }
 
-fn parse(text: &str) -> ParserOutput {
+pub(super) fn parse(text: &str) -> ParserOutput {
     parse_with("2021", text, build_with("1.101.0"))
 }
 

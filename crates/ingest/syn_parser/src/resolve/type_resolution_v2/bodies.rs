@@ -6,6 +6,7 @@
 
 mod dropped;
 mod names;
+pub mod sites;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,7 @@ use super::super::impls::{
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
-use crate::parser::code::Code;
+use crate::parser::code::{Code, LocalId, PathId};
 use crate::parser::nodes::{
     DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
@@ -34,6 +35,8 @@ pub struct BodyReport<'g> {
     pub owner: BodyOwnerId,
     /// In the order of the text.
     pub uses: Vec<CodeUse<'g>>,
+    /// The local name that a path means, by path. In `A(x) | B(x)` each `x` has an ID, and it is the last one.
+    pub locals: Vec<(PathId, LocalId)>,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -309,7 +312,7 @@ fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, S
 fn uses_in_target<'g>(
     names: &Names<'_, '_>,
     codes: &'g [Arc<Code>],
-) -> Result<Vec<Option<Vec<CodeUse<'g>>>>, SynParserError> {
+) -> Result<Vec<Option<walk::Named<'g>>>, SynParserError> {
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
         let site = Site::of(names.names, code);
@@ -437,10 +440,11 @@ pub fn resolve_types_and_bodies<'g>(
                         code.owner
                     )));
                 }
-                (known, Some(uses)) => {
+                (known, Some(walk::Named { uses, locals })) => {
                     *known = Some(BodyReport {
                         owner: code.owner,
                         uses,
+                        locals,
                         code,
                     })
                 }

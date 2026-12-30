@@ -11,7 +11,7 @@ use syn::visit::Visit;
 
 use super::ids::{IsExpr, Maker};
 use super::*;
-use crate::parser::visitor::attribute_processing::{can_change_code, should_include_item};
+use crate::parser::visitor::attribute_processing::{can_change_code, extract_cfg_strings};
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
@@ -145,13 +145,34 @@ impl<'a> Lowering<'a> {
         code.hidden.finish();
     }
 
-    fn is_active(&self, attributes: &[syn::Attribute]) -> bool {
-        attributes.is_empty() || should_include_item(attributes, self.active_cfg)
+    /// Notes what is not. So each part is asked for once.
+    fn is_active(&mut self, attributes: &[syn::Attribute]) -> bool {
+        let mut conditions = attributes.iter().filter(|one| one.path().is_ident("cfg"));
+        let Some(first) = conditions.next() else {
+            return true;
+        };
+        let conditions = extract_cfg_strings(attributes);
+        let is_active = self.active_cfg.includes(&conditions);
+        if !is_active {
+            self.code.left_out.push(LeftOut {
+                place: self.at_some(span_of(first)),
+                conditions: conditions.into_iter().map(String::into).collect(),
+            });
+        }
+        is_active
     }
 
     fn attributes(&mut self, found: Attributes) {
-        let places: Vec<_> = found.0.into_iter().map(|span| self.at(span)).collect();
-        self.code.attributes.extend(places);
+        let all: Vec<_> = found
+            .0
+            .into_iter()
+            .map(|(span, path, is_open)| Attribute {
+                place: self.at_some(span),
+                path,
+                is_open,
+            })
+            .collect();
+        self.code.attributes.extend(all);
     }
 
     /// `at` is all of the part.
@@ -234,6 +255,11 @@ impl<'a> Lowering<'a> {
 
     fn at(&self, span: Span) -> BodyPlace {
         self.place(span, span)
+    }
+
+    /// What stands nowhere in the text counts for the start of it.
+    fn at_some(&self, span: Option<Span>) -> BodyPlace {
+        span.map_or(BodyPlace { start: 0, end: 0 }, |span| self.at(span))
     }
 
     /// From the start of one token to the end of another. `Spanned::span` would write out all tokens between them first,
@@ -1322,6 +1348,7 @@ impl<'a> Lowering<'a> {
     ) -> ItemKind {
         ItemKind::Function(Function {
             is_async: signature.asyncness.is_some(),
+            is_unsafe: signature.unsafety.is_some(),
             params: self.params(&signature.inputs, true),
             output: self.output(&signature.output),
             body: block.map(|block| self.plain_block(block)),
@@ -1549,13 +1576,24 @@ struct Parts {
     made_names: Vec<Name>,
 }
 
-/// Finds the attributes that can change code, wherever they are.
-struct Attributes(Vec<Span>);
+/// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
+struct Attributes(Vec<(Option<Span>, Box<str>, bool)>);
+
+/// One that a `cfg_attr` adds stands inside of it, without a `#[ ]` of its own.
+fn span_of(attribute: &syn::Attribute) -> Option<Span> {
+    let mut spans = [attribute.span(), attribute.meta.span()].into_iter();
+    spans.find(|span| !span.byte_range().is_empty())
+}
 
 impl<'ast> Visit<'ast> for Attributes {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
-        if can_change_code(attribute) {
-            self.0.push(attribute.span());
+        let path = attribute.path();
+        if !path.is_ident("doc") {
+            let colons = path.leading_colon.map(|_| String::new()).into_iter();
+            let names = path.segments.iter().map(|name| name.ident.to_string());
+            let path = colons.chain(names).collect::<Vec<_>>().join("::");
+            let is_open = can_change_code(attribute);
+            self.0.push((span_of(attribute), path.into(), is_open));
         }
     }
 }
