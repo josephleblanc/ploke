@@ -9,15 +9,15 @@
 //! context assembly policy. For diversity or learning-to-rank experiments, plug in a custom [`Reranker`].
 mod unit_tests;
 use super::*;
-#[cfg(feature = "typed_type_graph")]
 use ploke_core::ItemText;
 use ploke_core::rag_types::AssembledContext;
+use ploke_db::one_text::group_by_text;
 use ploke_embed::indexer::{EmbeddingProcessor, read_all_snippets};
 use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
-use std::collections::HashMap;
 #[cfg(feature = "typed_type_graph")]
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -47,7 +47,6 @@ impl Default for RetrievalStrategy {
 pub struct SearchParams {
     pub ef: usize,
     pub radius: f64,
-    pub max_hits: usize,
 }
 
 impl Default for SearchParams {
@@ -55,7 +54,6 @@ impl Default for SearchParams {
         Self {
             ef: 10,
             radius: 10.0,
-            max_hits: 0,
         }
     }
 }
@@ -143,6 +141,18 @@ impl Reranker for NoopReranker {
         candidates: Vec<(Uuid, String)>,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<(Uuid, f32)>, RagError>> + Send + 'a>> {
         Box::pin(async move { Ok(candidates.into_iter().map(|(id, _)| (id, 1.0)).collect()) })
+    }
+}
+
+/// Names each hit by the first of `items` that has its text. A model can give equal texts slightly different vectors, so
+/// each search can have found another item for a text.
+fn name_as_first(items: &[ItemText], hits: &mut [(Uuid, f32)]) {
+    for (first, others) in group_by_text(items, |item| *item) {
+        for (id, _) in &mut *hits {
+            if others.iter().any(|item| item.id() == *id) {
+                *id = first.id();
+            }
+        }
     }
 }
 
@@ -287,6 +297,74 @@ impl RagService {
         Self::assemble(db, dense_embedder, bm_embedder, RagConfig::default(), None)
     }
 
+    /// The best `count` hits, each of another text. A file that is a module in several places has the same text in several
+    /// items, and without this they would take the places of other texts. Of equal scores the lowest ID comes first, so
+    /// the same item stands for a text in each search.
+    fn best_texts(
+        &self,
+        mut hits: Vec<(Uuid, f32)>,
+        count: usize,
+    ) -> Result<Vec<(Uuid, f32)>, RagError> {
+        hits.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        self.other_texts(&[], &hits, count, |_| true)
+    }
+
+    /// The first `count` of `hits` whose text is not that of an earlier one, or of one in `known`. `is_wanted` gets the
+    /// text, or `None` if there is no such item.
+    fn other_texts(
+        &self,
+        known: &[(Uuid, f32)],
+        hits: &[(Uuid, f32)],
+        count: usize,
+        is_wanted: impl Fn(Option<&ItemText>) -> bool,
+    ) -> Result<Vec<(Uuid, f32)>, RagError> {
+        let read = |hits: &[(Uuid, f32)]| {
+            let ids = hits.iter().map(|(id, _)| *id).collect();
+            let items = self.db.get_item_texts_ordered(ids);
+            items.map_err(|e| RagError::Search(e.to_string()))
+        };
+        let mut items = read(known)?;
+        // Of many hits only the first are read, unless nearly all are the same text
+        let (mut start, mut end) = (0, 0);
+        loop {
+            end = (end * 2).max(count * 2).min(hits.len());
+            items.extend(read(&hits[start..end])?);
+            start = end;
+            let groups = group_by_text(&items, |item| *item);
+            let copies = groups.iter().flat_map(|(_, others)| others);
+            let copies: HashSet<Uuid> = copies.map(|item| item.id()).collect();
+            let by_id: HashMap<Uuid, &ItemText> =
+                items.iter().map(|item| (item.id(), item)).collect();
+            let found = hits[..end]
+                .iter()
+                .filter(|(id, _)| !copies.contains(id) && is_wanted(by_id.get(id).copied()));
+            let found: Vec<_> = found.take(count).copied().collect();
+            if found.len() == count || end == hits.len() {
+                return Ok(found);
+            }
+        }
+    }
+
+    /// Joins the results of both searches, with one item for each text.
+    fn fuse(
+        &self,
+        keyword: &[(Uuid, f32)],
+        mut dense: Vec<(Uuid, f32)>,
+        count: usize,
+        config: &RrfConfig,
+    ) -> Result<Vec<(Uuid, f32)>, RagError> {
+        let known: HashSet<Uuid> = keyword.iter().map(|(id, _)| *id).collect();
+        let new = dense.iter().map(|(id, _)| *id);
+        let new = new.filter(|id| !known.contains(id));
+        let ids = keyword.iter().map(|(id, _)| *id).chain(new).collect();
+        let items = self.db.get_item_texts_ordered(ids);
+        let items = items.map_err(|e| RagError::Search(e.to_string()))?;
+        name_as_first(&items, &mut dense);
+        let mut fused = rrf_fuse(keyword, &dense, config);
+        fused.truncate(count);
+        Ok(fused)
+    }
+
     /// Execute a BM25 search against the in-memory sparse index.
     ///
     /// Lenient mode: if the BM25 index is not ready or empty, this method may fall back to dense search.
@@ -315,7 +393,7 @@ impl RagService {
             self.bm_embedder
                 .send(Bm25Cmd::Search {
                     query: query.to_string(),
-                    top_k,
+                    top_k: usize::MAX,
                     scope,
                     resp: tx,
                 })
@@ -348,6 +426,7 @@ impl RagService {
             };
 
             if !res.is_empty() {
+                let res = self.best_texts(res, top_k)?;
                 debug!(
                     bm25_results = res.len(),
                     attempts = attempts,
@@ -586,7 +665,7 @@ impl RagService {
         self.bm_embedder
             .send(Bm25Cmd::Search {
                 query: query.to_string(),
-                top_k,
+                top_k: usize::MAX,
                 scope,
                 resp: tx,
             })
@@ -619,6 +698,7 @@ impl RagService {
         };
 
         if !res.is_empty() {
+            let res = self.best_texts(res, top_k)?;
             debug!(bm25_results = res.len(), "BM25 strict search succeeded");
             return Ok(res);
         }
@@ -658,16 +738,14 @@ impl RagService {
             .next()
             .ok_or_else(|| RagError::Embed("failed to generate query embedding".to_string()))?;
 
-        // Collect results from all node types including methods; pre-allocate to avoid reallocations
+        // Collect results from all node types including methods
         let node_types = NodeType::primary_and_assoc_nodes();
-        let mut all_results: Vec<(Uuid, f32)> = Vec::with_capacity(node_types.len() * top_k);
-
         let kinds = node_types.map(|ty| {
             let params = self.cfg.params_for(ty);
             KindSearch {
                 ty,
-                ef: params.ef, // Configurable ef value
-                max_hits: params.max_hits.max(top_k),
+                ef: params.ef,        // Configurable ef value
+                max_hits: usize::MAX, // Copies of a text do not count
             }
         });
         let embedding_set = self.db.with_active_set(|set| set.clone())?;
@@ -683,13 +761,8 @@ impl RagService {
 
         // Convert distance to similarity score (lower distance = higher similarity)
         let hits = found.into_iter().flatten();
-        all_results.extend(hits.map(|hit| (hit.id, 1.0 - hit.distance as f32)));
-
-        // Sort by score (highest first) and take top_k
-        all_results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        all_results.truncate(top_k);
-
-        Ok(all_results)
+        let hits = hits.map(|hit| (hit.id, 1.0 - hit.distance as f32));
+        Ok(self.best_texts(hits.collect(), top_k)?)
     }
 
     #[cfg(feature = "typed_type_graph")]
@@ -800,25 +873,10 @@ impl RagService {
             }
         });
 
-        // What has no code to show does not count for the limit.
-        let mut shown_hits: Vec<(Uuid, f32)> = Vec::new();
-        for best in expanded.chunks(cfg.max_expanded_hits) {
-            let ids = best.iter().map(|(id, _)| *id).collect();
-            let items = self
-                .db
-                .get_item_texts_ordered(ids)
-                .map_err(|e| RagError::Embed(e.to_string()))?;
-            let items = items
-                .iter()
-                .filter(|item| !matches!(item, ItemText::Docs(_)));
-            let items: HashSet<Uuid> = items.map(|item| item.id()).collect();
-            shown_hits.extend(best.iter().filter(|(id, _)| items.contains(id)));
-            if shown_hits.len() >= cfg.max_expanded_hits {
-                shown_hits.truncate(cfg.max_expanded_hits);
-                break;
-            }
-        }
-        let expanded = shown_hits;
+        // What has no code to show, or a text that is there already, does not count for the limit.
+        let has_code =
+            |item: Option<&ItemText>| item.is_some_and(|item| !matches!(item, ItemText::Docs(_)));
+        let expanded = self.other_texts(hits, &expanded, cfg.max_expanded_hits, has_code)?;
 
         let shown: HashSet<Uuid> = expanded.iter().map(|(id, _)| *id).collect();
         expanded_context.retain(|id, _| shown.contains(id));
@@ -867,8 +925,7 @@ impl RagService {
                 let bm25_list = bm25_res?;
                 let dense_list = dense_res
                     .map_err(|e| RagError::Embed(format!("dense search failed: {:?}", e)))?;
-                let mut fused = rrf_fuse(&bm25_list, &dense_list, rrf);
-                fused.truncate(top_k);
+                let fused = self.fuse(&bm25_list, dense_list, top_k, rrf)?;
                 if let Some(mcfg) = mmr {
                     // Optional diversity re-ranking based on embeddings; default to no-embeddings map.
                     let embed_map: HashMap<Uuid, Vec<f32>> = HashMap::new();
@@ -967,8 +1024,7 @@ impl RagService {
             dense_res.map_err(|e| RagError::Embed(format!("dense search failed: {:?}", e)))?;
 
         // Fuse with configurable, weighted RRF and stable UUID tie-breaking.
-        let mut out: Vec<(Uuid, f32)> = rrf_fuse(&bm25_list, &dense_list, &RrfConfig::default());
-        out.truncate(top_k);
+        let out = self.fuse(&bm25_list, dense_list, top_k, &RrfConfig::default())?;
 
         debug!("Hybrid search returning {} fused results", out.len());
         Ok(out)
