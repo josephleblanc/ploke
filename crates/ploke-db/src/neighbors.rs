@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_string_list, to_uuid},
-    helpers::{Moment, type_label, type_labels},
+    helpers::{Moment, type_labels},
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules},
 };
 
@@ -121,11 +121,11 @@ fn item_rules() -> String {
 }
 
 /// How the impls and traits are shown that some addresses are of or in.
-struct Labels {
+pub(crate) struct Labels {
     /// The name of a trait, or of the type of an impl.
-    owners: BTreeMap<Uuid, String>,
+    pub(crate) owners: BTreeMap<Uuid, String>,
     /// `Shape for Lamp`, or `Lamp` for an impl without a trait.
-    impls: BTreeMap<Uuid, String>,
+    pub(crate) impls: BTreeMap<Uuid, String>,
 }
 
 impl Labels {
@@ -146,6 +146,11 @@ impl Labels {
                 ids.insert(to_uuid(owner)?);
             }
         }
+        Self::of(moment, &ids)
+    }
+
+    /// Of these impls and traits.
+    pub(crate) fn of(moment: Moment, ids: &BTreeSet<Uuid>) -> Result<Self, DbError> {
         let mut labels = Self {
             owners: BTreeMap::new(),
             impls: BTreeMap::new(),
@@ -158,7 +163,7 @@ wanted[id] <- $ids
 ?[id, name, self_type, trait_type] := wanted[id], *trait{id, name @ 'NOW'}, self_type = null, trait_type = null
 ?[id, name, self_type, trait_type] := wanted[id], *impl{id, self_type, trait_type @ 'NOW'}, name = null
 "#;
-        let rows = moment.rows(script, Database::ids_param(&ids))?;
+        let rows = moment.rows(script, Database::ids_param(ids))?;
         let types = rows.iter().flat_map(|row| &row[2..]);
         let types = types.filter(|id| **id != DataValue::Null).map(to_uuid);
         let types = type_labels(moment, &types.collect::<Result<_, _>>()?)?;
@@ -209,20 +214,6 @@ fn read_address(row: &[DataValue], labels: &Labels) -> Result<(Uuid, ItemAddress
         file_path: PathBuf::from(to_string(file)?),
     };
     Ok((id, address))
-}
-
-/// `Shape for Lamp`, or `Lamp` for an impl without a trait.
-pub(crate) fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
-    let script = "?[self_type, trait_type] := id = $id, *impl{id, self_type, trait_type @ 'NOW'}";
-    let rows = moment.rows(script, one_id(id))?;
-    let [row] = rows.as_slice() else {
-        return Err(DbError::NotFound);
-    };
-    let self_type = type_label(moment, to_uuid(&row[0])?)?;
-    Ok(match &row[1] {
-        DataValue::Null => self_type,
-        found => format!("{} for {self_type}", type_label(moment, to_uuid(found)?)?),
-    })
 }
 
 fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {
