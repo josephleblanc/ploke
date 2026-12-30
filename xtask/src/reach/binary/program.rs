@@ -297,23 +297,18 @@ impl Code {
         let count = self.functions.len();
         let targets = self.functions.iter().map(|function| self.targets(function));
         let targets: Vec<_> = targets.collect();
-        let is_ours = |at: u32| ours.contains(self.functions[at as usize].name.package());
-        let cuts = self
-            .functions
-            .iter()
-            .zip(&targets)
-            .map(|(function, targets)| {
-                let kind = cut.of(&function.name.path)?;
-                // An allocator of ours is not only memory.
-                let mut given = targets
-                    .iter()
-                    .filter(|target| matches!(target, Target::Function(at) if is_ours(*at)));
-                if given.next().is_some() && kind == Cut::Memory {
-                    return None;
-                }
-                Some(kind)
-            });
-        let cuts: Vec<_> = cuts.collect();
+        let names = self.functions.iter().map(|function| &function.name);
+        let mut cuts: Vec<_> = names.map(|name| cut.of(&name.path)).collect();
+        let is_ours = |target: &Target| match target {
+            Target::Function(at) => ours.contains(self.functions[*at as usize].name.package()),
+            _ => false,
+        };
+        // With an allocator of ours, nearly all of `std` runs ours, so nothing but panics is left out.
+        let mut memory = (0..count).filter(|at| cuts[*at] == Some(Cut::Memory));
+        if memory.any(|at| targets[at].iter().any(is_ours)) {
+            cuts.iter_mut()
+                .for_each(|cut| *cut = cut.filter(|cut| *cut == Cut::Panic));
+        }
         let is_left_out = |at: usize| cuts[at].is_some_and(|cut| cut != Cut::Given);
         let (closed, hiding) = self.closed(&targets, &cuts, ours);
 

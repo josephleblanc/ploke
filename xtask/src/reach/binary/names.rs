@@ -104,7 +104,7 @@ pub fn is_std(package: &str) -> bool {
     ["std", "core", "alloc", ""].contains(&package)
 }
 
-fn last(path: &str) -> &str {
+pub fn last(path: &str) -> &str {
     path.rsplit("::").next().unwrap_or(path)
 }
 

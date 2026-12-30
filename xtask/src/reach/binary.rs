@@ -3,6 +3,11 @@
 //!
 //! A judge and never a permission. It knows one debug build for one target, and only code that these programs use. A call of a
 //! `dyn` or of a function in a value is unknown to it. A piece without a function in the programs is not judged at all.
+//!
+//! Run it after each merge that lets something new be `clear`: `cargo xtask check-reach --binary ploke-tui ploke-eval`. A `clear`
+//! piece that reaches something on the list is a hole, and an error. After a change of the walk itself run `--binary --programs`.
+//!
+//! `xtask/reach/cut.txt` loosens the judge. A new line there needs a reason, and a second person or agent who has checked it.
 
 mod cases;
 mod cut;
@@ -28,6 +33,13 @@ use super::spread::{Verdict, spread};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
+/// `HashMap` uses it, so it is counted on its own: a hole through something else must not be lost among these.
+const ARCH: &str = "std::arch";
+/// A `fmt` of ours writes into what somebody above has given to the `Formatter`, and that can be ours.
+const FORMATS: [&str; 9] = [
+    "Display", "Debug", "Pointer", "LowerHex", "UpperHex", "LowerExp", "UpperExp", "Octal",
+    "Binary",
+];
 /// How many of a list are printed.
 const SHOWN: usize = 25;
 
@@ -58,7 +70,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     })?;
     let compared = compare(&facts, forbidden, &programs);
     println!("{}", compared.text(&files, &doors));
-    match compared.holes.len() {
+    match compared.holes.len() + compared.by_arch.len() {
         0 => Ok(()),
         count => Err(XtaskError::new(format!(
             "{count} pieces are `clear` and reach something on the list"
@@ -146,6 +158,10 @@ struct Compared {
     mixed: usize,
     /// `clear` pieces that reach something on the list, with the way.
     holes: Vec<String>,
+    /// The same if that is only `ARCH`.
+    by_arch: Vec<String>,
+    /// All pieces that reach only `ARCH` of the list.
+    only_arch: BTreeMap<Verdict, usize>,
     /// `clear` pieces that can run something unknown.
     unknown: Vec<String>,
     /// For each reached entry the pieces that reach it, and those that reach nothing else on the list.
@@ -177,11 +193,13 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         let reached: BTreeSet<_> = reached.collect();
         let is_door = |entry: &&Entry| **entry != Entry::Unknown;
         let doors: Vec<_> = reached.iter().filter(is_door).collect();
+        let by = name.of_trait.as_deref();
         let judged = match () {
             () if piece.kind == PieceKind::Value => Judged::Value,
             () if found.is_empty() => Judged::NotThere,
             () if !doors.is_empty() => Judged::OnList,
             () if !reached.is_empty() => Judged::Unknown,
+            () if by.is_some_and(|by| FORMATS.contains(&names::last(by))) => Judged::Unknown,
             () if is_in_part(piece, &name, &by_name, programs) => Judged::InPart,
             () => Judged::Nothing,
         };
@@ -200,7 +218,10 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         };
         if verdicts.contains(&Verdict::Clear) {
             match judged {
-                Judged::OnList => compared.holes.push(way(doors[0])),
+                Judged::OnList => match doors.iter().find(|door| !is_arch(door)) {
+                    Some(door) => compared.holes.push(way(door)),
+                    None => compared.by_arch.push(way(doors[0])),
+                },
                 Judged::Unknown => compared.unknown.push(way(&Entry::Unknown)),
                 _ => {}
             }
@@ -209,12 +230,19 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
             compared.mixed += pieces.len();
             continue;
         };
+        if judged == Judged::OnList && doors.iter().all(|door| is_arch(door)) {
+            *compared.only_arch.entry(verdict).or_default() += pieces.len();
+        }
         if verdict == Verdict::Forbidden && judged == Judged::Nothing {
             compared.quiet.push(place);
         }
         *compared.counts.entry((verdict, judged)).or_default() += pieces.len();
     }
     compared
+}
+
+fn is_arch(entry: &Entry) -> bool {
+    matches!(entry, Entry::Door(door) if door.path == ARCH)
 }
 
 /// Whether closures of a function, or the code of an `async fn`, have no function in the programs.
@@ -254,6 +282,7 @@ impl Compared {
         let mut out = vec![
             "A judge and never a permission: one debug build, one target, only code that these programs use.".to_string(),
             "A call of a `dyn` or of a function in a value is unknown here. Panics are not followed.".to_string(),
+            "What a `fmt` of ours writes into is given by its caller, so a `fmt` alone is unknown.".to_string(),
             format!("Programs: {}", files.iter().map(|file| file.display()).join(", ")),
             format!("Not visible in machine code: {}", doors.unseen.join(", ")),
             format!("Not in this build: {}\n", doors.elsewhere.join(", ")),
@@ -268,6 +297,14 @@ impl Compared {
             let counts: String = counts.collect();
             out.push(format!("{:<12}{counts}", verdict.label()));
         }
+        let only = Verdict::ALL.iter().map(|verdict| {
+            let count = self.only_arch.get(verdict).copied().unwrap_or(0);
+            format!("{} {count}", verdict.label())
+        });
+        out.push(format!(
+            "On the list only through `{ARCH}`: {}",
+            only.collect_vec().join(", ")
+        ));
         out.push(format!(
             "Not in the table, as pieces with one name have different answers: {}",
             self.mixed
@@ -291,6 +328,11 @@ impl Compared {
             "`clear`, and on the list in a program",
             &self.holes,
             usize::MAX,
+        );
+        list(
+            "`clear`, and on the list only through `std::arch`",
+            &self.by_arch,
+            SHOWN,
         );
         list("`clear`, and something unknown runs", &self.unknown, SHOWN);
         list(
