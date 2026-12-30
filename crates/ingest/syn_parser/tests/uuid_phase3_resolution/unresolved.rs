@@ -441,3 +441,41 @@ use block::Hidden;
     let expected = expected.map(|(path, cause)| (path.to_string(), cause));
     assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
 }
+
+/// A name that a `use` below a glob import names is known, also if the module has other glob imports: rustc refuses code
+/// where two of them give different things. A macro can still hide it.
+#[test]
+fn a_named_import_behind_a_glob_import_is_known() {
+    let lib = "
+use other_crate::*;
+use std::{fmt, path::PathBuf};
+use other_crate_b::Named;
+pub mod below { use super::*;
+    pub fn path(_: PathBuf, _: fmt::Error, _: Named, _: Nobody) {}
+    pub mod again { use super::*; use super::PathBuf as Same; pub fn deep(_: fmt::Result, _: Same) {} }
+}
+pub mod hidden { use super::*; other_crate::make!(); pub fn made(_: std::fmt::Write, _: PathBuf) {} }
+";
+    for edition in ["2015", "2018", "2021"] {
+        let (graph, tree) = parse(edition, &[("lib.rs", lib)]);
+        let report = crate::common::type_report(&graph, &tree);
+        let mut found: Vec<_> = report
+            .unresolved
+            .iter()
+            .map(|name| (name.path.join("::"), name.cause.label(), name.outside.len()))
+            .collect();
+        found.sort();
+        let expected = [
+            ("Named", "other crate", 1),
+            ("Nobody", "glob?", 1),
+            ("PathBuf", "macro?", 0),
+            ("PathBuf", "other crate", 0),
+            ("Same", "other crate", 0),
+            ("fmt::Error", "other crate", 0),
+            ("fmt::Result", "other crate", 0),
+            ("std::fmt::Write", "other crate", 0),
+        ];
+        let expected = expected.map(|(name, cause, outside)| (name.to_string(), cause, outside));
+        assert_eq!(found, expected, "{edition}");
+    }
+}

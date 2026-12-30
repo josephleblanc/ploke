@@ -832,7 +832,7 @@ impl<'a> ModuleNames<'a> {
         path: &[String],
         skip: Option<ImportNodeId>,
         fits: impl Fn(PrimaryNodeId) -> bool,
-    ) -> Cause {
+    ) -> Result<Cause, SynParserError> {
         let mut place = self.at(module).definition();
         let mut names = path.iter().map(String::as_str).peekable();
         if names.next_if(|name| name.is_empty()).is_some() {
@@ -840,7 +840,7 @@ impl<'a> ModuleNames<'a> {
             match names.peek() {
                 Some(name) if self.crate_root(name).is_some() => {}
                 Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
-                    return Cause::OtherCrate(name.to_string());
+                    return Ok(Cause::OtherCrate(name.to_string()));
                 }
                 _ => place = self.at(self.tree.root()),
             }
@@ -854,9 +854,9 @@ impl<'a> ModuleNames<'a> {
                 "super" => match self.tree.get_parent_module_id(place.module) {
                     Some(parent) => self.at(parent).definition(),
                     None => {
-                        return Cause::NotFound {
+                        return Ok(Cause::NotFound {
                             module: place.module,
-                        };
+                        });
                     }
                 },
                 _ => place,
@@ -874,7 +874,7 @@ impl<'a> ModuleNames<'a> {
 
             let is_last = names.peek().is_none();
             if is_last && let Some(id) = found.iter().find(|id| fits(**id)) {
-                return Cause::Missed(*id);
+                return Ok(Cause::Missed(*id));
             }
             let inner = found.iter().find_map(|id| match id {
                 PrimaryNodeId::Module(id) => Some(*id),
@@ -895,17 +895,22 @@ impl<'a> ModuleNames<'a> {
                 PrimaryNodeId::Import(id) => self.index.imports.get(id),
                 _ => None,
             });
-            return match (import, found.first()) {
-                (Some(import), _) => place.names.explain_import(import),
+            let known = match (import, found.first()) {
+                (Some(import), _) => place
+                    .names
+                    .crate_named_by(import.id, &mut FxHashSet::default())
+                    .unwrap_or_else(|| place.names.explain_import(import)),
                 (None, Some(item)) if is_last => Cause::OtherKind(*item),
                 (None, Some(item)) => Cause::InsideItem(*item),
-                (None, None) if first => self
-                    .outside_the_crate(name)
-                    .unwrap_or_else(|| place.not_in()),
-                (None, None) => place.not_in(),
+                (None, None) if first => match self.outside_the_crate(name) {
+                    Some(cause) => cause,
+                    None => place.not_named(name)?,
+                },
+                (None, None) => place.not_named(name)?,
             };
+            return Ok(known);
         }
-        Cause::Missed(place.module.into())
+        Ok(Cause::Missed(place.module.into()))
     }
 
     /// Why a glob import of `module` brings in nothing. `None` if there is nothing to bring in.
@@ -927,6 +932,25 @@ impl<'a> ModuleNames<'a> {
             }
             _ => Cause::ThroughImport(import.id),
         }
+    }
+
+    /// Whether the import `id` leads to another crate by names alone, and to which. `None` if a glob import is on the way.
+    fn crate_named_by(
+        &self,
+        id: ImportNodeId,
+        seen: &mut FxHashSet<ImportNodeId>,
+    ) -> Option<Cause> {
+        let import = self.import(id).filter(|_| seen.insert(id))?;
+        let names = self.target_of(id);
+        let sources = names.sources_of(id);
+        if sources.is_empty() {
+            let cause = self.explain_import(import);
+            return matches!(cause, Cause::OtherCrate(_)).then_some(cause);
+        }
+        sources.iter().find_map(|source| match source {
+            Importable::Item(PrimaryNodeId::Import(source)) => names.crate_named_by(*source, seen),
+            _ => None,
+        })
     }
 
     fn outside_the_crate(&self, name: &str) -> Option<Cause> {
@@ -1109,6 +1133,26 @@ impl<'a> Place<'a> {
             module: definition.copied().unwrap_or(self.module),
             ..self
         }
+    }
+
+    /// Why nothing in this module is called `name`. A named import behind one of its glob imports is certain: rustc refuses
+    /// code where another one gives something else. Only what a macro makes could hide it.
+    fn not_named(self, name: &str) -> Result<Cause, SynParserError> {
+        let cause = self.not_in();
+        if !matches!(cause, Cause::MaybeFromGlob { .. }) {
+            return Ok(cause);
+        }
+        for namespace in Namespace::ALL {
+            for binding in self.lookup(name, namespace, self, None)? {
+                if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
+                    && binding.items.is_empty()
+                    && let Some(known) = self.names.crate_named_by(id, &mut FxHashSet::default())
+                {
+                    return Ok(known);
+                }
+            }
+        }
+        Ok(cause)
     }
 
     fn not_in(self) -> Cause {
