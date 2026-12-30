@@ -460,6 +460,7 @@ mod tests {
         Facts {
             pieces: pieces.collect(),
             switched_off: 0,
+            list_notes: Vec::new(),
         }
     }
 

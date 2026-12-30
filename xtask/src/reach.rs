@@ -8,6 +8,7 @@ mod binary;
 mod builds;
 mod facts;
 mod limits;
+mod listed;
 mod lists;
 pub(crate) mod mir;
 mod programs;
@@ -105,7 +106,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     let start = Instant::now();
     let (db, trees) = index(&asked.dir)?;
     let indexed = start.elapsed();
-    let facts = stored::facts(&db, &trees)?;
+    let facts = stored::facts(&db, &trees, &forbidden)?;
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
@@ -133,6 +134,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     );
     let unread = unread_features::read(&db)?;
     println!("\n{}", unread_features::text(&unread));
+    println!("\nThe list:\n{}", facts.list_notes.join("\n"));
     println!("\n==== What the list changes, in written code without tests ====\n");
     let difference = report::difference(&before, &after);
     for (old, new, count) in &difference {
@@ -182,7 +184,7 @@ fn index(dir: &Path) -> Result<(Database, Trees), XtaskError> {
     Ok((db, trees))
 }
 
-fn facts_of(dir: &Path) -> Result<Facts, XtaskError> {
+fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let (db, trees) = index(dir)?;
-    stored::facts(&db, &trees)
+    stored::facts(&db, &trees, forbidden)
 }

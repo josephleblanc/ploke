@@ -160,7 +160,7 @@ fn program(
     opens_door: bool,
     forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
-    let facts = super::facts_of(folder)?;
+    let facts = super::facts_of(folder, forbidden)?;
     let guard = Guard::none(&facts);
     let spread = spread(&facts, forbidden, &guard);
     // `main` stands for a program without `start`.
