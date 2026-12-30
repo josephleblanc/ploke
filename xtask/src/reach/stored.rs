@@ -8,7 +8,11 @@ use std::path::Path;
 
 use cozo::DataValue;
 use ploke_core::Answer;
+use ploke_db::code_uses::{Cause, Target as Named, uses_of_all};
+use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, to_uuid};
+use ploke_transform::schema::body_uses::{GapCause, Meant, TARGET_TABLES};
+use syn_parser::parser::bodies::UseKind;
 
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
@@ -137,16 +141,36 @@ struct Home {
 #[derive(Debug, Clone)]
 struct Link {
     bytes: Range<usize>,
-    kind: String,
+    kind: UseKind,
     target: Id,
-    target_kind: String,
+    /// As in `TARGET_TABLES`.
+    target_kind: &'static str,
 }
 
 struct Outside {
     bytes: Range<usize>,
-    kind: String,
-    paths: Vec<Vec<String>>,
-    cause: Option<String>,
+    kind: UseKind,
+    ends: Vec<End>,
+}
+
+struct End {
+    path: Vec<String>,
+    /// Whether it is this one, and not perhaps another. That can be a guess: each imported name of a package that is not
+    /// stored can be a trait. A path into such a package says it only if it is alone.
+    is_sure: bool,
+    /// Whether it is an item of a trait, for which any impl can run.
+    is_any_impl: bool,
+    /// Why it does not lead to an item.
+    cause: Option<Cause>,
+}
+
+/// A name in code without an end in the package, or a part of the code that was not read.
+struct Missing {
+    /// Empty if it is about all of the code.
+    bytes: Range<usize>,
+    kind: Option<UseKind>,
+    cause: GapCause,
+    path: String,
 }
 
 /// What the database has of one body.
@@ -154,9 +178,7 @@ struct Outside {
 struct Body {
     links: Vec<Link>,
     outside: Vec<Outside>,
-    methods: Vec<String>,
-    macros: Vec<String>,
-    others: Vec<(String, String)>,
+    missing: Vec<Missing>,
 }
 
 struct Graph {
@@ -348,6 +370,7 @@ impl Graph {
         let is_derived = |owner: &Owner| made.get(&owner.id).is_some_and(|made| made.is_derive);
         owners
             .retain(|owner| owner.has_code || owner.table == Table::Function || is_derived(owner));
+        let bodies = bodies(rows)?;
         let mut graph = Self {
             packages,
             modules,
@@ -358,7 +381,7 @@ impl Graph {
             made,
             attributes,
             tests,
-            bodies: bodies(rows)?,
+            bodies,
             owners,
             trait_items,
         };
@@ -595,7 +618,12 @@ impl Graph {
                 .push((Reason::AttributeMacro, attribute.clone(), 0));
         }
         let empty = Body::default();
-        let body = self.bodies.get(&owner.id).unwrap_or(&empty);
+        let body = self.bodies.get(&owner.id).unwrap_or_else(|| {
+            // Each item with code has a row.
+            let gap = (Reason::Unread, owner.name.clone(), 0);
+            draft.gaps.push(gap);
+            &empty
+        });
         let code = self
             .text_of(owner.id, &owner.span, &home)
             .map(|(text, _)| parse(owner, text));
@@ -955,64 +983,99 @@ fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
 }
 
 fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
-    let mut bodies: HashMap<Id, Body> = HashMap::new();
-    for table in ["body_link", "body_outside_link"] {
-        let script = format!(
-            "?[of, to, kind, to_kind, places] := *{table}{{owner_id: of, target_id: to, kind, target_kind: to_kind, places @ 'NOW'}}"
-        );
-        for row in rows.of(&script)? {
-            let (target, kind, target_kind) = (id(&row[1])?, text(&row[2]), text(&row[3]));
-            let own = bodies.entry(id(&row[0])?).or_default();
-            own.links
-                .extend(list(&row[4]).iter().filter_map(range).map(|bytes| Link {
-                    bytes,
-                    kind: kind.clone(),
-                    target,
-                    target_kind: target_kind.clone(),
-                }));
+    let mut kinds = HashMap::new();
+    for (table, kind) in TARGET_TABLES {
+        for row in rows.of(&format!("?[id] := *{table}{{id @ 'NOW'}}"))? {
+            kinds.insert(id(&row[0])?, kind);
         }
     }
-    let mut causes = HashMap::new();
-    for row in rows.of("?[of, names] := *body_outside_gap{owner_id: of, names @ 'NOW'}")? {
-        for name in list(&row[1]) {
-            if let [cause, path] = &texts(name)[..] {
-                causes.insert((id(&row[0])?, path.clone()), cause.clone());
+    let all = uses_of_all(rows.0).map_err(|e| failed("the code in the database", e))?;
+    let bodies = all.into_iter().map(|(owner, answer)| {
+        let (uses, gaps) = match answer {
+            Answer::All(uses) => (uses, Vec::new()),
+            Answer::AtLeast(more) => {
+                let gaps = more.gaps().to_vec();
+                (more.found, gaps)
+            }
+        };
+        let mut own = Body::default();
+        let mut outside: BTreeMap<_, Vec<End>> = BTreeMap::new();
+        let mut add_end = |kind: UseKind, bytes: Range<usize>, end| {
+            let ends = outside.entry((bytes.start, bytes.end, kind)).or_default();
+            ends.push(end);
+        };
+        // A type that is named runs nothing by that. What operators run, the reader of the text says.
+        let is_silent = |kind| matches!(kind, UseKind::Type | UseKind::Impl | UseKind::Operator);
+        for one in uses.into_iter().filter(|one| !is_silent(one.kind)) {
+            for bytes in one.places {
+                match &one.target {
+                    Named::Item(target) => {
+                        let target = *target.as_bytes();
+                        let kind = kinds.get(&target);
+                        own.links.push(Link {
+                            bytes,
+                            kind: one.kind,
+                            target,
+                            target_kind: kind
+                                .ok_or_else(|| failed("a name in code", "it leads to no item"))?,
+                        });
+                    }
+                    Named::Std(path) => add_end(
+                        one.kind,
+                        bytes,
+                        End {
+                            path: path.clone(),
+                            is_sure: one.how != Meant::OneOf,
+                            is_any_impl: one.how == Meant::AnyImpl,
+                            cause: None,
+                        },
+                    ),
+                }
             }
         }
-    }
-    for row in rows.of("?[of, names] := *body_outside{owner_id: of, names @ 'NOW'}")? {
-        let of = id(&row[0])?;
-        for name in list(&row[1]) {
-            let [kind, paths, places] = list(name) else {
-                return Err(failed("body_outside", format!("cannot read {name:?}")));
+        for gap in gaps {
+            if gap.kind.is_some_and(is_silent) {
+                continue;
+            }
+            let places = match gap.places.is_empty() {
+                true => vec![0..0],
+                false => gap.places,
             };
-            let paths: Vec<_> = list(paths).iter().map(texts).collect();
-            let cause = paths
-                .first()
-                .and_then(|path| causes.get(&(of, path.join("::"))));
-            let own = bodies.entry(of).or_default();
-            own.outside
-                .extend(list(places).iter().filter_map(range).map(|bytes| Outside {
-                    bytes,
-                    kind: text(kind),
-                    paths: paths.clone(),
-                    cause: cause.cloned(),
-                }));
+            for bytes in places {
+                match (&gap.cause, gap.kind) {
+                    (Cause::Inside(cause, _), kind) => own.missing.push(Missing {
+                        bytes,
+                        kind,
+                        cause: *cause,
+                        path: gap.path.clone(),
+                    }),
+                    (cause, Some(kind)) => add_end(
+                        kind,
+                        bytes,
+                        End {
+                            path: gap.path.split("::").map(str::to_string).collect(),
+                            is_sure: false,
+                            is_any_impl: false,
+                            cause: Some(cause.clone()),
+                        },
+                    ),
+                    (_, None) => {
+                        return Err(failed("the code in the database", "a gap without a name"));
+                    }
+                }
+            }
         }
-    }
-    for row in rows.of("?[of, methods, macros, others] := *body_gap{owner_id: of, methods, macros, others @ 'NOW'}")? {
-        let own = bodies.entry(id(&row[0])?).or_default();
-        own.methods = texts(&row[1]);
-        own.macros = texts(&row[2]);
-        own.others = list(&row[3])
-            .iter()
-            .map(|one| match &texts(one)[..] {
-                [cause, path] => Ok((cause.clone(), path.clone())),
-                other => Err(failed("body_gap", format!("cannot read {other:?}"))),
-            })
-            .collect::<Result<_, _>>()?;
-    }
-    Ok(bodies)
+        let outside = outside
+            .into_iter()
+            .map(|((start, end, kind), ends)| Outside {
+                bytes: start..end,
+                kind,
+                ends,
+            });
+        own.outside = outside.collect();
+        Ok((*owner.as_bytes(), own))
+    });
+    bodies.collect()
 }
 
 /// What the graph can tell the reader of a text.
@@ -1028,16 +1091,12 @@ impl Around for Seer<'_> {
             params: vec![true; count],
             result: None,
         };
-        if let Some(outside) = self
-            .body
-            .outside
-            .iter()
-            .find(|one| one.bytes.start == start)
-        {
+        let mut outside = self.body.outside.iter();
+        if let Some(outside) = outside.find(|one| one.bytes.start == start) {
             return outside
-                .paths
+                .ends
                 .iter()
-                .any(|path| is_constructor(path))
+                .any(|end| is_constructor(&end.path))
                 .then(|| any(64));
         }
         let mut links = self
@@ -1077,7 +1136,7 @@ impl Around for Seer<'_> {
             .iter()
             .find(|link| link.bytes.start == start)?;
         let is_static = link.target_kind == "Static";
-        let is_value = is_static || matches!(&link.target_kind[..], "Const" | "AssocConst");
+        let is_value = is_static || matches!(link.target_kind, "Const" | "AssocConst");
         let signature = self.known.signatures.get(&link.target);
         let known = signature
             .and_then(|signature| signature.result)
@@ -1250,7 +1309,7 @@ impl Joining<'_> {
         }
         let mut used_links = HashSet::new();
         let mut used_outside = HashSet::new();
-        let mut used_others = HashSet::new();
+        let mut used_missing = HashSet::new();
         let mut seen_names = HashSet::new();
         let mut names_items = false;
         for found in &self.written.found {
@@ -1260,8 +1319,10 @@ impl Joining<'_> {
                 Seen::Gap(reason, name) => {
                     seen_names.insert((*reason, name.clone()));
                     if *reason == Reason::FunctionValue {
-                        let cause = "a value".to_string();
-                        used_others.insert((cause, name.clone()));
+                        let missing = self.body.missing.iter().enumerate();
+                        let same = missing
+                            .filter(|(_, one)| one.cause == GapCause::OfValue && one.path == *name);
+                        used_missing.extend(same.map(|(number, _)| number));
                     }
                     // The compiler runs it, and cannot reach anything outside. What a value of it can run later is asked
                     // where it is called.
@@ -1311,18 +1372,19 @@ impl Joining<'_> {
                     let outside = self.body.outside.iter().enumerate();
                     for (number, one) in outside.filter(|(_, one)| one.bytes.start == at) {
                         used_outside.insert(number);
-                        if !is_known && runs {
+                        if runs {
                             self.outside(one, draft);
                         }
                         is_known = true;
                     }
-                    for (cause, path) in &self.body.others {
-                        if path == name && !is_known && cause != "a value" {
-                            is_known = true;
-                            used_others.insert((cause.clone(), path.clone()));
-                            if runs {
-                                self.other(cause, path, at, draft);
-                            }
+                    let missing = self.body.missing.iter().enumerate();
+                    for (number, one) in missing.filter(|(_, one)| {
+                        one.bytes.start == at && one.cause != GapCause::OfValue && is_name(one)
+                    }) {
+                        is_known = true;
+                        used_missing.insert(number);
+                        if runs {
+                            self.missing(one, draft);
                         }
                     }
                     if !is_known && name.starts_with("std::") {
@@ -1345,7 +1407,9 @@ impl Joining<'_> {
 
         // What only the graph has. The reader has left it out, or does not see it as a name.
         for (number, link) in self.body.links.iter().enumerate() {
-            if !used_links.contains(&number) && link.kind != "Pattern" && link.kind != "Literal" {
+            if !used_links.contains(&number)
+                && !matches!(link.kind, UseKind::Pattern | UseKind::Literal)
+            {
                 let draft = self.closure_at(&link.bytes);
                 self.link(link, "", draft);
             }
@@ -1356,24 +1420,19 @@ impl Joining<'_> {
                 self.outside(one, draft);
             }
         }
-        for (cause, path) in &self.body.others {
-            if !used_others.contains(&(cause.clone(), path.clone())) {
-                self.other(cause, path, 0, 0);
-            }
-        }
-        for name in &self.body.methods {
-            let is_seen = [Reason::Method, Reason::Dyn]
-                .iter()
-                .any(|reason| seen_names.contains(&(*reason, name.clone())));
-            if !is_seen {
-                self.drafts[0].gaps.push((Reason::Method, name.clone(), 0));
-            }
-        }
-        for name in &self.body.macros {
-            if !seen_names.contains(&(Reason::CodeMacro, name.clone())) {
-                self.drafts[0]
-                    .gaps
-                    .push((Reason::CodeMacro, name.clone(), 0));
+        for (number, one) in self.body.missing.iter().enumerate() {
+            let is_seen = |reasons: &[Reason]| {
+                let mut reasons = reasons.iter();
+                reasons.any(|reason| seen_names.contains(&(*reason, one.path.clone())))
+            };
+            let is_told = match one.kind {
+                Some(UseKind::MethodCall) => is_seen(&[Reason::Method, Reason::Dyn]),
+                Some(UseKind::MacroCall) => is_seen(&[Reason::CodeMacro]),
+                _ => used_missing.contains(&number),
+            };
+            if !is_told {
+                let draft = self.closure_at(&one.bytes);
+                self.missing(one, draft);
             }
         }
         if self.home.roots.len() > 1 && names_items {
@@ -1395,7 +1454,7 @@ impl Joining<'_> {
 
     fn link(&mut self, link: &Link, name: &str, draft: usize) {
         let at = link.bytes.start;
-        if matches!(&link.target_kind[..], "Struct" | "Union" | "Variant") {
+        if matches!(link.target_kind, "Struct" | "Union" | "Variant") {
             return;
         }
         if self.graph.trait_items.contains(&link.target) {
@@ -1428,7 +1487,7 @@ impl Joining<'_> {
         }
         let own = &mut self.drafts[draft];
         own.steps.push((To::Item(link.target), at));
-        if link.kind == "Call"
+        if link.kind == UseKind::Call
             && matches!(
                 target.table,
                 Table::Const | Table::AssocConst | Table::Static
@@ -1471,15 +1530,27 @@ impl Joining<'_> {
 
     fn outside(&mut self, one: &Outside, draft: usize) {
         let at = one.bytes.start;
-        if matches!(&one.kind[..], "Pattern" | "Literal") {
+        if matches!(one.kind, UseKind::Pattern | UseKind::Literal) {
             return;
         }
-        let gaps = &mut self.drafts[draft].gaps;
-        let [path] = &one.paths[..] else {
-            let paths: Vec<_> = one.paths.iter().map(|path| path.join("::")).collect();
+        let mut links = self.body.links.iter();
+        let has_link = links.any(|link| link.bytes == one.bytes && link.kind == one.kind);
+        let is_alone = !has_link && one.ends.len() == 1;
+        let (sure, unsure): (Vec<_>, Vec<_>) =
+            one.ends.iter().partition(|end| end.is_sure || is_alone);
+        if !unsure.is_empty() {
+            let paths: Vec<_> = unsure.iter().map(|end| end.path.join("::")).collect();
+            let gaps = &mut self.drafts[draft].gaps;
             gaps.push((Reason::NameUnknown, paths.join(" or "), at));
-            return;
-        };
+        }
+        for end in sure {
+            self.end(end, at, draft);
+        }
+    }
+
+    fn end(&mut self, end: &End, at: usize, draft: usize) {
+        let gaps = &mut self.drafts[draft].gaps;
+        let path = &end.path;
         let full = path.join("::");
         let is_std = is_std(path);
         if is_std {
@@ -1489,44 +1560,65 @@ impl Joining<'_> {
             }
             let of = path.len().checked_sub(2).map_or("", |of| &path[of][..]);
             let of_type = of.starts_with(char::is_uppercase) && STD_ITEMS.contains(&last);
-            if STD_TRAITS.contains(&of) || of_type {
+            if end.is_any_impl || STD_TRAITS.contains(&of) || of_type {
                 gaps.push((Reason::TraitItem, full, at));
                 return;
             }
         }
-        match one.cause.as_deref() {
-            None | Some("NotStored" | "StandardLibrary") => {
+        match &end.cause {
+            None | Some(Cause::Outside(LinkGap::NotLoaded(_))) => {
                 self.drafts[draft].steps.push((To::Outside(full), at));
             }
-            Some("OfTrait") => gaps.push((Reason::TraitItem, full, at)),
-            Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause})"), at)),
+            Some(Cause::OfTrait) => gaps.push((Reason::TraitItem, full, at)),
+            Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause:?})"), at)),
         }
     }
 
-    /// A name in the package without a link.
-    fn other(&mut self, cause: &str, path: &str, at: usize, draft: usize) {
-        let own = &mut self.drafts[draft];
-        let reason = match cause {
-            "builtin" => {
-                let last = path.rsplit("::").next().unwrap_or_default();
-                if !last.starts_with(char::is_uppercase) {
-                    own.steps.push((To::Outside(format!("std::{path}")), at));
-                }
-                return;
-            }
-            "const parameter" => return,
-            // Its code stands in this body, and counts for it. `m::go` and `L::go` can lead elsewhere.
-            "in the body" if !path.contains("::") => return,
-            "in the body" => Reason::InBody,
-            "needs types" | "of a trait" => Reason::TraitItem,
-            "a value" => Reason::FunctionValue,
-            "unread code" => Reason::Unread,
-            _ => Reason::NameUnknown,
+    fn missing(&mut self, one: &Missing, draft: usize) {
+        let reason = match one.cause {
+            GapCause::OfValue => Reason::FunctionValue,
+            GapCause::NeedsTypes | GapCause::NoSuchItem | GapCause::Doubt => match one.kind {
+                Some(UseKind::MethodCall) => Reason::Method,
+                _ => Reason::TraitItem,
+            },
+            GapCause::MacroCall => Reason::CodeMacro,
+            GapCause::InBody => Reason::InBody,
+            GapCause::MaybeMade | GapCause::Name => Reason::NameUnknown,
+            GapCause::Foreign => Reason::Foreign,
+            GapCause::Derived => Reason::Derived,
+            GapCause::Unread | GapCause::UnreadPart => Reason::Unread,
+            GapCause::Attribute => Reason::AttributeMacro,
         };
-        let name = match reason {
-            Reason::NameUnknown => format!("{path} ({cause})"),
-            _ => path.to_string(),
+        let name = match (reason, &one.path[..]) {
+            (_, "") => self.owner.name.clone(),
+            (Reason::NameUnknown, path) => format!("{path} ({})", one.cause.as_str()),
+            (_, path) => path.to_string(),
         };
-        own.gaps.push((reason, name, at));
+        let gap = (reason, name, one.bytes.start);
+        let gaps = &mut self.drafts[draft].gaps;
+        if !gaps.contains(&gap) {
+            gaps.push(gap);
+        }
+    }
+}
+
+/// Whether it is about a path, and not about `x.name()`, a macro call or the code itself.
+fn is_name(one: &Missing) -> bool {
+    !matches!(
+        one.kind,
+        None | Some(UseKind::MethodCall | UseKind::MacroCall)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.
+    #[test]
+    fn all_tables_are_there() {
+        let db = Database::init_with_schema().expect("the schema");
+        let found = facts(&db).expect("each script fits the schema");
+        assert!(found.pieces.is_empty());
     }
 }
