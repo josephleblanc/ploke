@@ -1097,6 +1097,7 @@ async fn load_snapshot(
     // workspace that is set here.
     publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
 
+    let mut indexed = Ok(());
     if let Some(set) = restored_set {
         state
             .db
@@ -1190,7 +1191,15 @@ async fn load_snapshot(
             }
         }
 
-        make_vector_index(state, event_bus, &set).await;
+        indexed = ploke_db::create_index_for_set(&state.db, &set).map_err(|err| {
+            ploke_error::Error::Domain(DomainError::Ui {
+                message: format!(
+                    "Workspace '{}' is open now, but the vector index for '{}' could not be built: {err}",
+                    entry.workspace_name,
+                    set.rel_name()
+                ),
+            })
+        });
     } else {
         let msg = "Workspace snapshot restored without an active embedding set; embedding searches will be unavailable until a set is selected or rebuilt.";
         warn!("{msg}");
@@ -1206,6 +1215,7 @@ async fn load_snapshot(
 
     // The keyword index is in memory only, and still that of the workspace that was open before.
     crate::rag::search::bm25_rebuild(state, event_bus).await;
+    indexed?;
 
     Ok(restored_snapshot.workspace.root_path)
 }
