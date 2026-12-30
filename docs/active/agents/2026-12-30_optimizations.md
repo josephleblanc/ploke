@@ -26,7 +26,6 @@ Shares are of parsing and linking with one thread, unless another whole is named
 | 6 | Rows are made on one thread | About 10% of parsing and storing | Needs `rayon` in `ploke-transform`: question 3 for the owner |
 | 7 | Another allocator | About half of all samples end in the C library | New dependency: the owner decides. Settings of glibc alone gave 3% |
 | 8 | Impls of a library are worked out again for each target | 46 to 469 ms for a package | Before trait resolution is used |
-
 | 8a | Packages are read with all their features, because the right ones are not known for sure | `ratatui` alone 640 ms of the first index of ploke with one thread, in four readings | Packages that are not on this disk leave the features open. Not looked into |
 | 8b | Cozo's vector index is kept in step where one was made, though no search uses it now | About 3 s for 29,764 vectors of 384 numbers | The owner wants the index kept |
 | 8c | The row of a file (`file_mod.items`) lists all its items, and each read of the row decodes them | Part of the 0.9 ms for a batch of texts, its share not measured | Would change a table |
@@ -46,7 +45,6 @@ Shares are of parsing and linking with one thread, unless another whole is named
 |---|---|---|---|
 | 11 | Freed memory is not given back | About 130 MB of 467 in ploke at rest (87 in an earlier measurement), nomon about 10 | `malloc_trim` gives about 270 MB back in 30 ms, but needs `unsafe` and works with glibc only |
 | 12 | The database holds more than nomon's | 81 MB, mostly implementations that derives make and their types | Question 2 for the owner |
-
 | 13 | Facts that are stored twice | `macro_call.item_ids` (0.8 MB in ploke) says the same as `item_of_call`, `inner_ids` (0.1) the same as `outer_id`; `type_use_param_slot` has a row for each `param` | Read in the tables, small. Changes tables |
 
 ## Looked at, gains little
