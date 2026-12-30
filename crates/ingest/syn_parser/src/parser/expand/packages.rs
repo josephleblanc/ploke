@@ -257,9 +257,10 @@ impl Packages {
 
     fn in_registries(&self, locked: &Locked) -> Option<PathBuf> {
         let version = Version::parse(&locked.version)?;
-        let mut versions = self.on_disk().get(&locked.name)?.iter();
-        let (_, folder) = versions.find(|(found, _)| *found == version)?;
-        Some(folder.clone())
+        let versions = self.on_disk().get(&locked.name)?.iter();
+        let same = versions.filter(|(found, _)| *found == version);
+        // Two registries can have it.
+        same.map(|(_, folder)| folder).min().cloned()
     }
 
     /// The folder that a `[patch]` table of the workspace gives. The lock file has no source for such a package.
@@ -321,7 +322,8 @@ impl Packages {
                     .is_some_and(|short| revision.starts_with(short))
             });
         folders.find_map(|folder| {
-            let files = WalkDir::new(folder.path()).into_iter().flatten();
+            let files = WalkDir::new(folder.path()).sort_by_file_name();
+            let files = files.into_iter().flatten();
             let mut manifests = files.filter(|file| file.file_name() == "Cargo.toml");
             manifests.find_map(|file| {
                 let manifest: PackageName =

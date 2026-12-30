@@ -1089,7 +1089,8 @@ impl<'a> Search<'a> {
             }
         }
         // Rust has these only for other crates.
-        let is_library = matches!(&self.names.library, Some((_, library)) if *library == home.target);
+        let is_library =
+            matches!(&self.names.library, Some((_, library)) if *library == home.target);
         let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
         let is_procedural = is_library
             && is_outside

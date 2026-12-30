@@ -404,6 +404,92 @@ fn the_lock_file_says_whether_a_version_is_a_guess() {
     assert_eq!(made, names(&["lib.rs crate::patched"]));
 }
 
+/// `app` with `tools` that has one macro if the feature `more` is on, and another one if not.
+fn with_feature(manifest: &str, others: &[(&str, &str)]) -> ParsedCodeGraph {
+    let tools = format!(
+        "#[cfg(feature = \"more\")]\n{}#[cfg(not(feature = \"more\"))]\n{}",
+        exported("make", "with_more"),
+        exported("make", "without"),
+    );
+    let mut files = vec![
+        ("app/Cargo.toml", manifest),
+        ("app/src/lib.rs", "tools::make! {}\n"),
+        (
+            "tools/Cargo.toml",
+            "tools 2021\n[features]\nmore = []\nplain = []\n",
+        ),
+        ("tools/src/lib.rs", &tools),
+    ];
+    files.extend(others);
+    parse(&files)
+}
+
+/// Cargo builds `tools` once, with what all packages of the build ask for. Only the features that `app` asks for
+/// are known here, so the wrong macro is taken, and nothing says so. It needs the features of the whole build, by
+/// the rules of the `resolver` in the workspace.
+#[test]
+#[ignore = "features that another package asks for are not known"]
+fn features_of_the_whole_build_count() {
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nother = { path = \"../other\" }\n",
+        &[
+            (
+                "other/Cargo.toml",
+                "other 2021\n[dependencies]\ntools = { path = \"../tools\", features = [\"more\"] }\n",
+            ),
+            ("other/src/lib.rs", ""),
+        ],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// `discovery::Tables::of` puts the dependencies of every `[target.'cfg(..)']` over the plain ones, whether its
+/// `cfg` holds or not. The features have to be added up, and only from tables whose `cfg` holds.
+#[test]
+#[ignore = "a table for another target replaces the features"]
+fn a_table_for_another_target_adds_no_features() {
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n\
+         [target.'cfg(not(any(unix, windows)))'.dependencies]\n\
+         tools = { path = \"../tools\", features = [\"more\"] }\n",
+        &[],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::without"]));
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\", features = [\"more\"] }\n\
+         [target.'cfg(any(unix, windows))'.dependencies]\n\
+         tools = { path = \"../tools\", features = [\"plain\"] }\n",
+        &[],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
+/// `ExpandedForFirstMount`, but the second module lacks what is written in the file too. It needs nodes for each
+/// place where a file is mounted, and so other IDs.
+#[test]
+#[ignore = "a file has nodes for one module only"]
+fn a_file_that_is_mounted_twice_is_in_both_modules() {
+    let lib = format!(
+        "{}#[path = \"twice.rs\"]\nmod left;\n{}#[path = \"twice.rs\"]\nmod right;\n",
+        makes("side", "in_left"),
+        makes("side", "in_right"),
+    );
+    let graph = parse(&[
+        ("app/Cargo.toml", "app 2021"),
+        ("app/src/lib.rs", &lib),
+        ("app/src/twice.rs", "fn written() {}\nside! {}\n"),
+    ]);
+    let made: BTreeSet<_> = graph
+        .functions()
+        .iter()
+        .map(|node| &node.name[..])
+        .collect();
+    assert_eq!(made, BTreeSet::from(["in_left", "in_right", "written"]));
+    let written = graph.functions().iter();
+    assert_eq!(written.filter(|node| node.name == "written").count(), 2);
+}
+
 /// Cargo refuses this if both are always there, but an optional dependency can lead back.
 #[test]
 fn packages_that_depend_on_each_other_end() {
