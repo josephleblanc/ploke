@@ -16,7 +16,8 @@ pub(crate) mod lower;
 
 use std::ops::Index;
 
-use ploke_mbe::{BuiltValue, Piece};
+pub use ploke_mbe::BuiltValue;
+use ploke_mbe::Piece;
 
 use super::bodies::{BodyOwnerId, BodyPlace};
 pub use ids::{
@@ -102,9 +103,10 @@ pub struct Code {
     pub root: Root,
     /// What is written in a way that `syn` does not read, wherever it stands. It can name and run anything.
     pub unread: Vec<BodyPlace>,
-    /// The attributes in the code that can change it in a way that is not in the tree: macros, those of nightly Rust, and
-    /// those that nothing here knows. Also in code that a `cfg` leaves out.
-    pub attributes: Vec<BodyPlace>,
+    /// All attributes in the code but comments, also in code that a `cfg` leaves out.
+    pub attributes: Vec<Attribute>,
+    /// What a `cfg` leaves out of the build that is read. Another build can have it.
+    pub left_out: Vec<LeftOut>,
     pub exprs: List<ExprId, Expr, ExprPlace>,
     pub pats: List<PatId, Pat, BodyPlace>,
     pub locals: List<LocalId, Local>,
@@ -131,6 +133,23 @@ pub enum Root {
     Unread,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attribute {
+    pub place: BodyPlace,
+    /// `a::b`
+    pub path: Box<str>,
+    /// It can change the code in a way that is not in the tree: a macro, one of nightly Rust, or one that nothing here knows.
+    pub is_open: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Of its first `cfg`.
+    pub place: BodyPlace,
+    /// What stands in each `cfg(..)`. All have to hold.
+    pub conditions: Box<[Box<str>]>,
+}
+
 impl Code {
     /// For code that cannot be read, or whose places are not known.
     pub(crate) fn unread(owner: BodyOwnerId) -> Self {
@@ -140,6 +159,7 @@ impl Code {
             root: Root::Unread,
             unread: Vec::new(),
             attributes: Vec::new(),
+            left_out: Vec::new(),
             exprs: List::default(),
             pats: List::default(),
             locals: List::default(),
@@ -730,6 +750,7 @@ pub struct Variant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub is_async: bool,
+    pub is_unsafe: bool,
     pub params: Box<[Param]>,
     pub output: Option<TypeRefId>,
     pub body: Option<ExprId>,
@@ -770,6 +791,7 @@ impl Code {
         Counts {
             unread: self.unread.len(),
             attributes: self.attributes.len(),
+            left_out: self.left_out.len(),
             exprs: self.exprs.len(),
             pats: self.pats.len(),
             blocks: self.blocks.len(),
@@ -786,6 +808,7 @@ impl Code {
             root: _,
             unread,
             attributes,
+            left_out,
             exprs,
             pats,
             locals: _,
@@ -803,13 +826,16 @@ impl Code {
         } = self;
         let places = [
             &mut unread[first.unread..],
-            &mut attributes[first.attributes..],
             &mut pats.places[first.pats..],
             &mut blocks.places[first.blocks..],
             &mut paths.places[first.paths..],
             &mut macro_calls.places[first.macro_calls..],
         ];
-        for place in places.into_iter().flatten() {
+        let attributes = attributes[first.attributes..].iter_mut();
+        let left_out = left_out[first.left_out..].iter_mut();
+        let places = places.into_iter().flatten();
+        let places = places.chain(attributes.map(|one| &mut one.place));
+        for place in places.chain(left_out.map(|one| &mut one.place)) {
             *place = moved(*place);
         }
         for place in &mut exprs.places[first.exprs..] {
@@ -826,6 +852,7 @@ impl Code {
 struct Counts {
     unread: usize,
     attributes: usize,
+    left_out: usize,
     exprs: usize,
     pats: usize,
     blocks: usize,

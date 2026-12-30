@@ -502,6 +502,7 @@ impl<'a> Body<'a> {
                 let selected = select::select(&argument, builds, self.active_cfg, &path);
                 let selected = selected.map_err(|_| NotExpanded::Call)?;
                 state.undecided.extend(selected.undecided);
+                lowering.leave_out(call, selected.left_out);
                 Ok(selected.tokens)
             }
         };

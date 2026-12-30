@@ -489,6 +489,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             match kind {
                 ItemKind::Function(Function {
                     is_async: _,
+                    is_unsafe: _,
                     params,
                     output,
                     body,

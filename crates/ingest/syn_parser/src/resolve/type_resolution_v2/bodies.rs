@@ -6,6 +6,7 @@
 
 mod dropped;
 mod names;
+pub mod sites;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
