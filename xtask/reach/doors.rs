@@ -109,6 +109,12 @@ fn of_std() {
     door("std::alloc::take_alloc_error_hook", of(&std::alloc::take_alloc_error_hook));
     of_trait("std::os::unix::io::StdioExt", of(&<std::io::Stdin as unix::io::StdioExt>::set_fd::<File>));
 
+    // For a `SocketAddr` or an `IpAddr` it only passes the value on.
+    use std::net::ToSocketAddrs as Lookup;
+    door("std::net::ToSocketAddrs", of(&<str as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<String as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<(Text, u16) as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<(String, u16) as Lookup>::to_socket_addrs));
     door("std::net::TcpStream", type_name::<std::net::TcpStream>());
     door("std::net::TcpListener", type_name::<std::net::TcpListener>());
     door("std::net::UdpSocket", type_name::<std::net::UdpSocket>());

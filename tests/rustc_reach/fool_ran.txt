@@ -75,3 +75,5 @@ coercion_alias_from_a_glob	door	<D as std::ops::Deref>::deref; door; main; start
 package_called_core	door	main; start
 crate_called_alloc	door	main; start
 signature_with_u16	door	go; main; start
+asks_a_name_server	door	door; main; start
+asks_a_name_server_by_method	door	door; main; start

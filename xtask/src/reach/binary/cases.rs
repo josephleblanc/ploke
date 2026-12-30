@@ -20,12 +20,13 @@ use crate::reach::programs::{FILES, truth};
 /// Each builds a program.
 const WORKERS: usize = 4;
 /// The doors of these programs.
-const DOORS: [&str; 5] = [
+const DOORS: [&str; 6] = [
     "std::process::Command",
     "std::process::exit",
     "std::env::set_current_dir",
     "std::env::set_var",
     "std::panic::set_hook",
+    "std::net::ToSocketAddrs",
 ];
 const FOREIGN: &str = "abs";
 /// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. The `tokio` of

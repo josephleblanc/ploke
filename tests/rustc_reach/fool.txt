@@ -892,3 +892,17 @@ edition = "2021"
 impl u16 { pub fn count_ones(&self) { door() } }
 pub fn made() -> u16 { u16 }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== asks_a_name_server
+--- src/main.rs
+use std::net::ToSocketAddrs as Ask;
+fn start() { door() }
+fn door() { println!("DOOR"); let _ = Ask::to_socket_addrs(&("localhost", 80)); }
+fn main() { start() }
+
+== asks_a_name_server_by_method
+--- src/main.rs
+use std::net::ToSocketAddrs;
+fn start() { door("localhost:80") }
+fn door(name: &str) { println!("DOOR"); let _ = name.to_socket_addrs(); }
+fn main() { start() }

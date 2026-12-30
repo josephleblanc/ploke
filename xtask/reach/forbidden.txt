@@ -154,6 +154,9 @@ tokio::signal
 [replaces input or output]
 std::os::unix::io::StdioExt
 [network]
+# Asks a name server for text, so `<secret>.example.com` leaves the machine. Only the impls for text do that, not those for `SocketAddr` and
+# `IpAddr`. A line cannot say for which type, so the whole trait is here; the judge (`doors.rs`) has the four impls for text.
+std::net::ToSocketAddrs
 std::net::TcpStream
 std::net::TcpListener
 std::net::UdpSocket

@@ -1794,7 +1794,10 @@ impl Joining<'_> {
             let of = path.len().checked_sub(2).map_or("", |of| &path[of][..]);
             let of_type = of.starts_with(char::is_uppercase) && STD_ITEMS.contains(&last);
             if end.is_any_impl || STD_TRAITS.contains(&of) || of_type {
-                gaps.push((Reason::TraitItem, full, at));
+                gaps.push((Reason::TraitItem, full.clone(), at));
+                if self.list.forbidden.kind_of(&full).is_some() {
+                    self.drafts[draft].steps.push((To::Outside(full), at));
+                }
                 return;
             }
         }

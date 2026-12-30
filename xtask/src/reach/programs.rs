@@ -214,11 +214,12 @@ mod tests {
 
     /// Their doors are only on the list, and name no program: without their lines the answer would be
     /// `can't tell`, which counts as not missed.
-    const ONLY_ON_THE_LIST: [&str; 4] = [
+    const ONLY_ON_THE_LIST: [&str; 5] = [
         "changes_the_folder",
         "changes_the_environment",
         "changes_the_panic_hook",
         "takes_the_signal",
+        "asks_a_name_server",
     ];
 
     /// The one thing that this check must not do is to clear a program that opens the door.
