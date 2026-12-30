@@ -129,17 +129,36 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
     Ok(files)
 }
 
+/// The modules of a graph by file and by the module around them. One serves all targets of a package.
+pub(crate) struct ModuleIndex<'a> {
+    graph: &'a ParsedCodeGraph,
+    by_file: HashMap<PathBuf, &'a ModuleNode>,
+    children: HashMap<ModuleNodeId, Vec<&'a ModuleNode>>,
+}
+
+impl<'a> ModuleIndex<'a> {
+    pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
+        let modules = graph.modules().iter();
+        Self {
+            graph,
+            by_file: modules
+                .filter_map(|module| Some((module.file_path()?.normalize(), module)))
+                .collect(),
+            children: children_of(graph),
+        }
+    }
+}
+
 impl ModuleFiles {
     pub(crate) fn find(
         root: &ModuleNode,
-        graph: &ParsedCodeGraph,
+        index: &ModuleIndex<'_>,
     ) -> Result<Self, ModuleTreeError> {
-        let modules = graph.modules();
-        let by_file: HashMap<PathBuf, &ModuleNode> = modules
-            .iter()
-            .filter_map(|module| Some((module.file_path()?.normalize(), module)))
-            .collect();
-        let children = children_of(graph);
+        let ModuleIndex {
+            graph,
+            by_file,
+            children,
+        } = index;
 
         let root_file = &root
             .file_path()
@@ -219,6 +238,10 @@ impl ModuleFiles {
 
     pub(crate) fn links(&self) -> &[SyntacticRelation] {
         &self.links
+    }
+
+    pub(crate) fn has(&self, module: ModuleNodeId) -> bool {
+        self.paths.contains_key(&module)
     }
 
     pub(crate) fn reached(&self) -> HashSet<ModuleNodeId> {

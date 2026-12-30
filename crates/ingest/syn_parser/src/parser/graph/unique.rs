@@ -65,6 +65,16 @@ pub(super) fn check_unique(graph: &impl GraphAccess) -> Result<(), SynParserErro
     }
 }
 
+/// Whether no ID and no relation is there twice in all `files` together.
+pub(super) fn are_unique(files: &[impl GraphAccess]) -> bool {
+    let mut seen = HashSet::new();
+    let mut relations = HashSet::new();
+    files.iter().all(|file| {
+        let mut ids = parts(file).into_iter().map(|part| part.id.uuid());
+        ids.all(|id| seen.insert(id)) && file.relations().iter().all(|r| relations.insert(*r))
+    })
+}
+
 /// The path of the module around `id`, for the message.
 fn module_path(graph: &impl GraphAccess, id: AnyNodeId) -> String {
     let mut inner = id;
