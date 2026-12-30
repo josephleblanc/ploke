@@ -6,7 +6,7 @@ Second version, after a design made independently (`design-std-independent.md` o
 
 ## The idea
 
-**The three packages are read once for each toolchain by ploke's own parser, and kept as one record. The solver reads that record in place of the hand-written `std_items.rs`. It has the same form as our own code after its names are resolved: nothing in it is an answer that was worked out without our types.**
+**The three packages, and `hashbrown`, which is linked into `std`, are read once for each toolchain by ploke's own parser, and kept as one record. The solver reads that record in place of the hand-written `std_items.rs`. It has the same form as our own code after its names are resolved: nothing in it is an answer that was worked out without our types.**
 
 The solver reaches `std` only through one struct, `Known` (`resolve/impls/known.rs`), with keys of its own (`StdId`). So what fills it can change without the solver noticing. Today it is a file of 1,593 lines written by hand: 80 of its types and traits are marked as not complete, and types have no methods of their own (`Vec::push`), no fields and no parameters of methods.
 
@@ -85,7 +85,7 @@ Names are looked up by the parser as for any package. Paths between the three ar
 
 - **Where** (built, `known/file.rs`): one file for each toolchain and target in a folder that the caller names, which should be `ploke/std` in the user's cache folder: `<release>-<commit>-<target>-<version of the form>`. The same four stand in the file, with the MD5 of the rest. If one of them is another, or a bit has changed, `load` says so and `load_or_make` makes the file again; it is never used. A test holds the MD5 of a small record, so whoever changes the form or the content of the same source has to increase the version. Read once for each machine, not for each project. Nothing goes into the project's database, and **no stored table changes**.
 - **IDs:** `StdId` stays a place in the record and never leaves the process. What goes out is the path where the item is defined, with the version of the record. No existing ID changes. Nodes for `std` in the database would need care: `derive_crate_namespace` leaves the version out on purpose, so `core` of two toolchains would share all IDs. Should they be stored one day, the namespace has to have release and commit in it.
-- **Time and memory** (measured, release, x86-64 Linux, 1.101.0): the file has 3.2 MB without bodies. Loaded in 41 ms, plus 13 ms for `rustc -vV`; the process grows by **6 MB**. An entry is made from its bytes when it is first asked for (`known/stored.rs`), as rustc does it with `LazyTable`. After every entry was read once the process has grown by 24 MB.
+- **Time and memory** (measured, release, x86-64 Linux, 1.101.0): the file has 3.3 MB without bodies. Loaded in 35 ms, plus 13 ms for `rustc -vV`; the process grows by **6 MB**. An entry is made from its bytes when it is first asked for (`known/stored.rs`), as rustc does it with `LazyTable`. After every entry was read once the process has grown by 24 MB.
   Making it takes 7 to 11 s with four threads and 1.1 GB, once for each toolchain. That memory does not go back to the system while the process lives, so ploke should make the file in a process of its own. Not built, since nothing in ploke uses the record yet.
 
 **Bodies are part of the format from its first version.** For each function one of: *kept*, *not read* (open, never "calls nothing"), *has none* (foreign function, intrinsic). A kept body is the tree of lane `calls`, with each name in it already replaced by its item, since names do not depend on our types. A method call stays what it is: its name, its arguments and the traits in scope there. So `sort_by(f)` and `collect()` are solved at our call, by the solver that does it for our code. What a call in it can be:
@@ -104,28 +104,28 @@ They are filled in after the signatures, first for the functions that ploke's ow
 
 Rules that the source does not say and rustc has: methods behind a feature come last (`pick_core`); a method in no trait does not fit if its output has no value (`as_deref` of an `Option<u8>`, `consider_probe`); `T: PointeeSized` takes away `Sized`; the prelude is that of the edition; `into_iter` of arrays and boxed slices by edition. `StructuralPartialEq`, `TrivialClone`, `ConstParamTy_`, and `AsyncFn` of functions and closures have impls that nobody writes: always open, never "no".
 
-**Checked by rustc** (75 types, each of the 2,753 method names in `std`; `x.name((), ..)` with too many arguments, so that rustc names the impl): 3,465 methods found and all the same; 10,034 of the "does not exist" (one in 20) all right; 21 open, for 18 of them there is one; 2,803 outputs compared and all right, 662 calls that rustc could not judge for want of a type or `mut`. Another 1,927 answers ended in an error about the arguments or the feature before that; the method was there.
+**Checked by rustc** (75 types, each of the 2,875 method names in the record; `x.name((), ..)` with too many arguments, so that rustc names the impl): 3,475 methods found and all the same; 10,514 of the "does not exist" (one in 20) all right; 11 open, for 8 of them there is one; 2,807 outputs compared and all right, 668 calls that rustc could not judge for want of a type or `mut`. Another 1,927 answers ended in an error about the arguments or the feature before that; the method was there.
 
 **Traits, checked by rustc** (236 types; each public trait of `std` with at most one parameter, that one filled in seven ways; 161,188 questions, asked of rustc as `fn a() where Vec<u8>: Clone {}`):
 
 | | |
 |---|---|
-| Has the trait, rustc agrees | 6,544 |
-| Does not have it, rustc agrees | 131,092 |
+| Has the trait, rustc agrees | 6,637 |
+| Does not have it, rustc agrees | 131,093 |
 | Wrong | 0 |
-| Open, and rustc says yes | 819 |
-| Open, and rustc says no | 5,952 |
+| Open, and rustc says yes | 726 |
+| Open, and rustc says no | 5,951 |
 | No question that means anything (`From<str>`, `Fn<u8>`, a private path) | 16,781 |
-| Associated types with the same value | 793, and 17 that cannot be written in a program |
+| Associated types with the same value | 807, and 17 that cannot be written in a program |
 
-Most of the open ones are about nine traits whose impls nobody writes (`Unsize`, `Pointee`, `DiscriminantKind`, `Field`, ..) or about `CoerceUnsized` and `DispatchFromDyn`, of which each has an impl for a `pattern_type!`. The rest fail at types of `hashbrown` and `libc`, at `Thin` (`*const T: Default`) and at `Default` of arrays. Traits with two parameters or more were not asked.
+Most of the open ones are about nine traits whose impls nobody writes (`Unsize`, `Pointee`, `DiscriminantKind`, `Field`, ..) or about `CoerceUnsized` and `DispatchFromDyn`, of which each has an impl for a `pattern_type!`. The rest fail at types of `libc`, at `Thin` (`*const T: Default`) and at `Default` of arrays. Traits with two parameters or more were not asked.
 The first run found one fault: `PhantomData<T>` has no field in the source, but counts as one for `Send`, `UnwindSafe` and `Forget`. The solver has a rule for it now.
 
 **Runs that belong to a change of the reader or the record**, with `rust-src` of the toolchain in the folder:
 
     PLOKE_RUST_LIBRARY=<folder>/library cargo test --locked -p syn_parser --lib std_source -- --include-ignored
 
-The suite itself needs no source: `resolve/impls/known/small` has a few dozen items of the three packages, read like the real ones, and rustc judges the answers with the real library.
+The suite itself needs no source: `resolve/impls/known/small` has a few dozen items of the four packages, read like the real ones, and rustc judges the answers with the real library.
 
 **Open:** a call of a private macro or function from another module of the *same* file is not told as a mistake of names; only another file is.
 

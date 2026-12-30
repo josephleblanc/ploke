@@ -11,7 +11,7 @@ mod library;
 pub(crate) mod md5;
 mod names;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -21,14 +21,14 @@ use crate::discovery::{CrateContext, DiscoveryError, DiscoveryOutput, library_co
 use crate::error::SynParserError;
 use crate::parser::expand::KnownPackages;
 use crate::parser::graph::{GraphAccess as _, ParsedFiles};
-use crate::parser::visitor::{AskedFeatures, analyze_files};
+use crate::parser::visitor::{AskedFeatures, all_features, analyze_files};
 use crate::resolve::module_tree::PathNormalize as _;
 
 pub(crate) use attributes::effect_of;
 pub(crate) use forms::blank;
 pub use forms::{Form, Mark};
 pub(crate) use gaps::has_same_names;
-pub use library::LibraryFiles;
+pub use library::{LibraryFiles, Origin};
 use names::CfgNames;
 
 /// Why the source of the standard library cannot be read.
@@ -179,10 +179,21 @@ impl StdCfg {
 /// `core`, `alloc` or `std`, as it was read.
 pub struct StdPackage {
     pub output: ParserOutput,
-    /// The files that it is made of, from the root of Rust's repository: `library/core/src/lib.rs`.
+    /// The files that it is made of, from the root of Rust's repository: `library/core/src/lib.rs`. For a package from
+    /// crates.io: `hashbrown-0.17.1/src/lib.rs`.
     pub files: BTreeSet<String>,
-    /// The commit of Rust's repository that the compiled library was made from.
-    pub commit: String,
+    /// The commit of Rust's repository that the compiled library was made from. `None` for a package from crates.io.
+    pub commit: Option<String>,
+}
+
+/// Packages from crates.io that `std` is made of, and that types of `std` have in their fields.
+const LINKED: [&str; 1] = ["hashbrown"];
+
+/// Where a package is, and how it was built.
+struct Place {
+    root: PathBuf,
+    origin: Origin,
+    features: AskedFeatures,
 }
 
 /// The source of the standard library.
@@ -196,20 +207,95 @@ pub struct StdSource {
 }
 
 impl StdSource {
-    /// `core`, `alloc` or `std`. An error if the compiled library was made from other files, or from more or fewer.
+    /// The packages to read, in an order in which each uses only those before it.
+    pub fn packages(&self) -> Result<Vec<&'static str>, StdError> {
+        let used = self.used_by_std()?;
+        let linked = LINKED.into_iter().filter(|name| used.contains_key(name));
+        let packages = ["core", "alloc"].into_iter().chain(linked);
+        Ok(packages.chain(["std"]).collect())
+    }
+
+    /// How `std` asks for each of [`LINKED`]: `[dependencies]`, and those for some targets. Whether it does so for this
+    /// target is not asked: the compiled library has to be there.
+    fn used_by_std(&self) -> Result<BTreeMap<&'static str, toml::Value>, StdError> {
+        let root = self.folder.join("std");
+        let manifest = manifest_in(&root)?;
+        let targets = manifest.get("target").and_then(toml::Value::as_table);
+        let targets = targets.into_iter().flat_map(toml::Table::values);
+        let tables = targets.filter_map(|of| of.get("dependencies"));
+        let tables: Vec<_> = manifest
+            .get("dependencies")
+            .into_iter()
+            .chain(tables)
+            .collect();
+        let mut used = BTreeMap::new();
+        for name in LINKED {
+            let mut found = tables.iter().filter_map(|table| table.get(name));
+            if let Some(one) = found.next() {
+                if found.next().is_some() {
+                    return Err(StdError::at(&root, format!("it asks twice for `{name}`")));
+                }
+                used.insert(name, one.clone());
+            }
+        }
+        Ok(used)
+    }
+
+    fn place_of(&self, name: &str) -> Result<Place, StdError> {
+        let these = |names: BTreeSet<String>, default| AskedFeatures::These { names, default };
+        if !LINKED.contains(&name) {
+            let features: &[&str] = match name {
+                // As the ones that come with a toolchain are built.
+                "std" => &["backtrace", "panic-unwind"],
+                _ => &[],
+            };
+            let names = features.iter().map(|name| name.to_string()).collect();
+            return Ok(Place {
+                root: self.folder.join(name),
+                origin: Origin::Rust,
+                features: these(names, true),
+            });
+        }
+        let used = self.used_by_std()?;
+        let of = used.get(name);
+        let features = of.and_then(|of| of.get("features")?.as_array());
+        let features = features.into_iter().flatten();
+        let names = features.filter_map(|name| Some(name.as_str()?.to_string()));
+        let default = of.and_then(|of| of.get("default-features")?.as_bool());
+        Ok(Place {
+            root: self.vendored(name)?,
+            origin: Origin::Registry,
+            features: these(names.collect(), default.unwrap_or(true)),
+        })
+    }
+
+    /// `vendor/<name>-<version>`.
+    fn vendored(&self, name: &str) -> Result<PathBuf, StdError> {
+        let vendor = self.folder.join("vendor");
+        let entries = std::fs::read_dir(&vendor).map_err(|error| StdError::at(&vendor, error))?;
+        let mut found = entries.flatten().map(|entry| entry.path()).filter(|path| {
+            let folder = path.file_name().and_then(|folder| folder.to_str());
+            let version = folder.and_then(|folder| folder.strip_prefix(name)?.strip_prefix('-'));
+            version.is_some_and(|version| version.starts_with(|sign: char| sign.is_ascii_digit()))
+        });
+        match (found.next(), found.next()) {
+            (Some(path), None) => Ok(path),
+            _ => Err(StdError::at(
+                &vendor,
+                format!("it does not have one `{name}`"),
+            )),
+        }
+    }
+
+    /// One of [`Self::packages`]. An error if the compiled library was made from other files, or from more or fewer.
     pub fn read(&self, name: &str) -> Result<StdPackage, StdError> {
-        let features: &[&str] = match name {
-            // As the ones that come with a toolchain are built.
-            "std" => &["backtrace", "panic-unwind"],
-            _ => &[],
-        };
-        let asked = AskedFeatures::These {
-            names: features.iter().map(|name| name.to_string()).collect(),
-            default: true,
-        };
-        let root = self.folder.join(name);
+        let Place {
+            root,
+            origin,
+            features,
+        } = self.place_of(name)?;
         let compiler = Arc::new(self.compiler.clone());
-        let context = package(&root, &asked, &compiler, &self.folder.as_path().into())?;
+        let context = package(&root, &features, &compiler, &self.folder.as_path().into())?;
         let context = context.ok_or_else(|| StdError::NoLibrary(root.clone()))?;
         let found = DiscoveryOutput {
             crate_contexts: [(root, context)].into(),
@@ -219,7 +305,10 @@ impl StdSource {
         let known = KnownPackages::default();
         let files = ParsedFiles::collect(analyze_files(&found, &known.scan()));
         let files = files.and_then(ParsedFiles::all_parsed).map_err(Box::new)?;
-        let folder = self.folder.normalize();
+        let (folder, before) = match origin {
+            Origin::Rust => (self.folder.normalize(), "library/"),
+            Origin::Registry => (self.folder.join("vendor").normalize(), ""),
+        };
         let included = files.iter().flat_map(|file| file.macro_calls());
         let included = included.filter_map(|call| Some(call.included.as_ref()?.path.clone()));
         let paths = files.iter().map(|file| file.file_path.clone());
@@ -227,22 +316,27 @@ impl StdSource {
             let path = path.normalize();
             let path = path.strip_prefix(&folder).expect("others are not read");
             let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
-            format!("library/{}", parts.join("/"))
+            format!("{before}{}", parts.join("/"))
         });
         let names: BTreeSet<String> = names.collect();
-        let commit = self.check_files(name, &names)?;
+        let commit = self.check_files(name, &names, origin)?;
         let output = crate::merge_parsed_files(files).map_err(Box::new)?;
         let graph = output.merged_graph.as_ref();
         gaps::check(graph.expect("the files are merged"))?;
         Ok(StdPackage {
             output,
             files: names,
-            commit,
+            commit: (origin == Origin::Rust).then_some(commit),
         })
     }
 
     /// The commit of the compiled library, if it names these files, with their content, and no others.
-    fn check_files(&self, name: &str, files: &BTreeSet<String>) -> Result<String, StdError> {
+    fn check_files(
+        &self,
+        name: &str,
+        files: &BTreeSet<String>,
+        origin: Origin,
+    ) -> Result<String, StdError> {
         let error = |path: &Path, error: String| StdError::File {
             path: path.to_path_buf(),
             error,
@@ -262,10 +356,13 @@ impl StdSource {
         let LibraryFiles {
             commit,
             sums: known,
-        } = LibraryFiles::of(&bytes)?;
+        } = LibraryFiles::of(&bytes, origin)?;
         let mut wrong = Vec::new();
         for file in files {
-            let path = self.folder.join(file.trim_start_matches("library/"));
+            let path = match origin {
+                Origin::Rust => self.folder.join(file.trim_start_matches("library/")),
+                Origin::Registry => self.folder.join("vendor").join(file),
+            };
             let text = std::fs::read(&path).map_err(|e| error(&path, e.to_string()))?;
             match known.get(file) {
                 Some(sum) if *sum == md5::md5(&text) => {}
@@ -293,21 +390,14 @@ fn package(
         return Ok(None);
     };
     let mut names = CfgNames::of_compiler(&compiler.set, &compiler.declared)?;
-    let path = root.join("Cargo.toml");
-    let error = |path: &Path, error: String| StdError::File {
-        path: path.to_path_buf(),
-        error,
-    };
-    let manifest = std::fs::read_to_string(&path).map_err(|e| error(&path, e.to_string()))?;
-    let manifest: toml::Table =
-        toml::from_str(&manifest).map_err(|e| error(&path, e.to_string()))?;
+    let manifest = manifest_in(root)?;
     for line in declared_in(&manifest) {
         names.declare(line)?;
     }
-    names.declare_features(context.features.keys());
+    names.declare_features(all_features(&context.features, &context.dependencies));
     if context.build_script.take().is_some() {
         let path = root.join("build.rs");
-        let text = std::fs::read_to_string(&path).map_err(|e| error(&path, e.to_string()))?;
+        let text = std::fs::read_to_string(&path).map_err(|error| StdError::at(&path, error))?;
         names.declare_by_script(&text)?;
     }
     let cfg = StdCfg {
@@ -317,6 +407,12 @@ fn package(
     };
     context.cfg = Arc::new(context.cfg.as_ref().clone().with_std(cfg));
     Ok(Some(context))
+}
+
+fn manifest_in(root: &Path) -> Result<toml::Table, StdError> {
+    let path = root.join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&path).map_err(|error| StdError::at(&path, error))?;
+    toml::from_str(&manifest).map_err(|error| StdError::at(&path, error))
 }
 
 /// `check-cfg` in `[lints.rust.unexpected_cfgs]`.
@@ -331,20 +427,38 @@ fn declared_in(manifest: &toml::Table) -> impl Iterator<Item = &str> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A standard library of one file for each package, and those that rustc has built from it.
+    /// A standard library of one file for each package, and those that rustc has built from it. `hashbrown` is one from
+    /// crates.io, which `std` asks for the feature `small`.
     pub(crate) fn small(packages: &[(&str, &str)]) -> (tempfile::TempDir, StdSource) {
         let folder = tempfile::tempdir().expect("a folder");
+        let has_linked = packages.iter().any(|(name, _)| LINKED.contains(name));
         for (package, text) in packages {
-            let source = folder.path().join("library").join(package);
+            let (root, name, used) = match *package {
+                "hashbrown" => {
+                    let used = "[dependencies.rayon]\nversion = \"1\"\noptional = true";
+                    ("/cargo/registry/0f", "hashbrown-0.0.1".to_string(), used)
+                }
+                "std" if has_linked => {
+                    let used = "[dependencies.hashbrown]\nversion = \"0.0.1\"\ndefault-features = false\n\
+                        features = [\"small\"]";
+                    ("/rustc/abc", format!("library/{package}"), used)
+                }
+                _ => ("/rustc/abc", format!("library/{package}"), ""),
+            };
+            let source = folder.path().join("library");
+            let source = match name.strip_prefix("library/") {
+                Some(name) => source.join(name),
+                None => source.join("vendor").join(&name),
+            };
             std::fs::create_dir_all(source.join("src")).expect("a folder");
             std::fs::write(source.join("src/lib.rs"), text).expect("a file");
             let manifest = format!(
                 "[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
-                [features]\nsmall = []\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = ['cfg(no_rc)']"
+                [features]\nsmall = []\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = ['cfg(no_rc)']\n{used}"
             );
             std::fs::write(source.join("Cargo.toml"), manifest).expect("a file");
-            let name = format!("library/{package}/src/lib.rs");
-            let library = library::entry("abc", &name, 0, md5::md5(text.as_bytes()));
+            let name = format!("{name}/src/lib.rs");
+            let library = library::entry(root, &name, 0, md5::md5(text.as_bytes()));
             let place = folder.path().join(format!("lib{package}-0f.rmeta"));
             std::fs::write(place, library).expect("a file");
         }
@@ -431,7 +545,12 @@ pub(crate) mod tests {
         let mut library = Vec::new();
         for (name, text) in texts {
             write(name, text.as_bytes());
-            library.extend(library::entry("abc", name, 0, md5::md5(text.as_bytes())));
+            library.extend(library::entry(
+                "/rustc/abc",
+                name,
+                0,
+                md5::md5(text.as_bytes()),
+            ));
         }
         write("libx-0f.rmeta", &library);
         let source = StdSource {
@@ -444,7 +563,7 @@ pub(crate) mod tests {
         };
         let wrong = |files: &[&str]| {
             let files = files.iter().map(|file| file.to_string()).collect();
-            match source.check_files("x", &files) {
+            match source.check_files("x", &files, Origin::Rust) {
                 Ok(commit) => {
                     assert_eq!(commit, "abc");
                     Vec::new()
@@ -464,7 +583,11 @@ pub(crate) mod tests {
         );
         write("library/x/src/a.rs", b"struct B;");
         assert_eq!(wrong(&both), ["`library/x/src/a.rs` has another content"]);
-        assert!(source.check_files("y", &BTreeSet::new()).is_err());
+        assert!(
+            source
+                .check_files("y", &BTreeSet::new(), Origin::Rust)
+                .is_err()
+        );
     }
 
     /// `PLOKE_RUST_LIBRARY` is `library` of the source for the installed rustc, if that is not in the toolchain.

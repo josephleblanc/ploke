@@ -66,12 +66,14 @@ impl StdRecord {
     /// replaced.
     pub fn make(folder: &Path, version: &StdVersion, source: &StdSource) -> Result<Self, StdError> {
         let mut packages = Vec::new();
-        for name in ["core", "alloc", "std"] {
+        for name in source.packages()? {
             let package = source.read(name)?;
-            if package.commit != version.commit {
+            if let Some(found) = package.commit
+                && found != version.commit
+            {
                 return Err(StdError::OtherVersion {
                     expected: version.commit.clone(),
-                    found: package.commit,
+                    found,
                 });
             }
             packages.push(package.output);

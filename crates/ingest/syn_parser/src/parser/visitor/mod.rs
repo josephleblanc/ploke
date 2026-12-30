@@ -21,9 +21,9 @@ mod bodies;
 #[cfg(feature = "cfg_eval")]
 mod cfg_attr;
 pub(in crate::parser) mod cfg_evaluator;
-#[cfg(feature = "cfg_eval")]
-pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
+#[cfg(feature = "cfg_eval")]
+pub(crate) use cfg_evaluator::{AskedFeatures, all_features};
 mod code_visitor;
 mod code_visitor_syn1;
 mod new_words;

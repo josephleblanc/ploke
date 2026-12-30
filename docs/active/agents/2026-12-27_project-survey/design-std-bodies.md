@@ -51,6 +51,8 @@ For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). 
 6. a name of the ground;
 7. a gap, with the same reasons and places as in our own code.
 
+Two rules for what is kept. An `if` on a `const` parameter or on `size_of::<T>()` chooses between two branches, and the steps of both are kept. A method of a trait on a type with a parameter stays a question even if `std` has only one impl today, since our code can add one.
+
 **Steps and not the tree.** This differs from what I wrote before. A generic body is checked without knowing its callers, in rustc too (`typeck` once, `Instance::try_resolve` for each use). So the caller's types can only decide which impl a step means, and kind 2 keeps that open. The tree would add about 800,000 parts and no answer. Should something else need it, it is made again from the source.
 
 The form of the record goes to version 2. It stays one file for each toolchain and target, outside of the project's database, and no stored table changes. Size and memory are measured in step 2; entries stay as bytes until asked for.
@@ -88,9 +90,14 @@ Resolved, open and missed are reported apart, and open ones by how many of our f
 | **Machine code as the source** | Knows only functions with types that exist already, and does not show what is behind a pointer |
 | **A list of harmless functions, by hand** | 1,457 lines today for ploke alone, more with each edit, and a wrong line says "clear" |
 | **`std` as three more packages in the graph** | Read again at each start |
-| **Each call walked with its types** | Exact, and what rustc's collector does (`rustc_monomorphize/src/collector.rs`), but for one program and not for each function |
+| **Each call walked with its types** | Exact, and what rustc's collector does (`items_of_instance` and `collect_items_rec` in `rustc_monomorphize/src/collector.rs`), but for one program and not for each function |
 
-rust-analyzer lowers the bodies of `std` like those of any crate and runs them in its interpreter, with intrinsics and foreign functions listed by hand (`hir-ty/src/mir/eval/shim.rs`). It has no question like ours. The names of functions in rustc and rust-analyzer here are from memory; I did not open their source for this page.
+What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.101.0, rust-analyzer on 2026-12-30):
+
+- `Instance::try_resolve` (`rustc_middle/src/ty/instance.rs`) finds the code that runs for a method of a trait. For `Debug::fmt` on a parameter `T` it gives `Ok(None)`: not known here. That is our "asked at our call".
+- The cycle check of the MIR inliner is nearest to our question. `mir_inliner_callees` (`rustc_mir_transform/src/inline/cycle.rs`) keeps for each function the pairs of callee and type arguments, with the parameters left open, and `process` puts the caller's types in before it resolves each. These are our steps. Two differences: it skips what it cannot resolve, and it skips calls through a pointer. We have to report both as open.
+- The collector counts a function as used where its address is taken, and all methods of a trait where a type becomes `dyn`. Drops are uses too.
+- rust-analyzer lowers the bodies of `std` like those of any crate and runs them in its interpreter. Foreign functions are nine names by hand in `exec_extern_c`, and intrinsics are in `exec_intrinsic` (`hir-ty/src/mir/eval/shim.rs`). It has no question like ours.
 
 ## Weakest points
 
@@ -101,8 +108,8 @@ rust-analyzer lowers the bodies of `std` like those of any crate and runs them i
 
 ## Steps
 
-1. **Measure before the format is fixed.** Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. If more than one in ten stays open after the obvious repairs, I come back with the numbers, and rustc's MIR for a shipped record is on the table again.
+1. **Measure before the format is fixed.** Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).
 2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
-4. `hashbrown` and the other packages linked into `std`; without the first, `HashMap` stays open.
+4. The other packages linked into `std`, `libc` first. `hashbrown` is in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.

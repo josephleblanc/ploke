@@ -9,6 +9,12 @@ pub mod alloc {
     pub use alloc_crate::alloc::*;
 }
 
+pub mod collections {
+    pub struct HashMap<K, V> {
+        base: hashbrown::HashMap<K, V>,
+    }
+}
+
 pub mod process {
     use crate::{io, path::Path, sys::Pid};
     pub struct Command {

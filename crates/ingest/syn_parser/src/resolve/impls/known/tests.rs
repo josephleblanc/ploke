@@ -22,20 +22,25 @@ fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
         ("core", include_str!("small/core.rs")),
         ("alloc", include_str!("small/alloc.rs")),
+        ("hashbrown", include_str!("small/hashbrown.rs")),
         ("std", include_str!("small/std.rs")),
     ])
 }
 
 static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
     let (_folder, source) = small_source();
-    let packages = ["core", "alloc", "std"].map(|name| {
+    let names = source.packages().expect("the manifest of `std`");
+    assert_eq!(names, ["core", "alloc", "hashbrown", "std"]);
+    let packages = names.into_iter().map(|name| {
         let package = source.read(name);
         package.unwrap_or_else(|error| panic!("{error}")).output
     });
-    let sources = packages.each_ref().map(|output| {
+    let packages: Vec<_> = packages.collect();
+    let sources = packages.iter().map(|output| {
         let graph = output.merged_graph.as_ref().expect("a graph");
         (graph, &output.module_trees[..])
     });
+    let sources: Vec<_> = sources.collect();
     StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}"))
 });
 
@@ -44,7 +49,7 @@ fn with_types(edition: &str, library: &str, types: &[&str], ask: impl FnOnce(&Im
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = format!(
-        "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nother = \"1\""
+        "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nother = \"1\"\nhashbrown = \"0.15\""
     );
     std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
     let asks = types.iter().enumerate();
@@ -331,6 +336,28 @@ fn traits_with_impls_of_the_compiler_stay_open() {
     });
 }
 
+/// What is in a `HashMap` is a type of `hashbrown`. Code can only name that of the package that it asks for itself.
+#[test]
+fn a_package_inside_of_std_is_read_but_has_no_name() {
+    let library = "use std::collections::HashMap;\n\
+        pub fn held<T>() where HashMap<u8, *const u8>: Send {}\npub fn free<T>() where HashMap<u8, u8>: Send {}";
+    with_types(
+        "2021",
+        library,
+        &["hashbrown::HashMap<u8, u8>"],
+        |impls, types| {
+            let holds = |name: &str| {
+                let own = impls.functions.values().find(|node| node.name == name);
+                let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+                impls.hold(&[], &site.expect("a site").known()[1..])
+            };
+            assert!(matches!(holds("held"), Ok(Ok(false))));
+            assert!(matches!(holds("free"), Ok(Ok(true))));
+            assert!(!matches!(types[0], Ty::Item(..)), "{:?}", types[0]);
+        },
+    );
+}
+
 /// `PhantomData<T>` has no field, but is `Send` only if `T` is.
 #[test]
 fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
@@ -358,7 +385,7 @@ fn a_record_of_another_form_has_another_version() {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    assert_eq!((VERSION, &sum[..]), (1, "4f4843fd1378f4efc39388246e370c76"));
+    assert_eq!((VERSION, &sum[..]), (2, "ac0ee2eb144a8575593fb63c8e715fda"));
 }
 
 #[test]
