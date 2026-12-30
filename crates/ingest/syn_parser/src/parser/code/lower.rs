@@ -12,7 +12,6 @@ use syn::visit::Visit;
 use super::ids::{IsExpr, Maker};
 use super::*;
 use crate::parser::visitor::attribute_processing::{can_change_code, should_include_item};
-
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
@@ -36,10 +35,8 @@ impl<'a> Lowering<'a> {
         Self {
             code: Code::unread(owner),
             ids: Maker::new(owner, start, code),
-
             numbers: HashMap::new(),
             start,
-
             active_cfg,
             known: HashMap::new(),
             from: Origin::Param,
@@ -768,7 +765,6 @@ impl<'a> Lowering<'a> {
     fn to(&self, start: BodyPlace, last: ExprId) -> BodyPlace {
         BodyPlace {
             end: self.whole(last).end,
-
             ..start
         }
     }
@@ -777,7 +773,6 @@ impl<'a> Lowering<'a> {
     fn from(&self, first: ExprId, end: Span) -> BodyPlace {
         BodyPlace {
             start: self.whole(first).start,
-
             ..self.at(end)
         }
     }
@@ -822,7 +817,6 @@ impl<'a> Lowering<'a> {
             syn::Lit::Str(own) => Literal::Text(self.word(&own.value())),
             syn::Lit::ByteStr(_) => Literal::Bytes,
             syn::Lit::CStr(_) => Literal::CText,
-
             syn::Lit::Byte(own) => Literal::Byte(own.value()),
             syn::Lit::Char(own) => Literal::Char(own.value()),
             syn::Lit::Int(own) => Literal::Int {
@@ -885,7 +879,6 @@ impl<'a> Lowering<'a> {
                 let place = self.place(first.unwrap_or(own.ident.span()), own.ident.span());
                 let bind = Pat::Bind {
                     local: self.local(place, local),
-
                     is_plain,
                     inner,
                 };
@@ -997,13 +990,11 @@ impl<'a> Lowering<'a> {
                 };
                 let bind = Pat::Bind {
                     local: self.local(place, local),
-
                     is_plain: false,
                     inner: None,
                 };
                 Some(Param {
                     pat: self.add_pat(bind, place, place),
-
                     ty: has_types.then(|| self.ty(&own.ty)),
                 })
             }
@@ -1237,7 +1228,6 @@ impl<'a> Lowering<'a> {
         ItemKind::Function(Function {
             is_async: signature.asyncness.is_some(),
             params: self.params(&signature.inputs, true),
-
             output: self.output(&signature.output),
             body: block.map(|block| self.plain_block(block)),
         })
@@ -1254,7 +1244,6 @@ impl<'a> Lowering<'a> {
         self.is_active(attributes).then(|| Item {
             name: Some(self.name(name)),
             derives: self.derives(attributes),
-
             generics: generics.map_or_else(Generics::default, |own| self.generics(own)),
             kind: kind(self),
         })
@@ -1321,7 +1310,6 @@ impl<'a> Lowering<'a> {
             syn::Item::Impl(own) => self.is_active(&own.attrs).then(|| Item {
                 name: None,
                 derives: Box::default(),
-
                 generics: self.generics(&own.generics),
                 kind: {
                     let of_trait = own.trait_.as_ref();
@@ -1347,7 +1335,6 @@ impl<'a> Lowering<'a> {
                 let items: Vec<_> = items.iter().cloned().map(syn::Stmt::Item).collect();
                 ItemKind::Module(lowering.block_of(&items, braces.span))
             }),
-
             syn::Item::ForeignMod(own) => self.is_active(&own.attrs).then(|| {
                 let names = own.items.iter().filter_map(|item| self.foreign_name(item));
                 Item {

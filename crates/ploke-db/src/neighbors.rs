@@ -110,7 +110,7 @@ address[id, kind, name, path, file, owner] := item[id, kind, name],
 "#;
 
 /// `item[id, kind, name]`: the kind and name of each `wanted[id]`.
-fn item_rules() -> String {
+pub(crate) fn item_rules() -> String {
     let items = NodeType::primary_and_assoc_nodes().map(|kind| {
         let table = kind.relation_str();
         format!(

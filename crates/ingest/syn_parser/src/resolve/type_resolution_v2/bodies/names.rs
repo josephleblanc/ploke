@@ -1,0 +1,1237 @@
+//! What a path in the code means.
+//!
+//! The scopes of the code come first, from the inside out, as the ribs of `rustc_resolve::late`. Then those of the module,
+//! with the same lookup as for types. `Lamp::name` is a question about the type `Lamp`, for [`Impls::item`].
+
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
+
+use super::super::super::impls::{self, CodeOwner, CodeSite, Declared, Lookup, Method, Missing};
+use super::super::super::impls::{AssocId, Impls, OutsideMethod, Runs, TraitRef, Ty, TypeKey};
+use super::*;
+use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
+use crate::parser::code::{BlockId, Expr, Import, PathId, PathStart, TypeRef, TypeRefId};
+use crate::parser::nodes::OrdinaryTypeDefId;
+
+/// Imports in code that lead to each other.
+const MAX_IMPORTS: usize = 32;
+
+/// A scope in the code.
+#[derive(Clone, Copy)]
+pub(super) enum Rib<'g> {
+    Local(Name),
+    /// Its items and imports hold in all of it.
+    Block(BlockId),
+    /// Generic parameters of an item in the code.
+    Params(&'g [Name]),
+    /// The impl or trait in the code that says what `Self` is.
+    Header(&'g Item),
+    /// The local names, parameters and `Self` around an item do not hold in it.
+    Wall,
+    /// Of what is around a module, nothing holds in it.
+    Module,
+}
+
+/// Where a path ends.
+#[derive(Clone)]
+pub(super) enum End<'g> {
+    Local,
+    Own(Importable),
+    /// `Self` in an impl or trait of the graph.
+    OwnSelf,
+    /// A generic parameter of the owner, or of the impl or trait around it.
+    Param(impls::Arg),
+    Builtin(String),
+    /// An item in the code.
+    Code(&'g Item),
+    /// A function in an `extern` block in the code.
+    Foreign(String),
+    CodeParam,
+    Header(&'g Item),
+    /// All that it can mean in other packages.
+    Outside(Vec<OutsidePath>),
+    /// `of::name`, where `of` is no module.
+    Member(Box<End<'g>>, String),
+    /// One of these.
+    Either(Vec<End<'g>>),
+    Gap(BodyCause),
+}
+
+impl End<'_> {
+    /// Whether the name is for something else, so that another import can have it.
+    fn is_nothing(&self) -> bool {
+        matches!(
+            self,
+            End::Gap(BodyCause::Name(
+                Cause::NotFound { .. } | Cause::OtherKind(_) | Cause::Missed(_)
+            ))
+        )
+    }
+}
+
+/// What a use leads to, and what may be missing.
+#[derive(Default)]
+pub(super) struct Leads {
+    pub(super) found: Vec<Lead>,
+    pub(super) gaps: Vec<BodyCause>,
+}
+
+impl Leads {
+    pub(super) fn one(to: LeadTo) -> Self {
+        Self {
+            found: vec![Lead { how: How::One, to }],
+            gaps: Vec::new(),
+        }
+    }
+
+    pub(super) fn gap(cause: BodyCause) -> Self {
+        Self {
+            found: Vec::new(),
+            gaps: vec![cause],
+        }
+    }
+
+    fn one_of(all: Vec<LeadTo>) -> Self {
+        let how = match all.len() {
+            1 => How::One,
+            _ => How::OneOf,
+        };
+        let found = all.into_iter().map(|to| Lead { how, to });
+        Self {
+            found: found.collect(),
+            gaps: Vec::new(),
+        }
+    }
+
+    /// One of these or of `other`.
+    fn or(mut self, other: Self) -> Self {
+        self.found.extend(other.found);
+        if self.found.len() > 1 {
+            let all = self.found.iter_mut();
+            all.filter(|lead| lead.how == How::One)
+                .for_each(|lead| lead.how = How::OneOf);
+        }
+        self.gaps.extend(other.gaps);
+        self
+    }
+}
+
+/// The names of one target.
+pub(super) struct Names<'r, 'a> {
+    pub(super) names: &'r TypeRelationResolver<'a>,
+    pub(super) impls: &'r Impls<'a>,
+    pub(super) enums: &'r HashMap<EnumNodeId, &'a EnumNode>,
+    /// Constants and the like whose name does not start with a capital.
+    pub(super) small: &'r HashSet<&'a str>,
+}
+
+/// Where the code of an owner stands.
+pub(super) struct Site<'r> {
+    pub(super) owner: CodeOwner,
+    /// `None` for a procedural macro, which has no parameters and no `Self`.
+    pub(super) context: Option<ResolutionContext>,
+
+    pub(super) module: ModuleNodeId,
+    pub(super) user: Place<'r>,
+}
+
+/// `<..>` after the last name of a path, and after the one before it.
+#[derive(Clone, Copy, Default)]
+struct PathArgs<'g> {
+    own: Option<&'g Args>,
+    of: Option<&'g Args>,
+}
+
+/// The names in the code of one owner.
+pub(super) struct Scope<'w, 'r, 'a, 'g> {
+    names: &'w Names<'r, 'a>,
+    site: Site<'r>,
+    pub(super) code: &'g Code,
+    pub(super) ribs: Vec<Rib<'g>>,
+    /// The traits and bounds that hold for the owner, and for the blocks in it that import something.
+    around: OnceCell<Rc<CodeSite<'a>>>,
+    inside: RefCell<HashMap<BlockId, Rc<CodeSite<'a>>>>,
+}
+
+type Known<T> = Result<T, SynParserError>;
+
+fn is_in(item: &Item, namespace: Namespace) -> bool {
+    let (is_type, is_value) = match &item.kind {
+        ItemKind::Function(_) | ItemKind::Value { .. } => (false, true),
+        ItemKind::Struct { is_value, .. } => (true, *is_value),
+        ItemKind::Enum(_)
+        | ItemKind::Union(_)
+        | ItemKind::Type { .. }
+        | ItemKind::Trait { .. }
+        | ItemKind::Module(_) => (true, false),
+        // An `extern crate` is looked up as an import, and the names of the others are no items.
+        ItemKind::ExternCrate { .. }
+        | ItemKind::Impl { .. }
+        | ItemKind::Foreign(_)
+        | ItemKind::Unread => (false, false),
+    };
+    match namespace {
+        Namespace::Type => is_type,
+        Namespace::Value => is_value,
+        Namespace::Macro => false,
+    }
+}
+
+/// `end`, or the item `rest` of it.
+fn after<'g>(end: End<'g>, rest: &[String]) -> End<'g> {
+    let rest = rest.iter();
+    rest.fold(end, |of, name| End::Member(of.into(), name.clone()))
+}
+
+/// `std::mem`. In the standard library, only the built-in types in `primitive` have a name in small letters besides modules.
+fn is_std_module(path: &[String]) -> bool {
+    let is_std = ["std", "core", "alloc"].contains(&&path[0][..]);
+    let is_small = |name: &String| name.starts_with(char::is_lowercase);
+    is_std
+        && path.last().is_some_and(is_small)
+        && path[1..].first().is_none_or(|own| own != "primitive")
+}
+
+fn target_of(id: AssocId) -> LeadTo {
+    LeadTo::Item(match id {
+        AssocId::Method(id) => BodyTargetId::Method(id),
+        AssocId::Const(id) => BodyTargetId::AssocConst(id),
+    })
+}
+
+impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
+    pub(super) fn new(names: &'w Names<'r, 'a>, site: Site<'r>, code: &'g Code) -> Self {
+        Self {
+            names,
+            site,
+            code,
+            ribs: Vec::new(),
+            around: OnceCell::new(),
+            inside: RefCell::default(),
+        }
+    }
+
+    fn text(&self, name: Name) -> &'g str {
+        self.code.text(name)
+    }
+
+    /// The names of `path`, with an empty one in front for `::a`.
+    pub(super) fn written(&self, path: &'g Path) -> Vec<&'g str> {
+        let colons = matches!(path.start, PathStart::Colons).then_some("");
+        let names = path.names.iter().map(|name| self.text(*name));
+        colons.into_iter().chain(names).collect()
+    }
+
+    // ---- Where a path ends ----
+
+    /// `is_item`: no local name, parameter or `Self` of the code can be meant.
+    fn find(
+        &self,
+        ribs: &[Rib<'g>],
+        (path, namespace): (&[String], Namespace),
+        is_item: bool,
+        open: &mut Vec<(BlockId, usize)>,
+    ) -> Known<End<'g>> {
+        let is_name = match &path[0][..] {
+            "" | "crate" | "super" => false,
+            "self" => path.len() == 1 && namespace == Namespace::Value,
+            _ => true,
+        };
+        if is_name && let Some(end) = self.in_code(ribs, (path, namespace), is_item, open)? {
+            return Ok(end);
+        }
+        self.in_modules(path, namespace)
+    }
+
+    /// `None` if no scope of the code has the name.
+    fn in_code(
+        &self,
+        ribs: &[Rib<'g>],
+        asked: (&[String], Namespace),
+        is_item: bool,
+        open: &mut Vec<(BlockId, usize)>,
+    ) -> Known<Option<End<'g>>> {
+        let mut maybe = Vec::new();
+        let found = self.in_ribs(ribs, asked, is_item, open, &mut maybe)?;
+        if maybe.is_empty() {
+            return Ok(found);
+        }
+        let around = match found {
+            Some(end) => end,
+            None => self.in_modules(asked.0, asked.1)?,
+        };
+        if !around.is_nothing() {
+            maybe.push(around);
+        }
+        Ok(Some(match maybe.len() {
+            1 => maybe.remove(0),
+            _ => End::Either(maybe),
+        }))
+    }
+
+    /// The first scope that surely has the name. `maybe` gets what those before it can have.
+    fn in_ribs(
+        &self,
+        ribs: &[Rib<'g>],
+        (path, namespace): (&[String], Namespace),
+        is_item: bool,
+        open: &mut Vec<(BlockId, usize)>,
+        maybe: &mut Vec<End<'g>>,
+    ) -> Known<Option<End<'g>>> {
+        let (first, rest) = path.split_first().expect("a path has a name");
+        let namespace_here = match rest {
+            [] => namespace,
+            _ => Namespace::Type,
+        };
+        let is_first = |name: &Name| self.text(*name) == first;
+        let mut is_behind = is_item;
+        for (at, rib) in ribs.iter().enumerate().rev() {
+            let block = match rib {
+                Rib::Wall => {
+                    is_behind = true;
+                    continue;
+                }
+                Rib::Module => return Ok(Some(End::Gap(BodyCause::InBody))),
+                Rib::Local(name) => {
+                    let is_value = rest.is_empty() && namespace == Namespace::Value;
+                    if !is_behind && is_value && is_first(name) {
+                        return Ok(Some(End::Local));
+                    }
+                    continue;
+                }
+                Rib::Params(params) => {
+                    if !is_behind && params.iter().any(is_first) {
+                        return Ok(Some(after(End::CodeParam, rest)));
+                    }
+                    continue;
+                }
+                Rib::Header(item) => {
+                    if !is_behind && first == "Self" {
+                        return Ok(Some(after(End::Header(item), rest)));
+                    }
+                    continue;
+                }
+                Rib::Block(id) => *id,
+            };
+            if first == "Self" {
+                continue;
+            }
+            let own = &self.code[block];
+            for item in &own.items {
+                if item.name.as_ref().is_some_and(is_first) {
+                    if let ItemKind::ExternCrate { path } = &item.kind {
+                        let colons = [String::new(), self.text(*path).to_string()];
+                        let path = [&colons, rest].concat();
+                        return self.in_modules(&path, namespace).map(Some);
+                    }
+                    if is_in(item, namespace_here) {
+                        return self.after_item(item, (rest, namespace), open).map(Some);
+                    }
+                }
+                if let ItemKind::Foreign(names) = &item.kind
+                    && namespace_here == Namespace::Value
+                    && names.iter().flatten().any(is_first)
+                {
+                    return Ok(Some(End::Foreign(first.clone())));
+                }
+            }
+            let ribs = &ribs[..=at];
+            let follow = |number: usize, open: &mut Vec<_>, asked: (&[String], Namespace)| {
+                if open.contains(&(block, number)) || open.len() > MAX_IMPORTS {
+                    return Ok(None);
+                }
+                open.push((block, number));
+                let end = self.find(ribs, asked, true, open);
+                open.pop();
+                end.map(|end| Some(end).filter(|end| !end.is_nothing()))
+            };
+            for (number, import) in own.imports.iter().enumerate() {
+                if let Brings::Name(name) = &import.brings
+                    && is_first(name)
+                {
+                    let path = [&self.path_of(import)[..], rest].concat();
+                    if let Some(end) = follow(number, open, (&path, namespace))? {
+                        return Ok(Some(end));
+                    }
+                }
+            }
+            if own.made_names.iter().any(is_first) {
+                maybe.push(End::Gap(BodyCause::MaybeMade));
+            }
+            // Names that are written out come before those of `*`.
+            for (number, import) in own.imports.iter().enumerate() {
+                if import.brings != Brings::All {
+                    continue;
+                }
+                let of = self.path_of(import);
+                let variants = match follow(number, open, (&of, Namespace::Type))? {
+                    Some(End::Own(Importable::Item(PrimaryNodeId::Enum(id)))) => {
+                        let id = self.variant_of(id, first);
+                        Some(id.map(|id| End::Own(Importable::Variant(id))))
+                    }
+                    Some(End::Code(item)) if matches!(item.kind, ItemKind::Enum(_)) => {
+                        let member = End::Member(End::Code(item).into(), first.clone());
+                        Some(self.has_variant(item, first).then_some(member))
+                    }
+                    _ => None,
+                };
+                if let Some(variant) = variants {
+                    match variant {
+                        Some(end) if rest.is_empty() => return Ok(Some(end)),
+                        _ => continue,
+                    }
+                }
+                let path = [&of[..], path].concat();
+                match follow(number, open, (&path, namespace))? {
+                    None => {}
+                    Some(end @ (End::Outside(_) | End::Gap(_))) => maybe.push(end),
+                    Some(end) => return Ok(Some(end)),
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn after_item(
+        &self,
+        item: &'g Item,
+        (rest, namespace): (&[String], Namespace),
+        open: &mut Vec<(BlockId, usize)>,
+    ) -> Known<End<'g>> {
+        match &item.kind {
+            ItemKind::Module(block) if !rest.is_empty() => {
+                let ribs = [Rib::Module, Rib::Block(*block)];
+                self.find(&ribs, (rest, namespace), true, open)
+            }
+            _ => Ok(after(End::Code(item), rest)),
+        }
+    }
+
+    fn path_of(&self, import: &Import) -> Vec<String> {
+        let names = import.path.iter().map(|name| self.text(*name).to_string());
+        let mut path: Vec<_> = names.collect();
+        let is_keyword =
+            matches!(&path[..], [first, ..] if matches!(&first[..], "crate" | "self" | "super"));
+        // In edition 2015 it starts at the root of the package.
+        if import.has_colons || (self.names.names.tree.paths_from_root() && !is_keyword) {
+            path.insert(0, String::new());
+        }
+        path
+    }
+
+    /// The place in which `modules` ends. An empty path is the place of the code.
+    fn module_named(&self, modules: &[String]) -> Known<Option<Place<'r>>> {
+        let names = self.names.names;
+        let user = self.site.user;
+        let Some((start, mut place)) = names.start_of_path(modules, user, None)? else {
+            return Ok(None);
+        };
+        for name in &modules[start..] {
+            match names.resolve_module(place, name, user, None)? {
+                Some(inner) => place = inner,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(place))
+    }
+
+    /// What `path` means outside the scopes of the code.
+    fn in_modules(&self, path: &[String], namespace: Namespace) -> Known<End<'g>> {
+        let (name, of) = path.split_last().expect("a path has a name");
+        let names = self.names.names;
+        let user = self.site.user;
+        if path[0] == "Self" {
+            return Ok(after(End::OwnSelf, &path[1..]));
+        }
+        if let Some(param) = self.param_named(&path[0], of.is_empty(), namespace) {
+            return Ok(after(End::Param(param), &path[1..]));
+        }
+        if namespace == Namespace::Type && names.is_primitive(path, user)? {
+            return Ok(End::Builtin(name.clone()));
+        }
+        if let Some(place) = self.module_named(of)? {
+            let mut found: Vec<Importable> = Vec::new();
+            let mut is_outside = false;
+            for binding in place.lookup(name, namespace, user, None)? {
+                is_outside |= binding.items.is_empty();
+                for (_, id) in binding.items {
+                    if !found.contains(&id) {
+                        found.push(id);
+                    }
+                }
+            }
+            return match found[..] {
+                [one] if !is_outside => Ok(End::Own(one)),
+                _ => self.outside(path, namespace, self.explain(path)),
+            };
+        }
+        Ok(match self.in_modules(of, Namespace::Type)? {
+            End::Outside(_) => self.outside(path, namespace, self.explain(of))?,
+            End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
+            End::Own(Importable::Item(PrimaryNodeId::Enum(id)))
+                if let Some(id) = self.variant_of(id, name) =>
+            {
+                End::Own(Importable::Variant(id))
+            }
+            end => End::Member(end.into(), name.clone()),
+        })
+    }
+
+    /// The generic parameter of the owner, or of the impl or trait around it.
+    fn param_named(&self, name: &str, is_all: bool, namespace: Namespace) -> Option<impls::Arg> {
+        let context = self.site.context?;
+        let names = self.names.names;
+        let key = impls::ParamKey::Own;
+        if !is_all || namespace == Namespace::Type {
+            if let Some(id) = names.param_named(context, name) {
+                return Some(impls::Arg::Type(Ty::Param(key(id.into()))));
+            }
+        }
+        let id = names.const_param(context, &[name.to_string()])?;
+        is_all.then(|| impls::Arg::Const(impls::Const::Param(key(id))))
+    }
+
+    fn explain(&self, path: &[String]) -> Cause {
+        let names = &self.names.names.names;
+        let cause = names.explain(self.site.module, path, None, |_| false);
+        let is_nowhere = matches!(
+            cause,
+            Cause::NotFound { .. } | Cause::MaybeFromMacro { .. } | Cause::MaybeFromGlob { .. }
+        );
+        match path {
+            [name] if is_nowhere && PRELUDE_VALUES.contains(&&name[..]) => {
+                Cause::OtherCrate("std".to_string())
+            }
+            _ => cause,
+        }
+    }
+
+    /// Where `path`, which has no link in the package because of `cause`, leads in others.
+    fn outside(&self, path: &[String], namespace: Namespace, cause: Cause) -> Known<End<'g>> {
+        let may_be_outside = matches!(
+            cause,
+            Cause::OtherCrate(_) | Cause::ThroughImport(_) | Cause::MaybeFromGlob { .. }
+        );
+        if may_be_outside {
+            let names = &self.names.names.names;
+            let paths = names.all_outside(self.site.user, path, &[namespace])?;
+            if !paths.is_empty() {
+                return Ok(End::Outside(paths));
+            }
+            if let Cause::MaybeFromGlob { module } = cause
+                && names.knows_globs(module)
+            {
+                return Ok(End::Gap(BodyCause::Name(Cause::NotFound { module })));
+            }
+        }
+
+        Ok(End::Gap(BodyCause::Name(cause)))
+    }
+
+    // ---- Traits and bounds ----
+
+    fn around(&self) -> Known<Rc<CodeSite<'a>>> {
+        if let Some(known) = self.around.get() {
+            return Ok(known.clone());
+        }
+        let site = Rc::new(self.names.impls.site(self.site.owner)?);
+        Ok(self.around.get_or_init(|| site).clone())
+    }
+
+    /// With the traits that the blocks up to the end of `ribs` import.
+    fn site_at(&self, ribs: &[Rib<'g>]) -> Known<Rc<CodeSite<'a>>> {
+        let has_imports = |rib: &Rib<'g>| match rib {
+            Rib::Block(id) => !self.code[*id].imports.is_empty(),
+            _ => false,
+        };
+        let Some(at) = ribs.iter().rposition(has_imports) else {
+            return self.around();
+        };
+        let Rib::Block(block) = ribs[at] else {
+            return self.around();
+        };
+        if let Some(known) = self.inside.borrow().get(&block) {
+            return Ok(known.clone());
+        }
+        let around = self.site_at(&ribs[..at])?;
+        let (mut own, mut outside, mut globs) = (Vec::new(), Vec::new(), Vec::new());
+        for (number, import) in self.code[block].imports.iter().enumerate() {
+            let path = self.path_of(import);
+            if import.brings == Brings::All {
+                if let Some(place) = self.module_named(&path)? {
+                    let here = self.names.names.names.traits_at(place)?;
+                    own.extend(here.own);
+                    outside.extend(here.outside.into_iter().map(|(_, path)| path));
+                    globs.extend(here.globs.into_iter().map(|(_, path)| path));
+                    continue;
+                }
+            }
+            let mut open = vec![(block, number)];
+            let asked = (&path[..], Namespace::Type);
+            match self.find(&ribs[..=at], asked, true, &mut open)? {
+                End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
+                End::Outside(paths) if import.brings == Brings::All => globs.extend(paths),
+                End::Outside(paths) => outside.extend(paths),
+                _ => {}
+            }
+        }
+        let site = self.names.impls.site_with(&around, &own, &outside, &globs);
+        let site = Rc::new(site);
+        self.inside.borrow_mut().insert(block, site.clone());
+        Ok(site)
+    }
+
+    // ---- Types ----
+
+    /// The type that `end` is. Open if it is none, or in the code.
+    fn type_at_end(&self, end: &End<'g>, args: Option<&'g Args>, missing: Missing) -> Known<Ty> {
+        let open = Ty::Open(None);
+        Ok(match end {
+            End::Own(Importable::Item(id)) => {
+                let id = match *id {
+                    PrimaryNodeId::Struct(id) => OrdinaryTypeDefId::from(id),
+                    PrimaryNodeId::Enum(id) => id.into(),
+                    PrimaryNodeId::Union(id) => id.into(),
+                    PrimaryNodeId::TypeAlias(id) => id.into(),
+                    _ => return Ok(open),
+                };
+                self.names.impls.item_type(id, self.args(args)?, missing)?
+            }
+            End::OwnSelf => {
+                let around = self.around()?;
+                self.names.impls.self_type(&around).cloned().unwrap_or(open)
+            }
+            End::Param(impls::Arg::Type(ty)) => ty.clone(),
+            End::Builtin(name) => {
+                let mut names = BUILTIN_TYPES.into_iter();
+                names.find(|own| own == name).map_or(open, Ty::Builtin)
+            }
+            End::Outside(paths) => match &paths[..] {
+                [path] => {
+                    let args = self.args(args)?;
+                    self.names.impls.outside_type(path, args, missing)
+                }
+                _ => open,
+            },
+            End::Header(item) => match &item.kind {
+                ItemKind::Impl { of, .. } => self.type_of(*of)?,
+                _ => open,
+            },
+            // `T::Out`
+            End::Member(of, name) => match self.type_at_end(of, None, missing)? {
+                Ty::Open(_) => open,
+                subject => self.assoc_type(subject, None, name)?,
+            },
+            End::Local
+            | End::Own(Importable::Variant(_))
+            | End::Param(impls::Arg::Const(_))
+            | End::Code(_)
+            | End::Foreign(_)
+            | End::CodeParam
+            | End::Either(_)
+            | End::Gap(_) => open,
+        })
+    }
+
+    fn assoc_type(&self, subject: Ty, of_trait: Option<TraitRef>, name: &str) -> Known<Ty> {
+        let around = self.around()?;
+        self.names
+            .impls
+            .assoc_type(&around, subject, of_trait, name)
+    }
+
+    /// `<Lamp as Shape>::Out`, or a longer path up to the last but `left` of its names.
+    fn type_in(&self, path: &'g Path, left: usize) -> Known<Ty> {
+        let (of, of_trait, at) = match path.start {
+            PathStart::Type(of) => (of, None, 0),
+            PathStart::Trait { of, names } => (of, Some(names as usize), names as usize),
+            PathStart::Names | PathStart::Colons => return Ok(Ty::Open(None)),
+        };
+        let mut ty = self.type_of(of)?;
+        let mut of_trait = match of_trait {
+            Some(count) => match self.trait_at(path, count, &ty)? {
+                None => return Ok(Ty::Open(None)),
+                known => known,
+            },
+            None => None,
+        };
+        for name in &path.names[at..path.names.len() - left] {
+            if let Ty::Open(_) = ty {
+                break;
+            }
+            ty = self.assoc_type(ty, of_trait.take(), self.text(*name))?;
+        }
+        Ok(ty)
+    }
+
+    /// What is written, with its names looked up. Open where that is not possible yet.
+    fn type_of(&self, id: TypeRefId) -> Known<Ty> {
+        let open = Ty::Open(None);
+        let boxed = |id| self.type_of(id).map(Box::new);
+        Ok(match &self.code[id] {
+            TypeRef::Path(path) => {
+                let path = &self.code[*path];
+                match path.start {
+                    PathStart::Names | PathStart::Colons => {
+                        let end = self.end_of(path, Namespace::Type)?;
+                        let args = self.args_of(path);
+                        self.type_at_end(&end, args.own, Missing::Default)?
+                    }
+                    PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 0)?,
+                }
+            }
+            TypeRef::Ref { is_mut, of } => Ty::Reference(*is_mut, boxed(*of)?),
+            TypeRef::Pointer { is_mut, of } => Ty::Pointer(*is_mut, boxed(*of)?),
+            TypeRef::Slice(of) => Ty::Slice(boxed(*of)?),
+            TypeRef::Array { of, len } => Ty::Array(boxed(*of)?, self.constant(*len)?),
+            TypeRef::Tuple(parts) => {
+                let parts = parts.iter().map(|part| self.type_of(*part));
+                Ty::Tuple(parts.collect::<Known<_>>()?)
+            }
+            TypeRef::Never => Ty::Never,
+            TypeRef::Dyn(traits) => {
+                let object = Ty::Param(impls::ParamKey::Object);
+                let mut goals = Vec::new();
+                for path in traits {
+                    let path = &self.code[*path];
+                    let has_only_args = match self.args_of(path).own {
+                        None => true,
+                        Some(Args::Angles(args)) => {
+                            let mut args = args.iter();
+                            args.all(|arg| matches!(arg, code::Arg::Type(_) | code::Arg::Const(_)))
+                        }
+                        Some(Args::Function { .. }) => false,
+                    };
+                    match self.trait_at(path, path.names.len(), &object)? {
+                        Some(of_trait) if has_only_args => {
+                            goals.push(impls::Goal::Has(object.clone(), of_trait))
+                        }
+                        _ => return Ok(open),
+                    }
+                }
+                Ty::Object(goals)
+            }
+            TypeRef::Function { .. }
+            | TypeRef::Impl(_)
+            | TypeRef::Infer
+            | TypeRef::Macro(_)
+            | TypeRef::Unread => open,
+        })
+    }
+
+    /// The trait that the first `count` names of `path` are.
+    fn trait_at(&self, path: &'g Path, count: usize, subject: &Ty) -> Known<Option<TraitRef>> {
+        let names: Vec<_> = self
+            .written(path)
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        let more = path.names.len() - count;
+        let names = &names[..names.len() - more];
+        let args = path.args.iter().flatten();
+        let mut args = args.filter(|(at, _)| *at as usize + 1 == count);
+        let args = self.args(args.next().map(|(_, args)| args))?;
+        let asked = (names, Namespace::Type);
+        let impls = self.names.impls;
+        Ok(
+            match self.find(&self.ribs, asked, false, &mut Vec::new())? {
+                End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
+                    Some(impls.own_trait(id, args, subject)?)
+                }
+                End::Outside(paths) => match &paths[..] {
+                    [path] => Some(impls.outside_trait(path, args, subject)),
+                    _ => None,
+                },
+                _ => None,
+            },
+        )
+    }
+
+    fn args(&self, args: Option<&'g Args>) -> Known<Vec<impls::Arg>> {
+        let args = match args {
+            None => return Ok(Vec::new()),
+            Some(Args::Angles(args)) => args,
+            Some(Args::Function { params, .. }) => {
+                let params = params.iter().map(|id| self.type_of(*id));
+                let params = Ty::Tuple(params.collect::<Known<_>>()?);
+                return Ok(vec![impls::Arg::Type(params)]);
+            }
+        };
+        self.arguments(args)
+    }
+
+    fn arguments(&self, args: &'g [code::Arg]) -> Known<Vec<impls::Arg>> {
+        let mut found = Vec::new();
+        for arg in args {
+            found.push(match arg {
+                code::Arg::Type(id) => match self.constant_named(*id)? {
+                    Some(constant) => impls::Arg::Const(constant),
+                    None => impls::Arg::Type(self.type_of(*id)?),
+                },
+                code::Arg::Const(id) => impls::Arg::Const(self.constant(*id)?),
+                code::Arg::Unread => impls::Arg::Type(Ty::Open(None)),
+                code::Arg::IsType(..) | code::Arg::IsConst(..) | code::Arg::Has(..) => continue,
+            });
+        }
+        Ok(found)
+    }
+
+    /// `N` in `Lamp<N>`, which reads like a type.
+    fn constant_named(&self, id: TypeRefId) -> Known<Option<impls::Const>> {
+        let TypeRef::Path(path) = &self.code[id] else {
+            return Ok(None);
+        };
+        let path = &self.code[*path];
+        let (PathStart::Names, [name]) = (path.start, &path.names[..]) else {
+            return Ok(None);
+        };
+        let text = self.text(*name);
+        Ok(match self.end_of(path, Namespace::Type)? {
+            End::Param(impls::Arg::Const(own)) => Some(own),
+            end if end.is_nothing() => match self.end_of(path, Namespace::Value)? {
+                End::Own(_) => Some(impls::Const::Written(text.to_string())),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    fn constant(&self, id: ExprId) -> Known<impls::Const> {
+        let written = match &self.code[id] {
+            Expr::Literal(Literal::Int { digits, .. }) => self.text(*digits).to_string(),
+            Expr::Literal(Literal::Bool(value)) => value.to_string(),
+            Expr::Path(path) => {
+                let path = &self.code[*path];
+                let end = match path.start {
+                    PathStart::Names => self.end_of(path, Namespace::Value)?,
+                    _ => End::Gap(BodyCause::NeedsTypes),
+                };
+                match end {
+                    End::Param(impls::Arg::Const(own)) => return Ok(own),
+                    End::Own(_) => self.written(path).join("::"),
+                    _ => format!("{id:?}"),
+                }
+            }
+            // Equal to no other one.
+            _ => format!("{id:?}"),
+        };
+        Ok(impls::Const::Written(written))
+    }
+
+    // ---- What a use leads to ----
+
+    fn args_of(&self, path: &'g Path) -> PathArgs<'g> {
+        let at = |back: usize| {
+            let at = path.names.len().checked_sub(back)?;
+            let mut args = path.args.iter().flatten();
+            let found = args.find(|(own, _)| *own as usize == at);
+            found.map(|(_, args)| args)
+        };
+        PathArgs {
+            own: at(1),
+            of: at(2),
+        }
+    }
+
+    fn end_of(&self, path: &'g Path, namespace: Namespace) -> Known<End<'g>> {
+        let names: Vec<_> = self
+            .written(path)
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        self.find(&self.ribs, (&names, namespace), false, &mut Vec::new())
+    }
+
+    /// `None` for a local name or a parameter, which are no items.
+    pub(super) fn leads(
+        &self,
+        path: PathId,
+        kind: UseKind,
+        namespace: Namespace,
+    ) -> Known<Option<Leads>> {
+        let path = &self.code[path];
+        let args = self.args_of(path);
+        let names = match path.start {
+            PathStart::Names | PathStart::Colons => {
+                return self.leads_of_end(self.end_of(path, namespace)?, kind, args);
+            }
+            PathStart::Type(_) => &path.names[..],
+            PathStart::Trait { names, .. } => &path.names[names as usize..],
+        };
+        let Some((name, inside)) = names.split_last() else {
+            return Ok(Some(Leads::gap(BodyCause::NeedsTypes)));
+        };
+        if namespace == Namespace::Type {
+            // `<Lamp as Shape>::Out { .. }`
+            return Ok(Some(Leads::gap(BodyCause::NeedsTypes)));
+        }
+        let name = self.text(*name);
+        if !inside.is_empty() {
+            return self
+                .item(&self.type_in(path, 1)?, None, name, args.own)
+                .map(Some);
+        }
+        Ok(Some(match path.start {
+            PathStart::Type(of) => {
+                // `<Lamp>::new`
+                if let TypeRef::Path(inner) = &self.code[of]
+                    && let inner = &self.code[*inner]
+                    && let PathStart::Names | PathStart::Colons = inner.start
+                {
+                    let end = self.end_of(inner, Namespace::Type)?;
+                    let args = PathArgs {
+                        own: args.own,
+                        of: self.args_of(inner).own,
+                    };
+                    let end = match end {
+                        End::Outside(mut paths) => {
+                            for path in &mut paths {
+                                path.push(name.to_string());
+                            }
+                            End::Outside(paths)
+                        }
+                        end => End::Member(end.into(), name.to_string()),
+                    };
+                    return self.leads_of_end(end, kind, args);
+                }
+                self.item(&self.type_of(of)?, None, name, args.own)?
+            }
+            PathStart::Trait { of, names } => {
+                let subject = self.type_of(of)?;
+                match self.trait_at(path, names as usize, &subject)? {
+                    Some(of_trait) => self.item(&subject, Some(&of_trait), name, args.own)?,
+                    None => Leads::gap(BodyCause::NeedsTypes),
+                }
+            }
+            PathStart::Names | PathStart::Colons => unreachable!("answered above"),
+        }))
+    }
+
+    /// What the name of a pattern is compared with. `None` if it makes a new name.
+    pub(super) fn constant_at(&self, name: Name) -> Known<Option<Leads>> {
+        let text = self.text(name);
+        if !text.starts_with(char::is_uppercase) && !self.names.small.contains(text) {
+            return Ok(None);
+        }
+        let asked = (&[text.to_string()][..], Namespace::Value);
+        let end = self.find(&self.ribs, asked, true, &mut Vec::new())?;
+        let is_constant = match &end {
+            End::Own(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Function(_)),
+            End::Own(Importable::Variant(_)) | End::Outside(_) | End::Either(_) => true,
+            End::Code(item) => !matches!(item.kind, ItemKind::Function(_)),
+            End::Gap(BodyCause::Name(cause)) => !matches!(
+                cause,
+                Cause::NotFound { .. } | Cause::OtherKind(_) | Cause::Builtin
+            ),
+            End::Gap(_) => true,
+            // A foreign function, or a parameter: rustc refuses it.
+            End::Local
+            | End::OwnSelf
+            | End::Param(_)
+            | End::Builtin(_)
+            | End::Foreign(_)
+            | End::CodeParam
+            | End::Header(_)
+            | End::Member(..) => false,
+        };
+        match is_constant {
+            true => self.leads_of_end(end, UseKind::Pattern, PathArgs::default()),
+            false => Ok(None),
+        }
+    }
+
+    fn leads_of_end(
+        &self,
+        end: End<'g>,
+        kind: UseKind,
+        args: PathArgs<'g>,
+    ) -> Known<Option<Leads>> {
+        let is_type = kind == UseKind::Type;
+        Ok(Some(match end {
+            End::Local | End::Param(_) | End::Builtin(_) => return Ok(None),
+            End::CodeParam => return Ok(None),
+            End::Own(Importable::Variant(id)) => {
+                Leads::one(LeadTo::Item(BodyTargetId::Variant(id)))
+            }
+            End::Own(Importable::Item(id)) => {
+                let target = match id {
+                    PrimaryNodeId::Function(id) => Some(BodyTargetId::Function(id)),
+                    PrimaryNodeId::Const(id) => Some(BodyTargetId::Const(id)),
+                    PrimaryNodeId::Static(id) => Some(BodyTargetId::Static(id)),
+                    PrimaryNodeId::Struct(id) => Some(BodyTargetId::Struct(id)),
+                    PrimaryNodeId::Union(id) => Some(BodyTargetId::Union(id)),
+                    PrimaryNodeId::Enum(id) if is_type => Some(BodyTargetId::Enum(id)),
+                    PrimaryNodeId::Trait(id) if is_type => Some(BodyTargetId::Trait(id)),
+                    PrimaryNodeId::TypeAlias(id) if is_type => Some(BodyTargetId::TypeAlias(id)),
+                    // `Alias { .. }` makes the struct behind it.
+                    PrimaryNodeId::TypeAlias(_) => {
+                        match self.type_at_end(&end, None, Missing::Open)? {
+                            Ty::Item(TypeKey::Own(id), _) => Some(id.into()),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                match target {
+                    Some(target) => Leads::one(LeadTo::Item(target)),
+                    None => Leads::gap(BodyCause::Name(Cause::OtherKind(id))),
+                }
+            }
+            // `Self(1)`
+            End::OwnSelf | End::Header(_) => {
+                match self.type_at_end(&end, None, Missing::Open)? {
+                    Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                    // Whatever it is, the header of the impl names it.
+                    _ if is_type => return Ok(None),
+                    _ if matches!(end, End::Header(_)) => Leads::one(LeadTo::InCode),
+                    _ => Leads::gap(BodyCause::NeedsTypes),
+                }
+            }
+            // It has no code.
+            End::Code(_) if is_type => return Ok(None),
+            End::Code(_) => Leads::one(LeadTo::InCode),
+            End::Foreign(name) => Leads::one(LeadTo::Foreign(name)),
+            End::Outside(paths) => self.leads_outside(paths, args)?,
+            // `T::Out`
+            End::Member(..) if is_type => Leads::gap(BodyCause::NeedsTypes),
+            End::Member(of, name) => self.member(&of, &name, args)?,
+            End::Either(all) => {
+                let mut leads = Leads::default();
+                for end in all {
+                    match self.leads_of_end(end, kind, args)? {
+                        Some(more) => leads = leads.or(more),
+                        None if kind == UseKind::Call => leads.gaps.push(BodyCause::OfValue),
+                        None => {}
+                    }
+                }
+                leads
+            }
+            End::Gap(cause) => Leads::gap(cause),
+        }))
+    }
+
+    fn member(&self, of: &End<'g>, name: &str, args: PathArgs<'g>) -> Known<Leads> {
+        match of {
+            End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
+                return Ok(match self.names.impls.declared_in(*id, name) {
+                    Some(id) => Leads {
+                        found: vec![Lead {
+                            how: How::AnyImpl,
+                            to: target_of(id),
+                        }],
+                        gaps: Vec::new(),
+                    },
+                    None => Leads::gap(BodyCause::NoSuchItem),
+                });
+            }
+            End::Code(item) => return Ok(self.member_in_code(item, name)),
+            End::Header(item) => {
+                let items = match &item.kind {
+                    ItemKind::Impl { items, .. } | ItemKind::Trait { items, .. } => &items[..],
+                    _ => &[],
+                };
+                if self.has_item(items, name) {
+                    return Ok(Leads::one(LeadTo::InCode));
+                }
+                if let ItemKind::Impl { of, .. } = &item.kind
+                    && let Some(own) = self.item_in_code(*of)?
+                {
+                    return Ok(self.member_in_code(own, name));
+                }
+            }
+            _ => {}
+        }
+        let ty = self.type_at_end(of, args.of, Missing::Open)?;
+        self.item(&ty, None, name, args.own)
+    }
+
+    fn has_variant(&self, item: &Item, name: &str) -> bool {
+        let ItemKind::Enum(variants) = &item.kind else {
+            return false;
+        };
+        let mut variants = variants.iter();
+        variants.any(|variant| self.text(variant.name) == name)
+    }
+
+    fn has_item(&self, items: &[Item], name: &str) -> bool {
+        let mut items = items.iter();
+        items.any(|item| item.name.is_some_and(|own| self.text(own) == name))
+    }
+
+    /// The item in the code that is the type `id`.
+    fn item_in_code(&self, id: TypeRefId) -> Known<Option<&'g Item>> {
+        let TypeRef::Path(path) = &self.code[id] else {
+            return Ok(None);
+        };
+        let path = &self.code[*path];
+        if !matches!(path.start, PathStart::Names) {
+            return Ok(None);
+        }
+        Ok(match self.end_of(path, Namespace::Type)? {
+            End::Code(item) => Some(item),
+            _ => None,
+        })
+    }
+
+    /// `Lamp::name` for an item in the code. Only the code itself can have an impl for it, or a trait for every type.
+    fn member_in_code(&self, item: &Item, name: &str) -> Leads {
+        let is_here = match &item.kind {
+            ItemKind::Trait { items, .. } => self.has_item(items, name),
+            _ => self.has_variant(item, name),
+        };
+        let blocks = self.code.blocks.iter();
+        let mut items = blocks.flat_map(|(_, block)| &block.items);
+        let is_given = is_here
+            || items.any(|own| match &own.kind {
+                ItemKind::Impl { of, items, .. } => {
+                    let of = match &self.code[*of] {
+                        TypeRef::Path(path) => self.code[*path].names.last().copied(),
+                        _ => None,
+                    };
+                    of.is_some() && of == item.name && self.has_item(items, name)
+                }
+                _ => false,
+            });
+        match is_given {
+            true => Leads::one(LeadTo::InCode),
+            false => Leads::gap(BodyCause::InBody),
+        }
+    }
+
+    /// `ty::name` or `<ty as of_trait>::name`.
+    fn item(
+        &self,
+        ty: &Ty,
+        of_trait: Option<&TraitRef>,
+        name: &str,
+        args: Option<&'g Args>,
+    ) -> Known<Leads> {
+        if of_trait.is_none()
+            && let Some(id) = self.variant(ty, name)
+        {
+            return Ok(Leads::one(LeadTo::Item(BodyTargetId::Variant(id))));
+        }
+        if matches!(ty, Ty::Open(_)) {
+            return Ok(Leads::gap(BodyCause::NeedsTypes));
+        }
+        let args = self.args(args)?;
+        let site = self.site_at(&self.ribs)?;
+        let found = self.names.impls.item(&site, ty, of_trait, name, &args)?;
+        Ok(self.leads_of(found, name))
+    }
+
+    fn variant(&self, ty: &Ty, name: &str) -> Option<VariantNodeId> {
+        match ty {
+            Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => self.variant_of(*id, name),
+            _ => None,
+        }
+    }
+
+    fn variant_of(&self, id: EnumNodeId, name: &str) -> Option<VariantNodeId> {
+        let mut variants = self.names.enums.get(&id)?.variants.iter();
+        variants.find(|node| node.name == name).map(|node| node.id)
+    }
+
+    fn leads_of(&self, found: Lookup, name: &str) -> Leads {
+        let doubts = |because: Vec<impls::Doubt>| {
+            let because = because.iter();
+            let because = because.map(|doubt| BodyCause::Doubt(self.names.impls.reason(doubt)));
+            because.collect::<Vec<_>>()
+        };
+        match found {
+            Lookup::One(method) => Leads {
+                found: vec![self.lead_of(method, How::One)],
+                gaps: Vec::new(),
+            },
+            // Which one it is not known, but it is one of these.
+            Lookup::OneOf { methods, .. } => Leads {
+                found: self.leads_of_methods(methods),
+                gaps: Vec::new(),
+            },
+            Lookup::Unknown { methods, because } => Leads {
+                found: self.leads_of_methods(methods),
+                gaps: doubts(because),
+            },
+            Lookup::Outside(OutsideMethod {
+                types,
+                traits,
+                because,
+            }) => {
+                let types = types.into_iter().map(|path| match &path[..] {
+                    [own] => ["std", "primitive", own].map(str::to_string).to_vec(),
+                    _ => path,
+                });
+                let paths = types.chain(traits).map(|mut path| {
+                    path.push(name.to_string());
+                    LeadTo::Outside(path)
+                });
+                let mut leads = Leads::one_of(paths.collect());
+                leads.gaps = doubts(because);
+                if leads.found.is_empty() && leads.gaps.is_empty() {
+                    leads.gaps.push(BodyCause::NoSuchItem);
+                }
+                leads
+            }
+            Lookup::None => Leads::gap(BodyCause::NoSuchItem),
+        }
+    }
+
+    fn leads_of_methods(&self, methods: Vec<Method>) -> Vec<Lead> {
+        let how = match methods.len() {
+            1 => How::One,
+            _ => How::OneOf,
+        };
+        let mut found = Vec::new();
+        for method in methods {
+            let lead = self.lead_of(method, how);
+            if !found.contains(&lead) {
+                found.push(lead);
+            }
+        }
+        found
+    }
+
+    fn lead_of(&self, method: Method, how: How) -> Lead {
+        let how_open = match how {
+            How::One => How::AnyImpl,
+            how => how,
+        };
+        let outside = |declared: Declared| match declared {
+            Declared::Here(id) => target_of(id),
+            Declared::Outside(path) => LeadTo::Outside(path),
+        };
+        let (how, to) = match method.runs {
+            Runs::One(id) => (how, target_of(id)),
+            Runs::Outside => (how, outside(method.declared)),
+            Runs::Open(_) => (how_open, outside(method.declared)),
+        };
+        Lead { how, to }
+    }
+
+    /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
+    fn leads_outside(&self, paths: Vec<OutsidePath>, args: PathArgs<'g>) -> Known<Leads> {
+        let own = match &paths[..] {
+            [path] => match path.split_last() {
+                Some((name, of))
+                    if of.len() > 1 && !is_std_module(of) && self.names.impls.may_have(name) =>
+                {
+                    let args_of = self.args(args.of)?;
+                    let ty = self.names.impls.outside_type(of, args_of, Missing::Open);
+                    let site = self.site_at(&self.ribs)?;
+                    let args = self.args(args.own)?;
+                    let found = self.names.impls.item(&site, &ty, None, name, &args)?;
+                    Some((found, name.clone(), ty))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let leads = Leads::one_of(paths.into_iter().map(LeadTo::Outside).collect());
+        Ok(match own {
+            None | Some((Lookup::Outside(_) | Lookup::None, ..)) => leads,
+            // Of a type of `std` it is known what it has itself.
+            Some((found @ Lookup::One(_), name, Ty::Item(..))) => self.leads_of(found, &name),
+            Some((found, name, _)) => leads.or(self.leads_of(found, &name)),
+        })
+    }
+}

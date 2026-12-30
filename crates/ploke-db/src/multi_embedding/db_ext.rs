@@ -1,14 +1,17 @@
 #![allow(clippy::result_large_err)]
 
-use std::{collections::BTreeMap, ops::Deref};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Deref,
+};
 
 use cozo::{DataValue, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
-use ploke_core::EmbeddingData;
 use ploke_core::embeddings::{
     EmbRelName, EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingSetId,
     EmbeddingShape, HnswRelName,
 };
+use ploke_core::{EmbeddingData, ItemText, TrackingHash, file_hash::FileHash};
 use ploke_error::Error as PlokeError;
 use syn_parser::utils::LogStyle as _;
 use tokio::fs;
@@ -105,6 +108,29 @@ pub struct PendingItem {
     pub id: Uuid,
     /// The module of the file that the item is in.
     pub file: Uuid,
+}
+
+/// The vector of an item, with what shows whether the item still has the text that the vector was made from.
+#[derive(Debug, Clone)]
+pub struct VectorOfText {
+    pub ty: NodeType,
+    pub id: Uuid,
+    pub hash: TrackingHash,
+    /// Of the file with the item, or with the call that made it. `hash` leaves out comments and spaces.
+    pub file_hash: FileHash,
+    pub vector: Vec<f32>,
+}
+
+impl VectorOfText {
+    pub fn new(ty: NodeType, item: &ItemText, vector: Vec<f32>) -> Self {
+        Self {
+            ty,
+            id: item.id(),
+            hash: item.tracking_hash(),
+            file_hash: item.file_hash(),
+            vector,
+        }
+    }
 }
 
 /// Trait used to extend the database with embeddings-aware methods
@@ -205,8 +231,8 @@ pub trait EmbeddingExt {
     ) -> Result<Vec<EmbeddingData>, PlokeError>;
 
     /// Every item without an embedding that is in a file, in the order in which they are embedded:
-    /// that of the kinds in [`NodeType::primary_and_assoc_nodes`], and within a kind that of
-    /// `to_string(id)`, as in [`Self::get_rel_with_cursor`].
+    /// that of the kinds in [`NodeType::primary_and_assoc_nodes`]. Within a kind, first what is written in
+    /// files, file by file, and then what macros made, call by call.
     ///
     /// This reads all links, since the file of an item cannot be found otherwise. Call it once, and
     /// then [`Self::read_pending`] for each batch.
@@ -239,6 +265,14 @@ pub trait EmbeddingExt {
         updates: Vec<(Uuid, Vec<f64>)>,
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError>;
+
+    /// Writes the vectors of those items that did not change since their texts were read, and returns these items. Of the
+    /// others nothing is written, so they wait for a vector of their new text.
+    fn embed_unchanged(
+        &self,
+        vectors: Vec<VectorOfText>,
+        embedding_set: &EmbeddingSet,
+    ) -> Result<BTreeSet<Uuid>, DbError>;
 
     fn get_unembed_rel(
         &self,
@@ -316,6 +350,29 @@ file_row[file, file_path, file_hash, namespace] := wanted_file[file],
 :order place
 "#
     )
+}
+
+/// The steps that keep the vector index in step with new vectors, and all parameters of a script that writes these.
+/// The vectors themselves are `$updates`.
+fn steps_to_embed(
+    db: &cozo::Db<MemStorage>,
+    updates: Vec<(Uuid, Vec<f64>)>,
+    embedding_set: &EmbeddingSet,
+) -> Result<(String, BTreeMap<String, DataValue>), DbError> {
+    let index = VectorIndex::of(db, embedding_set.rel_name.as_ref());
+    let vectors = updates.iter().map(|(id, vector)| (*id, vector.as_slice()));
+    let (steps, more) = index.steps_to_put(vectors);
+
+    // Convert updates into cozo-friendly values after validation.
+    let mut updates_data = Vec::with_capacity(updates.len());
+    for (node_id, vector) in updates {
+        let vector = embedding_set.new_vector_with_node(node_id, vector);
+        vector.validate_embedding_vec()?;
+        updates_data.push(vector.into_cozo_datavalue());
+    }
+    let mut params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
+    params.extend(more);
+    Ok((steps, params))
 }
 
 impl EmbeddingExt for cozo::Db<cozo::MemStorage> {
@@ -627,16 +684,29 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         let rows = self
             .run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        rows.rows
-            .iter()
-            .map(|row| {
-                Ok(PendingItem {
-                    ty: kinds[to_usize(&row[0])?],
-                    id: to_uuid(&row[2])?,
-                    file: to_uuid(&row[3])?,
-                })
-            })
-            .collect()
+        let made_by = r#"
+?[item, call] := *item_of_call{item_id: item, call_id: call, made_span @ 'NOW'}, !is_null(made_span)
+"#;
+        let made_by = self
+            .run_script(made_by, BTreeMap::new(), ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        let made_by = made_by.rows.iter();
+        let made_by = made_by.map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+        let made_by = made_by.collect::<Result<HashMap<_, _>, DbError>>()?;
+        let mut pending = Vec::with_capacity(rows.rows.len());
+        for row in &rows.rows {
+            let kind = to_usize(&row[0])?;
+            let item = PendingItem {
+                ty: kinds[kind],
+                id: to_uuid(&row[2])?,
+                file: to_uuid(&row[3])?,
+            };
+            pending.push((kind, made_by.get(&item.id), item));
+        }
+        // A batch reads the rows of its files and calls, so it should have few of them. It reads what is stored by
+        // then: texts that are held for a run would need a check for what was changed or deleted since.
+        pending.sort_by_key(|(kind, call, item)| (*kind, *call, item.file));
+        Ok(pending.into_iter().map(|(.., item)| item).collect())
     }
 
     fn read_pending(
@@ -753,27 +823,75 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
             return Ok(());
         }
 
-        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
-        let vectors = updates.iter().map(|(id, vector)| (*id, vector.as_slice()));
-        let (steps, more) = index.steps_to_put(vectors);
-
-        // Convert updates into cozo-friendly values after validation.
-        let mut updates_data = Vec::with_capacity(updates.len());
-        for (node_id, vector) in updates {
-            let vector = embedding_set.new_vector_with_node(node_id, vector);
-            vector.validate_embedding_vec()?;
-            updates_data.push(vector.into_cozo_datavalue());
-        }
-
-        let mut params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
+        let (steps, params) = steps_to_embed(self, updates, embedding_set)?;
         let mut script = embedding_set.script_put_vector_with_param_batch();
         script.push_str(&steps);
-        params.extend(more);
-
         self.run_script(&script, params, ScriptMutability::Mutable)
             .map_err(DbError::from)?;
 
         Ok(())
+    }
+
+    fn embed_unchanged(
+        &self,
+        vectors: Vec<VectorOfText>,
+        embedding_set: &EmbeddingSet,
+    ) -> Result<BTreeSet<Uuid>, DbError> {
+        if vectors.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let kinds: BTreeSet<_> = vectors.iter().map(|one| one.ty).collect();
+        let texts = vectors.iter().map(|one| {
+            DataValue::List(vec![
+                DataValue::Uuid(UuidWrapper(one.id)),
+                DataValue::from(one.ty.relation_str()),
+                DataValue::Uuid(UuidWrapper(one.hash.0)),
+                DataValue::Bytes(one.file_hash.0.to_vec()),
+            ])
+        });
+        let texts = DataValue::List(texts.collect());
+        let updates = vectors.into_iter().map(|one| {
+            let vector = one.vector.into_iter().map(f64::from).collect();
+            (one.id, vector)
+        });
+        let (steps, mut params) = steps_to_embed(self, updates.collect(), embedding_set)?;
+        params.insert("texts".to_string(), texts);
+
+        // This may have waited for a rescan to end. `NOW` is the time before that, so it would show the old rows.
+        let same_item = kinds.iter().map(|kind| {
+            let row = kind.embeddable_in_module("id, tracking_hash");
+            let row = row.replace("'NOW'", "'END'");
+            let table = kind.relation_str();
+            format!(
+                "above[id, module] := given[id, \"{table}\", hash, _], {row}, tracking_hash == hash"
+            )
+        });
+        let script = format!(
+            r#"
+{{
+    given[id, table, hash, file_hash] <- $texts
+    {same_item}
+    above[id, outer] := above[id, module], *module{{ id: module, module_id: outer @ 'END' }}, outer != null
+    module[module] := above[_, module]
+    file[module, file_hash] := module[module], *file_mod{{ owner_id: module, file_hash @ 'END' }}
+    ?[node_id] := given[node_id, _, _, file_hash], above[node_id, module], file[module, file_hash]
+    {COMPUTE_ONCE}
+}} as _unchanged
+{{
+    input[node_id, embedding_set_id, vector] <- $updates
+    ?[node_id, embedding_set_id, vector, at] := input[node_id, embedding_set_id, vector], *_unchanged{{ node_id }}, at = 'ASSERT'
+    :put {vectors} {{ node_id, embedding_set_id, vector, at }}
+}}
+{steps}
+{{ ?[node_id] := *_unchanged{{ node_id }} }}
+"#,
+            same_item = same_item.format("\n    "),
+            vectors = embedding_set.rel_name
+        );
+        let written = self
+            .run_script(&script, params, ScriptMutability::Mutable)
+            .map_err(DbError::from)?;
+        written.rows.iter().map(|row| to_uuid(&row[0])).collect()
     }
 
     fn get_unembed_rel(
@@ -1312,6 +1430,14 @@ impl EmbeddingExt for Database {
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError> {
         self.deref().update_embeddings_batch(updates, embedding_set)
+    }
+
+    fn embed_unchanged(
+        &self,
+        vectors: Vec<VectorOfText>,
+        embedding_set: &EmbeddingSet,
+    ) -> Result<BTreeSet<Uuid>, DbError> {
+        self.deref().embed_unchanged(vectors, embedding_set)
     }
 
     fn count_common_nodes(&self) -> Result<usize, PlokeError> {

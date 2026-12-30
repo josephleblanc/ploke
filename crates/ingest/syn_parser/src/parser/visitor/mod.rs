@@ -593,9 +593,6 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
     }
 
     // The places in them are those of the rewritten text
-    for body in &mut graph.bodies {
-        *body = super::bodies::Body::unread(body.owner).into();
-    }
     for code in &mut graph.codes {
         *code = super::code::Code::unread(code.owner).into();
     }

@@ -181,4 +181,66 @@ Reading all items, their texts from the files, and making the index; ms, four th
 with all scores are the same, bit for bit (`tools/pace/keyrows.rs`, run by `rows.sh`; `keys.rs` measures).
 
 **What is left of the first index** (four threads): of `ash` parsing 0.8 s, linking 0.15, storing 1.8, keyword index 1.1. Vectors come after that. With a model
-that answers at once, `ash` needs 3.7 s for 615 batches and `ploke` 6.6 s for 931; a real model takes far longer.
+that answers at once, `ash` needed 3.7 s for 615 batches and `ploke` 6.6 s for 931 before the next section; a real model takes far longer.
+
+## Texts for vectors, batch by batch (2026-12-30)
+
+The indexer lists all items without a vector once and reads them in batches of 32. A batch with an item that a macro made looks up the calls that made
+it, which took 7 ms, against 1.1 ms for a batch without one. In `ploke` 804 of 931 batches had such an item.
+
+- **The list goes kind by kind, and in each kind file by file, then call by call for what macros made.** Before, it was in the order of the IDs, which is as
+  good as random: a batch touched about 30 files and up to 32 calls. Now 170 batches of `ploke` have made items. A batch also reads fewer rows of files, and each of them
+  lists everything in the file. The model is asked file by file, so fewer source files are opened again and again.
+- **Files of `include!` are looked up only for items below an `include!`.** The first query passes the calls anyway and now says so. Before, the way
+  up was walked call by call for each item (5,423 queries in `ploke` by the count of lane `speed`, now 40).
+- **The row of a call is read once in a batch,** not three times.
+
+Listing and reading all batches; ms, four threads, middle of three runs in turns, `8c5376219` against this:
+
+| | Items | Before | Now | Batches with made items |
+|---|---|---|---|---|
+| `ploke` | 29,764 | 6,369 | 2,111 | 804 -> 170 |
+| `ash` | 19,674 | 1,551 | 1,000 | 414 -> 120 |
+| `syn` | 2,995 | 687 | 272 | 88 -> 43 |
+| `tokio` | 2,719 | 209 | 135 | 80 -> 27 |
+
+Memory at rest and at the peak is the same within the runs (`ploke` 713 to 739 MB before, 721 to 731 now).
+
+**The other way, and why not:** look up all made items once for a run and hold their texts. The lookup takes 0.28 s for `ploke`, against about 0.6 s now for that part,
+so it would save about 0.3 s. But a run with a real model takes minutes, and a rescan can store changes in between. So each batch would have to
+check the held texts against the calls as they are by then, and those rows have the texts: a safe check reads what the lookup reads. A cheaper one
+(the hash of the crate) trusts that every change of a row changes that hash. It would also hold 3.8 MB for the whole run.
+Reading afresh needs no check. The test `a_batch_has_made_items_as_they_are_by_then` changes and deletes made items after the list was made; with texts held in a
+trial it fails with the old text.
+
+**Checked:** in 1,134 downloaded packages and the 17 crates of `ploke` the set of items without a vector, and all that is read for each of them, are the same.
+
+The order also decides in which order vectors go into the index of Cozo. No search uses that index now (`nearest_items` compares all vectors), so
+nothing that is found changes. If it is used again, its quality should be measured with this order.
+
+`keys pend <workspace> <rounds> <out>` in `tools/pace/keys.rs` measures this, and with `READ=<file>` it writes all that is read.
+
+**Found on the way, repaired in the section below:** a rescan can store changes while the model works on a batch, and nothing compares the items again when their vectors are
+written (`embed_batch` in `ploke-embed/src/indexer/mod.rs`). An item that changed in that time gets the vector of its old text and then counts as done.
+This was so before.
+
+## Whole packages read for one name (2026-12-30)
+
+For the name of an attribute or derive the root file of a package is asked first, and the whole package only if the root is not sure. A sure answer of
+the root was thrown away if a doubt about *another* package was open, such as `use other::*` in the asking file. So `#[tokio::test]` read
+all of `tokio`, and `#[derive(Serialize)]` all of the packages of serde. Now the root's sure answer counts.
+
+Parsing `ploke` (17 crates): 7.85 -> 7.3 s with one thread, 3.63 -> 3.3 s with four; packages read in three rounds 207 -> 186, in 5.0 -> 3.7 s.
+All rows are the same in 1,134 downloaded packages, and in `ploke` also after five edits. Test: `a_glob_of_one_package_leaves_another_unread`.
+
+## No vector of an old text (2026-12-30)
+
+`embed_unchanged` (`ploke-db/src/multi_embedding/db_ext.rs`) writes the vectors of a batch and, in the same transaction, compares each item with what was read for
+it. An item that changed or is gone gets nothing and stays in the list of items without a vector, so the next run does it with its new text.
+
+- **Two hashes are compared:** the `tracking_hash` of the item and the `file_hash` of its file. The first leaves out comments and spaces, which the text has. A rescan removes the vectors of all items in a changed file for that reason, and a late batch must not bring them back.
+- **It reads `@ 'END'`, not `@ 'NOW'`.** Cozo gives a script its time before the script waits for its turn. If a rescan is stored while it waits, `NOW` is before that and shows the old rows. The test for this fails with `NOW`.
+- **Cost:** 1.4 ms for a batch of 32, 1.3 s for all of `ploke` (2.4 s for writing the vectors without it, no index). A first version that climbed from each item through all 15 tables took 3.3 ms.
+
+Tests: `a_vector_is_written_only_for_the_text_it_was_made_from` (nothing changed, an item deleted, only a comment changed, a macro that makes another text, a call written in another way whose items keep their rows),
+`a_changed_macro_of_another_file_leaves_no_old_vector`, `a_vector_that_waited_for_a_rescan_is_compared_with_its_rows`, and in `ploke-embed` `an_item_whose_file_changed_since_its_batch_was_read_gets_no_vector`. The three in `ploke-db` were run without the check and failed.

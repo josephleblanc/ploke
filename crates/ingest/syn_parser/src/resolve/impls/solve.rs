@@ -734,6 +734,10 @@ impl<'s, 'a> Solver<'s, 'a> {
                 (false, _) => {}
             }
         }
+        // As in rustc, a bound does not say what a type is that nobody knows.
+        if let Ty::Var(_) = ty {
+            return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
+        }
         match &fitting[..] {
             [(subject, bound)] if doubts.is_empty() => {
                 self.unify(subject, ty)?;
@@ -742,9 +746,6 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             [] => {}
             _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
-        }
-        if let Ty::Var(_) = ty {
-            return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         // The impls of `<X as Shape>::Unit` are those of its value.
         if let Some(choice) = self.unsettled(ty)? {

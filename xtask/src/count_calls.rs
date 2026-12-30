@@ -8,13 +8,15 @@ use std::path::Path;
 
 use cozo::DataValue;
 use itertools::Itertools;
+use ploke_core::Answer;
 use ploke_db::{Database, DbError};
 use ploke_transform::schema::body_uses::STANDARD_LIBRARY;
 use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::code::Root;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, resolve_types_and_bodies,
+    How, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use crate::XtaskError;
@@ -55,42 +57,38 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
             .map_err(|e| failed(&package.crate_context.name, e))?;
         for body in code.bodies {
-            unread += usize::from(body.is_unread);
-            for link in &body.links {
-                let target = link.target.kind_str();
-                let is_function = matches!(
-                    link.target,
-                    BodyTargetId::Function(_) | BodyTargetId::Method(_)
-                );
-                let is_value = matches!(
-                    link.target,
-                    BodyTargetId::Const(_) | BodyTargetId::AssocConst(_) | BodyTargetId::Static(_)
-                );
-                let key = match link.kind {
-                    // What the constant holds is called
-                    UseKind::Call if is_value => (CALLS, Outcome::Unknown, "a value".to_string()),
-                    UseKind::Call => (CALLS, Outcome::One, target.to_string()),
-                    UseKind::Value if is_function => (VALUES, Outcome::One, target.to_string()),
-                    _ => continue,
-                };
-                *counts.entry(key).or_default() += 1;
-            }
-            for gap in &body.gaps {
-                let group = match gap.kind {
+            unread += usize::from(body.code.root == Root::Unread);
+            for one in &body.uses {
+                let group = match one.kind {
                     UseKind::MacroCall => {
                         macros += 1;
                         continue;
                     }
                     UseKind::Call | UseKind::MethodCall => CALLS,
-                    _ => continue,
+                    UseKind::Value => VALUES,
+                    UseKind::Literal | UseKind::Pattern | UseKind::Operator | UseKind::Type => {
+                        continue;
+                    }
                 };
-                let (outcome, cause) = match &gap.cause {
-                    // Counted from the database, where the packages are linked
-                    BodyCause::Outside(_) => continue,
-                    BodyCause::Several(_) => (Outcome::OneOf, "several impls"),
-                    _ if gap.kind == UseKind::MethodCall => (Outcome::Unknown, "`x.name()`"),
-                    cause => (Outcome::Unknown, cause.label()),
+                let (outcome, cause) = match &one.leads {
+                    _ if one.kind == UseKind::MethodCall => (Outcome::Unknown, "`x.name()`"),
+                    Answer::AtLeast(more) => (Outcome::Unknown, more.gaps()[0].label()),
+                    Answer::All(found) => match &found[..] {
+                        [Lead { how, to }] => match (how, to) {
+                            // Counted from the database, where the packages are linked
+                            (_, LeadTo::Outside(_)) if group == CALLS => continue,
+                            (How::AnyImpl, _) => (Outcome::OneOf, "of each impl of a trait"),
+                            (_, LeadTo::Item(id)) => (Outcome::One, id.kind_str()),
+                            (_, LeadTo::InCode) => (Outcome::One, "in the code itself"),
+                            (_, LeadTo::Foreign(_)) => (Outcome::Outside, "foreign function"),
+                            (_, LeadTo::Outside(_) | LeadTo::Std(_)) => continue,
+                        },
+                        _ => (Outcome::OneOf, "one of a list"),
+                    },
                 };
+                if group == VALUES && !["Function", "Method"].contains(&cause) {
+                    continue;
+                }
                 *counts
                     .entry((group, outcome, cause.to_string()))
                     .or_default() += 1;
