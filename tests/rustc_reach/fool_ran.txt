@@ -36,3 +36,6 @@ feature_hides_method	door	main; start
 feature_impl_by_dyn	door	main; start
 feature_impl_by_parameter	door	light::<ext::Lamp>; main; start
 feature_on_elsewhere	door	main; start
+module_named_str	door	main; start
+struct_named_u16	door	main; start
+trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start

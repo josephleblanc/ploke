@@ -817,10 +817,37 @@ fn a_module_with_the_name_of_a_built_in_type() {
     let text = "use serde::str; fn go(b: &[u8]) { let a: &str = b; str::from_utf8(b); }";
     let found = uses_of("2021", text, |_| true);
     let either = [
-        "str Type or serde::str",
+        "str Type or serde::str, or std::primitive::str",
         "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8",
     ];
     assert_eq!(found, either);
+
+    // The same if `*` can bring it in. Which one it is is known when the packages are linked.
+    let calls = "str::from_utf8(&[]); let a = usize::MAX; let b: u8 = 1;";
+    let of_globs = [
+        "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8, or serde::*::from_utf8",
+        "usize::MAX Value or serde::usize::MAX, or std::primitive::usize::MAX, or serde::*::MAX",
+        "u8 Type or serde::u8, or std::primitive::u8",
+    ];
+    for text in [
+        format!("use serde::*; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use serde::*; {calls} }}"),
+        format!("use inner::*; mod inner {{ pub use serde::*; }} fn go(b: &[u8]) {{ {calls} }}"),
+    ] {
+        assert_eq!(uses_of("2021", &text, |_| true), of_globs, "{text}");
+    }
+    let calls = "str::from_utf8(&[]); let a = usize::MAX; f32::is_nan(1.0); let b: u8 = 1;";
+    let of_std = [
+        "str::from_utf8 Call std::str::from_utf8",
+        "usize::MAX Value std::usize::MAX",
+        "f32::is_nan Call std::primitive::f32::is_nan",
+    ];
+    for text in [
+        format!("use std::*; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use std::*; {calls} }}"),
+    ] {
+        assert_eq!(uses_of("2021", &text, |_| true), of_std, "{text}");
+    }
 
     // Open: what a macro call that is not expanded makes in the module could be `MAX`.
     let text =
