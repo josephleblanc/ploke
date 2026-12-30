@@ -38,10 +38,10 @@ const EQUAL: &str = "::core::cmp::Ordering::Equal";
 const DISCRIMINANT: &str = "::core::intrinsics::discriminant_value";
 const UNREACHABLE: &str = "_ => unsafe { ::core::intrinsics::unreachable() }";
 
-/// What rustc compares first, because it is cheap.
-const SCALARS: [&str; 18] = [
-    "bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128",
-    "usize", "f16", "f32", "f64", "f128",
+/// What rustc compares first, because it is cheap: `TyKind::maybe_scalar`, which has no `usize` and `isize`.
+const SCALARS: [&str; 16] = [
+    "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f16",
+    "f32", "f64", "f128",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +68,12 @@ pub(super) struct Field {
 
 /// By the name alone, as rustc does.
 pub(super) fn is_scalar(mut ty: &syn::Type) -> bool {
-    while let syn::Type::Reference(inner) = ty {
-        ty = &inner.elem;
+    loop {
+        ty = match ty {
+            syn::Type::Reference(outer) => &outer.elem,
+            syn::Type::Ptr(outer) => &outer.elem,
+            _ => break,
+        };
     }
     match ty {
         syn::Type::Tuple(parts) => parts.elems.is_empty(),

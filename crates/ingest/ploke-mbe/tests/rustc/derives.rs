@@ -145,6 +145,35 @@ struct Tail {
     rest: [String],
 }
 
+/// What is compared first goes by the name of the type.
+#[derive(PartialEq)]
+struct Names<'a> {
+    text: String,
+    a: bool,
+    b: char,
+    c: i8,
+    d: i16,
+    e: i32,
+    f: i64,
+    g: i128,
+    h: isize,
+    i: u8,
+    j: u16,
+    k: u32,
+    l: u64,
+    m: u128,
+    n: usize,
+    o: f32,
+    p: f64,
+    q: &'a &'a u8,
+    r: (),
+    s: &'a str,
+    t: std::primitive::u8,
+    u: (u8),
+    v: [u8; 1],
+    w: *const u8,
+}
+
 // ---- Parameters ----
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]

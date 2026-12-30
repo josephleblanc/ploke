@@ -1228,6 +1228,52 @@ impl ::core::hash::Hash for Tail {
     }
 }
 
+/// What is compared first goes by the name of the type.
+struct Names<'a> {
+    text: String,
+    a: bool,
+    b: char,
+    c: i8,
+    d: i16,
+    e: i32,
+    f: i64,
+    g: i128,
+    h: isize,
+    i: u8,
+    j: u16,
+    k: u32,
+    l: u64,
+    m: u128,
+    n: usize,
+    o: f32,
+    p: f64,
+    q: &'a &'a u8,
+    r: (),
+    s: &'a str,
+    t: std::primitive::u8,
+    u: (u8),
+    v: [u8; 1],
+    w: *const u8,
+}
+#[automatically_derived]
+impl<'a> ::core::marker::StructuralPartialEq for Names<'a> { }
+#[automatically_derived]
+impl<'a> ::core::cmp::PartialEq for Names<'a> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.a == other.a && self.b == other.b && self.c == other.c &&
+                                                                                            self.d == other.d && self.e == other.e && self.f == other.f
+                                                                                && self.g == other.g && self.i == other.i &&
+                                                                        self.j == other.j && self.k == other.k && self.l == other.l
+                                                            && self.m == other.m && self.o == other.o &&
+                                                    self.p == other.p && self.q == other.q && self.r == other.r
+                                        && self.w == other.w && self.text == other.text &&
+                                self.h == other.h && self.n == other.n && self.s == other.s
+                    && self.t == other.t && self.u == other.u &&
+            self.v == other.v
+    }
+}
+
 // ---- Parameters ----
 
 struct OneType<T>(T);

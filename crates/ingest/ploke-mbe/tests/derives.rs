@@ -255,7 +255,7 @@ fn assert_same_impls(release: &str) {
     }
     let count: usize = saved.values().map(Vec::len).sum();
     assert_eq!((impls.len(), made), (saved.len(), count));
-    assert_eq!(saved.len(), 68, "none was lost on the way");
+    assert_eq!(saved.len(), 69, "none was lost on the way");
 }
 
 fn last() -> ComparedRustc {
