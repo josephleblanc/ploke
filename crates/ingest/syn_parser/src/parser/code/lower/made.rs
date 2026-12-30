@@ -1,0 +1,571 @@
+//! Macro calls in code: what their expansion has to know, and how what they make becomes a part of the tree.
+//!
+//! Which macro a call means and what it makes is found in `parser/expand/bodies.rs`. The design is
+//! `docs/active/agents/2026-12-27_project-survey/design-body-macros.md`.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
+
+use ploke_mbe::{BuiltValue, Context, Edition, Tokens};
+use proc_macro2::{Span, TokenStream};
+use syn::parse::{ParseStream, Parser as _};
+
+use super::super::ids::Maker;
+use super::*;
+use crate::parser::visitor::inside;
+
+/// What the expansion has to know of some code.
+#[derive(Debug, Clone, Default)]
+pub(in crate::parser) struct OpenCode {
+    /// In the order of the text.
+    pub(in crate::parser) calls: Vec<OpenCall>,
+    /// What can say which macro a name means, each with the one before it. A place in the code is a [`Link`].
+    pub(in crate::parser) links: Vec<(LinkKind, Link)>,
+    /// Where the rules of each `macro_rules!` stand in the text that was read.
+    pub(in crate::parser) rules: Vec<(MacroRulesId, Range<usize>)>,
+}
+
+/// A number in [`OpenCode::links`]. `None` where only what is around the code counts.
+pub(in crate::parser) type Link = Option<usize>;
+
+#[derive(Debug, Clone)]
+pub(in crate::parser) enum LinkKind {
+    /// `macro_rules! name { .. }`
+    Rules { id: MacroRulesId, name: String },
+    /// `{ .. }`, whose imports hold in all of it.
+    Block {
+        imports: Vec<BlockImport>,
+        /// The names of modules and packages that it declares.
+        modules: Vec<String>,
+    },
+    /// A call that is a statement, by its number. A macro that it defines holds from here on.
+    Call(usize),
+    /// `mod name { .. }`. No import from around it holds in it.
+    Module,
+    /// Something here can define any macro.
+    Unknown,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::parser) struct BlockImport {
+    /// Starts with an empty name for `::a`.
+    pub(in crate::parser) path: Vec<String>,
+    /// `None` for `*`.
+    pub(in crate::parser) name: Option<String>,
+}
+
+/// A macro call that is not expanded yet.
+#[derive(Debug, Clone)]
+pub(in crate::parser) struct OpenCall {
+    /// Its number among the macro calls of the code.
+    pub(in crate::parser) number: usize,
+    pub(super) stands: Stands,
+    /// Starts with an empty name for `::a`.
+    pub(in crate::parser) path: Vec<String>,
+    /// Where the path starts in the text that was read.
+    pub(in crate::parser) path_start: usize,
+    /// What stands in the brackets.
+    pub(in crate::parser) argument: Range<usize>,
+    pub(in crate::parser) here: Link,
+}
+
+/// What a call stands for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Stands {
+    Expr,
+    /// With the place that the value comes from.
+    Pat(Origin),
+    Type,
+    /// Any number of statements and items. `has_end`: it has a `;` or something after it, so nothing in it is the value
+    /// of the block.
+    Statements {
+        /// Its number among the blocks.
+        block: Option<usize>,
+        has_end: bool,
+    },
+}
+
+/// A call that has made a word. The word is another one than the same word outside of the macro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::parser) struct Mark {
+    pub(in crate::parser) call: MacroCallId,
+    /// See [`Hidden::definition`].
+    pub(in crate::parser) definition: Option<MacroRulesId>,
+    /// The context of the word in the definition.
+    pub(in crate::parser) inside: Context,
+    /// That of the definition.
+    pub(in crate::parser) edition: Edition,
+}
+
+#[derive(Default)]
+pub(super) struct Made {
+    /// The text that is read. `None` for written code.
+    tokens: Option<Arc<Tokens>>,
+    /// By [`Context`], from 1 on.
+    marks: Vec<Mark>,
+    /// By the word and the context.
+    hidden: HashMap<(Name, Context), Name>,
+    /// By the number of the call.
+    statements: HashMap<usize, Vec<Statement>>,
+    /// By the number of the block, for each that has calls as statements.
+    blocks: HashMap<usize, More>,
+}
+
+/// What calls have added to a block.
+#[derive(Default)]
+struct More {
+    items: Vec<Item>,
+    imports: Vec<Import>,
+    made_names: Vec<Name>,
+    /// Whether some call in it is not expanded.
+    has_failed: bool,
+}
+
+/// Whether an item can change what a macro name means.
+pub(super) fn changes_names(item: &syn::Item) -> bool {
+    matches!(
+        item,
+        syn::Item::Macro(_) | syn::Item::Use(_) | syn::Item::Mod(_) | syn::Item::ExternCrate(_)
+    )
+}
+
+fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<BlockImport>) {
+    let known = path.len();
+    let name = match tree {
+        syn::UseTree::Path(own) => {
+            path.push(own.ident.to_string());
+            imports_of(&own.tree, path, found);
+            path.truncate(known);
+            return;
+        }
+        syn::UseTree::Group(own) => {
+            own.items
+                .iter()
+                .for_each(|tree| imports_of(tree, path, found));
+            return;
+        }
+        syn::UseTree::Name(own) if own.ident == "self" => path.last().cloned(),
+        syn::UseTree::Name(own) => {
+            path.push(own.ident.to_string());
+            Some(own.ident.to_string())
+        }
+        syn::UseTree::Rename(own) => {
+            if own.ident != "self" || path.is_empty() {
+                path.push(own.ident.to_string());
+            }
+            Some(own.rename.to_string())
+        }
+        syn::UseTree::Glob(_) => None,
+    };
+    let path_of_import = path.clone();
+    path.truncate(known);
+    found.push(BlockImport {
+        path: path_of_import,
+        name,
+    });
+}
+
+impl<'a> Lowering<'a> {
+    // ---- What the expansion has to know ----
+
+    pub(super) fn link(&mut self, kind: LinkKind) {
+        self.open.links.push((kind, self.here));
+        self.here = Some(self.open.links.len() - 1);
+    }
+
+    /// The names of modules and imports that a block with these statements has.
+    pub(super) fn link_block(&mut self, all: &[&syn::Stmt]) {
+        let (mut imports, mut modules) = (Vec::new(), Vec::new());
+        for statement in all {
+            match statement {
+                syn::Stmt::Item(syn::Item::Use(own)) if self.is_active(&own.attrs) => {
+                    let start = own.leading_colon.map(|_| String::new());
+                    let mut path = start.into_iter().collect();
+                    imports_of(&own.tree, &mut path, &mut imports);
+                }
+                syn::Stmt::Item(syn::Item::Mod(own)) => modules.push(own.ident.to_string()),
+                syn::Stmt::Item(syn::Item::ExternCrate(own)) => {
+                    let name = own.rename.as_ref().map_or(&own.ident, |(_, name)| name);
+                    modules.push(name.to_string());
+                }
+                _ => {}
+            }
+        }
+        if !imports.is_empty() || !modules.is_empty() {
+            self.link(LinkKind::Block { imports, modules });
+        }
+    }
+
+    pub(super) fn link_rules(&mut self, id: MacroRulesId, name: &syn::Ident, rules: &syn::Macro) {
+        self.open.rules.push((id, inside(&rules.delimiter)));
+        let name = name.to_string();
+        self.link(LinkKind::Rules { id, name });
+    }
+
+    pub(super) fn note_call(&mut self, call: &syn::Macro, stands: Stands) {
+        let start = call.path.leading_colon.map(|_| String::new());
+        let names = call.path.segments.iter();
+        let names = names.map(|segment| segment.ident.to_string());
+        self.open.calls.push(OpenCall {
+            number: self.code.macro_calls.len(),
+            stands,
+            path: start.into_iter().chain(names).collect(),
+            path_start: self.path_start(&call.path),
+            argument: inside(&call.delimiter),
+            here: self.here,
+        });
+    }
+
+    fn path_start(&self, path: &syn::Path) -> usize {
+        let start = match path.leading_colon {
+            Some(colons) => colons.spans[0],
+            None => first_name(path),
+        };
+        start.byte_range().start
+    }
+
+    /// A call that is a statement.
+    pub(super) fn statement_call(&mut self, call: &syn::Macro, has_end: bool) -> ExprId {
+        let number = self.code.macro_calls.len();
+        let block = None;
+        let id = self.macro_call(call, Stands::Statements { block, has_end });
+        self.link(LinkKind::Call(number));
+        id
+    }
+
+    /// Tells the calls from this one on in which block they stand.
+    pub(super) fn stand_in_block(&mut self, first: usize, number: usize) {
+        for call in &mut self.open.calls[first..] {
+            if let Stands::Statements { block, .. } = &mut call.stands {
+                block.get_or_insert(number);
+            }
+        }
+    }
+
+    // ---- Whose word a name is ----
+
+    /// A name that can be one of a local variable or label.
+    pub(super) fn local_name(&mut self, name: &syn::Ident) -> Name {
+        self.local_word(&name.to_string(), name.span())
+    }
+
+    pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
+        let name = self.word(word);
+        match &self.made.tokens {
+            None => name,
+            Some(tokens) => {
+                let context = tokens.context_at(span.byte_range().start);
+                self.in_context(name, word, context)
+            }
+        }
+    }
+
+    fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {
+        let Some(at) = (context.0 as usize).checked_sub(1) else {
+            return name;
+        };
+        if let Some(known) = self.made.hidden.get(&(name, context)) {
+            return *known;
+        }
+        let Mark {
+            call,
+            definition,
+            inside,
+            ..
+        } = self.made.marks[at];
+        let inside = self.in_context(name, word, inside);
+        let hidden = self.ids.hidden(inside, call);
+        self.code.names.push(hidden, word.into(), ());
+        self.code
+            .hidden
+            .push(hidden, Hidden { definition, inside }, ());
+        self.made.hidden.insert((name, context), hidden);
+        hidden
+    }
+
+    // ---- What calls have made ----
+
+    /// Goes on with code that has been read. `open` then gets what is in the text that calls have made.
+    pub(in crate::parser) fn resume(
+        code: Code,
+        links: Vec<(LinkKind, Link)>,
+        active_cfg: &'a ActiveCfg,
+    ) -> Self {
+        let owner = code.owner;
+        let mut lowering = Self::new(owner, 0, active_cfg, TokenStream::new());
+        let names = code.names.iter();
+        lowering.known = names.map(|(name, word)| (word.clone(), name)).collect();
+        lowering.code = code;
+        lowering.open.links = links;
+        lowering
+    }
+
+    pub(in crate::parser) fn links(&self) -> &[(LinkKind, Link)] {
+        &self.open.links
+    }
+
+    /// The calls and definitions in the text that was read last.
+    pub(in crate::parser) fn take_open(&mut self) -> OpenCode {
+        OpenCode {
+            calls: std::mem::take(&mut self.open.calls),
+            links: Vec::new(),
+            rules: std::mem::take(&mut self.open.rules),
+        }
+    }
+
+    pub(in crate::parser) fn id_of(&self, call: &OpenCall) -> MacroCallId {
+        self.code.macro_calls.ids[call.number]
+    }
+
+    pub(in crate::parser) fn mark(&self, context: Context) -> Option<&Mark> {
+        let at = (context.0 as usize).checked_sub(1)?;
+        self.made.marks.get(at)
+    }
+
+    /// The context of a word that the call makes.
+    pub(in crate::parser) fn context(&mut self, mark: Mark) -> Context {
+        let marks = &mut self.made.marks;
+        let mut known = marks.iter().rev().take_while(|one| one.call == mark.call);
+        let number = match known.position(|one| *one == mark) {
+            Some(back) => marks.len() - back,
+            None => {
+                marks.push(mark);
+                marks.len()
+            }
+        };
+        Context(u32::try_from(number).expect("code has fewer than 2^32 calls"))
+    }
+
+    /// Puts what a call has made into the tree. `start`: where the owner starts in the text of the outermost call. Gives the
+    /// place after it, for the macros that it defines.
+    pub(in crate::parser) fn put(
+        &mut self,
+        call: &OpenCall,
+        tokens: Arc<Tokens>,
+        start: usize,
+    ) -> Result<Link, NotExpanded> {
+        let read = Read::new(call.stands, tokens.text()).ok_or(NotExpanded::Result)?;
+        let first = self.code.counts();
+        let around = self.code.macro_calls.places[call.number];
+        self.ids = Maker::of_call(self.code.owner, self.id_of(call), read.tokens);
+        self.made.tokens = Some(tokens.clone());
+        self.start = 0;
+        self.here = call.here;
+        self.attributes(read.attributes);
+        let made = match (read.code, call.stands) {
+            (Syntax::Expr(own), _) => Expanded::Expr(self.expr(&own)),
+            (Syntax::Type(own), _) => Expanded::Type(self.ty(&own)),
+            (Syntax::Pat(own), Stands::Pat(from)) => Expanded::Pat(self.pat_from(from, &own)),
+            (Syntax::Pat(own), _) => Expanded::Pat(self.pat(&own)),
+            (Syntax::Statements(all), _) => {
+                self.put_statements(call, &all.iter().collect::<Vec<_>>());
+                Expanded::Statements
+            }
+        };
+        self.code.macro_calls.all[call.number].made = made;
+
+        // A place is known if it starts and ends in what somebody wrote. Else it is that of the call
+        self.code.move_places(&first, |place| {
+            let written = || {
+                let last = place.end.checked_sub(1)?;
+                let from = tokens
+                    .written_at(place.start as usize)?
+                    .checked_sub(start)?;
+                let to = (tokens.written_at(last as usize)? + 1).checked_sub(start)?;
+                (from < to).then_some(BodyPlace {
+                    start: from as u32,
+                    end: to as u32,
+                })
+            };
+            written().unwrap_or(around)
+        });
+        Ok(self.here)
+    }
+
+    fn put_statements(&mut self, call: &OpenCall, all: &[&syn::Stmt]) {
+        let Parts {
+            items,
+            imports,
+            mut statements,
+            made_names,
+        } = self.statements(all, false);
+        let more = self.block_with(call).expect("it stands in a block");
+        more.items.extend(items);
+        more.imports.extend(imports);
+        more.made_names.extend(made_names);
+        self.keep_statements(call, &mut statements);
+        if let Stands::Statements {
+            block: Some(block), ..
+        } = call.stands
+        {
+            self.stand_in_block(0, block);
+        }
+    }
+
+    fn keep_statements(&mut self, call: &OpenCall, statements: &mut Vec<Statement>) {
+        if let Stands::Statements { has_end: true, .. } = call.stands
+            && let Some(Statement::Expr { is_value, .. }) = statements.last_mut()
+        {
+            *is_value = false;
+        }
+        self.made
+            .statements
+            .insert(call.number, std::mem::take(statements));
+    }
+
+    /// What is added to the block in which the call is a statement.
+    fn block_with(&mut self, call: &OpenCall) -> Option<&mut More> {
+        match call.stands {
+            Stands::Statements { block, .. } => {
+                let block = block.expect("the block has been read");
+                Some(self.made.blocks.entry(block).or_default())
+            }
+            Stands::Expr | Stands::Pat(_) | Stands::Type => None,
+        }
+    }
+
+    /// The same for a call whose value the compiler knows.
+    pub(in crate::parser) fn put_value(
+        &mut self,
+        call: &OpenCall,
+        value: BuiltValue,
+    ) -> Result<(), NotExpanded> {
+        if let Stands::Pat(_) | Stands::Type = call.stands {
+            return Err(NotExpanded::Result);
+        }
+        let place = self.code.macro_calls.places[call.number];
+        self.ids = Maker::of_call(self.code.owner, self.id_of(call), TokenStream::new());
+        let id = self.ids.part(BodyPlace { start: 0, end: 0 });
+        let code = self.push(id, Expr::Literal(Literal::Built(value)), place, place);
+        let made = match self.block_with(call) {
+            None => Expanded::Expr(code),
+            Some(_) => {
+                let is_value = true;
+                self.keep_statements(call, &mut vec![Statement::Expr { code, is_value }]);
+                Expanded::Statements
+            }
+        };
+        self.code.macro_calls.all[call.number].made = made;
+        Ok(())
+    }
+
+    pub(in crate::parser) fn put_nothing(&mut self, call: &OpenCall, why: NotExpanded) {
+        self.code.macro_calls.all[call.number].made = Expanded::Not(why);
+        if let Some(block) = self.block_with(call) {
+            block.has_failed = true;
+        }
+    }
+
+    /// The code with all that was put into it.
+    pub(in crate::parser) fn close(mut self) -> Code {
+        self.sort();
+        let mut blocks = std::mem::take(&mut self.code.blocks.all);
+        for (number, more) in std::mem::take(&mut self.made.blocks) {
+            let block = &mut blocks[number];
+            let mut statements = Vec::new();
+            for statement in std::mem::take(&mut block.statements) {
+                self.with_made(statement, &mut statements);
+            }
+            block.statements = statements.into();
+            let add = |old: &mut Box<[Item]>| {
+                let mut all = std::mem::take(old).into_vec();
+                all.extend(more.items);
+                *old = all.into();
+            };
+            add(&mut block.items);
+            let mut imports = std::mem::take(&mut block.imports).into_vec();
+            imports.extend(more.imports);
+            block.imports = imports.into();
+            // If all are expanded, nothing in the block is unknown
+            let mut names = std::mem::take(&mut block.made_names).into_vec();
+            if more.has_failed {
+                names.extend(more.made_names);
+                let mut seen = HashSet::new();
+                names.retain(|name| seen.insert(*name));
+                block.made_names = names.into();
+            }
+        }
+        self.code.blocks.all = blocks;
+        self.code
+    }
+
+    /// The statement, and after it those that it has made.
+    fn with_made(&mut self, mut statement: Statement, all: &mut Vec<Statement>) {
+        let mut made = Vec::new();
+        if let Statement::Expr { code, is_value } = &mut statement
+            && let Expr::Macro(call) = self.code[*code]
+            && let Some(number) = self.code.macro_calls.find(call)
+            && let Some(own) = self.made.statements.remove(&number)
+        {
+            *is_value = false;
+            made = own;
+        }
+        all.push(statement);
+        for statement in made {
+            self.with_made(statement, all);
+        }
+    }
+}
+
+/// What a call has made, as `syn` reads it.
+struct Read {
+    tokens: TokenStream,
+    code: Syntax,
+    attributes: Attributes,
+}
+
+enum Syntax {
+    Expr(syn::Expr),
+    Pat(syn::Pat),
+    Type(syn::Type),
+    Statements(Vec<syn::Stmt>),
+}
+
+impl Read {
+    /// `None` if it is not what can stand there.
+    fn new(stands: Stands, text: &str) -> Option<Self> {
+        let mut tokens: TokenStream = text.parse().ok()?;
+        let mut attributes = Attributes(Vec::new());
+        let code = match stands {
+            Stands::Expr => {
+                // rustc allows a `;` there
+                let read = |input: ParseStream| {
+                    let code: syn::Expr = input.parse()?;
+                    input.parse::<Option<syn::Token![;]>>()?;
+                    Ok(code)
+                };
+                let code = read.parse2(tokens.clone()).ok()?;
+                attributes.visit_expr(&code);
+                Syntax::Expr(code)
+            }
+            Stands::Pat(_) => {
+                let code = syn::Pat::parse_multi_with_leading_vert.parse2(tokens.clone());
+                let code = code.ok()?;
+                attributes.visit_pat(&code);
+                Syntax::Pat(code)
+            }
+            Stands::Type => {
+                let code = syn::parse2(tokens.clone()).ok()?;
+                attributes.visit_type(&code);
+                Syntax::Type(code)
+            }
+            Stands::Statements { .. } => {
+                let mut code = syn::Block::parse_within.parse2(tokens.clone());
+                if code.is_err() {
+                    // The last one needs no `;`, also if it is a `let`
+                    tokens = format!("{text};").parse().ok()?;
+                    code = syn::Block::parse_within.parse2(tokens.clone());
+                }
+                let code = code.ok()?;
+                code.iter().for_each(|one| attributes.visit_stmt(one));
+                Syntax::Statements(code)
+            }
+        };
+        Some(Self {
+            tokens,
+            code,
+            attributes,
+        })
+    }
+}

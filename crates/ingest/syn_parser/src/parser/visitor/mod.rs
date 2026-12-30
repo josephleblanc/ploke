@@ -38,6 +38,7 @@ mod type_processing_syn1;
 mod type_round_trip;
 mod unnamed_params;
 mod written;
+pub(in crate::parser) use code_visitor::inside;
 
 pub use code_visitor::CodeVisitor;
 use new_words::NewWords;
@@ -873,6 +874,7 @@ fn open_file_syn1(
         edition: Edition::E2015,
         state,
         undecided_cfgs,
+        moved_code: Vec::new(),
     })
 }
 
@@ -884,6 +886,8 @@ pub(crate) struct OpenFile {
     pub(in crate::parser) state: VisitorState,
     /// See [`ParsedCodeGraph::undecided_cfgs`].
     undecided_cfgs: BTreeSet<String>,
+    /// See [`expand::MovedCode`].
+    moved_code: Vec<expand::MovedCode>,
 }
 
 impl OpenFile {
@@ -923,7 +927,14 @@ impl OpenFile {
 
     pub(in crate::parser) fn settle_places(&mut self) {
         let restated = std::mem::take(&mut self.state.restated);
-        restated.settle(&mut self.state.code_graph);
+        let moved = restated.settle(&mut self.state.code_graph);
+        self.moved_code.extend(moved);
+    }
+
+    pub(in crate::parser) fn move_code(&mut self) {
+        for code in std::mem::take(&mut self.moved_code) {
+            code.apply(&mut self.state.code_graph);
+        }
     }
 
     pub(in crate::parser) fn take_entries(&mut self) -> Vec<expand::Entry> {
@@ -1379,6 +1390,7 @@ validate_unique_rels = <deferred>", file_path.display());
         edition,
         state,
         undecided_cfgs,
+        moved_code: Vec::new(),
     })
 }
 

@@ -523,6 +523,18 @@ impl Tokens {
         (byte < self.text_end(token)).then_some(token)
     }
 
+    /// Where this byte was written. `None` if a macro made it.
+    pub fn written_at(&self, byte: usize) -> Option<usize> {
+        let token = self.token_at(byte)?;
+        Some(token.origin.written()? + (byte - token.at as usize))
+    }
+
+    /// Whose word stands at this byte.
+    pub fn context_at(&self, byte: usize) -> Context {
+        self.token_at(byte)
+            .map_or(Context::ROOT, |token| token.context)
+    }
+
     /// The crate that `$crate` means, or that has the macro called here, if one of them stands at this byte.
     pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
         match self.token_at(byte)?.kind {

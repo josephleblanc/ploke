@@ -71,6 +71,11 @@ const EXPRESSIONS: [&str; 41] = [
     "writeln",
 ];
 
+/// Whether the standard library has a macro of this name.
+pub(super) fn is_standard(name: &str) -> bool {
+    STANDARD.contains(&name) || EXPRESSIONS.contains(&name)
+}
+
 /// A module, or a block in one, by its path below the root of the target.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Module {
@@ -367,7 +372,7 @@ fn visibility_of(node: &ImportNode) -> &VisibilityKind {
 }
 
 /// `r#` does not make it another name.
-fn plain(name: &str) -> &str {
+pub(super) fn plain(name: &str) -> &str {
     name.trim_start_matches("r#")
 }
 
@@ -445,7 +450,7 @@ pub(super) enum BuiltIn {
 
 impl BuiltIn {
     /// `name`: that in the standard library, whatever the call says.
-    fn from_name(name: &str) -> Option<Self> {
+    pub(super) fn from_name(name: &str) -> Option<Self> {
         match name {
             "include" => Some(Self::Include),
             "cfg_select" => Some(Self::CfgSelect),
@@ -458,6 +463,11 @@ impl BuiltIn {
 pub(super) enum Elsewhere {
     /// In a package that comes with the compiler.
     Standard(String),
+    /// A `name!` in such a package. A `use` can give it another name in the text.
+    StandardMacro {
+        package: String,
+        name: String,
+    },
     NotOnDisk(String),
     Procedural {
         package: String,
@@ -855,7 +865,10 @@ impl Names {
         {
             return Some(match BuiltIn::from_name(plain(name)) {
                 Some(built_in) => Meant::BuiltIn(built_in),
-                None => Meant::Elsewhere(Elsewhere::Standard("std".to_string())),
+                None => Meant::Elsewhere(Elsewhere::StandardMacro {
+                    package: "std".to_string(),
+                    name: plain(name).to_string(),
+                }),
             });
         }
         let who = (question.module.target, question.builds.shown());
@@ -1138,7 +1151,10 @@ impl<'a> Search<'a> {
                 Way::Closed(Elsewhere::Standard(package)) if self.trail.kind == NameKind::Bang => {
                     Some(match BuiltIn::from_name(name) {
                         Some(built_in) => Meant::BuiltIn(built_in),
-                        None => Meant::Elsewhere(Elsewhere::Standard(package)),
+                        None => Meant::Elsewhere(Elsewhere::StandardMacro {
+                            package,
+                            name: name.to_string(),
+                        }),
                     })
                 }
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),

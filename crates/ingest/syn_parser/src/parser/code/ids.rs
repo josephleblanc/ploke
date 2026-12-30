@@ -129,6 +129,8 @@ are_expressions!(CallId MethodCallId OperatorId ForId);
 /// Makes the IDs of one body. The parts of a part have to come before it, and equal ones in the order of the text.
 pub(super) struct Maker {
     owner: Uuid,
+    /// What the IDs of parts are made in: the owner, or the macro call that made the text.
+    around: Uuid,
     tokens: Tokens,
     /// What has an ID so far and is not inside of something else that has one, in the order of the text.
     parts: Vec<(BodyPlace, Uuid)>,
@@ -139,11 +141,21 @@ pub(super) struct Maker {
 impl Maker {
     /// `start` is where the item starts that has the `code`.
     pub(super) fn new(owner: BodyOwnerId, start: usize, code: TokenStream) -> Self {
+        let owner = AnyNodeId::from(owner).uuid();
         Self {
-            owner: AnyNodeId::from(owner).uuid(),
+            owner,
+            around: owner,
             tokens: Tokens::new(start, code),
             parts: Vec::new(),
             equals: HashMap::new(),
+        }
+    }
+
+    /// For what a macro call has made. The ID of the call is in each ID, so none of them is that of written code.
+    pub(super) fn of_call(owner: BodyOwnerId, call: MacroCallId, made: TokenStream) -> Self {
+        Self {
+            around: call.0,
+            ..Self::new(owner, 0, made)
         }
     }
 
@@ -180,7 +192,7 @@ impl Maker {
         }
         self.tokens.write(at, place.end, &mut input);
 
-        let id = self.number(Uuid::new_v5(&self.owner, &input));
+        let id = self.number(Uuid::new_v5(&self.around, &input));
         if place.start < place.end {
             self.parts.splice(inside, [(place, id)]);
         }
@@ -191,7 +203,12 @@ impl Maker {
     pub(super) fn apart<I: Made>(&mut self, place: BodyPlace) -> I {
         let mut input = vec![RECIPE, I::TAG];
         self.tokens.write(place.start, place.end, &mut input);
-        I::new(self.number(Uuid::new_v5(&self.owner, &input)))
+        I::new(self.number(Uuid::new_v5(&self.around, &input)))
+    }
+
+    /// The same word as `inside`, made by this call.
+    pub(super) fn hidden(&self, inside: Name, call: MacroCallId) -> Name {
+        Name(Uuid::new_v5(&call.0, inside.0.as_bytes()))
     }
 
     /// The same word always has the same ID.

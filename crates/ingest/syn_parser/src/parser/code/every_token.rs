@@ -235,13 +235,8 @@ fn lowered(text: &str, cfg: &ActiveCfg) -> Option<Code> {
     };
 
     let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
-    Some(Lowering::function(
-        owner.into(),
-        0,
-        cfg,
-        &code.sig.inputs,
-        &code.block,
-    ))
+    let (code, _) = Lowering::function(owner.into(), 0, cfg, &code.sig.inputs, &code.block);
+    Some(code)
 }
 
 fn ids(code: &Code) -> HashSet<ExprId> {

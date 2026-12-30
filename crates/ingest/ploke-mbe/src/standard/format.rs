@@ -196,7 +196,6 @@ pub(super) fn arguments(
     let is_plain =
         runs.len() == values.len() && runs.iter().enumerate().all(|(at, run)| at == run.0);
     let literal = argument.slice(first);
-    let origin = literal.starts().next().map(|(_, origin)| origin);
     let context = literal.get(0).map_or(Context::ROOT, |token| token.context);
     let own = fresh(context);
 
@@ -213,7 +212,7 @@ pub(super) fn arguments(
             } else {
                 format!("r#{name}")
             };
-            made.word_from(TokenKind::Ident, &name, origin, context);
+            made.word_from(TokenKind::Ident, &name, None, context);
         }
     };
     let names = |at: usize| format!("arg{at}");

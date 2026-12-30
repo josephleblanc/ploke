@@ -23,7 +23,7 @@ use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
-use crate::discovery::build_script::{BuildScript, cargo_home};
+use crate::discovery::build_script::{BuildScript, cargo_home, has_known_standard};
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
@@ -203,6 +203,8 @@ pub(crate) struct Packages {
     marks: Vec<(PathBuf, Option<Mark>)>,
     /// Whether some folder outside of `cargo_home` was missing or not readable. That can change unnoticed.
     has_absent: AtomicBool,
+    /// See [`Self::has_known_standard`]. A build with another compiler can come between two scans.
+    known_standard: OnceLock<bool>,
 }
 
 /// Something that is different after a change.
@@ -402,11 +404,13 @@ impl Packages {
             on_disk: OnceLock::new(),
             known: RwLock::new(Vec::new()),
             has_absent: AtomicBool::new(false),
+            known_standard: OnceLock::new(),
         }
     }
 
     /// What of this holds for a new scan. `None` if a name can lead to another package now.
     fn still_valid(mut self) -> Option<Self> {
+        self.known_standard = OnceLock::new();
         if *self.has_absent.get_mut() || !self.marks.iter().all(is_same) {
             return None;
         }
@@ -457,6 +461,12 @@ impl Packages {
     pub(super) fn is_guess(&self, number: Number) -> bool {
         let package = self.get(number);
         package.source.is_guess || !package.is_sure
+    }
+
+    /// Whether the last build was with the release of Rust whose macros `ploke_mbe` knows.
+    pub(super) fn has_known_standard(&self) -> bool {
+        let read = || has_known_standard(&self.root.folder);
+        *self.known_standard.get_or_init(read)
     }
 
     /// Why a macro is not in the package.
