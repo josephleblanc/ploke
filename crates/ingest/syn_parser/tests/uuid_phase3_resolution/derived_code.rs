@@ -105,7 +105,8 @@ fn the_code_of_a_derive_is_read_like_all_code() {
 fn only_the_known_compiler_gives_the_code() {
     let gap =
         BTreeSet::from(["clone", "default", "eq"].map(|name| format!("{name}: OtherCompiler")));
-    assert_eq!(gaps(&parse_in("2021", LAMPS)), gap, "nothing was built");
+    let new = parse_with("2021", LAMPS, |_| {});
+    assert_eq!(gaps(&new), gap, "nothing was built");
     let old = parse_with("2021", LAMPS, build_with("1.100.0"));
     assert_eq!(gaps(&old), gap);
     assert_eq!(uses(&old, LAMPS), Vec::<String>::new());

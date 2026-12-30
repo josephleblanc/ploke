@@ -1453,8 +1453,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     methods, outside, ..
                 } = &some.found;
                 let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                let is_other = some.gaps().contains(&Doubt::OtherRelease);
-                (!methods.is_empty() || !is_outside || is_other, false)
+                let is_release = |gap| matches!(gap, &Doubt::OtherRelease | &Doubt::UnknownRelease);
+                let is_unsure = some.gaps().iter().any(is_release);
+                (!methods.is_empty() || !is_outside || is_unsure, false)
             }
         };
         Ok(match (is_ours, is_one, ty) {

@@ -26,6 +26,8 @@ const FORMATS: &[&str] = &[
     "0d5bc325-761f-5d30-9c3d-29f00a31e715",
     // The code of derives of `std`, and why it is missing. A trait of `std` in a path is no type.
     "5056a942-cbd0-5c91-af87-af4e8940ac65",
+    // An answer about code is not whole if nothing says which release of Rust the package is for.
+    "78032437-1b57-5187-92c3-ef7b7617a3e6",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

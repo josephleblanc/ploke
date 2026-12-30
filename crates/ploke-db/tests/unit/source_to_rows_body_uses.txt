@@ -1,7 +1,7 @@
 body: gaps=[["Call", "OfValue", null, "price", [[193, 198]]]] outside=[["Call", "One", ["std", "iter", "once"], [[177, 192]]]] owner_id=sell@lib:39 owner_kind="Function"
 body: gaps=[["Code", "Derived", "the last build was not with rustc 1.101.0", "", []]] owner_id=eq@lib:10 owner_kind="Method"
 body: gaps=[["Code", "Derived", "the last build was not with rustc 1.101.0", "", []]] owner_id=fmt@lib:10 owner_kind="Method"
-body: links=[["Value", "AnyImpl", SIDES@shapes:3, [[61, 72]]]] outside=[["Operator", "AnyImpl", ["std", "ops", "Mul", "mul"], [[73, 74]]]] owner_id=double@shapes:7 owner_kind="Method"
+body: gaps=[["Value", "Doubt", "the release of Rust is not known", "Self::SIDES", [[61, 72]]]] links=[["Value", "AnyImpl", SIDES@shapes:3, [[61, 72]]]] outside=[["Operator", "AnyImpl", ["std", "ops", "Mul", "mul"], [[73, 74]]]] owner_id=double@shapes:7 owner_kind="Method"
 body: outside=[["Call", "One", ["std", "ptr", "null"], [[30, 44]]]] owner_id=TOTAL@lib:35 owner_kind="Static"
 body: outside=[["Operator", "AnyImpl", ["std", "ops", "Add", "add"], [[41, 42]]]] owner_id=COUNT@lib:33 owner_kind="Const"
 body: outside=[["Operator", "AnyImpl", ["std", "ops", "AddAssign", "add_assign"], [[80, 82]]], ["Operator", "AnyImpl", ["std", "cmp", "PartialOrd", "gt"], [[92, 93]]], ["Operator", "AnyImpl", ["std", "cmp", "PartialOrd", "partial_cmp"], [[92, 93]]]] owner_id=glow@lib:20 owner_kind="Method"
@@ -24,4 +24,6 @@ exported_member: item_id=area@shapes:6 item_table="method" name="area" owner_id=
 exported_member: item_id=double@shapes:7 item_table="method" name="double" owner_id=Shape@shapes:1 position=0
 exported_member: item_id=over@lib:54 item_table="method" name="over" owner_id=Shade@lib:49 position=0
 exported_member: item_id=taken@lib:47 item_table="method" name="taken" owner_id=Bits@lib:30 position=0
+open_code_at: crate_id=fixture_lamps name="SIDES" owner_id=double@shapes:7
+open_code_at: crate_id=fixture_lamps name="Self" owner_id=double@shapes:7
 open_code_total: cause="Derived" count=2 crate_id=fixture_lamps detail="the last build was not with rustc 1.101.0" package=""

@@ -668,12 +668,12 @@ impl<'a> Impls<'a> {
         Ok(self.as_far_as_known(Answer::new(types, end)))
     }
 
-    /// If `std` is known from another release of Rust only, no answer is whole. This says so also where `std` has no part
-    /// in it.
+    /// If `std` is known only from another release of Rust than that of the project, or this is not known, no answer is whole.
+    /// This says so also where `std` has no part in it.
     pub(super) fn as_far_as_known<T>(&self, found: Answer<T, Doubt>) -> Answer<T, Doubt> {
-        if !self.is_other_release {
+        let Some(doubt) = self.release_doubt.clone() else {
             return found;
-        }
+        };
         let (found, mut gaps) = match found {
             Answer::All(found) => (found, Vec::new()),
             Answer::AtLeast(some) => {
@@ -682,7 +682,7 @@ impl<'a> Impls<'a> {
             }
         };
         gaps.retain(|gap| *gap != Doubt::NothingFits);
-        gaps.push(Doubt::OtherRelease);
+        gaps.push(doubt);
         Answer::new(found, gaps)
     }
 
@@ -1594,7 +1594,8 @@ impl<'a> Impls<'a> {
     }
 
     /// The methods with code that a call of this one can run. An empty [`Answer::All`] is right for a trait without impls:
-    /// then no value has it, and the call never runs.
+    /// then no value has it, and the call never runs. If the method is [`Runs::One`], it is that one with each release of Rust;
+    /// whether the call means this method is a question for [`Self::method`].
     pub fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted> {
         let key = match &method.runs {
             Runs::One(id) => return Answer::All(vec![*id]),
@@ -1676,6 +1677,7 @@ impl<'a> Impls<'a> {
         if self.has_users && is_offered {
             gaps.push(Unlisted::Above);
         }
+        gaps.extend(self.release_doubt.clone().map(Unlisted::Doubt));
         Answer::new(methods, gaps)
     }
 
@@ -1826,7 +1828,22 @@ impl<'a> Impls<'a> {
 
     /// What the function `Lamp::new` or `Shape::unit` with these arguments gives: `subject` is `Lamp<u8>`, and `args`
     /// are those of the function. What is not known is open.
-    pub fn method_output(&self, id: MethodNodeId, subject: Option<&Ty>, args: &[Arg]) -> Found<Ty> {
+    pub fn method_output(
+        &self,
+        id: MethodNodeId,
+        subject: Option<&Ty>,
+        args: &[Arg],
+    ) -> Found<Answer<Ty, Doubt>> {
+        let output = self.method_output_among(id, subject, args)?;
+        Ok(self.as_far_as_known(Answer::All(output)))
+    }
+
+    fn method_output_among(
+        &self,
+        id: MethodNodeId,
+        subject: Option<&Ty>,
+        args: &[Arg],
+    ) -> Found<Ty> {
         let node = self.method_node(id)?;
         let home = self.methods.owners[&AssocId::Method(id)];
         let place = self.in_method(home, node)?;
@@ -1864,7 +1881,12 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>()` gives.
-    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+        let output = self.function_output_among(id, args)?;
+        Ok(self.as_far_as_known(Answer::All(output)))
+    }
+
+    fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
         let node = self.functions.get(&id).copied();
         let node = node.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
         let place = Place::of(&node.generic_params, &node.where_predicates);
@@ -1883,9 +1905,10 @@ impl<'a> Impls<'a> {
     /// The type of `x.name` for an `x` of type `ty`. `name` is a number for `x.0`.
     pub fn field(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
         Ok(match self.field_among(site, ty, name)? {
-            FieldLookup::One { .. } if self.is_other_release => {
-                FieldLookup::Unknown(vec![Doubt::OtherRelease])
-            }
+            FieldLookup::One { ty, by } => match self.release_doubt.clone() {
+                Some(doubt) => FieldLookup::Unknown(vec![doubt]),
+                None => FieldLookup::One { ty, by },
+            },
             found => found,
         })
     }
