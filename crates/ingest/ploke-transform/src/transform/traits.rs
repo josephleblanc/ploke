@@ -44,6 +44,8 @@ pub(super) fn transform_traits(
             DataValue::List(method_ids)
         };
         trayt_params.insert(schema.methods().to_string(), cozo_methods);
+        trayt_params.insert(schema.is_unsafe().to_string(), trayt.is_unsafe.into());
+        trayt_params.insert(schema.is_auto().to_string(), trayt.is_auto.into());
         trayt_params.insert(
             schema.module_id().to_string(),
             parents.module_of(trayt.id.to_pid())?,

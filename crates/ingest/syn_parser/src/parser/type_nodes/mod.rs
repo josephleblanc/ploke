@@ -134,7 +134,7 @@ type_shapes! {
         elements: Vec<OrdinaryTypeUseId>,
     }
 
-    /// `unsafe extern "C" fn(A) -> B`.
+    /// `for<'a> unsafe extern "C" fn(a: &'a A) -> B`.
     Function = 6, FunctionTypeNode, FunctionTypeId,
     struct FunctionType {
         for_lifetimes: Vec<String>,
@@ -145,6 +145,7 @@ type_shapes! {
         is_unsafe: bool,
         is_extern: bool,
         abi: Option<String>,
+        names: ParamNames,
     }
 
     /// `!`.
@@ -198,7 +199,63 @@ type_shapes! {
     Macro = 14, MacroTypeNode, MacroTypeId,
     struct MacroType {
         name: String,
+        /// What is in the brackets.
         tokens: String,
+        brackets: MacroBrackets,
+    }
+}
+
+/// The names in `fn(a: u8, rest: ...)`. rustc keeps them beside the types too (`param_idents`). To its type checker they mean
+/// nothing: `fn(a: u8)`, `fn(b: u8)` and `fn(u8)` are one type there, and three nodes here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParamNames {
+    /// One for each parameter, or empty if none has a name.
+    pub parameters: Vec<Option<String>>,
+    pub variadic: Option<String>,
+}
+
+/// Writes nothing if there are no names. The names come last in the ID, so nothing can be mistaken for them.
+impl WritePart for ParamNames {
+    fn write_part(&self, out: &mut TypeIdInput) {
+        let Self {
+            parameters,
+            variadic,
+        } = self;
+        if !parameters.is_empty() || variadic.is_some() {
+            parameters.write_part(out);
+            variadic.write_part(out);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MacroBrackets {
+    /// `m!(..)`
+    Paren,
+    /// `m!{..}`
+    Brace,
+    /// `m![..]`
+    Bracket,
+}
+
+impl MacroBrackets {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Paren => "Paren",
+            Self::Brace => "Brace",
+            Self::Bracket => "Bracket",
+        }
+    }
+}
+
+/// Writes nothing for the usual `m!(..)`. The brackets come last in the ID, so nothing can be mistaken for them.
+impl WritePart for MacroBrackets {
+    fn write_part(&self, out: &mut TypeIdInput) {
+        match self {
+            Self::Paren => {}
+            Self::Brace => out.count(1),
+            Self::Bracket => out.count(2),
+        }
     }
 }
 
@@ -299,6 +356,7 @@ mod tests {
         })
         .id();
         let bound = |polarity, for_lifetimes, trait_ref: TraitRefId| Bound {
+            is_tilde_const: false,
             polarity,
             for_lifetimes,
             trait_ref: trait_ref.into(),

@@ -60,6 +60,7 @@ define_schema!(TupleTypeSchema {
     element_types: "[Uuid]"
 });
 
+// `param_names` has a name or null for each parameter, and is empty if none has a name.
 define_schema!(FunctionTypeSchema {
     "function_type",
     type_id: "Uuid",
@@ -68,6 +69,8 @@ define_schema!(FunctionTypeSchema {
     is_unsafe: "Bool",
     is_extern: "Bool",
     abi: "String?",
+    param_names: "[String?]",
+    variadic_name: "String?",
 });
 
 define_schema!(NeverTypeSchema {
@@ -122,6 +125,7 @@ define_schema!(MacroTypeSchema {
     type_id: "Uuid",
     name: "String",
     tokens: "String",
+    brackets: "String",
 });
 
 // The generic arguments in the path of a type or trait, one row for each. The type of an argument, if it has one, is in

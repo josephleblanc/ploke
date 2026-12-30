@@ -60,6 +60,7 @@ fn modifiers(bound: &Bound) -> Values {
         Polarity::Maybe => "Maybe",
     };
     vec![
+        ("is_tilde_const", flag(bound.is_tilde_const)),
         ("polarity", string(polarity)),
         ("for_lifetimes", strings(&bound.for_lifetimes)),
     ]
@@ -86,6 +87,7 @@ impl Types {
             ("child_type_id", child.to_cozo_uuid()),
             ("kind", string(kind)),
             ("position", at.map_or(DataValue::from(-1), int)),
+            ("is_tilde_const", flag(false)),
             ("for_lifetimes", strings(&[])),
         ];
         self.0.row("type_contains", values);
@@ -254,13 +256,23 @@ impl Types {
                     is_unsafe,
                     is_extern,
                     abi,
+                    names,
                 } = node.shape();
+                let ParamNames {
+                    parameters: names,
+                    variadic,
+                } = names;
                 let values = vec![
                     ("for_lifetimes", strings(for_lifetimes)),
                     ("is_variadic", flag(*is_variadic)),
                     ("is_unsafe", flag(*is_unsafe)),
                     ("is_extern", flag(*is_extern)),
                     ("abi", maybe(abi)),
+                    (
+                        "param_names",
+                        DataValue::List(names.iter().map(maybe).collect()),
+                    ),
+                    ("variadic_name", maybe(variadic)),
                 ];
                 self.type_row("function_type", id, values);
                 self.children(id, "FunctionParam", parameters);
@@ -336,8 +348,21 @@ impl Types {
             }
             TypeNode::Macro(node) => {
                 let id = node.id();
-                let MacroType { name, tokens } = node.shape();
-                let values = vec![("name", string(name)), ("tokens", string(tokens))];
+                let MacroType {
+                    name,
+                    tokens,
+                    brackets,
+                } = node.shape();
+                let brackets = match brackets {
+                    MacroBrackets::Paren => "Paren",
+                    MacroBrackets::Brace => "Brace",
+                    MacroBrackets::Bracket => "Bracket",
+                };
+                let values = vec![
+                    ("name", string(name)),
+                    ("tokens", string(tokens)),
+                    ("brackets", string(brackets)),
+                ];
                 self.type_row("macro_type", id, values);
             }
         }
@@ -351,8 +376,13 @@ impl Types {
         root: impl ToCozoUuid,
         mut place: Values,
     ) {
-        if !place.iter().any(|(column, _)| *column == "for_lifetimes") {
-            place.push(("for_lifetimes", strings(&[])));
+        for (column, value) in [
+            ("is_tilde_const", flag(false)),
+            ("for_lifetimes", strings(&[])),
+        ] {
+            if !place.iter().any(|(given, _)| *given == column) {
+                place.push((column, value));
+            }
         }
         place.push(("role", string(role)));
         place.push(("owner_id", node(owner)));

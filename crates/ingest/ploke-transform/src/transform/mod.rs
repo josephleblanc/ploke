@@ -74,6 +74,7 @@ mod structs;
 mod traits;
 mod type_alias;
 mod unions;
+mod unread_items;
 
 // -- types --
 mod type_graph;
@@ -83,6 +84,7 @@ mod type_users;
 // -- primary node transforms
 use functions::transform_functions;
 use parents::Parents;
+use unread_items::transform_unread_items;
 
 // -- secondary node transformations
 use secondary_nodes::{
@@ -160,10 +162,12 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
+    let unread_items = parsed_graph.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.unread_items = unread_items;
     Ok(update)
 }
 
@@ -207,11 +211,12 @@ fn write_graph(
     let gaps = code_graph.macro_calls.iter();
     let gaps = gaps.filter(|call| matches!(call.outcome, CallOutcome::Gap(_)));
     tracing::info!(
-        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, imports and types without a link: {unlinked:?}",
+        "`{}`: {} type links, {} macro calls not expanded, {} types in `extern` blocks, {} items not read, imports and types without a link: {unlinked:?}",
         crate_context.name,
         type_relations.len(),
         gaps.count(),
         code_graph.foreign_types.len(),
+        code_graph.unread_items.len(),
     );
 
     // First, so that an error about another row can name the package.
@@ -227,6 +232,7 @@ fn write_graph(
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph, &type_relations)?;
     transform_macro_calls(db, code_graph.macro_calls)?;
+    transform_unread_items(db, &code_graph.unread_items)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
     tracing::trace!("{}: Starting", "functions".log_step());

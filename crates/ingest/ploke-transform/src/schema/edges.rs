@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::relations::TypeRelation;
-use syn_parser::parser::type_nodes::Polarity;
+use syn_parser::parser::type_nodes::{Bound, Polarity};
 use syn_parser::utils::LogStyle;
 
 define_schema!(SyntacticRelationSchema {
@@ -141,12 +141,37 @@ impl TypeContainmentKind {
     }
 }
 
-/// What is written in front of a trait or type: `?`, and the names in `for<..>`. Only a bound has a polarity.
-fn insert_modifiers(
-    params: &mut BTreeMap<String, cozo::DataValue>,
-    polarity: Option<Polarity>,
-    for_lifetimes: &[String],
-) {
+/// What is written in front of a trait or type: `~const`, `?`, and the names in `for<..>`. Only a bound has a polarity.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Modifiers<'a> {
+    pub is_tilde_const: bool,
+    pub polarity: Option<Polarity>,
+    pub for_lifetimes: &'a [String],
+}
+
+impl<'a> From<&'a Bound> for Modifiers<'a> {
+    fn from(bound: &'a Bound) -> Self {
+        let Bound {
+            is_tilde_const,
+            polarity,
+            for_lifetimes,
+            trait_ref: _,
+        } = bound;
+        Self {
+            is_tilde_const: *is_tilde_const,
+            polarity: Some(*polarity),
+            for_lifetimes,
+        }
+    }
+}
+
+fn insert_modifiers(params: &mut BTreeMap<String, cozo::DataValue>, modifiers: Modifiers<'_>) {
+    let Modifiers {
+        is_tilde_const,
+        polarity,
+        for_lifetimes,
+    } = modifiers;
+    params.insert("is_tilde_const".to_string(), is_tilde_const.into());
     let polarity = polarity.map_or(cozo::DataValue::Null, |of| of.as_str().into());
     let names = for_lifetimes.iter().map(|name| name.as_str().into());
     params.insert("polarity".to_string(), polarity);
@@ -169,6 +194,7 @@ impl TypeUseSchema {
                 at: Validity =>
                 root_type_id: Uuid,
                 role: String,
+                is_tilde_const: Bool,
                 polarity: String?,
                 for_lifetimes: [String]
             }"#,
@@ -185,15 +211,14 @@ impl TypeUseSchema {
         owner_id: cozo::DataValue,
         root_type_id: cozo::DataValue,
         role: TypeUseRole,
-        polarity: Option<Polarity>,
-        for_lifetimes: &[String],
+        modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
         let mut params = BTreeMap::new();
         params.insert("id".to_string(), id);
         params.insert("owner_id".to_string(), owner_id);
         params.insert("root_type_id".to_string(), root_type_id);
         params.insert("role".to_string(), cozo::DataValue::from(role.as_str()));
-        insert_modifiers(&mut params, polarity, for_lifetimes);
+        insert_modifiers(&mut params, modifiers);
 
         db.put_row(Self::RELATION, params)
     }
@@ -443,6 +468,7 @@ impl TypeContainsSchema {
                 kind: String,
                 position: Int,
                 at: Validity =>
+                is_tilde_const: Bool,
                 polarity: String?,
                 for_lifetimes: [String]
             }"#,
@@ -458,8 +484,7 @@ impl TypeContainsSchema {
         child_type_id: cozo::DataValue,
         kind: TypeContainmentKind,
         position: Option<usize>,
-        polarity: Option<Polarity>,
-        for_lifetimes: &[String],
+        modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
         let mut params = BTreeMap::new();
         params.insert("parent_type_id".to_string(), parent_type_id);
@@ -469,7 +494,7 @@ impl TypeContainsSchema {
             "position".to_string(),
             cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
         );
-        insert_modifiers(&mut params, polarity, for_lifetimes);
+        insert_modifiers(&mut params, modifiers);
 
         db.put_row(Self::RELATION, params)
     }
