@@ -50,6 +50,8 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
+    /// The file that the call brings in, if it is an `include!`.
+    pub included: Option<IncludedFile>,
     /// What the call made: always for a type, and for items if some of it is not in the file.
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.
@@ -114,6 +116,14 @@ pub struct UsedMacro {
 pub struct ReadFile {
     pub path: PathBuf,
     pub hash: FileHash,
+}
+
+/// The file of an `include!`, as it was when the call was expanded.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// `None` if there was no such file.
+    pub hash: Option<FileHash>,
 }
 
 /// Bytes of a made text, and those of the file that they come from.
@@ -339,6 +349,20 @@ impl MacroNode {
     /// Whether this is a `macro_rules!` with `#[macro_export]`, which makes it an item of the root of its crate.
     pub fn is_exported(&self) -> bool {
         self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
+    }
+
+    /// The name by which other crates use the macro. For a derive that is `Name` in `#[proc_macro_derive(Name, ..)]`, and
+    /// not the name of its function. `None` if the attribute has no name, which rustc refuses.
+    pub fn name_for_users(&self) -> Option<&str> {
+        let MacroKind::ProcedureMacro {
+            kind: ProcMacroKind::Derive,
+        } = self.kind
+        else {
+            return Some(&self.name);
+        };
+        let mut attributes = self.attributes.iter();
+        let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive")?;
+        derive.args.first().map(String::as_str)
     }
 }
 

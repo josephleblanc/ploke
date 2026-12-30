@@ -10,7 +10,7 @@ use super::*;
 use crate::discovery::CrateContext;
 use crate::parser::expand::KnownPackages;
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
-use crate::parser::nodes::{MacroKind, MacroNode, ProcMacroKind};
+use crate::parser::nodes::MacroKind;
 
 /// What a package depends on, by its manifest and `Cargo.lock`.
 pub fn dependencies_of(context: &CrateContext) -> Vec<Dependency> {
@@ -422,34 +422,12 @@ impl<'a> ModuleNames<'a> {
     fn add_macros(&self, offered: &mut Offered) {
         let macros = self.index.graph.macros().iter();
         for node in macros.filter(|node| self.has(node.id.into())) {
-            let is_exported = match node.kind {
-                MacroKind::DeclarativeMacro => node.visibility == VisibilityKind::Public,
-                MacroKind::ProcedureMacro { .. } => true,
-            };
-            if is_exported {
-                let targets = offered.entry(name_for_users(node)).or_default();
+            let is_procedural = matches!(node.kind, MacroKind::ProcedureMacro { .. });
+            if (is_procedural || node.is_exported())
+                && let Some(name) = node.name_for_users()
+            {
+                let targets = offered.entry(name.to_string()).or_default();
                 targets.push(ExportTo::Macro(Importable::Item(node.id.into())));
-            }
-        }
-    }
-}
-
-impl<'a> Place<'a> {
-    /// [`Self::lookup`] without the imports in `open`.
-    fn lookup_beside(
-        self,
-        name: &str,
-        namespace: Namespace,
-        user: Place<'a>,
-        open: &FxHashSet<ImportNodeId>,
-    ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = open.clone();
-        let mut place = self;
-        loop {
-            let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
-            match place.outer() {
-                Some(outer) if found.is_empty() => place = outer,
-                _ => return Ok(found),
             }
         }
     }
@@ -469,19 +447,4 @@ fn without_self(path: &[String]) -> OutsidePath {
         .filter(|name| *name != "self")
         .cloned()
         .collect()
-}
-
-/// A derive has the name in `#[proc_macro_derive(Name)]`, not that of its function.
-fn name_for_users(node: &MacroNode) -> String {
-    let MacroKind::ProcedureMacro {
-        kind: ProcMacroKind::Derive,
-    } = node.kind
-    else {
-        return node.name.clone();
-    };
-    let mut attributes = node.attributes.iter();
-    let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive");
-    let name = derive.and_then(|derive| derive.args.first());
-    let name = name.and_then(|name| name.split([',', ' ', '(']).next());
-    name.unwrap_or(&node.name).to_string()
 }
