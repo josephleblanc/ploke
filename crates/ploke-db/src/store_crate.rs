@@ -40,6 +40,7 @@ impl Database {
         self.write_update(update, |update| update.write(self))
     }
 
+    /// If a member is refused, the workspace that is open can still be worked with: see [`store_parsed_workspace`].
     pub fn store_workspace(
         &self,
         workspace: ParsedWorkspace,
@@ -454,6 +455,77 @@ mod tests {
         );
         assert_eq!(ids_by_name(&db)["bright"], bright);
         assert_eq!(embedded(&db), [].into());
+    }
+
+    /// The row of a workspace whose crates are not there, or a crate that no row lists, would stop every later save.
+    #[test]
+    fn new_members_go_if_a_later_one_is_refused() {
+        let open = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, open.path()).expect("stored");
+        let now = || {
+            let mut rows = BTreeMap::new();
+            for table in db.relations_vec().expect("tables") {
+                let columns = db
+                    .raw_query(&format!("::columns {table}"))
+                    .expect("columns");
+                let names = columns.rows.iter().filter_map(|row| row[0].get_str());
+                let is_timed = names.clone().any(|name| name == "at");
+                let names = names.filter(|name| *name != "at").join(", ");
+                let when = if is_timed { " @ 'NOW'" } else { "" };
+                let script = format!("?[{names}] := *{table} {{ {names}{when} }}");
+                rows.insert(
+                    table,
+                    format!("{:?}", db.raw_query(&script).expect("rows").rows),
+                );
+            }
+            rows
+        };
+        let before = now();
+
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"desk\", \"lamp\"]\n",
+        );
+        for name in ["desk", "lamp"] {
+            std::fs::create_dir_all(root.join(name).join("src")).expect("folders");
+            let manifest = MANIFEST.replace("lamp", name);
+            write(root, &format!("{name}/Cargo.toml"), &manifest);
+            write(root, &format!("{name}/src/lib.rs"), "pub fn made() {}\n");
+        }
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("a second `lamp`");
+        assert!(
+            matches!(error, TransformError::CrateInTwoPlaces { .. }),
+            "{error}"
+        );
+        assert_eq!(now(), before);
+    }
+
+    /// They would have the same IDs, so one would take the place of the other.
+    #[test]
+    fn two_members_with_one_name_are_refused() {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let root = workspace.path();
+        let members = "[workspace]\nmembers = [\"desk\", \"shelf\"]\n";
+        write(root, "Cargo.toml", members);
+        for folder in ["desk", "shelf"] {
+            std::fs::create_dir_all(root.join(folder).join("src")).expect("folders");
+            write(root, &format!("{folder}/Cargo.toml"), MANIFEST);
+            write(root, &format!("{folder}/src/lib.rs"), "");
+        }
+        let db = Database::init_with_schema().expect("database");
+        let parsed = syn_parser::parse_workspace(root, None).expect("the workspace parses");
+        let error = db.store_workspace(parsed).expect_err("two times `lamp`");
+        assert!(
+            matches!(&error, TransformError::CrateInTwoPlaces { stored, parsed, .. }
+                if stored.ends_with("desk") && parsed.ends_with("shelf")),
+            "{error}"
+        );
+        assert_eq!(db.list_crate_context_rows().expect("crates"), []);
     }
 
     #[test]
