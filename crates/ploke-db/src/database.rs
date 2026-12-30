@@ -18,6 +18,7 @@ use crate::multi_embedding::db_ext::{
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
 use crate::multi_embedding::vector_index::{VectorIndex, is_index_table};
+use crate::observability::OWN_TABLES;
 use crate::result::get_pos;
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
@@ -321,6 +322,33 @@ where
     let script = format!("::columns {table}");
     let immutable = ScriptMutability::Immutable;
     Ok(db.run_script(&script, BTreeMap::new(), immutable)?.rows)
+}
+
+/// Whether this is a table for the vectors of an embedding set, by its name and its columns. The row of the set in
+/// `embedding_set` does not tell: a vector index makes the table without it.
+fn holds_vectors<S>(db: &Db<S>, table: &str) -> Result<bool, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    let name = table.strip_prefix("emb_");
+    let Some((_, dims)) = name.and_then(|name| name.rsplit_once('_')) else {
+        return Ok(false);
+    };
+    let vector = format!("<F32;{dims}>");
+    let expected = [
+        ("node_id", true, "Uuid"),
+        ("at", true, "Validity"),
+        ("vector", false, vector.as_str()),
+        ("embedding_set_id", false, "Int"),
+    ];
+    let columns = columns_of(db, table)?;
+    Ok(columns.len() == expected.len()
+        && columns.iter().zip(expected).all(|(column, expected)| {
+            let (name, is_key, kind) = expected;
+            column[0] == DataValue::from(name)
+                && column[1] == DataValue::from(is_key)
+                && column[3] == DataValue::from(kind)
+        }))
 }
 
 /// Creates a table with these columns, as [`columns_of`] gives them.
@@ -630,7 +658,8 @@ impl Database {
         Ok(None)
     }
 
-    /// The row of the workspace that has this crate loaded, as it is when this crate is loaded alone.
+    /// The row of the workspace that has this crate loaded, as it is when this crate is loaded alone. Without one, nobody
+    /// could tell where the crate belongs, so that is an error.
     fn collect_workspace_metadata_rows_for_root(
         &self,
         exported_root_path: &str,
@@ -645,7 +674,9 @@ impl Database {
                 return Ok((exported, WorkspaceRow::table(vec![row])));
             }
         }
-        Ok((Vec::new(), WorkspaceRow::table(Vec::new())))
+        Err(DbError::PackageWithoutWorkspace(
+            exported_root_path.to_string(),
+        ))
     }
 
     fn collect_active_embedding_set_rows_for_crate_name(
@@ -1901,8 +1932,8 @@ impl Database {
 
     /// Opens a saved database as one of its own. The file is only read.
     ///
-    /// It has to hold every table of the schema in the current layout. Its other tables, such as those of tool calls,
-    /// come along as they are.
+    /// It has to hold every table of the schema in the current layout. Those of tool calls and the like come along as they
+    /// are. A table that ploke does not know is an error.
     pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
         // Cozo panics when it meets a torn page or value. All that it was filling is dropped then.
         std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|panic| {
@@ -1923,6 +1954,19 @@ impl Database {
         let mut others = table_names(&saved)?;
         others.retain(|name| !imported.contains(name));
         let present = table_names(&db)?;
+        let mut unknown = Vec::new();
+        for name in others.difference(&present) {
+            if !OWN_TABLES.contains(&name.as_str()) && !holds_vectors(&saved, name)? {
+                unknown.push(name.clone());
+            }
+        }
+        if !unknown.is_empty() {
+            return Err(DbError::BackupUnknownTables {
+                path: backup.to_path_buf(),
+                tables: unknown,
+            }
+            .into());
+        }
         for name in others.difference(&present) {
             create_table(&db, name, &columns_of(&saved, name)?)?;
         }
@@ -3594,12 +3638,78 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("saved.sqlite");
         db.write_backup_to_path(&file)?;
+        let error = Database::open_backup(&file).expect_err("tables that ploke does not know");
+        let error = error.to_string();
+        assert!(
+            error.contains(
+                "tables that this version of ploke does not know: only_there, source_note."
+            ),
+            "{error}"
+        );
+        let saved = Database::create_new_backup_default(&file).await?;
+        assert_eq!(rows(&saved), rows(&db));
+        db.raw_query_mut("::remove only_there, source_note")?;
+        std::fs::remove_file(&file).unwrap();
+        db.write_backup_to_path(&file)?;
         assert_eq!(rows(&Database::open_backup(&file)?), rows(&db));
         // The index is not in the file, and still here.
         let saved = Database::create_new_backup_default(&file).await?;
         let expected: Vec<_> = rows(&db).into_keys().collect();
         assert_eq!(saved.relations_vec()?, expected);
         assert_eq!(items_in_index(&db)?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_saved_file_can_have_vectors_of_a_set_without_a_row() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        crate::create_index_primary(&db)?;
+        assert_eq!(db.list_embedding_sets()?, []);
+        let table = db.with_active_set(|set| set.rel_name.to_string())?;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        assert!(rows(&Database::open_backup(&file)?).contains_key(&table));
+
+        // The name alone is not enough.
+        db.raw_query_mut(":create emb_notes_3 { node_id: Uuid => vector: <F32; 3> }")?;
+        std::fs::remove_file(&file).unwrap();
+        db.write_backup_to_path(&file)?;
+        let error = Database::open_backup(&file).expect_err("a table that ploke does not know");
+        let error = error.to_string();
+        assert!(error.contains("does not know: emb_notes_3."), "{error}");
+        Ok(())
+    }
+
+    /// ploke makes these when the first conversation or tool call is stored.
+    #[test]
+    fn a_saved_file_can_have_tables_of_conversations() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let before = table_names(&db)?;
+        let turn = crate::observability::ConversationTurn {
+            id: Uuid::from_u128(1),
+            parent_id: None,
+            message_id: Uuid::from_u128(2),
+            kind: "user".to_string(),
+            content: "hello".to_string(),
+            thread_id: None,
+            created_at: crate::observability::Validity {
+                at: 0,
+                is_valid: true,
+            },
+        };
+        crate::observability::ObservabilityStore::upsert_conversation_turn(&db, turn)?;
+        let made = table_names(&db)?;
+        assert!(made.difference(&before).eq(&OWN_TABLES), "{made:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        let opened = rows(&Database::open_backup(&file)?);
+        for table in OWN_TABLES {
+            assert_eq!(opened[table], rows(&db)[table], "{table}");
+        }
+        assert_eq!(opened["conversation_turn"].len(), 1);
         Ok(())
     }
 

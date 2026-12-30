@@ -1,0 +1,1532 @@
+//! Fills [`Facts`] from the database and the source text. The tree of each body will replace this file.
+//!
+//! The database says what a name leads to, the text what is written. What only the text has is a gap: see `source.rs`.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
+use std::path::Path;
+
+use cozo::DataValue;
+use ploke_core::Answer;
+use ploke_db::{Database, to_uuid};
+
+use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
+use crate::XtaskError;
+use crate::compare_rustc::failed;
+
+/// As [`to_uuid`] gives it. `uuid` is no dependency of this package.
+type Id = [u8; 16];
+
+struct Rows<'d>(&'d Database);
+
+fn id(value: &DataValue) -> Result<Id, XtaskError> {
+    to_uuid(value)
+        .map(|id| *id.as_bytes())
+        .map_err(|e| failed("an ID", e))
+}
+
+fn some_id(value: &DataValue) -> Result<Option<Id>, XtaskError> {
+    if *value == DataValue::Null {
+        Ok(None)
+    } else {
+        id(value).map(Some)
+    }
+}
+
+fn text(value: &DataValue) -> String {
+    value.get_str().unwrap_or_default().to_string()
+}
+
+fn list(value: &DataValue) -> &[DataValue] {
+    value.get_slice().unwrap_or_default()
+}
+
+fn texts(value: &DataValue) -> Vec<String> {
+    list(value).iter().map(text).collect()
+}
+
+fn range(value: &DataValue) -> Option<Range<usize>> {
+    let [start, end] = list(value) else {
+        return None;
+    };
+    Some(start.get_int()? as usize..end.get_int()? as usize)
+}
+
+impl Rows<'_> {
+    fn of(&self, script: &str) -> Result<Vec<Vec<DataValue>>, XtaskError> {
+        let found = self.0.raw_query(script).map_err(|e| failed(script, e))?;
+        Ok(found.rows)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Table {
+    Function,
+    Method,
+    Const,
+    AssocConst,
+    Static,
+    Macro,
+}
+
+struct Owner {
+    id: Id,
+    table: Table,
+    name: String,
+    parent: Id,
+    /// `None` if a macro made it.
+    span: Option<Range<usize>>,
+    sight: Sight,
+    cfgs: Vec<String>,
+    has_code: bool,
+}
+
+/// Who can see an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sight {
+    Public,
+    Package,
+    Super,
+    /// `pub(in a::b)`
+    Path,
+    Module,
+}
+
+fn sight(kind: &DataValue, path: &DataValue) -> Sight {
+    match (kind.get_str(), &texts(path)[..]) {
+        (Some("public"), _) => Sight::Public,
+        (Some("crate"), _) => Sight::Package,
+        (Some("restricted"), [path]) if path == "super" => Sight::Super,
+        (Some("restricted"), _) => Sight::Path,
+        _ => Sight::Module,
+    }
+}
+
+struct Module {
+    path: Vec<String>,
+    above: Vec<Id>,
+    cfgs: Vec<String>,
+}
+
+struct Impl {
+    span: Option<Range<usize>>,
+    has_trait: bool,
+}
+
+struct Made {
+    text: Option<String>,
+    is_derive: bool,
+    from_script: bool,
+    /// The call in the file.
+    at: usize,
+}
+
+/// Where an item stands.
+#[derive(Debug, Clone, Default)]
+struct Home {
+    module: Vec<String>,
+    /// The module of the file.
+    file: Option<Id>,
+    /// The modules without one above, one for each target.
+    roots: BTreeSet<Id>,
+    is_test: bool,
+    attribute: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Link {
+    bytes: Range<usize>,
+    kind: String,
+    target: Id,
+    target_kind: String,
+}
+
+struct Outside {
+    bytes: Range<usize>,
+    kind: String,
+    paths: Vec<Vec<String>>,
+    cause: Option<String>,
+}
+
+/// What the database has of one body.
+#[derive(Default)]
+struct Body {
+    links: Vec<Link>,
+    outside: Vec<Outside>,
+    methods: Vec<String>,
+    macros: Vec<String>,
+    others: Vec<(String, String)>,
+}
+
+struct Graph {
+    packages: HashMap<Id, Package>,
+    modules: HashMap<Id, Module>,
+    /// The item around each impl, trait, const and static.
+    around: HashMap<Id, Id>,
+    files: BTreeMap<Id, File>,
+    impls: HashMap<Id, Impl>,
+    traits: HashMap<Id, String>,
+    made: HashMap<Id, Made>,
+    /// Attribute macros by the item that has them.
+    attributes: HashMap<Id, String>,
+    tests: HashSet<Id>,
+    bodies: HashMap<Id, Body>,
+    owners: Vec<Owner>,
+    /// All items of traits, with and without a default.
+    trait_items: HashSet<Id>,
+}
+
+struct Package {
+    name: String,
+    root: String,
+}
+
+struct File {
+    path: String,
+    package: Id,
+    text: String,
+    /// Where each line starts.
+    lines: Vec<usize>,
+}
+
+impl File {
+    fn line(&self, byte: usize) -> usize {
+        self.lines.partition_point(|start| *start <= byte)
+    }
+}
+
+/// The fields of a struct, union or variant, by name or number: whether one may be a reference, and what is known of it.
+type Fields = HashMap<String, (bool, Known)>;
+
+/// What is known of all items before their code is read.
+struct Items {
+    names: Names,
+    signatures: HashMap<Id, Signature>,
+    fields: HashMap<Id, Fields>,
+    /// The type of an impl, as written, with its trait.
+    headers: HashMap<Id, Header>,
+    owners: HashMap<Id, usize>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Header {
+    ty: String,
+    of_trait: Option<String>,
+    /// Whether it is for all types that the name stands for: `impl<X> L<X>`, not `impl L<u8>`.
+    is_general: bool,
+    /// The struct with the fields of `self`.
+    fields: Option<Id>,
+}
+
+/// Something that a piece can run, before pieces have numbers.
+#[derive(Debug, Clone)]
+enum To {
+    Item(Id),
+    Closure(usize),
+    Outside(String),
+}
+
+#[derive(Default)]
+struct Draft {
+    /// Where a closure starts.
+    start: usize,
+    steps: Vec<(To, usize)>,
+    gaps: Vec<(Reason, String, usize)>,
+    can_panic: bool,
+}
+
+pub fn facts(db: &Database) -> Result<Facts, XtaskError> {
+    let graph = Graph::read(&Rows(db))?;
+    let known = graph.known(&Rows(db))?;
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let part = graph.owners.len().div_ceil(workers).max(1);
+    let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
+        let parts = graph.owners.chunks(part).map(|owners| {
+            let (graph, known) = (&graph, &known);
+            scope.spawn(move || {
+                owners
+                    .iter()
+                    .map(|owner| graph.draft(owner, known))
+                    .collect::<Vec<_>>()
+            })
+        });
+        let parts: Vec<_> = parts.collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().expect("no panic"))
+            .collect()
+    });
+    let mut facts = graph.pieces(&known, drafts);
+    graph.unread(&Rows(db), &mut facts)?;
+    Ok(facts)
+}
+
+impl Graph {
+    fn read(rows: &Rows) -> Result<Self, XtaskError> {
+        let mut packages = HashMap::new();
+        for row in rows.of(
+            "?[ns, name, root] := *crate_context{namespace: ns, name, root_path: root @ 'NOW'}",
+        )? {
+            packages.insert(
+                id(&row[0])?,
+                Package {
+                    name: text(&row[1]).replace('-', "_"),
+                    root: text(&row[2]),
+                },
+            );
+        }
+        let mut modules = HashMap::new();
+        for row in rows
+            .of("?[id, path, above, cfgs] := *module{id, path, module_id: above, cfgs @ 'NOW'}")?
+        {
+            let above = some_id(&row[2])?.into_iter().collect();
+            modules.insert(
+                id(&row[0])?,
+                Module {
+                    path: texts(&row[1]),
+                    above,
+                    cfgs: texts(&row[3]),
+                },
+            );
+        }
+        let mut files = BTreeMap::new();
+        for row in rows.of(
+            "?[id, path, ns, by] := *file_mod{owner_id: id, file_path: path, namespace: ns, declared_by: by @ 'NOW'}",
+        )? {
+            let path = text(&row[1]);
+            let content = std::fs::read_to_string(&path).map_err(|e| failed(&path, e))?;
+            let starts = content.match_indices('\n').map(|(at, _)| at + 1);
+            let lines = std::iter::once(0).chain(starts).collect();
+            let of = id(&row[0])?;
+            files.insert(of, File { path, package: id(&row[2])?, text: content, lines });
+            let by = list(&row[3]).iter().map(id).collect::<Result<Vec<_>, _>>()?;
+            if !by.is_empty() {
+                let module = modules.get_mut(&of).ok_or_else(|| failed("a file", "it has no module"))?;
+                module.above = by;
+            }
+        }
+        let mut around = HashMap::new();
+        let mut impls = HashMap::new();
+        for row in rows.of(
+            "?[id, above, span, of] := *impl{id, module_id: above, span, trait_type: of @ 'NOW'}",
+        )? {
+            around.insert(id(&row[0])?, id(&row[1])?);
+            impls.insert(
+                id(&row[0])?,
+                Impl {
+                    span: range(&row[2]),
+                    has_trait: row[3] != DataValue::Null,
+                },
+            );
+        }
+        let mut traits = HashMap::new();
+        for row in rows.of("?[id, above, name] := *trait{id, module_id: above, name @ 'NOW'}")? {
+            around.insert(id(&row[0])?, id(&row[1])?);
+            traits.insert(id(&row[0])?, text(&row[2]));
+        }
+        let mut attributes = HashMap::new();
+        for row in rows.of(
+            "?[on, path] := *macro_call{id, place: 'Attribute', outcome: 'Gap', on_id: on, path @ 'NOW'}, !is_null(on)",
+        )? {
+            attributes.insert(id(&row[0])?, text(&row[1]));
+        }
+        let mut tests = HashSet::new();
+        for row in rows.of("?[of, name] := *attribute{owner_id: of, index, name @ 'NOW'}")? {
+            let name = text(&row[1]).replace(' ', "");
+            if name == "test" || name.ends_with("::test") || name == "bench" {
+                tests.insert(id(&row[0])?);
+            }
+        }
+        let mut owners = owners(rows)?;
+        let of_traits = owners
+            .iter()
+            .filter(|owner| traits.contains_key(&owner.parent));
+        let trait_items = of_traits.map(|owner| owner.id).collect();
+        // What a trait only asks for is not code.
+        let made = made(rows)?;
+        let is_derived = |owner: &Owner| made.get(&owner.id).is_some_and(|made| made.is_derive);
+        owners
+            .retain(|owner| owner.has_code || owner.table == Table::Function || is_derived(owner));
+        let mut graph = Self {
+            packages,
+            modules,
+            around,
+            files,
+            impls,
+            traits,
+            made,
+            attributes,
+            tests,
+            bodies: bodies(rows)?,
+            owners,
+            trait_items,
+        };
+        for owner in &graph.owners {
+            graph.around.entry(owner.id).or_insert(owner.parent);
+        }
+        Ok(graph)
+    }
+
+    fn home(&self, item: Id) -> Home {
+        let mut home = Home {
+            attribute: self.attributes.get(&item).cloned(),
+            ..Home::default()
+        };
+        let mut now = item;
+        while let Some(above) = self
+            .around
+            .get(&now)
+            .filter(|_| !self.modules.contains_key(&now))
+        {
+            now = *above;
+            home.attribute = home
+                .attribute
+                .or_else(|| self.attributes.get(&now).cloned());
+        }
+        let mut todo = vec![now];
+        let mut seen = HashSet::new();
+        while let Some(module) = todo.pop() {
+            let Some(own) = self.modules.get(&module) else {
+                continue;
+            };
+            if !seen.insert(module) {
+                continue;
+            }
+            if home.module.is_empty() {
+                home.module = own.path.clone();
+            }
+            if home.file.is_none() && self.files.contains_key(&module) {
+                home.file = Some(module);
+            }
+            if own.above.is_empty() {
+                home.roots.insert(module);
+            }
+            home.is_test |= own.cfgs.iter().any(|cfg| cfg == "test");
+            home.attribute = home
+                .attribute
+                .or_else(|| self.attributes.get(&module).cloned());
+            todo.extend(&own.above);
+        }
+        home
+    }
+
+    /// The text of an item, and where it starts in its file.
+    fn text_of(&self, item: Id, span: &Option<Range<usize>>, home: &Home) -> Option<(&str, usize)> {
+        match span {
+            Some(span) => {
+                let file = &self.files[&home.file?];
+                file.text.get(span.clone()).map(|text| (text, span.start))
+            }
+            None => {
+                let made = self.made.get(&item)?;
+                made.text.as_deref().map(|text| (text, made.at))
+            }
+        }
+    }
+
+    fn known(&self, rows: &Rows) -> Result<Items, XtaskError> {
+        let mut names = Names::default();
+        for row in rows.of("?[name, id] := *type_alias{id, name @ 'NOW'}")? {
+            names.aliases.insert(text(&row[0]));
+        }
+        for script in [
+            "?[name, id] := *type_alias{id, name @ 'NOW'}",
+            "?[name, id] := *struct{id, name @ 'NOW'}",
+            "?[name, id] := *enum{id, name @ 'NOW'}",
+            "?[name, id] := *union{id, name @ 'NOW'}",
+            "?[name, id] := *generic_type{id, name @ 'NOW'}",
+        ] {
+            names
+                .taken
+                .extend(rows.of(script)?.iter().map(|row| text(&row[0])));
+        }
+        for row in rows
+            .of("?[name, id, path] := *import{id, visible_name: name, source_path: path @ 'NOW'}")?
+        {
+            // `use std::str` is a module, which leaves the type its name.
+            if !matches!(&texts(&row[2])[..], [first, _] if first == "std" || first == "core") {
+                names.taken.insert(text(&row[0]));
+            }
+        }
+        // Features are those of a package. One that is off in any counts as not certain, which `condition` cannot say, so
+        // only names that no package has switched on are off.
+        for row in rows.of("?[name] := *crate_feature{owner_id, name, is_on: true @ 'NOW'}")? {
+            names.features.insert(text(&row[0]));
+        }
+        let mut signatures = HashMap::new();
+        for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
+            let home = self.home(owner.id);
+            let code = self
+                .text_of(owner.id, &owner.span, &home)
+                .and_then(|(text, _)| parse(owner, text).ok());
+            if let Some(code) = code {
+                names.taken.extend(source::taken_names(&code));
+                names.aliases.extend(source::alias_names(&code));
+                if let Code::Value(ty, _) = &code {
+                    let result = Some(source::known_type(ty, &names));
+                    signatures.insert(
+                        owner.id,
+                        Signature {
+                            params: Vec::new(),
+                            result,
+                        },
+                    );
+                }
+                if let Some(signature) = code.signature() {
+                    signatures.insert(owner.id, Signature::read(signature, &names));
+                }
+            }
+        }
+        names
+            .taken
+            .retain(|name| source::NUMBERS.contains(&&name[..]));
+        if !names.taken.is_empty() {
+            // A built-in name that means something else somewhere: nothing that a signature says of one is certain.
+            for signature in signatures.values_mut() {
+                signature.result = signature.result.filter(|known| *known == Known::Plain);
+            }
+        }
+        let mut fields = HashMap::new();
+        for script in [
+            "?[id, above, span] := *struct{id, module_id: above, span @ 'NOW'}",
+            "?[id, above, span] := *union{id, module_id: above, span @ 'NOW'}",
+        ] {
+            for row in rows.of(script)? {
+                let (item, above) = (id(&row[0])?, id(&row[1])?);
+                let home = self.home(above);
+                if let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) {
+                    fields.insert(item, source::fields(text, &names));
+                }
+            }
+        }
+        let mut variants: HashMap<Id, HashMap<String, Id>> = HashMap::new();
+        for row in rows.of("?[id, of, name] := *variant{id, owner_id: of, name @ 'NOW'}")? {
+            variants
+                .entry(id(&row[1])?)
+                .or_default()
+                .insert(text(&row[2]), id(&row[0])?);
+        }
+        for row in rows.of("?[id, above, span] := *enum{id, module_id: above, span @ 'NOW'}")? {
+            let (item, above) = (id(&row[0])?, id(&row[1])?);
+            let home = self.home(above);
+            let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) else {
+                continue;
+            };
+            for (name, own) in source::variants(text, &names) {
+                if let Some(variant) = variants.get(&item).and_then(|all| all.get(&name)) {
+                    fields.insert(*variant, own);
+                }
+            }
+        }
+        // The struct of an impl, if it stands in the same module: then its private fields can be seen.
+        let mut structs = HashMap::new();
+        for row in rows.of("?[id, above, name] := *struct{id, module_id: above, name @ 'NOW'}")? {
+            structs.insert((id(&row[1])?, text(&row[2])), id(&row[0])?);
+        }
+        let mut headers = HashMap::new();
+        for (item, own) in &self.impls {
+            let above = self.around[item];
+            let home = self.home(above);
+            let written = self
+                .text_of(*item, &own.span, &home)
+                .and_then(|(text, _)| source::header(text));
+            let Some(written) = written else { continue };
+            let fields = written
+                .name
+                .and_then(|name| structs.get(&(above, name)))
+                .copied();
+            headers.insert(
+                *item,
+                Header {
+                    ty: written.ty,
+                    of_trait: written.of_trait,
+                    is_general: written.is_general,
+                    fields,
+                },
+            );
+        }
+        let owners = self
+            .owners
+            .iter()
+            .enumerate()
+            .map(|(number, owner)| (owner.id, number))
+            .collect();
+        Ok(Items {
+            names,
+            signatures,
+            fields,
+            headers,
+            owners,
+        })
+    }
+
+    /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
+    fn is_read(&self, owner: &Owner) -> bool {
+        owner.has_code && !self.is_derived(owner)
+    }
+
+    fn is_derived(&self, owner: &Owner) -> bool {
+        self.made.get(&owner.id).is_some_and(|made| made.is_derive)
+    }
+
+    /// The owner, then its closures.
+    fn draft(&self, owner: &Owner, known: &Items) -> Vec<Draft> {
+        let mut draft = Draft::default();
+        if !self.is_read(owner) {
+            let reason = if self.is_derived(owner) {
+                Reason::Derived
+            } else {
+                Reason::Foreign
+            };
+            draft.gaps.push((reason, owner.name.clone(), 0));
+            return vec![draft];
+        }
+        let home = self.home(owner.id);
+        let made = self.made.get(&owner.id);
+        if made.is_some_and(|made| made.from_script) {
+            draft
+                .gaps
+                .push((Reason::BuildScript, owner.name.clone(), 0));
+        }
+        if let Some(attribute) = &home.attribute {
+            draft
+                .gaps
+                .push((Reason::AttributeMacro, attribute.clone(), 0));
+        }
+        let empty = Body::default();
+        let body = self.bodies.get(&owner.id).unwrap_or(&empty);
+        let code = self
+            .text_of(owner.id, &owner.span, &home)
+            .map(|(text, _)| parse(owner, text));
+        let written = match code {
+            Some(Ok(code)) => {
+                let is_main = owner.name == "main" && home.module.len() == 1;
+                if is_main && code.signature().is_some_and(source::has_result) {
+                    draft
+                        .gaps
+                        .push((Reason::TraitItem, "Termination::report".to_string(), 0));
+                }
+                let around = Seer {
+                    body,
+                    known,
+                    header: known.headers.get(&owner.parent),
+                };
+                source::read(&code, &known.names, &around)
+            }
+            _ => {
+                draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
+                Written::default()
+            }
+        };
+        Joining {
+            graph: self,
+            known,
+            owner,
+            home: &home,
+            body,
+            written: &written,
+            drafts: vec![draft],
+        }
+        .join()
+    }
+
+    fn pieces(&self, known: &Items, drafts: Vec<Vec<Draft>>) -> Facts {
+        // The owners come first, in their order, so that a link finds its number.
+        let mut extra = self.owners.len();
+        let mut facts = Facts::default();
+        let mut closures = Vec::new();
+        for (owner, drafts) in self.owners.iter().zip(drafts) {
+            let home = self.home(owner.id);
+            let file = home.file.map(|file| &self.files[&file]);
+            let package = file.map(|file| &self.packages[&file.package]);
+            let start = match (&owner.span, self.made.get(&owner.id)) {
+                (Some(span), _) => span.start,
+                (None, Some(made)) => made.at,
+                (None, None) => 0,
+            };
+            let is_made = owner.span.is_none();
+            let line = |at: usize| {
+                let at = if is_made { start } else { start + at };
+                file.map_or(0, |file| file.line(at))
+            };
+            let first = extra;
+            extra += drafts.len() - 1;
+            let path = self.path_of(owner, known, &home, package);
+            let is_test = home.is_test
+                || self.tests.contains(&owner.id)
+                || owner.cfgs.iter().any(|cfg| cfg == "test")
+                || file.zip(package).is_some_and(|(file, package)| {
+                    let own = Path::new(&file.path).strip_prefix(&package.root);
+                    own.is_ok_and(|own| own.starts_with("tests") || own.starts_with("benches"))
+                });
+            for (number, draft) in drafts.into_iter().enumerate() {
+                let steps = draft.steps.into_iter().map(|(to, at)| Step {
+                    line: line(at),
+                    to: match to {
+                        To::Item(id) => Target::Piece(PieceId(known.owners[&id] as u32)),
+                        To::Closure(number) => Target::Piece(PieceId((first + number) as u32)),
+                        To::Outside(path) => Target::Outside(path),
+                    },
+                });
+                let gaps = draft.gaps.into_iter();
+                let gaps = gaps.map(|(reason, name, at)| Gap {
+                    reason,
+                    name,
+                    line: line(at),
+                });
+                let piece = Piece {
+                    kind: match (number, owner.table) {
+                        (1.., _) => PieceKind::Closure,
+                        _ if self.is_derived(owner) => PieceKind::Derived,
+                        _ if !owner.has_code => PieceKind::Foreign,
+                        (_, Table::Function) => PieceKind::Function,
+                        (_, Table::Method) => PieceKind::Method,
+                        (_, Table::Macro) => PieceKind::ProcMacro,
+                        _ => PieceKind::Value,
+                    },
+                    package: package.map_or_else(String::new, |package| package.name.clone()),
+                    path: if number == 0 {
+                        path.clone()
+                    } else {
+                        format!("{path}::{{closure}}")
+                    },
+                    file: match (file, package) {
+                        (Some(file), Some(package)) => short(&file.path, &package.root),
+                        _ => String::new(),
+                    },
+                    line: line(draft.start),
+                    is_test,
+                    can_panic: draft.can_panic,
+                    runs: Answer::new(steps.collect(), gaps.collect()),
+                };
+                if number == 0 {
+                    facts.pieces.push(piece)
+                } else {
+                    closures.push(piece)
+                }
+            }
+        }
+        facts.pieces.append(&mut closures);
+        facts
+    }
+
+    fn path_of(
+        &self,
+        owner: &Owner,
+        known: &Items,
+        home: &Home,
+        package: Option<&Package>,
+    ) -> String {
+        let mut module = home.module.clone();
+        if let (Some(first), Some(package)) = (module.first_mut(), package) {
+            first.clone_from(&package.name);
+        }
+        let module = module.join("::");
+        let name = &owner.name;
+        if let Some(of) = self.traits.get(&owner.parent) {
+            return format!("{module}::{of}::{name}");
+        }
+        match known.headers.get(&owner.parent) {
+            Some(Header {
+                ty,
+                of_trait: Some(of),
+                ..
+            }) => format!("<{module}::{ty} as {of}>::{name}"),
+            Some(Header { ty, .. }) => format!("{module}::{ty}::{name}"),
+            None if self.impls.contains_key(&owner.parent) => format!("{module}::?::{name}"),
+            None => format!("{module}::{name}"),
+        }
+    }
+
+    /// Adds what is known to exist and is not in the graph.
+    fn unread(&self, rows: &Rows, facts: &mut Facts) -> Result<(), XtaskError> {
+        let mut add = |package: Id, file: &File, at: usize, kind, reason, name: String, is_test| {
+            let own = &self.packages[&package];
+            let gap = Gap {
+                reason,
+                name: name.clone(),
+                line: file.line(at),
+            };
+            facts.pieces.push(Piece {
+                kind,
+                package: own.name.clone(),
+                path: format!("{}::{name}", own.name),
+                file: short(&file.path, &own.root),
+                line: file.line(at),
+                is_test,
+                can_panic: false,
+                runs: Answer::new(Vec::new(), vec![gap]),
+            });
+        };
+        for row in rows.of(
+            "?[id, above, path, span] := *macro_call{id, owner_id: above, path, span, place: 'Items', outcome: 'Gap' @ 'NOW'}",
+        )? {
+            let home = self.home(id(&row[1])?);
+            let Some(file) = home.file.map(|file| &self.files[&file]) else { continue };
+            let at = range(&row[3]).map_or(0, |span| span.start);
+            add(file.package, file, at, PieceKind::ItemMacro, Reason::ItemMacro, format!("{}!", text(&row[2])), home.is_test);
+        }
+        for row in rows.of("?[of, index, text, cause, span] := *unread_item{owner_id: of, index, text, cause, span @ 'NOW'}")? {
+            let home = self.home(id(&row[0])?);
+            let Some(file) = home.file.map(|file| &self.files[&file]) else { continue };
+            let at = range(&row[4]).map_or(0, |span| span.start);
+            let name = format!("({}) {}", text(&row[3]), text(&row[2]).chars().take(40).collect::<String>());
+            add(file.package, file, at, PieceKind::Function, Reason::Unread, name, home.is_test);
+        }
+        let mut stored: HashMap<Id, HashSet<usize>> = HashMap::new();
+        for owner in &self.owners {
+            if let (Some(span), Some(file)) = (&owner.span, self.home(owner.id).file) {
+                stored.entry(file).or_default().insert(span.start);
+            }
+        }
+        // What calls have made or passed on stands inside them, which is not looked at here.
+        let mut off = 0;
+        for (of, file) in &self.files {
+            let known = stored.remove(of).unwrap_or_default();
+            match source::functions(&file.text) {
+                Ok(all) => {
+                    for one in all.into_iter().filter(|one| !known.contains(&one.start)) {
+                        match one.has_cfg {
+                            true => off += 1,
+                            false => add(
+                                file.package,
+                                file,
+                                one.start,
+                                PieceKind::Function,
+                                Reason::NotInGraph,
+                                one.name,
+                                false,
+                            ),
+                        }
+                    }
+                }
+                Err(error) => {
+                    add(
+                        file.package,
+                        file,
+                        0,
+                        PieceKind::Function,
+                        Reason::Unread,
+                        format!("a file: {error}"),
+                        false,
+                    );
+                }
+            }
+        }
+        let scripts = rows.of(
+            "?[ns, id] := *build_script{id @ 'NOW'}, *crate_context{id, namespace: ns @ 'NOW'}",
+        )?;
+        let scripts = scripts
+            .iter()
+            .map(|row| id(&row[0]))
+            .collect::<Result<HashSet<_>, _>>()?;
+        for (of, package) in &self.packages {
+            let path = Path::new(&package.root).join("build.rs");
+            if path.exists() || scripts.contains(of) {
+                let file = File {
+                    path: path.display().to_string(),
+                    package: *of,
+                    text: String::new(),
+                    lines: vec![0],
+                };
+                add(
+                    *of,
+                    &file,
+                    0,
+                    PieceKind::BuildScript,
+                    Reason::BuildScript,
+                    "build.rs".into(),
+                    false,
+                );
+            }
+        }
+        facts.switched_off = off;
+        Ok(())
+    }
+}
+
+/// From the name of the package's folder on.
+fn short(file: &str, root: &str) -> String {
+    let above = Path::new(root).parent().unwrap_or(Path::new(root));
+    let own = Path::new(file)
+        .strip_prefix(above)
+        .unwrap_or(Path::new(file));
+    own.display().to_string()
+}
+
+fn parse(owner: &Owner, text: &str) -> syn::Result<Code> {
+    match owner.table {
+        Table::Function | Table::Macro => Code::function(text),
+        Table::Method => Code::method(text),
+        Table::Const | Table::AssocConst | Table::Static => Code::value(text),
+    }
+}
+
+fn owners(rows: &Rows) -> Result<Vec<Owner>, XtaskError> {
+    let mut owners = Vec::new();
+    for (table, script) in [
+        (
+            Table::Function,
+            "?[id, name, above, span, v, vp, cfgs, code] := *function{id, name, module_id: above, span, vis_kind: v, vis_path: vp, cfgs, body: b @ 'NOW'}, code = !is_null(b)",
+        ),
+        (
+            Table::Method,
+            "?[id, name, above, span, v, vp, cfgs, code] := *method{id, name, owner_id: above, span, vis_kind: v, vis_path: vp, cfgs, body: b @ 'NOW'}, code = !is_null(b)",
+        ),
+        (
+            Table::Const,
+            "?[id, name, above, span, v, vp, cfgs, code] := *const{id, name, module_id: above, span, vis_kind: v, vis_path: vp, cfgs, value: b @ 'NOW'}, code = !is_null(b)",
+        ),
+        (
+            Table::AssocConst,
+            "?[id, name, above, span, v, vp, cfgs, code] := *assoc_const{id, name, owner_id: above, span, vis_kind: v, vis_path: vp, cfgs, value: b @ 'NOW'}, code = !is_null(b)",
+        ),
+        (
+            Table::Static,
+            "?[id, name, above, span, v, vp, cfgs, code] := *static{id, name, module_id: above, span, vis_kind: v, vis_path: vp, cfgs, value: b @ 'NOW'}, code = !is_null(b)",
+        ),
+        (
+            Table::Macro,
+            "?[id, name, above, span, v, vp, cfgs, code] := *macro{id, name, module_id: above, span, vis_kind: v, vis_path: vp, cfgs, proc_kind: k @ 'NOW'}, !is_null(k), code = true",
+        ),
+    ] {
+        for row in rows.of(script)? {
+            owners.push(Owner {
+                id: id(&row[0])?,
+                table,
+                name: text(&row[1]),
+                parent: id(&row[2])?,
+                span: range(&row[3]),
+                sight: sight(&row[4], &row[5]),
+                cfgs: texts(&row[6]),
+                has_code: row[7] == DataValue::Bool(true),
+            });
+        }
+    }
+    owners.sort_by_key(|owner| owner.id);
+    Ok(owners)
+}
+
+fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
+    struct Call {
+        place: String,
+        outer: Option<Id>,
+        span: Option<Range<usize>>,
+        text: String,
+        included: String,
+    }
+    let mut calls = HashMap::new();
+    for row in rows.of(
+        "?[id, place, outer, span, text, inc] := *macro_call{id, place, outer_id: outer, span, made_text: text, included_path: inc @ 'NOW'}",
+    )? {
+        let call = Call {
+            place: text(&row[1]),
+            outer: some_id(&row[2])?,
+            span: range(&row[3]),
+            text: text(&row[4]),
+            included: text(&row[5]),
+        };
+        calls.insert(id(&row[0])?, call);
+    }
+    let mut made = HashMap::new();
+    for row in rows.of("?[item, call, span] := *item_of_call{item_id: item, call_id: call, made_span: span @ 'NOW'}")? {
+        let call = id(&row[1])?;
+        let own = &calls[&call];
+        let (mut outer, mut from_script) = (own, false);
+        for _ in 0..calls.len() {
+            from_script |= outer.included.contains("/target/") && outer.included.contains("/out/");
+            match outer.outer {
+                Some(next) if outer.span.is_none() => outer = &calls[&next],
+                _ => break,
+            }
+        }
+        made.insert(
+            id(&row[0])?,
+            Made {
+                text: range(&row[2]).and_then(|span| own.text.get(span)).map(str::to_string),
+                is_derive: own.place == "Derive",
+                from_script,
+                at: outer.span.as_ref().map_or(0, |span| span.start),
+            },
+        );
+    }
+    Ok(made)
+}
+
+fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
+    let mut bodies: HashMap<Id, Body> = HashMap::new();
+    for table in ["body_link", "body_outside_link"] {
+        let script = format!(
+            "?[of, to, kind, to_kind, places] := *{table}{{owner_id: of, target_id: to, kind, target_kind: to_kind, places @ 'NOW'}}"
+        );
+        for row in rows.of(&script)? {
+            let (target, kind, target_kind) = (id(&row[1])?, text(&row[2]), text(&row[3]));
+            let own = bodies.entry(id(&row[0])?).or_default();
+            own.links
+                .extend(list(&row[4]).iter().filter_map(range).map(|bytes| Link {
+                    bytes,
+                    kind: kind.clone(),
+                    target,
+                    target_kind: target_kind.clone(),
+                }));
+        }
+    }
+    let mut causes = HashMap::new();
+    for row in rows.of("?[of, names] := *body_outside_gap{owner_id: of, names @ 'NOW'}")? {
+        for name in list(&row[1]) {
+            if let [cause, path] = &texts(name)[..] {
+                causes.insert((id(&row[0])?, path.clone()), cause.clone());
+            }
+        }
+    }
+    for row in rows.of("?[of, names] := *body_outside{owner_id: of, names @ 'NOW'}")? {
+        let of = id(&row[0])?;
+        for name in list(&row[1]) {
+            let [kind, paths, places] = list(name) else {
+                return Err(failed("body_outside", format!("cannot read {name:?}")));
+            };
+            let paths: Vec<_> = list(paths).iter().map(texts).collect();
+            let cause = paths
+                .first()
+                .and_then(|path| causes.get(&(of, path.join("::"))));
+            let own = bodies.entry(of).or_default();
+            own.outside
+                .extend(list(places).iter().filter_map(range).map(|bytes| Outside {
+                    bytes,
+                    kind: text(kind),
+                    paths: paths.clone(),
+                    cause: cause.cloned(),
+                }));
+        }
+    }
+    for row in rows.of("?[of, methods, macros, others] := *body_gap{owner_id: of, methods, macros, others @ 'NOW'}")? {
+        let own = bodies.entry(id(&row[0])?).or_default();
+        own.methods = texts(&row[1]);
+        own.macros = texts(&row[2]);
+        own.others = list(&row[3])
+            .iter()
+            .map(|one| match &texts(one)[..] {
+                [cause, path] => Ok((cause.clone(), path.clone())),
+                other => Err(failed("body_gap", format!("cannot read {other:?}"))),
+            })
+            .collect::<Result<_, _>>()?;
+    }
+    Ok(bodies)
+}
+
+/// What the graph can tell the reader of a text.
+struct Seer<'g> {
+    body: &'g Body,
+    known: &'g Items,
+    header: Option<&'g Header>,
+}
+
+impl Around for Seer<'_> {
+    fn callee(&self, start: usize) -> Option<Signature> {
+        let any = |count| Signature {
+            params: vec![true; count],
+            result: None,
+        };
+        if let Some(outside) = self
+            .body
+            .outside
+            .iter()
+            .find(|one| one.bytes.start == start)
+        {
+            return outside
+                .paths
+                .iter()
+                .any(|path| is_constructor(path))
+                .then(|| any(64));
+        }
+        let mut links = self
+            .body
+            .links
+            .iter()
+            .filter(|link| link.bytes.start == start);
+        let link = links.next()?;
+        if links.next().is_some() {
+            return Some(any(64));
+        }
+        if let Some(fields) = self.known.fields.get(&link.target) {
+            let count = fields.len();
+            let params = (0..count).map(|number| {
+                fields
+                    .get(&number.to_string())
+                    .is_none_or(|(may_change, _)| *may_change)
+            });
+            return Some(Signature {
+                params: params.collect(),
+                result: None,
+            });
+        }
+        Some(
+            self.known
+                .signatures
+                .get(&link.target)
+                .cloned()
+                .unwrap_or_else(|| any(64)),
+        )
+    }
+
+    fn value(&self, start: usize) -> Option<source::Value> {
+        let link = self
+            .body
+            .links
+            .iter()
+            .find(|link| link.bytes.start == start)?;
+        let is_static = link.target_kind == "Static";
+        let is_value = is_static || matches!(&link.target_kind[..], "Const" | "AssocConst");
+        let signature = self.known.signatures.get(&link.target);
+        let known = signature
+            .and_then(|signature| signature.result)
+            .unwrap_or(Known::Other);
+        is_value.then_some(source::Value { known, is_static })
+    }
+
+    fn has_place(&self, bytes: &Range<usize>) -> bool {
+        let is_in = |own: &Range<usize>| bytes.start <= own.start && own.end <= bytes.end;
+        self.body.links.iter().any(|link| is_in(&link.bytes))
+            || self.body.outside.iter().any(|one| is_in(&one.bytes))
+    }
+
+    fn field_of_self(&self, name: &str) -> Option<Known> {
+        let fields = self.known.fields.get(&self.header?.fields?)?;
+        fields.get(name).map(|(_, known)| *known)
+    }
+
+    fn may_change(&self, start: usize, field: &str) -> bool {
+        let mut links = self
+            .body
+            .links
+            .iter()
+            .filter(|link| link.bytes.start == start);
+        let own = links
+            .next()
+            .and_then(|link| self.known.fields.get(&link.target));
+        own.and_then(|fields| fields.get(field))
+            .is_none_or(|(may_change, _)| *may_change)
+    }
+}
+
+/// `Some(..)`, `Ordering::Less` and `usize::MAX` run nothing. In `std`, no function has a name with a capital letter.
+fn is_constructor(path: &[String]) -> bool {
+    is_std(path)
+        && path
+            .last()
+            .is_some_and(|name| name.starts_with(char::is_uppercase))
+}
+
+fn is_std(path: &[String]) -> bool {
+    matches!(path[0].as_str(), "std" | "core" | "alloc")
+}
+
+const STD_TRAITS: &[&str] = &[
+    "Add",
+    "AddAssign",
+    "AsMut",
+    "AsRef",
+    "BitAnd",
+    "BitOr",
+    "BitXor",
+    "Borrow",
+    "BorrowMut",
+    "BufRead",
+    "BuildHasher",
+    "Clone",
+    "Debug",
+    "Default",
+    "Deref",
+    "DerefMut",
+    "Display",
+    "Div",
+    "DoubleEndedIterator",
+    "Drop",
+    "Error",
+    "ExactSizeIterator",
+    "Extend",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "From",
+    "FromIterator",
+    "FromStr",
+    "Future",
+    "Hash",
+    "Hasher",
+    "Index",
+    "IndexMut",
+    "Into",
+    "IntoFuture",
+    "IntoIterator",
+    "Iterator",
+    "Mul",
+    "Neg",
+    "Not",
+    "Ord",
+    "PartialEq",
+    "PartialOrd",
+    "Product",
+    "Read",
+    "Rem",
+    "Seek",
+    "Shl",
+    "Shr",
+    "Sub",
+    "Sum",
+    "Termination",
+    "ToOwned",
+    "ToSocketAddrs",
+    "ToString",
+    "TryFrom",
+    "TryInto",
+    "Wake",
+    "Write",
+];
+
+/// Items of these traits that `Type::name` can mean for a type of `std`, with an impl of ours.
+const STD_ITEMS: &[&str] = &[
+    "add",
+    "as_mut",
+    "as_ref",
+    "borrow",
+    "borrow_mut",
+    "clone",
+    "clone_from",
+    "cmp",
+    "default",
+    "deref",
+    "deref_mut",
+    "drop",
+    "eq",
+    "extend",
+    "fmt",
+    "from",
+    "from_iter",
+    "from_str",
+    "hash",
+    "index",
+    "index_mut",
+    "into",
+    "into_future",
+    "into_iter",
+    "ne",
+    "next",
+    "partial_cmp",
+    "poll",
+    "product",
+    "sum",
+    "to_owned",
+    "to_string",
+    "try_from",
+    "try_into",
+];
+
+/// Puts the graph and the text of one body together.
+struct Joining<'g> {
+    graph: &'g Graph,
+    known: &'g Items,
+    owner: &'g Owner,
+    home: &'g Home,
+    body: &'g Body,
+    written: &'g Written,
+    /// The owner, then its closures.
+    drafts: Vec<Draft>,
+}
+
+impl Joining<'_> {
+    fn join(mut self) -> Vec<Draft> {
+        for closure in &self.written.closures {
+            self.drafts.push(Draft {
+                start: closure.bytes.start,
+                ..Draft::default()
+            });
+            let around = closure.around.map_or(0, |number| number + 1);
+            let number = self.drafts.len() - 2;
+            self.drafts[around]
+                .steps
+                .push((To::Closure(number), closure.bytes.start));
+        }
+        let mut used_links = HashSet::new();
+        let mut used_outside = HashSet::new();
+        let mut used_others = HashSet::new();
+        let mut seen_names = HashSet::new();
+        let mut names_items = false;
+        for found in &self.written.found {
+            let draft = found.closure.map_or(0, |number| number + 1);
+            let at = found.bytes.start;
+            match &found.seen {
+                Seen::Gap(reason, name) => {
+                    seen_names.insert((*reason, name.clone()));
+                    if *reason == Reason::FunctionValue {
+                        let cause = "a value".to_string();
+                        used_others.insert((cause, name.clone()));
+                    }
+                    // The compiler runs it, and cannot reach anything outside. What a value of it can run later is asked
+                    // where it is called.
+                    use Reason::*;
+                    let is_settled = found.is_const
+                        && matches!(
+                            reason,
+                            Method
+                                | Dyn
+                                | Operator
+                                | Deref
+                                | Coercion
+                                | Drop
+                                | Question
+                                | ForLoop
+                                | FunctionValue
+                        );
+                    if !is_settled {
+                        self.drafts[draft].gaps.push((*reason, name.clone(), at));
+                    }
+                }
+                Seen::Panic => self.drafts[draft].can_panic |= !found.is_const,
+                Seen::GlobImport(path) => {
+                    let first = path.split("::").next().unwrap_or_default();
+                    if !matches!(first, "crate" | "self" | "super" | "Self")
+                        && !self.body.links.is_empty()
+                    {
+                        self.drafts[draft].gaps.push((
+                            Reason::DoubtfulLink,
+                            format!("{path}*"),
+                            at,
+                        ));
+                    }
+                }
+                Seen::Path { name, is_call } => {
+                    names_items = true;
+                    let runs = !(found.is_const && *is_call);
+                    let mut is_known = false;
+                    let links = self.body.links.iter().enumerate();
+                    for (number, link) in links.filter(|(_, link)| link.bytes.start == at) {
+                        is_known = true;
+                        used_links.insert(number);
+                        if runs {
+                            self.link(link, name, draft);
+                        }
+                    }
+                    let outside = self.body.outside.iter().enumerate();
+                    for (number, one) in outside.filter(|(_, one)| one.bytes.start == at) {
+                        used_outside.insert(number);
+                        if !is_known && runs {
+                            self.outside(one, draft);
+                        }
+                        is_known = true;
+                    }
+                    for (cause, path) in &self.body.others {
+                        if path == name && !is_known && cause != "a value" {
+                            is_known = true;
+                            used_others.insert((cause.clone(), path.clone()));
+                            if runs {
+                                self.other(cause, path, at, draft);
+                            }
+                        }
+                    }
+                    if !is_known && name.starts_with("std::") {
+                        // The reader itself knows what runs here.
+                        is_known = true;
+                        if runs {
+                            self.drafts[draft]
+                                .steps
+                                .push((To::Outside(name.clone()), at));
+                        }
+                    }
+                    if !is_known && runs {
+                        self.drafts[draft]
+                            .gaps
+                            .push((Reason::NotInGraph, name.clone(), at));
+                    }
+                }
+            }
+        }
+
+        // What only the graph has. The reader has left it out, or does not see it as a name.
+        for (number, link) in self.body.links.iter().enumerate() {
+            if !used_links.contains(&number) && link.kind != "Pattern" && link.kind != "Literal" {
+                let draft = self.closure_at(&link.bytes);
+                self.link(link, "", draft);
+            }
+        }
+        for (number, one) in self.body.outside.iter().enumerate() {
+            if !used_outside.contains(&number) {
+                let draft = self.closure_at(&one.bytes);
+                self.outside(one, draft);
+            }
+        }
+        for (cause, path) in &self.body.others {
+            if !used_others.contains(&(cause.clone(), path.clone())) {
+                self.other(cause, path, 0, 0);
+            }
+        }
+        for name in &self.body.methods {
+            let is_seen = [Reason::Method, Reason::Dyn]
+                .iter()
+                .any(|reason| seen_names.contains(&(*reason, name.clone())));
+            if !is_seen {
+                self.drafts[0].gaps.push((Reason::Method, name.clone(), 0));
+            }
+        }
+        for name in &self.body.macros {
+            if !seen_names.contains(&(Reason::CodeMacro, name.clone())) {
+                self.drafts[0]
+                    .gaps
+                    .push((Reason::CodeMacro, name.clone(), 0));
+            }
+        }
+        if self.home.roots.len() > 1 && names_items {
+            self.drafts[0]
+                .gaps
+                .push((Reason::SharedFile, self.owner.name.clone(), 0));
+        }
+        self.drafts
+    }
+
+    fn closure_at(&self, bytes: &Range<usize>) -> usize {
+        let closures = self.written.closures.iter().enumerate();
+        let around = closures
+            .filter(|(_, one)| one.bytes.start <= bytes.start && bytes.end <= one.bytes.end);
+        around
+            .min_by_key(|(_, one)| one.bytes.len())
+            .map_or(0, |(number, _)| number + 1)
+    }
+
+    fn link(&mut self, link: &Link, name: &str, draft: usize) {
+        let at = link.bytes.start;
+        if matches!(&link.target_kind[..], "Struct" | "Union" | "Variant") {
+            return;
+        }
+        if self.graph.trait_items.contains(&link.target) {
+            self.drafts[draft]
+                .gaps
+                .push((Reason::TraitItem, name.to_string(), at));
+            return;
+        }
+        let Some(target) = self
+            .known
+            .owners
+            .get(&link.target)
+            .map(|number| &self.graph.owners[*number])
+        else {
+            self.drafts[draft]
+                .gaps
+                .push((Reason::Unread, name.to_string(), at));
+            return;
+        };
+        let name = if name.is_empty() {
+            target.name.clone()
+        } else {
+            name.to_string()
+        };
+        if self.is_doubtful(target) {
+            self.drafts[draft]
+                .gaps
+                .push((Reason::DoubtfulLink, name, at));
+            return;
+        }
+        let own = &mut self.drafts[draft];
+        own.steps.push((To::Item(link.target), at));
+        if link.kind == "Call"
+            && matches!(
+                target.table,
+                Table::Const | Table::AssocConst | Table::Static
+            )
+        {
+            own.gaps.push((Reason::FunctionValue, name, at));
+        }
+    }
+
+    /// Faults 1 and 2 of the review of the call graph: `L::go` leads to an item of the type itself although this code cannot
+    /// see it, or it is for other arguments than those here. Then rustc takes the item of a trait.
+    fn is_doubtful(&self, target: &Owner) -> bool {
+        let Some(own) = self.graph.impls.get(&target.parent) else {
+            return false;
+        };
+        if own.has_trait || target.parent == self.owner.parent {
+            return false;
+        }
+        let is_general = self
+            .known
+            .headers
+            .get(&target.parent)
+            .is_some_and(|header| header.is_general);
+        if !is_general {
+            return true;
+        }
+        let there = self.graph.home(target.id);
+        let is_same = !there.roots.is_disjoint(&self.home.roots);
+        let is_below = |above: &[String]| self.home.module.starts_with(above);
+        match target.sight {
+            Sight::Public => false,
+            Sight::Package => !is_same,
+            Sight::Super => {
+                !is_same || !is_below(&there.module[..there.module.len().saturating_sub(1)])
+            }
+            Sight::Module => !is_same || !is_below(&there.module),
+            Sight::Path => true,
+        }
+    }
+
+    fn outside(&mut self, one: &Outside, draft: usize) {
+        let at = one.bytes.start;
+        if matches!(&one.kind[..], "Pattern" | "Literal") {
+            return;
+        }
+        let gaps = &mut self.drafts[draft].gaps;
+        let [path] = &one.paths[..] else {
+            let paths: Vec<_> = one.paths.iter().map(|path| path.join("::")).collect();
+            gaps.push((Reason::NameUnknown, paths.join(" or "), at));
+            return;
+        };
+        let full = path.join("::");
+        let is_std = is_std(path);
+        if is_std {
+            let last = path.last().map_or("", String::as_str);
+            if is_constructor(path) {
+                return;
+            }
+            let of = path.len().checked_sub(2).map_or("", |of| &path[of][..]);
+            let of_type = of.starts_with(char::is_uppercase) && STD_ITEMS.contains(&last);
+            if STD_TRAITS.contains(&of) || of_type {
+                gaps.push((Reason::TraitItem, full, at));
+                return;
+            }
+        }
+        match one.cause.as_deref() {
+            None | Some("NotStored" | "StandardLibrary") => {
+                self.drafts[draft].steps.push((To::Outside(full), at));
+            }
+            Some("OfTrait") => gaps.push((Reason::TraitItem, full, at)),
+            Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause})"), at)),
+        }
+    }
+
+    /// A name in the package without a link.
+    fn other(&mut self, cause: &str, path: &str, at: usize, draft: usize) {
+        let own = &mut self.drafts[draft];
+        let reason = match cause {
+            "builtin" => {
+                let last = path.rsplit("::").next().unwrap_or_default();
+                if !last.starts_with(char::is_uppercase) {
+                    own.steps.push((To::Outside(format!("std::{path}")), at));
+                }
+                return;
+            }
+            "const parameter" => return,
+            // Its code stands in this body, and counts for it. `m::go` and `L::go` can lead elsewhere.
+            "in the body" if !path.contains("::") => return,
+            "in the body" => Reason::InBody,
+            "needs types" | "of a trait" => Reason::TraitItem,
+            "a value" => Reason::FunctionValue,
+            "unread code" => Reason::Unread,
+            _ => Reason::NameUnknown,
+        };
+        let name = match reason {
+            Reason::NameUnknown => format!("{path} ({cause})"),
+            _ => path.to_string(),
+        };
+        own.gaps.push((reason, name, at));
+    }
+}

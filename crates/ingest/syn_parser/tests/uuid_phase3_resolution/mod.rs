@@ -16,6 +16,7 @@ mod body_names;
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;
 pub mod canon_resolver;
+mod cfg_select;
 #[cfg(feature = "body_uses")]
 mod code_trees;
 #[cfg(feature = "typed_type_graph")]
@@ -48,6 +49,7 @@ pub mod path_attribute;
 
 #[cfg(feature = "typed_type_graph")]
 pub mod name_lookup;
+mod operations;
 pub mod prune_unlinked_imports;
 #[cfg(feature = "typed_type_graph")]
 pub mod stable_ids;

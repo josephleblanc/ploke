@@ -41,9 +41,11 @@ use super::{
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod handed;
 mod known;
 mod lower;
 mod methods;
+mod operation;
 mod scopes;
 mod solve;
 mod ty;
@@ -54,7 +56,7 @@ pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
     Runs, Unlisted,
 };
-
+pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
