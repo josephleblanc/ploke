@@ -17,6 +17,8 @@ The test for each case, from the owner: "could this stop the loop?" The places t
 
 A finished claim has this form: **"No child that passes the check can do X, provided that the things under 'Always trusted' work."** A child about which that cannot be shown is refused. So a limit of the check costs harmless edits, and lets nothing dangerous through.
 
+**Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
+
 **Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
 
 ## How to read the tables
