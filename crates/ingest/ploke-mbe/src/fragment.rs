@@ -3,7 +3,9 @@
 use std::ops::Range;
 
 use syn::ext::IdentExt;
+use syn::parse::discouraged::Speculative;
 use syn::parse::{ParseBuffer, ParseStream};
+use syn::punctuated::Punctuated;
 use syn::{Expr, Pat, Type};
 
 use crate::tokens::{Bracket, Mark, TokenKind, Tokens};
@@ -21,6 +23,8 @@ pub enum Fragment {
     Block,
     Expr,
     Expr2021,
+    /// `if ..` behind a pattern. Only the nightly rustc has it.
+    Guard,
     Ident,
     Item,
     Lifetime,
@@ -43,6 +47,7 @@ impl Fragment {
             "expr" if edition < Edition::E2024 => Self::Expr2021,
             "expr" => Self::Expr,
             "expr_2021" => Self::Expr2021,
+            "guard" => Self::Guard,
             "ident" => Self::Ident,
             "item" => Self::Item,
             "lifetime" => Self::Lifetime,
@@ -84,6 +89,7 @@ impl Fragment {
         let is_reserved = is_name && is_reserved(whole, edition);
         match self {
             Tt | Item | Stmt => true,
+            Guard => whole == "if" || earlier == Some(Guard),
             Ident => is_name && whole != "_",
             Lifetime => kind == TokenKind::Lifetime,
             Literal => {
@@ -96,7 +102,7 @@ impl Fragment {
                     || matches!(earlier, Some(Block | Stmt | Expr | Expr2021 | Literal))
             }
             Path | Meta => match earlier {
-                Some(kind) => !matches!(kind, Item | Block | Vis),
+                Some(kind) => !matches!(kind, Item | Block | Vis | Guard),
                 None => is_name || whole == "::",
             },
             Vis => {
@@ -171,7 +177,7 @@ impl Fragment {
                 }
             },
             Pat | PatParam => match earlier {
-                Some(kind) => !matches!(kind, Item | Block | Vis | Stmt),
+                Some(kind) => !matches!(kind, Item | Block | Vis | Stmt | Guard),
                 None => {
                     is_name
                         || matches!(
@@ -182,6 +188,20 @@ impl Fragment {
                         || (whole == "|" && self == Pat)
                 }
             },
+        }
+    }
+
+    /// Whether rustc refuses a fragment of kind `earlier` as the start of this one, though it can start there.
+    /// `syn` does not know the kind and reads what is in it. `tests/rustc/starts.txt` shows these.
+    pub(crate) fn refuses(self, earlier: Self) -> bool {
+        use Fragment::*;
+        match self {
+            Block => matches!(earlier, Expr | Expr2021 | Literal | Stmt),
+            Path if earlier == Meta => true,
+            Meta | Path => matches!(earlier, Expr | Expr2021 | Literal | Pat | PatParam | Stmt),
+            Pat | PatParam => matches!(earlier, Meta | Ty),
+            Stmt => matches!(earlier, Guard | Meta | Pat | PatParam | Ty),
+            _ => false,
         }
     }
 
@@ -198,7 +218,15 @@ impl Fragment {
             // `$e` alone. In `$e + 1` the expression goes on.
             let is_all = matches!(self, Self::Item | Self::Block | Self::Vis | Self::Literal)
                 || matches!(text(end), None | Some("," | ";" | "=>"));
-            return (kind == self && is_all).then_some(end);
+            // A visibility can be empty, and is so before anything else.
+            if self == Self::Vis && kind != self {
+                return Some(at);
+            }
+            // rustc takes any expression for a pattern, and looks at it when it checks the pattern
+            let is_expression = matches!(self, Self::Pat | Self::PatParam)
+                && matches!(kind, Self::Expr | Self::Expr2021)
+                && !matches!(text(end), Some(".." | "..=" | "..." | "|"));
+            return (is_expression || kind == self && is_all).then_some(end);
         }
         match self {
             Self::Tt => Some(tokens.after_tree(at)),
@@ -234,6 +262,10 @@ impl Fragment {
     /// Reads one fragment, and says what it needs to stay one thing in a text.
     pub(crate) fn read(self, input: ParseStream) -> syn::Result<Mark> {
         match self {
+            Self::Guard => {
+                input.parse::<syn::Token![if]>()?;
+                input.parse::<Expr>()?;
+            }
             Self::Item => drop(input.parse::<syn::Item>()?),
             Self::Stmt => return read_statement(input),
             Self::Expr | Self::Expr2021 => {
@@ -248,18 +280,20 @@ impl Fragment {
                 return Ok(parens_if(matches!(pattern, Pat::Range(_))));
             }
             Self::Path => {
-                let path = input.parse::<syn::Path>()?;
-                let is_bare = path
-                    .segments
-                    .last()
-                    .is_some_and(|last| last.arguments.is_none());
-                // `Fn(u8) -> u8`
-                if is_bare && input.peek(syn::token::Paren) {
-                    input.parse::<syn::ParenthesizedGenericArguments>()?;
-                }
+                let path = input.parse()?;
+                read_call_arguments(&path, input)?;
             }
             Self::Ty => {
+                // Without `dyn`, as in edition 2018
+                if input.peek(syn::Token![?]) {
+                    let bounds = Punctuated::<syn::TypeParamBound, syn::Token![+]>::parse_separated_nonempty(input)?;
+                    return Ok(parens_if(bounds.len() > 1));
+                }
                 return Ok(parens_if(match input.parse::<Type>()? {
+                    Type::Path(path) => {
+                        read_call_arguments(&path.path, input)?;
+                        false
+                    }
                     Type::TraitObject(object) => object.bounds.len() > 1,
                     Type::ImplTrait(object) => object.bounds.len() > 1,
                     _ => false,
@@ -291,34 +325,76 @@ fn is_literal(tokens: &Tokens, at: usize) -> bool {
     }
 }
 
-/// Without the `;`, which stays for the macro. `syn` wants it after `let`.
+/// Reads what `syn` leaves out behind `Fn` in `Fn(u8) -> u8`.
+fn read_call_arguments(path: &syn::Path, input: ParseStream) -> syn::Result<()> {
+    let last = path.segments.last();
+    if last.is_some_and(|last| last.arguments.is_none()) && input.peek(syn::token::Paren) {
+        input.parse::<syn::ParenthesizedGenericArguments>()?;
+    }
+    Ok(())
+}
+
+/// For `syn` also `=>` and `==` start with a `=`.
+fn has_value(input: ParseStream) -> bool {
+    input.peek(syn::Token![=]) && !input.peek(syn::Token![=>]) && !input.peek(syn::Token![==])
+}
+
+/// Without the `;`, which stays for the macro, but for that of an item. `syn` wants it after `let`.
 fn read_statement(input: ParseStream) -> syn::Result<Mark> {
     let ahead = input.fork();
     syn::Attribute::parse_outer(&ahead)?;
+    if ahead.peek(syn::Token![;]) {
+        input.advance_to(&ahead);
+        input.parse::<syn::Token![;]>()?;
+        return Ok(Mark::Nothing);
+    }
     if ahead.peek(syn::Token![let]) {
-        syn::Attribute::parse_outer(input)?;
-        input.parse::<syn::Token![let]>()?;
-        Pat::parse_multi(input)?;
-        if input.parse::<Option<syn::Token![:]>>()?.is_some() {
-            input.parse::<Type>()?;
-        }
-        if input.parse::<Option<syn::Token![=]>>()?.is_some() {
-            input.parse::<Expr>()?;
-            if input.parse::<Option<syn::Token![else]>>()?.is_some() {
-                input.parse::<syn::Block>()?;
-            }
-        }
+        input.advance_to(&ahead);
+        read_let(input)?;
         return Ok(Mark::Semicolon);
     }
-    let ahead = input.fork();
-    match ahead.parse::<syn::Item>() {
-        // `syn` reads `name!(..)` without a `;` as no item
-        Ok(item) if !matches!(item, syn::Item::Verbatim(_) | syn::Item::Macro(_)) => {
-            drop(input.parse::<syn::Item>()?);
+    let call = ahead.fork();
+    let is_call = call.call(syn::Path::parse_mod_style).is_ok()
+        && call.peek(syn::Token![!])
+        && !call.peek(syn::Token![!=]);
+    if is_call {
+        call.parse::<syn::Token![!]>()?;
+        if call.peek(syn::token::Brace) {
+            skip_tree(&call)?;
+            let is_method = call.peek(syn::Token![.]) && !call.peek(syn::Token![..]);
+            if !is_method && !call.peek(syn::Token![?]) {
+                input.advance_to(&call);
+                return Ok(Mark::Nothing);
+            }
         }
-        _ => drop(input.parse::<Expr>()?),
     }
+    // `macro_rules! name { .. }` is an item, and `name!(..)` is none
+    if !is_call || call.peek(syn::Ident) {
+        let item = input.fork();
+        if item.parse::<syn::Item>().is_ok() {
+            input.advance_to(&item);
+            return Ok(Mark::Nothing);
+        }
+    }
+    input.advance_to(&ahead);
+    Expr::parse_with_earlier_boundary_rule(input)?;
     Ok(Mark::Nothing)
+}
+
+fn read_let(input: ParseStream) -> syn::Result<()> {
+    input.parse::<syn::Token![let]>()?;
+    Pat::parse_multi_with_leading_vert(input)?;
+    if input.parse::<Option<syn::Token![:]>>()?.is_some() {
+        input.parse::<Type>()?;
+    }
+    if has_value(input) {
+        input.parse::<syn::Token![=]>()?;
+        input.parse::<Expr>()?;
+        if input.parse::<Option<syn::Token![else]>>()?.is_some() {
+            input.parse::<syn::Block>()?;
+        }
+    }
+    Ok(())
 }
 
 /// What stands in `#[..]`.
@@ -333,7 +409,8 @@ fn read_meta(input: ParseStream) -> syn::Result<()> {
         // A path that an earlier call has matched
         input.parse::<syn::Path>()?;
     }
-    if input.parse::<Option<syn::Token![=]>>()?.is_some() {
+    if has_value(input) {
+        input.parse::<syn::Token![=]>()?;
         input.parse::<Expr>()?;
     } else if input.peek(syn::token::Paren)
         || input.peek(syn::token::Bracket)

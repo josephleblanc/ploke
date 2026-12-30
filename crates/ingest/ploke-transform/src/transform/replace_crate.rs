@@ -6,7 +6,7 @@
 //! add rows that must change with them. Everything is written in one transaction.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -90,11 +90,12 @@ impl CrateUpdate {
 
 /// Takes the rows that the `transform_*` functions make.
 pub trait PutRow {
-    /// `row` has a value for every column but `at`. It takes the place of an earlier row with the same key.
+    /// `row` has a value for every column but `at`.
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError>;
 }
 
-/// Writes the row at once, which is slow. A whole crate goes through [`ParsedRows`].
+/// Writes the row at once, which is slow, and in the place of an earlier one with the same key. A whole crate goes
+/// through [`ParsedRows`].
 impl PutRow for Db<MemStorage> {
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
         let columns = row.keys().join(", ");
@@ -117,16 +118,96 @@ impl ParsedRows {
             .map(|table| (table.name.clone(), (table.clone(), Rows::new())));
         Ok(Self(RefCell::new(tables.collect())))
     }
+
+    /// Some columns of all rows of a table, in the order of the keys.
+    pub(super) fn values<const N: usize>(
+        &self,
+        table: &str,
+        columns: [&str; N],
+    ) -> Result<Vec<[DataValue; N]>, TransformError> {
+        let tables = self.0.borrow();
+        let (table, rows) = tables.get(table).ok_or_else(|| no_table(table))?;
+        let mut places = [0; N];
+        for (place, column) in places.iter_mut().zip(columns) {
+            let key = table.keys.iter().position(|key| key == column);
+            *place = match key {
+                Some(key) => key,
+                None => table.keys.len() + table.val_index(column)?,
+            };
+        }
+        let value = |key: &[DataValue], vals: &[DataValue], place: usize| {
+            let value = key.get(place).or_else(|| vals.get(place - key.len()));
+            value.expect("a row has every column").clone()
+        };
+        let rows = rows.iter();
+        let rows = rows.map(|(key, vals)| places.map(|place| value(key, vals, place)));
+        Ok(rows.collect())
+    }
 }
 
+/// The same row may come twice. Another one with its key is an error, since one of the two would be lost.
 impl PutRow for ParsedRows {
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
         let mut tables = self.0.borrow_mut();
         let (table, rows) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
         let (key, vals) = table.key_and_vals(row)?;
-        rows.insert(key, vals);
-        Ok(())
+        let (key, stored) = match rows.entry(key) {
+            Entry::Vacant(free) => {
+                free.insert(vals);
+                return Ok(());
+            }
+            Entry::Occupied(same) if *same.get() == vals => return Ok(()),
+            Entry::Occupied(other) => (other.key().clone(), other.get().clone()),
+        };
+        let table = table.clone();
+        Err(two_contents(&tables, table, &key, [&stored, &vals]))
     }
+}
+
+/// Describes two rows by their key, their names and the columns in which they differ.
+fn two_contents(
+    tables: &Tables,
+    table: Table,
+    key: &[DataValue],
+    rows: [&[DataValue]; 2],
+) -> TransformError {
+    let describe = |column: &String, value: &DataValue| {
+        let text: String = match value {
+            DataValue::Uuid(id) => id.0.to_string(),
+            other => other.to_string().chars().take(200).collect(),
+        };
+        match name_of(tables, value) {
+            Some(name) => format!("{column} {text} (`{name}`)"),
+            None => format!("{column} {text}"),
+        }
+    };
+    let content = |row: &[DataValue]| {
+        let columns = table.vals.iter().enumerate();
+        columns
+            .filter(|(i, column)| *column == "name" || rows[0][*i] != rows[1][*i])
+            .map(|(i, column)| describe(column, &row[i]))
+            .join(", ")
+    };
+    let package = tables.get(CrateContextSchema::SCHEMA.relation);
+    let package = package.and_then(|(_, crates)| name_of(tables, crates.keys().next()?.first()?));
+    let keys = table.keys.iter().zip(key);
+    TransformError::TwoContents {
+        package: package.unwrap_or_default(),
+        key: keys
+            .map(|(column, value)| describe(column, value))
+            .join(", "),
+        contents: rows.map(content),
+        table: table.name,
+    }
+}
+
+/// The name of the item or package with this ID, if its row is there already.
+fn name_of(tables: &Tables, id: &DataValue) -> Option<String> {
+    tables.values().find_map(|(table, rows)| {
+        let name = table.vals.iter().position(|column| column == "name")?;
+        let vals = rows.get(std::slice::from_ref(id))?;
+        vals[name].get_str().map(str::to_string)
+    })
 }
 
 fn no_table(name: &str) -> TransformError {
@@ -730,5 +811,74 @@ mod tests {
         );
         refused(&|row| drop(row.insert("extra".into(), 1.into())), "extra");
         put("no_such_table", &|_| {}).expect_err("an unknown table");
+    }
+
+    #[test]
+    fn a_type_with_two_contents_is_refused() {
+        let rows = ParsedRows::new().expect("the tables of the schema");
+        let id = DataValue::Uuid(UuidWrapper(Uuid::nil()));
+        let row = |is_mutable: bool| {
+            BTreeMap::from([
+                ("type_id".to_string(), id.clone()),
+                ("lifetime".to_string(), DataValue::Null),
+                ("is_mutable".to_string(), DataValue::from(is_mutable)),
+                ("references_type".to_string(), id.clone()),
+            ])
+        };
+        let table = "reference_type";
+        rows.put_row(table, row(false)).expect("a new row");
+        rows.put_row(table, row(false)).expect("the same row again");
+        let error = rows.put_row(table, row(true)).expect_err("another content");
+        let error = error.to_string();
+        assert!(
+            error.contains(table) && error.contains("is_mutable"),
+            "{error}"
+        );
+        assert!(!error.contains("lifetime"), "{error}");
+    }
+
+    #[test]
+    fn two_items_with_one_key_are_named() {
+        let rows = ParsedRows::new().expect("the tables of the schema");
+        let [lamp, glow] = [1, 2].map(|id| DataValue::Uuid(UuidWrapper(Uuid::from_u128(id))));
+        let text = |text: &str| DataValue::from(text);
+        let put = |table: &str, row: &[(&str, DataValue)]| {
+            let row = row
+                .iter()
+                .map(|(column, value)| (column.to_string(), value.clone()));
+            rows.put_row(table, row.collect())
+        };
+        let context = CrateContextSchema::SCHEMA;
+        let package = [
+            (context.id(), lamp.clone()),
+            (context.name(), text("lamp")),
+            (context.version(), text("0.1.0")),
+            (context.namespace(), lamp.clone()),
+            (context.root_path(), text("/lamp")),
+            (context.files(), DataValue::List(Vec::new())),
+            (context.inputs_hash(), DataValue::Null),
+        ];
+        put(context.relation, &package).expect("the package");
+        let put_variant = |name: &str| {
+            let row = [
+                ("id", glow.clone()),
+                ("name", text(name)),
+                ("owner_id", lamp.clone()),
+                ("index", 0.into()),
+                ("discriminant", DataValue::Null),
+                ("docstring", DataValue::Null),
+                ("cfgs", DataValue::Null),
+            ];
+            put("variant", &row)
+        };
+        put_variant("Near").expect("a new row");
+        let error = put_variant("Far").expect_err("another content");
+        assert_eq!(
+            error.to_string(),
+            "package `lamp`: two items have one key in the table `variant`, \
+             id 00000000-0000-0000-0000-000000000002, owner_id 00000000-0000-0000-0000-000000000001 (`lamp`): \
+             one with name \"Near\", the other with name \"Far\". \
+             This is a fault in ploke; storing the package would lose one of them"
+        );
     }
 }
