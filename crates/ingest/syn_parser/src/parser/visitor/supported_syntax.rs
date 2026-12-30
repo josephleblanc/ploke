@@ -18,6 +18,15 @@ struct Check {
     error: Option<syn::Error>,
     conditions: Vec<Expression>,
     block_depth: usize,
+    has_type_calls: bool,
+}
+
+/// What a text is found to have.
+pub(super) struct Checked {
+    /// The `cfg` conditions on its items.
+    pub(super) conditions: Vec<Expression>,
+    /// Whether a macro call stands in the place of a type.
+    pub(super) has_type_calls: bool,
 }
 
 impl Check {
@@ -71,20 +80,31 @@ impl Check {
         }
     }
 
-    fn finish(self) -> Result<Vec<Expression>, syn::Error> {
-        self.error.map_or(Ok(self.conditions), Err)
+    fn finish(self) -> Result<Checked, syn::Error> {
+        let checked = Checked {
+            conditions: self.conditions,
+            has_type_calls: self.has_type_calls,
+        };
+        self.error.map_or(Ok(checked), Err)
     }
 }
 
-/// Checks a file parsed for edition 2018 or later. Returns the `cfg` conditions on its items.
-pub(super) fn check_file(file: &syn::File) -> Result<Vec<Expression>, syn::Error> {
+/// Checks a file parsed for edition 2018 or later.
+pub(super) fn check_file(file: &syn::File) -> Result<Checked, syn::Error> {
     let mut check = Check::default();
     syn::visit::Visit::visit_file(&mut check, file);
     check.finish()
 }
 
+/// Checks a type that a macro call made.
+pub(in crate::parser) fn check_type(ty: &syn::Type) -> Result<(), syn::Error> {
+    let mut check = Check::default();
+    syn::visit::Visit::visit_type(&mut check, ty);
+    check.finish().map(|_| ())
+}
+
 /// Checks a file parsed for edition 2015, including that it converts to `syn` 2.
-pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Vec<Expression>, syn::Error> {
+pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Checked, syn::Error> {
     let mut check = Check::default();
     syn1::visit::Visit::visit_file(&mut check, file);
     check.finish()
@@ -153,6 +173,7 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
 
     fn visit_type(&mut self, ty: &'ast syn::Type) {
         use syn::Type::*;
+        self.has_type_calls |= matches!(ty, Macro(_));
         match ty {
             Array(_) | BareFn(_) | Group(_) | ImplTrait(_) | Infer(_) | Macro(_) | Never(_)
             | Paren(_) | Path(_) | Ptr(_) | Reference(_) | Slice(_) | TraitObject(_) | Tuple(_) => {
@@ -212,6 +233,7 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
 
     fn visit_type(&mut self, ty: &'ast syn1::Type) {
         use syn1::Type::*;
+        self.has_type_calls |= matches!(ty, Macro(_));
         match ty {
             Array(_) | BareFn(_) | Group(_) | ImplTrait(_) | Infer(_) | Macro(_) | Never(_)
             | Paren(_) | Path(_) | Ptr(_) | Reference(_) | Slice(_) | TraitObject(_) | Tuple(_) => {
@@ -327,11 +349,14 @@ mod tests {
     fn only_conditions_on_items_are_returned() {
         let source = "#[cfg(on_item)]\npub fn f() {\n    #[cfg(in_body)]\n    let _x = 1;\n}\n";
         assert_eq!(
-            check_file(&syn::parse_file(source).unwrap()).unwrap().len(),
+            check_file(&syn::parse_file(source).unwrap())
+                .unwrap()
+                .conditions
+                .len(),
             1
         );
         let legacy = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap();
-        assert_eq!(legacy.len(), 1);
+        assert_eq!(legacy.conditions.len(), 1);
     }
 
     #[test]

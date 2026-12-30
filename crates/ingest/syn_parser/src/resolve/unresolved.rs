@@ -13,10 +13,11 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId, TraitRefId, TypeDefNode,
+        AnyTypeId, AsAnyNodeId, CallOutcome, CallPlace, GenericParamNodeId, GenericParamOwnerId,
+        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
+        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
+        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId,
+        TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -224,12 +225,15 @@ impl<'a> GraphIndex<'a> {
             .macro_calls()
             .iter()
             .filter(|call| matches!(call.outcome, CallOutcome::Gap(_)))
-            .filter_map(|call| match call.owner {
-                MacroCallOwner::Module(module) => Some(module),
-                // Only the block sees what is defined there.
-                MacroCallOwner::Impl(_)
-                | MacroCallOwner::Trait(_)
-                | MacroCallOwner::Initializer(_) => None,
+            .filter_map(|call| match call.place {
+                CallPlace::Items(MacroCallOwner::Module(module)) => Some(module),
+                // Only the block sees what is defined there, and a type defines nothing.
+                CallPlace::Items(
+                    MacroCallOwner::Impl(_)
+                    | MacroCallOwner::Trait(_)
+                    | MacroCallOwner::Initializer(_),
+                )
+                | CallPlace::Type { .. } => None,
             })
             .collect();
         let params_of_owner = params_of_owners(graph);

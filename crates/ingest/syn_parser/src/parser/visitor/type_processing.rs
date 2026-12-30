@@ -274,6 +274,9 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
             state.intern(ParenType { inner }).into()
         }
         Type::Macro(ty) => {
+            if let Some(made) = state.type_of_call(ty) {
+                return made;
+            }
             let shape = MacroType {
                 name: ty.mac.path.to_token_stream().to_string(),
                 tokens: ty.mac.tokens.to_string(),

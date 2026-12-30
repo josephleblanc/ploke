@@ -749,7 +749,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         let MacroCall {
             id,
             path,
-            owner,
+            place: made_place,
             span: place,
             cfgs,
             outer,
@@ -783,10 +783,19 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ];
             all.row("macro_gap", values);
         }
+        let (stands_for, owner, made) = match *made_place {
+            CallPlace::Items(owner) => ("Items", AnyNodeId::from(owner), DataValue::Null),
+            CallPlace::Type { owner, made } => {
+                let made = made.map_or(DataValue::Null, |id| id.to_cozo_uuid());
+                ("Type", owner.into(), made)
+            }
+        };
         let values = vec![
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
-            ("owner_id", node(*owner)),
+            ("place", string(stands_for)),
+            ("owner_id", node(owner)),
+            ("type_id", made),
             ("outer_id", outer.map_or(DataValue::Null, node)),
             ("macro_id", definition.map_or(DataValue::Null, node)),
             ("span", span(*place)),

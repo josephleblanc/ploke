@@ -29,13 +29,13 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand.
+/// A macro call where an item could stand, or in the place of a type of an item.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
     pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
-    pub owner: MacroCallOwner,
+    pub place: CallPlace,
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
     /// The call that made this one.
@@ -45,15 +45,55 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
-    /// What the call made, if some of it is not in the file.
+    /// What the call made: always for a type, and for items if some of it is not in the file.
     pub made_text: Option<String>,
     pub outcome: CallOutcome,
+}
+
+/// What a macro call stands for.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum CallPlace {
+    /// Items that belong to this.
+    Items(MacroCallOwner),
+    /// A type.
+    Type {
+        owner: TypeOwner,
+        /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
+        made: Option<OrdinaryTypeUseId>,
+    },
+}
+
+/// The narrowest item that has a type: not the field or the parameter.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeOwner {
+    Item(PrimaryNodeId),
+    /// A method, const or type of an impl or a trait.
+    AssocItem(AssociatedItemNodeId),
+}
+
+impl From<TypeOwner> for AnyNodeId {
+    fn from(owner: TypeOwner) -> Self {
+        match owner {
+            TypeOwner::Item(id) => id.into(),
+            TypeOwner::AssocItem(id) => id.into(),
+        }
+    }
+}
+
+impl MacroCall {
+    /// What the made items belong to, or the item that has the type.
+    pub fn owner(&self) -> AnyNodeId {
+        match self.place {
+            CallPlace::Items(owner) => owner.into(),
+            CallPlace::Type { owner, .. } => owner.into(),
+        }
+    }
 }
 
 /// What became of a macro call.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub enum CallOutcome {
-    /// The items that it makes are in the graph.
+    /// What it makes is in the graph.
     Expanded,
     Gap(CallGap),
     /// The items are those for the first `mod` line that leads to the file. For another one, of another
@@ -106,6 +146,7 @@ impl CallGap {
             Self::Definition(_) => "Definition",
             Self::Call(_) => "Call",
             Self::Items(_) => "Items",
+            Self::Type(_) => "Type",
             Self::TooDeep(_) => "TooDeep",
             Self::TooLarge(_) => "TooLarge",
         }
@@ -124,16 +165,17 @@ impl CallGap {
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
             Self::Procedural { package, name } => (Some(package.as_str()), Some(name.into())),
             Self::Unreadable { package, error } => (Some(package.as_str()), Some(error.into())),
-            Self::Definition(error) | Self::Call(error) | Self::Items(error) => {
-                (None, Some(error.into()))
-            }
+            Self::Definition(error)
+            | Self::Call(error)
+            | Self::Items(error)
+            | Self::Type(error) => (None, Some(error.into())),
             Self::TooDeep(limit) | Self::TooLarge(limit) => (None, Some(limit.to_string().into())),
         };
         GapDetail { package, detail }
     }
 }
 
-/// Why the items that a macro call makes are not in the graph.
+/// Why what a macro call makes is not in the graph.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CallGap {
     #[error("macro calls are not expanded in this build of ploke")]
@@ -165,6 +207,8 @@ pub enum CallGap {
     Call(String),
     #[error("what the macro makes is not a list of items: {0}")]
     Items(String),
+    #[error("what the macro makes is not a type: {0}")]
+    Type(String),
     #[error("more than {0} calls inside of each other")]
     TooDeep(usize),
     #[error("one call in the file makes more than {0} tokens")]

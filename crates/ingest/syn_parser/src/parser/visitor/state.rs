@@ -1,15 +1,16 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Entered, Entry, Home, Marks, RestatedItems, Site, Source, Step, Use,
+    Call, CallKind, Definition, Entered, Entry, Home, Marks, Reserved, RestatedItems, Site, Source,
+    Step, TypesOfCalls, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
-    MacroNodeId, PrimaryNodeId,
+    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, CallPlace, ItemSpan, MacroCall,
+    MacroCallOwner, MacroNodeId, PrimaryNodeId,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -63,6 +64,11 @@ pub struct VisitorState {
 
     /// The text that is visited.
     pub(crate) source: Source,
+    /// Where the piece that was parsed starts in it. The visitor counts from there.
+    pub(crate) text_start: usize,
+    pub(crate) types: TypesOfCalls,
+    /// For the item that is visited, see [`Self::repeatable_node_id`].
+    pub(crate) reserved: Option<Reserved>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
@@ -91,12 +97,29 @@ impl VisitorState {
         cfg_bytes: Option<&[u8]>,
     ) -> AnyNodeId {
         let first = self.generate_synthetic_node_id(name, kind, cfg_bytes);
+        if let Some(reserved) = self.reserved.take_if(|reserved| reserved.first == first) {
+            return reserved.id;
+        }
         let count = self.repeats.entry(first).or_insert(0);
         *count += 1;
         match *count - 1 {
             0 => first,
             number => self.generate_synthetic_node_id(&format!("{name}#{number}"), kind, cfg_bytes),
         }
+    }
+
+    /// Takes the ID that a repeatable item would get now, for when it is visited later.
+    pub(crate) fn reserve_node_id(
+        &mut self,
+        name: &str,
+        kind: ItemKind,
+        own_cfgs: Vec<String>,
+    ) -> Reserved {
+        let cfgs = [&self.current_scope_cfgs[..], &self.with_call_cfgs(own_cfgs)].concat();
+        let cfg_bytes = calculate_cfg_hash_bytes(&cfgs);
+        let first = self.generate_synthetic_node_id(name, kind, cfg_bytes.as_deref());
+        let id = self.repeatable_node_id(name, kind, cfg_bytes.as_deref());
+        Reserved { first, id }
     }
 
     pub(crate) fn new(
@@ -137,6 +160,9 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             source: Source::File(text),
+            text_start: 0,
+            types: TypesOfCalls::default(),
+            reserved: None,
             entries: Vec::new(),
             restated: RestatedItems::default(),
             blocks: 0,
@@ -146,8 +172,14 @@ impl VisitorState {
         }
     }
 
+    /// Bytes of the piece that was parsed as bytes of the whole text.
+    pub(crate) fn in_source(&self, range: Range<usize>) -> Range<usize> {
+        range.start + self.text_start..range.end + self.text_start
+    }
+
     /// Where the text of an item is, from its place in the text that is being visited.
     pub(crate) fn item_span(&mut self, range: Range<usize>) -> ItemSpan {
+        let range = self.in_source(range);
         match &self.source {
             Source::File(_) => ItemSpan::in_file(range),
             Source::Made(made) => self.restated.span_of(made, range),
@@ -168,7 +200,7 @@ impl VisitorState {
     /// part of the graph.
     pub(crate) fn record_macro_call(
         &mut self,
-        mut path: Vec<String>,
+        path: Vec<String>,
         own_cfgs: Vec<String>,
         range: Range<usize>,
         kind: CallKind,
@@ -185,15 +217,10 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
-        let home = match kind {
-            CallKind::Rules { path_start, .. } => self.crate_at(path_start),
-            CallKind::Attribute => None,
+        let (path, home) = match kind {
+            CallKind::Rules { path_start, .. } => self.macro_path(path, path_start),
+            CallKind::Attribute => (path, None),
         };
-        // The text has `crate` or the name of the crate for it.
-        if home.is_some() && path.len() > 1 {
-            path.retain(|name| !name.is_empty());
-            path[0] = "$crate".to_string();
-        }
         let id = self.macro_call_id(&path.join("::"), outer, &cfgs);
         let gap = match kind {
             CallKind::Rules { .. } => CallGap::TurnedOff,
@@ -208,10 +235,11 @@ impl VisitorState {
             self.entries.push(Entry::Call(Call {
                 index: self.code_graph.macro_calls.len(),
                 source: self.source.clone(),
-                range,
-                argument,
+                range: self.in_source(range),
+                argument: self.in_source(argument),
                 home,
                 in_extern_block,
+                is_type: false,
                 site: Site {
                     owner,
                     module_path: self.current_module_path.clone(),
@@ -225,7 +253,7 @@ impl VisitorState {
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
-            owner,
+            place: CallPlace::Items(owner),
             span,
             cfgs,
             outer,
@@ -234,6 +262,21 @@ impl VisitorState {
             made_text: None,
             outcome: CallOutcome::Gap(gap),
         });
+    }
+
+    /// The path of a macro that is called, and the crate that `$crate` means if the path starts with it there.
+    pub(crate) fn macro_path(
+        &self,
+        mut path: Vec<String>,
+        start: usize,
+    ) -> (Vec<String>, Option<Home>) {
+        let home = self.crate_at(start);
+        // The text has `crate` or the name of the crate for it.
+        if home.is_some() && path.len() > 1 {
+            path.retain(|name| !name.is_empty());
+            path[0] = "$crate".to_string();
+        }
+        (path, home)
     }
 
     /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
@@ -277,7 +320,7 @@ impl VisitorState {
             id,
             name,
             self.source.clone(),
-            rules,
+            self.in_source(rules),
             self.active_cfg.builds(cfgs),
             marks,
         ))));
@@ -304,11 +347,11 @@ impl VisitorState {
         }
     }
 
-    /// The crate that `$crate` means, if it stands at this byte of the text.
+    /// The crate that `$crate` means, if it stands at this byte of the piece that was parsed.
     pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         match &self.source {
             Source::File(_) => None,
-            Source::Made(made) => made.crate_at(byte),
+            Source::Made(made) => made.crate_at(byte + self.text_start),
         }
     }
 

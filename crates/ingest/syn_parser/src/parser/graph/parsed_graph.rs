@@ -746,9 +746,10 @@ impl ParsedCodeGraph {
             .chain(pruned_items.pruned_module_ids.iter().map(|id| id.as_any()))
             .collect();
 
-        self.graph
-            .macro_calls
-            .retain(|call| !pruned_item_ids.contains(&call.owner.into()));
+        self.graph.macro_calls.retain(|call| {
+            let is_pruned = |ids: &HashSet<AnyNodeId>| ids.contains(&call.owner());
+            !is_pruned(&pruned_item_ids) && !is_pruned(&pruned_items.pruned_item_ids)
+        });
         self.graph
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
