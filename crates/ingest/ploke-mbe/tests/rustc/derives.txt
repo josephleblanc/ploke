@@ -1,0 +1,1692 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2024 -Zunpretty=expanded derives.rs
+#![feature(prelude_import)]
+//! Items with derives that rustc accepts. `derives.txt` holds what it makes of them, and `../derives.rs` compares.
+//! `make.sh` has saved it.
+#![allow(unused, dead_code)]
+#![crate_type = "lib"]
+extern crate std;
+#[prelude_import]
+use std::prelude::rust_2024::*;
+
+use std::fmt::Debug;
+use std::marker::PhantomData;
+
+pub trait Tr {
+    type Item;
+    type Of<'a>;
+    const LEN: usize;
+}
+pub trait Sub<T: ?Sized> {}
+
+// ---- Kinds of items ----
+
+pub struct Unit;
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Unit { }
+#[automatically_derived]
+impl ::core::clone::Clone for Unit {
+    #[inline]
+    fn clone(&self) -> Self { *self }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Unit { }
+#[automatically_derived]
+impl ::core::fmt::Debug for Unit {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f, "Unit")
+    }
+}
+#[automatically_derived]
+impl ::core::default::Default for Unit {
+    #[inline]
+    fn default() -> Self { Unit {} }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Unit {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {}
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Unit { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Unit {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { true }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Unit { }
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Unit {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ordering::Equal)
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Unit {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        ::core::cmp::Ordering::Equal
+    }
+}
+
+pub struct EmptyBraces {}
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for EmptyBraces { }
+#[automatically_derived]
+impl ::core::clone::Clone for EmptyBraces {
+    #[inline]
+    fn clone(&self) -> Self { *self }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for EmptyBraces { }
+#[automatically_derived]
+impl ::core::fmt::Debug for EmptyBraces {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f, "EmptyBraces")
+    }
+}
+#[automatically_derived]
+impl ::core::default::Default for EmptyBraces {
+    #[inline]
+    fn default() -> Self { EmptyBraces {} }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for EmptyBraces {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {}
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for EmptyBraces { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for EmptyBraces {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { true }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for EmptyBraces { }
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for EmptyBraces {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for EmptyBraces {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        ::core::cmp::Ordering::Equal
+    }
+}
+
+struct Tuple(u8, pub u16);
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Tuple { }
+#[automatically_derived]
+impl ::core::clone::Clone for Tuple {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<u8>;
+        let _: ::core::clone::AssertParamIsClone<u16>;
+        *self
+    }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Tuple { }
+#[automatically_derived]
+impl ::core::fmt::Debug for Tuple {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "Tuple",
+            &self.0, &&self.1)
+    }
+}
+#[automatically_derived]
+impl ::core::default::Default for Tuple {
+    #[inline]
+    fn default() -> Self {
+        Tuple(::core::default::Default::default(),
+            ::core::default::Default::default())
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Tuple {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.0, state);
+        ::core::hash::Hash::hash(&self.1, state)
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Tuple { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Tuple {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.1 == other.1
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Tuple {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<u8>;
+        let _: ::core::cmp::AssertParamIsEq<u16>;
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Tuple {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Tuple {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        match ::core::cmp::Ord::cmp(&self.0, &other.0) {
+            ::core::cmp::Ordering::Equal =>
+                ::core::cmp::Ord::cmp(&self.1, &other.1),
+            cmp => cmp,
+        }
+    }
+}
+
+pub(crate) struct Named {
+    a: u8,
+    pub b: String,
+}
+#[automatically_derived]
+impl ::core::clone::Clone for Named {
+    #[inline]
+    fn clone(&self) -> Self {
+        Named {
+            a: ::core::clone::Clone::clone(&self.a),
+            b: ::core::clone::Clone::clone(&self.b),
+        }
+    }
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for Named {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "Named a b",
+            &self.a, &&self.b)
+    }
+}
+#[automatically_derived]
+impl ::core::default::Default for Named {
+    #[inline]
+    fn default() -> Self {
+        Named {
+            a: ::core::default::Default::default(),
+            b: ::core::default::Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Named {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.a, state);
+        ::core::hash::Hash::hash(&self.b, state)
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Named { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Named {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.a == other.a && self.b == other.b
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Named {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<u8>;
+        let _: ::core::cmp::AssertParamIsEq<String>;
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Named {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Named {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        match ::core::cmp::Ord::cmp(&self.a, &other.a) {
+            ::core::cmp::Ordering::Equal =>
+                ::core::cmp::Ord::cmp(&self.b, &other.b),
+            cmp => cmp,
+        }
+    }
+}
+
+enum Fieldless { A, B = 7, }
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Fieldless { }
+#[automatically_derived]
+impl ::core::clone::Clone for Fieldless {
+    #[inline]
+    fn clone(&self) -> Self { *self }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Fieldless { }
+#[automatically_derived]
+impl ::core::fmt::Debug for Fieldless {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f,
+            match self { Fieldless::A => "A", Fieldless::B => "B", })
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Fieldless {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&::core::intrinsics::discriminant_value(self),
+            state)
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Fieldless { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Fieldless {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::intrinsics::discriminant_value(self) ==
+            ::core::intrinsics::discriminant_value(other)
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Fieldless { }
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Fieldless {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Fieldless {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        ::core::cmp::Ord::cmp(&::core::intrinsics::discriminant_value(self),
+            &::core::intrinsics::discriminant_value(other))
+    }
+}
+
+enum Mixed {
+    A,
+    B(u8, String),
+    C {
+        x: Vec<u8>,
+    },
+}
+#[automatically_derived]
+impl ::core::clone::Clone for Mixed {
+    #[inline]
+    fn clone(&self) -> Self {
+        match self {
+            Self::A => Mixed::A,
+            Self::B(__self_0, __self_1) =>
+                Mixed::B(::core::clone::Clone::clone(__self_0),
+                    ::core::clone::Clone::clone(__self_1)),
+            Self::C { x: __self_0 } =>
+                Mixed::C { x: ::core::clone::Clone::clone(__self_0) },
+        }
+    }
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for Mixed {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        match self {
+            Self::A => ::core::fmt::Formatter::write_str(f, "A"),
+            Self::B(__self_0, __self_1) =>
+                ::core::fmt::Formatter::debug_struct_field2_finish(f, "B",
+                    __self_0, &__self_1),
+            Self::C { x: __self_0 } =>
+                ::core::fmt::Formatter::debug_struct_field1_finish(f, "C x",
+                    &__self_0),
+        }
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Mixed {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&::core::intrinsics::discriminant_value(self),
+            state);
+        match self {
+            Self::B(__self_0, __self_1) => {
+                ::core::hash::Hash::hash(__self_0, state);
+                ::core::hash::Hash::hash(__self_1, state)
+            }
+            Self::C { x: __self_0 } =>
+                ::core::hash::Hash::hash(__self_0, state),
+            _ => {}
+        }
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Mixed { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Mixed {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::intrinsics::discriminant_value(self) ==
+                ::core::intrinsics::discriminant_value(other) &&
+            match (self, other) {
+                (Self::B(__self_0, __self_1), Self::B(__arg1_0, __arg1_1)) =>
+                    __self_0 == __arg1_0 && __self_1 == __arg1_1,
+                (Self::C { x: __self_0 }, Self::C { x: __arg1_0 }) =>
+                    __self_0 == __arg1_0,
+                _ => true,
+            }
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Mixed {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<u8>;
+        let _: ::core::cmp::AssertParamIsEq<String>;
+        let _: ::core::cmp::AssertParamIsEq<Vec<u8>>;
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Mixed {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Mixed {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        match (self, other) {
+            (Self::B(__self_0, __self_1), Self::B(__arg1_0, __arg1_1)) =>
+                match ::core::cmp::Ord::cmp(__self_0, __arg1_0) {
+                    ::core::cmp::Ordering::Equal =>
+                        ::core::cmp::Ord::cmp(__self_1, __arg1_1),
+                    cmp => cmp,
+                },
+            (Self::C { x: __self_0 }, Self::C { x: __arg1_0 }) =>
+                ::core::cmp::Ord::cmp(__self_0, __arg1_0),
+            _ =>
+                ::core::cmp::Ord::cmp(&::core::intrinsics::discriminant_value(self),
+                    &::core::intrinsics::discriminant_value(other)),
+        }
+    }
+}
+
+enum Never {}
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Never { }
+#[automatically_derived]
+impl ::core::clone::Clone for Never {
+    #[inline]
+    fn clone(&self) -> Self { *self }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Never { }
+#[automatically_derived]
+impl ::core::fmt::Debug for Never {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        match *self {}
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Never {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        match *self {}
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Never { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Never {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { match *self {} }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Never { }
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Never {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        match *self {}
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Never {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering { match *self {} }
+}
+
+union Bits {
+    a: u32,
+    b: [u8; 4],
+}
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Bits { }
+#[automatically_derived]
+impl ::core::clone::Clone for Bits {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsCopy<Self>;
+        *self
+    }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Bits { }
+#[automatically_derived]
+impl ::core::cmp::Eq for Bits {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<u32>;
+        let _: ::core::cmp::AssertParamIsEq<[u8; 4]>;
+    }
+}
+impl PartialEq for Bits {
+    fn eq(&self, other: &Self) -> bool { false }
+}
+
+union GenericUnion<T: Tr + Copy, const N : usize> where T::Item: Copy {
+    a: T,
+    b: [T::Item; N],
+}
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl<T: ::core::marker::Copy + ::core::clone::TrivialClone + Tr + Copy,
+    const N : usize> ::core::clone::TrivialClone for GenericUnion<T, N> where
+    T::Item: Copy, T::Item: ::core::marker::Copy + ::core::clone::TrivialClone
+    {
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + ::core::clone::Clone + Tr + Copy, const N :
+    usize> ::core::clone::Clone for GenericUnion<T, N> where T::Item: Copy,
+    T::Item: ::core::marker::Copy + ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsCopy<Self>;
+        *self
+    }
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + Tr + Copy, const N : usize>
+    ::core::marker::Copy for GenericUnion<T, N> where T::Item: Copy,
+    T::Item: ::core::marker::Copy {
+}
+
+// ---- Parameters ----
+
+struct OneType<T>(T);
+#[automatically_derived]
+impl<T: ::core::clone::Clone> ::core::clone::Clone for OneType<T> {
+    #[inline]
+    fn clone(&self) -> Self { OneType(::core::clone::Clone::clone(&self.0)) }
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy> ::core::marker::Copy for OneType<T> { }
+#[automatically_derived]
+impl<T: ::core::fmt::Debug> ::core::fmt::Debug for OneType<T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "OneType",
+            &&self.0)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::default::Default> ::core::default::Default for OneType<T> {
+    #[inline]
+    fn default() -> Self { OneType(::core::default::Default::default()) }
+}
+#[automatically_derived]
+impl<T: ::core::hash::Hash> ::core::hash::Hash for OneType<T> {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.0, state)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq> ::core::marker::StructuralPartialEq for
+    OneType<T> {
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq> ::core::cmp::PartialEq for OneType<T> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Eq> ::core::cmp::Eq for OneType<T> {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) { let _: ::core::cmp::AssertParamIsEq<T>; }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialOrd> ::core::cmp::PartialOrd for OneType<T> {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::cmp::PartialOrd::partial_cmp(&self.0, &other.0)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Ord> ::core::cmp::Ord for OneType<T> {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        ::core::cmp::Ord::cmp(&self.0, &other.0)
+    }
+}
+
+struct Everything<'a, 'b: 'a, 'c: 'a + 'b, T: Debug + 'a, U: ?Sized, const N :
+    usize, const B : bool>(&'a [T; N], &'b str, &'c (), Box<U>);
+#[automatically_derived]
+impl<'a, 'b: 'a, 'c: 'a + 'b, T: ::core::clone::Clone + Debug + 'a,
+    U: ::core::clone::Clone + ?Sized, const N : usize, const B : bool>
+    ::core::clone::Clone for Everything<'a, 'b, 'c, T, U, N, B> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Everything(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2),
+            ::core::clone::Clone::clone(&self.3))
+    }
+}
+#[automatically_derived]
+impl<'a, 'b: 'a, 'c: 'a + 'b, T: ::core::fmt::Debug + Debug + 'a,
+    U: ::core::fmt::Debug + ?Sized, const N : usize, const B : bool>
+    ::core::fmt::Debug for Everything<'a, 'b, 'c, T, U, N, B> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field4_finish(f, "Everything",
+            &self.0, &self.1, &self.2, &&self.3)
+    }
+}
+#[automatically_derived]
+impl<'a, 'b: 'a, 'c: 'a + 'b, T: ::core::cmp::PartialEq + Debug + 'a,
+    U: ::core::cmp::PartialEq + ?Sized, const N : usize, const B : bool>
+    ::core::marker::StructuralPartialEq for Everything<'a, 'b, 'c, T, U, N, B>
+    {
+}
+#[automatically_derived]
+impl<'a, 'b: 'a, 'c: 'a + 'b, T: ::core::cmp::PartialEq + Debug + 'a,
+    U: ::core::cmp::PartialEq + ?Sized, const N : usize, const B : bool>
+    ::core::cmp::PartialEq for Everything<'a, 'b, 'c, T, U, N, B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.2 == other.2 && self.0 == other.0 && self.1 == other.1 &&
+            self.3 == other.3
+    }
+}
+
+struct Defaults<T = u8, U: Default = Vec<T>, const N : usize = 3> {
+    t: T,
+    u: U,
+}
+#[automatically_derived]
+impl<T: ::core::clone::Clone, U: ::core::clone::Clone + Default, const N :
+    usize> ::core::clone::Clone for Defaults<T, U, N> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Defaults {
+            t: ::core::clone::Clone::clone(&self.t),
+            u: ::core::clone::Clone::clone(&self.u),
+        }
+    }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug, U: ::core::fmt::Debug + Default, const N : usize>
+    ::core::fmt::Debug for Defaults<T, U, N> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "Defaults t u",
+            &self.t, &&self.u)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::default::Default, U: ::core::default::Default + Default, const
+    N : usize> ::core::default::Default for Defaults<T, U, N> {
+    #[inline]
+    fn default() -> Self {
+        Defaults {
+            t: ::core::default::Default::default(),
+            u: ::core::default::Default::default(),
+        }
+    }
+}
+
+struct Trailing<'a, T: Debug + 'a, U>(&'a T, PhantomData<U>);
+#[automatically_derived]
+impl<'a, T: ::core::clone::Clone + Debug + 'a, U: ::core::clone::Clone>
+    ::core::clone::Clone for Trailing<'a, T, U> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Trailing(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+
+struct EmptyList(u8);
+#[automatically_derived]
+impl ::core::clone::Clone for EmptyList {
+    #[inline]
+    fn clone(&self) -> Self {
+        EmptyList(::core::clone::Clone::clone(&self.0))
+    }
+}
+
+struct OnlyConst<const N : usize>([u8; N]);
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl<const N : usize> ::core::clone::TrivialClone for OnlyConst<N> { }
+#[automatically_derived]
+impl<const N : usize> ::core::clone::Clone for OnlyConst<N> {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<[u8; N]>;
+        *self
+    }
+}
+#[automatically_derived]
+impl<const N : usize> ::core::marker::Copy for OnlyConst<N> { }
+
+struct OnlyLifetime<'a>(&'a u8);
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl<'a> ::core::clone::TrivialClone for OnlyLifetime<'a> { }
+#[automatically_derived]
+impl<'a> ::core::clone::Clone for OnlyLifetime<'a> {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<&'a u8>;
+        *self
+    }
+}
+#[automatically_derived]
+impl<'a> ::core::marker::Copy for OnlyLifetime<'a> { }
+
+struct HigherRanked<F: for<'x> Fn(&'x u8) -> &'x u8, G>(F, G) where
+    G: for<'y> Fn(&'y u8);
+#[automatically_derived]
+impl<F: ::core::fmt::Debug + for<'x> Fn(&'x u8) -> &'x u8,
+    G: ::core::fmt::Debug> ::core::fmt::Debug for HigherRanked<F, G> where
+    G: for<'y> Fn(&'y u8) {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "HigherRanked",
+            &self.0, &&self.1)
+    }
+}
+
+struct RawName<r#type>(r#type, Vec<r#type>);
+#[automatically_derived]
+impl<r#type: ::core::clone::Clone> ::core::clone::Clone for RawName<r#type> {
+    #[inline]
+    fn clone(&self) -> Self {
+        RawName(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+#[automatically_derived]
+impl<r#type: ::core::cmp::PartialEq> ::core::marker::StructuralPartialEq for
+    RawName<r#type> {
+}
+#[automatically_derived]
+impl<r#type: ::core::cmp::PartialEq> ::core::cmp::PartialEq for
+    RawName<r#type> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.1 == other.1
+    }
+}
+
+struct RawProjection<T: Tr>(T::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for RawProjection<T>
+    where T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        RawProjection(::core::clone::Clone::clone(&self.0))
+    }
+}
+
+// ---- Predicates ----
+
+struct Where<'a, T, U> where T: Debug + ?Sized, 'a: 'static, Vec<U>: Debug,
+    U: 'a, for<'x> &'x U: PartialEq<&'x U> {
+    t: &'a T,
+    u: U,
+}
+#[automatically_derived]
+impl<'a, T: ::core::clone::Clone, U: ::core::clone::Clone>
+    ::core::clone::Clone for Where<'a, T, U> where T: Debug + ?Sized,
+    'a: 'static, Vec<U>: Debug, U: 'a, for<'x> &'x U: PartialEq<&'x U> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Where {
+            t: ::core::clone::Clone::clone(&self.t),
+            u: ::core::clone::Clone::clone(&self.u),
+        }
+    }
+}
+#[automatically_derived]
+impl<'a, T: ::core::cmp::PartialEq, U: ::core::cmp::PartialEq>
+    ::core::marker::StructuralPartialEq for Where<'a, T, U> where T: Debug +
+    ?Sized, 'a: 'static, Vec<U>: Debug, U: 'a, for<'x> &'x U: PartialEq<&'x U>
+    {
+}
+#[automatically_derived]
+impl<'a, T: ::core::cmp::PartialEq, U: ::core::cmp::PartialEq>
+    ::core::cmp::PartialEq for Where<'a, T, U> where T: Debug + ?Sized,
+    'a: 'static, Vec<U>: Debug, U: 'a, for<'x> &'x U: PartialEq<&'x U> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.t == other.t && self.u == other.u
+    }
+}
+#[automatically_derived]
+impl<'a, T: ::core::hash::Hash, U: ::core::hash::Hash> ::core::hash::Hash for
+    Where<'a, T, U> where T: Debug + ?Sized, 'a: 'static, Vec<U>: Debug,
+    U: 'a, for<'x> &'x U: PartialEq<&'x U> {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.t, state);
+        ::core::hash::Hash::hash(&self.u, state)
+    }
+}
+
+struct EmptyWhere<T>(T) where ;
+#[automatically_derived]
+impl<T: ::core::clone::Clone> ::core::clone::Clone for EmptyWhere<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        EmptyWhere(::core::clone::Clone::clone(&self.0))
+    }
+}
+
+// ---- Fields that name a type of a parameter ----
+
+struct Projection<T: Tr>(T::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for Projection<T>
+    where T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        Projection(::core::clone::Clone::clone(&self.0))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + Tr> ::core::marker::Copy for Projection<T>
+    where T::Item: ::core::marker::Copy {
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr> ::core::fmt::Debug for Projection<T> where
+    T::Item: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "Projection",
+            &&self.0)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::default::Default + Tr> ::core::default::Default for
+    Projection<T> where T::Item: ::core::default::Default {
+    #[inline]
+    fn default() -> Self { Projection(::core::default::Default::default()) }
+}
+#[automatically_derived]
+impl<T: ::core::hash::Hash + Tr> ::core::hash::Hash for Projection<T> where
+    T::Item: ::core::hash::Hash {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.0, state)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr> ::core::marker::StructuralPartialEq for
+    Projection<T> where T::Item: ::core::cmp::PartialEq {
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr> ::core::cmp::PartialEq for Projection<T>
+    where T::Item: ::core::cmp::PartialEq {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Eq + Tr> ::core::cmp::Eq for Projection<T> where
+    T::Item: ::core::cmp::Eq {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<T::Item>;
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialOrd + Tr> ::core::cmp::PartialOrd for
+    Projection<T> where T::Item: ::core::cmp::PartialOrd {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::cmp::PartialOrd::partial_cmp(&self.0, &other.0)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Ord + Tr> ::core::cmp::Ord for Projection<T> where
+    T::Item: ::core::cmp::Ord {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        ::core::cmp::Ord::cmp(&self.0, &other.0)
+    }
+}
+
+struct Twice<T: Tr>(T::Item, Vec<T::Item>, Option<(T::Item, u8)>);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for Twice<T> where
+    T::Item: ::core::clone::Clone, T::Item: ::core::clone::Clone,
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        Twice(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr> ::core::fmt::Debug for Twice<T> where
+    T::Item: ::core::fmt::Debug, T::Item: ::core::fmt::Debug,
+    T::Item: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field3_finish(f, "Twice",
+            &self.0, &self.1, &&self.2)
+    }
+}
+
+/// No bound for this one.
+struct Qualified<T: Tr<Item = u8>>(<T as Tr>::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr<Item = u8>> ::core::clone::Clone for
+    Qualified<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Qualified(::core::clone::Clone::clone(&self.0))
+    }
+}
+
+struct QualifiedInside<T: Tr,
+    U: Tr<Item = u8>>(<U as Tr>::Item, Vec<<T as Tr>::Item>, T::Item) where
+    T::Item: Clone;
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr, U: ::core::clone::Clone + Tr<Item = u8>>
+    ::core::clone::Clone for QualifiedInside<T, U> where T::Item: Clone,
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        QualifiedInside(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2))
+    }
+}
+
+/// A trait that is named like the parameter.
+struct Confused<Tr: self::Tr<Item =
+    u8>>(<Tr as self::Tr>::Item, PhantomData<Tr>);
+#[automatically_derived]
+impl<Tr: ::core::clone::Clone + self::Tr<Item = u8>> ::core::clone::Clone for
+    Confused<Tr> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Confused(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+
+struct OfPointer<T: Tr>(for<'a> fn(&'a u8, T::Of<'a>),
+    fn(T::Item) -> T::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for OfPointer<T> where
+    for<'a> T::Of<'a>: ::core::clone::Clone, T::Item: ::core::clone::Clone,
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        OfPointer(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr> ::core::fmt::Debug for OfPointer<T> where
+    for<'a> T::Of<'a>: ::core::fmt::Debug, T::Item: ::core::fmt::Debug,
+    T::Item: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "OfPointer",
+            &self.0, &&self.1)
+    }
+}
+
+struct Nested<T: Tr>(for<'a> fn(&'a u8,
+        for<'b> fn(T::Of<'a>, &'b T::Of<'b>)));
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr> ::core::fmt::Debug for Nested<T> where
+    for<'a, 'b> T::Of<'a>: ::core::fmt::Debug,
+    for<'a, 'b> T::Of<'b>: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "Nested",
+            &&self.0)
+    }
+}
+
+struct Opaque<T: ?Sized>(PhantomData<T>);
+impl<T: ?Sized> Clone for Opaque<T> {
+    fn clone(&self) -> Self {
+
+
+
+
+
+
+        // ---- `#[default]` ----
+
+
+
+        // ---- `packed` ----
+
+
+
+
+
+        // ---- Which derives an item has ----
+
+
+
+
+
+
+
+
+        // ---- Conditions ----
+
+
+
+        // ---- Attributes ----
+
+
+        // ---- Items that macros make ----
+
+
+
+
+        ::core::panicking::todo_default_msg()
+    }
+}
+struct OfObject<T: Tr>(Opaque<dyn for<'a> Sub<T::Of<'a>>>,
+    Opaque<dyn Sub<T::Item>>);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for OfObject<T> where
+    for<'a> T::Of<'a>: ::core::clone::Clone, T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        OfObject(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+struct InParens<T: Tr>((T::Item), (Vec<(T::Item)>));
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for InParens<T> where
+    T::Item: ::core::clone::Clone, T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        InParens(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+struct InArray<T: Tr<Item =
+    u8>>([u8; { std::mem::size_of::<u8>() }], [T::Item; 2], T);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr<Item = u8>> ::core::clone::Clone for
+    InArray<T> where T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        InArray(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2))
+    }
+}
+enum OfVariants<T: Tr, U> {
+    A(T::Item),
+    B {
+        x: U,
+        y: Box<T::Item>,
+    },
+    C,
+}
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr, U: ::core::clone::Clone>
+    ::core::clone::Clone for OfVariants<T, U> where
+    T::Item: ::core::clone::Clone, T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        match self {
+            Self::A(__self_0) =>
+                OfVariants::A(::core::clone::Clone::clone(__self_0)),
+            Self::B { x: __self_0, y: __self_1 } =>
+                OfVariants::B {
+                    x: ::core::clone::Clone::clone(__self_0),
+                    y: ::core::clone::Clone::clone(__self_1),
+                },
+            Self::C => OfVariants::C,
+        }
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr, U: ::core::cmp::PartialEq>
+    ::core::marker::StructuralPartialEq for OfVariants<T, U> where
+    T::Item: ::core::cmp::PartialEq, T::Item: ::core::cmp::PartialEq {
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr, U: ::core::cmp::PartialEq>
+    ::core::cmp::PartialEq for OfVariants<T, U> where
+    T::Item: ::core::cmp::PartialEq, T::Item: ::core::cmp::PartialEq {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::intrinsics::discriminant_value(self) ==
+                ::core::intrinsics::discriminant_value(other) &&
+            match (self, other) {
+                (Self::A(__self_0), Self::A(__arg1_0)) =>
+                    __self_0 == __arg1_0,
+                (Self::B { x: __self_0, y: __self_1 }, Self::B {
+                    x: __arg1_0, y: __arg1_1 }) =>
+                    __self_0 == __arg1_0 && __self_1 == __arg1_1,
+                _ => true,
+            }
+    }
+}
+/// The first name is no parameter here.
+struct Outside<T: Tr>(PhantomData<crate::Unit>, T::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for Outside<T> where
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        Outside(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+/// The first field begins with the package, not with the parameter.
+struct Rooted<std>(::std::vec::Vec<std>);
+#[automatically_derived]
+impl<std: ::core::clone::Clone> ::core::clone::Clone for Rooted<std> {
+    #[inline]
+    fn clone(&self) -> Self { Rooted(::core::clone::Clone::clone(&self.0)) }
+}
+enum Pick {
+    A(u8),
+
+    #[default]
+    B,
+}
+#[automatically_derived]
+impl ::core::default::Default for Pick {
+    #[inline]
+    fn default() -> Self { Self::B }
+}
+enum PickGeneric<T: Tr, U: Debug> {
+
+    #[default]
+    None,
+    Some(T::Item, U),
+}
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr, U: ::core::clone::Clone + Debug>
+    ::core::clone::Clone for PickGeneric<T, U> where
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        match self {
+            Self::None => PickGeneric::None,
+            Self::Some(__self_0, __self_1) =>
+                PickGeneric::Some(::core::clone::Clone::clone(__self_0),
+                    ::core::clone::Clone::clone(__self_1)),
+        }
+    }
+}
+#[automatically_derived]
+impl<T: Tr, U: Debug> ::core::default::Default for PickGeneric<T, U> {
+    #[inline]
+    fn default() -> Self { Self::None }
+}
+#[repr(C, packed)]
+struct Packed(u8, u32);
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for Packed { }
+#[automatically_derived]
+impl ::core::clone::Clone for Packed {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<u8>;
+        let _: ::core::clone::AssertParamIsClone<u32>;
+        *self
+    }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for Packed { }
+#[automatically_derived]
+impl ::core::fmt::Debug for Packed {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "Packed",
+            &{ self.0 }, &&{ self.1 })
+    }
+}
+#[automatically_derived]
+impl ::core::default::Default for Packed {
+    #[inline]
+    fn default() -> Self {
+        Packed(::core::default::Default::default(),
+            ::core::default::Default::default())
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Packed {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&{ self.0 }, state);
+        ::core::hash::Hash::hash(&{ self.1 }, state)
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for Packed { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for Packed {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ({ self.0 }) == ({ other.0 }) && ({ self.1 }) == ({ other.1 })
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for Packed {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<u8>;
+        let _: ::core::cmp::AssertParamIsEq<u32>;
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::PartialOrd for Packed {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
+    }
+}
+#[automatically_derived]
+impl ::core::cmp::Ord for Packed {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        match ::core::cmp::Ord::cmp(&{ self.0 }, &{ other.0 }) {
+            ::core::cmp::Ordering::Equal =>
+                ::core::cmp::Ord::cmp(&{ self.1 }, &{ other.1 }),
+            cmp => cmp,
+        }
+    }
+}
+#[repr(packed(2))]
+struct PackedGeneric<T: Debug, U: Tr>(T, U::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + ::core::marker::Copy + Debug,
+    U: ::core::clone::Clone + ::core::marker::Copy + Tr> ::core::clone::Clone
+    for PackedGeneric<T, U> where U::Item: ::core::clone::Clone +
+    ::core::marker::Copy {
+    #[inline]
+    fn clone(&self) -> Self {
+        PackedGeneric(::core::clone::Clone::clone(&{ self.0 }),
+            ::core::clone::Clone::clone(&{ self.1 }))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + Debug, U: ::core::marker::Copy + Tr>
+    ::core::marker::Copy for PackedGeneric<T, U> where
+    U::Item: ::core::marker::Copy {
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + ::core::marker::Copy + Debug,
+    U: ::core::fmt::Debug + ::core::marker::Copy + Tr> ::core::fmt::Debug for
+    PackedGeneric<T, U> where U::Item: ::core::fmt::Debug +
+    ::core::marker::Copy {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f, "PackedGeneric",
+            &{ self.0 }, &&{ self.1 })
+    }
+}
+#[automatically_derived]
+impl<T: ::core::default::Default + Debug, U: ::core::default::Default + Tr>
+    ::core::default::Default for PackedGeneric<T, U> where
+    U::Item: ::core::default::Default {
+    #[inline]
+    fn default() -> Self {
+        PackedGeneric(::core::default::Default::default(),
+            ::core::default::Default::default())
+    }
+}
+#[automatically_derived]
+impl<T: ::core::hash::Hash + ::core::marker::Copy + Debug,
+    U: ::core::hash::Hash + ::core::marker::Copy + Tr> ::core::hash::Hash for
+    PackedGeneric<T, U> where U::Item: ::core::hash::Hash +
+    ::core::marker::Copy {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&{ self.0 }, state);
+        ::core::hash::Hash::hash(&{ self.1 }, state)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Debug, U: ::core::cmp::PartialEq + Tr>
+    ::core::marker::StructuralPartialEq for PackedGeneric<T, U> where
+    U::Item: ::core::cmp::PartialEq {
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + ::core::marker::Copy + Debug,
+    U: ::core::cmp::PartialEq + ::core::marker::Copy + Tr>
+    ::core::cmp::PartialEq for PackedGeneric<T, U> where
+    U::Item: ::core::cmp::PartialEq + ::core::marker::Copy {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ({ self.0 }) == ({ other.0 }) && ({ self.1 }) == ({ other.1 })
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Eq + ::core::marker::Copy + Debug, U: ::core::cmp::Eq +
+    ::core::marker::Copy + Tr> ::core::cmp::Eq for PackedGeneric<T, U> where
+    U::Item: ::core::cmp::Eq + ::core::marker::Copy {
+    #[inline]
+    #[doc(hidden)]
+    #[coverage(off)]
+    fn assert_fields_are_eq(&self) {
+        let _: ::core::cmp::AssertParamIsEq<T>;
+        let _: ::core::cmp::AssertParamIsEq<U::Item>;
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialOrd + ::core::marker::Copy + Debug,
+    U: ::core::cmp::PartialOrd + ::core::marker::Copy + Tr>
+    ::core::cmp::PartialOrd for PackedGeneric<T, U> where
+    U::Item: ::core::cmp::PartialOrd + ::core::marker::Copy {
+    #[inline]
+    fn partial_cmp(&self, other: &Self)
+        -> ::core::option::Option<::core::cmp::Ordering> {
+        match ::core::cmp::PartialOrd::partial_cmp(&{ self.0 }, &{ other.0 })
+            {
+            ::core::option::Option::Some(::core::cmp::Ordering::Equal) =>
+                ::core::cmp::PartialOrd::partial_cmp(&{ self.1 },
+                    &{ other.1 }),
+            cmp => cmp,
+        }
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::Ord + ::core::marker::Copy + Debug, U: ::core::cmp::Ord +
+    ::core::marker::Copy + Tr> ::core::cmp::Ord for PackedGeneric<T, U> where
+    U::Item: ::core::cmp::Ord + ::core::marker::Copy {
+    #[inline]
+    fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
+        match ::core::cmp::Ord::cmp(&{ self.0 }, &{ other.0 }) {
+            ::core::cmp::Ordering::Equal =>
+                ::core::cmp::Ord::cmp(&{ self.1 }, &{ other.1 }),
+            cmp => cmp,
+        }
+    }
+}
+#[repr(C, align(8))]
+struct Aligned<T>(T);
+#[automatically_derived]
+impl<T: ::core::clone::Clone> ::core::clone::Clone for Aligned<T> {
+    #[inline]
+    fn clone(&self) -> Self { Aligned(::core::clone::Clone::clone(&self.0)) }
+}
+#[repr(packed)]
+union PackedUnion<T: Copy> {
+    a: T,
+}
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl<T: ::core::marker::Copy + ::core::clone::TrivialClone +
+    ::core::marker::Copy + Copy> ::core::clone::TrivialClone for
+    PackedUnion<T> {
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + ::core::clone::Clone + ::core::marker::Copy +
+    Copy> ::core::clone::Clone for PackedUnion<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsCopy<Self>;
+        *self
+    }
+}
+#[automatically_derived]
+impl<T: ::core::marker::Copy + Copy> ::core::marker::Copy for PackedUnion<T> {
+}
+struct CopyLater(u8);
+#[automatically_derived]
+impl ::core::marker::Copy for CopyLater { }
+#[automatically_derived]
+impl ::core::clone::Clone for CopyLater {
+    #[inline]
+    fn clone(&self) -> Self {
+        CopyLater(::core::clone::Clone::clone(&self.0))
+    }
+}
+struct CopyBefore(u8);
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for CopyBefore { }
+#[automatically_derived]
+impl ::core::clone::Clone for CopyBefore {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<u8>;
+        *self
+    }
+}
+#[automatically_derived]
+impl ::core::marker::Copy for CopyBefore { }
+struct CopyFirst(u8);
+#[automatically_derived]
+impl ::core::marker::Copy for CopyFirst { }
+#[automatically_derived]
+#[doc(hidden)]
+unsafe impl ::core::clone::TrivialClone for CopyFirst { }
+#[automatically_derived]
+impl ::core::clone::Clone for CopyFirst {
+    #[inline]
+    fn clone(&self) -> Self {
+        let _: ::core::clone::AssertParamIsClone<u8>;
+        *self
+    }
+}
+struct CopyByHand(u8);
+#[automatically_derived]
+impl ::core::clone::Clone for CopyByHand {
+    #[inline]
+    fn clone(&self) -> Self {
+        CopyByHand(::core::clone::Clone::clone(&self.0))
+    }
+}
+impl Copy for CopyByHand {}
+struct Nothing;
+struct Paths(u8);
+#[automatically_derived]
+impl ::core::clone::Clone for Paths {
+    #[inline]
+    fn clone(&self) -> Self { Paths(::core::clone::Clone::clone(&self.0)) }
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for Paths {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "Paths",
+            &&self.0)
+    }
+}
+#[automatically_derived]
+impl ::core::hash::Hash for Paths {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&self.0, state)
+    }
+}
+struct DeriveByPath(u8);
+#[automatically_derived]
+impl ::core::clone::Clone for DeriveByPath {
+    #[inline]
+    fn clone(&self) -> Self {
+        DeriveByPath(::core::clone::Clone::clone(&self.0))
+    }
+}
+#[repr(packed)]
+struct Conditional<T: Tr<Item = u8> + Copy> where T::Item: Copy {
+    here: T::Item,
+    t: T,
+}
+#[automatically_derived]
+impl<T: ::core::hash::Hash + ::core::marker::Copy + Tr<Item = u8> + Copy>
+    ::core::hash::Hash for Conditional<T> where T::Item: Copy,
+    T::Item: ::core::hash::Hash + ::core::marker::Copy {
+    #[inline]
+    fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) {
+        ::core::hash::Hash::hash(&{ self.here }, state);
+        ::core::hash::Hash::hash(&{ self.t }, state)
+    }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + ::core::marker::Copy + Tr<Item = u8> + Copy>
+    ::core::fmt::Debug for Conditional<T> where T::Item: Copy,
+    T::Item: ::core::fmt::Debug + ::core::marker::Copy {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field2_finish(f,
+            "Conditional here t", &{ self.here }, &&{ self.t })
+    }
+}
+#[automatically_derived]
+impl<T: ::core::clone::Clone + ::core::marker::Copy + Tr<Item = u8> + Copy>
+    ::core::clone::Clone for Conditional<T> where T::Item: Copy,
+    T::Item: ::core::clone::Clone + ::core::marker::Copy {
+    #[inline]
+    fn clone(&self) -> Self {
+        Conditional {
+            here: ::core::clone::Clone::clone(&{ self.here }),
+            t: ::core::clone::Clone::clone(&{ self.t }),
+        }
+    }
+}
+enum ConditionalPick {
+
+    #[default]
+    Here,
+    Plain(),
+}
+#[automatically_derived]
+impl ::core::default::Default for ConditionalPick {
+    #[inline]
+    fn default() -> Self { Self::Here }
+}
+#[automatically_derived]
+impl ::core::cmp::Eq for ConditionalPick { }
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for ConditionalPick { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for ConditionalPick {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::intrinsics::discriminant_value(self) ==
+            ::core::intrinsics::discriminant_value(other)
+    }
+}
+/// Not copied.
+#[allow(non_camel_case_types)]
+#[warn(missing_docs)]
+#[must_use]
+#[deny(unused_must_use)]
+#[expect(clippy::all)]
+#[allow(clippy::needless_lifetimes)]
+struct attributes<#[allow(unused)] 'a, #[allow(unused)] T>(&'a T);
+#[automatically_derived]
+#[allow(non_camel_case_types)]
+#[warn(missing_docs)]
+#[deny(unused_must_use)]
+#[allow(clippy::needless_lifetimes)]
+impl<'a, T: ::core::clone::Clone> ::core::clone::Clone for attributes<'a, T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        attributes(::core::clone::Clone::clone(&self.0))
+    }
+}
+#[automatically_derived]
+#[allow(non_camel_case_types)]
+#[warn(missing_docs)]
+#[deny(unused_must_use)]
+#[allow(clippy::needless_lifetimes)]
+impl<'a, T: ::core::fmt::Debug> ::core::fmt::Debug for attributes<'a, T> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "attributes",
+            &&self.0)
+    }
+}
+macro_rules! item {
+    ($(#[$meta:meta])* $name:ident $bound:path, $ty:ty, $vis:vis, $n:expr) =>
+    {
+        $(#[$meta])* #[derive(Clone)] $vis struct $name<T: $bound + Debug,
+        U>($vis $ty, T, U, [u8; $n]) where Option<$ty>: Debug;
+    };
+}
+macro_rules! whole { ($item:item) => { $item }; }
+pub struct OfMacro<T: Tr + Debug, U>(pub T::Item, T, U, [u8; 1 + 2]) where
+    Option<T::Item>: Debug;
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr + Debug, U: ::core::clone::Clone>
+    ::core::clone::Clone for OfMacro<T, U> where Option<T::Item>: Debug,
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        OfMacro(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2),
+            ::core::clone::Clone::clone(&self.3))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr + Debug, U: ::core::fmt::Debug>
+    ::core::fmt::Debug for OfMacro<T, U> where Option<T::Item>: Debug,
+    T::Item: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field4_finish(f, "OfMacro",
+            &self.0, &self.1, &self.2, &&self.3)
+    }
+}
+struct OfMacroVec<T: Tr + Debug, U>(Vec<T::Item>, T, U, [u8; 1]) where
+    Option<Vec<T::Item>>: Debug;
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr + Debug, U: ::core::clone::Clone>
+    ::core::clone::Clone for OfMacroVec<T, U> where
+    Option<Vec<T::Item>>: Debug, T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        OfMacroVec(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1),
+            ::core::clone::Clone::clone(&self.2),
+            ::core::clone::Clone::clone(&self.3))
+    }
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr + Debug, U: ::core::cmp::PartialEq>
+    ::core::marker::StructuralPartialEq for OfMacroVec<T, U> where
+    Option<Vec<T::Item>>: Debug, T::Item: ::core::cmp::PartialEq {
+}
+#[automatically_derived]
+impl<T: ::core::cmp::PartialEq + Tr + Debug, U: ::core::cmp::PartialEq>
+    ::core::cmp::PartialEq for OfMacroVec<T, U> where
+    Option<Vec<T::Item>>: Debug, T::Item: ::core::cmp::PartialEq {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.1 == other.1 && self.2 == other.2 &&
+            self.3 == other.3
+    }
+}
+pub struct Whole<T: Tr>(T::Item);
+#[automatically_derived]
+impl<T: ::core::clone::Clone + Tr> ::core::clone::Clone for Whole<T> where
+    T::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self { Whole(::core::clone::Clone::clone(&self.0)) }
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + Tr> ::core::fmt::Debug for Whole<T> where
+    T::Item: ::core::fmt::Debug {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::debug_struct_field1_finish(f, "Whole",
+            &&self.0)
+    }
+}
+macro_rules! named_by_parameter {
+    ($t:ident, $first:ty, $item:ident) =>
+    { #[derive(Clone)] struct ByParameter<$t: Tr>($first, $t::$item); };
+}
+struct ByParameter<X: Tr>(Option<X::Item>, X::Item);
+#[automatically_derived]
+impl<X: ::core::clone::Clone + Tr> ::core::clone::Clone for ByParameter<X>
+    where X::Item: ::core::clone::Clone, X::Item: ::core::clone::Clone {
+    #[inline]
+    fn clone(&self) -> Self {
+        ByParameter(::core::clone::Clone::clone(&self.0),
+            ::core::clone::Clone::clone(&self.1))
+    }
+}
+mod inner {
+    pub struct Inside<'a>(&'a u8);
+    #[automatically_derived]
+    impl<'a> ::core::fmt::Debug for Inside<'a> {
+        #[inline]
+        fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+            ::core::fmt::Formatter::debug_struct_field1_finish(f, "Inside",
+                &&self.0)
+        }
+    }
+}
+fn body() {
+    struct InBody<T>(T);
+    #[automatically_derived]
+    impl<T: ::core::clone::Clone> ::core::clone::Clone for InBody<T> {
+        #[inline]
+        fn clone(&self) -> Self {
+            InBody(::core::clone::Clone::clone(&self.0))
+        }
+    }
+}

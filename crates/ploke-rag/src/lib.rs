@@ -126,7 +126,7 @@ use ploke_core::{
 };
 use ploke_db::{
     Database, DbError, NodeType, TypeContextOptions, TypeContextRelation, TypeContextSeed,
-    TypedEmbedData,
+    TypeLinkGap, TypedEmbedData,
     bm25_index::bm25_service::{self, Bm25Cmd},
     multi_embedding::hnsw_ext::{HnswExt, KindSearch},
 };

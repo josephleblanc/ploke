@@ -1,0 +1,32 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2024 --emit metadata -o /tmp/ploke-mbe-expansions --error-format=short derives_rejected.rs
+derives_rejected.rs:13:1: error[E0774]: `derive` may only be applied to `struct`s, `enum`s and `union`s: not applicable here
+derives_rejected.rs:16:1: error[E0774]: `derive` may only be applied to `struct`s, `enum`s and `union`s: not applicable here
+derives_rejected.rs:19:1: error[E0774]: `derive` may only be applied to `struct`s, `enum`s and `union`s: not applicable here
+derives_rejected.rs:22:10: error: this trait cannot be derived for unions
+derives_rejected.rs:25:10: error: this trait cannot be derived for unions
+derives_rejected.rs:28:10: error: this trait cannot be derived for unions
+derives_rejected.rs:31:10: error: this trait cannot be derived for unions
+derives_rejected.rs:34:10: error: this trait cannot be derived for unions
+derives_rejected.rs:37:10: error: this trait cannot be derived for unions
+derives_rejected.rs:42:10: error[E0777]: expected path to a trait, found literal: not a trait
+derives_rejected.rs:45:15: error: traits in `#[derive(...)]` don't accept arguments: help: remove the arguments
+derives_rejected.rs:48:15: error: traits in `#[derive(...)]` don't accept values: help: remove the value
+derives_rejected.rs:51:1: error: malformed `derive` attribute input
+derives_rejected.rs:54:1: error: malformed `derive` attribute input
+derives_rejected.rs:60:24: error: `derive` cannot be used on items with type macros
+derives_rejected.rs:63:31: error: `derive` cannot be used on items with type macros
+derives_rejected.rs:71:10: error[E0665]: `#[derive(Default)]` on enum with no `#[default]`
+derives_rejected.rs:74:10: error[E0665]: `#[derive(Default)]` on enum with no `#[default]`
+derives_rejected.rs:77:10: error: multiple declared defaults
+derives_rejected.rs:81:26: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:84:28: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:87:42: error: default variant must be exhaustive
+derives_rejected.rs:90:36: error: multiple `#[default]` attributes
+derives_rejected.rs:93:22: error: `#[default]` attribute does not accept a value
+derives_rejected.rs:96:18: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:99:35: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:102:1: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:106:20: error: the `#[default]` attribute may only be used on unit enum variants
+derives_rejected.rs:111:3: error: the `repr(packed)` attribute cannot be used on enums
+error: aborting due to 29 previous errors

@@ -134,6 +134,16 @@ fn report(folder: &Path) {
     db.setup_multi_embedding().expect("tables");
     db.store_crate(graph, &trees).expect("stored");
 
+    let start = Instant::now();
+    let pending = db.list_pending().expect("listed");
+    let listed = start.elapsed().as_secs_f64();
+    for batch in pending.chunks(32) {
+        db.read_pending(batch).expect("read");
+    }
+    let batches = start.elapsed().as_secs_f64();
+    let start = Instant::now();
+    let count = db.get_all_snippet_nodes().expect("items").len();
+    let all = start.elapsed().as_secs_f64();
     let items = items(&db);
     let mut groups: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
     for item in &items {
@@ -148,6 +158,10 @@ fn report(folder: &Path) {
     };
     let largest = groups.values().map(Vec::len).max().unwrap_or(0);
     println!("{}", folder.file_name().unwrap().to_string_lossy());
+    println!(
+        "  {} to embed: listed in {listed:.2} s, with batches of 32 {batches:.2} s; {count} for keywords: {all:.2} s",
+        pending.len()
+    );
     println!(
         "  items {} (made {}), different texts {}, largest group {largest}",
         items.len(),
@@ -197,7 +211,7 @@ fn report(folder: &Path) {
     let pasts =
         format!("?[node_id, at] := *{table}{{ node_id, at }} :rm {table} {{ node_id, at }}");
     db.raw_query_mut(&pasts).expect("emptied");
-    assert_eq!(db.embedded_among(&all).expect("embedded").len(), 0);
+    assert_eq!(db.current_vectors(&all).expect("vectors").len(), 0);
 
     let start = Instant::now();
     db.create_embedding_index(&set).expect("an index");

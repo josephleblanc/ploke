@@ -55,7 +55,7 @@ line_of[line] := focus[file], *file_mod{owner_id: file, declared_by @ 'NOW'}, li
 own_impl[owner, mod_id] := outer_of_focus[_, owner], *impl{id: owner, module_id: mod_id @ 'NOW'}
 # The type of an impl, if it is an item here
 own_type[owner, ty] := own_impl[owner, _], *impl{id: owner, self_type @ 'NOW'},
-  *type_relation{source_id: self_type, target_id: ty @ 'NOW'}, *type_impl{target_id: ty, impl_id: owner @ 'NOW'}
+  *type_relation{source_id: self_type, target_id: ty, target_kind @ 'NOW'}, target_kind != 'GenericParam'
 
 is_impl[owner] := own_impl[owner, _]
 is_typed[owner] := own_type[owner, _]
@@ -72,9 +72,9 @@ file_of_line[line, file] := contained[_, line], *syntax_edge{source_id: line, ta
   relation_kind in ["ResolvesToDefinition", "CustomPath"]
 impl_here[outer, owner, self_type] := contained[outer, owner], *impl{id: owner, self_type @ 'NOW'}
 has_type[owner] := impl_here[_, owner, self_type],
-  *type_relation{source_id: self_type, target_id: ty @ 'NOW'}, *type_impl{target_id: ty, impl_id: owner @ 'NOW'}
+  *type_relation{source_id: self_type, target_id: ty, target_kind @ 'NOW'}, target_kind != 'GenericParam'
 # The impls whose items count as inside `outer`
-impl_in[outer, owner] := around[outer], *type_impl{target_id: outer, impl_id: owner @ 'NOW'}
+impl_in[outer, owner] := around[outer], *type_user{target_id: outer, role: 'ImplSelf', owner_id: owner, depth @ 'NOW'}, depth == 0
 impl_in[outer, owner] := impl_here[outer, owner, _], not has_type[owner]
 leads_on[line] := file_of_line[line, _]
 inside[outer, id] := contained[outer, id], not leads_on[id]

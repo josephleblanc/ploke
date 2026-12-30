@@ -616,10 +616,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             .iter()
             .enumerate()
             .map(|(kind, ty)| {
-                let rel = ty.relation_str();
-                format!(
-                    "pending[id, kind] := *{rel}{{id @ 'NOW'}}, not embedded[id], kind = {kind}"
-                )
+                let rows = ty.embeddable_rows("id");
+                format!("pending[id, kind] := {rows}, not embedded[id], kind = {kind}")
             })
             .join("\n");
         // Cozo cannot compare UUIDs, and writes one as the list of its bytes in decimal. So this is
@@ -706,12 +704,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         }},
         set_id = $embedding_set_id
 
-    ?[id, name, hash, span, string_id] := *{node_relation_name} {{
-            id,
-            name,
-            tracking_hash: hash,
-            span @ 'NOW'
-        }},
+    ?[id, name, hash, span, string_id] := {rows},
         string_id = to_string(id),
         string_id > to_string($cursor),
         not has_embedding[id]
@@ -729,7 +722,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         {COMPUTE_ONCE}
 }}
      "#,
-            node_relation_name = node_relation_name,
+            rows = node_type.embeddable_rows("id, name, tracking_hash: hash, span"),
             embed_rel = embed_rel,
         );
 
