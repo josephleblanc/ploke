@@ -190,6 +190,7 @@ fn cause(cause: &Cause) -> String {
         Cause::Outside(gap) => format!("{gap:?}"),
         Cause::OfTrait => "OfTrait".to_string(),
         Cause::ThroughAlias => "ThroughAlias".to_string(),
+        Cause::OldTypes(package) => format!("OldTypes {package}"),
     }
 }
 
@@ -991,6 +992,7 @@ pub fn many(a: Lamp, b: serde::It) { a.glow(); b.glow(); b.new(); serde::glow();
                             Cause::Inside(cause, _) => cause.limit(),
                             Cause::Outside(_) => Limit::Renamed,
                             Cause::OfTrait | Cause::ThroughAlias => Limit::SameName,
+                            Cause::OldTypes(_) => Limit::Anything,
                         };
                         let can_be_named = matches!(limit, Limit::SameName | Limit::Renamed);
                         if can_be_named && is_named && (!is_call || table == "method") {

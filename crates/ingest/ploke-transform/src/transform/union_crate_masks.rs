@@ -12,7 +12,7 @@ use syn_parser::{ParsedCodeGraph, ParsedFiles};
 use crate::error::TransformError;
 
 use super::replace_crate::{CrateChange, CrateUpdate, ParsedRows, compare_crate};
-use super::{insert_structural_compilation_unit_slice, write_graph};
+use super::{insert_structural_compilation_unit_slice, read_alone, write_graph};
 
 /// Merge all Cargo target roots with [`ParsedCodeGraph::merge_targets`], write the graph
 /// once, then persist one structural [`syn_parser::compilation_unit::StructuralCompilationUnitSlice`]
@@ -48,7 +48,8 @@ pub fn compare_union_crate_and_structural_masks(
     let unread_items = merged.graph.unread_items.clone();
     let unused_files = merged.unused_files();
     let parsed = ParsedRows::new(db)?;
-    write_graph(&parsed, merged, &trees)?;
+    let typed = read_alone(&merged, &trees)?;
+    write_graph(&parsed, merged, &trees, typed)?;
 
     let mut keys = compilation_units.unwrap_or_else(|| {
         let dims = CompilationUnitDimensionRequest::from_env_or_default();

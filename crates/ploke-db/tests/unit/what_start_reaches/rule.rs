@@ -277,6 +277,7 @@ loose[type] := *impl_trait_type{{ type_id: type @ 'NOW' }}
             Cause::Inside(Attribute, _) => "an attribute macro",
             Cause::Inside(PackageDerive, _) => "a derive of a package",
             Cause::Outside(_) | Cause::ThroughAlias => "a name of a package that is not stored",
+            Cause::OldTypes(_) => "the types of a package that has changed",
         };
         self.end(owner, End::Open(open, gap.path.clone()));
     }

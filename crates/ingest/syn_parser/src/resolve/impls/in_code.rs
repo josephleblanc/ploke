@@ -166,6 +166,14 @@ impl InCode {
         }
     }
 
+    /// All of it, in a fixed order.
+    pub(super) fn describe(&self) -> Vec<String> {
+        let mut names: Vec<_> = self.names.iter().cloned().collect();
+        names.sort_unstable();
+        names.push(format!("{:?} {:?}", self.open, self.of_trait));
+        names
+    }
+
     /// Why there can be an impl for a type outside of the code.
     pub(super) fn open(&self) -> Option<Doubt> {
         self.open.clone().map(Doubt::Within)

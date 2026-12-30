@@ -959,7 +959,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     Some(impls.own_trait(id, args, subject)?)
                 }
                 End::Outside(paths) => {
-                    match (self.names.elsewhere.item(&paths, Namespace::Type), &paths[..]) {
+                    match (
+                        self.names.elsewhere.item(&paths, Namespace::Type),
+                        &paths[..],
+                    ) {
                         (Some(Importable::Item(PrimaryNodeId::Trait(id))), _) => {
                             Some(impls.own_trait(id, args, subject)?)
                         }

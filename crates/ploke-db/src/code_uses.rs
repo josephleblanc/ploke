@@ -53,6 +53,8 @@ pub enum Cause {
     OfTrait,
     /// The path leads through an alias to a type of a third package.
     ThroughAlias,
+    /// It may come from the types that this package had when the code was read. Since then it was changed or removed.
+    OldTypes(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +107,12 @@ impl fmt::Display for Cause {
             }
             Self::ThroughAlias => {
                 return f.write_str("it goes through an alias of a type in a third package");
+            }
+            Self::OldTypes(package) => {
+                return write!(
+                    f,
+                    "`{package}` was changed since the types in the code were worked out"
+                );
             }
         };
         f.write_str(match cause {
@@ -167,7 +175,7 @@ const OWNERS: [NodeType; 6] = [
 ];
 
 const BODY: &str = "
-?[owner, links, outside, gaps] := owner = $id, *body{ owner_id: owner, links, outside, gaps @ 'NOW' }
+?[owner, links, outside, in_members, gaps] := owner = $id, *body{ owner_id: owner, links, outside, in_members, gaps @ 'NOW' }
 ";
 const FOUND_OUTSIDE: &str = "
 ?[owner, links, in_std, gaps, unmeant] := owner = $id, *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
@@ -179,7 +187,7 @@ target[id] <- $ids
 crate[id] <- $loaded
 user[owner] := target[id], *body_user{ target_id: id, owner_id: owner @ 'NOW' }
 user[owner] := target[id], crate[crate_id], *body_outside_user{ crate_id, target_id: id, owner_id: owner @ 'NOW' }
-?[owner, links, outside, gaps] := user[owner], *body{ owner_id: owner, links, outside, gaps @ 'NOW' }
+?[owner, links, outside, in_members, gaps] := user[owner], *body{ owner_id: owner, links, outside, in_members, gaps @ 'NOW' }
 ";
 const FOUND_OF_USERS: &str = "
 target[id] <- $ids
@@ -193,7 +201,7 @@ user[owner] := target[id], crate[crate_id], *body_outside_user{ crate_id, target
 const BODIES_WITH_NAME: &str = "
 wanted[name] := name in $names
 owner[owner] := crate_id in $crates, wanted[name], *open_code_at{ crate_id, name, owner_id: owner @ 'NOW' }
-?[owner, links, outside, gaps] := owner[owner], *body{ owner_id: owner, outside, gaps @ 'NOW' }, links = []
+?[owner, links, outside, in_members, gaps] := owner[owner], *body{ owner_id: owner, outside, in_members, gaps @ 'NOW' }, links = []
 ";
 const FOUND_WITH_NAME: &str = "
 wanted[name] := name in $names
@@ -226,10 +234,9 @@ method[id, name] := part[id], *method{ id, name @ 'NOW' }
 ";
 
 const ALL_BODIES: &str = "
-?[owner, links, outside, gaps] := *body{ owner_id: owner, outside, gaps @ 'NOW' }, links = []
+?[owner, links, outside, in_members, gaps] := *body{ owner_id: owner, outside, in_members, gaps @ 'NOW' }, links = []
 ";
-const ALL_WITH_LINKS: &str =
-    "?[owner, links, outside, gaps] := *body{ owner_id: owner, links, outside, gaps @ 'NOW' }";
+const ALL_WITH_LINKS: &str = "?[owner, links, outside, in_members, gaps] := *body{ owner_id: owner, links, outside, in_members, gaps @ 'NOW' }";
 const ALL_OUTSIDE: &str = "
 
 ?[owner, links, in_std, gaps, unmeant] := *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
@@ -275,6 +282,7 @@ impl Cause {
             Self::Inside(cause, _) => cause.limit(),
             Self::OfTrait | Self::ThroughAlias => Limit::SameName,
             Self::Outside(_) => Limit::Renamed,
+            Self::OldTypes(_) => Limit::Anything,
         }
     }
 }
@@ -429,6 +437,8 @@ pub(crate) fn named_in_code(
         for gap in body.gaps {
             let package = match gap.cause {
                 Cause::Inside(..) => "",
+                // Counted below, whatever the name is
+                Cause::OldTypes(_) => continue,
                 _ => gap.path.split("::").next().unwrap_or_default(),
             };
             let way = (crate_of[&body.owner], package.to_string());
@@ -462,6 +472,21 @@ pub(crate) fn named_in_code(
     }
     let anything = anything.into_iter().filter(|(_, items)| *items > 0);
     gaps.extend(anything.map(|(cause, items)| UserGap::Anything { cause, items }));
+    let old = OldTypes::read(now)?;
+    let crates = ways.iter().filter(|(_, package)| package.is_empty());
+    let owners = old.owners_in(crates.map(|(id, _)| *id));
+    if !owners.is_empty() {
+        let mut anything = Anything::default();
+        let owners = Database::ids_param(&owners);
+        for body in Bodies::read(now, BODIES_OF, FOUND_OF, owners)?.0 {
+            for gap in body.gaps {
+                if let Cause::OldTypes(_) = gap.cause {
+                    anything.add(body.owner, gap.cause);
+                }
+            }
+        }
+        gaps.extend(anything.gaps());
+    }
     Ok((known, gaps))
 }
 
@@ -570,22 +595,122 @@ impl Bodies {
         let outside = rows.iter().map(|row| Ok((to_uuid(&row[0])?, &row[1..])));
         let outside = outside.collect::<Result<HashMap<_, _>, DbError>>()?;
         let rows = now.rows(own, params)?;
+        let old = OldTypes::read(now)?;
         let bodies = rows.iter().map(|row| {
             let owner = to_uuid(&row[0])?;
-            Body::read(owner, &row[1..], outside.get(&owner).copied())
+            let mut body = Body::read(owner, &row[1..], outside.get(&owner).copied())?;
+            old.hide_in(&mut body);
+            Ok(body)
         });
-        Ok(Self(bodies.collect::<Result<_, _>>()?))
+        Ok(Self(bodies.collect::<Result<_, DbError>>()?))
     }
 
-    /// Of all items, without the links to items of the same package.
+    /// Of all items. The links to items of the same package are left out if they are certain.
     fn gaps_of_all(now: Moment) -> Result<Self, DbError> {
-        Self::read(now, ALL_BODIES, ALL_OUTSIDE, BTreeMap::new())
+        let own = match OldTypes::read(now)?.owners.is_empty() {
+            true => ALL_BODIES,
+            false => ALL_WITH_LINKS,
+        };
+        Self::read(now, own, ALL_OUTSIDE, BTreeMap::new())
+    }
+}
+
+/// The packages that `typed_with` has with other signatures than they have now, by whoever was read with them.
+const OLD_TYPES: &str = "
+is[package, signatures] := *signatures{ namespace: package, signatures @ 'NOW' }
+old[user, package] := *typed_with{ namespace: user, package_id: package, signatures @ 'NOW' }, not is[package, signatures]
+named[package, name] := *dependency{ package: name, package_id: package @ 'NOW' }
+?[user, name] := old[user, package], named[package, name]
+?[user, name] := old[user, package], not named[package, _], name = 'a package'
+";
+/// The items of `$users` that have code. This table has no history.
+const OLD_OWNERS: &str = "
+wanted[user] <- $ids
+?[owner, user] := wanted[user], *crate_ids{ namespace: user, relation: 'body', ids }, owner in ids
+";
+const PARTS_OF_TYPES: &str = "
+?[id] := relation in ['method', 'assoc_const'], *crate_ids{ relation, ids }, id in ids
+";
+const BODIES_OF: &str = "
+wanted[owner] <- $ids
+?[owner, links, outside, in_members, gaps] := wanted[owner], *body{ owner_id: owner, links, outside, in_members, gaps @ 'NOW' }
+";
+const FOUND_OF: &str = "
+wanted[owner] <- $ids
+?[owner, links, in_std, gaps, unmeant] := wanted[owner], *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
+";
+
+/// The code whose types came from another package that has changed since. What it leads to because of a type is not known: if
+/// `make()` returns another type, `make().glow()` is another method. [`Bodies::read`] puts that in for all who ask.
+struct OldTypes {
+    /// With the package that has changed, or one of them.
+    crates: BTreeMap<Uuid, String>,
+    /// Each with its crate.
+    owners: HashMap<Uuid, Uuid>,
+    /// All methods and associated constants. A path to one may have gone through a type.
+    parts: BTreeSet<Uuid>,
+}
+
+impl OldTypes {
+    fn read(now: Moment) -> Result<Self, DbError> {
+        let mut found = Self {
+            crates: BTreeMap::new(),
+            owners: HashMap::new(),
+            parts: BTreeSet::new(),
+        };
+        for row in now.rows(OLD_TYPES, BTreeMap::new())? {
+            found.crates.insert(to_uuid(&row[0])?, to_string(&row[1])?);
+        }
+        if found.crates.is_empty() {
+            return Ok(found);
+        }
+        let crates = Database::ids_param(&found.crates.keys().copied().collect());
+        for row in now.rows(OLD_OWNERS, crates)? {
+            found.owners.insert(to_uuid(&row[0])?, to_uuid(&row[1])?);
+        }
+        for row in now.rows(PARTS_OF_TYPES, BTreeMap::new())? {
+            found.parts.insert(to_uuid(&row[0])?);
+        }
+        Ok(found)
+    }
+
+    fn owners_in(&self, crates: impl Iterator<Item = Uuid>) -> BTreeSet<Uuid> {
+        let crates: BTreeSet<_> = crates.collect();
+        let owners = self.owners.iter();
+        let owners = owners.filter(|(_, of)| crates.contains(of));
+        owners.map(|(owner, _)| *owner).collect()
+    }
+
+    fn hide_in(&self, body: &mut Body) {
+        let Some(of) = self.owners.get(&body.owner) else {
+            return;
+        };
+        let cause = Cause::OldTypes(self.crates[of].clone());
+        let (hidden, uses) = std::mem::take(&mut body.uses)
+            .into_iter()
+            .partition(|one| self.is_by_type(one));
+        body.uses = uses;
+        let hidden: Vec<CodeUse> = hidden;
+        body.gaps.extend(hidden.into_iter().map(|one| CodeGap {
+            kind: Some(one.kind),
+            cause: cause.clone(),
+            path: String::new(),
+            places: one.places,
+        }));
+    }
+
+    /// Whether a type may have led there. The rows do not say it for `Vec::new`, which can stand for `Alias::new`.
+    fn is_by_type(&self, one: &CodeUse) -> bool {
+        match (one.kind, &one.target) {
+            (UseKind::MethodCall | UseKind::Operator, _) | (_, Target::Std(_)) => true,
+            (_, Target::Item(id)) => self.parts.contains(id),
+        }
     }
 }
 
 impl Body {
     fn read(owner: Uuid, own: &[DataValue], found: Option<&[DataValue]>) -> Result<Self, DbError> {
-        let [links, outside, gaps] = own else {
+        let [links, outside, in_members, gaps] = own else {
             return Err(unreadable("its columns"));
         };
         let mut uses = BTreeMap::new();
@@ -593,7 +718,7 @@ impl Body {
             let known: &mut Places = uses.entry((target, kind, how)).or_default();
             known.extend(places);
         };
-        for link in entries(links)? {
+        for link in entries(links)?.into_iter().chain(entries(in_members)?) {
             let [kind, how, id, places] = link else {
                 return Err(unreadable("a link"));
             };

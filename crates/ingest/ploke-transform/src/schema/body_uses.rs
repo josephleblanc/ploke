@@ -18,9 +18,30 @@ define_schema!(BodySchema {
     links: "[(String, String, Uuid, [[Int; 2]])]",
     // The same for what is in other packages, by its full path as in `outside_name`. `body_outside` says where it is.
     outside: "[(String, String, [String], [[Int; 2]])]",
+    // As `links`, for items of other members of the workspace that were found by types: `glow` in `make().glow()`, where
+    // `make` is of the other member. A path never leads here. See `typed_with`.
+    in_members: "[(String, String, Uuid, [[Int; 2]])]",
     // Where more can be meant than that: the kind of use, the cause (`GapCause`), more about it, the path as it is written,
     // and the places.
     gaps: "[(String, String, String?, String, [[Int; 2]])]",
+});
+
+// What the code of other packages can see of a package: the fingerprint of all its rows but those about its own code.
+define_schema!(SignaturesSchema {
+    "signatures" keyed_by [namespace],
+    namespace: "Uuid",
+    signatures: "Uuid",
+});
+
+// The packages whose signatures say what types are in the code of `namespace`, with their `signatures` at that time. If one of
+// them has others by now or is gone, no answer that comes from a type is known until the package is read again: a method
+// that returns another type leads to another method. Only `code_uses` in `ploke-db` reads `body`, and does that.
+define_schema!(TypedWithSchema {
+    "typed_with" keyed_by [namespace, package_id],
+    namespace: "Uuid",
+    package_id: "Uuid",
+    // Nil if they were not known when the package was stored. No package has that.
+    signatures: "Uuid",
 });
 
 // The way back from the links in `body`.
@@ -216,5 +237,7 @@ pub(super) fn create_body_tables(db: &Db<MemStorage>) -> Result<(), TransformErr
     BodyOutsideUserSchema::create_and_insert_schema(db)?;
     OpenCodeAtSchema::create_and_insert_schema(db)?;
     OpenCodeTotalSchema::create_and_insert_schema(db)?;
+    SignaturesSchema::create_and_insert_schema(db)?;
+    TypedWithSchema::create_and_insert_schema(db)?;
     ExportedMemberSchema::create_and_insert_schema(db)
 }

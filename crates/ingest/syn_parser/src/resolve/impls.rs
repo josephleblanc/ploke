@@ -560,6 +560,15 @@ impl<'a> Member<'a> {
         self.graph
     }
 
+    /// What the code of its library has that matters for the impls of whoever uses it, in a fixed order.
+    pub fn impls_in_code(&self) -> Result<Vec<String>, SynParserError> {
+        let Some(library) = self.library else {
+            return Ok(Vec::new());
+        };
+        let items = items_in(&self.targets[library].scopes.trees);
+        Ok(InCode::read(&[self.graph], &items)?.describe())
+    }
+
     /// The items of its traits and impls.
     pub(super) fn parts(&self) -> impl Iterator<Item = AssocId> {
         let impls = self.graph.impls().iter();
@@ -614,6 +623,20 @@ impl<'a> Member<'a> {
     }
 }
 
+/// Those in the modules of the trees, without the parts of types, traits and impls.
+fn items_in(trees: &[&ModuleTree]) -> HashSet<AnyNodeId> {
+    let mut items = HashSet::new();
+    for tree in trees {
+        items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
+        for relation in tree.tree_relations() {
+            if let SyntacticRelation::Contains { target, .. } = relation.rel() {
+                items.insert(target.as_any());
+            }
+        }
+    }
+    items
+}
+
 impl<'a> Impls<'a> {
     fn new(
         parts: &[(&Member<'a>, &Target<'a>)],
@@ -642,15 +665,7 @@ impl<'a> Impls<'a> {
                 graphs.push(member.graph);
             }
         }
-        let mut items: HashSet<AnyNodeId> = HashSet::new();
-        for tree in &scopes.trees {
-            items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
-            for relation in tree.tree_relations() {
-                if let SyntacticRelation::Contains { target, .. } = relation.rel() {
-                    items.insert(target.as_any());
-                }
-            }
-        }
+        let items = items_in(&scopes.trees);
         let mut impls = Self {
             links,
             own: Vec::new(),

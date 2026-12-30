@@ -7,8 +7,8 @@ use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
 use ploke_transform::error::TransformError;
 use ploke_transform::transform::{
-    CrateChange, CrateUpdate, compare_parsed_graph, compare_union_crate_and_structural_masks,
-    store_parsed_workspace, stored_inputs_hash,
+    CrateChange, CrateUpdate, compare_parsed_graph, compare_typed_graph,
+    compare_union_crate_and_structural_masks, store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
@@ -47,8 +47,8 @@ impl Database {
         &self,
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
-        store_parsed_workspace(self, workspace, |graph, trees| {
-            let update = compare_parsed_graph(self, graph, trees)?;
+        store_parsed_workspace(self, workspace, |graph, trees, typed| {
+            let update = compare_typed_graph(self, graph, trees, typed)?;
             self.write_update(update, |update| update.write_unlinked(self))
         })
     }
