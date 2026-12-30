@@ -10,12 +10,14 @@ use ploke_transform::transform::{
     store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
+use syn_parser::resolve::module_tree::PathNormalize as _;
 use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
 
 use crate::Database;
 use crate::database::to_uuid;
 use crate::error::DbError;
+use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
@@ -48,10 +50,15 @@ impl Database {
         })
     }
 
-    /// Whether the stored rows of a crate were made from its files as they are now, by this code.
+    /// Whether the stored rows of a crate were made from its files as they are now, by this code, and with the macros
+    /// that other packages have.
     pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
         let stored = self.crate_inputs_hash(context.namespace)?;
-        Ok(stored.is_some() && stored == stored_inputs_hash(context))
+        if stored.is_none() || stored != stored_inputs_hash(context) {
+            return Ok(false);
+        }
+        let root = context.root_path.normalize();
+        Ok(!outdated_users(self)?.contains(&root) && !uses_changed_file(self, context.namespace)?)
     }
 
     fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<ParsedHash>, DbError> {

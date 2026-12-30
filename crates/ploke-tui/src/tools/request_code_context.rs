@@ -286,6 +286,14 @@ impl super::Tool for RequestCodeContextGat {
         tracing::debug!(?parts, ?stats);
         let mut result = RequestCodeContextResult::from_assembled(parts, assembled_meta);
         let summary = summarize_request_code_context_result(&mut result, &stats);
+        if result.context.is_empty() {
+            let root = super::macro_info::shown_root(&ctx.state).await?;
+            let missing =
+                super::macro_info::search_note(&ctx.state, &root, &result.search_term).await?;
+            if let (Some(note), Some(missing)) = (result.note.as_mut(), missing) {
+                *note = format!("{note} {missing}");
+            }
+        }
         if let Some(gap) = rag.type_context_gap()? {
             apply_type_context_degraded_note(&mut result, &gap);
         }
