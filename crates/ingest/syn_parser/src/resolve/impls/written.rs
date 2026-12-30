@@ -41,7 +41,6 @@ impl<'a> Impls<'a> {
         match self.links.known.type_at(path) {
             Some(known) => known.with_missing(args, missing).unwrap_or(Ty::Open(None)),
             None => Ty::Outside {
-                id: None,
                 path: path.to_vec(),
                 args,
             },

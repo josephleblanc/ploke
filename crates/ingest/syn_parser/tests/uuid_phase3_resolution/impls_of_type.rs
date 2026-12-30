@@ -588,3 +588,109 @@ impl Shine for Lamp {} impl<T, U> Unit<U> for T { type Out = T; } pub trait Last
     // `T0` to `T39`, `Last`, `Unit`, and `Sized`.
     assert_eq!(bounds.len(), count + 3);
 }
+
+/// Each `S0` asks for `S1` of a type that is not known yet, that for `S2`, and so on. Each step asked twice, so that 30 of them
+/// were a thousand million questions.
+#[test]
+fn long_ways_with_an_open_type() {
+    let count = 30;
+    let mut lib = "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub trait Shine {} impl Shine for Lamp {}
+pub trait Walk { type Item; } impl<T> Walk for Gen<T> { type Item = T; } pub trait Of {}
+impl<T, U> Of for T where G0<U>: S0, T: Walk<Item = U> {}\n"
+        .to_string();
+    for at in 0..count {
+        let next = at + 1;
+        lib += &format!(
+            "pub struct G{at}<T>(T); pub trait S{at} {{}} impl<T> S{at} for G{at}<T> where G{next}<T>: S{next} {{}}\n"
+        );
+    }
+    lib += &format!(
+        "pub struct G{count}<T>(T); pub trait S{count} {{}} impl<T: Shine> S{count} for G{count}<T> {{}}"
+    );
+    compare(&lib, &["Gen<Lamp>: Of", "Gen<Desk>: Of", "G0<Lamp>: S0"]);
+}
+
+/// Inside of the question about `Node`, `Link` is `Send` as long as `Node` is. That is no answer to keep: `Node` is not.
+#[test]
+fn what_holds_in_a_circle_is_not_kept() {
+    let lib = "pub struct Node { next: Box<Link>, raw: *const u8 } pub struct Link { back: Option<Box<Node>> } pub struct Lamp;
+pub struct NodeOf<T> { next: Box<LinkOf<T>>, own: T, raw: *const u8 } pub struct LinkOf<T> { back: Option<Box<NodeOf<T>>> }
+pub trait Walk { type Item; } pub trait Num { type Out; } pub struct Gen<T, N>(T, N); pub struct One<T>(T);
+impl<T, N> Walk for Gen<T, N> { type Item = T; } impl<T, N> Num for Gen<T, N> { type Out = N; } pub trait Pick<N> {}
+impl<T> Pick<u8> for One<T> where NodeOf<T>: Send {} impl<T> Pick<u16> for One<T> where LinkOf<T>: Send {} impl<T> Pick<u32> for One<T> {}
+pub trait Of {} impl<X, T, N> Of for X where One<T>: Pick<N>, X: Walk<Item = T> + Num<Out = N> {}";
+    compare(
+        lib,
+        &[
+            "Node: Send",
+            "Link: Send",
+            "NodeOf<Lamp>: Send",
+            "LinkOf<Lamp>: Send",
+            "LinkOf<u8>: Sync",
+            "NodeOf<u8>: Sync",
+            "Gen<Lamp, u8>: Of",
+            "Gen<Lamp, u16>: Of",
+            "Gen<Lamp, u32>: Of",
+        ],
+    );
+}
+
+/// `Node` is in `Link`, which is fine for `Send` alone. By the other way there is `Own` in between, and then it does not hold.
+/// But if the field with `Link` comes first, rustc has that answer already as long as it looks at `Node`, and takes it.
+#[test]
+fn a_circle_depends_on_what_is_between() {
+    let lib = "pub struct Node { next: Box<Link>, other: Part<Of<Link>> } pub struct Link { back: Option<Box<Node>> }
+pub struct Part<T>(*const T); unsafe impl<T: Own> Send for Part<T> {} pub struct Of<T>(T); pub trait Own {} impl<T: Send> Own for Of<T> {}
+pub struct Free { next: Box<Back> } pub struct Back { back: Option<Box<Free>> } pub struct Late { free: Free, other: Part<Of<Back>> }
+pub struct First { other: Part<Of<Then>>, next: Box<Then> } pub struct Then { back: Option<Box<First>> }";
+    compare(
+        lib,
+        &[
+            "Node: Send",
+            "Link: Send",
+            "Free: Send",
+            "Late: Send",
+            "First: Send",
+            "Then: Send",
+        ],
+    );
+}
+
+/// There are more questions than one question may lead to. That is no "no".
+#[test]
+fn the_limit_leaves_it_open() {
+    let depth = |count: usize| format!("{}Zero{}", "Next<".repeat(count), ">".repeat(count));
+    let lib =
+        "pub struct Zero; pub struct Next<N>(N); pub trait Deep<N> {} impl<T> Deep<Zero> for T {}
+impl<T, N> Deep<Next<N>> for T where (T, u8): Deep<N>, (T, u16): Deep<N>, (T, u32): Deep<N> {}";
+    let asked = [
+        format!("u8: Deep<{}>", depth(4)),
+        format!("?u8: Deep<{}>", depth(9)),
+    ];
+    let asked: Vec<_> = asked.iter().map(String::as_str).collect();
+    compare(lib, &asked);
+}
+
+/// What an item asks of its parameters is a part of each question in it: the same one has another answer elsewhere.
+#[test]
+fn promises_count_only_where_they_are_made() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub trait Shine {} pub trait Walk { type Item; }
+impl Walk for Desk { type Item = Lamp; } pub trait Of {} impl<T: Walk<Item = U>, U> Of for T where Gen<U>: Shine {} pub trait Two {}
+impl<T: Shine> Shine for Gen<T> {} impl<T: Of> Two for T {}
+pub struct With<T>(T) where Lamp: Shine, Gen<T>: Shine; pub struct Without<T>(T); pub struct Ask(u8) where Desk: Two;";
+    let (graph, trees) = parse(lib);
+    let id = |name: &str| match item(&graph, name) {
+        OrdinaryTypeDefId::Struct(id) => id.into(),
+        _ => panic!("not a struct"),
+    };
+    // The two orders, each with what is kept from nothing.
+    for order in [["With", "Without"], ["Without", "With"]] {
+        let impls = impls(&graph, &trees);
+        let goals = impls.asked_by(id("Ask")).expect("bounds");
+        for name in order {
+            let known = impls.bounds_in(id(name)).expect("bounds");
+            let answer = impls.hold(&known, &goals).expect("an answer");
+            assert_eq!(answer.ok(), Some(name == "With"), "{name} of {order:?}");
+        }
+    }
+}
