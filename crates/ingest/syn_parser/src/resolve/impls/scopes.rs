@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use cargo_toml::Edition;
+
 use super::{Others, lower::internal};
 use crate::{
     error::SynParserError,
@@ -106,6 +108,22 @@ impl<'a> Scopes<'a> {
             let own = self.traits.entry(*scope);
             own.or_insert_with(|| with_others(traits, others));
         }
+    }
+
+    /// The edition of the target.
+    pub(super) fn edition(&self) -> Edition {
+        self.trees[0].edition()
+    }
+
+    /// Whether the target has `#![feature(name)]`.
+    pub(super) fn has_feature(&self, name: &str) -> bool {
+        let tree = self.trees[0];
+        let root = tree.modules().get(&tree.root());
+        let attributes = root.and_then(|root| root.file_attrs()).unwrap_or_default();
+        attributes.iter().any(|own| {
+            let mut args = own.args.iter();
+            own.name == "feature" && args.any(|arg| arg == name)
+        })
     }
 
     /// The names from other packages that can be those of traits, by the import that has them.

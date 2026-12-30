@@ -96,6 +96,23 @@ Names are looked up by the parser as for any package. Paths between the three ar
 
 They are filled in after the signatures, first for the functions that ploke's own code calls. Nothing before has to be done again for it: the reader never drops a body, it only does not lower it yet, and each function has its place in the record, public or not.
 
+**How code asks it.** `Member::impls_with(others, &record)` gives the same `Impls` as `Member::impls`, with the record in place of the hand-written table.
+- `method`, `item`, `field`, `steps`, `normal`: as for our own types. A method of `std` is in `OutsideMethod.one` with its output, and `Method.of_std` says which one it is.
+- `signature_of_std(solver, item, args, around)`: inputs, output and conditions, with an unknown for each parameter. For a body that finds these unknowns by its arguments.
+- An answer from the record is one of three: found, "does not exist", or `AtLeast` with the reason. A trait of another package in scope is such a reason: `len(self)` in it would come before `Vec::len(&self)`. The answer then has `Vec::len` and that gap.
+
+Rules that the source does not say and rustc has: methods behind a feature come last (`pick_core`); a method in no trait does not fit if its output has no value (`as_deref` of an `Option<u8>`, `consider_probe`); `T: PointeeSized` takes away `Sized`; the prelude is that of the edition; `into_iter` of arrays and boxed slices by edition. `StructuralPartialEq`, `TrivialClone`, `ConstParamTy_`, and `AsyncFn` of functions and closures have impls that nobody writes: always open, never "no".
+
+**Checked by rustc** (75 types, each of the 2,753 method names in `std`; `x.name((), ..)` with too many arguments, so that rustc names the impl): 3,465 methods found and all the same; 10,034 of the "does not exist" (one in 20) all right; 21 open, for 20 of them there is one; 2,803 outputs compared and all right, 659 calls that rustc could not judge for want of a type or `mut`. Another 1,927 answers ended in an error about the arguments or the feature before that; the method was there.
+
+**Runs that belong to a change of the reader or the record**, with `rust-src` of the toolchain in the folder:
+
+    PLOKE_RUST_LIBRARY=<folder>/library cargo test --locked -p syn_parser --lib std_source -- --include-ignored
+
+The suite itself needs no source: `resolve/impls/known/small` has some 60 items of the three packages, read like the real ones, and rustc judges the answers with the real library.
+
+**Open:** a call of a private macro or function from another module of the *same* file is not told as a mistake of names; only another file is.
+
 ## Two ways, and why this one
 
 | | **A. `std` as three more packages of the workspace** | **B. A record for each toolchain** (chosen) |

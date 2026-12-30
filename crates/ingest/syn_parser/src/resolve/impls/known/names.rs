@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use ploke_core::IdTrait;
 use uuid::Uuid;
 
-use super::super::{Member, OutsideLinks};
+use super::{
+    super::{Member, OutsideLinks},
+    tree::LAST_PRELUDE,
+};
 use crate::{
     parser::nodes::{
         AnyNodeId, AnyTypeId, AsAnyNodeId, EnumNode, ModuleNodeId, PrimaryNodeId, VariantNodeId,
@@ -15,8 +18,6 @@ use crate::{
         outside::{ExportTo, Exports, MoreNames},
     },
 };
-
-const LAST_PRELUDE: &str = "rust_2024";
 
 type Offers<'e> = BTreeMap<&'e str, Vec<&'e ExportTo>>;
 

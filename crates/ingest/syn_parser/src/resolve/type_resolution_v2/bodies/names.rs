@@ -1182,6 +1182,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             types,
             traits,
             is_any_impl,
+            ..
         }) = &all.outside
         {
             let how_trait = match is_any_impl {

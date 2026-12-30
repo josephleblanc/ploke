@@ -128,7 +128,7 @@ pub(super) struct Links<'a> {
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
-    pub(super) known: &'static Known,
+    pub(super) known: &'a Known,
 }
 
 type Lowered<T> = Result<T, SynParserError>;
@@ -215,7 +215,7 @@ impl<'a> Links<'a> {
         node.ok_or_else(|| internal(format!("{id} is not in the graph")))
     }
 
-    fn node(&self, id: impl Into<AnyTypeId>) -> Lowered<&'a TypeNode> {
+    pub(super) fn node(&self, id: impl Into<AnyTypeId>) -> Lowered<&'a TypeNode> {
         let id = id.into();
         let node = self.types.get(&id).copied();
         node.ok_or_else(|| internal(format!("type {id} is not in the graph")))
@@ -311,6 +311,7 @@ impl<'a> Links<'a> {
                 let own = Ty::Opaque(OpaqueId::Written(any), Vec::new());
                 self.add_bounds(&own, &node.bounds, place, &mut goals)?;
                 self.add_sized(&own, &node.bounds, &mut goals);
+                self.drop_sized(&mut goals);
                 Ty::Opaque(OpaqueId::Written(any), goals)
             }
             TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => {
@@ -720,6 +721,7 @@ impl<'a> Links<'a> {
         let mut goals = Vec::new();
         self.add_bounds(&marker, &bounds, &place, &mut goals)?;
         self.add_sized(&marker, &bounds, &mut goals);
+        self.drop_sized(&mut goals);
         Ok(goals)
     }
 
@@ -872,6 +874,37 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// `T: PointeeSized` takes the implied `Sized` away as `?Sized` does, and so does `T: MetaSized`.
+    fn drop_sized(&self, goals: &mut Vec<Goal>) {
+        let is_wider = |key: &TraitKey| match key {
+            TraitKey::Own(id) => self.trait_nodes.get(id).is_some_and(|node| {
+                let mut names = node.attributes.iter().filter(|own| own.name == "lang");
+                names.any(|own| {
+                    let name = own.value.as_deref().unwrap_or_default();
+                    matches!(name.trim_matches('"'), "pointee_sized" | "meta_sized")
+                })
+            }),
+            TraitKey::Std(id) => {
+                let path = &self.known.trait_of(*id).path;
+                matches!(&path[..], "marker::PointeeSized" | "marker::MetaSized")
+            }
+            TraitKey::Outside { .. } => false,
+        };
+        let wide = goals.iter().filter_map(|goal| match goal {
+            Goal::Has(ty, of) if is_wider(&of.key) => Some(ty.clone()),
+            _ => None,
+        });
+        let wide: Vec<Ty> = wide.collect();
+        if wide.is_empty() {
+            return;
+        }
+        let sized = TraitKey::Std(self.known.sized());
+        goals.retain(|goal| match goal {
+            Goal::Has(ty, of) => of.key != sized || !wide.contains(ty),
+            _ => true,
+        });
+    }
+
     /// Everything that the items around `place` ask.
     pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
         let mut goals = Vec::new();
@@ -909,6 +942,7 @@ impl<'a> Links<'a> {
                 self.add_bounds(&subject, &predicate.bounds, place, &mut goals)?;
             }
         }
+        self.drop_sized(&mut goals);
         Ok(goals)
     }
 

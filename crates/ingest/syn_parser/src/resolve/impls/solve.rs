@@ -768,7 +768,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     ) -> Solved<Choice> {
         let impls = self.impls;
         let mut fitting: Vec<(&ImplDef, Eval)> = Vec::new();
-        let candidates: Vec<_> = impls.of_trait(&of_trait.key).collect();
+        let candidates: Vec<_> = impls.of_trait(&of_trait.key, ty).collect();
         for def in candidates {
             let mark = self.mark();
             if let Some((_, more)) = self.fit(def, ty, of_trait)? {
@@ -899,6 +899,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         Ok(match (of.path.as_str(), ty) {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
+            // All types have these but one that is declared in `extern`, which has no node.
+            ("marker::Destruct" | "marker::PointeeSized" | "marker::MetaSized", _) => all_have(&[]),
+            ("marker::Tuple", Ty::Tuple(_)) | ("ops::FnPtr", Ty::Function { .. }) => all_have(&[]),
+            ("marker::Tuple" | "ops::FnPtr", _) => match ty {
+                Ty::Open(_) | Ty::Outside { .. } | Ty::Assoc(_) => None,
+                _ => Some(Choice::No),
+            },
             ("clone::Clone" | "marker::Copy", Ty::Tuple(parts)) => all_have(parts),
             ("clone::Clone" | "marker::Copy", Ty::Function { .. }) => all_have(&[]),
             ("clone::Clone" | "marker::Copy", Ty::Builtin(name)) if *name != "str" => all_have(&[]),
@@ -1025,7 +1032,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 .is_some_and(|of| of.key == of_trait.key);
             is_same && is_same_head(&def.self_type, ty)
         };
-        if impls.of_trait(&of_trait.key).any(is_about) {
+        if impls.of_trait(&of_trait.key, ty).any(is_about) {
             return self.among_impls(ty, of_trait, Vec::new());
         }
         let parts = match ty {
@@ -1217,7 +1224,7 @@ fn by_language(by: By, more: Vec<Goal>) -> Choice {
 }
 
 /// `ty` with `new` in every place of `old`.
-fn swap(ty: &Ty, old: &Ty, new: &Ty) -> Ty {
+pub(super) fn swap(ty: &Ty, old: &Ty, new: &Ty) -> Ty {
     if ty == old {
         return new.clone();
     }

@@ -1,0 +1,367 @@
+//! The files in `small` have items as they are declared in the standard library. So rustc can judge what ploke makes of
+//! them with the real one.
+
+use std::{process::Command, sync::LazyLock};
+
+use ploke_core::Answer;
+
+use super::super::{
+    CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+    solve::Solver,
+};
+use crate::{
+    parser::{graph::GraphAccess, std_source::tests::small},
+    try_run_phases_and_merge,
+};
+
+static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
+    let (_folder, source) = small(&[
+        ("core", include_str!("small/core.rs")),
+        ("alloc", include_str!("small/alloc.rs")),
+        ("std", include_str!("small/std.rs")),
+    ]);
+    let packages = ["core", "alloc", "std"].map(|name| {
+        let package = source.read(name);
+        package.unwrap_or_else(|error| panic!("{error}")).output
+    });
+    let sources = packages.each_ref().map(|output| {
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        (graph, &output.module_trees[..])
+    });
+    StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}"))
+});
+
+/// Reads `library` with `fn askN(x: Type) {}` for each of `types`, and hands over the impls with the type of each `x`.
+fn with_types(edition: &str, library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[Ty])) {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir(folder.path().join("src")).expect("a folder");
+    let manifest = format!(
+        "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n[dependencies]\nother = \"1\""
+    );
+    std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
+    let asks = types.iter().enumerate();
+    let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
+    let text = format!("{library}\n{}", asks.collect::<String>());
+    std::fs::write(folder.path().join("src/lib.rs"), text).expect("a file");
+    let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
+    let graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let impls = member.impls_with(&[], &SMALL).expect("impls").remove(0);
+    let types = (0..types.len()).map(|at| {
+        let mut nodes = graph.functions().iter();
+        let node = nodes.find(|node| node.name == format!("ask{at}"));
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        impls
+            .type_at(&site, node.parameters[0].type_id)
+            .expect("a type")
+    });
+    let types: Vec<_> = types.collect();
+    ask(&impls, &types);
+}
+
+/// What `x.name()` gives for the type of each `ask`, or why that is not known.
+fn given(impls: &Impls<'_>, types: &[Ty], names: &[&str]) -> Vec<String> {
+    let functions: Vec<_> = impls.functions.values().collect();
+    let answers = types.iter().zip(names).enumerate().map(|(at, (ty, name))| {
+        let own = functions
+            .iter()
+            .find(|node| node.name == format!("ask{at}"));
+        let site = impls.site(CodeOwner::Function(own.expect("the question").id));
+        let found = impls.method(&site.expect("a site"), ty, name, &[]);
+        match found.expect("an answer") {
+            Answer::All(all) => {
+                let of_std = all.outside.as_ref();
+                let of_std = of_std.and_then(|OutsideMethod { one, .. }| one.as_deref());
+                match of_std.or(all.one()) {
+                    Some(one) => impls.text(&one.output),
+                    None => format!("one of several: {all:?}"),
+                }
+            }
+            Answer::AtLeast(some) => match some.gaps() {
+                [Doubt::NothingFits] => "nothing".to_string(),
+                gaps => {
+                    let gaps = gaps.iter().map(|gap| impls.reason(gap));
+                    format!("? {}", gaps.collect::<Vec<_>>().join(", "))
+                }
+            },
+        }
+    });
+    answers.collect()
+}
+
+/// Each line is `Type . method = what it gives`. For `nothing`, rustc has to refuse the call.
+#[track_caller]
+fn check(edition: &str, library: &str, lines: &[&str]) {
+    let lines = lines.iter().map(|line| {
+        let (ty, rest) = line.split_once(" . ").expect("a method");
+        let (name, answer) = rest.split_once(" = ").expect("an answer");
+        (ty, name, answer)
+    });
+    let lines: Vec<_> = lines.collect();
+    let types: Vec<_> = lines.iter().map(|(ty, _, _)| *ty).collect();
+    let names: Vec<_> = lines.iter().map(|(_, name, _)| *name).collect();
+    with_types(edition, library, &types, |impls, types| {
+        let found = given(impls, types, &names);
+        let expected: Vec<_> = lines.iter().map(|(_, _, answer)| *answer).collect();
+        assert_eq!(found, expected);
+    });
+
+    let mut text = format!("#![allow(warnings)]\n{library}\n");
+    let first = text.lines().count();
+    for (at, (ty, name, answer)) in lines.iter().enumerate() {
+        // Stable code cannot name the allocator.
+        let answer = answer.replace(", std::alloc::Global>", ">");
+        let answer = if answer == "nothing" { "_" } else { &answer };
+        text += &format!("fn ask{at}(mut x: {ty}) {{ let _: {answer} = x.{name}(); }}\n");
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("lib.rs");
+    std::fs::write(&file, text).expect("a file");
+    let done = Command::new("rustc")
+        .arg(format!("--edition={edition}"))
+        .args([
+            "--crate-type=lib",
+            "--emit=metadata",
+            "--error-format=short",
+        ])
+        .arg("--out-dir")
+        .args([folder.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&done.stderr);
+    for (at, (ty, name, answer)) in lines.iter().enumerate() {
+        let line = format!("lib.rs:{}:", first + at + 1);
+        let is_refused = errors.lines().any(|error| error.contains(&line));
+        assert_eq!(is_refused, *answer == "nothing", "{ty} . {name}\n{errors}");
+    }
+}
+
+#[test]
+fn methods_of_std_are_found_with_what_they_give() {
+    check(
+        "2021",
+        "",
+        &[
+            "Vec<u8> . len = usize",
+            "Vec<u8> . first = std::option::Option<&u8>",
+            "Vec<u8> . iter = std::slice::Iter<u8>",
+            "Vec<Option<u8>> . pop = std::option::Option<std::option::Option<u8>>",
+            "Vec<u8> . into_iter = std::vec::IntoIter<u8, std::alloc::Global>",
+            "&Vec<u8> . into_iter = std::slice::Iter<u8>",
+            "[u16; 3] . into_iter = std::array::IntoIter<u16, 3>",
+            "&[u16; 3] . into_iter = std::slice::Iter<u16>",
+            "[u16; 3] . len = usize",
+            "Box<[u8]> . into_vec = std::vec::Vec<u8, std::alloc::Global>",
+            "Box<Vec<u8>> . pop = std::option::Option<u8>",
+            "Box<dyn Iterator<Item = u8>> . next = std::option::Option<u8>",
+            "Option<Vec<u8>> . as_deref = std::option::Option<&[u8]>",
+            "Option<Box<Vec<u8>>> . as_deref = std::option::Option<&std::vec::Vec<u8, std::alloc::Global>>",
+            "Option<&u8> . cloned = std::option::Option<u8>",
+            "Option<u8> . cloned = nothing",
+            "Result<u8, &'static str> . as_ref = std::result::Result<&u8, &&str>",
+            "std::slice::Iter<'static, u8> . enumerate = std::iter::Enumerate<std::slice::Iter<u8>>",
+            "std::iter::Enumerate<std::slice::Iter<'static, u8>> . next = std::option::Option<(usize, &u8)>",
+            "&mut std::ops::Range<usize> . rev = std::iter::Rev<&mut std::ops::Range<usize>>",
+            "&'static str . trim = &str",
+            "u8 . leading_zeros = u32",
+            "std::process::Command . spawn = std::result::Result<std::process::Child, std::io::Error>",
+            "&&&std::path::Path . exists = bool",
+        ],
+    );
+}
+
+/// rustc looks at the output of a method that is in no trait, and at which traits the prelude of the edition has.
+#[test]
+fn methods_that_the_type_does_not_have() {
+    let lines = [
+        "Option<u8> . as_deref = nothing",
+        "&'static str . clone = &str",
+        "std::ptr::NonNull<str> . clone = std::ptr::NonNull<str>",
+        "std::future::Ready<u8> . into_future = nothing",
+    ];
+    check("2021", "", &lines);
+    let line = "std::future::Ready<u8> . into_future = std::future::Ready<u8>";
+    check("2024", "", &[line]);
+}
+
+/// The code compiles, so a trait of another package has no method for the same place. But `len(self)` in it would come
+/// before `len(&self)`.
+#[test]
+fn a_trait_that_is_not_read_does_not_hide_the_method() {
+    let library = "use other::Shape;";
+    let types = ["std::ops::Range<usize>", "Vec<u8>", "Vec<u8>"];
+    with_types("2021", library, &types, |impls, types| {
+        let found = given(impls, types, &["enumerate", "len", "missing"]);
+        let first = "std::iter::Enumerate<std::ops::Range<usize>>";
+        assert_eq!(found[..2], [first, "? methods of other::Shape"]);
+        assert!(
+            found[2].contains(r#"traits: [["other", "Shape"]]"#),
+            "{found:?}"
+        );
+    });
+}
+
+/// The method that a feature gives comes last, and private ones never.
+#[test]
+fn methods_behind_a_feature_and_private_ones() {
+    let library = "pub trait Extra: Iterator + Sized { fn intersperse(self) -> char { 'x' } }\nimpl<I: Iterator> Extra for I {}\n\
+        pub trait Hidden { fn hidden(&self) -> char { 'x' } }\nimpl<T> Hidden for Option<T> {}";
+    check(
+        "2021",
+        library,
+        &[
+            "std::ops::Range<usize> . intersperse = char",
+            "Option<u8> . hidden = char",
+            "Option<u8> . is_none_at_all = nothing",
+        ],
+    );
+    with_types("2021", "", &["Option<u8>"], |impls, types| {
+        assert_eq!(given(impls, types, &["flatten_all"]), ["u8"]);
+    });
+    let library = "#![feature(iter_intersperse)]\npub trait Extra: Iterator + Sized { fn intersperse(self) -> char { 'x' } }\nimpl<I: Iterator> Extra for I {}";
+    with_types(
+        "2021",
+        library,
+        &["std::ops::Range<usize>"],
+        |impls, types| {
+            let found = given(impls, types, &["intersperse"]).remove(0);
+            assert!(found.starts_with("one of several"), "{found}");
+        },
+    );
+}
+
+/// Before edition 2021 `array.into_iter()` gives references, and before 2024 `boxed_slice.into_iter()` does.
+#[test]
+fn into_iter_depends_on_the_edition() {
+    let array = "[u16; 3] . into_iter = std::slice::Iter<u16>";
+    check("2018", "", &[array]);
+    let boxed = "Box<[u8]> . into_iter = std::slice::Iter<u8>";
+    for edition in ["2018", "2021"] {
+        check(edition, "", &[boxed]);
+    }
+}
+
+#[test]
+fn types_and_traits_of_the_package_meet_those_of_std() {
+    let library = "pub struct Lamp(Vec<u8>);\nimpl std::ops::Deref for Lamp { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }\n\
+        impl std::ops::Index<char> for Lamp { type Output = u16; fn index(&self, _: char) -> &u16 { loop {} } }\n\
+        pub struct Lights;\nimpl Iterator for Lights { type Item = Lamp; fn next(&mut self) -> Option<Lamp> { None } }";
+    check(
+        "2021",
+        library,
+        &[
+            "Lamp . len = usize",
+            "Lamp . first = std::option::Option<&u8>",
+            "Lights . next = std::option::Option<Lamp>",
+            "Lights . enumerate = std::iter::Enumerate<Lights>",
+            "std::iter::Enumerate<Lights> . next = std::option::Option<(usize, Lamp)>",
+            "Vec<Lamp> . first = std::option::Option<&Lamp>",
+            "Lamp . missing = nothing",
+        ],
+    );
+}
+
+#[test]
+fn associated_types_and_public_fields_have_values() {
+    let types = [
+        "<Vec<u8> as IntoIterator>::Item",
+        "<Vec<u8> as IntoIterator>::IntoIter",
+        "<Vec<u8> as std::ops::Deref>::Target",
+        "<[u8] as std::ops::Index<usize>>::Output",
+        "<std::ops::Range<usize> as Iterator>::Item",
+        "<bool as std::str::FromStr>::Err",
+        "std::io::Result<u8>",
+    ];
+    with_types("2021", "", &types, |impls, types| {
+        let found = types
+            .iter()
+            .map(|ty| Solver::new(impls, &[]).normal(ty).expect("a type"));
+        let found: Vec<_> = found.map(|ty| impls.text(&ty)).collect();
+        let expected = [
+            "u8",
+            "std::vec::IntoIter<u8, std::alloc::Global>",
+            "[u8]",
+            "u8",
+            "usize",
+            "std::str::ParseBoolError",
+            "std::result::Result<u8, std::io::Error>",
+        ];
+        assert_eq!(found, expected);
+    });
+    let types = ["std::ops::Range<u8>", "std::process::Child"];
+    with_types("2021", "", &types, |impls, types| {
+        let own = impls.functions.values().next().expect("a question");
+        let site = impls.site(CodeOwner::Function(own.id)).expect("a site");
+        let field = |at: usize, name: &str| match impls.field(&site, &types[at], name) {
+            Ok(FieldLookup::One { ty, .. }) => impls.text(&ty),
+            other => format!("{other:?}"),
+        };
+        assert_eq!([field(0, "end"), field(1, "id")], ["u8", "u32"]);
+        assert!(field(1, "handle").contains("NothingFits"));
+    });
+}
+
+/// Nobody writes these impls, so ploke must not say that there is none.
+#[test]
+fn traits_with_impls_of_the_compiler_stay_open() {
+    let library = "#[derive(PartialEq)] pub struct Lamp;\npub fn asks<T>() where Lamp: std::marker::StructuralPartialEq {}\n\
+        pub fn tells<T>() where Lamp: std::clone::Clone {}";
+    with_types("2021", library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            impls.hold(&[], &site.expect("a site").known()[1..])
+        };
+        assert!(matches!(holds("asks"), Ok(Err(_))), "{:?}", holds("asks"));
+        assert!(
+            matches!(holds("tells"), Ok(Ok(false))),
+            "{:?}",
+            holds("tells")
+        );
+    });
+}
+
+/// Items of each of the three packages, with all that is declared of them.
+#[test]
+fn signatures_are_complete() {
+    let (mut found, mut all) = (Vec::new(), Vec::new());
+    for (path, expected) in [
+        (
+            "std::vec::Vec::push",
+            "std::vec::Vec<T, A> | push(self: &mut std::vec::Vec<T, A>, T) where T: std::marker::Sized, A: std::alloc::Allocator, A: std::marker::Sized",
+        ),
+        (
+            "std::option::Option::map",
+            "std::option::Option<T> | map<U, F>(self: std::option::Option<T>, F) -> std::option::Option<U> where T: std::marker::Sized, U: std::marker::Sized, F: std::ops::FnOnce<(T,)>, F: std::ops::FnOnce<(T,), Output = U>, F: std::marker::Sized",
+        ),
+        (
+            "std::iter::Iterator::map",
+            "map<B, F>(self: Self, F) -> std::iter::Map<Self, F> where B: std::marker::Sized, F: std::marker::Sized, Self: std::marker::Sized, F: std::ops::FnMut<(<Self as std::iter::Iterator>::Item,)>, F: std::ops::FnOnce<(<Self as std::iter::Iterator>::Item,), Output = B>",
+        ),
+        (
+            "std::process::Command::new",
+            "std::process::Command | new<S>(S) -> std::process::Command where S: std::process::AsPath, S: std::marker::Sized",
+        ),
+        (
+            "std::mem::count_all",
+            "count_all<impl>(&mut impl) -> usize where impl: std::iter::Iterator, impl: std::iter::Iterator<Item = u8>, impl: std::marker::Sized",
+        ),
+        (
+            "std::mem::swap",
+            "swap<T>(&mut T, &mut T) where T: std::marker::Sized",
+        ),
+        (
+            "str::parse",
+            "str | parse<F>(self: &str) -> std::result::Result<F, <F as std::str::FromStr>::Err> where F: std::str::FromStr, F: std::marker::Sized",
+        ),
+        ("u8::MAX", "u8 | MAX: u8"),
+    ] {
+        let path: Vec<_> = path.split("::").collect();
+        found.extend(SMALL.signatures(&path));
+        all.push(expected);
+    }
+    assert_eq!(found, all);
+    assert!(SMALL.open().is_empty(), "{:?}", SMALL.open());
+}

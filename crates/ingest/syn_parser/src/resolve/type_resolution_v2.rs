@@ -458,7 +458,8 @@ impl<'a> TypeRelationResolver<'a> {
         if self.param_at_start(context, path).is_some() {
             return Ok(Cause::NeedsTypes);
         }
-        if self.is_primitive(path, self.user(context, module))? {
+        let user = self.user(context, module);
+        if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
             return Ok(Cause::Builtin);
         }
         if let Some(id) = self.const_param(context, path) {
@@ -598,26 +599,40 @@ impl<'a> TypeRelationResolver<'a> {
         if !BUILTIN_TYPES.contains(&name.as_str()) {
             return Ok(false);
         }
+        let found = user.lookup(name, Namespace::Type, user, None)?;
+        Ok(found.iter().all(|binding| match binding.items[..] {
+            // The standard library has no types with these names, only modules.
+            [] => binding
+                .id
+                .item()
+                .is_some_and(|id| self.names.is_from_std(id)),
+            ref items => items
+                .iter()
+                .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
+        }))
+    }
+
+    /// The same where the import of the module leads to the standard library through others:
+    /// `extern crate alloc as heap; use heap::str;`. Only for a whole type: `str::from_utf8` starts in the module.
+    fn is_beside_module(&self, path: &[String], user: Place<'_>) -> Result<bool, SynParserError> {
+        let [name] = path else {
+            return Ok(false);
+        };
+        if !BUILTIN_TYPES.contains(&name.as_str()) {
+            return Ok(false);
+        }
         for binding in user.lookup(name, Namespace::Type, user, None)? {
-            let is_module = match &binding.items[..] {
-                // The standard library has no types with these names, only modules. The import can lead there through
-                // others: `extern crate alloc as heap; use heap::str;`
-                [] => match binding.id.item() {
-                    Some(PrimaryNodeId::Import(id)) => {
-                        let ends = self.names.ends_of_import(id)?;
-                        let is_std = |path: &Vec<String>| match path.first() {
-                            Some(root) => ["std", "core", "alloc"].contains(&root.as_str()),
-                            None => false,
-                        };
-                        !ends.is_empty() && ends.iter().all(is_std)
-                    }
-                    _ => false,
-                },
-                items => items
-                    .iter()
-                    .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
+            let (true, Some(PrimaryNodeId::Import(id))) =
+                (binding.items.is_empty(), binding.id.item())
+            else {
+                return Ok(false);
             };
-            if !is_module {
+            let ends = self.names.ends_of_import(id)?;
+            let is_std = |path: &Vec<String>| match path.first() {
+                Some(root) => ["std", "core", "alloc"].contains(&root.as_str()),
+                None => false,
+            };
+            if ends.is_empty() || !ends.iter().all(is_std) {
                 return Ok(false);
             }
         }

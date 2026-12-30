@@ -4,7 +4,7 @@
 //! package. Then each ID of a node is replaced by the place of the item in the record.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
 };
 
@@ -12,12 +12,14 @@ use super::{
     super::{
         ImplDef, ImplKey, Impls, Member, OutsideLinks, def_id,
         lower::{Asks, Place, internal, params_of, predicates_of},
+        solve::swap,
         ty::{
             Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
             TypeKey,
         },
     },
-    AssocType, Code, Field, Home, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType, Param,
+    AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
+    Param,
     names::{Named, Shelf},
     tree::{NamedItem, Tree},
 };
@@ -32,9 +34,10 @@ use crate::{
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
+        type_nodes::TypeNode,
         types::{GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate},
     },
-    resolve::module_tree::ModuleTree,
+    resolve::{module_tree::ModuleTree, unresolved::BUILTIN_TYPES},
 };
 
 type Made<T> = Result<T, SynParserError>;
@@ -147,7 +150,7 @@ macro_rules! constant {
         KnownConst {
             name: $node.name.clone(),
             ty: $maker.written($node.type_id, $place)?,
-            is_unstable: is_unstable(&$node.attributes),
+            feature: feature_of(&$node.attributes)?,
             is_public: $node.visibility == VisibilityKind::Public,
             has_value: $node.value.is_some(),
         }
@@ -180,6 +183,8 @@ struct Maker<'i, 'a> {
     of_language: HashMap<StdId, StdId>,
     numbers: Numbers,
     params: RefCell<HashMap<GenericParamNodeId, u32>>,
+    /// The number of parameters by now, with those that are written `impl Shape`.
+    params_len: Cell<u32>,
     opaque: RefCell<HashMap<OpaqueId, u32>>,
     open: RefCell<BTreeMap<String, usize>>,
 }
@@ -193,6 +198,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             numbers: Numbers::of_sources(sources),
             of_language: HashMap::new(),
             params: RefCell::default(),
+            params_len: Cell::default(),
             opaque: RefCell::default(),
             open: RefCell::default(),
         };
@@ -264,7 +270,25 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .impls
                 .push(self.impl_def(def, known.impls.len() as u32)?);
         }
-        known.params = self.params.borrow().len() as u32;
+        for (of, at) in known.types.iter().zip(0..) {
+            if let Home::Public(_) = of.home {
+                known.type_paths.insert(of.path.clone(), StdId(at));
+            }
+        }
+        for (of, at) in known.traits.iter().zip(0..) {
+            if let Home::Public(_) = of.home {
+                known.trait_paths.insert(of.path.clone(), StdId(at));
+            }
+        }
+        for edition in ["2015", "2018", "2021", "2024"] {
+            let path = ["std", "prelude", &format!("rust_{edition}")].map(str::to_string);
+            if known.tree.inside(&path).is_none() {
+                return Err(internal(format!("no `{}` in the source", path.join("::"))));
+            }
+        }
+        known.is_whole = true;
+        known.index = Index::of(&known.impls, &known.items);
+        known.params = self.param_names()?;
         known.open = self.open.into_inner();
         Ok(known)
     }
@@ -278,11 +302,7 @@ impl<'i, 'a> Maker<'i, 'a> {
                 Some(id) => TraitKey::Std(*id),
                 None => {
                     let path = &self.impls.links.known.trait_of(*id).path;
-                    self.note(format!("trait of the file {path}"));
-                    TraitKey::Outside {
-                        id: None,
-                        path: vec![path.clone()],
-                    }
+                    return Err(internal(&format!("the source has no trait `{path}`")));
                 }
             },
             TraitKey::Outside { path, .. } => {
@@ -299,13 +319,78 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok(match key {
             ParamKey::Own(id) => {
                 let mut params = self.params.borrow_mut();
-                let next = params.len() as u32;
-                ParamKey::Std(*params.entry(*id).or_insert(next))
+                ParamKey::Std(*params.entry(*id).or_insert_with(|| self.new_param()))
             }
             ParamKey::SelfOf(key) => ParamKey::SelfOf(Box::new(self.trait_key(key)?)),
             ParamKey::Object => ParamKey::Object,
             ParamKey::Std(_) => return Err(internal("a parameter of the hand-written table")),
         })
+    }
+
+    fn new_param(&self) -> u32 {
+        self.params_len.replace(self.params_len.get() + 1)
+    }
+
+    /// Those without a name of their own are called `impl`.
+    fn param_names(&self) -> Made<Vec<String>> {
+        let params = self.params.borrow();
+        let mut names = vec!["impl".to_string(); self.params_len.get() as usize];
+        for (graph, _) in self.sources {
+            let types = graph.defined_types().iter().flat_map(params_of);
+            let traits = graph.traits().iter();
+            let traits = traits.flat_map(|node| {
+                let methods = node.methods.iter().flat_map(|own| &own.generic_params);
+                node.generic_params.iter().chain(methods)
+            });
+            let impls = graph.impls().iter();
+            let impls = impls.flat_map(|node| {
+                let methods = node.methods.iter().flat_map(|own| &own.generic_params);
+                node.generic_params.iter().chain(methods)
+            });
+            let functions = graph.functions().iter();
+            let functions = functions.flat_map(|node| &node.generic_params);
+            for param in types.chain(traits).chain(impls).chain(functions) {
+                let (GenericParamKind::Type { name, .. }
+                | GenericParamKind::Lifetime { name, .. }
+                | GenericParamKind::Const { name, .. }) = &param.kind;
+                if let Some(at) = params.get(&param.id) {
+                    names[*at as usize] = name.clone();
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    /// `ty` of an input, with a parameter for each `impl Shape` in it, as rustc takes it.
+    fn with_params(&self, ty: &Ty, params: &mut Vec<Param>, asks: &mut Vec<Goal>) -> Ty {
+        let mut found = Vec::new();
+        ty.any(&mut |part| {
+            if let Ty::Opaque(_, goals) = part
+                && !goals.is_empty()
+            {
+                found.push((part.clone(), goals.clone()));
+            }
+            false
+        });
+        let mut ty = ty.clone();
+        for (whole, goals) in found {
+            let Ty::Opaque(id, _) = whole else {
+                continue;
+            };
+            let key = ParamKey::Std(self.new_param());
+            let new = Ty::Param(key.clone());
+            // The bounds are about the type without its bounds.
+            let own = Ty::Opaque(id, Vec::new());
+            let put = |ty: &Ty| swap(ty, &own, &new);
+            asks.extend(goals.iter().map(|goal| goal.each(&put)));
+            ty = swap(&ty, &whole, &new);
+            params.push(Param {
+                key,
+                is_const: false,
+                default: None,
+            });
+        }
+        ty
     }
 
     /// Counts what stays open, by what it is.
@@ -314,12 +399,7 @@ impl<'i, 'a> Maker<'i, 'a> {
     }
 
     fn open(&self, id: Option<AnyTypeId>) -> Ty {
-        self.note(match id {
-            Some(id) if !self.impls.links.unlinked.contains_key(&id) => {
-                format!("DEBUG {:?}", self.impls.links.types.get(&id))
-            }
-            _ => self.impls.reason(&Doubt::Type(id)),
-        });
+        self.note(self.impls.reason(&Doubt::Type(id)));
         Ty::Open(None)
     }
 
@@ -332,8 +412,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             }
             Ty::Item(TypeKey::Std(id), _) => {
                 let path = &self.impls.links.known.type_of(*id).path;
-                self.note(format!("type of the file {path}"));
-                Ty::Open(None)
+                return Err(internal(&format!("the source has no type `{path}`")));
             }
             Ty::Param(key) => Ty::Param(self.param_key(key)?),
             Ty::Outside { path, args, .. } => {
@@ -463,6 +542,41 @@ impl<'i, 'a> Maker<'i, 'a> {
         self.goals(&self.impls.links.asked_by(&asks, place)?)
     }
 
+    /// `u32` for a field of the type `pattern_type!(u32 is 1..)`. Such a type is `Sized`, `Send` and so on as the one in
+    /// it, and all else that has one is private.
+    fn with_pattern(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Made<Option<Ty>> {
+        let TypeNode::Macro(node) = self.impls.links.node(id)? else {
+            return Ok(None);
+        };
+        if node.name.rsplit("::").next().map(str::trim) != Some("pattern_type") {
+            return Ok(None);
+        }
+        let in_params = |name: &syn::Ident| {
+            let params = place.asks.iter().flat_map(|asks| asks.params);
+            let mut params = params.filter(|param| param.kind.name() == Some(&name.to_string()));
+            params.next().map(|param| ParamKey::Own(param.id))
+        };
+        let named = |ty: &syn::Type| {
+            let syn::Type::Path(path) = ty else {
+                return None;
+            };
+            let name = path.path.get_ident()?;
+            let mut builtin = BUILTIN_TYPES.into_iter();
+            let builtin = builtin.find(|own| name == own).map(Ty::Builtin);
+            in_params(name).map(Ty::Param).or(builtin)
+        };
+        let written = node.tokens.split_once(" is ").map(|(ty, _)| ty);
+        let base = match written.and_then(|text| syn::parse_str(text).ok()) {
+            Some(syn::Type::Ptr(ty)) => {
+                named(&ty.elem).map(|inner| Ty::Pointer(ty.mutability.is_some(), Box::new(inner)))
+            }
+            Some(ty) => named(&ty),
+            None => None,
+        };
+        let base = base.ok_or_else(|| internal(format!("`pattern_type!({})`", node.tokens)))?;
+        self.ty(&base).map(Some)
+    }
+
     fn fields(
         &self,
         fields: &[FieldNode],
@@ -473,7 +587,10 @@ impl<'i, 'a> Maker<'i, 'a> {
             Ok(Field {
                 variant,
                 name: field.name.clone(),
-                ty: self.written(field.type_id, place)?,
+                ty: match self.with_pattern(field.type_id, place)? {
+                    Some(ty) => ty,
+                    None => self.written(field.type_id, place)?,
+                },
                 is_public: field.visibility == VisibilityKind::Public,
             })
         });
@@ -505,6 +622,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             alias,
             fields,
             variants,
+            is_union: matches!(node, TypeDefNode::Union(_)),
             is_partial: false,
         })
     }
@@ -543,6 +661,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             hidden_for: hidden_for(&node.attributes)?,
             is_auto: node.is_auto,
             is_partial: false,
+            is_open: is_open(node),
         })
     }
 
@@ -584,15 +703,22 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .map(|param| self.written(param.type_id, place));
             types.collect::<Made<Vec<_>>>()
         };
+        let mut params = self.params(node.params, place)?;
+        let mut asks = self.asks(node.params, node.predicates, place)?;
+        let inputs = types(others)?;
+        let inputs = inputs
+            .iter()
+            .map(|ty| self.with_params(ty, &mut params, &mut asks));
+        let inputs = inputs.collect();
         Ok(KnownFn {
             name: node.name.to_string(),
-            params: self.params(node.params, place)?,
-            asks: self.asks(node.params, node.predicates, place)?,
+            params,
+            asks,
             receiver: types(own)?.pop(),
-            inputs: Some(types(others)?),
+            inputs: Some(inputs),
             output: self.ty(&output)?,
             is_unsafe: node.header.is_unsafe,
-            is_unstable: is_unstable(node.attributes),
+            feature: feature_of(node.attributes)?,
             is_public: node.is_public,
             code: match node.has_body {
                 true => Code::NotRead,
@@ -636,10 +762,35 @@ fn hidden_for(attributes: &[Attribute]) -> Made<Vec<String>> {
     Ok(hidden)
 }
 
-fn is_unstable(attributes: &[Attribute]) -> bool {
-    attributes
-        .iter()
-        .any(|attribute| attribute.name == "unstable")
+/// `#[unstable(feature = "iter_intersperse", issue = "79524")]`
+fn feature_of(attributes: &[Attribute]) -> Made<Option<String>> {
+    let mut attributes = attributes.iter();
+    let Some(attribute) = attributes.find(|attribute| attribute.name == "unstable") else {
+        return Ok(None);
+    };
+    let feature = attribute.args.iter().find_map(|arg| {
+        let (name, value) = arg.split_once('=')?;
+        (name.trim() == "feature").then(|| value.trim().trim_matches('"').to_string())
+    });
+    let feature = feature.ok_or_else(|| internal(format!("no feature in {attribute:?}")))?;
+    Ok(Some(feature))
+}
+
+/// Whether the compiler has impls of the trait that are written nowhere. It has rules for the auto traits and `Sized`.
+fn is_open(node: &TraitNode) -> bool {
+    /// What a `#[derive(..)]` adds besides its own trait, and what closures have.
+    const OTHERS: [&str; 7] = [
+        "StructuralPartialEq",
+        "TrivialClone",
+        "ConstParamTy_",
+        "AsyncFn",
+        "AsyncFnMut",
+        "AsyncFnOnce",
+        "Coroutine",
+    ];
+    let mut attributes = node.attributes.iter();
+    let is_denied = attributes.any(|own| own.name == "rustc_deny_explicit_impl");
+    !node.is_auto && node.name != "Sized" && (is_denied || OTHERS.contains(&node.name.as_str()))
 }
 
 /// The path of each item, by its ID in the graph.

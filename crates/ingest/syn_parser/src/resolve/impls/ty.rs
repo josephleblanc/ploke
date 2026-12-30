@@ -432,6 +432,14 @@ impl Goal {
         }
     }
 
+    /// The goal with each type directly in it changed.
+    pub(super) fn each(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
+        self.rebuild(&Parts {
+            ty: change,
+            value: &Const::clone,
+        })
+    }
+
     pub(super) fn replace(&self, put: PutIn<'_>) -> Goal {
         putting(put, |parts| self.rebuild(parts))
     }

@@ -274,21 +274,26 @@ fn declared_in(manifest: &toml::Table) -> impl Iterator<Item = &str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    /// A standard library of one file, and the one that rustc has built from it.
-    fn read(text: &str) -> Result<StdPackage, StdError> {
+    /// A standard library of one file for each package, and those that rustc has built from it.
+    pub(crate) fn small(packages: &[(&str, &str)]) -> (tempfile::TempDir, StdSource) {
         let folder = tempfile::tempdir().expect("a folder");
-        let source = folder.path().join("library/core/src");
-        std::fs::create_dir_all(&source).expect("a folder");
-        std::fs::write(source.join("lib.rs"), text).expect("a file");
-        let manifest = "[package]\nname = \"core\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
-            [features]\nsmall = []\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = ['cfg(no_rc)']";
-        std::fs::write(folder.path().join("library/core/Cargo.toml"), manifest).expect("a file");
-        let name = "library/core/src/lib.rs";
-        let library = library::entry("abc", name, 0, md5::md5(text.as_bytes()));
-        std::fs::write(folder.path().join("libcore-0f.rmeta"), library).expect("a file");
+        for (package, text) in packages {
+            let source = folder.path().join("library").join(package);
+            std::fs::create_dir_all(source.join("src")).expect("a folder");
+            std::fs::write(source.join("src/lib.rs"), text).expect("a file");
+            let manifest = format!(
+                "[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
+                [features]\nsmall = []\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = ['cfg(no_rc)']"
+            );
+            std::fs::write(source.join("Cargo.toml"), manifest).expect("a file");
+            let name = format!("library/{package}/src/lib.rs");
+            let library = library::entry("abc", &name, 0, md5::md5(text.as_bytes()));
+            let place = folder.path().join(format!("lib{package}-0f.rmeta"));
+            std::fs::write(place, library).expect("a file");
+        }
         let source = StdSource {
             folder: folder.path().join("library"),
             libraries: folder.path().to_path_buf(),
@@ -298,6 +303,11 @@ mod tests {
                     .to_string(),
             },
         };
+        (folder, source)
+    }
+
+    fn read(text: &str) -> Result<StdPackage, StdError> {
+        let (_folder, source) = small(&[("core", text)]);
         source.read("core")
     }
 
