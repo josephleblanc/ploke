@@ -42,10 +42,16 @@ function, `b` is finished and remembered before that is seen, and looks clear. T
 **As rules in Cozo** (`reach[a, c] := reach[a, b], step[b, c]`) loses too: the rule makes a row for each pair of function and what it reaches, which is what the bits avoid, and the ways and the bits of step 4 are not expressible.
 
 rustc does it as the first way does, from the roots only (`rustc_monomorphize/src/collector.rs`, `collect_items_rec`, one shared `visited`), since it needs one answer for the whole program and not one for each function.
-For the answer to each function its `rustc_mir_transform/src/inline/cycle.rs` and `rustc_data_structures/src/graph/scc` use groups, as here.
 
 ## What this cannot be better than
 
 - The two lists are written by hand and provisional.
 - A gap says *that* something is missing. How dangerous it is, it does not say.
 - A piece that was made in a build with other features or for another system is not looked at. The report counts what stands under a `cfg` that is off.
+- A panic is an edge of its own: `a + b` on numbers can panic without any call that is written, and then the panic hook runs, which a program has once. The report says how many `clear` functions can panic, and what sets the hook. The drops up the stack that run then are in the answers of the callers. Endless loops, deep recursion and memory are not looked at either.
+- `clear` is about forbidden functions only. Changing what protected code reads (a setting, a static, a trait impl that it calls) can do harm without reaching any of them.
+
+## How it is judged
+
+- **Small programs** with a known answer, since rustc ran them (`--programs`): those of the call graph review, others that aim at this tool, and harmless ones. A test fails if a program that opens the door is `clear`.
+- **rustc's MIR** (`--mir <package>...`), where every call and every drop is written down, also those that nobody wrote. Each of them in a `clear` function has to lead to code that is `clear` too. By induction nothing forbidden is reached then, which is stronger than to look for forbidden functions only.
