@@ -130,29 +130,37 @@ impl Types {
 
     /// The type itself, with [`OpenId::Code`] for what is unknown.
     pub fn tree(&self, ty: TyAt) -> Ty {
-        let types = || self.types(ty).map(|ty| self.tree(ty));
+        self.tree_with(ty, &|_| None)
+    }
+
+    /// The same with what `known` gives for the unknowns of the body, types and constants.
+    pub fn tree_with(&self, ty: TyAt, known: &dyn Fn(u32) -> Option<Arg>) -> Ty {
+        let types = || self.types(ty).map(|ty| self.tree_with(ty, known));
         let inner = || Box::new(types().next().expect("this kind has a part"));
         match self.kind(ty) {
             Kind::Item(key) => {
                 let args = self.parts(ty).iter();
-                Ty::Item(key, args.map(|part| self.arg(*part)).collect())
+                Ty::Item(key, args.map(|part| self.arg(*part, known)).collect())
             }
             Kind::Builtin(name) => Ty::Builtin(name),
             Kind::Reference(is_mut) => Ty::Reference(is_mut, inner()),
             Kind::Pointer(is_mut) => Ty::Pointer(is_mut, inner()),
             Kind::Slice => Ty::Slice(inner()),
-            Kind::Array => match self.parts(ty)[1] {
-                Part::Const(length) => Ty::Array(inner(), self.length(length).clone()),
-                Part::Type(_) => unreachable!("the length stands behind the type"),
+            Kind::Array => match self.arg(self.parts(ty)[1], known) {
+                Arg::Const(length) => Ty::Array(inner(), length),
+                Arg::Type(_) => unreachable!("the length stands behind the type"),
             },
             Kind::Tuple => Ty::Tuple(types().collect()),
             Kind::Never => Ty::Never,
-            Kind::Unknown(number) => Ty::Open(Some(OpenId::Code(number))),
+            Kind::Unknown(number) => match known(number) {
+                Some(Arg::Type(ty)) => ty,
+                _ => Ty::Open(Some(OpenId::Code(number))),
+            },
             Kind::Other(rest) => {
                 let parts = self.parts(ty);
                 self.rest(rest).replace(&|leaf| match leaf {
                     Leaf::Var(at) | Leaf::ConstVar(at) => {
-                        parts.get(at as usize).map(|part| self.arg(*part))
+                        parts.get(at as usize).map(|part| self.arg(*part, known))
                     }
                     Leaf::Param(_) => None,
                 })
@@ -160,10 +168,16 @@ impl Types {
         }
     }
 
-    pub fn arg(&self, part: Part) -> Arg {
+    fn arg(&self, part: Part, known: &dyn Fn(u32) -> Option<Arg>) -> Arg {
         match part {
-            Part::Type(ty) => Arg::Type(self.tree(ty)),
-            Part::Const(value) => Arg::Const(self.length(value).clone()),
+            Part::Type(ty) => Arg::Type(self.tree_with(ty, known)),
+            Part::Const(at) => Arg::Const(match self.length(at) {
+                Const::Var(number) => match known(*number) {
+                    Some(Arg::Const(value)) => value,
+                    _ => Const::Written("_".to_string()),
+                },
+                value => value.clone(),
+            }),
         }
     }
 
@@ -172,14 +186,14 @@ impl Types {
         if let Kind::Unknown(number) = self.kind(ty) {
             return say(Some(number));
         }
-        let is_open = |part: &Part| match part {
-            Part::Const(value) => {
-                matches!(self.length(*value), Const::Written(text) if text == "_")
+        for part in self.parts(ty).iter() {
+            if let Part::Const(value) = part {
+                match self.length(*value) {
+                    Const::Var(number) => say(Some(*number)),
+                    Const::Written(text) if text == "_" => say(None),
+                    _ => {}
+                }
             }
-            Part::Type(_) => false,
-        };
-        if self.parts(ty).iter().any(is_open) {
-            say(None);
         }
         self.types(ty).for_each(|ty| self.each_unknown(ty, say));
     }

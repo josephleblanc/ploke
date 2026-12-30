@@ -50,6 +50,8 @@ pub(super) fn method_of_std(path: &str, name: &str, runs: Runs) -> Method {
         of_std: None,
         runs,
         by: Vec::new(),
+        on: Ty::Open(None),
+        of_trait: None,
         output: Ty::Open(None),
     }
 }

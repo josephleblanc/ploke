@@ -94,9 +94,9 @@ impl Outcome {
 }
 
 /// The path of a trait in `std_items.rs`, and its method.
-type Named = (&'static str, &'static str);
+pub type Named = (&'static str, &'static str);
 
-fn math(op: MathOp) -> Named {
+pub fn math(op: MathOp) -> Named {
     match op {
         MathOp::Add => ("ops::Add", "add"),
         MathOp::Sub => ("ops::Sub", "sub"),
@@ -111,7 +111,7 @@ fn math(op: MathOp) -> Named {
     }
 }
 
-fn math_assign(op: MathOp) -> Named {
+pub fn math_assign(op: MathOp) -> Named {
     match op {
         MathOp::Add => ("ops::AddAssign", "add_assign"),
         MathOp::Sub => ("ops::SubAssign", "sub_assign"),
@@ -188,9 +188,10 @@ fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
         },
         _ => Vec::new(),
     };
-    Ok(match gaps.is_empty() {
-        true => (ty, gaps),
-        false => (Ty::Open(None), gaps),
+    Ok(match (gaps.is_empty(), &ty) {
+        // It is just this unknown.
+        (true, _) | (false, Ty::Open(_)) => (ty, gaps),
+        (false, _) => (Ty::Open(None), gaps),
     })
 }
 

@@ -30,7 +30,7 @@ use crate::parser::nodes::{
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
 use names::{Names, Site, Values};
-pub use types::{CodeTypes, TypeGap};
+pub use types::{CodeTypes, Rule, Rules, TypeGap};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone)]

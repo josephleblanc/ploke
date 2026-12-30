@@ -11,16 +11,19 @@ use ploke_core::Answer;
 
 use super::super::super::impls::{
     self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method,
-    Missing, OpenId, OutsideMethod, Runs, StdItem, TraitRef, Ty, TypeKey, ValueType,
+    Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty, TypeKey,
 };
 
-use super::types::{CodeStart, TypeGap};
+use super::types::{CodeStart, Named, OfItem, TypeGap};
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
+
+/// What is written and not read. A `_` is `Ty::Open(None)`: the rest of the code says what it is.
+pub(super) const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
 
 /// Imports in code that lead to each other.
 const MAX_IMPORTS: usize = 32;
@@ -717,8 +720,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         output
                     }
                     _ => {
-                        params.extend(own.map(|pat| (pat, Ty::Open(None))));
-                        Ty::Open(None)
+                        params.extend(own.map(|pat| (pat, UNREAD)));
+                        UNREAD
                     }
                 }
             }
@@ -780,7 +783,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// The type that `end` is. Open if it is none, or in the code.
     fn type_at_end(&self, end: &End<'g>, args: Option<&'g Args>, missing: Missing) -> Known<Ty> {
-        let open = Ty::Open(None);
+        let open = UNREAD;
         Ok(match end {
             End::Own(Importable::Item(id)) => {
                 let id = match *id {
@@ -840,28 +843,28 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let (of, of_trait, at) = match path.start {
             PathStart::Type(of) => (of, None, 0),
             PathStart::Trait { of, names } => (of, Some(names as usize), names as usize),
-            PathStart::Names | PathStart::Colons => return Ok(Ty::Open(None)),
+            PathStart::Names | PathStart::Colons => return Ok(UNREAD),
         };
         let mut ty = self.type_of(of)?;
         let mut of_trait = match of_trait {
             Some(count) => match self.trait_at(path, count, &ty)? {
-                None => return Ok(Ty::Open(None)),
+                None => return Ok(UNREAD),
                 known => known,
             },
             None => None,
         };
         for name in &path.names[at..path.names.len() - left] {
             if let Ty::Open(_) = ty {
-                break;
+                return Ok(UNREAD);
             }
             ty = self.assoc_type(ty, of_trait.take(), self.text(*name))?;
         }
         Ok(ty)
     }
 
-    /// What is written, with its names looked up. Open where that is not possible yet.
+    /// What is written, with its names looked up.
     pub(super) fn type_of(&self, id: TypeRefId) -> Known<Ty> {
-        let open = Ty::Open(None);
+        let open = UNREAD;
         let boxed = |id| self.type_of(id).map(Box::new);
         Ok(match &self.code[id] {
             TypeRef::Path(path) => {
@@ -906,11 +909,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
                 Ty::Object(goals)
             }
-            TypeRef::Function { .. }
-            | TypeRef::Impl(_)
-            | TypeRef::Infer
-            | TypeRef::Macro(_)
-            | TypeRef::Unread => open,
+            TypeRef::Infer => Ty::Open(None),
+            TypeRef::Function { .. } | TypeRef::Impl(_) | TypeRef::Macro(_) | TypeRef::Unread => {
+                open
+            }
         })
     }
 
@@ -965,7 +967,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     None => impls::Arg::Type(self.type_of(*id)?),
                 },
                 code::Arg::Const(id) => impls::Arg::Const(self.constant(*id)?),
-                code::Arg::Unread => impls::Arg::Type(Ty::Open(None)),
+                code::Arg::Unread => impls::Arg::Type(UNREAD),
                 code::Arg::IsType(..) | code::Arg::IsConst(..) | code::Arg::Has(..) => continue,
             });
         }
@@ -1504,7 +1506,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let named = match path.start {
                     PathStart::Names | PathStart::Colons => match self.end_of(path, namespace)? {
                         End::Member(of, _) => self.type_at_end(&of, args.of, open)?,
-                        _ => Ty::Open(None),
+                        _ => UNREAD,
                     },
                     PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 1)?,
                 };
@@ -1555,58 +1557,53 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         id: PathId,
         leads: &Leads,
         is_called: bool,
-    ) -> Known<Result<ValueType, TypeGap>> {
+    ) -> Known<Result<Named, TypeGap>> {
         let impls = self.names.impls;
         let to = match only_lead(leads) {
             Ok(to) => to,
             Err(gap) => return Ok(Err(gap)),
         };
-        let of_method = |method: &Method, is_const: bool| match is_const {
-            true => ValueType::Is(method.output.clone()),
-            false => ValueType::Called(Called {
-                inputs: Vec::new(),
-                output: method.output.clone(),
-            }),
-        };
-        if let Ok(Constructor { of, variant }) = self.constructor(id, leads, Namespace::Value)?
-            && let Some(fields) = impls.fields_of(&of, variant.as_deref())?
+        if let Ok(of) = self.constructor(id, leads, Namespace::Value)?
+            && impls.fields_of(&of.of, of.variant.as_deref())?.is_some()
         {
-            let fields = match fields {
-                Answer::All(fields) => fields,
-                Answer::AtLeast(some) => return Ok(Err(self.doubted(some.gaps()))),
-            };
-            let is_unit = fields.is_empty() && !is_called;
-            let inputs = fields.into_iter().map(|(_, ty)| ty).collect();
-            return Ok(Ok(match is_unit {
-                true => ValueType::Is(of),
-                false => ValueType::Called(Called { inputs, output: of }),
-            }));
+            return Ok(Ok(Named::Made { of, is_called }));
         }
         let path = &self.code[id];
         let args = self.args_of(path);
+        let item = |scheme, on| {
+            let args = self.args(args.own)?;
+            Ok(Ok(Named::Item(OfItem { scheme, args, on })))
+        };
+        if let Some(method) = &leads.one {
+            return match impls.scheme_of_method(method)? {
+                Some(scheme) => item(scheme, Some(on_of(method))),
+                None => Ok(Err(TypeGap::Package)),
+            };
+        }
         Ok(match to {
             LeadTo::Item(BodyTargetId::Function(id)) => {
-                let args = self.args(args.own)?;
-                self.whole(impls.function_types(*id, &args)?)
-                    .map(ValueType::Called)
+                return item(impls.scheme_of_function(*id)?, None);
             }
             LeadTo::Item(BodyTargetId::Const(id)) => self.type_of_value((*id).into())?,
             LeadTo::Item(BodyTargetId::Static(id)) => self.type_of_value((*id).into())?,
             LeadTo::Item(to @ (BodyTargetId::Method(_) | BodyTargetId::AssocConst(_))) => {
-                let is_const = matches!(to, BodyTargetId::AssocConst(_));
-                match &leads.one {
-                    Some(method) => Ok(of_method(method, is_const)),
+                let id = match to {
+                    BodyTargetId::Method(id) => AssocId::Method(*id),
+                    BodyTargetId::AssocConst(id) => AssocId::Const(*id),
+                    _ => unreachable!("it is one of the two"),
+                };
+                match self.is_of_trait(path)? && args.of.is_none() {
                     // `Shape::unit()`
-                    None => Err(TypeGap::Later),
+                    true => return item(impls.scheme_of_item(id)?, None),
+                    false => Err(TypeGap::Several),
                 }
             }
             LeadTo::Outside(own) => {
-                let is_const = |method: &Method| method.of_std.is_some_and(StdItem::is_const);
-                if let Some(method) = &leads.one {
-                    return Ok(Ok(of_method(method, is_const(method))));
-                }
-                if let Some(found) = impls.value_of_std(own, &self.args(args.own)?)? {
-                    return Ok(self.whole(found));
+                // `Default::default()`, and functions.
+                if args.of.is_none()
+                    && let Some(scheme) = impls.scheme_of_std(own)?
+                {
+                    return item(scheme, None);
                 }
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));
@@ -1619,7 +1616,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let found = impls.item(&site, &of, None, name, &self.args(args.own)?)?;
                 match &found {
                     Answer::All(all) => match all.meant() {
-                        Some(method) => Ok(of_method(method, is_const(method))),
+                        Some(method) => match impls.scheme_of_method(method)? {
+                            Some(scheme) => return item(scheme, Some(on_of(method))),
+                            None => Err(TypeGap::Package),
+                        },
                         None => Err(TypeGap::of(all)),
                     },
                     Answer::AtLeast(some) => Err(self.doubted(some.gaps())),
@@ -1630,9 +1630,23 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
+    /// Whether the last name of `path` is an item of a trait of the graph, of whatever type.
+    fn is_of_trait(&self, path: &'g Path) -> Known<bool> {
+        if !matches!(path.start, PathStart::Names | PathStart::Colons) {
+            return Ok(false);
+        }
+        let end = self.end_of(path, Namespace::Value)?;
+        Ok(match end {
+            End::Member(of, _) => {
+                matches!(*of, End::Own(Importable::Item(PrimaryNodeId::Trait(_))))
+            }
+            _ => false,
+        })
+    }
+
     /// The same for a const, static or function in a block around `id`. Its type is written, so it needs no node. `None` for
     /// all else, and for what is in a module in the code.
-    pub(super) fn value_in_code(&mut self, id: PathId) -> Known<Option<ValueType>> {
+    pub(super) fn value_in_code(&mut self, id: PathId) -> Known<Option<Named>> {
         let End::Code(item) = self.end_of(&self.code[id], Namespace::Value)? else {
             return Ok(None);
         };
@@ -1655,32 +1669,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         found
     }
 
-    fn type_of_item(&self, item: &Item) -> Known<Option<ValueType>> {
+    fn type_of_item(&self, item: &Item) -> Known<Option<Named>> {
         Ok(match &item.kind {
-            ItemKind::Value { ty, .. } => Some(ValueType::Is(self.type_of(*ty)?)),
+            ItemKind::Value { ty, .. } => Some(Named::Is(self.type_of(*ty)?)),
             ItemKind::Function(own) => {
                 let inputs = own.params.iter().map(|param| match param.ty {
                     Some(ty) => self.type_of(ty),
-                    None => Ok(Ty::Open(None)),
+                    None => Ok(UNREAD),
                 });
                 let inputs = inputs.collect::<Known<_>>()?;
                 let output = match own.output {
                     // It gives a future, whose type has no name.
-                    _ if own.is_async => Ty::Open(None),
+                    _ if own.is_async => UNREAD,
                     Some(ty) => self.type_of(ty)?,
                     None => Ty::unit(),
                 };
-                Some(ValueType::Called(Called { inputs, output }))
+                Some(Named::Called(Called { inputs, output }))
             }
             _ => None,
         })
-    }
-
-    fn whole<T>(&self, found: Answer<T, Doubt>) -> Result<T, TypeGap> {
-        match found {
-            Answer::All(found) => Ok(found),
-            Answer::AtLeast(some) => Err(self.doubted(some.gaps())),
-        }
     }
 
     /// Why the lookup of a method or field does not say what it is.
@@ -1688,10 +1695,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         TypeGap::doubted(self.names.impls, doubts)
     }
 
-    fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<ValueType, TypeGap>> {
+    fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<Named, TypeGap>> {
         let ty = self.names.values.types[&id];
         let ty = self.names.impls.plain_type(ty)?;
-        Ok(Ok(ValueType::Is(ty)))
+        Ok(Ok(Named::Is(ty)))
     }
 
     /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
@@ -1750,6 +1757,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => leads.or(self.leads_of(found, &name, &[])),
         })
     }
+}
+
+/// The type that has the method, with the arguments of the trait.
+fn on_of(method: &Method) -> (Ty, Vec<impls::Arg>) {
+    let of_trait = method.of_trait.as_ref();
+    let args = of_trait.map_or(Vec::new(), |of| of.args.clone());
+    (method.on.clone(), args)
 }
 
 /// The one thing that a name leads to, or why it is not known.

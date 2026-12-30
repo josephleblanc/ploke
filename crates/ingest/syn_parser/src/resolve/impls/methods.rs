@@ -13,7 +13,7 @@ use std::sync::{Arc, RwLock};
 use ploke_core::Answer;
 
 use super::{
-    By, Choice, ImplKey, Impls,
+    By, Choice, ImplKey, Impls, VarKind,
     known::{Known, StdItem},
     lower::{Asks, Place, internal, own_args},
     solve::{AssocValue, Eval, Solver},
@@ -147,8 +147,20 @@ pub struct Method {
     pub of_std: Option<StdItem>,
     pub runs: Runs,
     pub by: Vec<Adjust>,
+    /// The type of `x` after `by`, or the type in the path. Unknowns of the question are in it.
+    pub on: Ty,
+    /// The trait that has it, as the lookup found it.
+    pub of_trait: Option<TraitRef>,
     /// What the call gives. Parts that only the arguments of the call decide are open.
     pub output: Ty,
+}
+
+impl Method {
+    /// Whether both are the same one, whatever the lookup had for the unknowns.
+    fn is_same(&self, other: &Method) -> bool {
+        (&self.declared, &self.runs, &self.by, &self.output)
+            == (&other.declared, &other.runs, &other.by, &other.output)
+    }
 }
 
 /// The method that runs.
@@ -284,7 +296,7 @@ pub(super) struct Methods<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum Home {
+pub(super) enum Home {
     Impl(ImplNodeId),
     Trait(TraitNodeId),
 }
@@ -465,7 +477,7 @@ fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
 fn is_anything(own: &Ty) -> bool {
     match own {
         Ty::Reference(_, inner) => is_anything(inner),
-        own => matches!(own, Ty::Open(_)),
+        own => matches!(own, Ty::Open(_) | Ty::Var(_)),
     }
 }
 
@@ -690,14 +702,14 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn in_home(&self, home: Home) -> Found<Place<'a>> {
+    pub(super) fn in_home(&self, home: Home) -> Found<Place<'a>> {
         match home {
             Home::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id]),
             Home::Trait(id) => self.links.in_trait(id),
         }
     }
 
-    fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
+    pub(super) fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
         let mut place = self.in_home(home)?;
         let asks = Asks {
             params: &node.generic_params,
@@ -785,11 +797,22 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
+        self.method_with(site, (ty, &[]), name, args)
+    }
+
+    /// The same for a type with unknowns of the code: `vars` says what each can be.
+    pub fn method_with(
+        &self,
+        site: &CodeSite<'a>,
+        (ty, vars): (&Ty, &[VarKind]),
+        name: &str,
+        args: &[Arg],
+    ) -> Found<Answer<Candidates, Doubt>> {
         let found = self.or_unstable(|has_unstable| {
             let search = Search::new(name, args, false);
             self.method_among(
                 site,
-                ty,
+                (ty, vars),
                 Search {
                     has_unstable,
                     ..search
@@ -812,12 +835,18 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn method_among(&self, site: &CodeSite<'a>, ty: &Ty, mut search: Search<'_>) -> Found<Meant> {
+    fn method_among(
+        &self,
+        site: &CodeSite<'a>,
+        (ty, vars): (&Ty, &[VarKind]),
+        mut search: Search<'_>,
+    ) -> Found<Meant> {
         let by_name = self.by_name(site, &mut search);
         if let Some(found @ Answer::AtLeast(_)) = by_name {
             return Ok(found);
         }
         let mut solver = Solver::new(self, &site.known);
+        solver.add_vars(vars);
         let steps = self.steps_in(&mut solver, ty)?;
         if let Some(found) = by_name {
             return Ok(self.with_names(found, site, &steps, &[]));
@@ -1095,14 +1124,14 @@ impl<'a> Impls<'a> {
                     continue;
                 };
                 if doubts.is_empty() {
-                    if !sure.contains(&method) {
+                    if !sure.iter().any(|own| own.is_same(&method)) {
                         sure.push(method);
                     }
                     continue;
                 }
                 has_maybe = true;
                 doubts.into_iter().for_each(|doubt| search.add(doubt));
-                if !search.maybe.contains(&method) {
+                if !search.maybe.iter().any(|own| own.is_same(&method)) {
                     search.maybe.push(method);
                 }
             }
@@ -1456,6 +1485,8 @@ impl<'a> Impls<'a> {
                     of_std: None,
                     runs: Runs::One(node.id()),
                     by: by.to_vec(),
+                    on: solver.resolve(own),
+                    of_trait: None,
                     output: self.closed(solver, &output.replace(&put))?,
                 };
                 Ok(Some(Fit { method, doubts }))
@@ -1486,6 +1517,8 @@ impl<'a> Impls<'a> {
                     of_std: Some(*item),
                     runs: Runs::Outside,
                     by: by.to_vec(),
+                    on: solver.resolve(own),
+                    of_trait: None,
                     output: self.closed(solver, &of.output)?,
                 };
                 Ok(Some(Fit { method, doubts }))
@@ -1516,6 +1549,8 @@ impl<'a> Impls<'a> {
                     of_std: None,
                     runs: Runs::Open(key.clone()),
                     by: by.to_vec(),
+                    on: solver.resolve(own),
+                    of_trait: None,
                     output: Ty::Open(None),
                 };
                 Ok(Some(Fit { method, doubts }))
@@ -1643,6 +1678,8 @@ impl<'a> Impls<'a> {
             of_std,
             runs,
             by: by.to_vec(),
+            on: solver.resolve(own),
+            of_trait: Some(of_trait.replace(&|leaf| solver.known_of(leaf))),
             output: self.closed(solver, &output)?,
         };
         Ok(Some(Fit { method, doubts }))
@@ -1940,11 +1977,16 @@ impl<'a> Impls<'a> {
         )
     }
 
-    /// What the method gives, or the type of the const, as it is written.
-    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
+    pub(super) fn item_node(&self, id: AssocId) -> Found<(Home, AssocNode<'a>)> {
         let node = self.methods.nodes.get(&id).copied();
         let node = node.ok_or_else(|| internal(format!("{id:?} is not in the graph")))?;
-        let (_, ty) = self.written_signature(self.methods.owners[&id], node)?;
+        Ok((self.methods.owners[&id], node))
+    }
+
+    /// What the method gives, or the type of the const, as it is written.
+    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
+        let (home, node) = self.item_node(id)?;
+        let (_, ty) = self.written_signature(home, node)?;
         Ok(ty)
     }
 

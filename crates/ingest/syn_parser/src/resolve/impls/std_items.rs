@@ -377,7 +377,7 @@ mod iter {
     }
     trait IntoIterator {
         type Item;
-        type IntoIter: iter::Iterator;
+        type IntoIter: iter::Iterator<Item = Self::Item>;
         fn into_iter(self) -> Self::IntoIter;
     }
     trait DoubleEndedIterator: iter::Iterator {

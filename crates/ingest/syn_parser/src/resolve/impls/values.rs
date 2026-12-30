@@ -3,10 +3,9 @@
 use ploke_core::Answer;
 
 use super::{
-    known::StdItem,
     methods::Found,
     solve::Solver,
-    ty::{self, Arg, Leaf, Ty, TypeKey},
+    ty::{self, Arg, Ty, TypeKey},
     *,
 };
 use crate::parser::nodes::{AssocConstNodeId, FieldNode};
@@ -16,14 +15,6 @@ use crate::parser::nodes::{AssocConstNodeId, FieldNode};
 pub struct Called {
     pub inputs: Vec<Ty>,
     pub output: Ty,
-}
-
-/// What a path in code is as a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ValueType {
-    Called(Called),
-    /// It is no function.
-    Is(Ty),
 }
 
 /// The enums of `std` that most code takes apart, for the list without variants: the type, the variant, and the parameter
@@ -100,55 +91,6 @@ impl<'a> Impls<'a> {
     pub fn plain_type(&self, id: OrdinaryTypeUseId) -> Found<Ty> {
         let ty = self.links.lower(id, &Place::of(&[], &[]))?;
         self.as_written(&mut Solver::new(self, &[]), &ty)
-    }
-
-    /// What `f::<args>` takes and gives.
-    pub fn function_types(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Called, Doubt>> {
-        let node = self.function_node(id)?;
-        let place = Place::of(&node.generic_params, &node.where_predicates);
-        let mut solver = Solver::new(self, &[]);
-        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
-        let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
-        let mut inputs = Vec::new();
-        for param in &node.parameters {
-            let ty = self.links.lower(param.type_id, &place)?.replace(&put);
-            // `impl Shape` as a parameter is whatever is passed.
-            let is_hidden = ty.any(&mut |part| matches!(part, Ty::Opaque(..)));
-            inputs.push(match is_hidden {
-                true => Ty::Open(None),
-                false => self.closed(&mut solver, &ty)?,
-            });
-        }
-        let output = self.function_output_among(id, args)?;
-        Ok(self.as_far_as_known(Answer::All(Called { inputs, output })))
-    }
-
-    /// What the function or constant of `std` at `path` takes and gives. `None` if there is none that ploke knows.
-    pub fn value_of_std(
-        &self,
-        path: &[String],
-        args: &[Arg],
-    ) -> Found<Option<Answer<ValueType, Doubt>>> {
-        let known = self.links.known;
-        let library = path.first().map(|name| &name[..]);
-        let is_std = matches!(library, Some("std" | "core" | "alloc"));
-        let Some(item) = is_std.then(|| known.value_at(path)).flatten() else {
-            return Ok(None);
-        };
-        let mut solver = Solver::new(self, &[]);
-        let found = self.signature_of_std(&mut solver, item, args, None);
-        let output = self.closed(&mut solver, &found.output)?;
-        let value = if let StdItem::Const(_) = item {
-            ValueType::Is(output)
-        } else {
-            let inputs = found.inputs.unwrap_or_default().into_iter();
-            let inputs = inputs.map(|ty| self.closed(&mut solver, &ty));
-            ValueType::Called(Called {
-                inputs: inputs.collect::<Found<_>>()?,
-                output,
-            })
-        };
-        Ok(Some(self.as_far_as_known(Answer::All(value))))
     }
 
     /// The enum of `std` with `args`, and its variant, that `path` leads to.

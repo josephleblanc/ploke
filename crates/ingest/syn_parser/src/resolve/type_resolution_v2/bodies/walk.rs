@@ -2,7 +2,7 @@
 //!
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
-use super::names::{Leads, Meaning, Names, Rib, Scope, Site};
+use super::names::{Leads, Meaning, Names, Rib, Scope, Site, UNREAD};
 use super::types::{self, CodeStart, CodeTypes, Meant};
 use super::*;
 use crate::parser::code::{
@@ -179,7 +179,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
         for arg in args {
             match arg {
                 Arg::Type(id) | Arg::IsType(_, id) => self.ty(*id)?,
-                Arg::Const(id) | Arg::IsConst(_, id) => self.constant(*id, Ty::Open(None))?,
+                Arg::Const(id) | Arg::IsConst(_, id) => self.constant(*id, UNREAD)?,
                 Arg::Has(_, traits) => self.traits(traits)?,
                 // In `Code::unread`
                 Arg::Unread => {}
@@ -587,7 +587,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                     if let Some(body) = body {
                         let mut types = Vec::new();
                         for Param { pat, ty } in params {
-                            let ty = ty.map_or(Ok(Ty::Open(None)), |ty| walk.scope.type_of(ty))?;
+                            let ty = ty.map_or(Ok(UNREAD), |ty| walk.scope.type_of(ty))?;
                             types.push((*pat, ty));
                         }
                         let output = output.map(|ty| walk.scope.type_of(ty)).transpose()?;
@@ -607,7 +607,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                     for variant in variants {
                         walk.all(&variant.fields, |walk, field| walk.ty(field.ty))?;
                         walk.all(variant.value.as_slice(), |walk, id| {
-                            walk.constant(id, Ty::Open(None))
+                            walk.constant(id, UNREAD)
                         })?;
                     }
                     Ok(())

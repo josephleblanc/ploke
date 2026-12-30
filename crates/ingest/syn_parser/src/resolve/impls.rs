@@ -64,6 +64,7 @@ fn has_no_call(ty: &Ty) -> bool {
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod ask;
 mod drops;
 mod given;
 mod handed;
@@ -71,6 +72,7 @@ mod known;
 mod lower;
 mod methods;
 mod operation;
+mod scheme;
 mod scopes;
 mod signature;
 mod solve;
@@ -80,6 +82,7 @@ mod ty;
 mod values;
 mod written;
 
+pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
@@ -87,14 +90,15 @@ pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
     Runs, Unlisted,
 };
-pub use operation::{Operation, Outcome};
+pub use operation::{Operation, Outcome, math, math_assign};
+pub use scheme::{Declares, Scheme};
 use solve::{By, Choice, Eval, Solver};
-pub use table::{Kind, Part, Table, TyAt, Types};
+pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
-    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-    TypeKey,
+    Arg, AssocOf, Const, Doubt, Goal, Hole, OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey,
+    TraitRef, Ty, TypeKey,
 };
-pub use values::{Called, FieldTypes, ValueType};
+pub use values::{Called, FieldTypes};
 pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -178,6 +182,7 @@ pub struct Impls<'a> {
     release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
+    schemes: scheme::Schemes,
 }
 
 /// Impls by the type in their header, since a question is nearly always about one type.
@@ -627,6 +632,7 @@ impl<'a> Impls<'a> {
             release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
+            schemes: scheme::Schemes::default(),
         };
         for graph in &graphs {
             let functions = graph.functions().iter();
@@ -964,7 +970,7 @@ impl<'a> Impls<'a> {
     fn missed(&self, id: Option<OpenId>) -> Option<&super::unresolved::UnresolvedType> {
         match id? {
             OpenId::Written(id) => self.links.unlinked.get(&id),
-            OpenId::Code(_) => None,
+            OpenId::Code(_) | OpenId::Unread => None,
         }
     }
 
