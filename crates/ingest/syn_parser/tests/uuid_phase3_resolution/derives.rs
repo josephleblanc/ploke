@@ -511,3 +511,144 @@ fn a_call_in_the_header_of_a_modelled_impl_is_a_gap() {
         );
     }
 }
+
+/// What rustc 1.101 refuses, each asked alone since an early error hides later ones. No impl is made without a word.
+/// rustc also refuses `Copy` without `Clone`, `Eq` without `PartialEq`, a union that is `Clone` and not `Copy`, and a
+/// derive beside an impl by hand. That takes all impls of the program, so it is not decided here. For a `#[default]`
+/// without `Default` it makes the impls of the other derives as well.
+#[test]
+fn a_derive_that_rustc_refuses_says_why() {
+    let (in_field, wrong_item, second) = (
+        // `derive` cannot be used on items with type macros
+        "no derive can be on an item with type parameters and a macro in the type of a field",
+        // E0774: `derive` may only be applied to `struct`s, `enum`s and `union`s
+        "only a struct, an enum or a union can have a derive",
+        // E0119: conflicting implementations of trait `Clone`
+        "the item has this derive a second time",
+    );
+    let cases = [
+        (in_field, 0, "#[derive(Clone)] struct S<T>(T, id!(u8));"),
+        (
+            in_field,
+            0,
+            "#[derive(Clone)] enum S<T> { A(T, Vec<id!(u8)>) }",
+        ),
+        (
+            in_field,
+            0,
+            "#[derive(Clone)] struct S<T>(T, [u8; len!()]);",
+        ),
+        (
+            in_field,
+            0,
+            "pass! { #[derive(Clone)] struct S<T>(T, id!(u8)); }",
+        ),
+        (wrong_item, 0, "#[derive(Clone)] fn f() {}"),
+        (wrong_item, 0, "#[derive()] fn f() {}"),
+        (wrong_item, 0, "#[derive(Clone)] trait T {}"),
+        (wrong_item, 0, "#[derive(Clone)] type A = u8;"),
+        (wrong_item, 1, "struct S; #[derive(Clone)] impl S {}"),
+        (wrong_item, 0, "#[derive(Clone)] mod m {}"),
+        (wrong_item, 0, "#[derive(Clone)] const C: u8 = 1;"),
+        (wrong_item, 0, "#[derive(Clone)] static C: u8 = 1;"),
+        (wrong_item, 0, "#[derive(Clone)] use std::vec;"),
+        (wrong_item, 0, "#[derive(Clone)] extern \"C\" { fn e(); }"),
+        (wrong_item, 0, "extern \"C\" { #[derive(Clone)] fn e(); }"),
+        (wrong_item, 0, "#[derive(Clone)] pass! { struct S; }"),
+        (
+            wrong_item,
+            0,
+            "#[derive(Clone)] macro_rules! none { () => {} }",
+        ),
+        (
+            wrong_item,
+            1,
+            "struct S; impl S { #[derive(Clone)] fn f() {} }",
+        ),
+        (wrong_item, 0, "trait T { #[derive(Clone)] fn f(); }"),
+        (wrong_item, 0, "pass! { #[derive(Clone)] fn f() {} }"),
+        (second, 1, "#[derive(Clone, Clone)] struct S;"),
+        (
+            second,
+            1,
+            "#[derive(Clone)] #[derive(std::clone::Clone)] struct S;",
+        ),
+    ];
+    let rules = "macro_rules! id { ($t:ty) => { $t } }\n\
+        macro_rules! pass { ($($t:tt)*) => { $($t)* } }\nmacro_rules! len { () => { 1 } }\n";
+    for edition in ["2015", "2021"] {
+        for (reason, impls, item) in cases {
+            let graph = parse(edition, &[("lib.rs", &format!("{rules}{item}\n"))]).expect("parses");
+            let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
+            let gaps: Vec<_> = gaps.collect();
+            assert_eq!(
+                gaps,
+                [CallGap::Derive(reason.to_string())],
+                "{edition} {item}"
+            );
+            assert_eq!(graph.impls().len(), impls, "{edition} {item}");
+        }
+        // Not refused: what is switched off, and a macro in a field of an item without type parameters.
+        for item in [
+            "#[cfg(any())] #[derive(Clone)] fn f() {}",
+            "#[derive(Clone)] struct S<T>(T, #[cfg(any())] id!(u8));",
+            "#[derive(Clone)] struct S<'a, const N: usize>(&'a u8, id!(u8), [u8; N]);",
+        ] {
+            let graph = parse(edition, &[("lib.rs", &format!("{rules}{item}\n"))]).expect("parses");
+            assert!(
+                outcomes(&graph).into_iter().all(|(_, gap)| gap.is_none()),
+                "{edition} {item}"
+            );
+        }
+    }
+}
+
+/// A macro before the derive gets the item with the derive, and can take it away. After the derive it is too late:
+/// rustc has refused it (E0774). `#[test]` hides it only in a build without tests, and ploke reads the tests too.
+#[test]
+fn a_macro_before_a_derive_can_take_it_away() {
+    let refused = CallGap::Derive("only a struct, an enum or a union can have a derive".into());
+    let items = [
+        "fn f() {}",
+        "mod m {}",
+        "extern \"C\" { fn e(); }",
+        "pass! { struct S; }",
+    ];
+    let rules = "macro_rules! pass { ($($t:tt)*) => { $($t)* } }\n";
+    for edition in ["2015", "2021"] {
+        for item in items {
+            let refusals = |attributes: &str| {
+                let text = format!("{rules}{attributes} {item}\n");
+                let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
+                let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
+                let (refusals, others): (Vec<_>, Vec<_>) = gaps.partition(|gap| *gap == refused);
+                (refusals.len(), others.len())
+            };
+            let before = refusals("#[unknown::entry] #[derive(Clone)]");
+            assert_eq!(before, (0, 1), "{edition} {item}");
+            let (after, _) = refusals("#[derive(Clone)] #[unknown::entry]");
+            assert_eq!(after, 1, "{edition} {item}");
+            let beside = refusals("#[allow(unused)] #[test] #[derive(Clone)]");
+            assert_eq!(beside, (1, 0), "{edition} {item}");
+        }
+    }
+}
+
+/// The same for the derives of packages: rustc finds two impls of one trait (E0119).
+#[test]
+fn a_modelled_derive_is_refused_the_second_time() {
+    let second = CallGap::Derive("the item has this derive a second time".into());
+    for (derives, impls) in [
+        ("#[derive(Serialize, Serialize)]", 1),
+        ("#[derive(Serialize)] #[derive(serde::Serialize)]", 1),
+        ("#[derive(Serialize, Deserialize)]", 2),
+    ] {
+        let lib = format!("use serde::{{Deserialize, Serialize}};\n{derives} struct S;\n");
+        let graph = with_known_packages(&lib);
+        assert_eq!(graph.impls().len(), impls, "{derives}");
+        let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
+        let gaps: Vec<_> = gaps.collect();
+        let expected = vec![second.clone(); 2 - impls];
+        assert_eq!(gaps, expected, "{derives}");
+    }
+}

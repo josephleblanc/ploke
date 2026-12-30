@@ -64,6 +64,15 @@ struct CallHere {
     range: Range<usize>,
 }
 
+/// A call in the types of an item that is not expanded.
+#[derive(Debug)]
+pub(crate) struct FailedCall {
+    /// Its place in `CodeGraph::macro_calls`.
+    index: usize,
+    /// Its words, with the same spaces wherever it stands.
+    text: String,
+}
+
 #[derive(Debug)]
 struct MadeType {
     text: Arc<MadeText>,
@@ -81,6 +90,12 @@ fn read_type(text: &MadeText) -> syn::Result<syn::Type> {
     let ty = syn::parse_str(text.tokens.text())?;
     check_type(&ty)?;
     Ok(ty)
+}
+
+/// A call without what depends on how it is written.
+fn words_of(call: &str) -> String {
+    let tokens: TokenStream = call.parse().expect("it was read before");
+    tokens.to_string()
 }
 
 /// What the calls in types make, as far as the visitor needs it now.
@@ -268,6 +283,29 @@ impl VisitorState {
         }
     }
 
+    /// The calls that [`Self::with_types`] leaves in an item.
+    pub(crate) fn failed_calls(&self) -> Vec<FailedCall> {
+        let mut failed = Vec::new();
+        self.add_failed(&self.source, &self.types.here, &mut failed);
+        failed.sort_by_key(|call| call.index);
+        failed
+    }
+
+    fn add_failed(&self, source: &Source, here: &CallsHere, failed: &mut Vec<FailedCall>) {
+        for call in here.values() {
+            match self.types.made.get(&call.index) {
+                Some(made) => {
+                    let source = Source::Made(made.text.clone());
+                    self.add_failed(&source, &made.calls, failed);
+                }
+                None => failed.push(FailedCall {
+                    index: call.index,
+                    text: words_of(source.text(call.range.clone())),
+                }),
+            }
+        }
+    }
+
     fn replace_calls(&self, tokens: TokenStream, here: &CallsHere, start: usize) -> TokenStream {
         let mut replaced = TokenStream::new();
         for token in tokens {
@@ -317,6 +355,14 @@ impl OpenFile {
         self.release_text();
     }
 
+    /// The outcome of the call in an item that the impl of a derive on it repeats here.
+    fn repeated_outcome(&self, call: &Call) -> Option<&CallOutcome> {
+        let failed = &call.source.derived()?.failed;
+        let text = words_of(call.source.text(call.range.clone()));
+        let first = failed.iter().find(|failed| failed.text == text)?;
+        Some(self.outcome(first.index))
+    }
+
     /// Visits what still waits when no more calls are expanded, with the calls as types. `left`: the next one last.
     /// Gives the places in the list of attributes that are no macro of a package, such as `#[test]`.
     pub(crate) fn visit_rest(&mut self, mut left: Vec<Entry>, gap: &CallGap) -> HashSet<usize> {
@@ -324,7 +370,13 @@ impl OpenFile {
         while let Some(entry) = left.pop() {
             match entry {
                 Entry::Step(_) => {}
-                Entry::Call(call) => self.set_outcome(call.index, CallOutcome::Gap(gap.clone())),
+                Entry::Call(call) => {
+                    let outcome = match self.repeated_outcome(&call) {
+                        Some(outcome) => outcome.clone(),
+                        None => CallOutcome::Gap(gap.clone()),
+                    };
+                    self.set_outcome(call.index, outcome);
+                }
                 Entry::Derives(derives) => {
                     for call in derives.calls {
                         self.set_outcome(call, CallOutcome::Gap(gap.clone()));

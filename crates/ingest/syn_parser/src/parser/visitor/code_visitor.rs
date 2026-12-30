@@ -11,7 +11,7 @@
 use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing::{
-    attribute_macro, extract_attributes, extract_cfg_strings, extract_docstring,
+    attribute_macro, extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
@@ -299,6 +299,7 @@ impl<'a> CodeVisitor<'a> {
         ) {
             if let Some((kind, name)) = named_impl_item(item) {
                 let attributes = super::attribute_processing::impl_item_attributes(item);
+                self.refuse_derive(attributes, &[]);
                 if self.is_renamed(kind, name, attributes, &[], item) {
                     continue;
                 }
@@ -393,6 +394,7 @@ impl<'a> CodeVisitor<'a> {
         ) {
             if let Some((kind, name)) = named_trait_item(item) {
                 let attributes = super::attribute_processing::trait_item_attributes(item);
+                self.refuse_derive(attributes, &[]);
                 if self.is_renamed(kind, name, attributes, &[], item) {
                     continue;
                 }
@@ -1091,6 +1093,21 @@ impl<'a> CodeVisitor<'a> {
         self.state.record_attributes(on.into(), attributes, block);
     }
 
+    /// Records a derive on something that is not a type, if rustc refuses it. `block` as in [`Self::record_macro_call`].
+    fn refuse_derive(&mut self, attributes: &[syn::Attribute], block: &[String]) {
+        let Some(place) = refused_derive(attributes).filter(|_| self.is_active(attributes)) else {
+            return;
+        };
+        let own = super::attribute_processing::extract_cfg_strings(attributes);
+        let (path, range) = (
+            vec!["derive".to_string()],
+            attributes[place].span().byte_range(),
+        );
+        let kind = CallKind::WrongDerive;
+        self.state
+            .record_macro_call(path, [block, &own].concat(), range, kind);
+    }
+
     /// `block`: the conditions on the `extern` block around it.
     fn record_macro_call(
         &mut self,
@@ -1114,6 +1131,9 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
+        if refused_derive(attrs).is_some() {
+            return self.refuse_derive(attrs, block.unwrap_or_default());
+        }
         // An attribute macro gets the call, not what it makes.
         let (path, kind) = match attribute_macro(attrs) {
             Some(attribute) => {
@@ -1332,6 +1352,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             }
         }
         use syn::Item::*;
+        self.refuse_derive(attributes_beside_types(item), &[]);
         match item {
             Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
             | Mod(_) | Static(_) | Struct(_) | Trait(_) | Type(_) | Union(_) | Use(_) => {
@@ -1449,6 +1470,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&block.abi));
+        if refused_derive(&block.attrs).is_some() {
+            return self.refuse_derive(&block.attrs, &[]);
+        }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
         if let Some(attribute) = attribute_macro(&block.attrs) {
             let range = block.span().byte_range();
@@ -1469,6 +1493,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             match &item {
                 ForeignItem::Fn(item) if self.is_active(&item.attrs) => {
+                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let (kind, name) = (ItemKind::Function, &item.sig.ident);
                     if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
                         continue;
@@ -1489,6 +1514,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Static(item) if self.is_active(&item.attrs) => {
+                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let (kind, name) = (ItemKind::Static, &item.ident);
                     if self.is_renamed(kind, name, &item.attrs, &block_cfgs, item) {
                         continue;
@@ -1507,6 +1533,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     });
                 }
                 ForeignItem::Type(item) if self.is_active(&item.attrs) => {
+                    self.refuse_derive(&item.attrs, &block_cfgs);
                     let span = self.state.item_span(range);
                     let mut scopes = self.state.current_primary_defn_scope.iter().rev();
                     let owner = scopes.find_map(|id| ModuleNodeId::try_from(*id).ok());
@@ -3394,6 +3421,24 @@ fn named_item(item: &syn::Item) -> Option<(ItemKind, &syn::Ident, &[syn::Attribu
         syn::Item::Union(item) => (ItemKind::Union, &item.ident, &item.attrs),
         _ => return None,
     })
+}
+
+/// The attributes of an item that no derive can be on. Those of an `extern` block and of a call are looked at there.
+fn attributes_beside_types(item: &syn::Item) -> &[syn::Attribute] {
+    use syn::Item::*;
+    match item {
+        Const(item) => &item.attrs,
+        ExternCrate(item) => &item.attrs,
+        Fn(item) => &item.attrs,
+        Impl(item) => &item.attrs,
+        Macro(item) if item.ident.is_some() => &item.attrs,
+        Mod(item) => &item.attrs,
+        Static(item) => &item.attrs,
+        Trait(item) => &item.attrs,
+        Type(item) => &item.attrs,
+        Use(item) => &item.attrs,
+        _ => &[],
+    }
 }
 
 fn named_impl_item(item: &syn::ImplItem) -> Option<(ItemKind, &syn::Ident)> {

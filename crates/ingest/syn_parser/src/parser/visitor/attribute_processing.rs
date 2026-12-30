@@ -272,6 +272,19 @@ pub(crate) fn attribute_macro(attributes: &[syn::Attribute]) -> Option<Attribute
     possible_macros(attributes).find(|path| !is_standard_macro(&path.names))
 }
 
+/// The first `#[derive(..)]`, by its place, on something that is not a type. rustc refuses it, unless a macro stands
+/// before it: that one gets the derive with the item, and can take it away.
+pub(crate) fn refused_derive(attributes: &[syn::Attribute]) -> Option<usize> {
+    let is_derive = |attribute: &syn::Attribute| {
+        let path = attribute.path();
+        path.is_ident("derive") || path.is_ident("derive_const")
+    };
+    let place = attributes.iter().position(is_derive)?;
+    attribute_macro(&attributes[..place])
+        .is_none()
+        .then_some(place)
+}
+
 pub(crate) fn fn_arg_attributes(argument: &syn::FnArg) -> &[syn::Attribute] {
     match argument {
         syn::FnArg::Receiver(argument) => &argument.attrs,

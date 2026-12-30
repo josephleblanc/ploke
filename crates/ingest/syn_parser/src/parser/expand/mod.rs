@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, ModelledDerive, Piece, Tokens};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
@@ -66,7 +66,7 @@ pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
-pub(crate) use types::{Reserved, TypesOfCalls, Waiting};
+pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -156,6 +156,8 @@ pub(crate) struct Derived {
     pub(crate) place: AnyNodeId,
     /// The names of the parameters. They belong to one impl.
     pub(crate) params: Arc<[String]>,
+    /// The calls in the types of the item that were not expanded. The impl can repeat them.
+    failed: Arc<[FailedCall]>,
 }
 
 /// What a call gives before it is visited.
@@ -231,6 +233,8 @@ pub(crate) enum CallKind {
         path_start: usize,
         on: Option<AttributeInputId>,
     },
+    /// `#[derive(..)]` on an item that is not a type.
+    WrongDerive,
 }
 
 #[derive(Debug)]
@@ -259,6 +263,7 @@ pub(crate) struct Derives {
     pub(crate) text: Option<String>,
     /// See [`Derived::params`].
     pub(crate) params: Arc<[String]>,
+    pub(crate) failed: Arc<[FailedCall]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -1098,6 +1103,7 @@ impl<'a> Expansion<'a> {
             let mut helpers = Helpers::default();
             for (module, derives) in all {
                 with_texts(|| {
+                    let mut before = HashSet::new();
                     for index in derives.calls.clone() {
                         let question = Question {
                             module: module.clone(),
@@ -1111,7 +1117,15 @@ impl<'a> Expansion<'a> {
                             let on = file.state.code_graph.macro_calls[index].place.derives_on();
                             helpers.add(on.expect("it is a derive"), names);
                         }
-                        let made = expand_derive(index, derive, &derives, file);
+                        let made =
+                            KnownDerive::new(derive, &derives).and_then(|derive| {
+                                match before.insert(derive.implements()) {
+                                    true => expand_derive(index, derive, &derives, file),
+                                    false => {
+                                        Err(CallGap::Derive(DeriveFault::Repeated.to_string()))
+                                    }
+                                }
+                            });
                         file.set_outcome(index, made.unwrap_or_else(CallOutcome::Gap));
                     }
                 });
@@ -1730,35 +1744,77 @@ impl OpenFile {
     }
 }
 
+/// A derive whose impl can be made.
+enum KnownDerive<'a> {
+    Builtin(BuiltinDerive),
+    Modelled {
+        derive: ModelledDerive,
+        /// See [`Derives::text`].
+        item: &'a str,
+        package: String,
+        /// See [`CallOutcome::ExpandedVersionGuess`].
+        is_guess: bool,
+    },
+}
+
+impl<'a> KnownDerive<'a> {
+    fn new(
+        derive: Result<BuiltinDerive, Elsewhere>,
+        derives: &'a Derives,
+    ) -> Result<Self, CallGap> {
+        let elsewhere = match derive {
+            Ok(derive) => return Ok(Self::Builtin(derive)),
+            Err(elsewhere) => elsewhere,
+        };
+        if let Elsewhere::Procedural {
+            package,
+            name,
+            is_guess,
+            ..
+        } = &elsewhere
+            && let Some(derive) = ModelledDerive::find(package, name)
+            && let Some(item) = &derives.text
+        {
+            return Ok(Self::Modelled {
+                derive,
+                item,
+                package: package.clone(),
+                is_guess: *is_guess,
+            });
+        }
+        Err(elsewhere.into())
+    }
+
+    /// The trait of the impl. A type can have one impl of it.
+    fn implements(&self) -> &'static str {
+        match self {
+            Self::Builtin(derive) => derive.implements(),
+            Self::Modelled { derive, .. } => derive.implements(),
+        }
+    }
+}
+
 /// Expands one derive on an item.
 fn expand_derive(
     index: usize,
-    derive: Result<BuiltinDerive, Elsewhere>,
+    derive: KnownDerive<'_>,
     derives: &Derives,
     file: &mut OpenFile,
 ) -> Result<CallOutcome, CallGap> {
     let mut model = None;
     let made = match derive {
-        Ok(derive) => {
+        KnownDerive::Builtin(derive) => {
             let item = derives.item.as_ref();
             let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
             item.expand(derive).map_err(|error| error.fault)
         }
-        Err(elsewhere) => {
-            let Elsewhere::Procedural {
-                package,
-                name,
-                is_guess,
-                ..
-            } = &elsewhere
-            else {
-                return Err(elsewhere.into());
-            };
-            let modelled = ModelledDerive::find(package, name).zip(derives.text.as_ref());
-            let Some((derive, item)) = modelled else {
-                return Err(elsewhere.into());
-            };
-            model = Some((package.clone(), *is_guess));
+        KnownDerive::Modelled {
+            derive,
+            item,
+            package,
+            is_guess,
+        } => {
+            model = Some((package, is_guess));
             derive.expand(item)
         }
     };
@@ -1778,6 +1834,7 @@ fn expand_derive(
             item: on.into(),
             place: derives.site.owner.into(),
             params: derives.params.clone(),
+            failed: derives.failed.clone(),
         }),
         included: None,
     };

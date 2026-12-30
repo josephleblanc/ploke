@@ -57,6 +57,11 @@ pub(crate) fn attribute_macro(
     super::attribute_processing::attribute_macro(&convert(attrs))
 }
 
+/// See [`super::attribute_processing::refused_derive`].
+pub(crate) fn refused_derive(attrs: &[syn1::Attribute]) -> Option<usize> {
+    super::attribute_processing::refused_derive(&convert(attrs))
+}
+
 /// Extracts cfg strings from attributes.
 pub(crate) fn extract_cfg_strings(attrs: &[syn1::Attribute]) -> Vec<String> {
     super::attribute_processing::extract_cfg_strings(&convert(attrs))

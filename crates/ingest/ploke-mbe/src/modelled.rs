@@ -85,6 +85,15 @@ impl ModelledDerive {
         is_known.then_some(derive)
     }
 
+    /// The trait that it implements.
+    pub fn implements(self) -> &'static str {
+        match self {
+            Self::Serialize => "::serde::Serialize",
+            Self::Deserialize => "::serde::Deserialize",
+            Self::ErrorOne | Self::ErrorTwo => "::std::error::Error",
+        }
+    }
+
     /// The impls for an item, from its text by [`Self::text_of`].
     pub fn expand(self, item: &str) -> Result<String, DeriveFault> {
         // The places are those in this text, which nobody else has.

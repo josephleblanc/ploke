@@ -21,7 +21,7 @@ use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
-use ploke_mbe::{BuiltinDerive, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::{ParseStream, Parser as _};
@@ -239,25 +239,26 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
+        let attribute = |on| CallPlace::Attribute { owner, on };
         let (path_start, place, parent) = match &kind {
             CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
-            CallKind::Attribute { path_start, on } => (
-                *path_start,
-                CallPlace::Attribute { owner, on: *on },
-                on.map(AnyNodeId::from),
-            ),
+            CallKind::Attribute { path_start, on } => {
+                (*path_start, attribute(*on), on.map(AnyNodeId::from))
+            }
+            CallKind::WrongDerive => (range.start, attribute(None), None),
         };
         let (path, home) = self.macro_path(path, path_start);
         let parent = parent.or(outer.map(AnyNodeId::from));
         let id = self.macro_call_id(&path.join("::"), parent, &cfgs);
         let index = self.code_graph.macro_calls.len();
         let builds = self.active_cfg.builds(&cfgs);
-        self.entries.push(match kind {
+        let mut gap = CallGap::TurnedOff;
+        match kind {
             CallKind::Rules {
                 argument,
                 in_extern_block,
                 ..
-            } => Entry::Call(Call {
+            } => self.entries.push(Entry::Call(Call {
                 index,
                 source: self.source.clone(),
                 range: self.in_source(range),
@@ -273,14 +274,15 @@ impl VisitorState {
                     own_cfgs,
                 },
                 builds,
-            }),
-            CallKind::Attribute { .. } => Entry::Attribute(AttributeCall {
+            })),
+            CallKind::Attribute { .. } => self.entries.push(Entry::Attribute(AttributeCall {
                 index,
                 home,
                 scopes: self.current_primary_defn_scope.clone(),
                 builds,
-            }),
-        });
+            })),
+            CallKind::WrongDerive => gap = CallGap::Derive(DeriveFault::Place.to_string()),
+        }
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
@@ -293,7 +295,7 @@ impl VisitorState {
             included: None,
             made_text: None,
             written: Vec::new(),
-            outcome: CallOutcome::Gap(CallGap::TurnedOff),
+            outcome: CallOutcome::Gap(gap),
         });
     }
 
@@ -350,7 +352,7 @@ impl VisitorState {
                 let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
                 let params = item.names_of_params().into();
                 let item = match self.types.has_some() {
-                    true => self.read_with_types(item),
+                    true => self.read_with_types(item, &is_active),
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
@@ -359,8 +361,10 @@ impl VisitorState {
                 };
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
+                let failed = self.failed_calls().into();
                 self.entries.push(Entry::Derives(Derives {
                     params,
+                    failed,
                     item,
                     text,
                     builds: self.active_cfg.builds(builds),
@@ -383,8 +387,12 @@ impl VisitorState {
     }
 
     /// Reads what derives need of an item with the types that the calls in it made.
-    fn read_with_types(&self, item: DeriveInput) -> Result<DeriveItem, String> {
-        let is_active = |attributes: &[_]| should_include_item(attributes, &self.active_cfg);
+    fn read_with_types(
+        &self,
+        item: DeriveInput,
+        is_active: &dyn Fn(&[Attribute]) -> bool,
+    ) -> Result<DeriveItem, String> {
+        let written = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
         let tokens = match item {
             DeriveInput::Struct(item) => self.with_types(item),
             DeriveInput::Enum(item) => self.with_types(item),
@@ -397,7 +405,8 @@ impl VisitorState {
             syn::Item::Union(item) => DeriveInput::Union(item),
             _ => unreachable!("only types change"),
         };
-        DeriveItem::read(item, &is_active).map_err(|error| error.to_string())
+        let read = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
+        Ok(read.as_written(written))
     }
 
     /// Records a `#[derive(..)]` whose entries or whose item cannot be read.
