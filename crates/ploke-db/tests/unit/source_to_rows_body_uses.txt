@@ -24,3 +24,4 @@ exported_member: item_id=area@shapes:6 item_table="method" name="area" owner_id=
 exported_member: item_id=double@shapes:7 item_table="method" name="double" owner_id=Shape@shapes:1 position=0
 exported_member: item_id=over@lib:54 item_table="method" name="over" owner_id=Shade@lib:49 position=0
 exported_member: item_id=taken@lib:47 item_table="method" name="taken" owner_id=Bits@lib:30 position=0
+open_code_total: cause="Derived" count=2 crate_id=fixture_lamps detail="" package=""
