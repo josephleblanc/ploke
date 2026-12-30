@@ -392,9 +392,7 @@ impl ParsedCodeGraph {
         types.retain(|node| !unnamed_types.contains(&node.id()));
         merged.take_module_paths(&trees);
         merged.list_modules_without_file(&trees)?;
-        if suspects.is_some() {
-            unique::check_unique(&merged)?;
-        }
+        unique::check_unique(&merged)?;
 
         let index = GraphIndex::new(&merged);
         let library = merged.library_tree(&trees).map(ModuleTree::root);
