@@ -1,11 +1,11 @@
 # Lane `users`: what keeps "who uses this" from being all of them
 
-`users_of` answers with `ploke_core::Answer`: `All`, or `AtLeast` with the gaps. It says who *names* an item in a type, an
-impl or a `use` line. Who uses an alias or an associated type that stands for it is a question about that alias or type.
+`users_of` answers with `ploke_core::Answer`: `All`, or `AtLeast` with the gaps. It says who *names* an item, in a type, an
+impl, a `use` line or in code. Who uses an alias or an associated type that stands for it is a question about that alias or type.
 
 | Gap | From | What would resolve it |
 |---|---|---|
-| What code names | always | `code_uses::users_of`, which has its own gaps: it would have to be asked here too |
+| What code names | for a module or a macro | Not stored: code names those only on the way to something else. For all others see "One answer for types and code" |
 | Names like the item, with a cause (the possible users) | `outside_gap`, `open_name` | the package loaded, the macro expanded, the feature decided |
 | Other open names, which an unknown `use .. as ..` could give the item | the same | the same |
 | Macro calls that are not expanded, in packages that can have the item | `crate_ids` of `macro_gap` | the macro expanded |
@@ -109,3 +109,32 @@ mark such a name and still not have the item.
 `parser/expand/features.rs` (`Build`) works these features out already, for the macros of dependencies, and its tests compare them
 with Cargo. Where it is not sure (`Enabled::is_sure`), the name has to stay "maybe". A narrower command has fewer features:
 `cargo build -p ploke-tui` builds `syn_parser` without `test_tables` and `convert_keyword_2015`.
+
+## One answer for types and code
+
+There were two functions `users_of`: one for types, impls and `use` lines, one for code. Whoever asked only one of them could take
+an item for unused. Now `package_links::users_of` is the only one, with the users in code in `PackageUsers::code`.
+
+- **A type or trait has the users of its parts.** Code that names `Mode::Off`, `Lamp::MAX` or `<u8 as Stat>::stat()` uses `Mode`,
+  `Lamp` and `Stat`. Before, both functions said that nobody does. `User::target` says which part it is.
+- **Its own methods do not count**, and neither does a function that calls itself.
+- **A call of a method on a value whose type is not known** can be a use of each type with such a method. These are only counted
+  (`OwnMethods`): one type can have thousands.
+- **A name of a package that cannot have the item is no gap**, as for signatures: `libc::open` cannot be `ploke_db::open`. For
+  `to_uuid` that leaves 17 of 98 gaps.
+- **A variant** is refused with an error: its users are among those of the enum.
+
+| Way to find the gaps | Why not, or why |
+|---|---|
+| Read the gaps of all code at each question | 0.9 to 1.1 s for ploke, for each lookup of the tool, and more with each package |
+| Keep them in memory | A second copy of what is stored, to be kept right with each write |
+| **`open_code_at` and `open_code_total`**, made when packages are linked | Chosen: the same way as `open_name_at` and `open_total`. 17 to 154 ms in ploke, 132,000 rows |
+
+A test compares the index with reading all code, for every item of a package that two others use.
+
+**What is still open in nearly every answer:** of the first 300 items of each kind in ploke, none has a complete one. The largest causes for
+`to_uuid`: the code of 13,780 derives is not known, and 8,470 items call a macro that is not expanded. A derive of `std` names no
+function of ours but the methods of traits, so for a function that cause could go. It was not changed here.
+
+`read-packages` before (`33bd5cee6`) and after: 946 packages, 1 refused as before. No row is gone or changed but `data_format`; new are the two
+tables (990,383 and 6,212 rows) and their part of `crate_ids`.
