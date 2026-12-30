@@ -40,6 +40,7 @@ use super::nodes::{
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
 use crate::parser::graph::CodeGraph;
+use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
@@ -66,7 +67,7 @@ use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
-pub(crate) use scope::{Builds, Definition, Marks, Scope};
+pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
@@ -527,8 +528,16 @@ fn names_of(
     is_sure: bool,
 ) -> Vec<(Named, bool)> {
     match step {
-        Step::Define(definition) if definition.is_exported() => {
-            let name = Named::exported(module.target, definition, around, is_sure);
+        Step::Define(definition) => {
+            let name = match definition.item() {
+                Some(visibility) => {
+                    Named::macro_item(module, definition, visibility, around, is_sure)
+                }
+                None if definition.is_exported() => {
+                    Named::exported(module.target, definition, around, is_sure)
+                }
+                None => return Vec::new(),
+            };
             vec![(name, definition.is_made())]
         }
         Step::Enter(Entered::Module {
@@ -914,7 +923,9 @@ impl<'a> Expansion<'a> {
             }
             match step {
                 // What a call makes cannot hide what is written: rustc refuses that.
-                Step::Define(definition) if !definition.is_made() => {
+                Step::Define(definition)
+                    if !definition.is_made() && definition.item().is_none() =>
+                {
                     scope = scope.with(definition.clone(), mount.builds, true);
                 }
                 Step::Enter(_) => around.push(scope.clone()),
@@ -1169,9 +1180,7 @@ impl<'a> Expansion<'a> {
                     (
                         None | Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)),
                         Some(Meant::Macro { .. }),
-                    ) => {
-                        CallOutcome::Gap(CallGap::Late)
-                    }
+                    ) => CallOutcome::Gap(CallGap::Late),
                     (
                         Some(Meant::Macro { definition, .. }),
                         Some(Meant::Macro {
@@ -1232,11 +1241,12 @@ impl Walk {
     /// What a macro path at this place means.
     fn look_up(&self, question: &Question, names: &Names, rules: &Rules) -> Answer<Meant> {
         if let Some(found) = self.in_text(question) {
-            return Answer::Found(Meant::Macro {
-                definition: found.definition.clone(),
-                is_sure: found.is_sure,
-                home: names.home(self.module.target),
-            });
+            return Answer::Found(Meant::defined(
+                found.definition,
+                found.is_sure,
+                names.home(self.module.target),
+                question.kind,
+            ));
         }
         names.find(rules.packages, question)
     }
@@ -1404,7 +1414,9 @@ impl Walk {
         match step {
             Step::Define(definition) => {
                 gained.definitions.push(definition.clone());
-                self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
+                if definition.item().is_none() {
+                    self.scope = self.scope.with(definition.clone(), self.builds, is_sure);
+                }
             }
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
@@ -1671,20 +1683,26 @@ impl Walk {
         rules: &Rules,
         names: &Names,
     ) -> Result<Made, CallGap> {
-        let recorded = &mut file.state.code_graph.macro_calls[call.index];
         let root = match home {
             Home::Own(_) => rules.package.root_path.normalize(),
             Home::Package(number) => rules.packages.folder(number),
         };
+        let path = root.join(&definition.file().path);
+        let is_elsewhere = path.normalize() != file.path().normalize();
+        let recorded = &mut file.state.code_graph.macro_calls[call.index];
         recorded.definition = Some(UsedMacro {
             id: definition.id(),
             hash: definition.hash(),
             file: ReadFile {
-                path: root.join(&definition.file().path),
+                path,
                 hash: definition.file().hash,
             },
             root,
         });
+        if definition.has_own_names() && is_elsewhere && !has_same_names(definition.name()) {
+            let error = "its names are those of another file".to_string();
+            return Err(CallGap::Definition(error));
+        }
         let edition = match home {
             Home::Own(target) => edition_of(rules.package.targets[target].edition),
             Home::Package(number) => {

@@ -3498,6 +3498,7 @@ use statement ident: {:?}
                 is_sure: unclear_attribute(&item_macro.attrs).is_none(),
                 is_exported,
                 calls_own,
+                std: None,
             },
         );
 

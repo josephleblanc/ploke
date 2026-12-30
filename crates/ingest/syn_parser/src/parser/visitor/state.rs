@@ -29,7 +29,8 @@ use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::attribute_processing::{
-    extract_cfg_strings, is_unclear, possible_macros, refused_derive, should_include_item,
+    AttributePath, extract_cfg_strings, is_unclear, possible_macros, refused_derive,
+    should_include_item, unclear_attribute,
 };
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
@@ -308,6 +309,14 @@ impl VisitorState {
         });
     }
 
+    /// See [`unclear_attribute`]. In the standard library the effect of each attribute is known.
+    pub(crate) fn unclear_attribute(&self, attributes: &[syn::Attribute]) -> Option<AttributePath> {
+        match self.active_cfg.is_std() {
+            true => None,
+            false => unclear_attribute(attributes),
+        }
+    }
+
     /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
     /// conditions on the `extern` block around it.
     pub(crate) fn record_attributes(
@@ -318,6 +327,9 @@ impl VisitorState {
     ) {
         if DeriveInputId::try_from(AnyNodeId::from(on)).is_err() {
             self.refuse_derive(Some(on), attributes, block);
+        }
+        if self.active_cfg.is_std() {
+            return;
         }
         let cfgs = [block, &extract_cfg_strings(attributes)].concat();
         for path in possible_macros(attributes) {

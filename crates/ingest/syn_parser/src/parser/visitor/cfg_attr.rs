@@ -9,7 +9,7 @@
 
 use proc_macro2::{TokenStream, TokenTree};
 
-use super::cfg_evaluator::{ActiveCfg, parse_condition};
+use super::cfg_evaluator::ActiveCfg;
 
 /// The attributes in `condition, first, second` if the condition holds in a normal build.
 fn active_attributes(
@@ -24,7 +24,7 @@ fn active_attributes(
         }
     }
     let condition = parts.remove(0).to_string();
-    parse_condition(&condition)?;
+    active.read(&condition)?;
     if !active.includes_without_tests(&[condition]) {
         return Ok(Vec::new());
     }
