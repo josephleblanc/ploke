@@ -826,6 +826,7 @@ impl<'a> Impls<'a> {
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
+            Doubt::Circle => "a circle of open types".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
             Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
         }
@@ -987,7 +988,7 @@ impl<'a> Impls<'a> {
         let values = solver.with_vars(def);
         let put = |leaf: ty::Leaf<'_>| match leaf {
             ty::Leaf::Param(key) => values.get(key).cloned(),
-            ty::Leaf::Var(_) => None,
+            ty::Leaf::Var(_) | ty::Leaf::ConstVar(_) => None,
         };
         let Some(mut doubts) = solver.equate(&def.self_type.replace(&put), &open)? else {
             return Ok(None);
