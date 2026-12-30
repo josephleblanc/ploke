@@ -32,6 +32,7 @@ does not grow; Wren's has exact type links, safe saving, no outdated vectors, an
     `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_017rkJH2egNMVFArxQgsmQ65`.
 11. **Report, at most 300 words:** branch and commits; before, after, unchanged with one small example; tests added and suites run with counts; changed tables or IDs; what is left; anything the owner has to decide. Longer material goes into a file in this folder, named `merge-<lane>.md`, only if someone will need it.
 12. **Design first** (added 2026-12-30, after the call graph was built without it). For new tables, a new pass or a new way of looking things up, "Before building anything beyond a small fix" in `RUN.md` holds: two real alternatives and why they lose, how rustc and rust-analyzer do it with file and function, and a design by an agent that does not know yours. This stands in the design document before the code. The orchestrator does not merge such a part without it.
+13. **A marked gap is not a success** (the owner, 2026-12-30: "the incentives of making unresolved stuff pass"). Results are reported as resolved, open and missed, never added together. Open cases are ranked by how many functions they keep from being cleared. A design that can only mark a thing loses against one that can resolve it later. An open answer has another type than a complete one.
 
 ## Lanes
 
