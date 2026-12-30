@@ -363,12 +363,12 @@ fn a_change_of_the_saved_result_changes_the_hash_of_the_inputs() {
         found.crate_contexts[&folder].inputs_hash.expect("a hash")
     };
     let mut hashes = vec![hash()];
-    // As `cargo check` writes it, but `cargo generate-lockfile` alone changes nothing.
+    // The versions in it decide which macros a dependency has.
     package.cargo(&["generate-lockfile"]);
-    assert_eq!(hash(), hashes[0]);
+    hashes.push(hash());
     package.cargo(&["check"]);
     hashes.push(hash());
-    assert_eq!(hash(), hashes[1]);
+    assert_eq!(hash(), hashes[2]);
     let written = package.saved("out/second.rs").pop().expect("a file");
     fs::write(written, "pub fn third() {}").expect("written");
     hashes.push(hash());
