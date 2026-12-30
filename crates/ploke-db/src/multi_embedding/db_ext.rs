@@ -769,10 +769,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
 
         let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
         let vectors = updates.iter().map(|(id, vector)| (*id, vector.as_slice()));
-        let steps = match index.exists()? {
-            true => Some(index.steps_to_put(vectors)),
-            false => None,
-        };
+        let (steps, more) = index.steps_to_put(vectors);
 
         // Convert updates into cozo-friendly values after validation.
         let mut updates_data = Vec::with_capacity(updates.len());
@@ -784,10 +781,8 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
 
         let mut params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
         let mut script = embedding_set.script_put_vector_with_param_batch();
-        if let Some((steps, more)) = steps {
-            script.push_str(&steps);
-            params.extend(more);
-        }
+        script.push_str(&steps);
+        params.extend(more);
 
         self.run_script(&script, params, ScriptMutability::Mutable)
             .map_err(DbError::from)?;
