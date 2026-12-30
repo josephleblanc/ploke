@@ -138,3 +138,26 @@ function of ours but the methods of traits, so for a function that cause could g
 
 `read-packages` before (`33bd5cee6`) and after: 946 packages, 1 refused as before. No row is gone or changed but `data_format`; new are the two
 tables (990,383 and 6,212 rows) and their part of `crate_ids`.
+
+## Names that the graph cannot follow, by cause
+
+`check-reach` on 4eab1161e, written code without tests. Counted are the calls and other names in a function itself, and the functions
+with such a name (by path). In `name` 6,102 places in 1,991 functions, in `not-in-graph` 381, in `doubtful-link` 146. Measured with a
+print that is not in the code.
+
+| | Cause | Places | Functions | Example | Who settles it |
+|---|---|---:|---:|---|---|
+| 1 | **Names of one macro call share its place.** Each path is sure, but `CodeGap` does not say so, and `check-reach` takes them for alternatives | 2,648 | 639 | `tracing::Level::TRACE`, `serde_json::to_value` of `json!` | nobody. Then they count as `package`: code that was not read |
+| 2 | **`use unread::*` could bring the name** of the prelude, or of an own item | 1,644 | 441 | `Some`, or `rayon::prelude::Some` | nobody |
+| 3 | **An item of a type or trait of `std`, or of an imported name** that could be a trait | 302 | 232 | `usize::MAX`, or `serde::Serialize::MAX` | `calls` in part |
+| 4 | **`Type::f` of a package that was not read**: its own, or of a trait of `std` | 520 | 320 | `cozo::DataValue::from` | nobody, until packages are read |
+| 5 | **`Type::f` in `std`**: its own, or of a trait | 490 | 371 | `PathBuf::from` | the whole record of `std`, which needs `rust-src` |
+| 6 | **A feature that is off** | 337 | 185 | `ploke_records::llm_response::FullResponseLine` | B: 0 left |
+| 7 | **A macro call in the same block could make the name** | 166 | 6 | `syn::Expr::If` in `attributes_of` | `calls`, bodies |
+| 8 | Not found in the own package | 10 | 8 | `fs::write` in `spec.rs`, `r#default` | not looked at |
+| 9 | **An item that stands in the code itself.** The graph knows it (`LeadTo::InCode`) and writes no row | 366 | 153 | `PROBE_ATTEMPTS` in `clear_stale`; `LAZY` of `lazy_static!` | nobody |
+| 10 | **`Type::f`, held for doubtful by `check-reach`** because of faults 1 and 2 of the review of the call graph | 115 | 101 | `DbEvalStore::new` | nobody. The graph now asks the lookup that checks both |
+| 11 | `use x::*` in code, for the same reason | 31 | 31 | `use KeyCode::*` | as 10 |
+
+Row 6 has 322 places of `name` and 15 of `not-in-graph`. A few places of row 9 can have another cause: 7 of them have no
+declaration of this name in their file or folder.
