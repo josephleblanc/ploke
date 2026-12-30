@@ -78,8 +78,8 @@ mod text;
 mod ty;
 mod written;
 
-pub use known::{StdItem, StdRecord, Unfit};
 pub use given::StdCall;
+pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
