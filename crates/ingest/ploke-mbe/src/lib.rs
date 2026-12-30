@@ -5,6 +5,7 @@
 mod derive;
 mod error;
 mod expression;
+mod follow;
 mod fragment;
 mod matching;
 mod rules;
@@ -15,7 +16,7 @@ mod transcribe;
 pub use derive::{BuiltinDerive, DeriveError, DeriveInput, DeriveItem, DerivePath};
 pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment};
-pub use rules::Rules;
+pub use rules::{Rules, Toolchain};
 pub use structural::{MbeError, StructuralItem, collect_structural_items, parse_expanded_items};
 pub use tokens::{Bracket, Mark, Origin, PackageIndex, Piece, Restated, Token, TokenKind, Tokens};
 

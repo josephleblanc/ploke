@@ -187,15 +187,15 @@ fn each_associated_type_has_its_own_parameter() {
     }
 }
 
+/// The stable rustc refuses `~const`.
 #[test]
-fn a_const_bound_is_read() {
-    let source =
-        "pub trait Tr {}\npub const fn tilde<T: ~const Tr>() {}\npub const fn plain<T: Tr>() {}\n";
-    for edition in ["2018", "2021"] {
-        let stored = Stored::library(edition, source);
-        let bounds = stored.0.of("type_use").iter();
-        let bounds = bounds.filter(|row| text(&row["role"]) == "GenericBound");
-        assert_eq!(bounds.count(), 2);
+fn a_const_bound_is_refused() {
+    let source = "pub trait Tr {}\npub const fn tilde<T: ~const Tr>() {}\n";
+    for edition in ["2015", "2018", "2021"] {
+        let result = std::panic::catch_unwind(|| Stored::library(edition, source));
+        let message = result.map(drop).expect_err("an error");
+        let message = message.downcast_ref::<String>().expect("a text");
+        assert!(message.contains("`~const` is unstable"), "{message}");
     }
 }
 
