@@ -7,7 +7,7 @@ use itertools::Itertools as _;
 use ploke_error::DiagnosticInfo as _;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::nodes::GraphNode as _;
-use syn_parser::parser::nodes::ItemSpan;
+use syn_parser::parser::nodes::{CallOutcome, ItemSpan, MacroCall};
 use syn_parser::{GraphAccess, ParsedCodeGraph, try_run_phases_and_merge};
 
 const EDITIONS: [&str; 2] = ["2015", "2021"];
@@ -437,4 +437,33 @@ fn a_target_without_its_file_is_named() {
             "a rescan can tell whether something changed"
         );
     }
+}
+
+/// Text of a macro or an included file is read as the text around it is.
+#[test]
+fn parameters_without_a_name_are_read_where_a_trait_is_made() {
+    let lib = "macro_rules! whole { () => { pub trait Whole { fn whole(u8); } } }\nwhole!();\n\
+        macro_rules! part { ($($t:tt)*) => { $($t)* } }\n\
+        pub trait Outer { part! { fn part(&self, u8, b: u8); } }\n\
+        include!(\"more.in\");\n\
+        pub const N: u8 = { part! { trait Inner { fn inner(u8); } } 1 };\n";
+    let more: &[u8] = b"pub trait Included { fn included(u8); }\n";
+    let package = Package::new(
+        "2015",
+        &[("src/lib.rs", lib.as_bytes()), ("src/more.in", more)],
+    );
+    assert_eq!(package.rustc(), "");
+    let mut output = try_run_phases_and_merge(package.path()).expect("parses");
+    let graph = output.extract_merged_graph().expect("a graph");
+    let gaps = graph
+        .macro_calls()
+        .iter()
+        .filter(|call| call.outcome != CallOutcome::Expanded);
+    assert_eq!(gaps.collect_vec(), Vec::<&MacroCall>::new());
+    let methods = graph.traits().iter().flat_map(|node| {
+        let methods = node.methods.iter();
+        methods.map(|method| (method.name.as_str(), method.parameters.len()))
+    });
+    let expected = [("included", 1), ("inner", 1), ("part", 3), ("whole", 1)];
+    assert_eq!(methods.sorted().collect_vec(), expected);
 }
