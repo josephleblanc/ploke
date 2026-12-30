@@ -157,9 +157,8 @@ async fn items_come_back_when_the_edit_of_a_macro_is_undone() {
     assert_eq!(indexed.vector_hits(&code).await, ["desk"]);
 }
 
-/// Two functions are lost by an edit in another file, and nothing says so.
+/// Two functions are lost by an edit in another file.
 #[tokio::test]
-#[ignore = "no lane yet: no message names a macro call without its items"]
 async fn the_user_is_told_of_a_call_that_makes_nothing() {
     let indexed = lamps().await;
     let mut events = indexed.event_bus.subscribe(EventPriority::Realtime);
@@ -177,9 +176,8 @@ async fn the_user_is_told_of_a_call_that_makes_nothing() {
     assert!(told.iter().any(|text| text.contains("lamp!")), "{told:?}");
 }
 
-/// The macro is in a package that is not loaded. A rescan of the caller finds no changed file, so it keeps the old items.
+/// The macro is in a package that is not loaded, and no file of the caller changes.
 #[tokio::test]
-#[ignore = "no lane yet: a macro of a path dependency is not among the files that are looked at"]
 async fn an_edit_of_the_macro_of_a_path_dependency_is_seen() {
     let indexed = Indexed::with_files(&[("lib.rs", "tools::lamp!(desk \"zanzibar\");\n")]).await;
     let root = indexed.root();

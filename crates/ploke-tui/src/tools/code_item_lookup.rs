@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::rag::utils::NodeKind;
 use crate::tools::{
     Tool, ToolError, ToolErrorCode, ToolInvocationError, ValidatesAbolutePath, lookup_support,
+    macro_info,
 };
 
 const FILE_DESC: &str = "Absolute or workspace-relative file path.";
@@ -215,24 +216,33 @@ for a more fuzzy search."#
             &ctx.state.db,
             node_kind,
             &abs_path,
-            mod_path,
+            mod_path.clone(),
             params.item_name.as_ref(),
         );
         let found = match found {
             Ok(t) if t.nodes.len() == 1 => t,
             Ok(t) if t.nodes.is_empty() => {
+                let missing = macro_info::missing_note(
+                    &ctx.state,
+                    &primary_root,
+                    &abs_path,
+                    &mod_path,
+                    params.item_name.as_ref(),
+                )
+                .await?;
                 let hint = node_kind
                     .lookup_hint()
                     .map(|s| format!(" {s}"))
                     .unwrap_or_default();
                 return Err(ploke_error::Error::Domain(DomainError::Ui {
                     message: format!(
-                        "No code item named `{}` found in {} with module_path {} and node_kind {}.{}",
+                        "No code item named `{}` found in {} with module_path {} and node_kind {}.{}{}",
                         params.item_name,
                         rel_path.display(),
                         params.module_path,
                         node_kind.as_str(),
-                        hint
+                        hint,
+                        missing
                     ),
                 }));
             }

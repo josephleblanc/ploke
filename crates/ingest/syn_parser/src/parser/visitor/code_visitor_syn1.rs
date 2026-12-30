@@ -3308,6 +3308,10 @@ use statement ident: {:?}
         // Convert macro ID
         let typed_macro_id: crate::parser::nodes::MacroNodeId = macro_any_id.try_into().unwrap();
 
+        let hash = self
+            .state
+            .generate_tracking_hash(&item_macro.to_token_stream());
+
         // Construct MacroNode directly
         let macro_node = MacroNode {
             id: typed_macro_id, // Use typed ID
@@ -3318,10 +3322,7 @@ use statement ident: {:?}
             attributes,
             docstring,
             body,
-            tracking_hash: Some(
-                self.state
-                    .generate_tracking_hash(&item_macro.to_token_stream()),
-            ),
+            tracking_hash: Some(hash),
             cfgs: item_cfgs,
         };
 
@@ -3339,6 +3340,7 @@ use statement ident: {:?}
         self.state.define_macro(
             typed_macro_id,
             &item_macro.ident.as_ref().unwrap().to_string(),
+            hash,
             rules,
             &provisional_effective_cfgs,
             Marks {

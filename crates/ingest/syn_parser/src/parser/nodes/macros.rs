@@ -1,7 +1,10 @@
 use std::borrow::Cow;
+use std::ops::Range;
+use std::path::PathBuf;
 
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
+use ploke_core::file_hash::FileHash;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -42,14 +45,42 @@ pub struct MacroCall {
     pub cfgs: Vec<String>,
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
-    /// What the name means at this place, if it is a macro of this package.
-    pub definition: Option<MacroNodeId>,
+    /// What the name means at this place, if ploke has read it.
+    pub definition: Option<UsedMacro>,
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
     /// What the call made, if some of it is not in the file.
     pub made_text: Option<String>,
+    /// Which pieces of `made_text` stand in the call that is written in the file.
+    pub written: Vec<WrittenPiece>,
     pub outcome: CallOutcome,
+}
+
+/// The `macro_rules!` that a call uses.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct UsedMacro {
+    pub id: MacroNodeId,
+    /// Its `tracking_hash` when the call was expanded.
+    pub hash: TrackingHash,
+    /// The folder of the package that has it.
+    pub root: PathBuf,
+    /// Where it is written, or the outermost call that made it.
+    pub file: ReadFile,
+}
+
+/// A file as it was when it was read.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct ReadFile {
+    pub path: PathBuf,
+    pub hash: FileHash,
+}
+
+/// Bytes of a made text, and those of the file that they come from.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct WrittenPiece {
+    pub made: Range<usize>,
+    pub file: Range<usize>,
 }
 
 /// What became of a macro call.
@@ -114,6 +145,38 @@ impl CallGap {
             Self::TooDeep(_) => "TooDeep",
             Self::TooLarge(_) => "TooLarge",
         }
+    }
+
+    /// The gap that [`Self::kind_str`] and [`Self::detail`] describe. `None` if they do not fit each other.
+    pub fn from_parts(kind: &str, package: Option<&str>, detail: Option<&str>) -> Option<Self> {
+        let package = package.map(str::to_string);
+        let detail = detail.map(str::to_string);
+        let limit = || detail.as_ref()?.parse().ok();
+        Some(match kind {
+            "TurnedOff" => Self::TurnedOff,
+            "NotReached" => Self::NotReached,
+            "Circular" => Self::Circular,
+            "Attribute" => Self::Attribute,
+            "NotFound" => Self::NotFound,
+            "OtherPackage" => Self::OtherPackage(package?),
+            "NotOnDisk" => Self::NotOnDisk(package?),
+            "NotInPackage" => Self::NotInPackage(package?),
+            "Unreadable" => Self::Unreadable {
+                package: package?,
+                error: detail?,
+            },
+            "Procedural" => Self::Procedural {
+                package: package?,
+                name: detail?,
+            },
+            "Late" => Self::Late,
+            "Definition" => Self::Definition(detail?),
+            "Call" => Self::Call(detail?),
+            "Items" => Self::Items(detail?),
+            "TooDeep" => Self::TooDeep(limit()?),
+            "TooLarge" => Self::TooLarge(limit()?),
+            _ => return None,
+        })
     }
 
     pub fn detail(&self) -> GapDetail<'_> {
@@ -272,4 +335,44 @@ pub enum ProcMacroKind {
     Derive,
     Attribute,
     Function,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gap_is_the_same_after_storing() {
+        let text = || "a text".to_string();
+        let gaps = [
+            CallGap::TurnedOff,
+            CallGap::NotReached,
+            CallGap::Circular,
+            CallGap::Attribute,
+            CallGap::NotFound,
+            CallGap::OtherPackage(text()),
+            CallGap::NotOnDisk(text()),
+            CallGap::NotInPackage(text()),
+            CallGap::Unreadable {
+                package: text(),
+                error: "an error".to_string(),
+            },
+            CallGap::Procedural {
+                package: text(),
+                name: "a name".to_string(),
+            },
+            CallGap::Late,
+            CallGap::Definition(text()),
+            CallGap::Call(text()),
+            CallGap::Items(text()),
+            CallGap::TooDeep(1),
+            CallGap::TooLarge(2),
+        ];
+        for gap in gaps {
+            let GapDetail { package, detail } = gap.detail();
+            let read = CallGap::from_parts(gap.kind_str(), package, detail.as_deref());
+            assert_eq!(read, Some(gap));
+        }
+        assert_eq!(CallGap::from_parts("OtherPackage", None, None), None);
+    }
 }

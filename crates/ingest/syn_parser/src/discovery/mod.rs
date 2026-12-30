@@ -242,8 +242,14 @@ pub fn run_discovery_phase_with_target(
         let manifests = crate_root_path
             .ancestors()
             .map(|dir| dir.join("Cargo.toml"));
+        // It chooses the versions of the packages whose macros are used.
+        let lock_file = crate_root_path
+            .ancestors()
+            .map(|dir| dir.join("Cargo.lock"))
+            .find(|path| path.is_file());
         let inputs = manifests
             .chain([build_file])
+            .chain(lock_file)
             .filter(|path| path.is_file())
             .chain(files.iter().cloned())
             .chain(saved.into_iter().flatten())

@@ -28,12 +28,12 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Tokens};
+use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
     CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, PrimaryNodeId,
+    ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -1489,11 +1489,21 @@ impl Walk {
         names: &Names,
     ) -> Result<Made, CallGap> {
         let recorded = &mut file.state.code_graph.macro_calls[call.index];
+        let root = match home {
+            Home::Own(_) => rules.package.root_path.normalize(),
+            Home::Package(number) => rules.packages.folder(number),
+        };
+        recorded.definition = Some(UsedMacro {
+            id: definition.id(),
+            hash: definition.hash(),
+            file: ReadFile {
+                path: root.join(&definition.file().path),
+                hash: definition.file().hash,
+            },
+            root,
+        });
         let edition = match home {
-            Home::Own(_) => {
-                recorded.definition = Some(definition.id());
-                rules.edition
-            }
+            Home::Own(_) => rules.edition,
             Home::Package(number) => {
                 recorded.package = Some(rules.packages.label(number));
                 edition_of(rules.packages.edition(number))
@@ -1589,7 +1599,10 @@ fn visit_made(
     visited.map_err(|error| CallGap::Items(error.to_string()))?;
     if file.state.restated.has_made {
         let made = text.tokens.text().to_string();
-        file.state.code_graph.macro_calls[index].made_text = Some(made);
+        let written = pieces_of(&text);
+        let recorded = &mut file.state.code_graph.macro_calls[index];
+        recorded.made_text = Some(made);
+        recorded.written = written;
     }
     Ok(())
 }
@@ -1637,4 +1650,13 @@ impl From<Elsewhere> for CallGap {
             Elsewhere::Derive(_) => unreachable!("`Names::derive` returns it as a derive"),
         }
     }
+}
+
+fn pieces_of(made: &MadeText) -> Vec<WrittenPiece> {
+    let pieces = made.tokens.pieces_of(&made.outermost).into_iter();
+    let piece = |piece: Piece| WrittenPiece {
+        made: piece.made,
+        file: piece.file,
+    };
+    pieces.map(piece).collect()
 }
