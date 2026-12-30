@@ -109,6 +109,8 @@ impl CallGap {
             Self::Call(_) => "Call",
             Self::Derive(_) => "Derive",
             Self::Items(_) => "Items",
+            Self::Include(_) => "Include",
+            Self::BuildScript(_) => "BuildScript",
             Self::TooDeep(_) => "TooDeep",
             Self::TooLarge(_) => "TooLarge",
         }
@@ -130,7 +132,9 @@ impl CallGap {
             Self::Definition(error)
             | Self::Call(error)
             | Self::Derive(error)
-            | Self::Items(error) => (None, Some(error.into())),
+            | Self::Items(error)
+            | Self::Include(error)
+            | Self::BuildScript(error) => (None, Some(error.into())),
             Self::TooDeep(limit) | Self::TooLarge(limit) => (None, Some(limit.to_string().into())),
         };
         GapDetail { package, detail }
@@ -171,6 +175,10 @@ pub enum CallGap {
     Derive(String),
     #[error("what the macro makes is not a list of items: {0}")]
     Items(String),
+    #[error("the file that is included cannot be read: {0}")]
+    Include(String),
+    #[error("the file that is included is one that the build script writes: {0}")]
+    BuildScript(String),
     #[error("more than {0} calls inside of each other")]
     TooDeep(usize),
     #[error("one call in the file makes more than {0} tokens")]

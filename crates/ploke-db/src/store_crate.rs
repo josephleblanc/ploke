@@ -439,6 +439,67 @@ mod tests {
         found
     }
 
+    /// The row of `build_script`: state, whether there is a problem, conditions set, conditions left open.
+    fn script_row(db: &Database) -> (String, bool, Vec<String>, Vec<String>) {
+        let script = "?[state, problem, settings, undecided] :=
+            *build_script { state, problem, settings, undecided @ 'NOW' }";
+        let rows = db.raw_query(script).expect("rows").rows;
+        let row = rows.iter().exactly_one().expect("one row");
+        let list = |value: &DataValue| {
+            let names = value.get_slice().expect("a list").iter();
+            names.map(|name| name.get_str().unwrap().into()).collect()
+        };
+        let state = row[0].get_str().unwrap().into();
+        (
+            state,
+            row[1] != DataValue::Null,
+            list(&row[2]),
+            list(&row[3]),
+        )
+    }
+
+    #[test]
+    fn what_is_known_about_a_build_script_is_stored() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        store(&db, package.path()).expect("stored");
+        let rows = db.raw_query("?[id] := *build_script { id @ 'NOW' }");
+        assert_eq!(rows.expect("rows").rows.len(), 0, "no build script");
+
+        let lib = format!("{LIB}#[cfg(probed)]\npub fn found() {{}}\n");
+        write(package.path(), "src/lib.rs", &lib);
+        let script = "fn main() { println!(\"cargo:rustc-cfg=probed\"); }";
+        write(package.path(), "build.rs", script);
+        let change = store(&db, package.path()).expect("stored");
+        let problem = change.build_script_problem.expect("a problem");
+        assert!(problem.contains("`probed`"), "{problem}");
+        assert!(problem.contains("cargo check"), "{problem}");
+        let open = vec!["probed".to_string()];
+        let expected = ("NotSaved".to_string(), true, vec![], open.clone());
+        assert_eq!(script_row(&db), expected);
+        assert!(!ids_by_name(&db).contains_key("found"));
+
+        let done = std::process::Command::new("cargo")
+            .args(["check", "--offline"])
+            .current_dir(package.path())
+            .env_remove("RUSTFLAGS")
+            .output()
+            .expect("cargo runs");
+        assert!(done.status.success(), "{done:?}");
+        let change = store(&db, package.path()).expect("stored");
+        assert_eq!(change.build_script_problem, None);
+        let expected = ("Read".to_string(), false, open, vec![]);
+        assert_eq!(script_row(&db), expected);
+        assert!(ids_by_name(&db).contains_key("found"));
+
+        std::fs::remove_file(package.path().join("build.rs")).expect("removed");
+        store(&db, package.path()).expect("stored");
+        let namespace = namespace(&db);
+        let fresh = Database::init_with_schema().expect("database");
+        store(&fresh, package.path()).expect("stored");
+        assert_eq!(stored_rows(&db, namespace), stored_rows(&fresh, namespace));
+    }
+
     #[test]
     fn a_crate_lists_where_its_items_have_rows() {
         let package = package();

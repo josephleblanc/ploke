@@ -15,6 +15,23 @@ define_schema!(CrateContextSchema {
     inputs_hash: "Bytes?",
 });
 
+// What is known about the build script of a crate. A crate without one has no row.
+define_schema!(BuildScriptSchema {
+    "build_script",
+    // As in `crate_context`.
+    id: "Uuid",
+    // "Read", or why its result is not known or may be outdated, such as "NotSaved".
+    state: "String",
+    // The same in words, with what to do about it. Null for "Read".
+    problem: "String?",
+    // The conditions that it sets, as in `#[cfg(..)]`.
+    settings: "[String]",
+    // Conditions in the crate that only the script can decide. They count as not set.
+    undecided: "[String]",
+    // The file with what it printed.
+    output: "String?",
+});
+
 /// Which IDs of a crate have rows in a table. The first key column of every table of the code graph is such an ID, so this
 /// gives the rows of a crate without reading those of others.
 ///

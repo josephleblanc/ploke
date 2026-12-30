@@ -16,7 +16,11 @@ use super::macro_calls::{functions, makes, names, outcomes};
 fn output(files: &[(&str, &str)]) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
     for (path, text) in files {
-        let place = dir.path().join(path);
+        let place = match *path {
+            // Not in the short form of a package
+            "root.toml" => dir.path().join("Cargo.toml"),
+            path => dir.path().join(path),
+        };
         std::fs::create_dir_all(place.parent().expect("a folder")).expect("folder");
         let text = if path.ends_with("Cargo.toml") {
             let (package, rest) = text.split_once('\n').unwrap_or((text, ""));
@@ -443,10 +447,8 @@ fn features_of_the_whole_build_count() {
     assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
 }
 
-/// `discovery::Tables::of` puts the dependencies of every `[target.'cfg(..)']` over the plain ones, whether its
-/// `cfg` holds or not. The features have to be added up, and only from tables whose `cfg` holds.
+/// Cargo adds up the features of all tables that count for the platform.
 #[test]
-#[ignore = "a table for another target replaces the features"]
 fn a_table_for_another_target_adds_no_features() {
     let graph = with_feature(
         "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n\
@@ -462,6 +464,52 @@ fn a_table_for_another_target_adds_no_features() {
         &[],
     );
     assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n\
+         [target.x86_64-unknown-linux-gnu.dependencies]\n\
+         tools = { path = \"../tools\", features = [\"more\"] }\n",
+        &[],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// Cargo reads only the lock file of the workspace.
+#[test]
+fn the_lock_file_of_a_member_does_not_count() {
+    let ours = include_str!("../../../../../Cargo.lock");
+    let mut versions = ours.split("name = \"bitflags\"\nversion = \"").skip(1);
+    let version = versions.find(|version| version.starts_with("2."));
+    let version = version.and_then(|rest| rest.split('"').next());
+    let version = version.expect("ploke needs bitflags 2");
+    let lock = |version: &str| {
+        format!(
+            "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"bitflags\"]\n\
+             [[package]]\nname = \"bitflags\"\nversion = \"{version}\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        )
+    };
+    let package = |workspace: &str| {
+        let graph = parse(&[
+            ("root.toml", workspace),
+            ("Cargo.lock", &lock(version)),
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nbitflags = \"2\"\n",
+            ),
+            (
+                "app/src/lib.rs",
+                "bitflags::bitflags! { struct Flags: u8 { const A = 1; } }\n",
+            ),
+            ("app/Cargo.lock", &lock("2.0.99")),
+        ]);
+        let mut calls = graph.macro_calls().iter();
+        let call = calls.find(|call| call.outer.is_none());
+        call.expect("the call is written").outcome.clone()
+    };
+    let member = package("[workspace]\nmembers = [\"app\"]\n");
+    assert_eq!(member, CallOutcome::Expanded);
+    let excluded = package("[workspace]\nexclude = [\"app\"]\n");
+    assert_eq!(excluded, CallOutcome::ExpandedVersionGuess);
 }
 
 /// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with

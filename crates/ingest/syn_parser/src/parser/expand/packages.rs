@@ -18,7 +18,10 @@ use super::names::{Answer, Elsewhere, Line, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
-use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, library_context};
+use crate::discovery::build_script::cargo_home;
+use crate::discovery::{
+    CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
+};
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -168,10 +171,8 @@ pub(super) struct Dependent<'a> {
 impl Packages {
     /// For a package, and others with the same [`Self::lock_file_of`].
     pub(crate) fn new(lock_file: Option<PathBuf>) -> Self {
-        let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-        let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
         Self {
-            cargo_home: home,
+            cargo_home: cargo_home(),
             lock_file,
             lock: OnceLock::new(),
             on_disk: OnceLock::new(),
@@ -179,11 +180,10 @@ impl Packages {
         }
     }
 
-    /// The nearest one from the folder of the package upwards, as a workspace has it in its root.
+    /// The one of the workspace that the package is built in.
     pub(crate) fn lock_file_of(package: &CrateContext) -> Option<PathBuf> {
-        let folders = package.root_path.ancestors();
-        let mut files = folders.map(|folder| folder.join("Cargo.lock"));
-        files.find(|file| file.is_file())
+        let file = workspace_folder(&package.root_path).join("Cargo.lock");
+        file.is_file().then_some(file)
     }
 
     fn get(&self, number: Number) -> Arc<Package> {
@@ -244,7 +244,8 @@ impl Packages {
             return Ok(number as Number);
         }
         drop(known);
-        let context = library_context(&source.folder, &asked);
+        let builds_in = self.builds_in(dependent.folder);
+        let context = library_context(&source.folder, &asked, builds_in);
         let context = context.map_err(|error| Elsewhere::Unreadable {
             package: name.to_string(),
             error: error.to_string(),
@@ -321,7 +322,7 @@ impl Packages {
         });
         // Two versions can be patched.
         folders.find(|folder| {
-            let context = library_context(folder, &AskedFeatures::All);
+            let context = library_context(folder, &AskedFeatures::All, root);
             matches!(context, Ok(Some(context)) if context.version == locked.version)
         })
     }
@@ -363,6 +364,12 @@ impl Packages {
         let mut all: Vec<_> = all.collect();
         all.sort_unstable();
         all
+    }
+
+    /// The workspace that all of them are built in. `package`: if there is no lock file.
+    fn builds_in<'p>(&'p self, package: &'p Path) -> &'p Path {
+        let lock_file = self.lock_file.as_deref();
+        lock_file.and_then(Path::parent).unwrap_or(package)
     }
 
     fn lock(&self) -> &Lock {
@@ -504,7 +511,11 @@ impl Packages {
         };
         let mut context = context.clone();
         if reading == Reading::AllFeatures
-            && let Ok(Some(all)) = library_context(&package.source.folder, &AskedFeatures::All)
+            && let Ok(Some(all)) = library_context(
+                &package.source.folder,
+                &AskedFeatures::All,
+                self.builds_in(&package.source.folder),
+            )
         {
             context.cfg = all.cfg;
         }

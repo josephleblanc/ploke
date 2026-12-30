@@ -51,6 +51,8 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
     pub skipped_targets: Vec<SkippedTarget>,
+    /// See `ParsedCodeGraph::build_script_problem`.
+    pub build_script_problem: Option<String>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
 }
