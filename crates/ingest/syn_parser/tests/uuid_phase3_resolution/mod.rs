@@ -24,6 +24,9 @@ mod code_trees;
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;
 #[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "body_uses")]
+mod derived_code;
+#[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod derives;
 #[cfg(feature = "typed_type_graph")]

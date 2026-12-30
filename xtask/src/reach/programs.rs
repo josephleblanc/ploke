@@ -14,7 +14,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-const FILES: [(&str, &str, &str); 4] = [
+const FILES: [(&str, &str, &str); 5] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -35,7 +35,16 @@ const FILES: [(&str, &str, &str); 4] = [
         "tests/rustc_reach/runs_ran.txt",
         "that run code nobody called",
     ),
+    (
+        "tests/rustc_reach/derives.txt",
+        "tests/rustc_reach/derives_ran.txt",
+        "with derives",
+    ),
 ];
+
+/// What Cargo writes in a build with the rustc that said what the programs run. ploke knows the macros and derives of `std`
+/// for this one only.
+const BUILT: &str = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\nhost: x86_64-unknown-linux-gnu\n"}}}"#;
 
 struct Program {
     name: String,
@@ -125,6 +134,10 @@ fn in_file(
         let (name, files) = case.split_once('\n').ok_or_else(|| failed(cases, case))?;
         let folder = tempfile::tempdir().map_err(|e| failed(name, e))?;
         write_case(folder.path(), files).map_err(|e| failed(name, e))?;
+        let target = folder.path().join("target");
+        let built = std::fs::create_dir(&target);
+        let built = built.and_then(|()| std::fs::write(target.join(".rustc_info.json"), BUILT));
+        built.map_err(|e| failed(name, e))?;
         let opens_door = *truth
             .get(name)
             .ok_or_else(|| failed(name, "rustc was not asked: use --ask-rustc"))?;

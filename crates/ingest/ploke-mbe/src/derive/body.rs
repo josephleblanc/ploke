@@ -2,26 +2,19 @@
 //! declarations in `clone` that only check types.
 
 use super::{BuiltinDerive, Data, DeriveItem, Param};
+use crate::standard::STANDARD_RELEASE;
 
-/// The releases for which `tests/derives.rs` has compared the code here with that of rustc, word for word. Each has its
-/// text in `tests/rustc/derives_<release>.txt`.
-pub const COMPARED: [&str; 1] = ["1.101.0"];
-
-/// A release of rustc whose derives write the code that is here.
+/// That the compiler is rustc [`STANDARD_RELEASE`]. `tests/derives.rs` compares the code here with that of this release, word
+/// for word: `tests/rustc/derives_<release>.txt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ComparedRustc(&'static str);
+pub struct ComparedRustc(());
 
 impl ComparedRustc {
-    /// By what `rustc --version` prints, without the `rustc` in front: `1.101.0 (4fe83d837 2026-12-22)`. `None` for a
-    /// release that was not compared: its derives can call something else.
+    /// By what `rustc --version` prints, without the `rustc` in front: `1.101.0 (4fe83d837 2026-12-22)`. `None` for another
+    /// release: its derives can call something else.
     pub fn find(version: &str) -> Option<Self> {
-        let release = version.split(' ').next()?;
-        let found = COMPARED.into_iter().find(|it| *it == release);
-        found.map(Self)
-    }
-
-    pub fn release(self) -> &'static str {
-        self.0
+        let release = version.split(' ').next();
+        (release == Some(STANDARD_RELEASE)).then_some(Self(()))
     }
 }
 

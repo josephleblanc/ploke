@@ -524,14 +524,67 @@ fn the_gap_of_a_derived_method_says_who_made_it() {
         format!("{of}::{name} {}", missing(&gaps).join(", "))
     });
     let wanted = [
-        "Gone::fmt Derived ",
+        "Gone::fmt Derived (the last build was not with rustc 1.101.0) ",
         "Gone::fmt PackageDerive ",
-        "Lamp::clone Derived ",
+        "Lamp::clone Derived (the last build was not with rustc 1.101.0) ",
         "Lamp::serialize PackageDerive ",
     ];
     assert_eq!(sorted(found), wanted);
     let gaps = parts(uses_of(&db, id(&db, "function", "go"))).1;
     assert_eq!(missing(&gaps), ["Derived Clone"]);
+}
+
+/// What a derive writes is only known for one release of rustc, so it is there after a build with that.
+#[test]
+fn a_build_gives_derived_methods_their_code() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"app\"]\n";
+    write(root, "Cargo.toml", members);
+    let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(root, "app/Cargo.toml", manifest);
+    let text = "#[derive(Debug, Clone, PartialEq)] pub enum Way { In(u8), Out }\n";
+    write_member(root, "app", text);
+    let db = index(root);
+    let row = |db: &Database, name: &str| {
+        let (found, gaps) = parts(uses_of(db, id(db, "method", name)));
+        (used(db, &found), missing(&gaps))
+    };
+    let users_of_out = |db: &Database| {
+        let found = parts(users_of(db, id(db, "variant", "Out"))).0;
+        users(db, &found)
+    };
+    let not_built = "Derived (the last build was not with rustc 1.101.0) ".to_string();
+    for name in ["clone", "eq", "fmt"] {
+        assert_eq!(row(&db, name), (vec![], vec![not_built.clone()]));
+    }
+    assert_eq!(users_of_out(&db), [""; 0]);
+
+    let built = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}"#;
+    write(root, "target/.rustc_info.json", built);
+    store(&db, &root.join("app"));
+    let dyn_gap = "Derived (it hands the fields over as `&dyn Debug`) ".to_string();
+    assert_eq!(row(&db, "fmt"), (vec![], vec![dyn_gap]));
+    let of_clone = [
+        "In Call 1",
+        "In Pattern 1",
+        "Out Pattern 1",
+        "Out Value 1",
+        "std::clone::Clone::clone Call any impl 1",
+    ];
+    let of_eq = [
+        "In Pattern 2",
+        "core::intrinsics::discriminant_value Call 2",
+        "std::cmp::PartialEq::eq Operator any impl 2",
+    ];
+    let without_gaps = |uses: &[&str]| (uses.iter().map(|it| it.to_string()).collect(), vec![]);
+    assert_eq!(row(&db, "clone"), without_gaps(&of_clone));
+    assert_eq!(row(&db, "eq"), without_gaps(&of_eq));
+    assert_eq!(users_of_out(&db), ["clone Pattern 1", "clone Value 1"]);
+    let fresh = index(root);
+    for name in ["clone", "eq", "fmt"] {
+        assert_eq!(row(&fresh, name), row(&db, name));
+    }
 }
 
 /// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.

@@ -38,7 +38,7 @@ pub(super) fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
 }
 
 /// The byte at which each item starts.
-fn starts_of(output: &ParserOutput) -> HashMap<AnyNodeId, usize> {
+pub(super) fn starts_of(output: &ParserOutput) -> HashMap<AnyNodeId, usize> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let mut starts: Vec<(AnyNodeId, usize)> = Vec::new();
     let mut add = |id: AnyNodeId, span: syn_parser::parser::nodes::ItemSpan| {
@@ -96,41 +96,51 @@ pub(super) fn uses_of_parsed(
     is_asked: impl Fn(UseKind) -> bool,
 ) -> Vec<String> {
     let starts = starts_of(output);
-    let line = |start: &usize| text[..*start].matches('\n').count() + 1;
     let mut all = Vec::new();
     for report in reports(output) {
         assert_ne!(report.code.root, Root::Unread);
         let start = starts[&AnyNodeId::from(report.owner)];
         for one in report.uses.iter().filter(|one| is_asked(one.kind)) {
-            let (found, gaps) = parts(one);
-            let mut leads: Vec<String> = Vec::new();
-            for lead in found {
-                let to = match &lead.to {
-                    LeadTo::Item(id) => {
-                        let place = starts.get(&AnyNodeId::from(*id));
-                        let line = place.map(|start| format!("@{}", line(start)));
-                        format!("{}{}", id.kind_str(), line.unwrap_or_default())
-                    }
-                    LeadTo::Outside(path) => path.join("::"),
-                    LeadTo::Std(path) => path.to_string(),
-                    LeadTo::InCode => "in the code".to_string(),
-                    LeadTo::Foreign(name) => format!("extern {name}"),
-                };
-                leads.push(match lead.how {
-                    How::One => to,
-                    How::OneOf => format!("or {to}"),
-                    How::AnyImpl => format!("any {to}"),
-                });
-            }
-            leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));
             let from = start + one.place.start as usize;
             let written = &text[from..start + one.place.end as usize];
             let kind = one.kind.as_str();
-            all.push((from, format!("{written} {kind} {}", leads.join(", "))));
+            let leads = leads_of(one, &starts, text);
+            all.push((from, format!("{written} {kind} {leads}")));
         }
     }
     all.sort();
     all.into_iter().map(|(_, line)| line).collect()
+}
+
+/// `text` is that of the file, for the lines at which items start.
+pub(super) fn leads_of(
+    one: &CodeUse<'_>,
+    starts: &HashMap<AnyNodeId, usize>,
+    text: &str,
+) -> String {
+    let line = |start: &usize| text[..*start].matches('\n').count() + 1;
+    let (found, gaps) = parts(one);
+    let mut leads: Vec<String> = Vec::new();
+    for lead in found {
+        let to = match &lead.to {
+            LeadTo::Item(id) => {
+                let place = starts.get(&AnyNodeId::from(*id));
+                let line = place.map(|start| format!("@{}", line(start)));
+                format!("{}{}", id.kind_str(), line.unwrap_or_default())
+            }
+            LeadTo::Outside(path) => path.join("::"),
+            LeadTo::Std(path) => path.to_string(),
+            LeadTo::InCode => "in the code".to_string(),
+            LeadTo::Foreign(name) => format!("extern {name}"),
+        };
+        leads.push(match lead.how {
+            How::One => to,
+            How::OneOf => format!("or {to}"),
+            How::AnyImpl => format!("any {to}"),
+        });
+    }
+    leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));
+    leads.join(", ")
 }
 
 fn uses_in(edition: &str, text: &str) -> Vec<String> {
@@ -874,4 +884,28 @@ fn go() {
     let text = format!("fn helper() {{}}\nmod below {{\n{ITEMS}{code}}}\n");
     let below = wanted.map(|one| one.replace("@18", "@20").replace("@1", "@3"));
     assert_eq!(calls(uses(&text)), below);
+}
+
+/// `Clone` is no type, so nothing of the package that is called `clone` is in question.
+#[test]
+fn a_path_through_a_trait_of_std_can_mean_each_impl() {
+    let text = "\
+use std::fmt::Display as Shown;
+pub struct Lamp;
+impl Lamp { fn clone(&self) {} fn default() {} }
+impl Clone for Lamp { fn clone(&self) -> Self { Lamp } }
+fn go(lamp: &Lamp) { Clone::clone(lamp); <Lamp as Clone>::clone(lamp); core::default::Default::default() }
+fn made() -> String { String::from(\"\"); From::from(\"\") }
+fn show(f: &mut std::fmt::Formatter) { Shown::fmt(&1, f); std::iter::Iterator::next(&mut (0..1)); }";
+    let wanted = [
+        "Lamp Value Struct@2",
+        "Clone::clone Call any std::clone::Clone::clone",
+        "<Lamp as Clone>::clone Call Method@4",
+        "core::default::Default::default Call any std::default::Default::default",
+        "String::from Call std::prelude::v1::String::from",
+        "From::from Call any std::convert::From::from",
+        "Shown::fmt Call any std::fmt::Display::fmt",
+        "std::iter::Iterator::next Call any std::iter::Iterator::next",
+    ];
+    assert_eq!(uses_in("2021", text), wanted);
 }

@@ -411,6 +411,7 @@ impl VisitorState {
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
+                let attributes = paths.iter().map(|path| path.attribute).collect();
                 let calls = paths.into_iter().map(|path| (path.names, path.bytes));
                 let Some((calls, site)) = self.push_derives(on, own_cfgs, calls, outcome) else {
                     return;
@@ -425,6 +426,7 @@ impl VisitorState {
                     text,
                     builds: self.active_cfg.builds(builds),
                     calls,
+                    attributes,
                     level: match &self.source {
                         Source::File(_) => 0,
                         Source::Made(made) => made.level,

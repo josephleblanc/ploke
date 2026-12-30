@@ -11,7 +11,7 @@ mod search;
 
 use std::ops::Range;
 
-pub use body::{Around, COMPARED, ComparedRustc};
+pub use body::{Around, ComparedRustc};
 
 use crate::error::DeriveFault;
 use crate::modelled::ModelledDerive;

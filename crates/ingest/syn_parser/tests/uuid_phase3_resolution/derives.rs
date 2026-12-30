@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, DerivedBy, ItemSpan, MacroCall,
+    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, DerivedBy, DerivedCode, ItemSpan, MacroCall,
 };
 use syn_parser::parser::types::TypeNode;
 
@@ -275,7 +275,8 @@ mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
         let (call, _) = call_of(&graph, node.span);
         let wanted = match call.package {
             Some(_) => DerivedBy::Package,
-            None => DerivedBy::Compiler,
+            // Nothing was built.
+            None => DerivedBy::Compiler(DerivedCode::OtherCompiler),
         };
         assert_eq!(node.derived_by, Some(wanted), "{:?}", call.path);
     }

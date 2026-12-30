@@ -131,6 +131,7 @@ fn table() -> &'static Table {
 }
 
 /// The release of Rust whose rules these are. Another one can have others, also for the same call.
+/// The code of derives is that of the same release: see [`crate::ComparedRustc`].
 pub const STANDARD_RELEASE: &str = "1.101.0";
 
 impl StandardMacro {

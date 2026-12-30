@@ -41,7 +41,7 @@ pub use consts::ConstNode;
 pub use enums::{EnumNode, VariantNode};
 pub use foreign::ForeignType;
 pub use function::{Abi, FnHeader, FunctionNode, ParamData, Variadic};
-pub use impls::{DerivedBy, ImplNode};
+pub use impls::{DerivedBy, DerivedCode, ImplNode};
 pub use import::{ImportKind, ImportNode};
 pub use item_span::{FileSpan, ItemSpan};
 pub use macros::{

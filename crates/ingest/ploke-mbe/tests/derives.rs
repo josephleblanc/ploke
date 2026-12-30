@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use ploke_mbe::{
-    Around, BuiltinDerive, COMPARED, ComparedRustc, DeriveError, DeriveFault, DeriveInput,
-    DeriveItem, DerivePath, Edition, PackageIndex, Rules, Tokens,
+    Around, BuiltinDerive, ComparedRustc, DeriveError, DeriveFault, DeriveInput, DeriveItem,
+    DerivePath, Edition, PackageIndex, Rules, STANDARD_RELEASE, Tokens,
 };
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
@@ -85,7 +85,7 @@ fn input(item: &Item) -> Option<DeriveInput<'_>> {
 }
 
 /// The impls for an item, or what is refused. Every path in the files means the derive of `std`.
-fn derive(mut item: Item, compiler: ComparedRustc) -> Vec<Result<String, DeriveError>> {
+fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
     open_all(&mut item);
     let input = input(&item).expect("a type");
     let paths = match DerivePath::all(input.attributes()) {
@@ -100,7 +100,7 @@ fn derive(mut item: Item, compiler: ComparedRustc) -> Vec<Result<String, DeriveE
         let known = paths.iter().filter(|it| it.attribute <= path.attribute);
         let known: Vec<_> = known.map(derive_of).collect();
         let around = Some(Around {
-            compiler,
+            compiler: compiler(),
             known: &known,
         });
         let read = read.clone();
@@ -215,7 +215,7 @@ fn a_type_that_a_macro_makes_is_not_compared_first() {
     };
     let item = read("u8").as_written(read("number!()"));
     let around = Some(Around {
-        compiler: last(),
+        compiler: compiler(),
         known: &[],
     });
     let made = item.expand(BuiltinDerive::PartialEq, around);
@@ -224,28 +224,32 @@ fn a_type_that_a_macro_makes_is_not_compared_first() {
 }
 
 #[test]
-fn impls_are_those_of_each_compared_rustc() {
-    COMPARED.into_iter().for_each(assert_same_impls);
-    let release = |version| ComparedRustc::find(version).map(ComparedRustc::release);
-    assert_eq!(release("1.101.0 (4fe83d837 2026-12-22)"), Some("1.101.0"));
-    assert_eq!(release("1.101.0"), Some("1.101.0"));
-    assert_eq!(release("1.101.0-nightly (4fe83d837 2026-11-01)"), None);
-    assert_eq!(release("1.100.0 (4fe83d837 2026-11-12)"), None);
+fn only_the_compared_rustc_has_the_code() {
+    let is_known = |version: &str| ComparedRustc::find(version).is_some();
+    assert!(is_known(&format!(
+        "{STANDARD_RELEASE} (4fe83d837 2026-12-22)"
+    )));
+    assert!(is_known(STANDARD_RELEASE));
+    assert!(!is_known(&format!(
+        "{STANDARD_RELEASE}-nightly (4fe83d837 2026-11-01)"
+    )));
+    assert!(!is_known("1.100.0 (4fe83d837 2026-11-12)"));
 }
 
-fn assert_same_impls(release: &str) {
-    let compiler = ComparedRustc::find(release).expect("compared");
+/// Who raises `STANDARD_RELEASE` needs the text of that release for this.
+#[test]
+fn impls_are_those_of_rustc() {
     let mut impls = Impls::new();
     let mut made = 0;
     for item in types(&read("derives.rs"), &mut HashMap::new()) {
-        for text in derive(item, compiler) {
+        for text in derive(item) {
             let text = text.expect("an impl");
             add(&mut impls, syn::parse_str(&text).expect("an impl"));
             made += 1;
         }
     }
-    let text = read(&format!("derives_{release}.txt"));
-    assert!(text.starts_with(&format!("rustc {release} (")));
+    let text = read(&format!("derives_{STANDARD_RELEASE}.txt"));
+    assert!(text.starts_with(&format!("rustc {STANDARD_RELEASE} (")));
     let expanded = text.splitn(3, '\n').nth(2).expect("after two lines");
     let mut saved = Impls::new();
     saved_impls(syn::parse_file(expanded).expect("Rust").items, &mut saved);
@@ -258,9 +262,8 @@ fn assert_same_impls(release: &str) {
     assert_eq!(saved.len(), 69, "none was lost on the way");
 }
 
-fn last() -> ComparedRustc {
-    let release = COMPARED.last().expect("a release");
-    ComparedRustc::find(release).expect("compared")
+fn compiler() -> ComparedRustc {
+    ComparedRustc::find(STANDARD_RELEASE).expect("compared")
 }
 
 /// What rustc says in place of this fault.
@@ -293,7 +296,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
         if input(&item).is_none_or(|input| !DerivePath::has_some(input.attributes())) {
             continue;
         }
-        for made in derive(item, last()) {
+        for made in derive(item) {
             let Err(error) = made else {
                 accepted += 1;
                 continue;
@@ -326,7 +329,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
 #[test]
 fn what_is_not_supported_is_an_error() {
     let fault = |text: &str| {
-        let mut made = derive(syn::parse_str(text).expect("an item"), last());
+        let mut made = derive(syn::parse_str(text).expect("an item"));
         made.pop().expect("a derive").expect_err("an error").fault
     };
     let made = fault("#[derive_const(Clone)] struct S;");

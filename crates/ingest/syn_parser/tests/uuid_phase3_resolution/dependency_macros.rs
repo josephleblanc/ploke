@@ -24,7 +24,7 @@ fn output(files: &[(&str, &str)]) -> ParserOutput {
     try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
 }
 
-fn write_files(folder: &Path, files: &[(&str, &str)]) {
+pub(super) fn write_files(folder: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let place = match *path {
             // Not in the short form of a package

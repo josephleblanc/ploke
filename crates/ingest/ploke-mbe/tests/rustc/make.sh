@@ -41,7 +41,7 @@ awk '
     }
 ' starts.txt > starts.table && mv starts.table starts.txt
 
-# The impls of derives, with their code. `COMPARED` in `src/derive/body.rs` lists the releases that have such a file.
+# The impls of derives, with their code. `STANDARD_RELEASE` in `src/standard.rs` needs such a file.
 {
     rustc --version
     echo "RUSTC_BOOTSTRAP=1 rustc --edition 2024 -Zunpretty=expanded derives.rs"

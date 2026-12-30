@@ -16,7 +16,7 @@ mod tokens;
 mod transcribe;
 
 pub use derive::{
-    Around, BuiltinDerive, COMPARED, ComparedRustc, DeriveError, DeriveInput, DeriveItem, DerivePath,
+    Around, BuiltinDerive, ComparedRustc, DeriveError, DeriveInput, DeriveItem, DerivePath,
 };
 pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment};

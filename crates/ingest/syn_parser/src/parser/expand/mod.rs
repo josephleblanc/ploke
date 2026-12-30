@@ -31,7 +31,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ploke_mbe::{
-    BuiltinDerive, Context, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens,
+    BuiltinDerive, ComparedRustc, Context, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece,
+    Tokens,
 };
 use rayon::prelude::*;
 
@@ -50,6 +51,7 @@ use crate::resolve::module_tree::PathNormalize as _;
 use crate::resolve::readings::Readings;
 
 mod attributes;
+mod beside;
 mod bodies;
 mod features;
 mod include;
@@ -64,6 +66,7 @@ mod words;
 
 use attributes::Helpers;
 pub(crate) use attributes::{AttributeCall, NoMacros};
+use beside::Beside;
 use bodies::Here;
 pub(crate) use bodies::OpenBody;
 use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
@@ -100,7 +103,7 @@ impl MadeText {
 }
 
 impl Source {
-    /// Whether this is the impl of a derive. The bodies in it are empty.
+    /// Whether this is the impl of a derive. Nobody wrote the text of the bodies in it.
     pub(crate) fn is_derived(&self) -> bool {
         self.derived().is_some()
     }
@@ -300,6 +303,8 @@ pub(crate) struct Derives {
     pub(crate) failed: Arc<[FailedCall]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
+    /// For each of them, which attribute of the item has it.
+    pub(crate) attributes: Vec<usize>,
     /// How many calls the item is inside of.
     pub(crate) level: usize,
     pub(crate) site: Site,
@@ -1198,21 +1203,28 @@ impl<'a> Expansion<'a> {
         let questions: Vec<_> = questions.into_values().flatten().collect();
         self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
+        let compiler = rules.packages.known_rustc();
         let work: Vec<_> = open.iter_mut().zip(by_file).collect();
         let helpers = work.into_par_iter().map(|(file, all)| {
             let mut helpers = Helpers::default();
             for (module, derives) in all {
                 with_texts(|| {
                     let mut before = HashSet::new();
-                    for index in derives.calls.clone() {
+                    let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
+                    let meant = calls.iter().map(|call| {
                         let question = Question {
                             module: module.clone(),
-                            path: file.state.code_graph.macro_calls[index].path.clone(),
+                            path: call.path.clone(),
                             home: None,
                             builds: derives.builds,
                             kind: NameKind::Derive,
                         };
-                        let derive = names.derive(rules.packages, &question);
+                        names.derive(rules.packages, &question)
+                    });
+                    let meant: Vec<_> = meant.collect();
+                    let all = Beside::of_each(&meant, &derives.attributes);
+                    let calls = derives.calls.clone().zip(meant).zip(all);
+                    for ((index, derive), beside) in calls {
                         let on = file.state.code_graph.macro_calls[index].place.derives_on();
                         let on = on.expect("it is a derive");
                         match &derive {
@@ -1225,7 +1237,10 @@ impl<'a> Expansion<'a> {
                         let made =
                             KnownDerive::new(derive, &derives).and_then(|derive| {
                                 match before.insert(derive.implements()) {
-                                    true => expand_derive(index, derive, &derives, file),
+                                    true => {
+                                        let made = derive.expand(&derives, &beside, compiler);
+                                        visit_derived(index, made?, &derives, file)
+                                    }
                                     false => {
                                         Err(CallGap::Derive(DeriveFault::Repeated.to_string()))
                                     }
@@ -1995,39 +2010,61 @@ impl<'a> KnownDerive<'a> {
             Self::Modelled { derive, .. } => derive.implements(),
         }
     }
+
+    fn expand(
+        self,
+        derives: &Derives,
+        beside: &Beside,
+        compiler: Option<ComparedRustc>,
+    ) -> Result<MadeByDerive, CallGap> {
+        let refused = |fault: DeriveFault| CallGap::Derive(fault.to_string());
+        Ok(match self {
+            Self::Builtin(derive) => {
+                let item = derives.item.as_ref();
+                let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
+                let made = beside.expand(item, derive, compiler);
+                let (text, code) = made.map_err(|error| refused(error.fault))?;
+                MadeByDerive {
+                    text,
+                    by: DerivedBy::Compiler(code),
+                    model: None,
+                }
+            }
+            Self::Modelled {
+                derive,
+                item,
+                package,
+                is_guess,
+            } => MadeByDerive {
+                text: derive.expand(item).map_err(refused)?,
+                by: DerivedBy::Package,
+                model: Some((package, is_guess)),
+            },
+        })
+    }
 }
 
-/// Expands one derive on an item.
-fn expand_derive(
+/// The impls that one derive makes for an item.
+struct MadeByDerive {
+    text: String,
+    by: DerivedBy,
+    /// The package of a [`KnownDerive::Modelled`], and its `is_guess`.
+    model: Option<(String, bool)>,
+}
+
+/// Visits what one derive has made for an item.
+fn visit_derived(
     index: usize,
-    derive: KnownDerive<'_>,
+    made: MadeByDerive,
     derives: &Derives,
     file: &mut OpenFile,
 ) -> Result<CallOutcome, CallGap> {
-    let mut model = None;
-    let made = match derive {
-        KnownDerive::Builtin(derive) => {
-            let item = derives.item.as_ref();
-            let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
-            item.expand(derive, None).map_err(|error| error.fault)
-        }
-        KnownDerive::Modelled {
-            derive,
-            item,
-            package,
-            is_guess,
-        } => {
-            model = Some((package, is_guess));
-            derive.expand(item)
-        }
-    };
-    let made = made.map_err(|fault| CallGap::Derive(fault.to_string()))?;
     let call = &file.state.code_graph.macro_calls[index];
     let on = call.place.derives_on().expect("the call is a derive");
     let text = MadeText {
         call: call.id,
         index,
-        tokens: Tokens::unread(made),
+        tokens: Tokens::unread(made.text),
         marks: Vec::new(),
         outer: None,
         outermost: Arc::default(),
@@ -2035,10 +2072,7 @@ fn expand_derive(
         depth: derives.site.scopes.len(),
         level: derives.level + 1,
         derived: Some(Derived {
-            by: match model {
-                Some(_) => DerivedBy::Package,
-                None => DerivedBy::Compiler,
-            },
+            by: made.by,
             item: on.into(),
             place: derives.site.owner.into(),
             params: derives.params.clone(),
@@ -2051,7 +2085,7 @@ fn expand_derive(
         in_extern_block: false,
     };
     visit_made(text, &derives.site, place, file)?;
-    let Some((package, is_guess)) = model else {
+    let Some((package, is_guess)) = made.model else {
         return Ok(CallOutcome::Expanded);
     };
     let recorded = &mut file.state.code_graph.macro_calls[index];

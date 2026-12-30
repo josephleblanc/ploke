@@ -7,7 +7,7 @@ use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::Code;
 use crate::parser::code::lower::{Lowering, MadeItem, OpenCode};
 use crate::parser::expand::{Entry, OpenBody, Source, Step};
-use crate::parser::nodes::ItemSpan;
+use crate::parser::nodes::{DerivedBy, DerivedCode, ItemSpan};
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
 
@@ -114,8 +114,10 @@ impl VisitorState {
         self.code_graph.codes.push(Code::unread(owner).into());
     }
 
-    /// The code of a derive is a gap: see `NoCode::Derived`.
+    /// The code of a derive can be a gap: see `NoCode::Derived`.
     fn keeps_bodies(&self) -> bool {
-        cfg!(feature = "body_uses") && !self.source.is_derived()
+        let derived = self.source.derived();
+        let is_known = derived.is_none_or(|it| it.by == DerivedBy::Compiler(DerivedCode::Known));
+        cfg!(feature = "body_uses") && is_known
     }
 }

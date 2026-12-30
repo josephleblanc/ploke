@@ -21,7 +21,7 @@ use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use crate::parser::code::Code;
 use crate::parser::nodes::{
-    DerivedBy, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
+    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
 use crate::parser::visitor::parse_threads;
@@ -190,7 +190,7 @@ pub struct Member {
 pub enum NoCode {
     /// Its code is in another language, or in another program.
     Foreign,
-    /// A derive makes its code.
+    /// A derive makes its code. One of `std` says why it is not known.
     Derived(DerivedBy),
     /// `fn go(&self);` in an impl. rustc takes that only if an attribute macro makes something else of it.
     Attribute,
@@ -285,17 +285,21 @@ fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, S
     }
     let impls = graph.impls().iter();
     let impls = impls.map(|node| {
-        let why = node.derived_by.map_or(NoCode::Attribute, NoCode::Derived);
+        let why = match node.derived_by {
+            None => Some(NoCode::Attribute),
+            Some(DerivedBy::Compiler(DerivedCode::Known)) => None,
+            Some(by) => Some(NoCode::Derived(by)),
+        };
         (&node.methods, &node.assoc_consts, why)
     });
     let traits = graph.traits().iter();
-    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, NoCode::Declared));
+    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, Some(NoCode::Declared)));
     for (methods, consts, why) in impls.chain(traits) {
         for node in methods {
-            add(node.id.into(), node.body.is_some(), Some(why))?;
+            add(node.id.into(), node.body.is_some(), why)?;
         }
         for node in consts {
-            add(node.id.into(), node.value.is_some(), Some(why))?;
+            add(node.id.into(), node.value.is_some(), why)?;
         }
     }
     Ok(found)
