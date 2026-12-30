@@ -3,7 +3,7 @@
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
 use ploke_mbe::DerivePath;
-use proc_macro2::{Span, TokenStream, TokenTree};
+use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
@@ -38,6 +38,22 @@ pub(in crate::parser) struct Lowering<'a> {
     known: HashMap<Box<str>, Name>,
     /// Where the value of the pattern comes from that is being read.
     from: Origin,
+}
+
+/// Whether `impl` or a macro call stands in the tokens.
+fn can_have_impl(tokens: TokenStream) -> bool {
+    let mut is_name = false;
+    tokens.into_iter().any(|token| {
+        let was_name = std::mem::replace(&mut is_name, matches!(token, TokenTree::Ident(_)));
+        match token {
+            TokenTree::Ident(name) => name == "impl",
+            TokenTree::Group(group) => can_have_impl(group.stream()),
+            TokenTree::Punct(sign) => {
+                was_name && sign.as_char() == '!' && sign.spacing() == Spacing::Alone
+            }
+            TokenTree::Literal(_) => false,
+        }
+    })
 }
 
 impl<'a> Lowering<'a> {
@@ -876,6 +892,7 @@ impl<'a> Lowering<'a> {
             self.place_of_macro(call),
             MacroCall {
                 path,
+                has_impl: can_have_impl(call.tokens.clone()),
                 made: Expanded::Not(NotExpanded::NotReached),
             },
         )

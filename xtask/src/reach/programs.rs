@@ -14,7 +14,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 5] = [
+pub const FILES: [(&str, &str, &str); 6] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -39,6 +39,11 @@ pub const FILES: [(&str, &str, &str); 5] = [
         "tests/rustc_reach/derives.txt",
         "tests/rustc_reach/derives_ran.txt",
         "with derives",
+    ),
+    (
+        "tests/rustc_reach/hidden.txt",
+        "tests/rustc_reach/hidden_ran.txt",
+        "with an impl inside of code",
     ),
 ];
 
@@ -205,11 +210,12 @@ mod tests {
     use super::*;
 
     /// Harmless, and forbidden on purpose: `thread::scope` is on the list, a closure counts for whoever writes it, and the
-    /// code of an `async fn` for whoever calls it.
-    const TOO_CAREFUL: [&str; 3] = [
+    /// code of an `async fn` for whoever calls it. The code of a function inside of another one counts for that one.
+    const TOO_CAREFUL: [&str; 4] = [
         "quiet_other_field_same_signature",
         "quiet_lazy_map",
         "quiet_future_not_polled",
+        "hidden_never_called",
     ];
 
     /// Their doors are only on the list, and name no program: without their lines the answer would be

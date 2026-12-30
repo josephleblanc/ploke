@@ -47,7 +47,7 @@ So the source of `std` can settle at most 1,416 of 22,948 questions (6%), and th
 - An attribute or derive that is not expanded is about its item only. One on a function or method is not looked at.
 - A package that re-exports a trait of `std` keeps its name.
 - Lifetimes do not count: `&'a T: Any` is "yes" though it needs `'static`.
-- Impls inside of functions are not seen. `with_local_methods` takes the names of their methods as doubts.
+- Impls inside of code have no node. `in_code.rs` reads where they are, and what they can change is a doubt.
 - `std` is that of rustc 1.101. A newer one can have more impls.
 - `std_items.rs` has every `Deref` of the types in it. rustc is asked for each of them; seven were missing when that was first checked.
 
@@ -128,7 +128,7 @@ impl Impls {
     fn field(&self, site, ty, name) -> FieldLookup          // `x.name`, `x.0` [4]
     fn function_output(&self, id, args) -> Ty               // [3]
     fn method_output(&self, id, subject, args) -> Ty        // [3]
-    fn with_local_methods(self, names) -> Impls             // names of methods in impls inside of functions [8]
+
     fn hold(&self, known, goals) / holds(&self, known, ty, of_trait)
 }
 

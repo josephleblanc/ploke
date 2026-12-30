@@ -1,6 +1,6 @@
 # Design: items written inside of functions
 
-2026-12-30, branch `wren/m-bodymacros`. Nothing is built. Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
+2026-12-30, branch `wren/m-bodymacros`. **Step 1 is built. Step 2 goes to the inference. Step 3 waits until names, signatures and types are through; its form is decided.** Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
 
 ```rust
 fn go() { struct Lamp; impl Lamp { fn glow(&self) {} } Lamp.glow() }
@@ -8,13 +8,13 @@ fn go() { struct Lamp; impl Lamp { fn glow(&self) {} } Lamp.glow() }
 
 ## Three results first
 
-1. **There is a wrong "clear" today.** `L::go()` is said to run `G::go`, and runs the hidden one:
+1. **There was a wrong "clear".** `L::go()` was said to run `G::go`, and runs the hidden one:
    ```rust
    struct L; trait G { fn go(); } impl G for L { fn go() {} }
    fn never_called() { impl L { pub fn go() { door() } } }
    fn start() { L::go() }                 // clear, and opens the door
    ```
-   The same with the impl in an inner block of `const _: () = { { .. } }`. `Impls::with_local_methods` was made for this: it takes the names of such methods as doubts. **Nobody calls it**, on any local `wren/` branch. `x.go()` is "can't tell" today only because types do not decide method calls in the check yet. When they do, the same hole opens there.
+   The same with the impl in an inner block of `const _: () = { { .. } }`. `Impls::with_local_methods` was made for this: it took the names of such methods as doubts, and nobody called it. Now `Impls::new` reads the code itself. `x.go()` was "can't tell" only because types do not decide method calls in the check yet.
 2. **99% of the method calls that end here need no node.** Of 20,210, 20,082 end at `__CALLSITE`, `META`, `NAME`, or a `let` made from them: the `static` and `const` that each `tracing::debug!(..)` puts into a block. Their types are written, and `Code` has them (`ItemKind::Value { ty, .. }`).
 3. **ploke itself has no hidden impl for a type outside.** All 14 impls in its functions are for a type of the same body. Dependencies do have them.
 
@@ -65,7 +65,7 @@ In 542 packages from Cargo's registry (those up to 6 MB with an indented `impl` 
 
 **Proposal: A, in three steps**, each useful alone:
 
-1. **Close the hole (C).** The names of everything in impls in bodies become doubts, for `x.name()` and `L::name`. For a trait with a hidden impl, "no other impl" is no longer certain. This is needed without names too: a hidden `impl Marker for L` makes `impl<T: Marker> Act for T` count. It only turns "clear" into "can't tell".
+1. **Close the hole (C). Built** (`resolve/impls/in_code.rs`). It costs ploke no "clear". Where an impl of a trait for a type outside is really hidden, no missing impl of the package is certain any more: `rustix` and `reqwest` (through `bitflags!`), and `tokio` (its tests call macros of a package that was not read). The names of everything in impls in bodies become doubts, for `x.name()` and `L::name`. For a trait with a hidden impl, "no other impl" is no longer certain. This is needed without names too: a hidden `impl Marker for L` makes `impl<T: Marker> Act for T` count. It only turns "clear" into "can't tell".
 2. **Types of const, static and fn from `Code`.** The 20,082 calls. It belongs to the inference, so to lane `runs`. How many are known after it I cannot say: the types are from `tracing`, so the next cause can be there.
 3. **Nodes.** `InitializerItem` made general: any owner of code, any depth. Then the doubts of step 1 go away for what has a node.
 
@@ -101,7 +101,7 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 
 - `compare-rustc` leaves these items out: the saved lists do not have them. They are made from rustc's expanded source, which does, so reading bodies too is enough. The lists have to be recorded again for the pinned packages, with a mark for "in a body", so today's numbers stay comparable. That source has no numbers for equal names; they follow from the order.
 - Numbers of macro-made items can differ from rustc's. Compare by parent, kind, name and count, and the place for written ones.
-- For the hole: my 23 programs, each run once to see that the door opens. Today 2 are wrongly clear, 20 are "can't tell" or forbidden, and one never opens it.
+- For the hole: 39 programs in `tests/rustc_reach/hidden.txt`. 5 were wrongly clear before step 1, none is now. One never opens its door and is "forbidden": the code of an inner function counts for the outer one until step 3.
 - After step 3: every old ID is still there, in ploke and all packages.
 
 ## What changes in tables, in step 3
@@ -110,10 +110,9 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 - More rows for functions, structs, impls and so on. Uses of an inner function move from the outer one to it.
 - `check-reach` counts more functions, so before and after are compared by ID, not by sums.
 
-## Questions
+## Decided
 
-1. **May I do step 1 now?** It is a wrong "clear". Some functions of ploke may go from clear to "can't tell"; I report which.
-2. Does step 2 go to `runs`?
-3. Macro-made items in bodies (over 5,000): nodes yes, but no embedding and not in search results? I propose so.
-4. A module in a function needs a path that cannot be that of another: `fn f` and `mod f` can stand side by side. I propose `crate::{fn f}::m`, for new nodes only. The same would repair F103, but it changes the IDs of modules in const blocks, so I leave those.
-5. Should the check refuse an impl in a body for a type and trait from outside, as rustc's lint warns? ploke has none, so nothing would be lost. Not needed after step 3.
+1. Step 1 came first. Step 2 goes to `runs`. Step 3 settles about 130 calls after that, so it waits. Until then an item in a body is a gap with that cause.
+2. Macro-made items in bodies (over 5,000) get nodes, but no embedding, and are not in search results.
+3. A module in a function needs a path that cannot be that of another: `fn f` and `mod f` can stand side by side. It is `crate::{fn f}::m`, for new nodes only. The same would repair F103, but it changes the IDs of modules in const blocks, so those stay.
+4. Whether the check should refuse an impl in a body for a type and trait from outside, as rustc's lint warns, belongs to question 29.
