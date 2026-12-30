@@ -23,6 +23,7 @@ use crate::parser::nodes::{
     EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
+use crate::parser::visitor::parse_threads;
 use names::{Names, Site};
 
 /// What the code of one owner names.
@@ -345,7 +346,8 @@ fn uses_in_target<'g>(
         site.map(|site| walk::uses_in(names, site, code))
             .transpose()
     });
-    uses.collect()
+    // Code can be nested deeply, above all what macros make
+    parse_threads()?.install(|| uses.collect())
 }
 
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it

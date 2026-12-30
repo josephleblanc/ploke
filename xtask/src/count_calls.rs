@@ -17,6 +17,7 @@ use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
 use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::code::Expanded;
 use syn_parser::resolve::type_resolution_v2::bodies::{CodeUse, LeadTo, resolve_types_and_bodies};
 
 use crate::XtaskError;
@@ -53,11 +54,24 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();
+    let mut expanded: BTreeMap<String, usize> = BTreeMap::new();
     for package in &parsed.crates {
         let output = &package.parser_output;
         let Some(graph) = &output.merged_graph else {
             return Err(failed(&package.crate_context.name, "no graph"));
         };
+        for (_, call) in graph
+            .graph
+            .codes
+            .iter()
+            .flat_map(|code| code.macro_calls.iter())
+        {
+            let outcome = match call.made {
+                Expanded::Not(why) => format!("not expanded, {why:?}"),
+                _ => "expanded".to_string(),
+            };
+            *expanded.entry(outcome).or_default() += 1;
+        }
         let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
             .map_err(|e| failed(&package.crate_context.name, e))?;
         if uses.is_some() {
@@ -121,7 +135,15 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             println!("  {outcome:?} {sum} ({share:.1}%): {}", causes.format(", "));
         }
     }
-    println!("macro calls in code that are not expanded: {macros}");
+    let made: usize = expanded.values().sum();
+    println!("macro calls in code, with those that calls make: {made}");
+    for (why, count) in expanded
+        .iter()
+        .sorted_by_key(|(_, count)| usize::MAX - **count)
+    {
+        println!("  {why}: {count}");
+    }
+    println!("macro calls in code that are not expanded, by item: {macros}");
 
     Ok(())
 }

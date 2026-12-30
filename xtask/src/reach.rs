@@ -3,9 +3,10 @@
 //! Measures how far ploke is from a deny list for a program that changes its own code. It blocks nothing, and its lists are
 //! provisional. How it is computed is in `docs/active/agents/2026-12-27_project-survey/design-check-reach.md`.
 
+mod against;
 mod facts;
 mod lists;
-mod mir;
+pub(crate) mod mir;
 mod programs;
 mod report;
 mod source;
@@ -26,13 +27,14 @@ use crate::compare_rustc::failed;
 
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
 const PROTECTED: &str = "xtask/reach/protected.txt";
-const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pieces <file>] [--protected <file>] [--forbidden <file>]
+const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pieces <file>] [--against <file>] [--protected <file>] [--forbidden <file>]
        cargo xtask check-reach --programs [--ask-rustc]
        cargo xtask check-reach --mir <package>...
 
   dir           a package or workspace, `.` if it is left out. Runs with no protected code, then with the list
   --json        writes all numbers, to compare two runs
   --pieces      writes one line for each function: its answer, the reasons, and the way to a forbidden function
+  --against     compares each function with a file of an earlier run that --pieces wrote, and names those that changed
   --programs    runs the small programs with a known answer
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees";
@@ -41,6 +43,7 @@ struct Args {
     dir: PathBuf,
     json: Option<PathBuf>,
     pieces: Option<PathBuf>,
+    against: Option<PathBuf>,
     protected: PathBuf,
     forbidden: PathBuf,
 }
@@ -57,6 +60,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         dir: PathBuf::from("."),
         json: None,
         pieces: None,
+        against: None,
         protected: PathBuf::from(PROTECTED),
         forbidden: PathBuf::from(FORBIDDEN),
     };
@@ -70,6 +74,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         match &arg[..] {
             "--json" => asked.json = Some(file()?),
             "--pieces" => asked.pieces = Some(file()?),
+            "--against" => asked.against = Some(file()?),
             "--protected" => asked.protected = file()?,
             "--forbidden" => asked.forbidden = file()?,
             _ if arg.starts_with('-') => return Err(XtaskError::new(USAGE)),
@@ -134,6 +139,11 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         let all = json!({ "unprotected": before.json(), "protected": after.json(), "difference": difference });
         let text = serde_json::to_string_pretty(&all).map_err(|e| failed(file.display(), e))?;
         std::fs::write(file, text + "\n").map_err(|e| failed(file.display(), e))?;
+    }
+    if let Some(file) = &asked.against {
+        let earlier = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
+        let changes = against::changes(&earlier, &after.pieces())?;
+        println!("\n==== Against {} ====\n\n{changes}", file.display());
     }
     if let Some(file) = &asked.pieces {
         std::fs::write(file, after.pieces()).map_err(|e| failed(file.display(), e))?;
