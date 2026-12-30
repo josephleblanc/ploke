@@ -477,3 +477,27 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
     assert_eq!(told, expected);
 }
+
+/// The counts are of all items, and only some have their names.
+#[tokio::test]
+async fn a_call_that_makes_hundreds_of_items_has_a_short_answer() {
+    let names: Vec<_> = (0..300).map(|index| format!("Lamp{index}")).collect();
+    let source = format!(
+        "macro_rules! lamps {{ ($($name:ident)*) => {{ $(pub struct $name;)* }}; }}\nlamps!({});\n",
+        names.join(" ")
+    );
+    let indexed = Indexed::with_files(&[("lib.rs", &source)]).await;
+    let file = "src/lib.rs";
+    let made = macros(&indexed, "struct", file, "crate", "Lamp7").await;
+    let made = made.expect("macros").made_by.expect("a call").also_made;
+    let shown = names_of(&made);
+    assert_eq!((made.count, made.not_shown, shown), (299, 259, 40));
+    let used = macros(&indexed, "macro", file, "crate", "lamps").await;
+    let used = used.expect("macros").used_by.expect("uses");
+    assert_eq!((used.calls, used.items_made), (1, 300));
+    assert_eq!(used.files[0].item_names.len(), 40);
+}
+
+fn names_of(list: &ItemList) -> usize {
+    list.items.iter().map(|group| group.item_names.len()).sum()
+}

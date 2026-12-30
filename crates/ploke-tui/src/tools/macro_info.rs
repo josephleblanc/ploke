@@ -214,13 +214,13 @@ fn cut(text: &str) -> String {
     }
 }
 
-fn list(items: Vec<ItemAddress>, root: &Path) -> ItemList {
-    let count = items.len();
+fn list(items: Vec<ItemAddress>, unnamed: usize, root: &Path) -> ItemList {
+    let count = items.len() + unnamed;
     let shown = items.into_iter().take(NAMES).collect();
     ItemList {
         count,
         items: group(shown, root),
-        not_shown: count.saturating_sub(NAMES),
+        not_shown: unnamed + (count - unnamed).saturating_sub(NAMES),
     }
 }
 
@@ -239,7 +239,7 @@ impl MacroInfo {
         };
         let gaps = gaps_in(&state.db, item.id())?;
         let mut all = sites(&gaps);
-        for made in &made {
+        for made in made.iter() {
             all.push(made.site.clone());
             all.extend(sites(&made.gaps));
         }
@@ -266,7 +266,7 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
         site,
         from,
         text,
-        others: MadeItems { items, .. },
+        others: MadeItems { items, unnamed, .. },
         gaps,
     } = made;
     let name = &from.path;
@@ -308,7 +308,7 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
         definition: from
             .definition
             .and_then(|found| group(vec![found], texts.root).pop()),
-        also_made: list(items, texts.root),
+        also_made: list(items, unnamed, texts.root),
         missing: texts.missing(&gaps),
     }
 }
@@ -335,7 +335,7 @@ fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
             file_path: texts.relative(file),
             lines_not_shown: lines.len().saturating_sub(GROUPS),
             lines: lines.into_iter().take(GROUPS).collect(),
-            items_made: made().count(),
+            items_made: uses.iter().map(|found| found.made.count()).sum(),
             item_names,
         });
     }
@@ -346,7 +346,7 @@ fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
     UsedByInfo {
         note: USES_NOTE.to_string(),
         calls: uses.len(),
-        items_made: uses.iter().map(|found| found.made.items.len()).sum(),
+        items_made: uses.iter().map(|found| found.made.count()).sum(),
         files,
         files_not_shown: by_file.len().saturating_sub(GROUPS),
         missing: texts.missing(&gaps),
@@ -490,7 +490,7 @@ impl MacroEffects {
             broken,
         } = changes;
         let texts = Texts::read(io, root, sites(&broken)).await?;
-        let shown = |items: Vec<_>| (!items.is_empty()).then(|| list(items, root));
+        let shown = |items: Vec<_>| (!items.is_empty()).then(|| list(items, 0, root));
         let note = match (gone.is_empty(), broken.is_empty()) {
             (_, false) => {
                 "The edit broke macro calls: `broken_calls` are not expanded any more, and what they made is `gone`."
