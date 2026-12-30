@@ -28,7 +28,7 @@ impl VisitorState {
         block: &syn::Block,
     ) {
         if self.keeps_bodies() {
-            let mut reader = Reader::new(owner.into(), item, &self.active_cfg);
+            let mut reader = Reader::new(owner.into(), self.start_in_text(item), &self.active_cfg);
             reader.function(inputs, block);
             self.code_graph.bodies.push(reader.body.into());
         }
@@ -42,7 +42,7 @@ impl VisitorState {
         value: &syn::Expr,
     ) {
         if self.keeps_bodies() {
-            let mut reader = Reader::new(owner.into(), item, &self.active_cfg);
+            let mut reader = Reader::new(owner.into(), self.start_in_text(item), &self.active_cfg);
             reader.value(value);
             self.code_graph.bodies.push(reader.body.into());
         }
@@ -80,25 +80,23 @@ impl VisitorState {
         }
     }
 
+    /// Where an item starts in the text that was parsed: a file, a piece of it, or what a macro made.
+    fn start_in_text(&self, item: ItemSpan) -> usize {
+        let start = match item {
+            ItemSpan::Written { place, .. } => place.range().start,
+            ItemSpan::Made { start, .. } => start as usize,
+        };
+        let start = start.checked_sub(self.text_start);
+        start.expect("an item is in the text that is read")
+    }
+
     fn unread_body(&mut self, owner: BodyOwnerId) {
-        let mut body = empty_body(owner);
-        body.is_unread = true;
-        self.code_graph.bodies.push(body.into());
+        self.code_graph.bodies.push(Body::unread(owner).into());
     }
 
     /// Nothing uses the code of a built-in derive.
     fn keeps_bodies(&self) -> bool {
         cfg!(feature = "body_uses") && !self.source.is_derived()
-    }
-}
-
-fn empty_body(owner: BodyOwnerId) -> Body {
-    Body {
-        owner,
-        uses: Vec::new(),
-        scopes: vec![BodyScope::default()],
-        has_block: false,
-        is_unread: false,
     }
 }
 
@@ -118,13 +116,10 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(owner: BodyOwnerId, item: ItemSpan, active_cfg: &'a ActiveCfg) -> Self {
+    fn new(owner: BodyOwnerId, start: usize, active_cfg: &'a ActiveCfg) -> Self {
         Self {
-            body: empty_body(owner),
-            start: match item {
-                ItemSpan::Written { place, .. } => place.range().start,
-                ItemSpan::Made { start, .. } => start as usize,
-            },
+            body: Body::new(owner),
+            start,
             active_cfg,
             scope: 0,
             locals: Vec::new(),
@@ -137,7 +132,10 @@ impl<'a> Reader<'a> {
 
     fn place(&self, code: &impl ToTokens) -> BodyPlace {
         let range = code.span().byte_range();
-        let byte = |at: usize| at.saturating_sub(self.start) as u32;
+        let byte = |at: usize| {
+            let at = at.checked_sub(self.start);
+            at.expect("the code of an item is inside of it") as u32
+        };
         BodyPlace {
             start: byte(range.start),
             end: byte(range.end),

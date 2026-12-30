@@ -4,6 +4,8 @@
 //! in `resolve`, when all files are known. Here only the scopes inside the code count, which rustc calls ribs: a `let`, a
 //! parameter, a closure, an arm, an item or a `use` in a block. A name that is surely a local one is not kept.
 
+use ploke_mbe::Piece;
+
 use super::nodes::{
     AnyNodeId, AssocConstNodeId, ConstNodeId, FunctionNodeId, MacroNodeId, MethodNodeId,
     StaticNodeId,
@@ -164,4 +166,40 @@ pub struct Body {
     pub(crate) has_block: bool,
     /// Code of edition 2015 that `syn` 2 cannot read.
     pub is_unread: bool,
+}
+
+impl Body {
+    /// For code that cannot be read, or whose places are not known.
+    pub(crate) fn unread(owner: BodyOwnerId) -> Self {
+        Self {
+            is_unread: true,
+            ..Self::new(owner)
+        }
+    }
+
+    pub(crate) fn new(owner: BodyOwnerId) -> Self {
+        Self {
+            owner,
+            uses: Vec::new(),
+            scopes: vec![BodyScope::default()],
+            has_block: false,
+            is_unread: false,
+        }
+    }
+
+    /// The places in the file, for code that a macro call has word for word. `made` and `file` are where the owner
+    /// starts in what the call made and in the file.
+    pub(crate) fn move_to_file(&mut self, made: usize, file: usize, words: &[Piece]) {
+        for one in &mut self.uses {
+            let place = one.place;
+            let (start, end) = (place.start as usize + made, place.end as usize + made);
+            let first = words.binary_search_by_key(&start, |word| word.made.start);
+            let last = words.binary_search_by_key(&end, |word| word.made.end);
+            let (first, last) = first.ok().zip(last.ok()).expect("a name is whole words");
+            one.place = BodyPlace {
+                start: (words[first].file.start - file) as u32,
+                end: (words[last].file.end - file) as u32,
+            };
+        }
+    }
 }

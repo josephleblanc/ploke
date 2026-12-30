@@ -339,7 +339,7 @@ impl RestatedItems {
             if !is_not_alone {
                 places.insert(
                     ItemSpan::made_by(call, item.range.clone()),
-                    FileSpan::new(item.place.clone()),
+                    (FileSpan::new(item.place.clone()), item),
                 );
                 continue;
             }
@@ -350,10 +350,12 @@ impl RestatedItems {
                 call.made_text = Some(item.text.tokens.text().to_string());
             }
         }
-        let Ok(()) = graph.try_for_each_span(|_, span| {
+        let mut moved = HashMap::new();
+        let Ok(()) = graph.try_for_each_span(|id, span| {
             if let ItemSpan::Made { call, .. } = *span
-                && let Some(place) = places.get(span)
+                && let Some((place, item)) = places.get(span)
             {
+                moved.extend(id.map(|id| (id, *item)));
                 *span = ItemSpan::Written {
                     place: *place,
                     call: Some(call),
@@ -361,6 +363,17 @@ impl RestatedItems {
             }
             Ok::<_, Infallible>(())
         });
+        // Their code was read from what the call made, which has other spaces and no comments
+        for body in &mut graph.bodies {
+            let owner = body.owner.into();
+            if let Some(item) = moved.get(&owner) {
+                let text = &item.text;
+                let words = text
+                    .tokens
+                    .restated_words(item.range.clone(), &text.outermost);
+                Arc::make_mut(body).move_to_file(item.range.start, item.place.start, &words);
+            }
+        }
     }
 }
 

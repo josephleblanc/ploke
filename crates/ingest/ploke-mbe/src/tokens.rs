@@ -185,6 +185,32 @@ impl Tokens {
     /// Words that the macro wrote itself count if the call has the same ones there, as `struct` in
     /// `struct $name { $($fields)* }`. Attributes that are only of the macro do not count.
     pub fn restated(&self, bytes: Range<usize>, call: &Self) -> Option<Restated> {
+        let (words, start) = self.words_in(bytes, call)?;
+        let file = |token: usize| call.table[token].origin.written().expect("from the file");
+        let last = start + words.len() - 1;
+        Some(Restated {
+            bytes: file(start)..file(last) + call.bytes(last..last + 1).len(),
+            is_whole: !call.has_part_of_item_before(start),
+        })
+    }
+
+    /// Each word of [`Self::restated`]: its bytes here, and in the file.
+    pub fn restated_words(&self, bytes: Range<usize>, call: &Self) -> Vec<Piece> {
+        let Some((words, start)) = self.words_in(bytes, call) else {
+            return Vec::new();
+        };
+        let pieces = words.into_iter().zip(start..).map(|(word, there)| {
+            let start = call.table[there].origin.written().expect("from the file");
+            Piece {
+                made: self.bytes(word..word + 1),
+                file: start..start + call.bytes(there..there + 1).len(),
+            }
+        });
+        pieces.collect()
+    }
+
+    /// The words in these bytes, and the place in the table of `call` where it has the same ones.
+    fn words_in(&self, bytes: Range<usize>, call: &Self) -> Option<(Vec<usize>, usize)> {
         // The brackets around a fragment are not in the text of a call.
         let is_word = |index: &usize| {
             !matches!(
@@ -194,8 +220,12 @@ impl Tokens {
             )
         };
         let words: Vec<usize> = self.indices(bytes).filter(is_word).collect();
-        self.same_words(&words, call)
-            .or_else(|| self.same_words(&self.without_made_attributes(&words)?, call))
+        if let Some(start) = self.same_words(&words, call) {
+            return Some((words, start));
+        }
+        let words = self.without_made_attributes(&words)?;
+        let start = self.same_words(&words, call)?;
+        Some((words, start))
     }
 
     /// The pieces of this made text that `call` has, in the order of this text. `call` is what stands in the
@@ -249,7 +279,7 @@ impl Tokens {
         pieces
     }
 
-    fn same_words(&self, words: &[usize], call: &Self) -> Option<Restated> {
+    fn same_words(&self, words: &[usize], call: &Self) -> Option<usize> {
         let origin = |index: &usize| self.table[*index].origin.written();
         let (before, place) = words
             .iter()
@@ -262,19 +292,12 @@ impl Tokens {
         let shared = shared.take_while(|token| at(token) == place).count();
         (first..first + shared).find_map(|found| {
             let start = found.checked_sub(before)?;
-            let same = call.table.get(start..start + words.len())?;
+            call.table.get(start..start + words.len())?;
             let is_same = words.iter().zip(start..).all(|(word, index)| {
                 self.text_of(*word) == call.text_of(index)
                     && origin(word).is_none_or(|place| place == at(&call.table[index]))
             });
-            let last = same.last()?;
-            let length = call
-                .bytes(start + words.len() - 1..start + words.len())
-                .len();
-            is_same.then(|| Restated {
-                bytes: at(&same[0])..at(last) + length,
-                is_whole: !call.has_part_of_item_before(start),
-            })
+            is_same.then_some(start)
         })
     }
 

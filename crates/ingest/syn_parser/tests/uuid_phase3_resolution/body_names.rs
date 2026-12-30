@@ -365,3 +365,58 @@ fn imported_variants_are_linked() {
         assert_eq!(found, wanted, "in the code: {import}");
     }
 }
+
+/// Items with a macro call in a type are read later than others, and as a piece of their own.
+#[test]
+#[cfg(feature = "expand_macros")]
+fn places_are_right_in_items_that_wait_for_a_type() {
+    let text = "\
+macro_rules! byte { () => { u8 }; }
+pub fn helper() {}
+pub struct Lamp;
+impl Lamp { pub fn first(a: u8) { helper(); } pub fn second(a: byte!()) { helper(); helper(); } }
+/// Docs.
+pub fn go(a: byte!()) { helper(); Lamp::first(1); }
+pub const ONE: Option<byte!()> = { helper(); None };
+pub trait Shape { fn area(a: byte!()) { helper(); } }
+";
+    let helper = "helper Call Function@2";
+    let wanted = [
+        helper,
+        helper,
+        helper,
+        helper,
+        "Lamp::first Call Method@4",
+        helper,
+        "None Value other crate",
+        helper,
+    ];
+    assert_eq!(uses_in("2021", text), wanted);
+    assert_eq!(uses_in("2015", text), wanted);
+}
+
+/// Its place is in the file, and its code was read from what the call made.
+#[test]
+#[cfg(feature = "expand_macros")]
+fn places_are_right_in_items_that_a_macro_only_passes_on() {
+    let text = "\
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+pub fn helper() {}
+as_is! {
+    pub fn first() {}
+    /// Docs.
+    pub  fn  go ( ) { // comment
+        helper  ( ) ;   first();
+        let a = [ helper , first ];
+    }
+}
+";
+    let wanted = [
+        "helper Call Function@2",
+        "first Call Function@4",
+        "helper Value Function@2",
+        "first Value Function@4",
+    ];
+    assert_eq!(uses_in("2021", text), wanted);
+    assert_eq!(uses_in("2015", text), wanted);
+}

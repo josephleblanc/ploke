@@ -289,6 +289,19 @@ fn is_here(target: &str) -> bool {
     target.starts_with("crate") || target.contains(".rs:")
 }
 
+/// Whether `text` is this path, which can have generic arguments and a type in front.
+fn is_text_of(text: &str, path: &[String]) -> bool {
+    let is_name = |c: char| c.is_alphanumeric() || c == '_';
+    let mut names = text.split(|c| !is_name(c)).filter(|name| !name.is_empty());
+    let is_edge = |c: Option<char>| c.is_some_and(|c| is_name(c) || "<>:$!)]}".contains(c));
+    is_edge(text.chars().next())
+        && is_edge(text.chars().last())
+        && path
+            .iter()
+            .filter(|name| !name.is_empty())
+            .all(|name| names.any(|own| own == name.trim_start_matches("r#")))
+}
+
 /// Line and column of both ends of `12:5-12:9`.
 fn ends(place: &str) -> Option<((usize, usize), (usize, usize))> {
     let point = |text: &str| {
@@ -325,6 +338,9 @@ pub struct Code {
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
+    /// Names whose place does not have their text, and how many were looked at.
+    pub misplaced: Vec<String>,
+    pub places: usize,
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
 }
@@ -455,37 +471,76 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
     let reports = resolve_bodies_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
     let report = trees.iter().zip(reports);
     let report = report.filter(|(own, _)| own.root() == tree.root());
-    let Code {
-        mut said,
-        mut calls,
-        mut made,
-    } = Code::default();
+    // Also the files of tests and examples
+    let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
+    let links = trees.iter().flat_map(|tree| tree.tree_relations());
+    let around: HashMap<AnyNodeId, ModuleNodeId> = links
+        .filter_map(|link| match link.rel() {
+            SyntacticRelation::Contains { source, target } => Some((target.as_any(), *source)),
+            _ => None,
+        })
+        .collect();
+    let file_in_any = |id: AnyNodeId| {
+        let mut module = around.get(inside.get(&id).unwrap_or(&id))?;
+        loop {
+            if let Some(file) = modules.get(module)?.file_path() {
+                return Some(file.clone());
+            }
+            module = around.get(&module.as_any())?;
+        }
+    };
+    let mut code = Code::default();
+    let texts: HashMap<_, _> = graph
+        .macro_calls()
+        .iter()
+        .filter_map(|call| Some((call.id, call.made_text.as_deref()?)))
+        .collect();
+    for body in &graph.graph.bodies {
+        let owner = AnyNodeId::from(body.owner);
+        let Some(span) = spans.get(&owner) else {
+            continue;
+        };
+        let written = file_in_any(owner).and_then(|file| std::fs::read_to_string(file).ok());
+        let (text, start) = match *span {
+            ItemSpan::Written { place, .. } => (written.as_deref(), place.range().start),
+            ItemSpan::Made { call, start, .. } => (texts.get(&call).copied(), start as usize),
+        };
+        for one in &body.uses {
+            let range = start + one.place.start as usize..start + one.place.end as usize;
+            let found = text.and_then(|text| text.get(range));
+            code.places += 1;
+            if !found.is_some_and(|found| is_text_of(found, &one.path)) {
+                code.misplaced
+                    .push(format!("{owner} {:?} {found:?}", one.path));
+            }
+        }
+    }
     for (_, report) in report {
         for link in report.links {
             let id = AnyNodeId::from(link.target);
             if let Some(place) = place_of(link.owner, link.place) {
                 let target = names.get(&id).cloned();
                 let in_impl = of_trait.get(&id).cloned();
-                said.insert(place, Said::Link { target, in_impl });
+                code.said.insert(place, Said::Link { target, in_impl });
             } else {
-                made += 1;
+                code.made += 1;
             }
         }
         for gap in report.gaps {
             if let Some(place) = place_of(gap.owner, gap.place) {
                 if gap.kind == UseKind::MacroCall {
-                    calls.push(place);
+                    code.calls.push(place);
                 } else {
                     let label = match gap.kind {
                         UseKind::MethodCall => "method call",
                         _ => gap.cause.label(),
                     };
-                    said.insert(place, Said::Gap(label));
+                    code.said.insert(place, Said::Gap(label));
                 }
             }
         }
     }
-    Ok(Code { said, calls, made })
+    Ok(code)
 }
 
 #[cfg(test)]

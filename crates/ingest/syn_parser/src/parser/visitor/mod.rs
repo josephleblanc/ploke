@@ -574,6 +574,11 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         item.span = remap_span_to_original(item.span, insertion_points);
     }
 
+    // The places in them are those of the rewritten text
+    for body in &mut graph.bodies {
+        *body = super::bodies::Body::unread(body.owner).into();
+    }
+
     for node in &mut graph.foreign_types {
         node.span = remap_span_to_original(node.span, insertion_points);
         normalize_rewritten_name(&mut node.name);
