@@ -20,6 +20,12 @@ overwritten: an update adds a row, and a deletion adds a `RETRACT` row. The old 
 - The time after `@` must be a constant, not a variable from the query.
 - `@` on a table without a `Validity` key is an error. `crate_ids` is one: it lists the IDs that each crate has now.
 
+## Names and paths: pass them as parameters
+
+**A `#` starts a comment, even inside quotes.** `name == "r#match"` or a file in the folder `c#` is a parse error, however well
+the text is escaped. Use `name == $name` with `raw_query_params`. An item that is written `r#match` has the `r#` in its
+stored name; `spellings` in `ploke-db/src/helpers.rs` finds it with and without.
+
 ## "Has no row": use a rule
 
 **Never write `not *table{.. @ 'NOW'}`. Cozo panics** (`entered unreachable code`, `query/ra.rs`). Running it under `::explain`
