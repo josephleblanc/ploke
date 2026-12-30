@@ -50,17 +50,10 @@ of call shapes for tests.
 >   | unknown: others | 565 | 0.3%: item in a body 228, built-in type 167, behind a feature 66, needs types 40, alias or `Self` of a foreign type 38, macro 25, inside an item 1 |
 >
 >   Besides, 718 places name a function of ours without calling it (`run(glow)`): they have the kind `Value`, so they are told apart from calls. 36,334 macro calls in code are not expanded, and calls in their arguments are not in the count.
-> - **What a deny list still lacks** in these records:
->   - `x.name()` without the type of `x`, also when the method lies outside (`Command::spawn`). Lane `traits` answers this.
->   - Calls inside macro calls, which are only listed by the name of the macro.
->   - Calls that nobody writes: `Drop`, `Deref`, operators, `?`, `for`, `.await`.
->   - Code outside that calls ours back: `vec.sort()` runs `Lamp::cmp`, `lamp.to_string()` our `fmt`, and closures are handed over. `Outside` does not mean that nothing of ours runs.
->   - What a value holds when it is called. A function that is named and not called has to count as reachable from there.
->   - What a dependency does itself: `Outside` is a path, and what lies behind it is not read. A list has to name wrappers too (`tokio::process`, `duct`).
->   - One name for each function: `std::fs::write` has one, but `std::prelude::v1::drop` is `std::mem::drop`, `core::` and `std::` are the same, and packages re-export. The path is the one that the code and its imports have.
->   - A path such as `Command::new` with a foreign type can also mean an item of a trait of ours (24 places have a name for which that is possible).
->   - `unsafe`, inline assembly and `extern` blocks are not in these records.
->   - Targets, features and `cfg` that are not read.
+> - **What a deny list still lacks:** see [the list of gaps](../2026-12-30_protection-gaps.md). About these records in particular:
+>   - A function outside can have several paths: `std::prelude::v1::drop` is `std::mem::drop`, `core::` names the same items as `std::`, and packages re-export. The path stored is the one that the code and its imports have, so a list has to name each.
+>   - `Command::new` with a foreign type can also mean an item of a trait of ours. For 24 of the calls outside, one of our traits has an item of that name.
+>   - A function that is named and not called (`Value`) has to count as reachable from there.
 > - **Forms that were measured** before `pace` (rows and MB more than without the feature): a row for each name, 26.6% and 24.4%; links by place and gaps by body, 7.8% and 8.1%; links by target and gaps by owner and cause, 8.6% and 9.4%; links by target and gaps by body, 6.6% and 7.5%, which was taken.
 
 ## Two questions that need different answers
