@@ -422,6 +422,29 @@ mod tests {
             CallGap::TooLarge(2),
         ];
         for gap in gaps {
+            // A new cause does not compile here. Add it to the list above too.
+            match &gap {
+                CallGap::TurnedOff
+                | CallGap::NotReached
+                | CallGap::Circular
+                | CallGap::Attribute
+                | CallGap::NotFound
+                | CallGap::OtherPackage(_)
+                | CallGap::NotOnDisk(_)
+                | CallGap::NotInPackage(_)
+                | CallGap::Unreadable { .. }
+                | CallGap::Procedural { .. }
+                | CallGap::Late
+                | CallGap::Definition(_)
+                | CallGap::Call(_)
+                | CallGap::Derive(_)
+                | CallGap::Items(_)
+                | CallGap::Type(_)
+                | CallGap::Include(_)
+                | CallGap::BuildScript(_)
+                | CallGap::TooDeep(_)
+                | CallGap::TooLarge(_) => {}
+            }
             let GapDetail { package, detail } = gap.detail();
             let read = CallGap::from_parts(gap.kind_str(), package, detail.as_deref());
             assert_eq!(read, Some(gap));
