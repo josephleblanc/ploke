@@ -171,6 +171,17 @@ impl CozoBackend {
     }
 
     pub async fn compute_batch(&self, snippets: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
+        // Like a model that gives another vector when it is asked again for the same text
+        #[cfg(test)]
+        if self.endpoint == "mock://uneven" {
+            static ASKED: AtomicUsize = AtomicUsize::new(0);
+            let vector = |text| {
+                let asked = ASKED.fetch_add(1, Ordering::Relaxed);
+                mock_embedding(&format!("{asked} {text}"), self.dimensions)
+            };
+            return Ok(snippets.iter().map(vector).collect());
+        }
+
         if self.endpoint.starts_with("mock://") {
             return Ok(snippets
                 .iter()
@@ -262,6 +273,9 @@ pub struct IndexerTask {
     pub bm25_tx: Option<mpsc::Sender<bm25_service::Bm25Cmd>>,
     pub total_processed: AtomicUsize,
 }
+
+/// The texts that a run embedded, each with an item that has its vector.
+type EmbeddedTexts = HashMap<Uuid, Uuid>;
 
 /// Reads the code of every stored item that search covers, except whole files.
 ///
@@ -539,6 +553,7 @@ impl IndexerTask {
         progress_tx.send(state.clone())?;
 
         let mut pending = self.db.list_pending()?.into_iter();
+        let mut embedded = EmbeddedTexts::new();
         while let Some(batch) = self.next_batch(&mut pending)? {
             // time::sleep(Duration::from_millis(500)).await;
             // state.recent_processed = 0;
@@ -570,7 +585,7 @@ impl IndexerTask {
                 .next();
 
             match self
-                .process_batch(batch, |current, num_not_proc| {
+                .embed_batch(batch, &mut embedded, |current, num_not_proc| {
                     tracing::debug!("Indexed {current}/{num_not_proc}")
                 })
                 .await
@@ -748,10 +763,25 @@ impl IndexerTask {
         self.next_batch(&mut pending)
     }
 
-    #[instrument(skip_all, fields(batch_size))]
+    /// Embeds one batch that is not part of a run.
     pub async fn process_batch(
         &self,
         nodes: Vec<TypedEmbedData>,
+        report_progress: impl Fn(usize, usize) + Send + Sync,
+    ) -> Result<(), EmbedError> {
+        self.embed_batch(nodes, &mut EmbeddedTexts::new(), report_progress)
+            .await
+    }
+
+    /// Embeds the items of a batch. The model gets each text once in a run: `embedded` has those that it had.
+    ///
+    /// This saves calls, and it gives items with the same text the same vector, which a model that is asked twice does
+    /// not promise. The vector index has one place for equal vectors.
+    #[instrument(skip_all, fields(batch_size))]
+    async fn embed_batch(
+        &self,
+        nodes: Vec<TypedEmbedData>,
+        embedded: &mut EmbeddedTexts,
         report_progress: impl Fn(usize, usize) + Send + Sync,
     ) -> Result<(), EmbedError> {
         let node_count = count_tyemb(&nodes);
@@ -837,7 +867,26 @@ impl IndexerTask {
 
         let active_set = self.embedding_runtime.current_active_set().ok();
         let runtime_dims = self.embedding_runtime.dimensions().ok();
-        let embed_snippets = valid_snippets.clone();
+        let texts: Vec<Uuid> = valid_snippets
+            .iter()
+            .map(|text| Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()))
+            .collect();
+        let known = texts.iter().filter_map(|text| embedded.get(text)).copied();
+        let stored = self.db.current_vectors(&known.collect())?;
+        let mut vectors: HashMap<Uuid, Vec<f32>> = HashMap::new();
+        for text in &texts {
+            // The item may have been deleted since, and its vector with it
+            if let Some(vector) = embedded.get(text).and_then(|item| stored.get(item)) {
+                vectors.insert(*text, vector.clone());
+            }
+        }
+        let (mut new_texts, mut embed_snippets) = (Vec::new(), Vec::new());
+        for (text, snippet) in texts.iter().zip(&valid_snippets) {
+            if !vectors.contains_key(text) && !new_texts.contains(text) {
+                new_texts.push(*text);
+                embed_snippets.push(snippet.clone());
+            }
+        }
         let embeddings = match self
             .embedding_runtime
             .generate_embeddings_with_cancel(
@@ -869,15 +918,21 @@ impl IndexerTask {
             }
         }
 
-        let updates = valid_data
-            .into_iter()
-            .zip(embeddings)
-            .zip(valid_nodes.into_iter())
-            .map(|((item, embedding), ty)| (item.id(), embedding))
-            .collect();
+        if embeddings.len() != new_texts.len() {
+            return Err(EmbedError::Embedding(format!(
+                "the model gave {} vectors for {} texts",
+                embeddings.len(),
+                new_texts.len()
+            )));
+        }
+        vectors.extend(new_texts.into_iter().zip(embeddings));
+
+        let items = valid_data.iter().map(|item| item.id()).zip(&texts);
+        let updates = items.clone().map(|(id, text)| (id, vectors[text].clone()));
 
         tracing::info!("Updating database... ");
-        self.db.update_embeddings_batch(updates)?;
+        self.db.update_embeddings_batch(updates.collect())?;
+        embedded.extend(items.map(|(id, text)| (*text, id)));
         tracing::info!("Finished processing batch");
         Ok(())
     }

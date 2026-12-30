@@ -13,7 +13,9 @@ use ploke_test_utils::{setup_db_full_crate, setup_db_full_multi_embedding};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::{CozoBackend, EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask};
+use super::{
+    CozoBackend, EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask, read_all_snippets,
+};
 use crate::cancel_token::CancellationToken;
 use crate::error::EmbedError;
 use crate::runtime::EmbeddingRuntime;
@@ -134,6 +136,39 @@ fn lose_a_file(db: &Database) -> BTreeSet<Uuid> {
         .expect("the path is changed");
     let lost = listed.iter().filter(|item| item.file == file);
     lost.map(|item| item.id).collect()
+}
+
+/// Asks for each text once in a run, over all its batches.
+#[tokio::test]
+async fn items_with_the_same_text_get_the_same_vector() {
+    let uneven = EmbeddingProcessor::new(EmbeddingSource::Cozo(CozoBackend {
+        endpoint: "mock://uneven".to_string(),
+        dimensions: 384,
+    }));
+    let task = task(fixture(), uneven);
+    let texts = read_all_snippets(&task.db, &task.io).await.expect("texts");
+    let listed = task.db.list_pending().expect("listed").into_iter();
+    let places: Vec<Uuid> = listed.map(|item| item.id).collect();
+    let batch_of = |id: &Uuid| places.iter().position(|item| item == id).unwrap() / SIZE;
+    let mut groups: BTreeMap<&String, Vec<Uuid>> = BTreeMap::new();
+    for (id, text) in &texts {
+        groups.entry(text).or_default().push(*id);
+    }
+    let far = |ids: &Vec<Uuid>| ids.iter().any(|id| batch_of(id) != batch_of(&ids[0]));
+    assert!(groups.values().any(far), "equal texts in one batch only");
+
+    let (result, _) = run(&task).await;
+    result.expect("a run");
+    let vectors = task.db.current_vectors(&texts.keys().copied().collect());
+    let vectors = vectors.expect("vectors");
+    assert_eq!(vectors.len(), texts.len());
+    let mut different = BTreeSet::new();
+    for (text, ids) in &groups {
+        let first = &vectors[&ids[0]];
+        assert!(ids.iter().all(|id| &vectors[id] == first), "{text}");
+        different.insert(first.iter().map(|part| part.to_bits()).collect::<Vec<_>>());
+    }
+    assert_eq!(different.len(), groups.len(), "other texts, other vectors");
 }
 
 fn left(db: &Database) -> BTreeSet<Uuid> {
