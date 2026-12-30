@@ -52,7 +52,7 @@ If ploke knew every type in `std` as well as rustc, what would the steps of the 
 
 Half of those that ask have 5 questions or fewer, one in ten has more than 66. This is an upper limit: a question that a function of `std` above it already answers is counted too. The most frequent ones are the drop of a `T` (428 functions), `FnOnce` (229) and `From` (208), counted without the questions inside of drops.
 
-**How certain the 101 are.** 44 have no parameters: these are certain. 34 are open with each of the two or more sets of types that ploke uses. 23 are used with one set only, and there it cannot be seen whether the function itself or that type is the reason. For three of them it is the type: `Option::insert`, `Result::inspect` and `RefCell::replace` drop an `io::Error` that is the caller's `T`, so they ask and are not open. The other 20 are not checked one by one.
+**How certain the 101 are.** 44 have no parameters: these are certain. The other 57 have parameters. 34 are open with each of the two or more sets of types that ploke uses, 23 are used with one set only. There the caller's type can be the reason and not the function. For five I saw that it is: `Option::insert`, `Result::inspect` and `RefCell::replace` drop the caller's `T`, and `Default` of `RefCell` and `RwLock` makes one. These ask and are not open. The other 52 are not checked one by one, so 101 is an upper limit and 44 a lower one.
 
 **What they need.** I sorted the pointers into these five groups by hand, by their type and by where the MIR takes them from. [std-open-steps.tsv](std-open-steps.tsv) has each of the 101 with its group, its sets of types and its reasons, so that single lines can be checked. One function can need several:
 
