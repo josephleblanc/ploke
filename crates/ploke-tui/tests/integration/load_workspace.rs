@@ -13,6 +13,7 @@ use ploke_tui::app::commands::parser::LoadKind;
 use ploke_tui::app_state::commands::{LoadCmd, WorkspaceCmd};
 use ploke_tui::app_state::events::SystemEvent;
 use ploke_tui::app_state::{StateCommand, scan_paths_for_change_for_test, state_manager};
+use ploke_tui::chat_history::NavigationDirection;
 use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
 use ploke_tui::tools::get_code_edges::{CodeItemEdges, EdgesParams};
 use ploke_tui::tools::{Ctx, Tool};
@@ -713,4 +714,31 @@ async fn items_made_by_macros_are_loaded_with_their_calls() {
     let fresh = saved.with_new_state();
     fresh.index(true).await;
     assert_same_rows("rescan", &loaded.state.db, &fresh.state.db);
+}
+
+#[tokio::test]
+async fn a_command_that_nothing_handles_is_an_error() {
+    let indexed = Indexed::new().await;
+    let before = tables(&indexed.state.db);
+    for command in [
+        StateCommand::NewSession,
+        StateCommand::LoadState,
+        StateCommand::SwitchSession {
+            session_id: Uuid::nil(),
+        },
+        StateCommand::CancelGeneration {
+            message_id: Uuid::nil(),
+        },
+        StateCommand::PruneHistory { max_messages: 1 },
+        // The keys for the previous and the next branch send this.
+        StateCommand::NavigateBranch {
+            direction: NavigationDirection::Next,
+        },
+    ] {
+        let name = command.discriminant();
+        let seen = run(&indexed, command).await;
+        let told = format!("`{name}` is not implemented");
+        assert!(seen.text.contains(&told), "{name}: {:?}", seen.text);
+    }
+    assert_same_tables("after all", &tables(&indexed.state.db), &before);
 }

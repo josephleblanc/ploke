@@ -22,7 +22,7 @@ use tracing::{trace_span, warn};
 
 use super::commands::{
     IndexCmd, IndexResolveError, LoadCmd, LoadResolveError, LoadValidationError, StateCommand,
-    Validate, WorkspaceCmd, emit_validation_error, validate_workspace_cmd,
+    Validate, ValidationError, WorkspaceCmd, emit_validation_error, validate_workspace_cmd,
 };
 use super::core::AppState;
 use super::events::SystemEvent;
@@ -93,6 +93,7 @@ pub async fn state_manager(
     while let Some(cmd) = cmd_rx.recv().await {
         let span = trace_span!("processing", cmd = %cmd.discriminant());
         let _enter = span.enter();
+        let name = cmd.discriminant();
 
         match cmd {
             StateCommand::UpdateMessage { id, update } => {
@@ -165,9 +166,6 @@ pub async fn state_manager(
                     tool_payload,
                 )
                 .await;
-            }
-            StateCommand::PruneHistory { max_messages: _ } => {
-                handlers::chat::prune_history().await;
             }
             StateCommand::NavigateList { direction } => {
                 handlers::chat::navigate_list(&state, &event_bus, direction).await;
@@ -610,8 +608,10 @@ pub async fn state_manager(
                 }
             }
 
-            // Nothing handles these yet. Named one by one, so that a command whose arm goes missing does not compile.
+            // Nothing handles these yet, which the user is told. Named one by one, so that a command without an arm does
+            // not compile.
             StateCommand::ClearHistory { .. }
+            | StateCommand::PruneHistory { .. }
             | StateCommand::NewSession
             | StateCommand::SwitchSession { .. }
             | StateCommand::LoadState
@@ -619,9 +619,19 @@ pub async fn state_manager(
             | StateCommand::CancelGeneration { .. }
             | StateCommand::NavigateBranch { .. }
             | StateCommand::RagAssembleContext { .. }
-            | StateCommand::ProcessWithRag { .. } => {}
+            | StateCommand::ProcessWithRag { .. } => {
+                emit_validation_error(
+                    &event_bus,
+                    ValidationError::NotImplemented { command: name },
+                );
+            }
             #[cfg(test)]
-            StateCommand::TestTodo { .. } => {}
+            StateCommand::TestTodo { .. } => {
+                emit_validation_error(
+                    &event_bus,
+                    ValidationError::NotImplemented { command: name },
+                );
+            }
         };
     }
 }
