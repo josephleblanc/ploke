@@ -7,11 +7,12 @@ use std::collections::{HashMap, HashSet};
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::spanned::Spanned as _;
+use syn::visit::Visit;
 
-use super::ids::{Maker, Written};
+use super::ids::{IsExpr, Maker};
 use super::*;
+use crate::parser::visitor::attribute_processing::{can_change_code, should_include_item};
 
-use crate::parser::visitor::attribute_processing::should_include_item;
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
@@ -31,10 +32,11 @@ pub(in crate::parser) struct Lowering<'a> {
 }
 
 impl<'a> Lowering<'a> {
-    fn new(owner: BodyOwnerId, start: usize, active_cfg: &'a ActiveCfg) -> Self {
+    fn new(owner: BodyOwnerId, start: usize, active_cfg: &'a ActiveCfg, code: TokenStream) -> Self {
         Self {
             code: Code::unread(owner),
-            ids: Maker::new(owner),
+            ids: Maker::new(owner, start, code),
+
             numbers: HashMap::new(),
             start,
 
@@ -52,8 +54,16 @@ impl<'a> Lowering<'a> {
         inputs: &Inputs,
         block: &syn::Block,
     ) -> Code {
-        let mut lowering = Self::new(owner, start, active_cfg);
+        let code = quote::quote!(#inputs #block);
+        let mut lowering = Self::new(owner, start, active_cfg, code);
+        let mut attributes = Attributes(Vec::new());
+        inputs
+            .iter()
+            .for_each(|input| attributes.visit_fn_arg(input));
+        attributes.visit_block(block);
+        lowering.attributes(attributes);
         lowering.code.params = lowering.params(inputs, false);
+
         let root = lowering.plain_block(block);
         lowering.finish(Root::Code(root))
     }
@@ -65,14 +75,18 @@ impl<'a> Lowering<'a> {
         active_cfg: &'a ActiveCfg,
         value: &syn::Expr,
     ) -> Code {
-        let mut lowering = Self::new(owner, start, active_cfg);
+        let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
+        let mut attributes = Attributes(Vec::new());
+        attributes.visit_expr(value);
+        lowering.attributes(attributes);
         let root = match value {
             syn::Expr::Block(value) => {
                 let statements = value.block.stmts.iter();
                 let code = statements.filter(|one| !matches!(one, syn::Stmt::Item(_)));
                 let braces = value.block.brace_token.span;
                 let (sign, whole) = lowering.inside(braces);
-                let block = lowering.block_of(code, lowering.at(braces.close()));
+                let block = lowering.block_of(code, braces);
+
                 Root::ItemsInGraph(lowering.add(Expr::Block(BlockKind::Plain, block), sign, whole))
             }
             value => Root::Code(lowering.expr(value)),
@@ -102,21 +116,46 @@ impl<'a> Lowering<'a> {
         attributes.is_empty() || should_include_item(attributes, self.active_cfg)
     }
 
-    fn keep<I: Part<Of: Written>>(&mut self, part: I::Of, place: I::Place) -> I {
-        let id = self.ids.part(&part);
-        I::list_mut(&mut self.code).push(id, part, place);
+    fn attributes(&mut self, found: Attributes) {
+        self.code.attributes = found.0.into_iter().map(|span| self.at(span)).collect();
+    }
+
+    /// `at` is all of the part.
+    fn keep<I: Part<Place = ()>>(&mut self, at: BodyPlace, part: I::Of) -> I {
+        let id = self.ids.part(at);
+        I::list_mut(&mut self.code).push(id, part, ());
+        id
+    }
+
+    /// The same for a part whose place in the tree is all of it.
+    fn keep_at<I: Part<Place = BodyPlace>>(&mut self, at: BodyPlace, part: I::Of) -> I {
+        let id = self.ids.part(at);
+        I::list_mut(&mut self.code).push(id, part, at);
         id
     }
 
     fn add(&mut self, expr: Expr, sign: BodyPlace, whole: BodyPlace) -> ExprId {
-        let id = match &expr {
-            Expr::Call(call) => call.expr(),
-            Expr::MethodCall(call) => call.expr(),
-            Expr::Operator(operator) => operator.expr(),
-            Expr::For(own) => own.expr(),
-            other => self.ids.part(other),
-        };
+        let id = self.ids.part(whole);
+        self.push(id, expr, sign, whole)
+    }
+
+    /// A call, which has the ID of its expression.
+    fn call<I: IsExpr>(
+        &mut self,
+        call: I::Of,
+        expr: impl Fn(I) -> Expr,
+        sign: BodyPlace,
+        whole: BodyPlace,
+    ) -> ExprId {
+        let id = self.ids.part(whole);
+        let own = I::of(id);
+        I::list_mut(&mut self.code).push(own, call, ());
+        self.push(id, expr(own), sign, whole)
+    }
+
+    fn push(&mut self, id: ExprId, expr: Expr, sign: BodyPlace, whole: BodyPlace) -> ExprId {
         self.numbers.insert(id, self.code.exprs.len());
+
         self.code.exprs.push(id, expr, ExprPlace { sign, whole });
         id
     }
@@ -126,8 +165,8 @@ impl<'a> Lowering<'a> {
         self.code.exprs.places[self.numbers[&id]].whole
     }
 
-    fn operator(&mut self, kind: OperatorKind, of: ExprId, other: Option<ExprId>) -> Expr {
-        Expr::Operator(self.keep(Operator { kind, of, other }, ()))
+    fn operator(&mut self, operator: Operator, sign: BodyPlace, whole: BodyPlace) -> ExprId {
+        self.call(operator, Expr::Operator, sign, whole)
     }
 
     /// Reads a pattern whose value comes from `from`.
@@ -146,7 +185,8 @@ impl<'a> Lowering<'a> {
         if let Some(name) = self.known.get(word) {
             return *name;
         }
-        let name = self.keep(word.into(), ());
+        let name = self.ids.word(word);
+        self.code.names.push(name, word.into(), ());
 
         self.known.insert(word.into(), name);
         name
@@ -204,11 +244,6 @@ impl<'a> Lowering<'a> {
         place
     }
 
-    /// Stands for tokens that the tree does not keep.
-    fn text(&self, tokens: &impl ToTokens) -> Text {
-        self.ids.text(&tokens.to_token_stream().to_string())
-    }
-
     fn path(&mut self, qself: Option<&syn::QSelf>, path: &syn::Path) -> PathId {
         let start = match qself {
             None if path.leading_colon.is_some() => PathStart::Colons,
@@ -246,7 +281,7 @@ impl<'a> Lowering<'a> {
             names: names.into(),
             args: (!args.is_empty()).then(|| args.into()),
         };
-        self.keep(path, place)
+        self.keep_at(place, path)
     }
 
     fn args(&mut self, args: &syn::AngleBracketedGenericArguments) -> Box<[Arg]> {
@@ -267,7 +302,7 @@ impl<'a> Lowering<'a> {
                 }
                 other => {
                     self.unread(other.span());
-                    Arg::Unread(self.text(other))
+                    Arg::Unread
                 }
             });
         }
@@ -301,6 +336,7 @@ impl<'a> Lowering<'a> {
     }
 
     fn ty(&mut self, ty: &syn::Type) -> TypeRefId {
+        let place = self.at(ty.span());
         let ty = match ty {
             syn::Type::Paren(ty) => return self.ty(&ty.elem),
             syn::Type::Group(ty) => return self.ty(&ty.elem),
@@ -330,10 +366,10 @@ impl<'a> Lowering<'a> {
             syn::Type::Macro(ty) => TypeRef::Macro(self.call_of_macro(&ty.mac)),
             other => {
                 self.unread(other.span());
-                TypeRef::Unread(self.text(other))
+                TypeRef::Unread
             }
         };
-        self.keep(ty, ())
+        self.keep(place, ty)
     }
 
     fn exprs<'e>(&mut self, all: impl IntoIterator<Item = &'e syn::Expr>) -> Box<[ExprId]> {
@@ -351,7 +387,8 @@ impl<'a> Lowering<'a> {
     fn block(&mut self, kind: BlockKind, before: Option<Span>, block: &syn::Block) -> ExprId {
         let braces = block.brace_token.span;
         let whole = self.place(before.unwrap_or(braces.open()), braces.close());
-        let own = self.block_of(&block.stmts, self.at(braces.close()));
+        let own = self.block_of(&block.stmts, braces);
+
         self.add(Expr::Block(kind, own), self.at(braces.open()), whole)
     }
 
@@ -450,7 +487,7 @@ impl<'a> Lowering<'a> {
                     over,
                     body,
                 };
-                (Expr::For(self.keep(own, ())), sign, whole)
+                return self.call(own, Expr::For, sign, whole);
             }
             syn::Expr::Match(own) => {
                 let of = self.expr(&own.expr);
@@ -469,11 +506,9 @@ impl<'a> Lowering<'a> {
             syn::Expr::Call(own) => {
                 let callee = self.expr(&own.func);
                 let args = self.exprs(&own.args);
-                let call = self.keep(Call { callee, args }, ());
-
                 let whole = self.from(callee, own.paren_token.span.close());
                 let sign = self.at(own.paren_token.span.open());
-                (Expr::Call(call), sign, whole)
+                return self.call(Call { callee, args }, Expr::Call, sign, whole);
             }
             syn::Expr::MethodCall(own) => {
                 let of = self.expr(&own.receiver);
@@ -486,9 +521,9 @@ impl<'a> Lowering<'a> {
                     types,
                     args,
                 };
-                let call = Expr::MethodCall(self.keep(call, ()));
                 let whole = self.from(of, own.paren_token.span.close());
-                (call, self.at(own.method.span()), whole)
+                let sign = self.at(own.method.span());
+                return self.call(call, Expr::MethodCall, sign, whole);
             }
             syn::Expr::Struct(own) => {
                 let path = self.path(own.qself.as_ref(), &own.path);
@@ -517,9 +552,14 @@ impl<'a> Lowering<'a> {
             }
             syn::Expr::Index(own) => {
                 let (of, index) = (self.expr(&own.expr), self.expr(&own.index));
-                let code = self.operator(OperatorKind::Index, of, Some(index));
+                let operator = Operator {
+                    kind: OperatorKind::Index,
+                    of,
+                    other: Some(index),
+                };
                 let whole = self.from(of, own.bracket_token.span.close());
-                (code, self.at(own.bracket_token.span.open()), whole)
+                let sign = self.at(own.bracket_token.span.open());
+                return self.operator(operator, sign, whole);
             }
             syn::Expr::Unary(own) => {
                 let of = self.expr(&own.expr);
@@ -529,30 +569,35 @@ impl<'a> Lowering<'a> {
                     syn::UnOp::Neg(sign) => (Some(OperatorKind::Neg), sign.span),
                     _ => (None, own.op.span()),
                 };
-                let code = match kind {
-                    Some(kind) => self.operator(kind, of, None),
-                    None => {
-                        self.unread(sign);
-                        Expr::Unread(self.text(own))
-                    }
-                };
-
-                let sign = self.at(sign);
-                (code, sign, self.to(sign, of))
+                let place = self.at(sign);
+                let whole = self.to(place, of);
+                if let Some(kind) = kind {
+                    let other = None;
+                    return self.operator(Operator { kind, of, other }, place, whole);
+                }
+                self.unread(sign);
+                (Expr::Unread, place, whole)
             }
             syn::Expr::Binary(own) => {
                 let (left, right) = (self.expr(&own.left), self.expr(&own.right));
+                let (sign, whole) = (self.at(own.op.span()), self.between(left, right));
                 let code = match (&own.op, binary(&own.op)) {
                     (syn::BinOp::And(_), _) => Expr::Lazy(LazyOp::And, left, right),
                     (syn::BinOp::Or(_), _) => Expr::Lazy(LazyOp::Or, left, right),
-                    (_, Some(kind)) => self.operator(kind, left, Some(right)),
+                    (_, Some(kind)) => {
+                        let operator = Operator {
+                            kind,
+                            of: left,
+                            other: Some(right),
+                        };
+                        return self.operator(operator, sign, whole);
+                    }
                     (_, None) => {
                         self.unread(own.op.span());
-                        Expr::Unread(self.text(own))
+                        Expr::Unread
                     }
                 };
-
-                (code, self.at(own.op.span()), self.between(left, right))
+                (code, sign, whole)
             }
             syn::Expr::Assign(own) => {
                 let (to, value) = (self.expr(&own.left), self.expr(&own.right));
@@ -655,15 +700,23 @@ impl<'a> Lowering<'a> {
             }
             syn::Expr::Try(own) => {
                 let of = self.expr(&own.expr);
-                let code = self.operator(OperatorKind::Try, of, None);
+                let operator = Operator {
+                    kind: OperatorKind::Try,
+                    of,
+                    other: None,
+                };
                 let sign = own.question_token.span;
-                (code, self.at(sign), self.from(of, sign))
+                return self.operator(operator, self.at(sign), self.from(of, sign));
             }
             syn::Expr::Await(own) => {
                 let of = self.expr(&own.base);
-                let code = self.operator(OperatorKind::Await, of, None);
+                let operator = Operator {
+                    kind: OperatorKind::Await,
+                    of,
+                    other: None,
+                };
                 let sign = own.await_token.span;
-                (code, self.at(sign), self.from(of, sign))
+                return self.operator(operator, self.at(sign), self.from(of, sign));
             }
             syn::Expr::Return(own) => {
                 let value = self.maybe(own.expr.as_ref());
@@ -705,7 +758,7 @@ impl<'a> Lowering<'a> {
             other => {
                 let place = self.unread(other.span());
 
-                (Expr::Unread(self.text(other)), place, place)
+                (Expr::Unread, place, place)
             }
         };
         self.add(code, sign, whole)
@@ -748,8 +801,7 @@ impl<'a> Lowering<'a> {
 
     fn call_of_macro(&mut self, call: &syn::Macro) -> MacroCallId {
         let path = self.path(None, &call.path);
-        let written = self.text(&call.tokens);
-        self.keep(MacroCall { path, written }, self.place_of_macro(call))
+        self.keep_at(self.place_of_macro(call), MacroCall { path })
     }
 
     fn macro_call(&mut self, call: &syn::Macro) -> ExprId {
@@ -768,8 +820,8 @@ impl<'a> Lowering<'a> {
     fn literal(&mut self, literal: &syn::Lit) -> ExprId {
         let code = match literal {
             syn::Lit::Str(own) => Literal::Text(self.word(&own.value())),
-            syn::Lit::ByteStr(own) => Literal::Bytes(self.text(own)),
-            syn::Lit::CStr(own) => Literal::CText(self.text(own)),
+            syn::Lit::ByteStr(_) => Literal::Bytes,
+            syn::Lit::CStr(_) => Literal::CText,
 
             syn::Lit::Byte(own) => Literal::Byte(own.value()),
             syn::Lit::Char(own) => Literal::Char(own.value()),
@@ -784,7 +836,7 @@ impl<'a> Lowering<'a> {
             syn::Lit::Bool(own) => Literal::Bool(own.value),
             other => {
                 self.unread(other.span());
-                Literal::Unread(self.text(other))
+                Literal::Unread
             }
         };
         let place = self.at(literal.span());
@@ -795,14 +847,15 @@ impl<'a> Lowering<'a> {
         (!suffix.is_empty()).then(|| self.word(suffix))
     }
 
-    fn local(&mut self, name: Name, is_ref: bool, is_mut: bool) -> LocalId {
-        let local = Local {
-            name,
-            is_ref,
-            is_mut,
-            from: self.from,
+    /// `place` has the words before the name too.
+    fn local(&mut self, place: BodyPlace, local: Local) -> LocalId {
+        let from = match local.from {
+            Origin::Value(id) | Origin::PartOf(id) => Some(id),
+            Origin::Param | Origin::Later => None,
         };
-        self.keep(local, ())
+        let id = self.ids.part_with(place, from);
+        self.code.locals.push(id, local, ());
+        id
     }
 
     fn pats<'p>(&mut self, all: impl IntoIterator<Item = &'p syn::Pat>) -> Box<[PatId]> {
@@ -810,6 +863,7 @@ impl<'a> Lowering<'a> {
     }
 
     fn pat(&mut self, pat: &syn::Pat) -> PatId {
+        let whole = self.whole_pat(pat);
         let (pat, place) = match pat {
             syn::Pat::Paren(own) => return self.pat(&own.pat),
             syn::Pat::Ident(own) => {
@@ -817,8 +871,21 @@ impl<'a> Lowering<'a> {
                 let (is_ref, is_mut) = (own.by_ref.is_some(), own.mutability.is_some());
                 let inner = own.subpat.as_ref().map(|(_, inner)| self.pat(inner));
                 let is_plain = !is_ref && !is_mut && inner.is_none();
+                let words = [
+                    own.by_ref.map(|word| word.span),
+                    own.mutability.map(|word| word.span),
+                ];
+                let first = words.into_iter().flatten().next();
+                let local = Local {
+                    name,
+                    is_ref,
+                    is_mut,
+                    from: self.from,
+                };
+                let place = self.place(first.unwrap_or(own.ident.span()), own.ident.span());
                 let bind = Pat::Bind {
-                    local: self.local(name, is_ref, is_mut),
+                    local: self.local(place, local),
+
                     is_plain,
                     inner,
                 };
@@ -894,10 +961,27 @@ impl<'a> Lowering<'a> {
             ),
             other => {
                 let place = self.unread(other.span());
-                (Pat::Unread(self.text(other)), place)
+                (Pat::Unread, place)
             }
         };
-        self.keep(pat, place)
+        self.add_pat(pat, place, whole)
+    }
+
+    fn add_pat(&mut self, pat: Pat, sign: BodyPlace, whole: BodyPlace) -> PatId {
+        let id = self.ids.part(whole);
+        self.code.pats.push(id, pat, sign);
+        id
+    }
+
+    fn whole_pat(&self, pat: &syn::Pat) -> BodyPlace {
+        match pat {
+            // By far the most, and `span` writes out all tokens
+            syn::Pat::Ident(own) if own.by_ref.is_none() && own.mutability.is_none() => {
+                let last = own.subpat.as_ref().map(|(_, inner)| inner.span());
+                self.place(own.ident.span(), last.unwrap_or(own.ident.span()))
+            }
+            pat => self.at(pat.span()),
+        }
     }
 
     fn params(&mut self, inputs: &Inputs, has_types: bool) -> Box<[Param]> {
@@ -912,12 +996,13 @@ impl<'a> Lowering<'a> {
                     from: Origin::Param,
                 };
                 let bind = Pat::Bind {
-                    local: self.keep(local, ()),
+                    local: self.local(place, local),
+
                     is_plain: false,
                     inner: None,
                 };
                 Some(Param {
-                    pat: self.keep(bind, place),
+                    pat: self.add_pat(bind, place, place),
 
                     ty: has_types.then(|| self.ty(&own.ty)),
                 })
@@ -933,15 +1018,11 @@ impl<'a> Lowering<'a> {
     fn block_of<'s>(
         &mut self,
         all: impl IntoIterator<Item = &'s syn::Stmt>,
-        end: BodyPlace,
+        braces: proc_macro2::extra::DelimSpan,
     ) -> BlockId {
         let mut statements = Vec::new();
         let (mut items, mut imports, mut made_names) = (Vec::new(), Vec::new(), Vec::new());
-        let mut written = Vec::new();
         for statement in all {
-            if let syn::Stmt::Item(item) = statement {
-                written.push(self.text(item));
-            }
             match statement {
                 syn::Stmt::Local(own) => {
                     if !self.is_active(&own.attrs) {
@@ -1009,9 +1090,11 @@ impl<'a> Lowering<'a> {
             imports: imports.into(),
             statements: statements.into(),
             made_names: made_names.into(),
-            written: written.into(),
         };
-        self.keep(block, end)
+        let (start, end) = (self.at(braces.open()).start, self.at(braces.close()));
+        let id = self.ids.part(BodyPlace { start, ..end });
+        self.code.blocks.push(id, block, end);
+        id
     }
 
     fn words(&mut self, tokens: TokenStream, found: &mut Vec<Name>) {
@@ -1085,8 +1168,9 @@ impl<'a> Lowering<'a> {
                             names: [name].into(),
                             args: None,
                         };
-                        let path = self.keep(path, self.at(own.ident.span()));
-                        bounds.push((self.keep(TypeRef::Path(path), ()), of_trait));
+                        let place = self.at(own.ident.span());
+                        let path = self.keep_at(place, path);
+                        bounds.push((self.keep(place, TypeRef::Path(path)), of_trait));
                     }
                 }
                 syn::GenericParam::Const(own) => params.push(self.name(&own.ident)),
@@ -1113,12 +1197,36 @@ impl<'a> Lowering<'a> {
         }
     }
 
-    fn fields<'f>(&mut self, all: impl IntoIterator<Item = &'f syn::Field>) -> Box<[TypeRefId]> {
-        let fields = all.into_iter().filter_map(|field| {
-            let is_active = self.is_active(&field.attrs);
-            is_active.then(|| self.ty(&field.ty))
-        });
-        fields.collect()
+    fn fields<'f>(&mut self, all: impl IntoIterator<Item = &'f syn::Field>) -> Box<[Field]> {
+        let mut fields = Vec::new();
+        for field in all {
+            if self.is_active(&field.attrs) {
+                let name = match &field.ident {
+                    Some(name) => self.name(name),
+                    None => self.word(&fields.len().to_string()),
+                };
+                let ty = self.ty(&field.ty);
+                fields.push(Field { name, ty });
+            }
+        }
+        fields.into()
+    }
+
+    fn derives(&mut self, attributes: &[syn::Attribute]) -> Box<[PathId]> {
+        let mut derives = Vec::new();
+        for attribute in attributes {
+            if attribute.path().is_ident("derive") {
+                let parser =
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated;
+                match attribute.parse_args_with(parser) {
+                    Ok(paths) => derives.extend(paths.iter().map(|path| self.path(None, path))),
+                    Err(_) => {
+                        self.unread(attribute.span());
+                    }
+                }
+            }
+        }
+        derives.into()
     }
 
     fn inner_function(
@@ -1127,7 +1235,9 @@ impl<'a> Lowering<'a> {
         block: Option<&syn::Block>,
     ) -> ItemKind {
         ItemKind::Function(Function {
+            is_async: signature.asyncness.is_some(),
             params: self.params(&signature.inputs, true),
+
             output: self.output(&signature.output),
             body: block.map(|block| self.plain_block(block)),
         })
@@ -1143,6 +1253,8 @@ impl<'a> Lowering<'a> {
     ) -> Option<Item> {
         self.is_active(attributes).then(|| Item {
             name: Some(self.name(name)),
+            derives: self.derives(attributes),
+
             generics: generics.map_or_else(Generics::default, |own| self.generics(own)),
             kind: kind(self),
         })
@@ -1181,9 +1293,7 @@ impl<'a> Lowering<'a> {
             }
             syn::Item::Union(own) => {
                 self.named(&own.attrs, &own.ident, Some(&own.generics), |lowering| {
-                    ItemKind::Union {
-                        fields: lowering.fields(&own.fields.named),
-                    }
+                    ItemKind::Union(lowering.fields(&own.fields.named))
                 })
             }
             syn::Item::Enum(own) => {
@@ -1210,6 +1320,8 @@ impl<'a> Lowering<'a> {
             }
             syn::Item::Impl(own) => self.is_active(&own.attrs).then(|| Item {
                 name: None,
+                derives: Box::default(),
+
                 generics: self.generics(&own.generics),
                 kind: {
                     let of_trait = own.trait_.as_ref();
@@ -1227,7 +1339,15 @@ impl<'a> Lowering<'a> {
                     path: lowering.name(&own.ident),
                 })
             }
-            syn::Item::Mod(own) => self.named(&own.attrs, &own.ident, None, |_| ItemKind::Module),
+            syn::Item::Mod(own) => self.named(&own.attrs, &own.ident, None, |lowering| {
+                let Some((braces, items)) = &own.content else {
+                    lowering.unread(own.span());
+                    return ItemKind::Unread;
+                };
+                let items: Vec<_> = items.iter().cloned().map(syn::Stmt::Item).collect();
+                ItemKind::Module(lowering.block_of(&items, braces.span))
+            }),
+
             syn::Item::ForeignMod(own) => self.is_active(&own.attrs).then(|| {
                 let names = own.items.iter().filter_map(|item| self.foreign_name(item));
                 Item {
@@ -1243,20 +1363,17 @@ impl<'a> Lowering<'a> {
     }
 
     fn variants<'v>(&mut self, all: impl Iterator<Item = &'v syn::Variant>) -> ItemKind {
-        let (mut variants, mut fields, mut values) = (Vec::new(), Vec::new(), Vec::new());
-        for variant in all {
-            if self.is_active(&variant.attrs) {
-                variants.push(self.name(&variant.ident));
-                fields.extend(self.fields(&variant.fields));
-                let value = variant.discriminant.as_ref();
-                values.extend(value.map(|(_, value)| self.expr(value)));
-            }
-        }
-        ItemKind::Enum {
-            variants: variants.into(),
-            fields: fields.into(),
-            values: values.into(),
-        }
+        let variants = all.filter_map(|variant| {
+            self.is_active(&variant.attrs).then(|| Variant {
+                name: self.name(&variant.ident),
+                fields: self.fields(&variant.fields),
+                value: {
+                    let value = variant.discriminant.as_ref();
+                    value.map(|(_, value)| self.expr(value))
+                },
+            })
+        });
+        ItemKind::Enum(variants.collect())
     }
 
     /// `None` if a `cfg` leaves it out.
@@ -1338,10 +1455,22 @@ impl<'a> Lowering<'a> {
     }
 }
 
+/// Finds the attributes that can change code, wherever they are.
+struct Attributes(Vec<Span>);
+
+impl<'ast> Visit<'ast> for Attributes {
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        if can_change_code(attribute) {
+            self.0.push(attribute.span());
+        }
+    }
+}
+
 impl Item {
     fn unread() -> Self {
         Self {
             name: None,
+            derives: Box::default(),
             generics: Generics::default(),
             kind: ItemKind::Unread,
         }

@@ -235,7 +235,8 @@ fn a_block_has_its_items_and_imports() {
             ItemKind::Function(_) => "fn",
             ItemKind::Struct { .. } => "struct",
             ItemKind::Impl { .. } => "impl",
-            ItemKind::Module => "mod",
+            ItemKind::Module(_) => "mod",
+
             ItemKind::Foreign(_) => "extern",
             other => panic!("{other:?}"),
         };
@@ -255,6 +256,76 @@ fn a_block_has_its_items_and_imports() {
         .map(|name| tree.text(*name))
         .collect();
     assert_eq!(made, ["fn", "n"]);
+}
+
+/// Else a call through one of them could never be followed.
+#[test]
+fn an_item_in_code_has_its_fields_derives_and_code() {
+    let tree = tree_of(
+        "fn go() { #[derive(Clone, a::B)] struct C { d: E, f: G } struct H(u8, I);
+         enum J { K { l: M }, N = 1 } mod o { use p::q; async fn r() { s() } } }",
+    );
+    let blocks: Vec<_> = tree.blocks.iter().map(|(_, block)| block).collect();
+    let block = blocks.last().expect("the outermost block");
+    let path = |id: PathId| {
+        let names: Vec<_> = tree[id].names.iter().map(|name| tree.text(*name)).collect();
+        names.join("::")
+    };
+    let fields = |fields: &[Field]| {
+        let fields = fields.iter().map(|field| {
+            let TypeRef::Path(ty) = tree[field.ty] else {
+                panic!("a path")
+            };
+            format!("{}: {}", tree.text(field.name), path(ty))
+        });
+        fields.collect::<Vec<_>>().join(", ")
+    };
+    let [c, h, j, o] = &block.items[..] else {
+        panic!("{:?}", block.items)
+    };
+    let derives: Vec<_> = c.derives.iter().map(|id| path(*id)).collect();
+    assert_eq!(derives, ["Clone", "a::B"]);
+    let of = |item: &Item| match &item.kind {
+        ItemKind::Struct { fields: all, .. } => fields(all),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!([of(c), of(h)], ["d: E, f: G", "0: u8, 1: I"]);
+    let ItemKind::Enum(variants) = &j.kind else {
+        panic!("{j:?}")
+    };
+    let variants = variants.iter().map(|own| {
+        let name = tree.text(own.name);
+        (name, fields(&own.fields), own.value.is_some())
+    });
+    let wanted = [("K", "l: M".to_string(), false), ("N", String::new(), true)];
+    assert_eq!(variants.collect::<Vec<_>>(), wanted);
+    let ItemKind::Module(inside) = o.kind else {
+        panic!("{o:?}")
+    };
+    assert_eq!(tree[inside].imports.len(), 1);
+    let [
+        Item {
+            kind: ItemKind::Function(r),
+            ..
+        },
+    ] = &tree[inside].items[..]
+    else {
+        panic!("{:?}", tree[inside])
+    };
+    assert!(r.is_async && r.body.is_some());
+    assert_eq!(calls(&tree).len(), 1);
+    assert_eq!((tree.unread.len(), tree.attributes.len()), (0, 0));
+}
+
+#[test]
+fn attributes_that_can_change_code_are_marked() {
+    let text = "fn go() { #[allow(a)] #[cfg(unix)] #[inline] b; #[tokio::main] async fn c() {}
+                #[serde(d)] e; match f { #[g] _ => {} } #[rustfmt::skip] let h = 1; }";
+    let tree = tree_of(text);
+    let found = tree.attributes.iter();
+    let found = found.map(|place| &text[place.start as usize..place.end as usize]);
+    let wanted = ["#[tokio::main]", "#[serde(d)]", "#[g]"];
+    assert_eq!(found.collect::<Vec<_>>(), wanted);
 }
 
 #[test]

@@ -10,6 +10,8 @@
 //!
 //! Each walk over the tree is a `match` without a last arm for the rest, so that a new kind cannot be forgotten.
 
+#[cfg(test)]
+mod every_token;
 mod ids;
 pub(crate) mod lower;
 
@@ -20,7 +22,7 @@ use ploke_mbe::Piece;
 use super::bodies::{BodyOwnerId, BodyPlace};
 pub use ids::{
     BlockId, CallId, ExprId, ForId, LocalId, MacroCallId, MethodCallId, Name, OperatorId, Part,
-    PatId, PathId, Text, TypeRefId,
+    PatId, PathId, TypeRefId,
 };
 
 /// All code that can run other code.
@@ -102,6 +104,10 @@ pub struct Code {
     pub root: Root,
     /// What is written in a way that `syn` does not read, wherever it stands. It can name and run anything.
     pub unread: Vec<BodyPlace>,
+    /// The attributes in the code that can change it in a way that is not in the tree: macros, those of nightly Rust, and
+    /// those that nothing here knows. Also in code that a `cfg` leaves out.
+    pub attributes: Vec<BodyPlace>,
+
     pub exprs: List<ExprId, Expr, ExprPlace>,
     pub pats: List<PatId, Pat, BodyPlace>,
     pub locals: List<LocalId, Local>,
@@ -134,6 +140,8 @@ impl Code {
             params: Box::default(),
             root: Root::Unread,
             unread: Vec::new(),
+            attributes: Vec::new(),
+
             exprs: List::default(),
             pats: List::default(),
             locals: List::default(),
@@ -264,8 +272,6 @@ pub struct Closure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
-    /// What stands in the brackets.
-    pub written: Text,
 }
 
 /// The arguments of a name in a path.
@@ -290,7 +296,7 @@ pub enum Arg {
     IsConst(Name, ExprId),
     /// `Item: Shape`
     Has(Name, Box<[PathId]>),
-    Unread(Text),
+    Unread,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -378,7 +384,7 @@ pub enum Expr {
     /// `_`
     Underscore,
     /// Syntax that `syn` does not read.
-    Unread(Text),
+    Unread,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,8 +446,8 @@ pub enum OrderOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Literal {
     Text(Name),
-    Bytes(Text),
-    CText(Text),
+    Bytes,
+    CText,
     Byte(u8),
 
     Char(char),
@@ -455,7 +461,7 @@ pub enum Literal {
         suffix: Option<Name>,
     },
     Bool(bool),
-    Unread(Text),
+    Unread,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -502,7 +508,7 @@ pub enum Pat {
     /// `..`
     Rest,
     Macro(MacroCallId),
-    Unread(Text),
+    Unread,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -554,7 +560,7 @@ pub enum TypeRef {
     /// `_`
     Infer,
     Macro(MacroCallId),
-    Unread(Text),
+    Unread,
 }
 
 /// The inside of `{ .. }`. Its items and imports hold in all of it, as in a small module.
@@ -565,8 +571,6 @@ pub struct Block {
     pub statements: Box<[Statement]>,
     /// The words in macro calls and macros here that can make items: any of them can be the name of one.
     pub made_names: Box<[Name]>,
-    /// All of each item and macro here, since `items` does not say everything about them.
-    pub written: Box<[Text]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -603,6 +607,9 @@ pub enum Brings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub name: Option<Name>,
+    /// Each adds an impl.
+    pub derives: Box<[PathId]>,
+
     pub generics: Generics,
     pub kind: ItemKind,
 }
@@ -617,18 +624,12 @@ pub enum ItemKind {
     },
     /// `is_value`: `struct Lamp;` and `struct Lamp(u8);`, whose name is also a value.
     Struct {
-        fields: Box<[TypeRefId]>,
+        fields: Box<[Field]>,
         is_value: bool,
     },
-    /// Also with the values of `A = 1`.
-    Enum {
-        variants: Box<[Name]>,
-        fields: Box<[TypeRefId]>,
-        values: Box<[ExprId]>,
-    },
-    Union {
-        fields: Box<[TypeRefId]>,
-    },
+    Enum(Box<[Variant]>),
+    Union(Box<[Field]>),
+
     /// A type alias, also in a trait or impl, where it can have no type.
     Type {
         ty: Option<TypeRefId>,
@@ -648,14 +649,31 @@ pub enum ItemKind {
     },
     /// The names in `extern { .. }`. `None` for an item that `syn` does not read.
     Foreign(Box<[Option<Name>]>),
-    /// `mod m { .. }`, whose code is not read.
-    Module,
+    /// `mod m { .. }`. It sees no name of the code around it.
+    Module(BlockId),
     Unread,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Field {
+    /// `0` for the first one of `Lamp(u8)`.
+    pub name: Name,
+    pub ty: TypeRefId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variant {
+    pub name: Name,
+    pub fields: Box<[Field]>,
+    /// `1` in `A = 1`.
+    pub value: Option<ExprId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
+    pub is_async: bool,
     pub params: Box<[Param]>,
+
     pub output: Option<TypeRefId>,
     pub body: Option<ExprId>,
 }
@@ -694,7 +712,9 @@ impl Code {
             params: _,
             root: _,
             unread,
+            attributes,
             exprs,
+
             pats,
             locals: _,
 
@@ -710,6 +730,7 @@ impl Code {
         } = self;
         let places = [
             unread,
+            attributes,
             &mut pats.places,
             &mut blocks.places,
             &mut paths.places,
