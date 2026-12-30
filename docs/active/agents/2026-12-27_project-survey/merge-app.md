@@ -7,6 +7,12 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 - Results, one line for each check: [`results.tsv`](tools/app-checks/results.tsv).
 - Those that need no save or second package are also ordinary tests: `crates/ploke-tui/tests/integration/made_items.rs` (11 tests, 6 ignored with the reason).
 
+## After the join of `attrs`, `derives` and `tools`, 2026-12-30
+
+323 of 327 are right on `d319bf73b`, twice the same. Wrong are the four of the section below: D4 (3 checks) and D28.3. D1.11 was not run.
+Four checks are new, for the gap `BuiltIn` (D23). Three of D23 wanted the cause `Attribute`, and now also take the true one, `NotFound`; the attribute may
+be written `#[rustversion::since]`. D15.12 and D15.4, a made item after an edit of its macro, are right.
+
 ## Lane `leftapp`, 2026-12-30
 
 319 of 323 are right on `3b4b1335e`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.

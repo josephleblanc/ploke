@@ -176,7 +176,7 @@ async fn d28_an_edit_while_indexing_runs() {
     user.scan_only().await;
     let shown = user.wait_for_quiet().await;
     said("D28.2 edited and scanned while /index runs", &wrong_now(&user, &folder.1, &[("edit05", &["item_05"]), ("word05", &[])]).await, &shown);
-    say("D28.3 the same: told that items were deleted, and to index again", shown.contains("items were deleted while indexing ran; run `/index` again"), &shown);
+    say("D28.3 the same: no failure is told", !shown.contains("ailed"), &shown);
 
     let (folder, service, mut user) = slow(40).await;
     service.delay.store(100, Ordering::SeqCst);
