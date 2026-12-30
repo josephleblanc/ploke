@@ -976,9 +976,9 @@ mod tests {
         Ok(())
     }
 
-    /// A saved file has the tables of the index too. They are not loaded, and the index is made from the embeddings.
-    #[test]
-    fn a_loaded_database_finds_every_item() -> Result<(), Error> {
+    /// Saved, opened and put in the place of another database with an index of its own.
+    #[tokio::test]
+    async fn a_loaded_database_finds_every_item() -> Result<(), Error> {
         let db = Database::init_with_schema()?;
         db.setup_multi_embedding()?;
         let set = db.with_active_set(|set| set.clone())?;
@@ -1001,7 +1001,14 @@ mod tests {
         let file = folder.path().join("saved.sqlite");
         db.write_backup_to_path(&file)?;
         let loaded = Database::init_with_schema()?;
-        loaded.import_backup_with_embeddings(&file)?;
+        loaded.setup_multi_embedding()?;
+        loaded.ensure_embedding_relation(&set)?;
+        let other = vec![(Uuid::new_v4(), vector(0))];
+        EmbeddingExt::update_embeddings_batch(&loaded, other, &set)?;
+        loaded.create_embedding_index(&set)?;
+        loaded
+            .replace_tables(&Database::open_backup(&file)?)
+            .await?;
         assert!(!loaded.is_hnsw_index_registered(&set)?);
         loaded.create_embedding_index(&set)?;
         for (place, group) in groups.iter().enumerate() {
