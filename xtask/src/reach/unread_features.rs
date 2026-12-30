@@ -69,7 +69,8 @@ pub fn text(unread: &BTreeMap<String, Unread>) -> String {
     let title = "Features of the build with which ploke did not read the package. Nothing in these packages is clear";
     let mut text = title.to_string();
     for (package, Unread { on, not_known }) in unread {
-        let unknown = (!not_known.is_empty()).then(|| format!("not known: {}", not_known.join(", ")));
+        let unknown =
+            (!not_known.is_empty()).then(|| format!("not known: {}", not_known.join(", ")));
         let on = (!on.is_empty()).then(|| on.join(", "));
         let line = on.into_iter().chain(unknown).join("; ");
         write!(text, "\n  {package}: {line}").expect("writing to a string");
@@ -96,10 +97,17 @@ mod tests {
         };
         let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"far-lib\"]\n";
         write("Cargo.toml", shared);
-        let needs = "[dependencies]\nfar-lib = { path = \"../far-lib\" }\nploke-is-not-on-disk = \"1\"\n";
+        let needs =
+            "[dependencies]\nfar-lib = { path = \"../far-lib\" }\nploke-is-not-on-disk = \"1\"\n";
         write("app/Cargo.toml", &(head("app") + needs));
-        write("app/src/lib.rs", "pub fn go() { far_lib::run() }\npub fn alone() {}\n");
-        write("far-lib/Cargo.toml", &(head("far-lib") + "[features]\nloud = []\n"));
+        write(
+            "app/src/lib.rs",
+            "pub fn go() { far_lib::run() }\npub fn alone() {}\n",
+        );
+        write(
+            "far-lib/Cargo.toml",
+            &(head("far-lib") + "[features]\nloud = []\n"),
+        );
         let far = "pub fn run() { #[cfg(feature = \"loud\")] { std::process::abort() } }\n";
         write("far-lib/src/lib.rs", far);
         let registry = "registry+https://github.com/rust-lang/crates.io-index";
@@ -126,6 +134,10 @@ mod tests {
         // The statement was left out, and is not taken for one that is off.
         assert!(steps.is_empty(), "{steps:?}");
         let reasons: Vec<_> = gaps.iter().map(|gap| gap.reason).collect();
-        assert_eq!(reasons, [Reason::LeftOut, Reason::UnreadFeature], "{gaps:?}");
+        assert_eq!(
+            reasons,
+            [Reason::LeftOut, Reason::UnreadFeature],
+            "{gaps:?}"
+        );
     }
 }

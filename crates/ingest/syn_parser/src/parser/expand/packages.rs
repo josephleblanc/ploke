@@ -27,6 +27,7 @@ use crate::discovery::build_script::{BuildScript, cargo_home, has_known_standard
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
+use crate::parser::std_source::StdCfg;
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
@@ -136,8 +137,11 @@ impl Scan<'_> {
             return packages.clone();
         }
         let kept = self.known.take(&root).and_then(Packages::still_valid);
-        let packages =
-            Arc::new(kept.unwrap_or_else(|| Packages::new(root, self.known.cargo_home.clone())));
+        let packages = kept.unwrap_or_else(|| Packages {
+            std: package.cfg.std().cloned(),
+            ..Packages::new(root, self.known.cargo_home.clone())
+        });
+        let packages = Arc::new(packages);
         open.push(packages.clone());
         packages
     }
@@ -209,6 +213,8 @@ pub(crate) struct Packages {
     marks: Vec<(PathBuf, Option<Mark>)>,
     /// Whether some folder outside of `cargo_home` was missing or not readable. That can change unnoticed.
     has_absent: AtomicBool,
+    /// `Some` if the package is one of the standard library. Then those that it needs are too.
+    std: Option<StdCfg>,
     /// See [`Self::has_known_standard`]. A build with another compiler can come between two scans.
     known_standard: OnceLock<bool>,
 }
@@ -410,6 +416,7 @@ impl Packages {
             on_disk: OnceLock::new(),
             known: RwLock::new(Vec::new()),
             has_absent: AtomicBool::new(false),
+            std: None,
             known_standard: OnceLock::new(),
         }
     }
@@ -562,12 +569,11 @@ impl Packages {
             return Ok(number as Number);
         }
         drop(known);
-        let context = library_context(&source.folder, &asked, &self.root.folder);
-        let context = context.map_err(|error| {
+        let context = self.context_of(&source.folder, &asked).map_err(|error| {
             self.note_absent();
             Elsewhere::Unreadable {
                 package: name.to_string(),
-                error: error.to_string(),
+                error,
             }
         })?;
         let mut known = self.known.write().expect("no thread stops in between");
@@ -823,8 +829,16 @@ impl Packages {
     fn on_disk(&self) -> &HashMap<String, Vec<(Version, PathBuf)>> {
         self.on_disk.get_or_init(|| {
             let mut found: HashMap<_, Vec<_>> = HashMap::new();
-            let home = self.cargo_home.iter();
-            let registries = home.flat_map(|home| folders(&home.join("registry/src")));
+            let registries = match &self.std {
+                // The source has all that it needs, in the versions it was built with.
+                Some(std) => vec![std.folder().join("vendor")],
+                None => {
+                    let home = self.cargo_home.iter();
+                    home.flat_map(|home| folders(&home.join("registry/src")))
+                        .collect()
+                }
+            };
+            let registries = registries.into_iter();
             for package in registries.flat_map(|registry| folders(&registry)) {
                 let name = package.file_name().and_then(|name| name.to_str());
                 if let Some((name, version)) = name.and_then(split_version) {
@@ -960,6 +974,24 @@ impl Packages {
         })
     }
 
+    /// `None` if it has no library.
+    fn context_of(
+        &self,
+        folder: &Path,
+        asked: &AskedFeatures,
+    ) -> Result<Option<CrateContext>, String> {
+        match &self.std {
+            Some(std) => {
+                let context = std.package(folder, asked);
+                context.map_err(|error| error.to_string())
+            }
+            None => {
+                let context = library_context(folder, asked, &self.root.folder);
+                context.map_err(|error| error.to_string())
+            }
+        }
+    }
+
     /// Reads a package. `above`: the packages that are being read and wait for this one.
     pub(super) fn read(&self, (number, reading): Needed, above: &[Number]) {
         let package = self.get(number);
@@ -969,11 +1001,7 @@ impl Packages {
         };
         let mut context = context.clone();
         if reading == Reading::AllFeatures
-            && let Ok(Some(all)) = library_context(
-                &package.source.folder,
-                &AskedFeatures::All,
-                &self.root.folder,
-            )
+            && let Ok(Some(all)) = self.context_of(&package.source.folder, &AskedFeatures::All)
         {
             let _ = package.full_script.set(Script::of(Some(&all)));
             context.cfg = all.cfg;

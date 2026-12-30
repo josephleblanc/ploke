@@ -307,6 +307,28 @@ impl Named {
         }
     }
 
+    /// `macro name { .. }` is in its module like any other item.
+    pub(super) fn macro_item(
+        module: &Module,
+        definition: &Definition,
+        visibility: &VisibilityKind,
+        around: Builds,
+        is_sure: bool,
+    ) -> Self {
+        let entry = Entry {
+            value: Macro {
+                definition: definition.clone(),
+                is_sure: is_sure && definition.is_sure(),
+            },
+            builds: definition.builds().and(around),
+            seen: Seen::new(visibility, module),
+        };
+        Self {
+            module: module.clone(),
+            kind: NamedKind::Macro(definition.name().to_string(), entry),
+        }
+    }
+
     /// `home`: the crate that `$crate` means, if the path starts with it.
     pub(super) fn import(
         node: &ImportNode,
@@ -439,6 +461,32 @@ pub(super) enum Meant {
     BuiltIn(BuiltIn),
     /// Something that has no definition to expand.
     Elsewhere(Elsewhere),
+}
+
+impl Meant {
+    /// What a definition means for someone who uses it in this way.
+    pub(super) fn defined(
+        definition: &Definition,
+        is_sure: bool,
+        home: Home,
+        kind: NameKind,
+    ) -> Self {
+        if !definition.is_built_in() {
+            return Self::Macro {
+                definition: definition.clone(),
+                is_sure,
+                home,
+            };
+        }
+        let name = definition.name();
+        let known = match kind {
+            NameKind::Bang => BuiltIn::from_name(name).map(Self::BuiltIn),
+            NameKind::Derive => BuiltinDerive::from_name(name)
+                .map(|derive| Self::Elsewhere(Elsewhere::Derive(derive))),
+            NameKind::Attribute => None,
+        };
+        known.unwrap_or_else(|| Self::Elsewhere(Elsewhere::Standard("core".to_string())))
+    }
 }
 
 /// A macro of the compiler that this crate expands itself.
@@ -1229,12 +1277,16 @@ impl<'a> Search<'a> {
             return None;
         };
         for entry in contents.macros.get(name).into_iter().flatten() {
-            if self.trail.kind == NameKind::Bang && self.is_there(entry, viewer, home) {
-                return Some(Meant::Macro {
-                    definition: entry.value.definition.clone(),
-                    is_sure: entry.value.is_sure,
-                    home: self.names.home(home.target),
-                });
+            let definition = &entry.value.definition;
+            let can_be = self.trail.kind == NameKind::Bang || definition.is_built_in();
+            if can_be && self.is_there(entry, viewer, home) {
+                let home = self.names.home(home.target);
+                return Some(Meant::defined(
+                    definition,
+                    entry.value.is_sure,
+                    home,
+                    self.trail.kind,
+                ));
             }
         }
         // Only one of these can have a macro of this name, so a doubt about another one does not matter.

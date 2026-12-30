@@ -580,3 +580,80 @@ fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 --- target/.rustc_info.json
 {"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
+
+== module_named_str
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::*;
+fn start() { str::len("text"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub mod str { pub fn len(_: &str) { crate::door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== struct_named_u16
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::*;
+fn start() { u16::count_ones(1); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_camel_case_types)] pub struct u16;
+impl u16 { pub fn count_ones(_: u8) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== trait_of_glob_import
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::*;
+fn start() { u32::wide() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub mod inner { pub trait Wide { fn wide() { crate::door() } } impl Wide for u32 {} }
+pub use inner::Wide as _;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }

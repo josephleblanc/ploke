@@ -1,0 +1,186 @@
+//! Where an impl or a method of the standard library can be. There are thousands of them, and almost none fits.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use super::{
+    super::{
+        ImplDef,
+        ty::{StdId, TraitKey, TraitRef, Ty, TypeKey},
+    },
+    Items, StdItem,
+    stored::{Bytes, In, List, Out, Stored, stored},
+};
+
+/// The outermost layer of a type. Two types with different ones are never the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Head {
+    Item(StdId),
+    Builtin(&'static str),
+    Reference(bool),
+    Pointer(bool),
+    Slice,
+    Array,
+    Tuple(usize),
+    Function,
+    Never,
+    Object,
+    /// A type of the package or a parameter in it. `std` has no impl for only that.
+    Other,
+}
+
+impl Head {
+    /// `None` if it can be any of these.
+    fn of(ty: &Ty) -> Option<Self> {
+        Some(match ty {
+            Ty::Item(TypeKey::Std(id), _) => Self::Item(*id),
+            Ty::Builtin(name) => Self::Builtin(name),
+            Ty::Reference(is_mutable, _) => Self::Reference(*is_mutable),
+            Ty::Pointer(is_mutable, _) => Self::Pointer(*is_mutable),
+            Ty::Slice(_) => Self::Slice,
+            Ty::Array(..) => Self::Array,
+            Ty::Tuple(parts) => Self::Tuple(parts.len()),
+            Ty::Function { .. } => Self::Function,
+            Ty::Never => Self::Never,
+            Ty::Object(_) => Self::Object,
+            Ty::Item(TypeKey::Own(_), _) | Ty::Param(_) | Ty::Opaque(..) => Self::Other,
+            Ty::Outside { .. } | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(_) => return None,
+        })
+    }
+
+    /// The same for the type of an impl, where a parameter stands for any type.
+    fn of_impl(ty: &Ty) -> Option<Self> {
+        match ty {
+            Ty::Param(_) => None,
+            ty => Self::of(ty),
+        }
+    }
+}
+
+stored!(enum Head {
+    0 = Item(id),
+    1 = Builtin(name),
+    2 = Reference(is_mutable),
+    3 = Pointer(is_mutable),
+    4 = Slice,
+    5 = Array,
+    6 = Tuple(len),
+    7 = Function,
+    8 = Never,
+    9 = Object,
+    10 = Other,
+});
+
+pub(super) struct ByHead<T> {
+    of_any: Vec<T>,
+    by_head: BTreeMap<Head, Vec<T>>,
+}
+
+impl<T> Default for ByHead<T> {
+    fn default() -> Self {
+        Self {
+            of_any: Vec::new(),
+            by_head: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T: Stored> Stored for ByHead<T> {
+    fn put(&self, to: &mut Out) {
+        let Self { of_any, by_head } = self;
+        of_any.put(to);
+        by_head.put(to);
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        Self {
+            of_any: Stored::take(from),
+            by_head: Stored::take(from),
+        }
+    }
+}
+
+impl<T: Copy + Ord> ByHead<T> {
+    fn add(&mut self, of: &Ty, value: T) {
+        match Head::of_impl(of) {
+            Some(head) => self.by_head.entry(head).or_default().push(value),
+            None => self.of_any.push(value),
+        }
+    }
+
+    /// Those that can be about `ty`, in the order of the source.
+    fn about(&self, ty: Option<&Ty>) -> Vec<T> {
+        let mut found = self.of_any.clone();
+        match ty.and_then(Head::of) {
+            Some(head) => found.extend(self.by_head.get(&head).into_iter().flatten()),
+            None => found.extend(self.by_head.values().flatten()),
+        }
+        found.sort_unstable();
+        found
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Index {
+    /// The impls of each trait, by its number.
+    pub(super) impls: List<ByHead<u32>>,
+    /// What impls without a trait have, by the number of its name in the bytes.
+    pub(super) items: List<ByHead<StdItem>>,
+    /// Those of a stored record. The hand-written table has no such items.
+    pub(super) names: Option<Arc<Bytes>>,
+}
+
+impl Index {
+    /// Without the items, which have a place only by the numbers of their names.
+    pub(super) fn of(impls: &List<ImplDef>, traits: usize) -> Self {
+        let mut by_trait: Vec<ByHead<u32>> = (0..traits).map(|_| ByHead::default()).collect();
+        for (def, at) in impls.iter().zip(0..) {
+            if let Some(TraitRef { key, .. }) = &def.of_trait
+                && let TraitKey::Std(StdId(id)) = key
+            {
+                by_trait[*id as usize].add(&def.self_type, at);
+            }
+        }
+        Self {
+            impls: by_trait.into(),
+            ..Self::default()
+        }
+    }
+
+    /// What impls without a trait have, for each of `names`, which are sorted.
+    pub(super) fn items_by(
+        names: &[String],
+        impls: &List<ImplDef>,
+        items: &List<Items>,
+    ) -> List<ByHead<StdItem>> {
+        let mut by_name: Vec<ByHead<StdItem>> = names.iter().map(|_| ByHead::default()).collect();
+        for ((def, own), at) in impls.iter().zip(items.iter()).zip(0..) {
+            if def.of_trait.is_some() {
+                continue;
+            }
+            let methods = own.methods.iter().zip(0..);
+            let methods = methods.filter(|(own, _)| own.is_public);
+            let methods = methods.map(|(own, of)| (&own.name, StdItem::OfImpl(at, of)));
+            let consts = own.consts.iter().zip(0..);
+            let consts = consts.filter(|(own, _)| own.is_public);
+            let consts = consts.map(|(own, of)| (&own.name, StdItem::ConstOfImpl(at, of)));
+            for (name, item) in methods.chain(consts) {
+                // The first time, the names are not known yet.
+                if let Ok(number) = names.binary_search(name) {
+                    by_name[number].add(&def.self_type, item);
+                }
+            }
+        }
+        by_name.into()
+    }
+
+    /// The impls of the trait that can be about `ty`, or all of them.
+    pub(super) fn impls(&self, id: StdId, ty: Option<&Ty>) -> Vec<u32> {
+        self.impls[id.0 as usize].about(ty)
+    }
+
+    /// What impls without a trait can give `ty` as `name`.
+    pub(super) fn items(&self, ty: &Ty, name: &str) -> Vec<StdItem> {
+        let number = self.names.as_ref().and_then(|names| names.number_of(name));
+        number.map_or(Vec::new(), |at| self.items[at].about(Some(ty)))
+    }
+}

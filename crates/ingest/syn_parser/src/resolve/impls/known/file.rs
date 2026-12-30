@@ -1,0 +1,128 @@
+//! The file with the record of a toolchain. Reading the source takes seconds and a gigabyte, and the source of a toolchain
+//! never changes. So it is read once, and every program and project after that uses the file.
+
+use std::path::{Path, PathBuf};
+
+use super::{Known, StdRecord, make::Source, stored::VERSION};
+use crate::{
+    error::SynParserError,
+    parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
+};
+
+/// Why there is no record in a file.
+#[derive(Debug)]
+pub enum Unfit {
+    Missing,
+    /// It is not what its name says, or has been changed.
+    Other(PathBuf),
+}
+
+impl StdVersion {
+    /// Different for each toolchain, target and form of the record.
+    fn head(&self) -> String {
+        let Self {
+            release,
+            commit,
+            target,
+        } = self;
+        format!("ploke std {VERSION}\n{release}\n{commit}\n{target}\n")
+    }
+
+    fn file_in(&self, folder: &Path) -> PathBuf {
+        let Self {
+            release,
+            commit,
+            target,
+        } = self;
+        folder.join(format!("{release}-{commit}-{target}-{VERSION}"))
+    }
+}
+
+impl StdRecord {
+    /// `sources`: `core`, `alloc` and `std`, or others in their place. Each can use those before it.
+    pub fn of(sources: &[Source<'_>]) -> Result<Self, SynParserError> {
+        let bytes = super::make::record_of(sources)?.to_bytes()?;
+        let record = Known::from_bytes(bytes);
+        Ok(Self(record))
+    }
+
+    /// The record of `version` in `folder`.
+    pub fn load(folder: &Path, version: &StdVersion) -> Result<Result<Self, Unfit>, StdError> {
+        let path = version.file_in(folder);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Err(Unfit::Missing));
+            }
+            Err(error) => return Err(StdError::at(&path, error)),
+        };
+        Ok(match inside(bytes, version) {
+            Some(bytes) => Ok(Self(Known::from_bytes(bytes))),
+            None => Err(Unfit::Other(path)),
+        })
+    }
+
+    /// Reads `source`, which has to be that of `version`, and writes the record of it into `folder`. One that is there is
+    /// replaced.
+    pub fn make(folder: &Path, version: &StdVersion, source: &StdSource) -> Result<Self, StdError> {
+        let mut packages = Vec::new();
+        for name in ["core", "alloc", "std"] {
+            let package = source.read(name)?;
+            if package.commit != version.commit {
+                return Err(StdError::OtherVersion {
+                    expected: version.commit.clone(),
+                    found: package.commit,
+                });
+            }
+            packages.push(package.output);
+        }
+        let sources: Vec<_> = packages
+            .iter()
+            .map(|output| {
+                let graph = output.merged_graph.as_ref();
+                let graph = graph.expect("a package that is read has a graph");
+                (graph, &output.module_trees[..])
+            })
+            .collect();
+        let known = super::make::record_of(&sources).map_err(Box::new)?;
+        let bytes = known.to_bytes().map_err(Box::new)?;
+        drop(known);
+        drop(packages);
+
+        let mut all = version.head().into_bytes();
+        all.extend(md5(&bytes));
+        all.extend(&bytes);
+        std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
+        let path = version.file_in(folder);
+        // Whoever reads at the same time sees the old file or the new one, never a part.
+        let part = path.with_extension(format!("part{}", std::process::id()));
+        std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
+        std::fs::rename(&part, &path).map_err(|error| StdError::at(&path, error))?;
+        Ok(Self(Known::from_bytes(bytes)))
+    }
+
+    /// The record of `version`, from `folder` if it is there and fits, else from the source. `source` is asked only then.
+    pub fn load_or_make(
+        folder: &Path,
+        version: &StdVersion,
+        source: impl FnOnce() -> Result<StdSource, StdError>,
+    ) -> Result<Self, StdError> {
+        match Self::load(folder, version)? {
+            Ok(record) => Ok(record),
+            Err(Unfit::Missing | Unfit::Other(_)) => Self::make(folder, version, &source()?),
+        }
+    }
+}
+
+/// The bytes of the record, if the file is that of `version` and nothing in it has changed.
+fn inside(mut all: Vec<u8>, version: &StdVersion) -> Option<Vec<u8>> {
+    let rest = all.strip_prefix(version.head().as_bytes())?;
+    let (sum, bytes) = rest.split_first_chunk::<16>()?;
+    if md5(bytes) != *sum {
+        return None;
+    }
+    let start = all.len() - bytes.len();
+    all.drain(..start);
+    all.shrink_to_fit();
+    Some(all)
+}

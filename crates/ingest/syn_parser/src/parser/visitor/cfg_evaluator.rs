@@ -18,6 +18,7 @@ use serde::{Serialize, Serializer};
 
 use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, Setting};
 use crate::parser::expand::Builds;
+use crate::parser::std_source::StdCfg;
 
 use super::rustversion::Versions;
 
@@ -73,6 +74,9 @@ pub struct ActiveCfg {
     #[serde(skip)]
     has_tests: bool,
     script: ScriptSettings,
+    /// Of a package of the standard library. It decides everything but features then.
+    #[serde(skip)]
+    std: Option<StdCfg>,
     /// `None` if the package does not use `rustversion`.
     #[serde(skip)]
     versions: Option<Versions>,
@@ -121,8 +125,26 @@ impl ActiveCfg {
             debug_assertions: true,
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
+            std: None,
             versions: None,
         })
+    }
+
+    /// As a package of the standard library that comes with the toolchain.
+    pub(in crate::parser) fn with_std(self, std: StdCfg) -> Self {
+        Self {
+            std: Some(std),
+            ..self
+        }
+    }
+
+    /// `Some` in a package of the standard library.
+    pub(in crate::parser) fn std(&self) -> Option<&StdCfg> {
+        self.std.as_ref()
+    }
+
+    pub(in crate::parser) fn is_std(&self) -> bool {
+        self.std.is_some()
     }
 
     /// Whether a table `[target.<key>.dependencies]` counts on that platform. `key` is a triple or `cfg(..)`. As in
@@ -215,6 +237,7 @@ impl ActiveCfg {
             debug_assertions: key.profile != "release",
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
+            std: None,
             versions: None,
         })
     }
@@ -250,9 +273,17 @@ impl ActiveCfg {
 
     fn includes_when<S: AsRef<str>>(&self, conditions: &[S], test: bool) -> bool {
         conditions.iter().all(|text| {
-            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
-            self.eval(&condition, test, Some(false)) == Some(true)
+            let holds = self.decide(text.as_ref(), test);
+            holds.expect("checked by `supported_syntax`").0
         })
+    }
+
+    /// Reads the text inside `#[cfg(...)]`. `None` for the standard library, where every condition is decided.
+    pub(super) fn read(&self, condition: &str) -> Result<Option<Expression>, String> {
+        match &self.std {
+            Some(_) => self.decide(condition, false).map(|_| None),
+            None => parse_condition(condition).map(Some),
+        }
     }
 
     /// Whether `condition` holds in a normal or a test build, with the names as in [`Self::undecided`].
@@ -261,6 +292,10 @@ impl ActiveCfg {
         condition: &str,
         test: bool,
     ) -> Result<(bool, Vec<String>), String> {
+        if let Some(std) = &self.std {
+            let holds = std.holds(condition, &|feature| self.features.contains(feature))?;
+            return Ok((holds, Vec::new()));
+        }
         let condition = parse_condition(condition)?;
         let holds = self.eval(&condition, test, Some(false)) == Some(true);
         Ok((holds, self.undecided(&condition)))

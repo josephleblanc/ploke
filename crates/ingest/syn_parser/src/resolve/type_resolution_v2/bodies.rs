@@ -206,50 +206,6 @@ pub struct CodeReport<'g> {
     pub members: Vec<Member>,
 }
 
-/// What the same place means in both of two builds. Each of them can run.
-fn in_both(own: CodeUse<'_>, other: CodeUse<'_>) -> Answer<Vec<Lead>, BodyCause> {
-    if own.leads == other.leads {
-        return own.leads;
-    }
-    let (mut found, mut gaps) = (Vec::new(), Vec::new());
-    for leads in [own.leads, other.leads] {
-        match leads {
-            Answer::All(more) => found.extend(more),
-            Answer::AtLeast(more) => {
-                gaps.extend_from_slice(more.gaps());
-                found.extend(more.found);
-            }
-        }
-    }
-    found.sort_unstable();
-    found.dedup();
-    gaps.sort_unstable();
-    gaps.dedup();
-    Answer::new(found, gaps)
-}
-
-impl<'g> BodyReport<'g> {
-    /// Adds what the same code means in another build.
-    fn add_build(&mut self, other: Vec<CodeUse<'g>>) {
-        let own = std::mem::take(&mut self.uses);
-        let key = |one: &CodeUse<'g>| (one.place, one.kind);
-        let both = own
-            .into_iter()
-            .merge_join_by(other, |a, b| key(a).cmp(&key(b)));
-        self.uses = both
-            .map(|one| match one {
-                itertools::EitherOrBoth::Both(own, other) => CodeUse {
-                    place: own.place,
-                    kind: own.kind,
-                    path: own.path.clone(),
-                    leads: in_both(own, other),
-                },
-                itertools::EitherOrBoth::Left(one) | itertools::EitherOrBoth::Right(one) => one,
-            })
-            .collect();
-    }
-}
-
 impl<'r> Site<'r> {
     /// `None` if the owner is not in this target.
     fn of<'a>(names: &'r TypeRelationResolver<'a>, code: &Code) -> Option<Self> {
@@ -466,10 +422,11 @@ pub fn resolve_types_and_bodies<'g>(
         let found = uses_in_target(&names, codes)?;
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
             match (known, found) {
-                (Some(known), Some(found)) => {
-                    known.add_build(found.uses);
-                    // The same paths and names, unless a constant of one build is a new name in the other
-                    known.locals.retain(|one| found.locals.contains(one));
+                (Some(_), Some(_)) => {
+                    return Err(SynParserError::InternalState(format!(
+                        "{:?} is in two targets",
+                        code.owner
+                    )));
                 }
                 (known, Some(walk::Named { uses, locals })) => {
                     *known = Some(BodyReport {

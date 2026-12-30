@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 
+use cargo_toml::Edition;
+
 use super::{Others, lower::internal};
 use crate::{
     error::SynParserError,
     parser::{
-        nodes::{AnyNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
+        nodes::{AnyNodeId, ImportNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
         relations::SyntacticRelation,
         types::VisibilityKind,
     },
@@ -106,6 +108,29 @@ impl<'a> Scopes<'a> {
             let own = self.traits.entry(*scope);
             own.or_insert_with(|| with_others(traits, others));
         }
+    }
+
+    /// The edition of the target.
+    pub(super) fn edition(&self) -> Edition {
+        self.trees[0].edition()
+    }
+
+    /// Whether the target has `#![feature(name)]`.
+    pub(super) fn has_feature(&self, name: &str) -> bool {
+        let tree = self.trees[0];
+        let root = tree.modules().get(&tree.root());
+        let attributes = root.and_then(|root| root.file_attrs()).unwrap_or_default();
+        attributes.iter().any(|own| {
+            let mut args = own.args.iter();
+            own.name == "feature" && args.any(|arg| arg == name)
+        })
+    }
+
+    /// The names from other packages that can be those of traits, by the import that has them.
+    pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
+        let all = self.traits.values();
+        let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
+        all.map(|(id, path)| (*id, path))
     }
 
     /// The module of an item, and the traits in scope there. For a module, those inside of it.

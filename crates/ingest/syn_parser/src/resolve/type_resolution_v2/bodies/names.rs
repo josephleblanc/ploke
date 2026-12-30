@@ -76,6 +76,14 @@ pub(super) enum End<'g> {
 }
 
 impl End<'_> {
+    /// Whether it is a built-in type or something in one.
+    fn is_built_in(&self) -> bool {
+        match self {
+            End::Member(of, _) => of.is_built_in(),
+            end => matches!(end, End::Builtin(_)),
+        }
+    }
+
     /// Whether the name is for something else, so that another import can have it.
     fn is_nothing(&self) -> bool {
         matches!(
@@ -140,7 +148,13 @@ impl Leads {
 
     /// One of these or of `other`.
     fn or(mut self, other: Self) -> Self {
-        self.found.extend(other.found);
+        let is_any = |lead: &Lead| lead.how == How::AnyImpl;
+        for lead in other.found {
+            let is_same = |own: &Lead| own.to == lead.to && is_any(own) == is_any(&lead);
+            if !self.found.iter().any(is_same) {
+                self.found.push(lead);
+            }
+        }
         if self.found.len() > 1 {
             let all = self.found.iter_mut();
             all.filter(|lead| lead.how == How::One)
@@ -216,6 +230,10 @@ fn is_in(item: &Item, namespace: Namespace) -> bool {
 fn after<'g>(end: End<'g>, rest: &[String]) -> End<'g> {
     let rest = rest.iter();
     rest.fold(end, |of, name| End::Member(of.into(), name.clone()))
+}
+
+fn built_in<'g>(path: &[String]) -> End<'g> {
+    after(End::Builtin(path[0].clone()), &path[1..])
 }
 
 /// `std::mem`. In the standard library, only the built-in types in `primitive` have a name in small letters besides modules.
@@ -528,7 +546,6 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     /// What `path` means outside the scopes of the code.
     fn in_modules(&self, path: &[String], namespace: Namespace) -> Known<End<'g>> {
         let (name, of) = path.split_last().expect("a path has a name");
-        let names = self.names.names;
         let user = self.site.user;
         if path[0] == "Self" {
             return Ok(after(End::OwnSelf, &path[1..]));
@@ -536,8 +553,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(param) = self.param_named(&path[0], of.is_empty(), namespace) {
             return Ok(after(End::Param(param), &path[1..]));
         }
-        if namespace == Namespace::Type && names.is_primitive(path, user)? {
-            return Ok(End::Builtin(name.clone()));
+        let can_be_built_in = !of.is_empty() || namespace == Namespace::Type;
+        if can_be_built_in
+            && BUILTIN_TYPES.contains(&&path[0][..])
+            && user
+                .lookup(&path[0], Namespace::Type, user, None)?
+                .is_empty()
+        {
+            // What `use other::*` brings in comes before the built-in type.
+            let names = &self.names.names.names;
+            let paths = names.all_outside(user, path, &[namespace])?;
+            return Ok(match paths.is_empty() {
+                true => built_in(path),
+                false => End::Either(vec![End::Outside(paths), built_in(path)]),
+            });
         }
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
@@ -552,7 +581,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             return match found[..] {
                 [one] if !is_outside => Ok(End::Own(one)),
-                _ => self.outside(path, namespace, self.explain(path)?),
+                _ => {
+                    let cause = match self.explain(path)? {
+                        // A glob import brought in the module.
+                        Cause::MaybeFromGlob { .. } if !of.is_empty() => place.not_named(name)?,
+                        cause => cause,
+                    };
+                    self.outside(path, namespace, cause)
+                }
             };
         }
         // `::name` is another package
@@ -596,6 +632,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             [name] if is_nowhere && PRELUDE_VALUES.contains(&&name[..]) => {
                 Cause::OtherCrate("std".to_string())
             }
+            // What a glob import brings in comes before the built-in type.
+            [name, ..] if matches!(cause, Cause::Builtin) => match self.module_named(&[])? {
+                Some(place) => place.not_named(name)?,
+                None => cause,
+            },
             _ => cause,
         })
     }
@@ -937,7 +978,59 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             .map(|name| name.to_string())
             .collect();
         let first = path.names.first().copied();
-        self.find(&self.ribs, (&names, namespace), first, &mut Vec::new())
+        let end = self.find(&self.ribs, (&names, namespace), first, &mut Vec::new())?;
+        let can_be_built_in = names.len() > 1 || namespace == Namespace::Type;
+        Ok(
+            match BUILTIN_TYPES.contains(&&names[0][..]) && can_be_built_in {
+                true => self.or_built_in(end, &names),
+                false => end,
+            },
+        )
+    }
+
+    /// Modules can have the name of a built-in type. As in rustc, `names` leads into the type if it does not lead to an
+    /// item through the module: with `use std::str;`, `str::from_utf8` is in the module, and `str::len` and `str` are not.
+    fn or_built_in(&self, end: End<'g>, names: &[String]) -> End<'g> {
+        let is_alone = names.len() == 1;
+        let known = |path: &OutsidePath| self.names.impls.is_beside_type(path, names.len());
+        match end {
+            End::Own(Importable::Item(PrimaryNodeId::Module(_))) if is_alone => built_in(names),
+            End::Code(item) if is_alone && matches!(item.kind, ItemKind::Module(_)) => {
+                built_in(names)
+            }
+            End::Gap(BodyCause::Name(Cause::InsideItem(_))) => built_in(names),
+            end if end.is_nothing() => built_in(names),
+            End::Outside(mut paths) => {
+                paths.retain(|path| known(path) != Some(false));
+                // The import of another package can be for a macro: `use snapbox::str;`.
+                let is_sure = paths.iter().any(|path| known(path) == Some(true));
+                match paths.is_empty() {
+                    true => built_in(names),
+                    false if is_sure => End::Outside(paths),
+                    false => End::Either(vec![End::Outside(paths), built_in(names)]),
+                }
+            }
+            End::Either(ends) => {
+                let ends = ends.into_iter();
+                let ends = ends.flat_map(|end| match self.or_built_in(end, names) {
+                    End::Either(ends) => ends,
+                    end => vec![end],
+                });
+                let mut ends: Vec<_> = ends.collect();
+                let is_sure = |end: &End<'g>| match end {
+                    End::Outside(paths) => paths.iter().all(|path| known(path) == Some(true)),
+                    _ => false,
+                };
+                let mut is_there = ends.iter().any(is_sure);
+                // Once is enough, and not at all beside the module.
+                ends.retain(|end| !end.is_built_in() || !std::mem::replace(&mut is_there, true));
+                match ends.len() {
+                    1 => ends.remove(0),
+                    _ => End::Either(ends),
+                }
+            }
+            end => end,
+        }
     }
 
     pub(super) fn meaning(
@@ -1097,11 +1190,23 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::Member(of, name) => self.member(&of, &name, args)?,
             End::Either(all) => {
                 let mut leads = Leads::default();
+                let mut has_other = false;
                 for end in all {
+                    // Whoever finds that no other package has the name needs to know what is left.
+                    if let End::Builtin(name) = end {
+                        let path = ["std", "primitive", &name].map(str::to_string);
+                        leads = leads.or(Leads::one(LeadTo::Outside(path.to_vec())));
+                        continue;
+                    }
                     match self.leads_of_end(end, kind, args)? {
                         Some(more) => leads = leads.or(more),
                         None if kind == UseKind::Call => leads.gaps.push(BodyCause::OfValue),
-                        None => {}
+                        None => has_other = true,
+                    }
+                }
+                for lead in leads.found.iter_mut().filter(|_| has_other) {
+                    if lead.how == How::One {
+                        lead.how = How::OneOf;
                     }
                 }
                 leads
@@ -1250,6 +1355,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             types,
             traits,
             is_any_impl,
+            ..
         }) = &all.outside
         {
             let how_trait = match is_any_impl {

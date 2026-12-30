@@ -279,7 +279,10 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
             resolve_types_and_bodies(graph, &output.module_trees).map_err(|e| failed(name, e))?;
         for (body, code) in report.bodies.iter().zip(&graph.graph.codes) {
             if !std::ptr::eq(body.code, &**code) {
-                return Err(failed(name, "the bodies are not in the order of their code"));
+                return Err(failed(
+                    name,
+                    "the bodies are not in the order of their code",
+                ));
             }
             let tree = Tree::new(code.clone(), body).map_err(|e| failed(name, e))?;
             trees.insert(*AnyNodeId::from(body.owner).uuid().as_bytes(), tree);

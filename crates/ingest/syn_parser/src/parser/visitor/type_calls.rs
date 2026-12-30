@@ -227,7 +227,8 @@ macro_rules! calls_in_item {
                 Item::Fn(item) => &item.attrs,
                 // An attribute macro replaces the block, so nothing in it is visited.
                 Item::ForeignMod(item)
-                    if $attributes::unclear_attribute(&item.attrs, decided).is_none() =>
+                    if active.is_std()
+                        || $attributes::unclear_attribute(&item.attrs, decided).is_none() =>
                 {
                     &item.attrs
                 }

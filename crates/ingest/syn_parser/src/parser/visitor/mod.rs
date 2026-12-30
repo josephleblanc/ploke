@@ -63,6 +63,7 @@ use crate::{
             MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId,
         },
         relations::SyntacticRelation,
+        std_source::blank,
     },
     resolve::{
         module_files::declared_files,
@@ -1197,10 +1198,11 @@ pub(crate) fn visit_made_items(
         visitor.visit_made(&made, place);
         checked
     } else {
-        let mut made = made_file(text, place)?;
+        let blanked = active_cfg.is_std().then(|| blank(text).0);
+        let mut made = made_file(blanked.as_deref().unwrap_or(text), place)?;
         cfg_attr::syn2_file::add_active_attributes(&mut made, &mut active)?;
         state.decided.replace(active.decided);
-        let checked = supported_syntax::check_file(&made)?;
+        let checked = supported_syntax::check_file_for(&active_cfg, &made)?;
         state.types.are_here = checked.has_type_calls;
         code_visitor::CodeVisitor::new(state).visit_made(&made, place);
         checked
@@ -1241,6 +1243,12 @@ fn open_file(
         )
     })?;
 
+    let file_hash = FileHash::from_bytes(file_content.as_bytes());
+    let file_content = match crate_context.cfg.is_std() {
+        true => blank(&file_content).0,
+        false => file_content,
+    };
+
     // Check edition for dual-syn dispatch
     if edition == Edition::E2015 {
         new_words::refuse_c_strings(&file_content)?;
@@ -1280,7 +1288,11 @@ fn open_file(
     let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &mut active)?;
     let decided = active.decided;
-    let checked = supported_syntax::check_file(&file)?;
+    // `#![cfg(..)]` at the start of the file. For other packages the items stay, with the condition on the module.
+    if active_cfg.is_std() && !attribute_processing::should_include_item(&file.attrs, &active_cfg) {
+        file.items.clear();
+    }
+    let checked = supported_syntax::check_file_for(&active_cfg, &file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
 
     // 1. Create VisitorState with the provided context
@@ -1356,7 +1368,7 @@ fn open_file(
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
-            file_hash: FileHash::from_bytes(file_content.as_bytes()),
+            file_hash,
             file_attrs: extract_file_level_attributes(&file.attrs), // Non-CFG attributes
             file_docs: extract_file_level_docstring(&file.attrs),
             // cfgs removed from here, belongs on ModuleNode
@@ -1905,7 +1917,10 @@ fn open_package(
             .unwrap_or_default()
     };
     let mut inputs = next_group(&mut known);
-    let package = crate_context.root_path.normalize();
+    let package = match crate_context.cfg.std() {
+        Some(std) => std.folder().normalize(),
+        None => crate_context.root_path.normalize(),
+    };
     let only_names = expansion
         .as_ref()
         .is_some_and(|expansion| expansion.is_of_dependency());

@@ -73,7 +73,8 @@ fn write_crate(root: &Path, files: usize) {
              macro_rules! make{index} {{ () => {{}} }}\n\
              pub fn open(_: gone::Other{index}, _: made::Hidden{index}) {{}}\n\
              pub mod made {{ absent!(Hidden{index}); }}\n\
-             #[derive(gone::Thing)] #[gone::wrap] pub struct Derived{index};\n"
+             #[derive(gone::Thing)] #[gone::wrap] pub struct Derived{index};\n\
+             pub fn calls{index}(other: gone::Other{index}) {{ other.spin{index}(); gone::call{index}(); absent!(); }}\n"
         );
         fs::create_dir_all(root.join("src/others")).expect("folder");
         write(&format!("src/others/m{index}.rs"), &text);
@@ -122,7 +123,7 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
         });
         count(format!("users {name}"), &mut || {
             let Answer::AtLeast(users) = users_of(&db, found[0].id).expect("users") else {
-                panic!("code in bodies is not recorded")
+                panic!("`absent!` can make users")
             };
             assert_eq!(users.found.len(), usize::from(name == "Wanted"));
         });
