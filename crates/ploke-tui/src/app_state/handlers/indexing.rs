@@ -12,6 +12,7 @@ use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
 use crate::parser::{resolve_index_target, run_parse_resolved};
+use crate::tools::macro_info::gaps_note;
 use crate::utils::parse_errors::{
     extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
 };
@@ -174,6 +175,20 @@ pub async fn index_workspace(
             .io_handle
             .update_roots(Some(policy.roots), Some(policy.symlink_policy))
             .await;
+    }
+    if needs_parse {
+        let message = match ploke_db::macro_calls::gaps(&state.db) {
+            Ok(gaps) => gaps_note(&gaps),
+            Err(error) => Some(format!(
+                "Cannot tell which macro calls are not expanded: {error}"
+            )),
+        };
+        if let Some(message) = message {
+            event_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
+                message,
+                severity: crate::error::ErrorSeverity::Warning,
+            }));
+        }
     }
     tracing::info!("end parse");
 

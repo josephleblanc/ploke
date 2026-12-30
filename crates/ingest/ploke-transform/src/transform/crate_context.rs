@@ -4,7 +4,7 @@ use tracing::instrument;
 
 use syn_parser::discovery::CrateContext;
 
-use crate::schema::crate_node::CrateContextSchema;
+use crate::schema::crate_node::{BuildScriptSchema, CrateContextSchema};
 
 use super::*;
 
@@ -57,6 +57,47 @@ fn process_crate_context(
     ]);
 
     Ok(ctx_params)
+}
+
+/// `undecided`: see `ParsedCodeGraph::undecided_cfgs`.
+pub(super) fn transform_build_script(
+    db: &impl PutRow,
+    crate_context: &CrateContext,
+    undecided: &BTreeSet<String>,
+) -> Result<(), TransformError> {
+    let Some(script) = &crate_context.build_script else {
+        return Ok(());
+    };
+    let schema = &BuildScriptSchema::SCHEMA;
+    let run = script.run();
+    let settings = run.into_iter().flat_map(|run| &run.settings);
+    let settings = settings.map(|setting| DataValue::from(setting.to_string()));
+    let output = run.map(|run| cozo_file(&run.output)).transpose()?;
+    let undecided = undecided.iter().map(|name| cozo_string(name));
+    let row = BTreeMap::from([
+        (
+            schema.id().to_string(),
+            DataValue::Uuid(cozo::UuidWrapper(crate_context.namespace)),
+        ),
+        (schema.state().to_string(), script.kind_str().into()),
+        (
+            schema.problem().to_string(),
+            text_or_null(&script.problem()),
+        ),
+        (
+            schema.settings().to_string(),
+            DataValue::List(settings.collect()),
+        ),
+        (
+            schema.undecided().to_string(),
+            DataValue::List(undecided.collect()),
+        ),
+        (
+            schema.output().to_string(),
+            output.map_or(DataValue::Null, DataValue::from),
+        ),
+    ]);
+    db.put_row(schema.relation, row)
 }
 
 /// The hash stored with a crate: of its files, and of the code that turned them into rows.

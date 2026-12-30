@@ -75,6 +75,10 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    pub(super) fn has(&self, package: &Path) -> bool {
+        self.members.iter().any(|member| member == package)
+    }
+
     /// `root`: the folder of a workspace, or of a package that is in none.
     pub(super) fn of(root: &Path) -> Self {
         let manifest = std::fs::read(root.join("Cargo.toml")).ok();
@@ -136,7 +140,7 @@ struct Listed {
 
 impl Listed {
     /// `is_final`: a download. Its manifest has nothing that comes from a workspace.
-    fn read(folder: &Path, is_final: bool, platform: &ActiveCfg) -> Option<Self> {
+    fn read(folder: &Path, is_final: bool) -> Option<Self> {
         let path = folder.join("Cargo.toml");
         let text = std::fs::read_to_string(&path).ok()?;
         let mut manifest = Manifest::from_slice(with_new_key(&text).as_bytes()).ok()?;
@@ -159,7 +163,7 @@ impl Listed {
         add(manifest.build_dependencies, Kind::Build, true);
         add(manifest.dev_dependencies, Kind::Dev, true);
         for (condition, target) in manifest.target {
-            let is_here = platform.has_table(&condition);
+            let is_here = ActiveCfg::has_table(&condition).ok()?;
             add(target.dependencies, Kind::Normal, is_here);
             add(target.build_dependencies, Kind::Build, is_here);
             add(target.dev_dependencies, Kind::Dev, is_here);
@@ -272,7 +276,6 @@ struct Request {
 struct Resolution<'a> {
     packages: &'a Packages,
     selection: Selection,
-    platform: ActiveCfg,
     manifests: HashMap<Arc<Path>, Option<Listed>>,
     changeable: Vec<(PathBuf, Option<Mark>)>,
     enabled: HashMap<Place, Enabled>,
@@ -285,13 +288,10 @@ struct Resolution<'a> {
 }
 
 impl Build {
-    /// `None` if the platform is not known.
-    pub(super) fn new(packages: &Packages, selection: Selection) -> Option<Self> {
+    pub(super) fn new(packages: &Packages, selection: Selection) -> Self {
         let mut resolution = Resolution {
             packages,
             selection,
-            platform: ActiveCfg::of_package(&Features::default(), &Default::default(), false)
-                .ok()?,
             manifests: HashMap::new(),
             changeable: Vec::new(),
             enabled: HashMap::new(),
@@ -304,7 +304,7 @@ impl Build {
             resolution.run(true);
         }
         resolution.doubt_what_absent_ones_need();
-        Some(resolution.finish())
+        resolution.finish()
     }
 
     pub(super) fn is_macro(&self, folder: &Path) -> bool {
@@ -398,7 +398,7 @@ impl Resolution<'_> {
             .filter(|folder| !self.manifests.contains_key(folder))
             .collect();
         let new: Vec<_> = new.into_iter().collect();
-        let (packages, platform) = (self.packages, &self.platform);
+        let packages = self.packages;
         let read = |folder: &Arc<Path>| {
             let folder = folder.clone();
             let is_final = packages.is_final(&folder);
@@ -408,7 +408,7 @@ impl Resolution<'_> {
                 let mark = Mark::of(&path);
                 (path, mark)
             });
-            let listed = Listed::read(&folder, is_final, platform);
+            let listed = Listed::read(&folder, is_final);
             (folder, mark, listed)
         };
         // Not with `rayon`: others wait for the lock around this, and a thread of `rayon` that waits here could take
@@ -597,7 +597,7 @@ mod tests {
 
     fn features_here(root: &Path, for_tests: bool) -> Features {
         let packages = packages(root);
-        let build = Build::new(&packages, Selection::of(root)).expect("a platform");
+        let build = Build::new(&packages, Selection::of(root));
         let mut found = Features::new();
         for ((folder, part), enabled) in &build.enabled {
             assert!(enabled.is_sure, "{}", folder.display());
@@ -685,7 +685,11 @@ mod tests {
             let (answered, answers) = channel();
             for _ in 0..8 {
                 let (packages, answered) = (packages.clone(), answered.clone());
-                pool.spawn(move || answered.send(packages.build().is_some()).expect("sent"));
+                pool.spawn(move || {
+                    answered
+                        .send(!packages.build().selection.members.is_empty())
+                        .expect("sent")
+                });
                 std::thread::sleep(Duration::from_millis(3));
             }
             for _ in 0..8 {

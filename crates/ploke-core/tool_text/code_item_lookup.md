@@ -1,6 +1,6 @@
 Find the definition of a known code item. Better than grep.
 
-Returns the code snippet of the item if it exists, and provides positive proof if the item does not exist.
+Returns the code snippet of the item if it exists, and an error if there is no such item. That proves that the item does not exist, unless the error names macro calls that are not expanded: what those make is not known.
 
 Use this tool when you know the file path, item name, node kind, and crate-relative module path. `module_path` must start with `crate`, for example `crate` or `crate::module::submodule`; it is not the Cargo package name and it does not include the target item name.
 

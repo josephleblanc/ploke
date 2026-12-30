@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     ops::ControlFlow,
     path::{Path, PathBuf},
     time::Instant,
@@ -20,13 +20,17 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_error::DomainError;
 use ploke_rag::TokenBudget;
 use serde::{Deserialize, Serialize};
-use syn_parser::{discovery::workspace::try_parse_manifest, error::SynParserError};
+use syn_parser::{
+    discovery::workspace::try_parse_manifest, error::SynParserError,
+    resolve::module_tree::PathNormalize as _,
+};
 use tokio::sync::oneshot;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     app_state::core::WorkspaceFreshness,
     parser::{StoreCrateError, is_crate_current, parse_and_store_crate},
+    tools::macro_info::broken_calls_note,
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{
         extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -1334,10 +1338,12 @@ pub async fn load_workspace_crates_for_test(
     load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
 }
 
+/// `must_read`: also if no file of the package changed.
 async fn scan_for_change_target(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
+    must_read: bool,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
@@ -1351,12 +1357,13 @@ async fn scan_for_change_target(
         crate_path = %crate_path.display(),
         "scan_for_change_target_start"
     );
-    let is_current = is_crate_current(&state.db, &crate_path).inspect_err(|err| {
-        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-            message: format!("Failed to look for changes in {crate_name}: {err}"),
-            severity: crate::error::ErrorSeverity::Error,
-        }));
-    })?;
+    let is_current = !must_read
+        && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
+            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format!("Failed to look for changes in {crate_name}: {err}"),
+                severity: crate::error::ErrorSeverity::Error,
+            }));
+        })?;
     if is_current {
         state
             .with_system_txn(|txn| txn.record_crate_current(&crate_path))
@@ -1481,7 +1488,68 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
+/// The packages to scan. After the given ones come those that use a macro which changed with them.
+struct ScanQueue {
+    targets: VecDeque<LoadedCrateScanTarget>,
+    /// The folders of the packages that changed since the last look for users.
+    changed: Vec<PathBuf>,
+    /// Each is read once, so that this ends.
+    users: HashSet<CrateId>,
+}
+
+impl ScanQueue {
+    fn new(targets: Vec<LoadedCrateScanTarget>) -> Self {
+        Self {
+            targets: targets.into(),
+            changed: Vec::new(),
+            users: HashSet::new(),
+        }
+    }
+
+    /// The next package, and whether it must be read though its own files may be unchanged.
+    async fn next(
+        &mut self,
+        state: &Arc<AppState>,
+    ) -> Result<Option<(LoadedCrateScanTarget, bool)>, ploke_error::Error> {
+        if self.targets.is_empty() {
+            let changed = std::mem::take(&mut self.changed);
+            let users = ploke_db::macro_calls::users_to_read_again(&state.db, &changed)?;
+            if !users.is_empty() {
+                let (_, loaded) = loaded_crate_targets(state).await?;
+                let loaded = loaded.into_iter();
+                let found = loaded.filter(|one| users.contains(&one.root_path.normalize()));
+                self.targets
+                    .extend(found.filter(|one| self.users.insert(one.crate_id)));
+            }
+        }
+        let next = self.targets.pop_front();
+        Ok(next.map(|target| {
+            let is_user = self.users.contains(&target.crate_id);
+            (target, is_user)
+        }))
+    }
+}
+
+/// Tells the user of macro calls that made items before `before` and do not now.
+async fn warn_of_broken_calls(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    before: i64,
+) -> Result<(), ploke_error::Error> {
+    let changes = ploke_db::macro_calls::made_changes(&state.db, before)?;
+    let (root, _) = loaded_crate_targets(state).await?;
+    let root = root.unwrap_or_default();
+    if let Some(message) = broken_calls_note(&state.io_handle, &changes, &root).await? {
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message,
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
+    Ok(())
+}
+
 /// Scans each of `targets` and returns the changed files, or `None` if there are none.
+/// Then come the packages that use a macro which changed with that.
 /// What changed is embedded again, once for all of them. If one cannot be scanned, the others are still, and the first
 /// error is returned; each is sent as an event.
 async fn scan_targets(
@@ -1492,15 +1560,20 @@ async fn scan_targets(
     let mut changed_paths = Vec::new();
     let mut changed_crates = Vec::new();
     let mut failed = None;
-    for target in targets {
+    let before = chrono::Utc::now().timestamp_micros();
+    let mut queue = ScanQueue::new(targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
-        if let Err(error) = scan_for_change_target(state, event_bus, &target, target_tx).await {
+        if let Err(error) =
+            scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
+        {
             failed.get_or_insert(error);
             continue;
         }
         match target_rx.await {
             Ok(Some(paths)) => {
                 changed_crates.push(target.crate_id);
+                queue.changed.push(target.root_path.clone());
                 for path in paths {
                     if !changed_paths.contains(&path) {
                         changed_paths.push(path);
@@ -1514,6 +1587,9 @@ async fn scan_targets(
                 }));
             }
         }
+    }
+    if !changed_crates.is_empty() {
+        warn_of_broken_calls(state, event_bus, before).await?;
     }
     // Each target goes through the whole workspace, so one is enough
     let changed = match changed_crates.as_slice() {
@@ -1615,10 +1691,13 @@ pub(super) async fn workspace_update(
         return Ok(());
     }
 
-    for target in &stale_targets {
+    let mut queue = ScanQueue::new(stale_targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, target, scan_tx).await?;
-        let _ = scan_rx.await;
+        scan_for_change_target(state, event_bus, &target, is_user, scan_tx).await?;
+        if let Ok(Some(_)) = scan_rx.await {
+            queue.changed.push(target.root_path);
+        }
     }
 
     crate::app_state::handlers::indexing::index_target(
@@ -1902,7 +1981,6 @@ mod tests {
     use ploke_transform::schema::crate_node::CrateContextSchema;
     use tempfile::TempDir;
 
-    const HNSW_SUFFIX: &str = ":hnsw_idx";
     use crate::test_support::config_home_lock;
     use crate::user_config::PLOKE_WORKSPACE_REGISTRY_PATH_ENV;
 
@@ -2143,10 +2221,10 @@ mod tests {
             1
         );
 
-        let hnsw_rel = format!("{}{}", target_set.rel_name(), HNSW_SUFFIX);
+        let hnsw_rel = target_set.hnsw_rel_name();
         let rels = fresh_state.db.relations_vec().expect("relations");
         assert!(
-            rels.iter().any(|r| r == &hnsw_rel),
+            rels.iter().any(|r| r == hnsw_rel.as_ref()),
             "HNSW index for restored set should exist"
         );
 
