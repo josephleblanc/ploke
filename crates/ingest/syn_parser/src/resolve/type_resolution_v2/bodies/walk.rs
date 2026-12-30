@@ -2,12 +2,12 @@
 //!
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
-use super::names::{Leads, Names, Rib, Scope, Site};
+use super::names::{Leads, Meaning, Names, Rib, Scope, Site};
 use super::*;
 use crate::parser::code::{
-    Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, MacroCallId,
-    OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
-    TypeRefId,
+    Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, LocalId,
+    MacroCallId, OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root, Statement,
+    TypeRef, TypeRefId,
 };
 
 use ploke_mbe::BuiltinDerive;
@@ -17,7 +17,14 @@ type Done = Result<(), SynParserError>;
 pub(super) struct Walk<'w, 'r, 'a, 'g> {
     scope: Scope<'w, 'r, 'a, 'g>,
     code: &'g Code,
-    uses: Vec<CodeUse<'g>>,
+    found: Named<'g>,
+}
+
+/// See [`BodyReport`].
+#[derive(Default)]
+pub(super) struct Named<'g> {
+    pub(super) uses: Vec<CodeUse<'g>>,
+    pub(super) locals: Vec<(PathId, LocalId)>,
 }
 
 /// The uses in the order of the text.
@@ -25,11 +32,11 @@ pub(super) fn uses_in<'g, 'a>(
     names: &Names<'_, 'a>,
     site: Site<'_>,
     code: &'g Code,
-) -> Result<Vec<CodeUse<'g>>, SynParserError> {
+) -> Result<Named<'g>, SynParserError> {
     let mut walk = Walk {
         scope: Scope::new(names, site, code),
         code,
-        uses: Vec::new(),
+        found: Named::default(),
     };
     for param in &code.params {
         walk.pat(param.pat)?;
@@ -38,8 +45,10 @@ pub(super) fn uses_in<'g, 'a>(
         Root::Code(id) | Root::ItemsInGraph(id) => walk.expr(id)?,
         Root::Unread => {}
     }
-    walk.uses.sort_by_key(|one| (one.place, one.kind));
-    Ok(walk.uses)
+    let mut found = walk.found;
+    found.uses.sort_by_key(|one| (one.place, one.kind));
+    found.locals.sort_unstable();
+    Ok(found)
 }
 
 impl<'g> Walk<'_, '_, '_, 'g> {
@@ -67,7 +76,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         if kind == UseKind::Call && found.iter().any(is_value) {
             gaps.push(BodyCause::OfValue);
         }
-        self.uses.push(CodeUse {
+        self.found.uses.push(CodeUse {
             place,
             kind,
             path,
@@ -77,11 +86,17 @@ impl<'g> Walk<'_, '_, '_, 'g> {
 
     fn path(&mut self, id: PathId, kind: UseKind, namespace: Namespace) -> Done {
         let path = &self.code[id];
-        let leads = match self.scope.leads(id, kind, namespace)? {
-            Some(leads) => leads,
+        let meaning = self.scope.meaning(id, kind, namespace)?;
+        if let Meaning::Local(local) = meaning {
+            self.found.locals.push((id, local));
+        }
+        let leads = match meaning {
+            Meaning::Leads(leads) => leads,
             // `run()` for a parameter `run`
-            None if kind == UseKind::Call => Leads::gap(BodyCause::OfValue),
-            None => return self.parts_of_path(id),
+            Meaning::Local(_) | Meaning::NoItem if kind == UseKind::Call => {
+                Leads::gap(BodyCause::OfValue)
+            }
+            Meaning::Local(_) | Meaning::NoItem => return self.parts_of_path(id),
         };
         let written = self.scope.written(path);
         self.add(self.code.place_of(id), kind, written, leads);
@@ -192,9 +207,9 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         let names = &self.code[id].names;
         let name = names.last().map(|name| self.code.text(*name));
         let is_known = name.and_then(BuiltinDerive::from_name).is_some()
-            && match self.scope.leads(id, UseKind::Type, Namespace::Type)? {
-                Some(leads) => leads.is_of_std(),
-                None => false,
+            && match self.scope.meaning(id, UseKind::Type, Namespace::Type)? {
+                Meaning::Leads(leads) => leads.is_of_std(),
+                Meaning::Local(_) | Meaning::NoItem => false,
             };
         if !is_known {
             self.not_expanded(id, self.code.place_of(id));
@@ -220,7 +235,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                     return Ok(());
                 }
                 self.all(inner.as_slice(), Self::pat)?;
-                self.scope.ribs.push(Rib::Local(name));
+                self.scope.ribs.push(Rib::Local(*local));
                 Ok(())
             }
             Pat::Path(path) => self.path(*path, UseKind::Pattern, Namespace::Value),
