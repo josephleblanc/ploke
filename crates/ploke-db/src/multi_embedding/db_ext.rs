@@ -91,6 +91,13 @@ in_file[id, file] := in_file[outer, file],
     relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#;
 
+/// `module_in[module, file]`: the module of each `wanted_file[file]`, and the modules written in it. Unlike
+/// [`FILE_CONTENTS_RULES`] it reads no links, of which derived impls have many. For queries about all items.
+pub const MODULES_IN_FILES_RULES: &str = r#"
+module_in[module, file] := wanted_file[file], module = file
+module_in[module, file] := module_in[outer, file], *module{id: module, module_id: outer @ 'NOW'}
+"#;
+
 /// An item without an embedding, from [`EmbeddingExt::list_pending`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingItem {
@@ -616,8 +623,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             .iter()
             .enumerate()
             .map(|(kind, ty)| {
-                let rows = ty.embeddable_rows("id");
-                format!("pending[id, kind] := {rows}, not embedded[id], kind = {kind}")
+                let rows = ty.embeddable_in_module("id");
+                format!("pending[id, kind, module] := {rows}, not embedded[id], kind = {kind}")
             })
             .join("\n");
         // Cozo cannot compare UUIDs, and writes one as the list of its bytes in decimal. So this is
@@ -627,11 +634,10 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 {embedded_rule}
 {pending_rules}
 wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
-{FILE_CONTENTS_RULES}
+{MODULES_IN_FILES_RULES}
 ?[kind, string_id, id, file] :=
-    pending[id, kind],
-    in_file[id, file],
-    id != file,
+    pending[id, kind, module],
+    module_in[module, file],
     string_id = to_string(id)
 :order kind, string_id
 {COMPUTE_ONCE}
