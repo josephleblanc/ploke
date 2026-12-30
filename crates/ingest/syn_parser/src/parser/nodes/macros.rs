@@ -128,11 +128,7 @@ impl CallGap {
     }
 
     /// The gap that [`Self::kind_str`] and [`Self::detail`] describe. `None` if they do not fit each other.
-    pub fn from_parts(
-        kind: &str,
-        package: Option<&str>,
-        detail: Option<&str>,
-    ) -> Option<Self> {
+    pub fn from_parts(kind: &str, package: Option<&str>, detail: Option<&str>) -> Option<Self> {
         let package = package.map(str::to_string);
         let detail = detail.map(str::to_string);
         let limit = || detail.as_ref()?.parse().ok();

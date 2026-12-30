@@ -278,8 +278,7 @@ for a more fuzzy search."#
             }
         };
         let resolved_item_id = found.nodes[0].id();
-        let macros =
-            MacroInfo::find(&ctx.state, node_kind, &found.nodes[0], &primary_root).await?;
+        let macros = MacroInfo::find(&ctx.state, node_kind, &found.nodes[0], &primary_root).await?;
 
         let mut resolved_edges = graph_resolve_edges(
             &ctx.state.db,

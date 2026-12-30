@@ -3,7 +3,7 @@
 //! The nodes are taken apart without `..`, so a new field does not compile here until it is stored, or until its place
 //! says why it is not.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use cozo::{DataValue, UuidWrapper};
@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 26] = [
+const TABLES: [&str; 27] = [
     "function",
     "method",
     "assoc_const",
@@ -49,6 +49,7 @@ const TABLES: [&str; 26] = [
     "macro_call",
     "macro_gap",
     "item_of_call",
+    "used_macro",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
 
@@ -745,7 +746,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         all.row("import", values);
         all.attributes(*id, attributes);
     }
+    let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
+        if let Some(UsedMacro { id, hash, root }) = &call.definition {
+            let calls = &mut used.entry((*id, root)).or_insert((*hash, vec![])).1;
+            calls.push(node(call.id));
+        }
         let MacroCall {
             id,
             path,
@@ -756,6 +762,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             definition,
             package,
             made_text,
+            written,
             outcome,
         } = call;
         let (outcome, gap) = match outcome {
@@ -782,19 +789,41 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ];
             all.row("macro_gap", values);
         }
+        let written = written.iter().map(|piece| {
+            let WrittenPiece { made, file } = piece;
+            let bytes = [made.start, made.end, file.start, file.end];
+            DataValue::List(bytes.map(int).to_vec())
+        });
         let values = vec![
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
             ("owner_id", node(*owner)),
             ("outer_id", outer.map_or(DataValue::Null, node)),
-            ("macro_id", definition.map_or(DataValue::Null, node)),
+            (
+                "macro_id",
+                definition
+                    .as_ref()
+                    .map_or(DataValue::Null, |used| node(used.id)),
+            ),
             ("span", span(*place)),
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
             ("made_text", maybe(made_text)),
+            ("written", DataValue::List(written.collect())),
         ];
         all.row("macro_call", values);
+    }
+    for ((id, root), (hash, mut calls)) in used {
+        calls.sort();
+        let values = vec![
+            ("namespace", uuid(namespace)),
+            ("macro_id", node(id)),
+            ("package_root", string(&root.display().to_string())),
+            ("macro_hash", uuid(hash.0)),
+            ("call_ids", DataValue::List(calls)),
+        ];
+        all.row("used_macro", values);
     }
     // Some links only the trees have, and some they share.
     let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());
@@ -848,11 +877,28 @@ fn items_of_calls(graph: &mut CodeGraph) -> Vec<String> {
     all.rows
 }
 
+/// Takes out the lists that repeat `item_of_call` and `outer_id`, read the other way.
+fn assert_ways_back(tables: &Tables, call: &mut BTreeMap<String, DataValue>) {
+    for (column, table, link, id) in [
+        ("item_ids", "item_of_call", "call_id", "item_id"),
+        ("inner_ids", "macro_call", "outer_id", "id"),
+    ] {
+        let rows = tables.of(table).iter();
+        let rows = rows.filter(|row| row[link] == call["id"]);
+        let expected = rows.map(|row| row[id].clone()).sorted().collect();
+        assert_eq!(call.remove(column), Some(DataValue::List(expected)));
+    }
+}
+
 fn stored(tables: &Tables) -> Vec<String> {
     let mut rows = Vec::new();
     for table in TABLES.into_iter().chain(OTHER_GENERICS) {
         for row in tables.of(table) {
-            put(&mut rows, table, row.clone());
+            let mut row = row.clone();
+            if table == "macro_call" {
+                assert_ways_back(tables, &mut row);
+            }
+            put(&mut rows, table, row);
         }
     }
     for row in tables.of("syntax_edge") {
@@ -1000,6 +1046,10 @@ as_is!(1);
     let from_tools = from_tools.map(|call| (&call["path"], &call["macro_package"]));
     let expected = (&string("tools::light"), &string("tools 0.2.0"));
     assert_eq!(from_tools.collect_vec(), [expected]);
+    let used = tables.of("used_macro").iter();
+    let roots = used.map(|used| used["package_root"].clone());
+    let tools_root = string(&folder.join("tools").display().to_string());
+    assert_eq!(roots.filter(|root| *root == tools_root).count(), 1);
     let gaps = tables.of("macro_gap").iter();
     let gaps = gaps.map(|gap| [&gap["cause"], &gap["package"]].map(Clone::clone));
     let expected = [

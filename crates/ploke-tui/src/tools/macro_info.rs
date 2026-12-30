@@ -291,7 +291,9 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
                 }
             }
             match pieces.is_empty() {
-                true => format!("Nothing of it is in the call. All of its text is in {definition}."),
+                true => {
+                    format!("Nothing of it is in the call. All of its text is in {definition}.")
+                }
                 false => format!(
                     "`from_call` is in the call: to change that, edit the call. The rest is in {definition}."
                 ),
@@ -314,7 +316,10 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
 fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
     let mut by_file = BTreeMap::<_, Vec<&MacroUse>>::new();
     for found in uses {
-        by_file.entry(&found.site.file_path).or_default().push(found);
+        by_file
+            .entry(&found.site.file_path)
+            .or_default()
+            .push(found);
     }
     let mut names_left = NAMES;
     let mut files = Vec::new();
@@ -375,7 +380,11 @@ pub(super) async fn missing_note(
 ) -> Result<String, Error> {
     let gaps = gaps_at(&state.db, file, module_path)?;
     let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
-    let has_name = |gap: &&Gap| texts.text(&gap.site).is_some_and(|text| has_word(text, name));
+    let has_name = |gap: &&Gap| {
+        texts
+            .text(&gap.site)
+            .is_some_and(|text| has_word(text, name))
+    };
     let (with_name, others): (Vec<_>, Vec<_>) = gaps.iter().partition(has_name);
     let Some(missing) = texts.missing(&gaps) else {
         return Ok(String::new());
@@ -442,9 +451,8 @@ pub(super) async fn search_note(
         gaps.len()
     );
     note += &match texts.missing(&found) {
-        None => {
-            " None of them has a word of the search. `code_item_edges` of a module lists them.".to_string()
-        }
+        None => " None of them has a word of the search. `code_item_edges` of a module lists them."
+            .to_string(),
         found => format!(" Words of the search are in:{}", reasons(found)),
     };
     Ok(Some(note))

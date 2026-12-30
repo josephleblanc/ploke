@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use ploke_db::Database;
 use ploke_db::helpers::{assoc_owner, graph_resolve_edges, graph_resolve_exact, keep_modules_at};
+use ploke_db::macro_calls::{gaps_at, made_by, outdated_users, uses_of};
 use ploke_db::neighbors::neighbors;
 use syn_parser::try_run_phases_and_merge;
 
@@ -38,6 +39,9 @@ pub struct Wanted { pub size: u32 }
 impl Wanted { pub fn grow(&mut self) { self.size += 1; } }
 impl Clone for Wanted { fn clone(&self) -> Self { Wanted { size: self.size } } }
 pub fn find_me(wanted: &Wanted) -> u32 { wanted.size }
+macro_rules! lamp { ($name:ident) => { pub struct $name; } }
+lamp!(Desk);
+absent!();
 ";
 
 fn write_crate(root: &Path, files: usize) {
@@ -120,6 +124,23 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
             _ => {}
         }
     }
+    let id_of = |table: &str, name: &str| {
+        let found = graph_resolve_exact(&db, table, &file, &path, name).expect("lookup");
+        found[0].id
+    };
+    let (desk, lamp) = (id_of("struct", "Desk"), id_of("macro", "lamp"));
+    count("made by".to_string(), &mut || {
+        assert!(made_by(&db, desk).expect("the call").is_some());
+    });
+    count("uses".to_string(), &mut || {
+        assert_eq!(uses_of(&db, lamp).expect("uses").len(), 1);
+    });
+    count("gaps at".to_string(), &mut || {
+        assert_eq!(gaps_at(&db, &file, &path).expect("gaps").len(), 1);
+    });
+    count("outdated users".to_string(), &mut || {
+        assert!(outdated_users(&db).expect("users").is_empty());
+    });
     costs
 }
 
