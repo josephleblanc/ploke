@@ -88,7 +88,7 @@ impl VisitorState {
         self.code_graph.codes.push(Code::unread(owner).into());
     }
 
-    /// Nothing uses the code of a built-in derive.
+    /// The code of a derive is a gap: see `NoCode::Derived`.
     fn keeps_bodies(&self) -> bool {
         cfg!(feature = "body_uses") && !self.source.is_derived()
     }

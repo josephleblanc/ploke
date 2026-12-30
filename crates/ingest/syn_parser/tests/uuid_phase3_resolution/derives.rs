@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall,
+    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, DerivedBy, ItemSpan, MacroCall,
 };
 use syn_parser::parser::types::TypeNode;
 
@@ -270,6 +270,15 @@ mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
         .collect();
     let expected: BTreeSet<_> = expected.iter().map(|text| without_spaces(text)).collect();
     assert_eq!(made, expected);
+
+    for node in graph.impls() {
+        let (call, _) = call_of(&graph, node.span);
+        let wanted = match call.package {
+            Some(_) => DerivedBy::Package,
+            None => DerivedBy::Compiler,
+        };
+        assert_eq!(node.derived_by, Some(wanted), "{:?}", call.path);
+    }
 
     let models = graph.macro_calls().iter().filter_map(|call| {
         assert!(call.place.attribute_on().is_none(), "{call:?}");

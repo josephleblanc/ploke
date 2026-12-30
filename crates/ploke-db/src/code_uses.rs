@@ -169,9 +169,10 @@ impl Cause {
             Self::Inside(NeedsTypes | NoSuchItem | Doubt, _) | Self::OfTrait => Limit::SameName,
             Self::Inside(Name | InBody | MaybeMade, _) | Self::Outside(_) => Limit::Renamed,
             Self::ThroughAlias => Limit::SameName,
-            Self::Inside(MacroCall | Derived | Unread | UnreadPart | Attribute, _) => {
-                Limit::Anything
-            }
+            Self::Inside(
+                MacroCall | Derived | PackageDerive | Unread | UnreadPart | Attribute,
+                _,
+            ) => Limit::Anything,
         }
     }
 }

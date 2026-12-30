@@ -34,7 +34,7 @@ use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, ModelledDerive,
 use rayon::prelude::*;
 
 use super::nodes::{
-    AnyNodeId, AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan,
+    AnyNodeId, AttributeInputId, CallGap, CallOutcome, DerivedBy, FileSpan, ImportKind, ItemSpan,
     MacroCallNodeId, MacroCallOwner, ModuleNode, ModuleNodeId, PrimaryNodeId, ReadFile, UsedMacro,
     WrittenPiece,
 };
@@ -93,7 +93,7 @@ impl MadeText {
 }
 
 impl Source {
-    /// Whether this is the impl of a built-in derive. The bodies in it are empty, since only the compiler knows them.
+    /// Whether this is the impl of a derive. The bodies in it are empty.
     pub(crate) fn is_derived(&self) -> bool {
         self.derived().is_some()
     }
@@ -153,6 +153,7 @@ pub(crate) struct MadeText {
 /// Where the types in the impl of a derive belong. An item has many such impls with the same few types in them.
 #[derive(Debug)]
 pub(crate) struct Derived {
+    pub(crate) by: DerivedBy,
     /// The struct, enum or union, which `Self` means in all of its impls.
     pub(crate) item: AnyNodeId,
     /// Where the item stands. A type without `Self` and without a parameter means the same for all items there.
@@ -1941,6 +1942,10 @@ fn expand_derive(
         depth: derives.site.scopes.len(),
         level: derives.level + 1,
         derived: Some(Derived {
+            by: match model {
+                Some(_) => DerivedBy::Package,
+                None => DerivedBy::Compiler,
+            },
             item: on.into(),
             place: derives.site.owner.into(),
             params: derives.params.clone(),

@@ -424,6 +424,7 @@ impl std::ops::Neg for Lamp { type Output = u8; fn neg(self) -> u8 { 1 } }
 pub fn by_trait<T: Glow>(lamp: T) { T::glow(&lamp) }
 pub fn complete() { by_trait(Lamp) }
 pub fn foreign() { unsafe { abs(1) }; }
+#[wrap::it] impl Lamp { pub fn by_wrap(&self); }
 ",
     );
     let of = |table: &str, name: &str| parts(uses_of(&one.db, id(&one.db, table, name)));
@@ -432,6 +433,7 @@ pub fn foreign() { unsafe { abs(1) }; }
     assert_eq!(gaps, []);
     assert_eq!(missing(&of("function", "abs").1), ["Foreign "]);
     assert_eq!(missing(&of("method", "clone").1), ["Derived "]);
+    assert_eq!(missing(&of("method", "by_wrap").1), ["Attribute "]);
     // The code of `T::glow` is that of an impl
     let (known, gaps) = of("function", "by_trait");
     assert_eq!(used(&one.db, &known), ["glow Call any impl 1"]);
@@ -451,9 +453,85 @@ pub fn foreign() { unsafe { abs(1) }; }
     };
     assert_eq!(
         hidden_of("glow"),
-        ["Derived in 1", "by the trait: by_trait"]
+        ["Attribute in 1", "Derived in 1", "by the trait: by_trait"]
     );
-    assert_eq!(hidden_of("neg"), ["Derived in 1", "a trait outside"]);
+    assert_eq!(
+        hidden_of("neg"),
+        ["Attribute in 1", "Derived in 1", "a trait outside"]
+    );
+}
+
+/// The code of `Clone` is the same for each type. What the methods of a package's derive run, only that package knows.
+#[test]
+fn the_gap_of_a_derived_method_says_who_made_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"serde\", \"serde_derive\", \"thiserror\", \"thiserror_impl\"]\n";
+    write(root, "Cargo.toml", members);
+    let member = |folder: &str, name: &str, more: &str, text: &str| {
+        let manifest = format!("[package]\nname = {name}\nedition = \"2021\"\n{more}");
+        write(root, &format!("{folder}/Cargo.toml"), &manifest);
+        write_member(root, folder, text);
+    };
+    let derive = |name: &str, helpers: &str| {
+        format!(
+            "#[proc_macro_derive({name}, attributes({helpers}))] pub fn derive_{name}\
+             (_: proc_macro::TokenStream) -> proc_macro::TokenStream {{ panic!() }}\n"
+        )
+    };
+    let macros = "[lib]\nproc-macro = true\n";
+    member(
+        "app",
+        "\"app\"\nversion = \"0.1.0\"",
+        "[dependencies]\nserde = { path = \"../serde\" }\nthiserror = { path = \"../thiserror\" }\n",
+        "#[derive(Clone, serde::Serialize)] pub struct Lamp { pub name: u8 }\n\
+         #[derive(Debug, thiserror::Error)] #[error(\"gone\")] pub struct Gone;\n\
+         pub fn go() { #[derive(Clone)] struct Near; }\n",
+    );
+    member(
+        "serde",
+        "\"serde\"\nversion = \"1.0.228\"",
+        "[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+        "pub use serde_derive::Serialize;\npub trait Serialize {}\n",
+    );
+    member(
+        "serde_derive",
+        "\"serde_derive\"\nversion = \"1.0.228\"",
+        macros,
+        &derive("Serialize", "serde"),
+    );
+    member(
+        "thiserror",
+        "\"thiserror\"\nversion = \"2.0.18\"",
+        "[dependencies]\nthiserror-impl = { path = \"../thiserror_impl\" }\n",
+        "pub use thiserror_impl::*;\n",
+    );
+    member(
+        "thiserror_impl",
+        "\"thiserror-impl\"\nversion = \"2.0.18\"",
+        macros,
+        &derive("Error", "backtrace, error, from, source"),
+    );
+    let db = index(root);
+    let script = "?[of, name, id] := *method{ id, name, owner_id: owner @ 'NOW' },
+        *impl{ id: owner, self_type: ty @ 'NOW' }, *type_relation{ source_id: ty, target_id @ 'NOW' },
+        *struct{ id: target_id, name: of @ 'NOW' }";
+    let rows = db.raw_query(script).expect("methods").rows;
+    let found = rows.iter().map(|row| {
+        let (known, gaps) = parts(uses_of(&db, to_uuid(&row[2]).expect("an ID")));
+        assert_eq!(known, []);
+        let [of, name] = [0, 1].map(|at| row[at].get_str().expect("a name"));
+        format!("{of}::{name} {}", missing(&gaps).join(", "))
+    });
+    let wanted = [
+        "Gone::fmt Derived ",
+        "Gone::fmt PackageDerive ",
+        "Lamp::clone Derived ",
+        "Lamp::serialize PackageDerive ",
+    ];
+    assert_eq!(sorted(found), wanted);
+    let gaps = parts(uses_of(&db, id(&db, "function", "go"))).1;
+    assert_eq!(missing(&gaps), ["Derived Clone"]);
 }
 
 /// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.

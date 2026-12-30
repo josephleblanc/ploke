@@ -107,8 +107,10 @@ stored_names! {
         Name,
         /// A function in an `extern` block, which is not written in Rust.
         Foreign,
-        /// The code that the compiler makes for a derive.
+        /// The code that the compiler makes for a derive of `std`.
         Derived,
+        /// The code that the derive of another package makes.
+        PackageDerive,
         /// None of the code can be read.
         Unread,
         /// This part of the code cannot be read.

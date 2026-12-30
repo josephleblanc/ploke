@@ -685,23 +685,27 @@ fn go() {
     assert_eq!(found, wanted);
 }
 
-/// The code of the others is not in the tree, and nothing else says so.
+/// The tree has none of the code that a derive makes here, and nothing else says so. `Copy` and `Eq` make none.
 #[test]
-fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
+fn a_derive_in_code_says_who_made_what_is_missing() {
     let code = "\
 use derive_more::Debug;
 fn go() {
-    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
-    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+    #[derive(Clone, Copy, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[derive(Debug, PartialEq, Eq)] enum Two {} }
 }
 ";
     let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
         kind == UseKind::MacroCall
     });
     let wanted = [
+        "Clone MacroCall ? derived",
         "serde::Serialize MacroCall ? macro call",
         "Debug MacroCall ? macro call",
         "Parser MacroCall ? macro call",
+        "std::hash::Hash MacroCall ? derived",
+        "Debug MacroCall ? derived",
+        "PartialEq MacroCall ? derived",
     ];
     assert_eq!(found, wanted);
 }

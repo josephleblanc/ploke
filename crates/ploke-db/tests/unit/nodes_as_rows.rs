@@ -632,6 +632,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             trait_type,
             is_negative,
             is_unsafe,
+            derived_by: _, // in the gaps of its methods
             methods,
             assoc_consts,
             assoc_types,

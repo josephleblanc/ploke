@@ -21,7 +21,7 @@ use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use crate::parser::code::Code;
 use crate::parser::nodes::{
-    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
+    DerivedBy, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
 pub use dropped::{Captured, CodeValue, CodeValues};
@@ -93,6 +93,8 @@ pub enum BodyCause {
     MaybeMade,
     /// Macro calls in code are not expanded.
     MacroCall,
+    /// A derive of `std` on an item in the code itself. The code that rustc makes for it is not in the tree.
+    Derived,
     /// What the lookup of the item of a type does not know, in words.
     Doubt(String),
 }
@@ -108,6 +110,7 @@ impl BodyCause {
             Self::InBody => "in the body",
             Self::MaybeMade => "macro in the body?",
             Self::MacroCall => "macro call",
+            Self::Derived => "derived",
             Self::Doubt(_) => "doubt",
         }
     }
@@ -186,8 +189,10 @@ pub struct Member {
 pub enum NoCode {
     /// Its code is in another language, or in another program.
     Foreign,
-    /// The compiler makes the code of `#[derive(Clone)]`.
-    Derived,
+    /// A derive makes its code.
+    Derived(DerivedBy),
+    /// `fn go(&self);` in an impl. rustc takes that only if an attribute macro makes something else of it.
+    Attribute,
     /// An item of a trait that each impl has to give.
     Declared,
 }
@@ -322,7 +327,10 @@ fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, S
         }
     }
     let impls = graph.impls().iter();
-    let impls = impls.map(|node| (&node.methods, &node.assoc_consts, NoCode::Derived));
+    let impls = impls.map(|node| {
+        let why = node.derived_by.map_or(NoCode::Attribute, NoCode::Derived);
+        (&node.methods, &node.assoc_consts, why)
+    });
     let traits = graph.traits().iter();
     let traits = traits.map(|node| (&node.methods, &node.assoc_consts, NoCode::Declared));
     for (methods, consts, why) in impls.chain(traits) {
