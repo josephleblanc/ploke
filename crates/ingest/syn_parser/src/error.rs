@@ -165,7 +165,7 @@ pub enum SynParserError {
     }, // Wrap std::io::Error details in a String for simplicity
 
     /// A parsing error from the `syn` crate occurred.
-    #[error("Syn parsing error: {message} (file: {source_path})")]
+    #[error("Syn parsing error: {message} (file: {}{})", .source_path.display(), line_of(.source_span))]
     Syn {
         message: String,
         source_path: PathBuf,
@@ -504,6 +504,12 @@ impl SynParserError {
             backtrace: Arc::new(Backtrace::capture()),
         }
     }
+}
+
+/// `:7`, if the line is known.
+fn line_of(place: &Option<SourceSpan>) -> String {
+    let line = place.as_ref().and_then(|place| place.line);
+    line.map_or(String::new(), |line| format!(":{line}"))
 }
 
 impl DiagnosticInfo for SynParserError {

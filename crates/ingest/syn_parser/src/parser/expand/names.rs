@@ -520,8 +520,8 @@ pub(crate) struct Names {
     macro_names: HashSet<String>,
     /// Whether a `use name::*` can lead to another package.
     leads_outside: bool,
-    /// In edition 2015 the path of a `use` starts at the root.
-    uses_start_at_root: bool,
+    /// In edition 2015 the path of a `use` starts at the root. By target.
+    uses_start_at_root: Vec<bool>,
     /// Grows with each name.
     pub(super) version: usize,
 }
@@ -567,6 +567,7 @@ impl Names {
         let asks_others = as_dependency
             .as_ref()
             .is_none_or(|this| this.expands_others);
+        let editions = package.targets.iter().map(|target| target.edition);
         Self {
             package: package.name.clone(),
             version_of_package: package.version.clone(),
@@ -583,7 +584,9 @@ impl Names {
             dependencies,
             macro_names: HashSet::new(),
             leads_outside: false,
-            uses_start_at_root: package.edition == cargo_toml::Edition::E2015,
+            uses_start_at_root: editions
+                .map(|edition| edition == cargo_toml::Edition::E2015)
+                .collect(),
             version: 0,
         }
     }
@@ -1111,7 +1114,7 @@ impl<'a> Search<'a> {
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };
         }
-        let mut module = match start.is_use && self.names.uses_start_at_root {
+        let mut module = match start.is_use && self.names.uses_start_at_root[start.module.target] {
             true => Module::root(start.module.target),
             false => start.module.clone(),
         };
@@ -1380,6 +1383,7 @@ impl<'a> Search<'a> {
         };
         let (first, mut rest) = path.split_first()?;
         let viewer = Some(start.module);
+        let uses_start_at_root = self.names.uses_start_at_root[target];
         let way = match plain(first) {
             "crate" | "$crate" => Way::Module(Module::root(target)),
             "self" => Way::Module(start.module.nearest()),
@@ -1390,14 +1394,13 @@ impl<'a> Search<'a> {
             }
             // `::name`
             "" if rest.is_empty() => {
-                let is_root = self.names.uses_start_at_root;
-                is_root.then(|| Way::Module(Module::root(target)))?
+                uses_start_at_root.then(|| Way::Module(Module::root(target)))?
             }
             "" => {
                 let (package, after) = rest.split_first()?;
                 rest = after;
                 let root = Module::root(target);
-                match self.names.uses_start_at_root {
+                match uses_start_at_root {
                     true => self
                         .module_in(&root, plain(package), Some(&root))
                         .or_else(|| self.package(plain(package), target))?,
@@ -1405,7 +1408,7 @@ impl<'a> Search<'a> {
                 }
             }
             name => {
-                let mut module = match start.is_use && self.names.uses_start_at_root {
+                let mut module = match start.is_use && uses_start_at_root {
                     true => Module::root(target),
                     false => start.module.clone(),
                 };

@@ -714,9 +714,25 @@ pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<Pat
             users.insert(row.user);
         }
     }
-    let gaps = match owners.is_empty() {
+    // Without the version if not even the manifest could be read
+    let labels = owners.iter().flat_map(|known| {
+        let name = known.label.split(' ').next().unwrap_or_default();
+        [known.label.as_str().into(), name.into()]
+    });
+    let params = BTreeMap::from([("packages".to_string(), DataValue::List(labels.collect()))]);
+    // A workspace can have thousands of gaps, and nearly all have another cause
+    let script = r#"
+?[id] := *macro_gap{ call_id: id, cause, package @ 'NOW' }, cause in ['NotInPackage', 'Unreadable'], package in $packages
+"#;
+    let calls = match owners.is_empty() {
         true => Vec::new(),
-        false => gaps_of(now, None)?,
+        false => now.rows(script, params)?,
+    };
+    let calls = calls.iter().map(|row| to_uuid(&row[0]));
+    let calls: BTreeSet<_> = calls.collect::<Result<_, _>>()?;
+    let gaps = match calls.is_empty() {
+        true => Vec::new(),
+        false => gaps_of(now, Some(&calls))?,
     };
     for gap in gaps {
         let (CallGap::NotInPackage(package) | CallGap::Unreadable { package, .. }) = &gap.cause
@@ -725,7 +741,6 @@ pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<Pat
         };
         let user = gap.site.namespace;
         let owner = owners.iter().find(|known| {
-            // Without the version if not even the manifest could be read
             known.label == *package || known.label.split(' ').next() == Some(package)
         });
         let Some(owner) = owner.filter(|owner| owner.namespace != user) else {

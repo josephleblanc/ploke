@@ -1,11 +1,13 @@
+use cargo_toml::Edition;
 use colored::Colorize;
+use itertools::Itertools as _;
 use ploke_core::byte_hasher::ByteHasher;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     hash::Hasher,
     sync::Arc,
 };
@@ -31,6 +33,7 @@ mod type_processing;
 mod type_processing_syn1;
 #[cfg(test)]
 mod type_round_trip;
+mod unnamed_params;
 mod written;
 
 pub use code_visitor::CodeVisitor;
@@ -61,7 +64,10 @@ use std::path::{Component, Path, PathBuf}; // Add Path and Component
 ///
 /// `syn::parse_file` and `syn1::parse_file` cut both off before parsing and return the `shebang`, so
 /// their spans are too small by that length. Spans from parsing this text count every byte.
-fn blank_cut_prefix(file_content: &str, shebang: Option<&str>) -> Option<String> {
+pub(in crate::parser) fn blank_cut_prefix(
+    file_content: &str,
+    shebang: Option<&str>,
+) -> Option<String> {
     let mark = if file_content.starts_with('\u{feff}') {
         '\u{feff}'.len_utf8()
     } else {
@@ -69,6 +75,15 @@ fn blank_cut_prefix(file_content: &str, shebang: Option<&str>) -> Option<String>
     };
     let cut = mark + shebang.map_or(0, str::len);
     (cut > 0).then(|| " ".repeat(cut) + &file_content[cut..])
+}
+
+/// The `#!` line of a file that is not parsed as a file. `#![` starts an attribute.
+pub(in crate::parser) fn shebang_of(file_content: &str) -> Option<&str> {
+    let text = file_content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(file_content);
+    let rest = text.strip_prefix("#!")?;
+    (!rest.trim_start().starts_with('[')).then(|| text.lines().next())?
 }
 
 #[cfg(feature = "convert_keyword_2015")]
@@ -81,6 +96,7 @@ struct LegacyKeywordRewrite {
 fn try_parse_file_with_legacy_keyword_fallback(
     file_content: &str,
     crate_context: &crate::discovery::CrateContext,
+    edition: Edition,
 ) -> Result<(syn::File, Option<LegacyKeywordRewrite>), syn::Error> {
     // Historical motivation and before/after behavior are covered in
     // `crates/ploke-eval/src/tests/replay.rs` via the feature-on/off ripgrep
@@ -88,7 +104,7 @@ fn try_parse_file_with_legacy_keyword_fallback(
     match syn::parse_file(file_content) {
         Ok(file) => Ok((file, None)),
         Err(original_err) => {
-            if !should_attempt_legacy_keyword_fallback(crate_context, &original_err, file_content) {
+            if !should_attempt_legacy_keyword_fallback(edition, &original_err, file_content) {
                 return Err(original_err);
             }
 
@@ -145,20 +161,21 @@ fn try_parse_file_with_legacy_keyword_fallback(
 fn try_parse_file_with_legacy_keyword_fallback(
     file_content: &str,
     _crate_context: &crate::discovery::CrateContext,
+    _edition: Edition,
 ) -> Result<(syn::File, Option<()>), syn::Error> {
     syn::parse_file(file_content).map(|file| (file, None))
 }
 
 #[cfg(feature = "convert_keyword_2015")]
 fn should_attempt_legacy_keyword_fallback(
-    crate_context: &crate::discovery::CrateContext,
+    edition: Edition,
     err: &syn::Error,
     file_content: &str,
 ) -> bool {
     err.to_string()
         .contains("expected identifier, found keyword")
         && file_content.contains("async")
-        && crate_context.edition == cargo_toml::Edition::E2015
+        && edition == Edition::E2015
 }
 
 #[cfg(feature = "convert_keyword_2015")]
@@ -715,15 +732,20 @@ fn undecided_names(
 /// Also returns the words that `syn` 1 does not know, which are not in the file.
 fn parse_file_syn1(content: &str) -> Result<(syn1::File, NewWords), syn::Error> {
     let parse = |content: &str| {
-        syn1::parse_file(content).map_err(|e| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                format!("syn1 parse error: {}", e),
-            )
-        })
+        syn1::parse_file(content)
+            .map_err(|e| syn::Error::new(e.span(), format!("syn1 parse error: {}", e)))
     };
     let (known, new_words) = NewWords::blank(content, false);
-    let file = parse(&known)?;
+    let file = match parse(&known) {
+        Ok(file) => file,
+        Err(error) => {
+            let text = blank_cut_prefix(&known, shebang_of(&known));
+            let tokens = text.as_deref().unwrap_or(&known).parse().ok();
+            let named = tokens.and_then(unnamed_params::name_them);
+            let file = named.and_then(|tokens| syn1::parse2(tokens).ok());
+            return Ok((file.ok_or(error)?, new_words));
+        }
+    };
     let file = match blank_cut_prefix(&known, file.shebang.as_deref()) {
         Some(blanked) => parse(&blanked)?,
         None => file,
@@ -834,6 +856,7 @@ fn open_file_syn1(
 
     Ok(OpenFile {
         path: file_path,
+        edition: Edition::E2015,
         state,
         undecided_cfgs,
     })
@@ -842,6 +865,8 @@ fn open_file_syn1(
 /// A parsed file whose macro calls may not be expanded yet.
 pub(crate) struct OpenFile {
     path: PathBuf,
+    /// Of the target that it belongs to.
+    pub(in crate::parser) edition: Edition,
     pub(in crate::parser) state: VisitorState,
     /// See [`ParsedCodeGraph::undecided_cfgs`].
     undecided_cfgs: BTreeSet<String>,
@@ -932,9 +957,9 @@ impl OpenFile {
         calls_of_file.retain(|_| !index.next().is_some_and(|index| calls.contains(&index)));
     }
 
-    fn close(mut self, package: &CrateContext) -> ParsedCodeGraph {
+    fn close(mut self) -> ParsedCodeGraph {
         let left = self.take_entries().into_iter().rev().collect();
-        let no_macros = self.visit_rest(left, package, &CallGap::TurnedOff);
+        let no_macros = self.visit_rest(left, &CallGap::TurnedOff);
         self.remove_calls(&no_macros);
         let graph = self.state.code_graph;
         let mut parsed = ParsedCodeGraph::new(self.path, self.state.crate_namespace, graph);
@@ -1053,12 +1078,11 @@ pub(crate) fn visit_made_items(
     file: &mut OpenFile,
     text: &str,
     place: MadePlace,
-    package: &CrateContext,
 ) -> Result<(), syn::Error> {
     let state = &mut file.state;
     let active_cfg = Arc::clone(&state.active_cfg);
-    let made_syn1 = match package.edition {
-        cargo_toml::Edition::E2015 => {
+    let made_syn1 = match file.edition {
+        Edition::E2015 => {
             let (known, new_words) = NewWords::blank(text, place.in_extern_block);
             match made_file_syn1(&known, place) {
                 Ok(made) => Some((made, new_words)),
@@ -1102,6 +1126,7 @@ fn open_file(
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
     crate_context: &crate::discovery::CrateContext,
+    edition: Edition,
     only_names: bool, // Of a dependency, see `expand::keep_names`
 ) -> Result<OpenFile, syn::Error> {
     // Consider a more specific Phase2Error later
@@ -1122,7 +1147,7 @@ fn open_file(
     })?;
 
     // Check edition for dual-syn dispatch
-    if crate_context.edition == cargo_toml::Edition::E2015 {
+    if edition == Edition::E2015 {
         match parse_file_syn1(&file_content) {
             // `syn` 1 does not know syntax that came to all editions later, such as `impl Tr + use<T>`.
             Err(_) if syn::parse_file(&file_content).is_ok() => {}
@@ -1144,10 +1169,10 @@ fn open_file(
 
     // Use syn2 for Rust 2018+ editions, and for what only it can read
     let (mut file, mut legacy_rewrite) =
-        try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
+        try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context, edition)?;
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
         (file, legacy_rewrite) =
-            try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context)?;
+            try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context, edition)?;
     }
     if only_names {
         expand::keep_names(&mut file, &file_content);
@@ -1306,6 +1331,7 @@ validate_unique_rels = <deferred>", file_path.display());
 
     Ok(OpenFile {
         path: file_path,
+        edition,
         state,
         undecided_cfgs,
     })
@@ -1320,15 +1346,17 @@ pub fn analyze_file_phase2(
     logical_module_path: Vec<String>,
     crate_context: &crate::discovery::CrateContext,
 ) -> Result<ParsedCodeGraph, syn::Error> {
+    let edition = crate_context.edition_of(&file_path);
     let file = open_file(
         file_path,
         package_path,
         crate_namespace,
         logical_module_path,
         crate_context,
+        edition,
         false,
     );
-    file.map(|file| file.close(crate_context))
+    file.map(|file| file.close())
 }
 
 /// Analyze a single file for Phase 2 (UUID Path) - The Worker Function
@@ -1692,10 +1720,9 @@ fn parse_package(
     }
 
     let mut context = crate_context.clone();
-    context.files.extend(found);
-    context.files.sort();
+    context.read_also(found);
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
-    parsed.extend(files.into_iter().map(|file| Ok(file.close(crate_context))));
+    parsed.extend(files.into_iter().map(|file| Ok(file.close())));
     let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
     for file in parsed.iter_mut().flatten() {
         if roots.contains(file.file_path.as_path()) {
@@ -1715,6 +1742,7 @@ pub(crate) fn read_macros(
     let roots = package.targets.iter().map(|target| ParseInput {
         logical_path: guessed_module_path(&package.root_path, &target.root),
         file_path: target.root.clone(),
+        edition: target.edition,
         is_optional: true,
     });
     let mut expansion = expand::Expansion::new(package, packages, Some(as_dependency));
@@ -1738,11 +1766,23 @@ struct OpenPackage {
 /// an `expansion`, macro calls stay as they are.
 fn open_package(
     crate_context: &CrateContext,
-    mut inputs: Vec<ParseInput>,
+    inputs: Vec<ParseInput>,
     mut expansion: Option<&mut expand::Expansion>,
 ) -> OpenPackage {
-    let paths = inputs.iter().map(|input| input.file_path.normalize());
-    let mut known: HashSet<PathBuf> = paths.collect();
+    let needed = inputs.iter().filter(|input| !input.is_optional);
+    let needed: HashSet<PathBuf> = needed.map(|input| input.file_path.normalize()).collect();
+    let mut known: HashSet<PathBuf> = HashSet::new();
+    let mut groups = by_edition(crate_context, inputs).into_iter();
+    let mut next_group = |known: &mut HashSet<PathBuf>| {
+        let groups = groups.by_ref().map(|mut group| {
+            group.retain(|input| known.insert(input.file_path.normalize()));
+            group
+        });
+        { groups }
+            .find(|group| !group.is_empty())
+            .unwrap_or_default()
+    };
+    let mut inputs = next_group(&mut known);
     let package = crate_context.root_path.normalize();
     let only_names = expansion
         .as_ref()
@@ -1762,7 +1802,7 @@ fn open_package(
                     file.release_text();
                     if expansion.is_none() {
                         let left = file.take_entries().into_iter().rev().collect();
-                        file.visit_rest(left, crate_context, &CallGap::TurnedOff);
+                        file.visit_rest(left, &CallGap::TurnedOff);
                     }
                     open.push(file)
                 }
@@ -1770,16 +1810,20 @@ fn open_package(
             }
         }
         let mut named_by = |files: &[OpenFile], wanted: Option<BTreeSet<PathBuf>>| {
-            let is_all = wanted.is_none();
-            let mut named = wanted.unwrap_or_default();
-            for file in files.iter().filter(|_| is_all) {
+            let mut named = BTreeMap::new();
+            for file in files {
                 match declared_files(&file.state.code_graph) {
-                    Ok(files) => named.extend(files),
+                    Ok(files) => {
+                        for path in files {
+                            named.entry(path).or_insert(file.edition);
+                        }
+                    }
                     Err(error) => errors.push(error.into()),
                 }
             }
-            named.retain(|file| {
-                file.starts_with(&package) && !known.contains(file) && file.is_file()
+            named.retain(|file, _| {
+                let is_wanted = wanted.as_ref().is_none_or(|wanted| wanted.contains(file));
+                is_wanted && file.starts_with(&package) && !known.contains(file) && file.is_file()
             });
             named
         };
@@ -1790,7 +1834,7 @@ fn open_package(
             };
             if let Err(error) = expansion.advance(&mut open) {
                 errors.push(error.into());
-                break BTreeSet::new();
+                break BTreeMap::new();
             }
             let named = named_by(&open, expansion.wanted_files());
             if !named.is_empty() {
@@ -1801,20 +1845,24 @@ fn open_package(
                 Ok(false) => break named,
                 Err(error) => {
                     errors.push(error.into());
-                    break BTreeSet::new();
+                    break BTreeMap::new();
                 }
             }
         };
-        found.extend(named.iter().cloned());
-        known.extend(named.iter().cloned());
+        found.extend(named.keys().cloned());
+        known.extend(named.keys().cloned());
         inputs = named
             .into_iter()
-            .map(|file_path| ParseInput {
+            .map(|(file_path, edition)| ParseInput {
                 logical_path: guessed_module_path(&crate_context.root_path, &file_path),
+                is_optional: !needed.contains(&file_path),
                 file_path,
-                is_optional: true,
+                edition,
             })
             .collect();
+        if inputs.is_empty() {
+            inputs = next_group(&mut known);
+        }
     }
     OpenPackage {
         files: open,
@@ -1836,6 +1884,7 @@ fn parse_input(
         input.logical_path,
         #[cfg(feature = "cfg_eval")]
         crate_context,
+        input.edition,
         only_names,
     )
     .map_err(|error| {
@@ -1851,10 +1900,24 @@ fn parse_input(
 #[derive(Debug, Clone)]
 struct ParseInput {
     file_path: PathBuf,
+    edition: Edition,
     logical_path: Vec<String>,
     /// Whether an error in this file concerns only the targets that use it. Folders such as `tests/ui` hold
     /// files that are wrong on purpose and that no target uses.
     is_optional: bool,
+}
+
+/// All in one, unless the targets have different editions. Then a file has that of the first target that leads to it, so
+/// each target is read to its end before the next, and at last what no target uses.
+fn by_edition(crate_context: &CrateContext, inputs: Vec<ParseInput>) -> Vec<Vec<ParseInput>> {
+    let targets = &crate_context.targets;
+    if targets.iter().map(|target| target.edition).all_equal() {
+        return vec![inputs];
+    }
+    let is_root = |input: &ParseInput| targets.iter().any(|target| target.root == input.file_path);
+    let (roots, others): (Vec<_>, Vec<_>) = inputs.into_iter().partition(is_root);
+    let roots = roots.into_iter().map(|root| vec![root]);
+    roots.chain([others]).collect()
 }
 
 /// The files to parse: the root of each target, then every other file in the folders of the targets.
@@ -1866,12 +1929,20 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
     let has_product = !products.is_empty();
     let has_other = targets.iter().any(|target| !target.kind.is_product());
 
+    // Of the files that no target leads to, or of all if the targets have the same one.
+    let edition = targets
+        .iter()
+        .map(|target| target.edition)
+        .all_equal_value();
+    let edition = edition.unwrap_or(crate_context.edition);
+
     let mut seen_files = std::collections::HashSet::<&Path>::new();
     let mut parse_inputs = Vec::new();
     for target in targets {
         if seen_files.insert(&target.root) {
             parse_inputs.push(ParseInput {
                 file_path: target.root.clone(),
+                edition: target.edition,
                 logical_path: logical_module_path_for_file(&src_dir, &target.root),
                 is_optional: !products.contains(target.root.as_path()),
             });
@@ -1885,6 +1956,7 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
         }
         parse_inputs.push(ParseInput {
             file_path: file_path.clone(),
+            edition,
             logical_path: guessed_module_path(root_path, file_path),
             is_optional: !in_src,
         });

@@ -366,6 +366,7 @@ mod tests {
             kind: TargetKind::Lib,
             name: "demo".to_string(),
             root: PathBuf::from("src/lib.rs"),
+            edition: cargo_toml::Edition::E2021,
         }];
         let dims = CompilationUnitDimensionRequest {
             target_triples: vec![
