@@ -8,9 +8,13 @@ pub mod method_embeddable;
 mod nodes_as_rows;
 mod raw_names;
 #[cfg(feature = "typed_type_graph")]
+mod rows_as_items;
+#[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]
 pub mod test_queries;
+#[cfg(feature = "typed_type_graph")]
+mod truth;
 #[cfg(feature = "typed_type_graph")]
 pub mod type_graph_queries;
 #[cfg(feature = "typed_type_graph")]
