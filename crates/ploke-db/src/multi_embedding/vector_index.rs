@@ -3,6 +3,8 @@
 //! Cozo links equal vectors only to each other, 64 at most for each. If every item had a place of its own, more than 64
 //! items with the same text would be an island, and items added near it could not be found (`vector-index-wren.md`).
 //!
+//! No search of the app uses the index: see [`nearest_items`].
+//!
 //! The index and its three tables follow from the current rows of the table of embeddings, which has the history. They
 //! have none. From the moment that the tables are there, each write of an embedding is in them, since it asks for them in
 //! its own transaction. So the index can be made while others write: first the tables, then what was written before.
