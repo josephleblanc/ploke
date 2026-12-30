@@ -25,6 +25,9 @@ use crate::parser::{
 
 use super::{RelationIndexer, module_tree::ModuleTree};
 
+pub mod outside;
+use outside::OutsidePath;
+
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
 /// A `use` that brings no item of this crate into scope.
@@ -32,6 +35,8 @@ const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 pub struct UnresolvedImport {
     pub import: ImportNodeId,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 /// A path in type position that was not linked to a definition.
@@ -40,6 +45,8 @@ pub struct UnresolvedType {
     pub source: UnresolvedTypeSource,
     pub path: Vec<String>,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -138,7 +145,7 @@ impl Namespaces {
 }
 
 /// A name can stand for one item in each of these, as in rustc.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Namespace {
     Type,
     Value,
