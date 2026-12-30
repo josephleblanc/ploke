@@ -18,7 +18,7 @@ D1.7 save on a full disk	WRONG	WRONG	ok	ok
 D1.8 load after the failed save	WRONG	WRONG	ok	ok
 D1.9 save after the failed save	WRONG	WRONG	ok	ok
 D1.10 second package saved and loaded	WRONG	WRONG	ok	ok
-D1.11 database of the program before the changes	ok	ok	ok	ok
+D1.11 database of the program before the changes	ok	ok	ok	not run
 D2 word search after /load crates	ok	ok	ok	ok
 D2 /load crates	WRONG	WRONG	ok	ok
 D2 /load crates failing: missing file	WRONG	WRONG	ok	ok
@@ -67,6 +67,8 @@ D5.5 2 of 3: status shows that a loaded member was removed	ok	ok	ok	ok
 D5.6 1 of 2: status shows a renamed member	WRONG	WRONG	WRONG	ok
 D5.6 2 of 3: status shows a renamed member	ok	ok	ok	ok
 D5.7 all loaded: status shows an added member	ok	ok	ok	ok
+D5.8 1 of 2: update after rm is refused and names the unloaded member	-	-	-	ok
+D5.8 2 of 3: update after rm is refused and names the unloaded member	-	-	-	ok
 D5.8 all loaded: /index takes the added member	ok	ok	ok	ok
 D5.9 the package of a member has another name: status	ok	ok	ok	ok
 D5.10 update takes the new name	ok	ok	ok	ok
@@ -218,6 +220,10 @@ D23 gap Attribute: stored	WRONG	ok	WRONG	ok
 D23 gap Attribute: the rest is found	ok	ok	ok	ok
 D23 gap Attribute: told by a lookup of a lost item	WRONG	WRONG	WRONG	ok
 D23 gap Attribute: told when indexed	WRONG	WRONG	WRONG	ok
+D23 gap BuiltIn: stored	-	-	-	ok
+D23 gap BuiltIn: the rest is found	-	-	-	ok
+D23 gap BuiltIn: told by a lookup of a lost item	-	-	-	ok
+D23 gap BuiltIn: told when indexed	-	-	-	ok
 D23 gap Call: stored	WRONG	ok	WRONG	ok
 D23 gap Call: the rest is found	ok	ok	ok	ok
 D23 gap Call: told by a lookup of a lost item	WRONG	WRONG	WRONG	ok
@@ -321,5 +327,3 @@ D35.10 the search tool after that	-	-	-	ok
 D36.1 the service refuses all: told why	-	-	-	ok
 D36.2 word search works without vectors	-	-	-	ok
 D36.3 lookup works without vectors	-	-	-	ok
-D5.8 1 of 2: update after rm is refused and names the unloaded member	-	-	-	ok
-D5.8 2 of 3: update after rm is refused and names the unloaded member	-	-	-	ok
