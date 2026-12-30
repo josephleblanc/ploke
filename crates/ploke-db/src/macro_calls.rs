@@ -534,6 +534,28 @@ pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
     Ok(shared.roots(&users))
 }
 
+/// Whether a file with a macro that this crate used is different now, for packages that are not loaded. Reads the files.
+pub(crate) fn uses_changed_file(db: &Database, namespace: Uuid) -> Result<bool, DbError> {
+    let now = Moment::now(db);
+    let script = r#"
+?[file, hash, root] := *used_macro{ namespace: $id, package_root: root, file_path: file, file_hash: hash @ 'NOW' }
+"#;
+    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+    let crates = stored_crates(now)?;
+    for row in now.rows(script, params)? {
+        let root = Path::new(&to_string(&row[2])?).normalize();
+        if crates.iter().any(|known| known.root == root) {
+            continue;
+        }
+        let bytes = std::fs::read(to_string(&row[0])?).ok();
+        let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
+        if hash.as_ref() != Some(&row[1]) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// After a change of the packages in the folders `changed`: those of [`outdated_users`], and the ones whose calls used
 /// a macro that is gone from there, or missed one that is there now.
 ///

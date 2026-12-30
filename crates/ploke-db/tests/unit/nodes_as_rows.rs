@@ -748,8 +748,14 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
     }
     let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
-        if let Some(UsedMacro { id, hash, root }) = &call.definition {
-            let calls = &mut used.entry((*id, root)).or_insert((*hash, vec![])).1;
+        if let Some(UsedMacro {
+            id,
+            hash,
+            root,
+            file,
+        }) = &call.definition
+        {
+            let calls = &mut used.entry((*id, root)).or_insert(((*hash, file), vec![])).1;
             calls.push(call.id);
         }
         let MacroCall {
@@ -815,13 +821,15 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         ];
         all.row("macro_call", values);
     }
-    for ((id, root), (hash, mut calls)) in used {
+    for ((id, root), ((hash, file), mut calls)) in used {
         calls.sort();
         let values = vec![
             ("namespace", uuid(namespace)),
             ("macro_id", node(id)),
             ("package_root", string(&root.display().to_string())),
             ("macro_hash", uuid(hash.0)),
+            ("file_path", string(&file.path.display().to_string())),
+            ("file_hash", DataValue::Bytes(file.hash.0.to_vec())),
             (
                 "call_ids",
                 DataValue::List(calls.into_iter().map(node).collect()),

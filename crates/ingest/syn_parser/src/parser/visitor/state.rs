@@ -9,7 +9,7 @@ use crate::parser::nodes::{
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
-    MacroNodeId, PrimaryNodeId,
+    MacroNodeId, PrimaryNodeId, ReadFile,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -17,6 +17,7 @@ use crate::parser::types::{
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
+use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
 use quote::ToTokens;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
@@ -63,6 +64,8 @@ pub struct VisitorState {
 
     /// The text that is visited.
     pub(crate) source: Source,
+    /// Its path in the package, and what it was read as.
+    file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
@@ -105,6 +108,10 @@ impl VisitorState {
         active_cfg: Arc<ActiveCfg>,
         text: Arc<str>,
     ) -> Self {
+        let file = Arc::new(ReadFile {
+            path: current_file_path.as_path().to_path_buf(),
+            hash: FileHash::from_bytes(text.as_bytes()),
+        });
         Self {
             code_graph: CodeGraph {
                 functions: Vec::new(),
@@ -137,6 +144,7 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             source: Source::File(text),
+            file,
             entries: Vec::new(),
             restated: RestatedItems::default(),
             blocks: 0,
@@ -279,6 +287,7 @@ impl VisitorState {
             id,
             name,
             hash,
+            Arc::clone(&self.file),
             self.source.clone(),
             rules,
             self.active_cfg.builds(cfgs),

@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::Database;
 use crate::database::to_uuid;
 use crate::error::DbError;
-use crate::macro_calls::outdated_users;
+use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
@@ -50,14 +50,14 @@ impl Database {
     }
 
     /// Whether the stored rows of a crate were made from its files as they are now, by this code, and with the macros
-    /// that the other stored crates have.
+    /// that other packages have.
     pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
         let stored = self.crate_inputs_hash(context.namespace)?;
         if stored.is_none() || stored != stored_inputs_hash(context) {
             return Ok(false);
         }
         let root = context.root_path.normalize();
-        Ok(!outdated_users(self)?.contains(&root))
+        Ok(!outdated_users(self)?.contains(&root) && !uses_changed_file(self, context.namespace)?)
     }
 
     fn crate_inputs_hash(&self, namespace: Uuid) -> Result<Option<ParsedHash>, DbError> {

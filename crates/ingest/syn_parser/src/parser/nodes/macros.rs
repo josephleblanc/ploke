@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
+use ploke_core::file_hash::FileHash;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -62,6 +63,15 @@ pub struct UsedMacro {
     pub hash: TrackingHash,
     /// The folder of the package that has it.
     pub root: PathBuf,
+    /// Where it is written, or the outermost call that made it.
+    pub file: ReadFile,
+}
+
+/// A file as it was when it was read.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct ReadFile {
+    pub path: PathBuf,
+    pub hash: FileHash,
 }
 
 /// Bytes of a made text, and those of the file that they come from.

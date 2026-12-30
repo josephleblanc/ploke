@@ -1,5 +1,3 @@
-use ploke_core::TrackingHash;
-
 use super::*;
 use crate::schema::macro_calls::{
     ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
@@ -114,17 +112,17 @@ fn transform_used_macros(
     calls: &[MacroCall],
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
-    let mut used = BTreeMap::<_, (TrackingHash, Vec<MacroCallNodeId>)>::new();
+    let mut used = BTreeMap::<_, (&UsedMacro, Vec<MacroCallNodeId>)>::new();
     for call in calls {
-        let Some(UsedMacro { id, hash, root }) = &call.definition else {
+        let Some(macro_used) = &call.definition else {
             continue;
         };
-        let entry = used.entry((*id, root));
-        entry.or_insert((*hash, Vec::new())).1.push(call.id);
+        let entry = used.entry((macro_used.id, &macro_used.root));
+        entry.or_insert((macro_used, Vec::new())).1.push(call.id);
     }
     let schema = &UsedMacroSchema::SCHEMA;
     let uuid = |id| DataValue::Uuid(cozo::UuidWrapper(id));
-    for ((id, root), (hash, calls)) in used {
+    for ((id, root), (UsedMacro { hash, file, .. }, calls)) in used {
         let row = BTreeMap::from([
             (schema.namespace().to_string(), uuid(namespace)),
             (schema.macro_id().to_string(), cozo_id(id)),
@@ -133,6 +131,14 @@ fn transform_used_macros(
                 root.display().to_string().into(),
             ),
             (schema.macro_hash().to_string(), uuid(hash.0)),
+            (
+                schema.file_path().to_string(),
+                file.path.display().to_string().into(),
+            ),
+            (
+                schema.file_hash().to_string(),
+                DataValue::Bytes(file.hash.0.to_vec()),
+            ),
             (schema.call_ids().to_string(), cozo_ids(calls)),
         ]);
         db.put_row(schema.relation, row)?;

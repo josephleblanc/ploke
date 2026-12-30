@@ -30,7 +30,7 @@ use rayon::prelude::*;
 
 use super::nodes::{
     CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, PrimaryNodeId, UsedMacro, WrittenPiece,
+    ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -1328,6 +1328,10 @@ impl Walk {
         recorded.definition = Some(UsedMacro {
             id: definition.id(),
             hash: definition.hash(),
+            file: ReadFile {
+                path: root.join(&definition.file().path),
+                hash: definition.file().hash,
+            },
             root,
         });
         let edition = match home {

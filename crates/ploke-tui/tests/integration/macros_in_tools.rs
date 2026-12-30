@@ -455,3 +455,25 @@ async fn a_changed_macro_reaches_the_packages_that_use_it() {
         }
     }
 }
+
+/// Indexing succeeds, and the user is told what the index lacks.
+#[tokio::test]
+async fn indexing_tells_how_many_calls_are_not_expanded() {
+    let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
+    let mut events = indexed.event_bus.subscribe(EventPriority::Background);
+    let mut realtime = indexed.event_bus.subscribe(EventPriority::Realtime);
+    indexed.index(true).await;
+    let mut told = Vec::new();
+    for receiver in [&mut events, &mut realtime] {
+        while let Ok(event) = receiver.try_recv() {
+            if let AppEvent::Error(error) = event {
+                told.push(error.message);
+            }
+        }
+    }
+    let [told] = &told[..] else {
+        panic!("{told:?}");
+    };
+    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
+    assert_eq!(told, expected);
+}
