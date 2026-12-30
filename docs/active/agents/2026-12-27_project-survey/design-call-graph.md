@@ -26,7 +26,6 @@ an explicit status.
 
 | June | Here | Why |
 |---|---|---|
-
 | Only calls have IDs | All expressions, patterns and names | What `x.name()` runs depends on `x`, and that on any other expression |
 | Owners are functions and methods | Also consts, statics, macros | Their code runs as well |
 | Relations `BodyContainsCall` | The tree | Containment cannot be missing or wrong |
