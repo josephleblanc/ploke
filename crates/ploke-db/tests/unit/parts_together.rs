@@ -303,6 +303,7 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     for (name, _, _, source) in MEMBERS {
         write(root, &format!("{name}/src/lib.rs"), source);
     }
+    write(root, "tools/src/offer.rs", OFFER);
     for member in ["room", "lamps", "tools", "parts"] {
         store(&db, &root.join(member));
     }
