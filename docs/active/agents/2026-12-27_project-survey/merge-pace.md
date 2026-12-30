@@ -223,3 +223,12 @@ nothing that is found changes. If it is used again, its quality should be measur
 **Found on the way, not changed:** a rescan can store changes while the model works on a batch, and nothing compares the items again when their vectors are
 written (`embed_batch` in `ploke-embed/src/indexer/mod.rs`). An item that changed in that time gets the vector of its old text and then counts as done.
 This was so before. A check against the `tracking_hash` in the transaction that writes the vectors would close it.
+
+## Whole packages read for one name (2026-12-30)
+
+For the name of an attribute or derive the root file of a package is asked first, and the whole package only if the root is not sure. A sure answer of
+the root was thrown away if a doubt about *another* package was open, such as `use other::*` in the asking file. So `#[tokio::test]` read
+all of `tokio`, and `#[derive(Serialize)]` all of the packages of serde. Now the root's sure answer counts.
+
+Parsing `ploke` (17 crates): 7.85 -> 7.3 s with one thread, 3.63 -> 3.3 s with four; packages read in three rounds 207 -> 186, in 5.0 -> 3.7 s.
+All rows are the same in 1,134 downloaded packages, and in `ploke` also after five edits. Test: `a_glob_of_one_package_leaves_another_unread`.
