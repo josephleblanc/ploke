@@ -501,7 +501,6 @@ macro_rules! lamp { ($n:ident) => { pub struct $n(pub $crate::Bulb); impl $crate
 const NEEDS_LAMP: &str = "[dependencies]\nlamp = { path = \"../lamp\" }\n";
 
 #[test]
-#[ignore = "lane review"]
 fn a_macro_with_the_name_of_its_crate() {
     let source = r#"
 pub mod by_path { lamp::lamp! { ByPath } }
@@ -518,7 +517,6 @@ pub mod by_use { use lamp::lamp; lamp! { ByUse } }
 }
 
 #[test]
-#[ignore = "lane review"]
 fn dollar_crate_of_a_dependency_is_not_this_package() {
     let source = "pub struct Bulb;\npub trait Glow { fn needed(); }\nlamp::lamp! { Desk }\n";
     let files = [LAMP[0], LAMP[1], ("src/lib.rs", source)];
@@ -535,7 +533,6 @@ fn dollar_crate_of_a_dependency_is_not_this_package() {
 }
 
 #[test]
-#[ignore = "lane review"]
 fn dollar_crate_in_a_test_is_the_library() {
     let library = r#"
 pub struct OnlyLib;

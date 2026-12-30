@@ -884,6 +884,39 @@ edition = "2021"
 ==== ../fakebit/src/lib.rs
 #[macro_export]
 macro_rules! bitflags { ($($t:tt)*) => { pub struct Patched; }; }
+==== Cargo.lock
+version = 4
+
+[[package]]
+name = "bitflags"
+version = "2.99.0"
+
+[[package]]
+name = "pkg"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+]
+==== src/lib.rs
+bitflags::bitflags! { pub struct Unpatched: u8 { const A = 1; } }
+#### t18nolock | 2021
+==== Cargo.toml
+[package]
+name = "pkg"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+bitflags = "2"
+[patch.crates-io]
+bitflags = { path = "../fakebit" }
+==== ../fakebit/Cargo.toml
+[package]
+name = "bitflags"
+version = "2.99.0"
+edition = "2021"
+==== ../fakebit/src/lib.rs
+#[macro_export]
+macro_rules! bitflags { ($($t:tt)*) => { pub struct Patched; }; }
 ==== src/lib.rs
 bitflags::bitflags! { pub struct Unpatched: u8 { const A = 1; } }
 #### t11made | 2015 2018 2021
