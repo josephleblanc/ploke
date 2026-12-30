@@ -245,8 +245,6 @@ type_relation: relation_kind="Trait" source_id=Form source_kind="TraitRefId" tar
 type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_use: id=AssociatedTypeBound of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="AssociatedTypeBound" root_type_id=Copy
 type_use: id=ConstParamType of Lamp@lib:9.N is_tilde_const=false owner_id=Lamp@lib:9.N role="ConstParamType" root_type_id=usize
-type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
-type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
 type_use: id=ConstParamType of over@lib:54.W is_tilde_const=false owner_id=over@lib:54.W role="ConstParamType" root_type_id=usize
 type_use: id=ConstType of COUNT@lib:33 is_tilde_const=false owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
 type_use: id=ConstType of DARK@lib:50 is_tilde_const=false owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
@@ -311,8 +309,6 @@ type_use: id=WherePredicateSubject of sell@lib:39 is_tilde_const=false owner_id=
 type_user: depth=0 owner_id=Pair@shapes:13.1 role="FieldType" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=area@lib:26 role="MethodReturn" target_id=Unit@lib:25 through=false
 type_user: depth=0 owner_id=area@shapes:6 role="MethodReturn" target_id=Unit@shapes:4 through=false
-type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
-type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=impl@lib:18 role="ImplSelf" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=impl@lib:23 role="ImplSelf" target_id=Lamp@lib:9 through=false
 type_user: depth=0 owner_id=impl@lib:23 role="ImplTrait" target_id=Shape@shapes:1 through=false
@@ -326,11 +322,7 @@ type_user: depth=0 owner_id=sell@lib:39.S role="GenericParamBound" target_id=Sha
 type_user: depth=1 owner_id=Lamp@lib:9.parts role="FieldType" target_id=Lamp@lib:9.T through=false
 type_user: depth=1 owner_id=Lamps@lib:31 role="TypeAliasTarget" target_id=Lamp@lib:9 through=false
 type_user: depth=1 owner_id=area@lib:26 role="MethodParam" target_id=Lamp@lib:9 through=true
-type_user: depth=1 owner_id=eq@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
-type_user: depth=1 owner_id=fmt@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
 type_user: depth=1 owner_id=glow@lib:20 role="MethodParam" target_id=Lamp@lib:9 through=true
-type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
-type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
 type_user: depth=1 owner_id=over@lib:54 role="MethodReturn" target_id=over@lib:54.L through=false
 type_user: depth=1 owner_id=taken@lib:47 role="MethodParam" target_id=Bits@lib:30 through=false
 type_user: depth=2 owner_id=Lamp@lib:9.other role="FieldType" target_id=Lamp@lib:9 through=false
