@@ -202,6 +202,35 @@ fn a_module_in_an_included_file_is_found_beside_that_file() {
     }
 }
 
+/// Also in an included file: without the `cfg`, rustc and ploke refuse each of these.
+#[test]
+fn a_module_that_is_switched_off_needs_no_file() {
+    for edition in EDITIONS {
+        let lists = [
+            ("src/list.rs", "#[path = \"gone.rs\"] mod gone;"),
+            ("parts/list.rs", "mod broken;"),
+        ];
+        for (file, module) in lists {
+            let package = |cfg: &str| {
+                let list = format!("{cfg}{module}\npub fn listed() {{}}\n");
+                let library = format!("include!(\"../{file}\");\n");
+                let files: [(&str, &[u8]); 3] = [
+                    ("src/lib.rs", library.as_bytes()),
+                    (file, list.as_bytes()),
+                    ("parts/broken.rs", b"fn broken( {}\n"),
+                ];
+                Package::new(edition, &files)
+            };
+            let off = package("#[cfg(any())] ");
+            assert_eq!(off.rustc(), "", "edition {edition}");
+            assert_eq!(functions(&off.parse()), ["listed"], "edition {edition}");
+            let on = package("");
+            assert_ne!(on.rustc(), "", "edition {edition}");
+            assert!(try_run_phases_and_merge(on.path()).is_err());
+        }
+    }
+}
+
 /// Only edition 2015 has them, and `syn` 1 does not read them.
 #[test]
 fn parameters_without_a_name_do_not_cost_the_file() {
