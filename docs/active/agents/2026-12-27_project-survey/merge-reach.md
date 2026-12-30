@@ -10,19 +10,19 @@ root module what its package depends on. Queries: `ploke-db/src/package_links.rs
 
 | Item | Users / imports | Time, who uses it | Time, what it uses | Tokens of `links` | Whole answer, tokens | Whole answer, time |
 |---|---:|---:|---:|---:|---:|---:|
-| struct `Database` | 362 / 52 | 54 ms | 7.1 ms | 1,830 | 3,983 | 184 ms |
-| struct `TrackingHash` | 41 / 32 | 12 ms | 0.9 ms | 920 | 1,432 | 96 ms |
-| trait `Tool` | 11 / 24 | 10 ms | 7.2 ms | 519 | 2,299 | 86 ms |
-| struct `TypeContextOptions` | 17 / 2 | 7 ms | 0.9 ms | 172 | 847 | 83 ms |
-| fn `neighbors` | 0 / 4 | 5 ms | 0.8 ms | 142 | 730 | 46 ms |
-| root module of `ploke-db` | 0 / 1 | 5 ms | 1.4 ms | 281 | 2,865 | 85 ms |
+| struct `Database` | 362 / 52 | 41 ms | 5.9 ms | 1,830 | 3,983 | 148 ms |
+| struct `TrackingHash` | 41 / 32 | 10 ms | 0.7 ms | 920 | 1,435 | 81 ms |
+| trait `Tool` | 11 / 24 | 8 ms | 5.8 ms | 519 | 2,299 | 67 ms |
+| struct `TypeContextOptions` | 17 / 2 | 6 ms | 0.8 ms | 172 | 847 | 68 ms |
+| fn `neighbors` | 0 / 4 | 4 ms | 0.6 ms | 142 | 730 | 36 ms |
+| root module of `ploke-db` | 0 / 1 | 4 ms | 1.2 ms | 281 | 2,865 | 68 ms |
 
-The time follows the number of users, on top of about 5 ms. Users and imports were counted before the last merges.
+The time follows the number of users, on top of about 4 ms. Users and imports were counted before the last merges.
 
 The whole answer took 600 to 740 ms before. 550 to 580 ms of that was `macro_calls::gaps_in`, which read everything about
 all 4,063 macro calls that are not expanded, and then kept those of the item. It now picks the calls of the item first. On
 300 items (60 each of modules, structs, enums, traits and functions) both versions gave equal lists; 94 were not empty. Mean
-562 -> 32 ms. It still looks at the owner of every such call, so this part grows with the workspace.
+562 -> 32 ms. After the merge of macro calls in types, the lists of 420 items were equal again. It still looks at the owner of every such call, so this part grows with the workspace.
 
 ## Related items of other packages in a search
 
@@ -36,6 +36,8 @@ Ten keyword searches with the limits of the app: 15 results, 256 tokens for each
 | Related items that are new, in ten searches | | 22 | 169 |
 
 The limit on related items is full before, so each new one takes the place of another.
+The first two columns were measured again with `11683457a` merged: 57.9 -> 57.6 parts, 7,950 -> 7,932 tokens, 90 -> 89 ms,
+20 new items in 7 searches.
 
 - **Chosen:** 8 of the 10 searches get definitions that the results name: `RetrievalScope` for "retrieval scope of a search",
   `TransformError` for "transform error", `FileHash` and `FileData` for "read a file and check its hash". They replace items
@@ -51,6 +53,8 @@ was judged by reading the ten lists, not measured with a model.
 - Table `outside_user`: from an item to the imports and types of other packages that lead to it. 8,785 rows.
 - `type_user` also has the users of types that lead to another package: 12,507 of its 90,811 rows.
 - Column `import.module_id`.
+
+The numbers of rows are from before `11683457a`.
 
 ## What the answers do not know
 
