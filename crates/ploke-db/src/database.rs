@@ -2497,16 +2497,6 @@ desc[id] := parent_of[id, parent], desc[parent]
             .map_err(transform_failed)
             .map_err(NamespaceImportError::from)?;
 
-        // Names in the crates that use this one lead to its items again
-        let change = CrateChange {
-            crates: BTreeSet::from([artifact.namespace]),
-            is_seen_by_others: true,
-            ..CrateChange::default()
-        };
-        link_packages(self, &[change])
-            .map_err(transform_failed)
-            .map_err(NamespaceImportError::from)?;
-
         let hnsw_invalidated = self
             .invalidate_active_hnsw_index()
             .map_err(NamespaceImportError::from)?;
