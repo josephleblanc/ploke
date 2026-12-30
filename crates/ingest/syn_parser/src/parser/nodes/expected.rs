@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use ploke_core::TrackingHash;
 
 use super::{
-    AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, ItemSpan, MacroKind,
+    Abi, AssocConstNode, AssocTypeNode, Attribute, ImportKind, ImportNode, ItemSpan, MacroKind,
     MethodNode, ModuleKind,
 };
 use crate::parser::types::{
@@ -137,6 +137,7 @@ macro_rules! written_as_is {
 }
 
 written_as_is!(
+    Abi,
     bool,
     usize,
     VisibilityKind,
