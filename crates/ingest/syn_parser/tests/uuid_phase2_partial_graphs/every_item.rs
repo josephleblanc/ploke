@@ -163,7 +163,16 @@ fn assert_every_item_has_a_row(fixture: &str, others: &[&str]) {
 
 #[test]
 fn every_item_of_fixture_nodes() {
-    assert_every_item_has_a_row("fixture_nodes", &[]);
+    // The impls of derives. `derives` checks such items.
+    let others = [
+        "enums.rs: Impl impl block",
+        "enums.rs: Impl impl block",
+        "enums.rs: Method clone",
+        "enums.rs: Method fmt",
+        "structs.rs: Impl impl block",
+        "structs.rs: Method fmt",
+    ];
+    assert_every_item_has_a_row("fixture_nodes", &others);
 }
 
 #[test]
@@ -174,7 +183,13 @@ fn every_item_of_fixture_proc_macros() {
 #[test]
 fn every_item_of_fixture_lamps() {
     // Its ID is made from that of the `const` it is in, and a row knows only modules. `initializer_items` checks such
-    // items.
-    let others = ["lib.rs: Function hidden"];
+    // items. The others are the impls of derives, which `derives` checks.
+    let others = [
+        "lib.rs: Function hidden",
+        "lib.rs: Impl impl block",
+        "lib.rs: Impl impl block",
+        "lib.rs: Method eq",
+        "lib.rs: Method fmt",
+    ];
     assert_every_item_has_a_row("fixture_lamps", &others);
 }

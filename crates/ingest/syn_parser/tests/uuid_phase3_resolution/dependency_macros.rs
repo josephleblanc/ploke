@@ -7,7 +7,7 @@ use syn_parser::try_run_phases_and_merge;
 use super::macro_calls::{functions, makes, names, outcomes};
 
 /// `files`: by their path. A manifest is written as `name edition` and the lines after the package.
-fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+pub(super) fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
     let dir = tempfile::tempdir().expect("a folder");
     for (path, text) in files {
         let place = dir.path().join(path);

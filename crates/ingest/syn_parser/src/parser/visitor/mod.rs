@@ -860,14 +860,25 @@ impl OpenFile {
         std::mem::take(&mut self.state.entries)
     }
 
-    /// Those that are called as `name!`. An attribute or derive of the same name is never meant by that.
-    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = &str> {
+    /// Those that are called as `name!`, and the names of derives, with `true`. An attribute macro of the same name
+    /// is never meant by either.
+    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = (&str, bool)> {
         use super::nodes::{MacroKind, ProcMacroKind};
-        let macros = self.state.code_graph.macros.iter();
-        let named = macros.filter(|node| {
-            matches!(&node.kind, MacroKind::ProcedureMacro { kind } if *kind == ProcMacroKind::Function)
-        });
-        named.map(|node| node.name.as_str())
+        self.state.code_graph.macros.iter().filter_map(|node| {
+            let MacroKind::ProcedureMacro { kind } = &node.kind else {
+                return None;
+            };
+            match kind {
+                ProcMacroKind::Function => Some((node.name.as_str(), false)),
+                // `#[proc_macro_derive(Name, attributes(..))]`: others do not see the name of the function.
+                ProcMacroKind::Derive => {
+                    let mut attributes = node.attributes.iter();
+                    let attribute = attributes.find(|it| it.name == "proc_macro_derive")?;
+                    Some((attribute.args.first()?.as_str(), true))
+                }
+                ProcMacroKind::Attribute => None,
+            }
+        })
     }
 
     pub(in crate::parser) fn outcome(&self, call: usize) -> &CallOutcome {
@@ -1185,7 +1196,7 @@ validate_unique_rels = <deferred>", file_path.display());
         // The positions of the calls are those of the rewritten text.
         state
             .entries
-            .retain(|entry| matches!(entry, expand::Entry::Step(_)));
+            .retain(|entry| !matches!(entry, expand::Entry::Call(_)));
         traced_normalize_rewritten_graph(
             &mut state.code_graph,
             &rewrite.insertion_points,

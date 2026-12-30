@@ -16,6 +16,7 @@ use super::state::VisitorState;
 use super::type_processing_syn1::{
     get_or_create_trait_ref, get_or_create_type, lifetimes_in, split_bounds,
 };
+use crate::parser::nodes::DeriveInputId;
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
 use crate::parser::nodes::{
@@ -34,6 +35,7 @@ use crate::parser::nodes::{
 use crate::parser::nodes::{ImportKind, ItemSpan, MacroKind, ModuleKind, ProcMacroKind};
 // Imported Kinds from ploke-core
 use ploke_core::ItemKind;
+use ploke_mbe::DeriveInput;
 
 // Helper function to convert syn1 visibility to our VisibilityKind
 fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
@@ -710,7 +712,8 @@ impl<'a> CodeVisitor<'a> {
                 let attributes = extract_attributes(&method.attrs);
 
                 // Extract method body as a string
-                let body = Some(method.block.to_token_stream().to_string());
+                let body = (!self.state.source.is_derived())
+                    .then(|| method.block.to_token_stream().to_string());
 
                 // Create info struct and then the node
                 let method_node_id = method_any_id.try_into().unwrap();
@@ -1137,6 +1140,37 @@ impl<'a> CodeVisitor<'a> {
         let kind = CallKind::Attribute;
         self.state.record_macro_call(path, own, range, kind);
         true
+    }
+
+    /// The derives are read with the later `syn`, for which there is one reader. It does not know what only edition
+    /// 2015 has, such as a field with the name `async`.
+    fn record_derives(
+        &mut self,
+        on: DeriveInputId,
+        attributes: &[syn1::Attribute],
+        item: &impl ToTokens,
+    ) {
+        let name = |it: &syn1::Attribute| it.path.segments.last().map(|it| it.ident.to_string());
+        let is_derive = |it: &&syn1::Attribute| name(it).is_some_and(|it| it.starts_with("derive"));
+        let Some(derive) = attributes.iter().find(is_derive) else {
+            return;
+        };
+        let error = match syn::parse2(item.to_token_stream()) {
+            Ok(syn::Item::Struct(item)) => {
+                return self.state.record_derives(on, DeriveInput::Struct(&item));
+            }
+            Ok(syn::Item::Enum(item)) => {
+                return self.state.record_derives(on, DeriveInput::Enum(&item));
+            }
+            Ok(syn::Item::Union(item)) => {
+                return self.state.record_derives(on, DeriveInput::Union(&item));
+            }
+            Ok(_) => "it is read as another kind of item".to_string(),
+            Err(error) => error.to_string(),
+        };
+        let cfgs = super::attribute_processing_syn1::extract_cfg_strings(attributes);
+        let range = derive.span().byte_range();
+        self.state.record_unread_derive(on, cfgs, range, error);
     }
 
     /// `block`: the conditions on the `extern` block around it.
@@ -1696,6 +1730,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the struct's scope using the helper
         self.pop_primary_scope(&struct_name);
+        self.record_derives(struct_node_id.into(), &item_struct.attrs, item_struct);
     }
 
     // Visit struct definitions
@@ -1850,6 +1885,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the struct's scope using the helper
         self.pop_primary_scope(&struct_name);
+        self.record_derives(struct_node_id.into(), &item_struct.attrs, item_struct);
     }
 
     // Visit type alias definitions
@@ -2104,6 +2140,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the union's scope using the helper *after* visiting children
         self.pop_primary_scope(&union_name);
+        self.record_derives(union_node_id.into(), &item_union.attrs, item_union);
     }
 
     // Visit enum definitions
@@ -2384,6 +2421,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
 
         // Pop the enum's scope using the helper *after* visiting children
         self.pop_primary_scope(&enum_name);
+        self.record_derives(enum_node_id.into(), &item_enum.attrs, item_enum);
     }
 
     // Visit impl blocks
