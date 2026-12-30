@@ -789,7 +789,12 @@ mod members {
                 ("crates/a/b/core", ""),
                 ("crates/a/other", ""),
             ],
-            &["ws", "ws/crates/a/b/core", "ws/crates/a/core", "ws/crates/core"],
+            &[
+                "ws",
+                "ws/crates/a/b/core",
+                "ws/crates/a/core",
+                "ws/crates/core",
+            ],
         );
     }
 

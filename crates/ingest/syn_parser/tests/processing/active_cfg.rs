@@ -59,3 +59,229 @@ fn names_a_build_script_may_set_are_reported() {
     assert_eq!(kept, KEPT);
     assert_eq!(undecided, ["has_probe"]);
 }
+
+const BY_VERSION: &str = r#"
+#[rustversion::before(1.34)]
+fn try_from_str() -> u8 { 0 }
+#[rustversion::since(1.34)]
+fn try_from_str() -> u16 { 0 }
+#[rustversion::nightly]
+fn on_nightly() {}
+#[rustversion::not(nightly)]
+fn on_others() {}
+#[rustversion::attr(nightly, inline)]
+fn on_all() {}
+pub struct Host;
+impl Host {
+    #[rustversion::before(1.34)]
+    fn method(&self) {}
+    #[rustversion::any(stable, since(1.34))]
+    fn method(&self) {}
+}
+"#;
+
+/// Parses a package with these dependencies. Cargo keeps what the compiler said of itself in `target`.
+fn built_with(
+    version: Option<&str>,
+    edition: &str,
+    dependencies: &str,
+    library: &str,
+) -> syn_parser::ParserOutput {
+    let manifest = format!("{HEAD}edition = \"{edition}\"\n[dependencies]\n{dependencies}\n");
+    let mut files = vec![("Cargo.toml", manifest.as_str()), ("src/lib.rs", library)];
+    let said = version.map(|version| {
+        format!(
+            r#"{{"outputs":{{"1":{{"stdout":"rustc {version} (0123 2020-07-11)\nhost: x86_64-unknown-linux-gnu\n"}}}}}}"#
+        )
+    });
+    let said = said.iter().map(String::as_str);
+    files.extend(said.map(|said| ("target/.rustc_info.json", said)));
+    parsed_package(&files).1
+}
+
+fn undecided(output: &syn_parser::ParserOutput) -> Vec<&str> {
+    let graph = output.merged_graph.as_ref().unwrap();
+    graph.undecided_cfgs.iter().map(String::as_str).collect()
+}
+
+/// The attributes that are macros, whose output is not known.
+fn attribute_macros(output: &syn_parser::ParserOutput) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().unwrap();
+    let calls = graph.graph.macro_calls.iter();
+    let calls = calls.filter(|call| call.place.attribute_on().is_some());
+    calls.map(|call| call.path.join("::")).collect()
+}
+
+const VERSIONS: &str = "rustversion = \"1\"";
+
+#[test]
+fn the_compiler_of_the_last_build_decides_conditions_of_rustversion() {
+    for edition in ["2015", "2021"] {
+        let parse = |version, library| built_with(version, edition, VERSIONS, library);
+        let stable = parse(Some("1.101.0"), BY_VERSION);
+        let names = ["on_all", "on_others", "try_from_str"];
+        assert_eq!(function_names(&stable), names, "{edition}");
+        assert!(undecided(&stable).is_empty(), "{edition}");
+        assert!(attribute_macros(&stable).is_empty(), "{edition}");
+        let nightly = parse(Some("1.46.0-nightly"), BY_VERSION);
+        let names = ["on_all", "on_nightly", "try_from_str"];
+        assert_eq!(function_names(&nightly), names, "{edition}");
+
+        // Both stay as they are written, and the graph says that nobody knows.
+        let alone = "#[rustversion::nightly]\nfn on_nightly() {}\n#[rustversion::since(1.34)]\nfn since() {}\n";
+        let unknown = parse(None, alone);
+        let names = ["on_nightly", "since"];
+        assert_eq!(function_names(&unknown), names, "{edition}");
+        let names = ["rustversion::nightly", "rustversion::since(1.34)"];
+        assert_eq!(undecided(&unknown), names, "{edition}");
+        let names = ["rustversion::nightly", "rustversion::since"];
+        assert_eq!(attribute_macros(&unknown), names, "{edition}");
+        let refused = std::panic::catch_unwind(|| parse(None, BY_VERSION));
+        let refused = refused
+            .err()
+            .and_then(|error| error.downcast::<String>().ok());
+        let refused = refused.expect("two items have one ID");
+        assert!(refused.contains("SharedId"), "{edition}: {refused}");
+    }
+}
+
+/// `new` is there from 1.200 on, `old` before it.
+#[test]
+fn conditions_of_rustversion_are_found_by_their_import() {
+    let library = r#"
+extern crate rustversion;
+mod by_name { use rustversion::{since, before as until};
+    #[since(1.200)] fn name_new() {} #[until(1.200)] fn name_old() {} }
+mod by_crate { use rustversion as rv;
+    #[rv::since(1.200)] fn crate_new() {} #[rv::not(since(1.200))] fn crate_old() {} }
+mod by_glob { use rustversion::*;
+    #[since(1.200)] fn glob_new() {} #[before(1.200)] fn glob_old() {} }
+mod by_two { use self::rv::since; use rustversion::{self as rv};
+    #[since(1.200)] fn two_new() {} #[self::rv::before(1.200)] fn two_old() {} }
+mod by_extern { extern crate rustversion as rv;
+    #[rv::since(1.200)] fn extern_new() {} #[rv::before(1.200)] fn extern_old() {} }
+mod with_colons {
+    #[::rustversion::since(1.200)] fn colons_new() {} #[::rustversion::before(1.200)] fn colons_old() {} }
+mod around { use rustversion::since; mod inner { #[since(1.200)] fn no_import() {} } }
+"#;
+    for edition in ["2015", "2021"] {
+        let output = built_with(Some("1.101.0"), edition, VERSIONS, library);
+        let names = [
+            "colons_old",
+            "crate_old",
+            "extern_old",
+            "glob_old",
+            "name_old",
+            "no_import",
+            "two_old",
+        ];
+        assert_eq!(function_names(&output), names, "{edition}");
+        assert_eq!(attribute_macros(&output), ["since"], "{edition}");
+        assert!(undecided(&output).is_empty(), "{edition}");
+    }
+}
+
+/// Such an attribute is a macro that ploke does not know, as before.
+#[test]
+fn another_macro_of_the_name_is_no_condition() {
+    let library = r#"
+mod by_module { mod rustversion {} #[rustversion::since(1.200)] fn module() {} }
+mod by_use { use other::rustversion; #[rustversion::since(1.200)] fn used() {} }
+mod by_alias { use other as rustversion; #[rustversion::since("x")] fn alias() {} }
+mod by_name { use other::since; #[since(1.200)] fn name() {} }
+mod by_none { #[since(1.200)] fn none() {} }
+mod unknown { #[rustversion::unknown(1.200)] fn unknown() {} }
+"#;
+    let output = built_with(Some("1.101.0"), "2021", VERSIONS, library);
+    let names = ["alias", "module", "name", "none", "unknown", "used"];
+    assert_eq!(function_names(&output), names);
+    assert_eq!(attribute_macros(&output).len(), 6);
+    assert!(undecided(&output).is_empty());
+}
+
+#[test]
+fn the_manifest_says_what_is_called_rustversion() {
+    let library =
+        "#[rustversion::since(1.200)] fn first() {}\n#[rv::since(1.200)] fn second() {}\n";
+    for (dependencies, names) in [
+        (
+            "rustversion = { package = \"other\", version = \"1\" }",
+            &["first", "second"][..],
+        ),
+        (
+            "rv = { package = \"rustversion\", version = \"1\" }",
+            &["first"],
+        ),
+        ("rustversion = \"1\"", &["second"]),
+        ("", &["first", "second"]),
+    ] {
+        let output = built_with(Some("1.101.0"), "2021", dependencies, library);
+        assert_eq!(function_names(&output), names, "{dependencies}");
+        assert_eq!(
+            attribute_macros(&output).len(),
+            names.len(),
+            "{dependencies}"
+        );
+    }
+}
+
+#[test]
+fn conditions_of_rustversion_count_in_and_on_macro_calls() {
+    let library = r#"
+macro_rules! make { ($old:ident $new:ident $all:ident) => {
+    #[rustversion::since(1.200)] fn $new() {}
+    #[rustversion::before(1.200)] fn $old() {}
+    fn $all() {}
+} }
+make! { first_old first_new first }
+#[rustversion::before(1.200)] make! { second_old second_new second }
+#[rustversion::since(1.200)] make! { third_old third_new third }
+macro_rules! short { ($old:ident $new:ident) => {
+    #[since(1.200)] fn $new() {}
+    #[rustversion::before(1.200)] fn $old() {}
+} }
+mod with_use { use rustversion::since; short! { fourth_old fourth_new } }
+"#;
+    for edition in ["2015", "2021"] {
+        let output = built_with(Some("1.101.0"), edition, VERSIONS, library);
+        let names = ["first", "first_old", "fourth_old", "second", "second_old"];
+        assert_eq!(function_names(&output), names, "{edition}");
+        assert!(attribute_macros(&output).is_empty(), "{edition}");
+    }
+}
+
+/// `attr` adds attributes, or takes the word `const`, which is none: then the output stays unknown.
+#[test]
+fn attributes_are_added_for_a_version() {
+    let library = r#"
+#[rustversion::attr(before(1.200), cfg(windows))] fn on_windows() {}
+#[rustversion::attr(since(1.200), cfg(windows))] fn unchanged() {}
+#[rustversion::attr(since(1.200), const)] fn not_const() {}
+#[rustversion::attr(before(1.200), const)] fn maybe_const() {}
+"#;
+    for edition in ["2015", "2021"] {
+        let output = built_with(Some("1.101.0"), edition, VERSIONS, library);
+        let names = ["maybe_const", "not_const", "unchanged"];
+        assert_eq!(function_names(&output), names, "{edition}");
+        assert_eq!(
+            attribute_macros(&output),
+            ["rustversion::attr"],
+            "{edition}"
+        );
+    }
+    let output = built_with(None, "2021", VERSIONS, library);
+    assert_eq!(function_names(&output).len(), 4);
+    assert_eq!(attribute_macros(&output).len(), 4);
+}
+
+/// ploke says that it cannot read the condition, and keeps the item.
+#[test]
+fn a_condition_that_cannot_be_read_is_undecided() {
+    let library = "#[rustversion::any(edition(2024), nightly)] fn later() {}\n";
+    let output = built_with(Some("1.101.0"), "2021", VERSIONS, library);
+    assert_eq!(function_names(&output), ["later"]);
+    assert_eq!(
+        undecided(&output),
+        ["rustversion::any(edition(2024),nightly)"]
+    );
+}
