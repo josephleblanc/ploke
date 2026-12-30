@@ -1,0 +1,262 @@
+check	start	nomon	wren	merged
+D1.0 answers before saving	ok	ok	ok	ok
+D1.1 load in a new session	WRONG	WRONG	ok	WRONG
+D1.2 load over another workspace	WRONG	WRONG	ok	WRONG
+D1.3 edit after a load	WRONG	WRONG	ok	WRONG
+D1.4 /index after a load	WRONG	WRONG	ok	WRONG
+D1.5 saved after a tool call	WRONG	WRONG	ok	WRONG
+D1.6 failing load: garbage	WRONG	WRONG	WRONG	WRONG
+D1.6 failing load: missing file	ok	ok	ok	ok
+D1.6 failing load: registry names another embedding set	ok	ok	ok	ok
+D1.6 failing load: registry names another member	ok	ok	ok	ok
+D1.6 failing load: table missing	ok	ok	ok	ok
+D1.6 failing load: table with other columns	ok	ok	ok	ok
+D1.6 failing load: truncated	WRONG	WRONG	WRONG	WRONG
+D1.6 failing load: unknown name	ok	ok	ok	ok
+D1.6 failing load: unknown table	ok	ok	ok	ok
+D1.7 save on a full disk	WRONG	WRONG	ok	WRONG
+D1.8 load after the failed save	WRONG	WRONG	ok	WRONG
+D1.9 save after the failed save	WRONG	WRONG	ok	WRONG
+D1.10 second package saved and loaded	WRONG	WRONG	ok	WRONG
+D1.11 database of the program before the changes	ok	ok	ok	ok
+D2 word search after /load crates	ok	ok	ok	ok
+D2 /load crates	WRONG	WRONG	ok	WRONG
+D2 /load crates failing: missing file	WRONG	WRONG	ok	WRONG
+D2 /load crates failing: table missing	WRONG	WRONG	ok	WRONG
+D2 /load crates failing: unknown name	WRONG	WRONG	ok	WRONG
+D2 /load crates of an unknown crate	WRONG	WRONG	ok	WRONG
+D2 /save db	WRONG	WRONG	ok	WRONG
+D2 /save db typed	WRONG	WRONG	ok	WRONG
+D2 /workspace rm	WRONG	WRONG	ok	WRONG
+D2 /workspace rm of an unknown crate	WRONG	WRONG	ok	WRONG
+D2 /workspace status	WRONG	WRONG	ok	WRONG
+D2 /workspace status after an edit	WRONG	WRONG	ok	WRONG
+D2 /workspace status, nothing open	WRONG	WRONG	ok	WRONG
+D2 /workspace update	WRONG	WRONG	ok	WRONG
+D3.1 an outside edit in each of 4 loaded packages	WRONG	ok	WRONG	ok
+D3.2 outside edits in two packages at once	WRONG	ok	WRONG	ok
+D3.4 /index crate <name>: focus is the chosen one	ok	ok	ok	ok
+D3.5 the choice stays	WRONG	ok	WRONG	ok
+D3.6 started inside one of 4 members: focus	WRONG	ok	WRONG	ok
+D4 a member that is not there	ok	ok	ok	ok
+D4 a member whose manifest cannot be read	ok	ok	ok	ok
+D4 a member without code	ok	ok	ok	ok
+D4 crates/* with a folder and a file that are no package	ok	ok	ok	ok
+D4 exclude with a star in members	WRONG	ok	WRONG	ok
+D4 members with ? and [ab]	WRONG	WRONG	WRONG	WRONG
+D4 members = crates/**	ok	ok	ok	ok
+D4 members = crates/** and only packages below	WRONG	WRONG	WRONG	WRONG
+D4 members = crates/**/pkg_*	WRONG	WRONG	WRONG	WRONG
+D4 member outside the folder of the root	ok	ok	ok	ok
+D4 package that is the root of a workspace with a member	WRONG	ok	WRONG	ok
+D4 package with an empty [workspace]	WRONG	ok	WRONG	ok
+D4 path dependencies of the root package that no list names	WRONG	ok	WRONG	ok
+D4 path dependency of a member of a virtual workspace	WRONG	ok	WRONG	ok
+D4 path dependency under a target	WRONG	ok	WRONG	ok
+D4 workspace.dependencies with a path	WRONG	ok	WRONG	ok
+D5.1 1 of 2: status sees the edit after rm	ok	ok	ok	ok
+D5.1 2 of 3: status sees the edit after rm	ok	ok	ok	ok
+D5.2 1 of 2: update after rm and an edit	WRONG	ok	WRONG	ok
+D5.2 2 of 3: update after rm and an edit	WRONG	WRONG	WRONG	WRONG
+D5.3 1 of 2: lookup after that	ok	ok	ok	ok
+D5.3 2 of 3: lookup after that	WRONG	WRONG	WRONG	WRONG
+D5.4 1 of 2: status shows an added member	WRONG	WRONG	WRONG	WRONG
+D5.4 2 of 3: status shows an added member	ok	ok	ok	ok
+D5.5 1 of 2: status shows that a loaded member was removed	WRONG	WRONG	WRONG	WRONG
+D5.5 2 of 3: status shows that a loaded member was removed	ok	ok	ok	ok
+D5.6 1 of 2: status shows a renamed member	WRONG	WRONG	WRONG	WRONG
+D5.6 2 of 3: status shows a renamed member	ok	ok	ok	ok
+D5.7 all loaded: status shows an added member	ok	ok	ok	ok
+D5.8 all loaded: /index takes the added member	ok	ok	ok	ok
+D5.9 the package of a member has another name: status	ok	ok	ok	ok
+D5.10 update takes the new name	ok	ok	ok	ok
+D5.11 one member from its folder: status and update	ok	ok	ok	ok
+D6.0 before any edit	ok	ok	ok	ok
+D6.1 edited: not found by its old code	WRONG	WRONG	ok	WRONG
+D6.2 edited: found by its new code	ok	ok	ok	ok
+D6.3 the item beside it is still found	ok	ok	ok	ok
+D6.4 edited back	WRONG	WRONG	ok	WRONG
+D6.5 moved to another file: found once, there	ok	ok	ok	ok
+D6.6 deleted	ok	ok	ok	ok
+D6.7 the rest is still found	ok	ok	ok	ok
+D6.8 second model: found after /index	ok	ok	ok	ok
+D6.9 second model after an edit	WRONG	WRONG	ok	WRONG
+D6.10 back to the first model: old code	WRONG	WRONG	ok	WRONG
+D6.11 the first model after /index	WRONG	WRONG	ok	WRONG
+D7 folder `a%20b`	WRONG	WRONG	ok	WRONG
+D7 folder `c#`	WRONG	WRONG	ok	WRONG
+D7 folder `it's`	WRONG	WRONG	ok	WRONG
+D7 folder `plain`	WRONG	WRONG	ok	WRONG
+D7 folder `with space`	WRONG	WRONG	ok	WRONG
+D7 folder `ünï`	WRONG	WRONG	ok	WRONG
+D7 lookup takes the name that search shows	ok	ok	ok	ok
+D8 edges of assoc_const SIDES	ok	ok	ok	ok
+D8 edges of assoc_type Unit	ok	ok	ok	ok
+D8 edges of method area	ok	ok	ok	ok
+D8 edges of method grow	ok	ok	ok	ok
+D8 edges of struct Square	ok	ok	ok	ok
+D8 edges of trait Lonely	ok	ok	ok	ok
+D8 edges of trait Shape	ok	ok	ok	ok
+D9.1 first request refused once: the user is told	ok	ok	ok	ok
+D9.1 third request refused once: the user is told	ok	ok	ok	ok
+D9.2 first request refused once: the next /index takes the rest	WRONG	WRONG	ok	WRONG
+D9.2 third request refused once: the next /index takes the rest	WRONG	WRONG	ok	WRONG
+D9.3 failed after an edit: the next edit takes the rest	WRONG	WRONG	ok	WRONG
+D9.4 later runs without a failure take everything	ok	ok	ok	ok
+D10.1 /index again, a package	WRONG	WRONG	WRONG	WRONG
+D10.1 /index again, a workspace	WRONG	WRONG	WRONG	WRONG
+D10.2 a rescan without a change, a package	ok	ok	ok	ok
+D10.2 a rescan without a change, a workspace	ok	ok	ok	ok
+D11 binary that does not parse beside a library	ok	ok	ok	ok
+D11 breaks by an edit: told	ok	ok	ok	ok
+D11 const without a value in an impl	WRONG	WRONG	ok	WRONG
+D11 example target that does not parse	ok	ok	ok	ok
+D11 file that is not UTF-8	ok	ok	ok	ok
+D11 library that does not parse	ok	ok	ok	ok
+D11 method without a body under an attribute macro	WRONG	WRONG	ok	WRONG
+D11 module file that does not parse	ok	ok	ok	ok
+D11 module file that is missing	WRONG	WRONG	WRONG	WRONG
+D11 repaired by undoing the edit: search works again	WRONG	ok	WRONG	ok
+D11 test target that does not parse	ok	ok	ok	ok
+D11 trait alias	WRONG	WRONG	ok	WRONG
+D12 aliasdocword	ok	ok	ok	ok
+D12 assocconstdocword	ok	ok	ok	ok
+D12 assoctypedocword	ok	ok	ok	ok
+D12 attributedocword	ok	ok	ok	ok
+D12 blockdocword	ok	ok	ok	ok
+D12 constdocword	ok	ok	ok	ok
+D12 cratedocword	WRONG	WRONG	WRONG	WRONG
+D12 enumdocword	ok	ok	ok	ok
+D12 fielddocword	ok	ok	ok	ok
+D12 functiondocword	ok	ok	ok	ok
+D12 impldocword	WRONG	WRONG	WRONG	WRONG
+D12 innermoduledocword	ok	ok	ok	ok
+D12 macrodocword	ok	ok	ok	ok
+D12 methoddocword	ok	ok	ok	ok
+D12 moduledocword	ok	ok	ok	ok
+D12 staticdocword	ok	ok	ok	ok
+D12 structdocword	ok	ok	ok	ok
+D12 traitdocword	ok	ok	ok	ok
+D12 traitmethoddocword	ok	ok	ok	ok
+D12 uniondocword	ok	ok	ok	ok
+D12 variantdocword	ok	ok	ok	ok
+D12 variantfielddocword	ok	ok	ok	ok
+D13.0 related items in the app	WRONG	WRONG	WRONG	WRONG
+D13.1 limit	WRONG	WRONG	ok	WRONG
+D13.2 related items without embeddings are shown	WRONG	WRONG	ok	WRONG
+D13.3 a related item that was edited and not embedded again	WRONG	WRONG	ok	WRONG
+D14.1 after /workspace rm	WRONG	WRONG	WRONG	WRONG
+D14.2 after /workspace rm and an edit elsewhere	ok	ok	ok	ok
+D14.3 the others are still found	ok	ok	ok	ok
+D14.4 a deleted item in every query	ok	ok	ok	ok
+D14.5 a deleted file	ok	ok	ok	ok
+D15.1 made item desk is found	WRONG	ok	WRONG	ok
+D15.1 made item floor is found	WRONG	ok	WRONG	ok
+D15.1 made item glow is found	WRONG	ok	WRONG	ok
+D15.1 made item wall is found	WRONG	ok	WRONG	ok
+D15.2 edit of made item desk is refused with the reason	WRONG	ok	WRONG	ok
+D15.2 edit of made item floor is refused with the reason	WRONG	ok	WRONG	ok
+D15.2 edit of made item glow is refused with the reason	WRONG	ok	WRONG	ok
+D15.2 edit of made item wall is refused with the reason	WRONG	ok	WRONG	ok
+D15.3 edit of a written item beside them is staged	ok	ok	ok	ok
+D15.4 macro edited: made item desk is current	WRONG	WRONG	WRONG	WRONG
+D15.4 macro edited: made item floor is current	WRONG	WRONG	WRONG	WRONG
+D15.4 macro edited: made item glow is current	WRONG	WRONG	WRONG	WRONG
+D15.4 macro edited: made item wall is current	WRONG	WRONG	WRONG	WRONG
+D15.5 macro edited: nothing is found by its old word	ok	ok	ok	ok
+D15.6 call edited, another call removed	WRONG	ok	WRONG	ok
+D15.8 macro repaired: made item is current	WRONG	ok	WRONG	ok
+D15.10 made items after save and load	WRONG	WRONG	WRONG	WRONG
+D15.11 item made by a macro of another package	WRONG	ok	WRONG	ok
+D15.12 that macro edited: made item is current	WRONG	WRONG	WRONG	WRONG
+D16.1 items of a macro of a downloaded package are found	WRONG	ok	WRONG	ok
+D16.2 an edit of one is refused, with the macro named	WRONG	ok	WRONG	ok
+D16.3 the same after save and load	WRONG	WRONG	WRONG	WRONG
+D16.4 call edited after the load	WRONG	WRONG	WRONG	WRONG
+D17.1 macro calls and gaps after save and load	WRONG	WRONG	WRONG	WRONG
+D17.2 macro edited after a load: all made items are current	WRONG	WRONG	WRONG	WRONG
+D17.3 macro edited: no vector without an item	WRONG	ok	WRONG	ok
+D17.4 macro edited back: all as at first	WRONG	WRONG	WRONG	WRONG
+D17.5 the written item beside them is still found	ok	ok	ok	ok
+D17.6 call moved by a line above it	WRONG	ok	WRONG	ok
+D18.1 macros of one name in two packages, another package in use	WRONG	ok	WRONG	ok
+D18.2 macro of a loaded package edited: the item in the other package is current	WRONG	WRONG	WRONG	WRONG
+D18.3 the same after /index	WRONG	WRONG	WRONG	WRONG
+D18.4 the package with the macro is taken out	WRONG	WRONG	WRONG	WRONG
+D18.5 macro edited in a package that is not loaded: current, or the user is told	WRONG	WRONG	WRONG	WRONG
+D18.6 the same after /index	WRONG	ok	WRONG	ok
+D19.1 the macro of a path dependency that is not loaded	WRONG	ok	WRONG	ok
+D19.2 that macro edited: current, or status says stale	WRONG	WRONG	WRONG	WRONG
+D19.3 the same after /index	WRONG	WRONG	WRONG	WRONG
+D20.1 made functions that use a written type	WRONG	ok	WRONG	ok
+D20.2 written functions that use a made type	WRONG	ok	WRONG	ok
+D20.3 macro edited so that a made function no longer uses the type	WRONG	ok	WRONG	ok
+D20.4 written structs with the type in a field	WRONG	WRONG	WRONG	WRONG
+D20.5 made structs with the type in a field	WRONG	WRONG	WRONG	WRONG
+D20.6 written structs with a made type in a field	WRONG	WRONG	WRONG	WRONG
+D21.1 macro does not parse: the user is told at once	ok	ok	ok	ok
+D21.1 macro makes no items: the user is told at once	WRONG	WRONG	WRONG	WRONG
+D21.1 macro no longer fits its calls: the user is told at once	WRONG	WRONG	WRONG	WRONG
+D21.2 macro does not parse: a lookup of the lost item says why	WRONG	ok	WRONG	ok
+D21.2 macro makes no items: a lookup of the lost item says why	WRONG	WRONG	WRONG	WRONG
+D21.2 macro no longer fits its calls: a lookup of the lost item says why	WRONG	WRONG	WRONG	WRONG
+D21.3 macro does not parse: no vector without an item	WRONG	ok	WRONG	ok
+D21.3 macro makes no items: no vector without an item	WRONG	ok	WRONG	ok
+D21.3 macro no longer fits its calls: no vector without an item	WRONG	ok	WRONG	ok
+D21.4 macro does not parse: undone, all is as before	WRONG	ok	WRONG	ok
+D21.4 macro makes no items: undone, all is as before	WRONG	ok	WRONG	ok
+D21.4 macro no longer fits its calls: undone, all is as before	WRONG	ok	WRONG	ok
+D22.1 a second package in the same session is found	WRONG	ok	WRONG	ok
+D22.2 saved and loaded	WRONG	WRONG	ok	WRONG
+D22.3 the saved file of the second has nothing of the first	WRONG	WRONG	ok	WRONG
+D22.4 then a macro edited and /workspace update	WRONG	WRONG	WRONG	WRONG
+D22.5 the first package, saved before, loads whole	WRONG	WRONG	WRONG	WRONG
+D22.6 the first package is no longer open: its written items are not found by word	ok	ok	ok	ok
+D22.7 the first package is no longer open: its made items are not found by word	WRONG	WRONG	WRONG	WRONG
+D22.8 the first package is no longer open: its written items are not found by vector	WRONG	WRONG	WRONG	WRONG
+D23 gap Attribute: stored	WRONG	ok	WRONG	ok
+D23 gap Attribute: the rest is found	ok	ok	ok	ok
+D23 gap Attribute: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap Attribute: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap Call: stored	WRONG	ok	WRONG	ok
+D23 gap Call: the rest is found	ok	ok	ok	ok
+D23 gap Call: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap Call: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap Definition: stored	WRONG	ok	WRONG	ok
+D23 gap Definition: the rest is found	ok	ok	ok	ok
+D23 gap Definition: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap Definition: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap Items: stored	WRONG	ok	WRONG	ok
+D23 gap Items: the rest is found	ok	ok	ok	ok
+D23 gap Items: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap Items: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap NotFound: stored	WRONG	ok	WRONG	ok
+D23 gap NotFound: the rest is found	ok	ok	ok	ok
+D23 gap NotFound: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap NotFound: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap NotInPackage: stored	WRONG	ok	WRONG	ok
+D23 gap NotInPackage: the rest is found	ok	ok	ok	ok
+D23 gap NotInPackage: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap NotInPackage: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap NotOnDisk: stored	WRONG	ok	WRONG	ok
+D23 gap NotOnDisk: the rest is found	ok	ok	ok	ok
+D23 gap NotOnDisk: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap NotOnDisk: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap OtherPackage: stored	WRONG	ok	WRONG	ok
+D23 gap OtherPackage: the rest is found	ok	ok	ok	ok
+D23 gap OtherPackage: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap OtherPackage: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap Procedural: stored	WRONG	ok	WRONG	ok
+D23 gap Procedural: the rest is found	ok	ok	ok	ok
+D23 gap Procedural: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap Procedural: told when indexed	WRONG	WRONG	WRONG	WRONG
+D23 gap TooDeep: stored	WRONG	ok	WRONG	ok
+D23 gap TooDeep: the rest is found	ok	ok	ok	ok
+D23 gap TooDeep: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
+D23 gap TooDeep: told when indexed	WRONG	WRONG	WRONG	WRONG
+D24.1 equal items in two modules are both found	WRONG	ok	WRONG	ok
+D24.2 one call removed: the other is still found	WRONG	ok	WRONG	ok
+D24.3 one call changed: each is found by its own text	WRONG	WRONG	WRONG	WRONG
+D25.1 a made method of a written type	WRONG	ok	WRONG	ok
+D25.2 a written method of a made type	WRONG	ok	WRONG	ok
+D25.3 that method can be edited	ok	ok	ok	ok

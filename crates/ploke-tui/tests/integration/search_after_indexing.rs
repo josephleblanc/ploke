@@ -109,7 +109,7 @@ impl Indexed {
     }
 
     /// The names of the items keyword search returns, without falling back to dense search.
-    async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
+    pub(crate) async fn keyword_hits(&self, query: &str, scope: RetrievalScope) -> Vec<String> {
         let rag = self.state.rag.as_ref().expect("rag service");
         let hits = rag
             .search_bm25_strict(query, 10, scope)

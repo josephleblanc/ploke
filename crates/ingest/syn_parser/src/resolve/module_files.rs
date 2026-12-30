@@ -183,7 +183,7 @@ impl ModuleFiles {
                     }
                 }
                 let Some((file, place)) = file else {
-                    tracing::warn!("no file for `mod {};` in `{}`", child.name, path.join("::"));
+                    // `ParsedCodeGraph::merge_targets` lists it.
                     continue;
                 };
                 found.links.push(match attr {
