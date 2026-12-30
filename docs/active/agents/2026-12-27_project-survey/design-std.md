@@ -10,7 +10,18 @@ Second version, after a design made independently (`design-std-independent.md` o
 
 The solver reaches `std` only through one struct, `Known` (`resolve/impls/known.rs`), with keys of its own (`StdId`). So what fills it can change without the solver noticing. Today it is a file of 1,593 lines written by hand: 80 of its types and traits are marked as not complete, and types have no methods of their own (`Vec::push`), no fields and no parameters of methods.
 
-**What the probe showed.** With six unstable forms blanked and the unstable `cfg` names answered, ploke's parser of today reads all three, unchanged:
+**What is read** (step 1 is built, `parser/std_source/`; release, 4 threads, 1.101.0 for x86-64 Linux):
+
+| | Files | Read | Types | Traits | Impls | Methods in impls | Macro calls expanded |
+|---|---|---|---|---|---|---|---|
+| `core` | 388 | 2.7 to 3.0 s | 799 | 283 | 10,610 | 16,972 | 4,552 |
+| `alloc` | 87 | 1.8 s | 159 | 48 | 1,658 | 2,845 | 171 |
+| `std` | 235 | 2.3 s | 407 | 41 | 1,807 | 3,341 | 501 |
+
+The files are exactly those that the installed libraries name, with the same content. `core` takes about 0.6 GB while it is read. `stdarch` and `portable-simd` are in it.
+Not expanded: `assert` (55 calls, makes no item), `pattern_type` (31, an open type), `ConstParamTy` (2, an impl of an unstable private trait). One trait alias, `Thin`, stays open too. These stand in a closed list, and any other is an error.
+
+**What the first probe showed**, before it was built, with six unstable forms blanked and the unstable `cfg` names answered:
 
 | | Files | Read, 4 threads | Types | Traits | Impls | Methods in impls | Macro calls expanded | Not expanded |
 |---|---|---|---|---|---|---|---|---|
@@ -18,15 +29,15 @@ The solver reaches `std` only through one struct, `Known` (`resolve/impls/known.
 | `alloc` | 97 | 1.5 s | 161 | 48 | 1,651 | 2,834 | 181 | 31 |
 | `std` | 654 | 1.9 s | 417 | 43 | 1,848 (tests included) | 3,336 | 469 | 262 |
 
-With `cfg_select!` (`3048fe412`); without it `std` had 294 types and 1,437 impls. At most 0.3 GB for `core`. Not in it yet: 105 files of `stdarch` and `portable-simd` that `core` takes in with `#[path]` (`core::arch`), and 14 of `backtrace` and `std_float` in `std`. The impls of numbers, tuples and `NonZero` are made by macros of `std` itself, and ploke's expander makes them: 9,289 impls come from a source in which most are not written out.
+With `cfg_select!` (`3048fe412`); without it `std` had 294 types and 1,437 impls. At most 0.3 GB for `core`. Not in that probe: 105 files of `stdarch` and `portable-simd` that `core` takes in with `#[path]` (`core::arch`), and 14 of `backtrace` and `std_float` in `std`; its counts of files are those of the folders. The impls of numbers, tuples and `NonZero` are made by macros of `std` itself, and ploke's expander makes them: 9,289 impls come from a source in which most are not written out.
 
 ## Which source, which version
 
 - The folder `lib/rustlib/src/rust/library` of the toolchain that builds the project, found with `rustc --print sysroot` in the project's folder, so that `rust-toolchain.toml` and overrides count. The reader itself takes a folder and the version that it is for, so another place is possible.
 - The version is release **and** commit, from `rustc -vV`.
-- **The folder is checked against the library that gets linked, not trusted.** rustc writes the MD5 of each source file into `lib<name>-<hash>.rmeta`, next to the `.rlib`. Its format is private, but 16 bytes can be looked for without reading it. Tried: of the files of `core`, `alloc` and `std` that are compiled for this target, all 283, 87 and 218 are found, and the other 392 are not even named there. So for each file that the reader takes, its MD5 has to be in the `.rmeta`, and each file that the `.rmeta` names has to be read. A changed file, a source of another version and a wrong `cfg` before a `mod` line are errors.
+- **The folder is checked against the library that gets linked, not trusted.** rustc writes the MD5 of each source file into `lib<name>-<hash>.rmeta`, next to the `.rlib`. Its format is private, but 16 bytes can be looked for without reading it. Tried: of the files of `core`, `alloc` and `std` that are compiled for this target, all 283, 87 and 218 are found, and the other 392 are not even named there (with the files outside of the three folders it is 388, 87 and 235). So for each file that the reader takes, its MD5 has to be in the `.rmeta`, and each file that the `.rmeta` names has to be read. A changed file, a source of another version and a wrong `cfg` before a `mod` line are errors. If a later rustc writes another kind of hash, no file is found, and that is an error as well.
   - The SHA-256 in `multirust-channel-manifest.toml` is that of the archive. An unpacked folder cannot be compared with it, since the archive has no list of hashes. It is used where it helps: in the message that says which archive is missing.
-  - **What stays trusted:** the installed `.rmeta` and `.rlib` belong together and are those that `rustup` checked. MD5 finds mistakes, not somebody who builds a collision; who can write into the toolchain has won anyway (it is protected, B3). MD5 is about 50 lines of our own; no package for it is in the tree.
+  - **What stays trusted:** the installed `.rmeta` and `.rlib` belong together and are those that `rustup` checked. The check protects against a mix-up of versions and a changed file, not against somebody who builds an MD5 collision on purpose. That is enough as long as the toolchain itself is protected (B3). MD5 is about 50 lines of our own; no package for it is in the tree.
 - **If it is missing:** nothing is downloaded. The answer is a gap of its own kind that names the toolchain and the command (`rustup component add rust-src`), shown once after indexing. Until then the hand-written table answers. It was checked against 1.101 only, so for any other toolchain each answer that rests on it is `AtLeast` with this gap, never `All`.
 
 ## Syntax that `syn` does not know
@@ -61,9 +72,9 @@ The forms stand in one file, so that it can go when `syn` 3 comes, which reads a
 | `${concat(..)}`, `${ignore(..)}` | 35 | 33 are in tests. The two others make impls of tuples and `Display`: support both |
 | `include!` of three files of documentation | 6 | They hold only documentation, on empty constants without a name |
 
-**Hygiene of `pub macro`.** A name that such a macro writes itself is looked up where the macro is defined; one of `macro_rules!` where it is called. The expander has only the second. The result differs if the two places give the name another meaning, or if only the first has it. So for each such name both places are asked. If they agree, nothing is lost. If not, it is an error for the record, not a guess.
+**Hygiene of `pub macro`.** A name that such a macro writes itself is looked up where the macro is defined; one of `macro_rules!` where it is called. The expander has only the second. The result differs if the two places give the name another meaning, or if only the first has it. Built is a check by file: such a macro that makes items in another file than its own stops the reader, unless its names were looked at by hand and mean the same there. That list has one macro, `unsafe_impl_fd_asrefs` (`BorrowedFd`, `AsRef`). So nothing differs in the result today. Not checked: a call from another module of the same file.
 
-**What derives leave out.** `StructuralPartialEq` and `TrivialClone` are missing with us too: `ploke-mbe` leaves them out on purpose. For `std` that is wrong: at least 11 impls in `core` and `alloc` choose their body by `T: TrivialClone`. For our own types it is the same question once bodies count, since `vec.extend_from_slice` runs `clone` or copies bytes. Both are added for the record of `std`; for our own code it means new rows, which is a decision of its own.
+**What derives leave out.** `StructuralPartialEq` and `TrivialClone` are missing with us too: `ploke-mbe` leaves them out on purpose. For `std` that is wrong: at least 11 impls in `core` and `alloc` choose their body by `T: TrivialClone`. For our own types it is the same question once bodies count, since `vec.extend_from_slice` runs `clone` or copies bytes. Both are added for the record of `std`. For our own types there are no new rows: rustc's derives make the two under fixed conditions, so it is a rule for the solver, built when bodies of `std` count. Until then the question whether a type of ours has one of them is open, never "no", or those impls would choose the wrong body without a sign. A test of the record asserts that.
 
 A macro call that stays open and can make an impl leaves its *trait and type names* open, as today in our own code. The goal is that there is none.
 
