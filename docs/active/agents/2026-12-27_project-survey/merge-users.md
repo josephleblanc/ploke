@@ -155,7 +155,11 @@ graph lacks. Nothing watches this: a new `cfg(not(feature = ..))` can change it.
 
 **One more way into F138.** A module that is declared once for tests and once for the rest stops the package with an error. Now
 a feature that only `[dev-dependencies]` turn on can do that too: `tokio` 1.52.3, read alone, has two `crate::runtime`. Of 945
-packages from the registry it is the only one, and no member of ploke has it.
+packages from the registry it is the only one, and no member of ploke has it. As a dependency tokio is read as before: there
+tests and `[dev-dependencies]` do not count (`ActiveCfg::of_dependency`).
+
+**Files under a `#![cfg(..)]` that does not hold** are question 5 in [test-targets.md](test-targets.md), parked by the owner. In ploke
+these are the 7 items of `syn_parser_fixtures`, in `debug_printers.rs` and `paranoid/module_helpers.rs`. A known fault, no repair here.
 
 **While others are compiled**, `syn_parser`, `ploke-core` and `ploke-error` also run with fewer features. The graph has them once, with
 those of the program.
