@@ -447,6 +447,46 @@ async fn what_could_not_be_loaded_is_not_saved() {
     assert!(after == good, "the saved database changed");
 }
 
+/// Cozo panics when it opens such a file, which stopped every later command.
+#[tokio::test]
+async fn a_damaged_file_is_told_and_changes_nothing() {
+    let registry = Registry::new().await;
+    let lamps = Indexed::new().await;
+    let entry = registry.save(&lamps).await;
+    let whole = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    let before = tables(&lamps.state.db);
+
+    let mut torn = whole.clone();
+    // The list of tables in the first page.
+    torn[100..4000].fill(0xab);
+    let longer = [&whole[..], &[0; 10]].concat();
+    for (what, damaged) in [
+        ("empty", &[][..]),
+        ("cut in the header", &whole[..60]),
+        ("cut in the middle", &whole[..whole.len() / 2]),
+        ("cut at a page", &whole[..whole.len() - 4096]),
+        ("too long", &longer[..]),
+        ("no database", &b"not a database ".repeat(1000)[..]),
+        ("torn", &torn[..]),
+    ] {
+        std::fs::write(&entry.snapshot_file, damaged).expect("damaged");
+        let seen = load(&lamps, &entry).await;
+        assert_eq!(seen.done, Some(false), "{what}: {}", seen.text);
+        let one_crate = load_crate(&lamps, &entry, "lamps").await;
+        for text in [seen.text, one_crate.text] {
+            assert!(text.contains("is damaged"), "{what}: {text}");
+            assert!(text.contains("Index the code again"), "{what}: {text}");
+        }
+        let left = std::fs::read(&entry.snapshot_file).expect("the file");
+        assert!(left == damaged, "{what}: the file was changed");
+    }
+    assert_same_tables("after all", &tables(&lamps.state.db), &before);
+    // A save puts a whole file in its place.
+    registry.save(&lamps).await;
+    let seen = load(&lamps.with_new_state(), &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+}
+
 #[tokio::test]
 async fn workspace_commands_answer() {
     let indexed = Indexed::new().await;

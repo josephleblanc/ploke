@@ -221,6 +221,37 @@ where
     names.filter_ok(|name| !name.contains(':')).collect()
 }
 
+/// Opens a saved database. Cozo panics or makes a new file if this is no whole SQLite database, so that is checked first.
+fn open_saved(path: &Path) -> Result<Db<cozo::SqliteStorage>, DbError> {
+    let damaged = |reason: String| DbError::BackupDamaged {
+        path: path.to_path_buf(),
+        reason,
+    };
+    let mut header = [0; 100];
+    let mut file = std::fs::File::open(path).map_err(|error| damaged(error.to_string()))?;
+    std::io::Read::read_exact(&mut file, &mut header)
+        .map_err(|_| damaged("it is too short".to_string()))?;
+    if !header.starts_with(b"SQLite format 3\0") {
+        return Err(damaged("it is no SQLite database".to_string()));
+    }
+    let page = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        size => u64::from(size),
+    };
+    let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    let expected = page * u64::from(pages);
+    let found = file
+        .metadata()
+        .map_err(|error| damaged(error.to_string()))?;
+    if found.len() != expected {
+        return Err(damaged(format!(
+            "it has {} bytes in place of {expected}",
+            found.len()
+        )));
+    }
+    Ok(cozo::new_cozo_sqlite(path)?)
+}
+
 /// A row for each column: name, whether it is in the key, place, type, whether it has a default.
 fn columns_of<S>(db: &Db<S>, table: &str) -> Result<Vec<Vec<DataValue>>, DbError>
 where
@@ -1978,7 +2009,7 @@ impl Database {
         relations: &[String],
     ) -> Result<(), DbError> {
         let backup = backup.as_ref();
-        let saved = cozo::new_cozo_sqlite(backup)?;
+        let saved = open_saved(backup)?;
         let format = format_of(&saved)?;
         if format != Some(DATA_FORMAT) {
             return Err(DbError::BackupFormat {
@@ -2018,9 +2049,20 @@ impl Database {
     /// It has to hold every table of the schema in the current layout. Its other tables, such as those of tool calls,
     /// come along as they are.
     pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
+        // Cozo panics when it meets a torn page or value. All that it was filling is dropped then.
+        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|_| {
+            Err(DbError::BackupDamaged {
+                path: backup.to_path_buf(),
+                reason: "its content cannot be read".to_string(),
+            }
+            .into())
+        })
+    }
+
+    fn read_backup(backup: &Path) -> Result<Self, PlokeError> {
         let db = Self::init_with_schema()?;
         let imported = db.copy_backup(backup)?;
-        let saved = cozo::new_cozo_sqlite(backup).map_err(DbError::from)?;
+        let saved = open_saved(backup)?;
         let mut others = table_names(&saved)?;
         others.retain(|name| !imported.contains(name));
         let present = table_names(&db)?;
