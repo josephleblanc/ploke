@@ -259,6 +259,9 @@ pub(super) struct Known {
     params: List<String>,
 }
 
+/// The release of Rust that `std_items.rs` describes.
+pub(super) const RELEASE: &str = "1.101.0";
+
 pub(super) fn known() -> &'static Known {
     &KNOWN
 }
