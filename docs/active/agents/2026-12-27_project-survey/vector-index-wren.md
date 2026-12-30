@@ -84,7 +84,15 @@ syn, tokio, petgraph, hyper and semver have no group over 22. Between 6 and 15% 
 With items that macros make, more items share a text. Counted by `cargo run --release -p ploke-db --example equal_texts -- <folder>..`,
 with vectors as in the first table above and equal ones for equal texts. "Lost": not found by their own vector, `k` = `ef` = 160.
 
-ASH_TABLE
+| Package | Items (made) | Different texts | In groups over 64 (made) | Largest group | Lost: each item in the index | Lost: each vector once | Written in, s |
+|---|---|---|---|---|---|---|---|
+| syn 2.0.100 | 2,995 (1,246) | 2,662 | 103 (103) | 103 | 44 | 0 | 17.7 -> 11.6 |
+| tokio 1.52.3 | 2,719 (750) | 2,448 | 0 | 10 | 0 | 0 | 12.1 -> 10.4 |
+| ash 0.38.0 | 19,674 (3,739) | 13,713 | 4,216 (3,460) | 752 | 2,549 | 0 | 368 -> 159 |
+
+One run each, before the methods of derives were left out. The numbers of lost items differ between builds: 44 and 74 in syn. The
+times of ash were taken while tests ran on the same machine. Without vectors, ash takes 1.6 s to list and read in batches of 32, and 0.5 s to list for
+keyword search.
 
 The index is now over tables beside the table of embeddings, which stays as it was (`vector_index.rs`):
 

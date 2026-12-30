@@ -142,7 +142,7 @@ fn report(folder: &Path) {
     }
     let batches = start.elapsed().as_secs_f64();
     let start = Instant::now();
-    let count = db.get_all_snippet_nodes().expect("items").len();
+    let searched = db.get_all_snippet_nodes().expect("items").len();
     let all = start.elapsed().as_secs_f64();
     let items = items(&db);
     let mut groups: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
@@ -159,7 +159,7 @@ fn report(folder: &Path) {
     let largest = groups.values().map(Vec::len).max().unwrap_or(0);
     println!("{}", folder.file_name().unwrap().to_string_lossy());
     println!(
-        "  {} to embed: listed in {listed:.2} s, with batches of 32 {batches:.2} s; {count} for keywords: {all:.2} s",
+        "  {} to embed: listed in {listed:.2} s, with batches of 32 {batches:.2} s; {searched} for keywords: {all:.2} s",
         pending.len()
     );
     println!(
