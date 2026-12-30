@@ -19,6 +19,8 @@ use serde::{Serialize, Serializer};
 use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, Setting};
 use crate::parser::expand::Builds;
 
+use super::rustversion::{Compiler, Condition};
+
 const BARE_ATOMIC: &str = "target_has_atomic";
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 
@@ -71,6 +73,9 @@ pub struct ActiveCfg {
     #[serde(skip)]
     has_tests: bool,
     script: ScriptSettings,
+    /// `None` if it is not known.
+    #[serde(skip)]
+    compiler: Option<Compiler>,
 }
 
 /// The conditions that the build script of the package sets.
@@ -116,6 +121,7 @@ impl ActiveCfg {
             debug_assertions: true,
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
+            compiler: None,
         })
     }
 
@@ -156,6 +162,15 @@ impl ActiveCfg {
             None => ScriptSettings::Unknown,
         };
         self
+    }
+
+    pub(crate) fn with_compiler(self, compiler: Option<Compiler>) -> Self {
+        Self { compiler, ..self }
+    }
+
+    /// Whether the compiler is one that `condition` asks for.
+    pub(super) fn has_compiler(&self, condition: &Condition) -> Option<bool> {
+        Some(self.compiler?.meets(condition))
     }
 
     /// With the conditions that the build script sets in `other`, which is of the same package.
@@ -200,6 +215,7 @@ impl ActiveCfg {
             debug_assertions: key.profile != "release",
             has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
+            compiler: None,
         })
     }
 

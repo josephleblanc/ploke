@@ -115,6 +115,10 @@ pub fn run_discovery_phase_with_target(
             .unwrap_or(crate_root_path);
         let (cfg, build_script) =
             with_script(cfg, build_script, package, crate_root_path, builds_in);
+        let compiler = asks_for_compiler(&dependencies, &dev_dependencies)
+            .then(|| build_script::compiler_of(builds_in))
+            .flatten();
+        let cfg = cfg.with_compiler(compiler.as_deref().and_then(|text| text.parse().ok()));
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
@@ -261,6 +265,7 @@ pub fn run_discovery_phase_with_target(
         // Who changes one of these does not change a file of this crate.
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
+        let texts = texts.chain(&compiler);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
@@ -327,6 +332,11 @@ pub fn run_discovery_phase_with_target(
         // Removed: initial_module_map,
         warnings: non_fatal_errors, // Include collected warnings
     })
+}
+
+/// Whether the package can have conditions like `#[rustversion::since(1.46)]`.
+fn asks_for_compiler(normal: &Dependencies, dev: &DevDependencies) -> bool {
+    normal.inner_map().contains_key("rustversion") || dev.inner_map().contains_key("rustversion")
 }
 
 /// What a manifest says apart from its targets.
@@ -477,6 +487,10 @@ pub(crate) fn library_context(
     } = Tables::of(&manifest, package, root)?;
     let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
     let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
+    let compiler = asks_for_compiler(&dependencies, &dev_dependencies)
+        .then(|| build_script::compiler_of(builds_in))
+        .flatten();
+    let cfg = cfg.with_compiler(compiler.and_then(|text| text.parse().ok()));
     Ok(Some(CrateContext {
         id: CrateId::from_root_path(root),
         name: package.name().to_string(),

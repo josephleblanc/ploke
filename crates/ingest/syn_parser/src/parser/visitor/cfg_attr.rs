@@ -8,8 +8,10 @@
 //! `const _: () = { impl .. };`, and fields and variants.
 
 use proc_macro2::{TokenStream, TokenTree};
+use quote::ToTokens as _;
 
 use super::cfg_evaluator::{ActiveCfg, parse_condition};
+use super::rustversion::Condition;
 
 /// The attributes in `condition, first, second` if the condition holds in a normal build.
 fn active_attributes(
@@ -32,8 +34,19 @@ fn active_attributes(
     Ok(parts)
 }
 
+/// `cfg(false)` for a condition of `rustversion` that does not hold. One that holds changes nothing, so the item stays as it
+/// is written. If the compiler is not known, the attribute is a macro like any other that ploke does not expand.
+fn for_version(content: TokenStream, active: &ActiveCfg) -> Result<Option<TokenStream>, String> {
+    let Some(condition) = Condition::of_attribute(content) else {
+        return Ok(None);
+    };
+    let condition = condition.map_err(|error| error.to_string())?;
+    let fails = active.has_compiler(&condition) == Some(false);
+    Ok(fails.then(|| quote::quote!(cfg(false))))
+}
+
 macro_rules! add_active_attributes {
-    ($edition:ident, $syn:ident, $method:ident, $arguments:expr) => {
+    ($edition:ident, $syn:ident, $method:ident, $content:expr, $arguments:expr) => {
         pub(super) mod $edition {
             use $syn::{Attribute, Expr, ForeignItem, ImplItem, Item, Stmt, TraitItem, parse::Parser};
 
@@ -52,7 +65,7 @@ macro_rules! add_active_attributes {
                 while let Some(attribute) = list.get(next) {
                     next += 1;
                     let arguments: Option<TokenStream> = $arguments(attribute);
-                    let Some(arguments) = arguments else { continue };
+                    let content: TokenStream = $content(attribute);
                     let is_outer = matches!(attribute.style, $syn::AttrStyle::Outer);
                     let parse = |content: TokenStream| {
                         let parsed = if is_outer {
@@ -62,10 +75,14 @@ macro_rules! add_active_attributes {
                         };
                         parsed.map_err(|error| error.to_string())
                     };
-                    let added: Vec<_> = active_attributes(arguments, active)
+                    let contents = match arguments {
+                        Some(arguments) => active_attributes(arguments, active),
+                        None => for_version(content, active).map(|added| added.into_iter().collect()),
+                    };
+                    let added: Vec<_> = contents
                         .and_then(|contents| contents.into_iter().map(parse).collect())
                         .map_err(|reason| {
-                            let reason = format!("unsupported `cfg_attr` ({reason})");
+                            let reason = format!("unsupported condition ({reason})");
                             syn::Error::new_spanned(attribute, reason)
                         })?;
                     // What is added can be a `cfg_attr` too, so it is looked at next.
@@ -200,18 +217,33 @@ macro_rules! add_active_attributes {
     };
 }
 
-add_active_attributes!(syn2_file, syn, Fn, |attribute: &syn::Attribute| {
-    let list = attribute.meta.require_list().ok()?;
-    let is_condition = list.path.is_ident("cfg_attr");
-    is_condition.then(|| list.tokens.clone())
-});
+add_active_attributes!(
+    syn2_file,
+    syn,
+    Fn,
+    |attribute: &syn::Attribute| { attribute.meta.to_token_stream() },
+    |attribute: &syn::Attribute| {
+        let list = attribute.meta.require_list().ok()?;
+        let is_condition = list.path.is_ident("cfg_attr");
+        is_condition.then(|| list.tokens.clone())
+    }
+);
 
-add_active_attributes!(syn1_file, syn1, Method, |attribute: &syn1::Attribute| {
-    if !attribute.path.is_ident("cfg_attr") {
-        return None;
+add_active_attributes!(
+    syn1_file,
+    syn1,
+    Method,
+    |attribute: &syn1::Attribute| {
+        let (path, tokens) = (&attribute.path, &attribute.tokens);
+        quote::quote!(#path #tokens)
+    },
+    |attribute: &syn1::Attribute| {
+        if !attribute.path.is_ident("cfg_attr") {
+            return None;
+        }
+        match attribute.tokens.clone().into_iter().next() {
+            Some(TokenTree::Group(arguments)) => Some(arguments.stream()),
+            _ => None,
+        }
     }
-    match attribute.tokens.clone().into_iter().next() {
-        Some(TokenTree::Group(arguments)) => Some(arguments.stream()),
-        _ => None,
-    }
-});
+);

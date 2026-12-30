@@ -25,6 +25,7 @@ pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
 mod new_words;
+pub(crate) mod rustversion;
 mod signatures;
 mod state;
 mod supported_syntax;
@@ -723,10 +724,15 @@ use {
 #[cfg(feature = "cfg_eval")]
 fn undecided_names(
     active_cfg: &ActiveCfg,
-    conditions: &[cfg_expr::Expression],
+    checked: &supported_syntax::Checked,
 ) -> BTreeSet<String> {
     let names = |condition| active_cfg.undecided(condition);
-    conditions.iter().flat_map(names).collect()
+    let names = checked.conditions.iter().flat_map(names);
+    let is_undecided = |(condition, _): &&(_, String)| active_cfg.has_compiler(condition).is_none();
+    let versions = checked.versions.iter().filter(is_undecided);
+    names
+        .chain(versions.map(|(_, text)| text.clone()))
+        .collect()
 }
 
 /// Also returns the words that `syn` 1 does not know, which are not in the file.
@@ -772,7 +778,7 @@ fn open_file_syn1(
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
     let checked = supported_syntax::check_file_syn1(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
+    let undecided_cfgs = undecided_names(&active_cfg, &checked);
 
     // Create VisitorState
     let mut state = state::VisitorState::new(
@@ -1106,7 +1112,7 @@ pub(crate) fn visit_made_items(
         code_visitor::CodeVisitor::new(state).visit_made(&made, place);
         checked
     };
-    let undecided = undecided_names(&active_cfg, &checked.conditions);
+    let undecided = undecided_names(&active_cfg, &checked);
     file.undecided_cfgs.extend(undecided);
     Ok(())
 }
@@ -1178,7 +1184,7 @@ fn open_file(
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &active_cfg)?;
     let checked = supported_syntax::check_file(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
+    let undecided_cfgs = undecided_names(&active_cfg, &checked);
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(

@@ -10,6 +10,7 @@ use syn::Token;
 use syn::parse::{ParseStream, Parser};
 
 use super::cfg_evaluator::parse_condition;
+use super::rustversion::Condition;
 use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name, variadic_param};
 
 const UNSTABLE_CONST: &str = "`~const` is unstable";
@@ -19,6 +20,7 @@ const UNSTABLE_CONST: &str = "`~const` is unstable";
 struct Check {
     error: Option<syn::Error>,
     conditions: Vec<Expression>,
+    versions: Vec<(Condition, String)>,
     block_depth: usize,
     has_type_calls: bool,
 }
@@ -28,6 +30,8 @@ struct Check {
 pub(super) struct Checked {
     /// The `cfg` conditions on its items.
     pub(super) conditions: Vec<Expression>,
+    /// The conditions of `rustversion` on its items, with their text.
+    pub(super) versions: Vec<(Condition, String)>,
     /// Whether a macro call stands in the place of a type.
     pub(super) has_type_calls: bool,
 }
@@ -59,7 +63,19 @@ impl Check {
         }
     }
 
+    /// Broken ones in items are found when attributes are added.
+    fn check_version(&mut self, attribute: &syn::Attribute) {
+        let content = attribute.meta.to_token_stream();
+        if self.block_depth == 0
+            && let Some(Ok(condition)) = Condition::of_attribute(content.clone())
+        {
+            let text = content.to_string().replace(' ', "");
+            self.versions.push((condition, text));
+        }
+    }
+
     fn check_cfg(&mut self, attribute: &syn::Attribute) {
+        self.check_version(attribute);
         let has_attributes = attribute.path().is_ident("cfg_attr");
         if !attribute.path().is_ident("cfg") && !has_attributes {
             return;
@@ -86,6 +102,7 @@ impl Check {
     fn finish(self) -> Result<Checked, syn::Error> {
         let checked = Checked {
             conditions: self.conditions,
+            versions: self.versions,
             has_type_calls: self.has_type_calls,
         };
         self.error.map_or(Ok(checked), Err)
