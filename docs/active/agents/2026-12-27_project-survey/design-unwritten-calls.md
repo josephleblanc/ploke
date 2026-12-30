@@ -1,6 +1,7 @@
 # The calls that nobody writes
 
-2026-12-30, lane `bodymacros`. A plan to read before any code. Operators, `x[i]`, `?`, `for`, `.await`, automatic `Deref` and drops become calls in the body, beside
+2026-12-30, lane `bodymacros`. **Handed to lane `runs`:** `design-inference.md` (branch `wren/m-runs`) builds the types, and these calls come out of it. What is here: the order, what is kept, what
+`check-reach` loses, and the steps for its reasons. Operators, `x[i]`, `?`, `for`, `.await`, automatic `Deref` and drops become calls in the body, beside
 the written ones. Builds on [types in code](design-types-in-code.md) (lane `calls`) and [what runs because of a type](design-runs-of-types.md) (lane `runs`).
 
 **Most of it exists.** `Impls::operation`, `converted` and `drops` answer for a given type what runs. `BodyReport::values` lists what a body can drop. `Typing` in `bodies/types.rs` already
