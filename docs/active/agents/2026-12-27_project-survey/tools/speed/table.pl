@@ -2,7 +2,7 @@
 # than the better of nomon and wren. ONLY with another name of `prepare.sh` adds a column for it. SPREAD=1 adds the lowest and highest value, SUMMARY=1 the main lines only, ONLY="nomon merged" those versions,
 # MARK="semver syn" puts a star at packages where the times of merged are from an earlier commit.
 use JSON::PP; use strict; use warnings; no warnings 'uninitialized'; my (%d, @order, %seen, %rows, %bytes, %groups, %repeats);
-my @V = split " ",$ENV{ONLY}||"start nomon wren merged"; my @W = grep{!/^(start|nomon|wren)$/}@V; my @to = map{"$_ to the better"}@W;
+my @V = split " ",$ENV{ONLY}||"start nomon wren merged"; my @W = grep{!/^(start|nomon|wren|nomon-again)$/}@V; my @to = map{"$_ to the better"}@W;
 sub put { my ($p,$k,$v,$x)=@_; return unless defined $x; push @order,[$p,$k] unless $seen{$p}{$k}++; push @{$d{$p}{$k}{$v}},$x }
 my @code=qw(const enum function macro module static struct trait type_alias union method assoc_const assoc_type);
 for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unless /^\{/; my $j=eval{decode_json($_)} or next;
@@ -24,6 +24,7 @@ for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unles
       put($p,"$k until search is current, ms",$v,$e->{scan}{ms}+($e->{refresh}{spans}{'Indexer::run'}{to}//$e->{keyword_index}{ms}));
       put($p,"- $k: scan, ms",$v,$e->{scan}{ms}); }
     for my $q (['lookup','lookup'],['lookup_nothing','lookup that finds nothing'],['edges_tool','edges'],['near_small','neighbours, small file'],['near_large','neighbours, large file'],['related','related types of 12 hits'],['keyword','keyword search'],['meaning','search by meaning'],['all_gaps','(part) all gaps']) {
+      my $found=$j->{questions}{$q->[0]}{found}; next if ref $found eq "HASH" && exists $found->{Err}; # Without the index nomon and wren cannot search by meaning
       put($p,"question: $q->[1], ms",$v,$j->{questions}{$q->[0]}{ms}) if $j->{questions} }
     my ($items,$rows)=(0,0); $rows+=$_->[1]//$_->[0] for values %{$j->{stored}{rows}}; $items+=($j->{stored}{rows}{$_}||[0])->[0]//0 for @code;
     put($p,'holds: code items',$v,$items); put($p,'holds: rows of all tables',$v,$rows);
@@ -55,10 +56,10 @@ if ($ENV{SUMMARY}) { for my $m (["index until search ready, ms","index without v
 for my $p (grep{$plans{$_}}@all) { print "\n### `$p`$mark{$p}\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
   for (grep{$_->[0] eq $p}@order) { my $k=$_->[1]; my $x=$d{$p}{$k}; my $cmp=join " | ",better($x);
     print "| $k | ",join(' | ',(map{cell($x->{$_})}@V),$cmp)," |\n" }
-  if (my $t=$bytes{$p}) { my %all; for my $v (keys %$t) { $all{$_}{$v}=$t->{$v}{$_} for grep{$t->{$v}{$_}[1]=~/^-?\d+$/}keys %{$t->{$v}} }
+  if ((my $t=$bytes{$p}) && ($ENV{TOP}//8)) { my %all; for my $v (keys %$t) { $all{$_}{$v}=$t->{$v}{$_} for grep{$t->{$v}{$_}[1]=~/^-?\d+$/}keys %{$t->{$v}} }
     my $big=sub{ my @x=map{$all{$_[0]}{$_}?$all{$_[0]}{$_}[1]:0}grep{$t->{$_}}@V; my ($a,$b)=(sort{$a<=>$b}@x)[0,-1]; $b-$a };
     print "\nTables that differ most: rows, kB in memory, bytes for each row\n\n| ".join(" | ","",@V)." |\n|---".("|---"x@V)."|\n"; my $c=0;
-    for my $k (sort{$big->($b)<=>$big->($a)||$a cmp $b}keys %all) { last if $c++>=($ENV{TOP}||8); print "| `$k` | ",join(' | ',map{my $x=$all{$k}{$_};$x?sprintf('%d, %.0f, %.0f',$x->[0],$x->[1]/1e3,$x->[1]/$x->[0]):'-'}@V)," |\n" } }
+    for my $k (sort{$big->($b)<=>$big->($a)||$a cmp $b}keys %all) { last if $c++>=($ENV{TOP}//8); print "| `$k` | ",join(' | ',map{my $x=$all{$k}{$_};$x?sprintf('%d, %.0f, %.0f',$x->[0],$x->[1]/1e3,$x->[1]/$x->[0]):'-'}@V)," |\n" } }
   for my $v (@V) { my $r=$repeats{$p}{$v}; print "\nMade text, $v: ",join('; ',map{my $c=$r->{$_};sprintf('%d %s, %d bytes, %d distinct with %d bytes (saves %.0f%%), largest group %d',$c->{n},$_,$c->{bytes},$c->{distinct},$c->{distinct_bytes},$c->{bytes}?100*(1-$c->{distinct_bytes}/$c->{bytes}):0,$c->{largest})}qw(calls items)),"; $r->{bytes_in_items} bytes belong to items, $r->{bytes_of_calls_without_items} to calls that made none; rows of texts in memory $r->{stored_bytes} bytes, with each text once $r->{stored_once_bytes}\n" if $r;
     my $g=$groups{$p}{$v}; print "\nItems with a vector, $v: $g->{n}, $g->{distinct} distinct texts, largest group $g->{largest}, in groups over 64: $g->{over_64}\n" if $g }
 }

@@ -8,7 +8,7 @@ edit `tools/speed/text.md` and run step 4.
 ## Run it again for a new commit of merged
 
 From the root of this worktree. Steps 2 and 3 go to the build machine. On a new machine the build takes about 8 minutes (measured for the first
-version built), later about 2.5.
+version built), later 2.7. Step 3 took 12.3 minutes, and since then nomon no longer runs `petgraph` in it, which took one more.
 
 ```bash
 # 1. local: the sources of merged, beside the driver (another commit works too)
@@ -117,7 +117,7 @@ In `objc2-quartz-core` the scan after an edit went from 4.7 to 2.2 s. What is le
 
 **Gaps, repaired.** In `515700b61`: `macro_calls::gaps` reads all macro calls that are not expanded, 4,172 in `ploke`, in 0.41 to 0.44 s. The tool for edges calls it for each question (three quarters of its 0.55 s), and each scan does so once in `users_to_read_again` (0.40 of 0.5 s for a small crate). `ash` has almost none, and its
 edges take 13 ms. Proposal: `gaps_in` starts from the item and goes down; `users_to_read_again` asks only for the causes `NotInPackage` and `Unreadable`, since it skips the others after loading them.
-Since then: `cf8356668` for the scan (507 to 89 ms), and the tool for edges no longer asks for all gaps (557 to 45 ms in `dc8c8cab8`). Nomon's version needs 11 ms for edges; what the other 34 ms are was not looked at.
+Since then: `cf8356668` for the scan (507 to 89 ms), and the tool for edges no longer asks for all gaps (557 to 45 ms in `dc8c8cab8`). Nomon's version needs 11 ms for edges; where the rest goes is below.
 
 **More rows.** `ploke` has 1,058,486 rows in `b1b8e59d9`, nomon's version 608,053 (1.74 times). Impls: 3,621 to 18,100, nearly all from derives. Mean of 3 runs of a copy with timers, `ploke`, ms:
 
@@ -186,7 +186,7 @@ So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `pl
 a query of 14 rules, for each type (1,468 times, 819 ms). `get_all_snippet_nodes` and `collect_rebuild_sources` both call it, so 1.9 of the 2.0 s more. The row of the file is not the cause: with and without it 65 and 30 ms. `ploke` has 10 such impls.
 Measured with the mode `docs` of the driver.
 
-**Collecting the texts for vectors, open: 5.5 s in `ploke`, 0.8 in wren's version.** At `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
+**Collecting the texts for vectors, repaired in `24fc1d6b7`: 5.5 to 1.5 s in `ploke`, 0.8 in wren's version.** Before the repair, at `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
 all of `made_texts` in `item_text.rs`:
 
 | Step | runs | s | brought by |
@@ -200,7 +200,27 @@ all of `made_texts` in `item_text.rs`:
 The two steps for `include!` are the growth from 3.2 s in `c4226c064` to 5.6 s in `1f03a4cec`. Proposal: look the made items up once for the whole run. The keyword index asks for all 5,071 made items in one call, and that takes 0.28 s. The price is to
 hold the made texts during the run. Or `list_pending` puts the made items together at the end: about 150 lookups instead of 776. An item that was deleted or changed between the lookup and its batch must not get a vector of the old text.
 
-**A lookup that finds nothing:** 1.2 ms in nomon's version, 9 in merged for `ploke`. Merged then asks which macro calls there are not expanded (`missing_note`, `gaps_at`), and says in the answer that the item may come from one of them. Read in the code, not timed by itself.
+**A lookup that finds nothing, and the edges of an item.** At `24fc1d6b7`, `ploke`, one run of a copy that writes the time of each query, 5 to 7 questions. The copy is slower: without it these take 9.3 and 62.7 ms, so read the numbers as shares. `ploke` has 1,021 calls that are not expanded.
+
+| Lookup that finds nothing: 12.0 ms in queries | ms | since |
+|---|---|---|
+| `macro_calls::gaps_at`, in `pick_gaps` | 8.8 | merged |
+| `find_item_texts`, the lookup itself | 2.2 | all versions |
+| `stored_crates`, and which module it is | 1.1 | merged |
+
+`pick_gaps` starts from all 1,021 rows of `macro_gap` and reads the row of each call in `macro_call`, with all its columns, before the rules pick those of one module.
+
+| Edges: 81.8 ms in queries | ms | since |
+|---|---|---|
+| `macro_calls::gaps_in`, in `pick_gaps` | 26.4 | merged |
+| `package_links::candidates`: possible users, two queries | 22.9 | after `e9e872e54` |
+| `neighbors` and its addresses | 11.5 | all versions |
+| `users_of`, `places`, `Lines::read` and other links between packages | 12.4 | merged |
+| `graph_resolve_edges` | 6.1 | all versions |
+| `find_item_texts` | 2.2 | all versions |
+
+`gaps_in` starts from all calls too, and then goes up from each to its modules and files, to see which are under the item. `candidates` reads all names without a link (`outside_gap` with `outside_name`) and compares their last part with the name of the item.
+Both cost the same for an item without any gap. A table or index by owner and by name would let both start from the item; not tried.
 
 **Keyword index of `ploke`, repaired in `e9e872e54`:** 3.8 to 2.2 s with the list of items, wren's version 2.4. The dependencies' `Cargo.lock` (above) is read once for a workspace since the same commit.
 
