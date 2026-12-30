@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_string_list, to_uuid},
-    helpers::{Moment, type_labels},
+    helpers::{Moment, type_label, type_labels},
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules},
 };
 
@@ -209,6 +209,20 @@ fn read_address(row: &[DataValue], labels: &Labels) -> Result<(Uuid, ItemAddress
         file_path: PathBuf::from(to_string(file)?),
     };
     Ok((id, address))
+}
+
+/// `Shape for Lamp`, or `Lamp` for an impl without a trait.
+pub(crate) fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
+    let script = "?[self_type, trait_type] := id = $id, *impl{id, self_type, trait_type @ 'NOW'}";
+    let rows = moment.rows(script, one_id(id))?;
+    let [row] = rows.as_slice() else {
+        return Err(DbError::NotFound);
+    };
+    let self_type = type_label(moment, to_uuid(&row[0])?)?;
+    Ok(match &row[1] {
+        DataValue::Null => self_type,
+        found => format!("{} for {self_type}", type_label(moment, to_uuid(found)?)?),
+    })
 }
 
 fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {

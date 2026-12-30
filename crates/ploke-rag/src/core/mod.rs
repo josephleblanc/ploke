@@ -9,6 +9,8 @@
 //! context assembly policy. For diversity or learning-to-rank experiments, plug in a custom [`Reranker`].
 mod unit_tests;
 use super::*;
+#[cfg(feature = "typed_type_graph")]
+use ploke_core::ItemText;
 use ploke_core::rag_types::AssembledContext;
 use ploke_embed::indexer::{EmbeddingProcessor, read_all_snippets};
 use ploke_embed::runtime::EmbeddingRuntime;
@@ -806,7 +808,10 @@ impl RagService {
                 .db
                 .get_item_texts_ordered(ids)
                 .map_err(|e| RagError::Embed(e.to_string()))?;
-            let items: HashSet<Uuid> = items.iter().map(|item| item.id()).collect();
+            let items = items
+                .iter()
+                .filter(|item| !matches!(item, ItemText::Docs(_)));
+            let items: HashSet<Uuid> = items.map(|item| item.id()).collect();
             shown_hits.extend(best.iter().filter(|(id, _)| items.contains(id)));
             if shown_hits.len() >= cfg.max_expanded_hits {
                 shown_hits.truncate(cfg.max_expanded_hits);

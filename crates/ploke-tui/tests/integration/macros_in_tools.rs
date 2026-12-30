@@ -760,7 +760,7 @@ macro_rules! late { () => {}; }
     let missing = missing.expect("macros").missing.expect("gaps");
     // Not the derive and the type: they make no item of the module, which only counts them
     assert_eq!(missing.calls, 9);
-    let line = "Not expanded at the items in this module: 1 derives and 1 calls in the place of a type. Most frequent reason: \
+    let line = "The items in this module have macros that are not expanded (derives: 1, calls in the place of a type: 1). Most frequent reason: \
         no `macro_rules!` with this name is in scope. `code_item_edges` of an item has the details.";
     assert_eq!(missing.on_items.as_deref(), Some(line));
     let missing = macros(&indexed, "struct", file, "crate", "Door").await;

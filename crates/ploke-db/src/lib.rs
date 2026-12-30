@@ -9,6 +9,7 @@ mod error;
 pub mod get_by_id;
 pub mod helpers;
 mod index;
+mod item_docs;
 mod item_text;
 pub mod macro_calls;
 pub mod neighbors;

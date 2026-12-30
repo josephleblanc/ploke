@@ -1,9 +1,12 @@
 //! The impls that the built-in derives make are in the graph. A derive of a package is a gap with its name.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
-use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall};
+use syn_parser::parser::nodes::{
+    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall,
+};
+use syn_parser::parser::types::TypeNode;
 
 use super::dependency_macros::parse as parse_packages;
 use super::macro_calls::{names, outcomes, parse};
@@ -39,9 +42,7 @@ fn impls(graph: &ParsedCodeGraph) -> BTreeSet<String> {
             assert_eq!(call_of(graph, method.span).0.id, call.id);
         }
         let methods: Vec<_> = node.methods.iter().map(|it| it.name.as_str()).collect();
-        let text = text
-            .strip_prefix("#[automatically_derived] impl")
-            .expect("an impl");
+        let text = text.strip_prefix("impl").expect("an impl");
         let head = text.split_once('{').expect("a body").0.trim();
         let (path, methods) = (call.path.join("::"), methods.join(" "));
         found.insert(format!(
@@ -180,4 +181,70 @@ fn a_derive_that_makes_nothing_says_why() {
         panic!("{:?}", outcomes(&graph));
     };
     assert_eq!(path, "derive");
+}
+
+/// How a type is written, for the few kinds that a derive makes.
+fn written(types: &BTreeMap<AnyTypeId, &TypeNode>, id: AnyTypeId) -> String {
+    let inner = types[&id].child_type_ids().into_iter();
+    let inner: Vec<_> = inner.map(|id| written(types, id)).collect();
+    let names = |path: &[String]| match inner.as_slice() {
+        [] => path.join("::"),
+        inner => format!("{}<{}>", path.join("::"), inner.join(", ")),
+    };
+    match types[&id] {
+        TypeNode::Named(node) => names(&node.path),
+        TypeNode::TraitRef(node) => names(&node.path),
+        TypeNode::Reference(_) => format!("&{}", inner.concat()),
+        node => panic!("{node:?}"),
+    }
+}
+
+/// An item often has eight derives, and all of them have a `&Self`.
+#[test]
+fn derived_impls_share_the_types_that_mean_the_same() {
+    let lib = "#[derive(Clone, PartialEq)] struct A;\n\
+        #[derive(Clone, PartialEq)] struct B<T>(T);\n\
+        #[derive(Hash)] struct C;\n#[derive(Hash)] struct D;\n";
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", lib)]).expect("parses");
+        let types = graph.type_graph().iter();
+        let types: BTreeMap<_, _> = types.map(|node| (node.id(), node)).collect();
+        let mut uses = BTreeMap::<AnyTypeId, usize>::new();
+        for node in graph.impls() {
+            let params = node.methods.iter().flat_map(|method| &method.parameters);
+            let params = params.map(|param| AnyTypeId::from(param.type_id));
+            let header = [
+                node.self_type.into(),
+                node.trait_type.expect("a trait").into(),
+            ];
+            for id in params.chain(header) {
+                *uses.entry(id).or_default() += 1;
+            }
+        }
+        let uses = uses.into_iter();
+        let mut uses: Vec<_> = uses
+            .map(|(id, count)| (written(&types, id), count))
+            .collect();
+        uses.sort();
+        let expected = [
+            // `T` belongs to one impl, so each has its own `B<T>`.
+            ("&Self", 1),
+            ("&Self", 1),
+            ("&Self", 3),
+            ("&Self", 3),
+            // `__H` belongs to one method.
+            ("&__H", 1),
+            ("&__H", 1),
+            ("::core::clone::Clone", 2),
+            ("::core::cmp::PartialEq", 2),
+            ("::core::hash::Hash", 2),
+            ("A", 2),
+            ("B<T>", 1),
+            ("B<T>", 1),
+            ("C", 1),
+            ("D", 1),
+        ];
+        let expected = expected.map(|(text, count)| (text.to_string(), count));
+        assert_eq!(uses, expected, "{edition}");
+    }
 }

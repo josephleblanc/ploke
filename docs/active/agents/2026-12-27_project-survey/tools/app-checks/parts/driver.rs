@@ -298,6 +298,23 @@ impl Session {
         self.settle(text.starts_with("/index")).await
     }
 
+    /// Types a command and does not wait for what it does.
+    pub async fn type_only(&mut self, text: &str) {
+        self.app.run_command_text(text).await;
+        self.app.pump_pending_events().await;
+    }
+
+    /// What is shown until all is quiet.
+    pub async fn wait_for_quiet(&mut self) -> String {
+        self.settle(false).await
+    }
+
+    /// Looks for changes like `rescan`, and does not wait for what comes of it.
+    pub async fn scan_only(&mut self) {
+        let (scan_tx, _) = oneshot::channel();
+        let _ = self.commands.send(StateCommand::ScanForChange { scan_tx }).await;
+    }
+
     /// Types a command. If nothing at all is shown, sends `direct` as well, so that what lies behind the command can be
     /// tested. The flag says whether the typed command did it.
     pub async fn typed_or(&mut self, text: &str, direct: StateCommand) -> (bool, String) {
@@ -438,8 +455,8 @@ impl Session {
 
     fn names(&self, hits: Vec<(Uuid, f32)>) -> Vec<String> {
         let ids: Vec<_> = hits.iter().map(|(id, _)| *id).collect();
-        let nodes = self.state.db.get_snippet_nodes_ordered(ids).expect("nodes");
-        nodes.into_iter().map(|node| node.name).collect()
+        let items = self.state.db.get_item_texts_ordered(ids).expect("items");
+        items.iter().map(|item| item.name().to_string()).collect()
     }
 
     pub fn rows(&self, script: &str) -> Vec<Vec<DataValue>> {
@@ -504,6 +521,8 @@ pub struct Embeddings {
     pub url: String,
     pub requests: Arc<AtomicUsize>,
     pub refuse: Arc<(AtomicUsize, AtomicUsize)>,
+    /// How long each answer takes, in milliseconds.
+    pub delay: Arc<AtomicUsize>,
 }
 
 pub const DIMS: usize = 384;
@@ -515,11 +534,12 @@ impl Embeddings {
         let url = format!("http://{}/v1/embeddings", listener.local_addr().unwrap());
         let requests = Arc::new(AtomicUsize::new(0));
         let refuse = Arc::new((AtomicUsize::new(usize::MAX), AtomicUsize::new(usize::MAX)));
-        let (count, limits) = (Arc::clone(&requests), Arc::clone(&refuse));
+        let delay = Arc::new(AtomicUsize::new(0));
+        let (count, limits, wait) = (Arc::clone(&requests), Arc::clone(&refuse), Arc::clone(&delay));
         tokio::spawn(async move {
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
-                let (count, limits) = (Arc::clone(&count), Arc::clone(&limits));
+                let (count, limits, wait) = (Arc::clone(&count), Arc::clone(&limits), Arc::clone(&wait));
                 tokio::spawn(async move {
                     let mut data = Vec::new();
                     let mut chunk = [0u8; 65536];
@@ -545,6 +565,7 @@ impl Embeddings {
                     let number = count.fetch_add(1, Ordering::SeqCst);
                     let refused = (limits.0.load(Ordering::SeqCst)..limits.1.load(Ordering::SeqCst))
                         .contains(&number);
+                    tokio::time::sleep(Duration::from_millis(wait.load(Ordering::SeqCst) as u64)).await;
                     let (status, reply) = if refused {
                         ("400 Bad Request", r#"{"error":{"message":"refused by the test","code":400}}"#.to_string())
                     } else {
@@ -565,7 +586,19 @@ impl Embeddings {
                 });
             }
         });
-        Self { url, requests, refuse }
+        Self { url, requests, refuse, delay }
+    }
+
+    /// Waits until this many more requests have come in.
+    pub async fn wait_for(&self, more: usize) {
+        let wanted = self.requests.load(Ordering::SeqCst) + more;
+        for _ in 0..2000 {
+            if self.requests.load(Ordering::SeqCst) >= wanted {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        println!("NOTE   | driver | no more requests in 10 s");
     }
 
     pub fn refuse(&self, from: usize, to: usize) {

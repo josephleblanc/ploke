@@ -50,6 +50,18 @@ fn private_workspace() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+fn add_member(workspace_root: &Path) {
+    std::fs::create_dir_all(workspace_root.join("added/src")).expect("folder of the new member");
+    let package = "[package]\nname = \"added\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(workspace_root.join("added/Cargo.toml"), package).expect("new manifest");
+    std::fs::write(workspace_root.join("added/src/lib.rs"), "").expect("new library");
+    let manifest = workspace_root.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("workspace manifest");
+    let with_member = text.replacen("members = [", "members = [\"added\", ", 1);
+    assert_ne!(text, with_member);
+    std::fs::write(&manifest, with_member).expect("add the member");
+}
+
 fn build_state() -> Arc<AppState> {
     let db = Arc::new(Database::init_with_schema().expect("init db"));
     let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
@@ -314,6 +326,39 @@ async fn scan_notices_edits_in_every_loaded_crate() {
     }
 }
 
+/// The scan before each message reads no new member, so it has to say that there is one.
+#[tokio::test]
+async fn a_scan_tells_once_that_the_members_changed() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target.clone()), true).await;
+    let mut errors = event_bus.subscribe(tui::EventPriority::Background);
+    let mut told = async || {
+        let (scan_tx, _) = tokio::sync::oneshot::channel();
+        let scan = scan_for_change_for_test(&state, &event_bus, scan_tx).await;
+        scan.expect("scan");
+        let mut told = Vec::new();
+        while let Ok(event) = errors.try_recv() {
+            if let AppEvent::Error(error) = event {
+                told.push(error.message);
+            }
+        }
+        told
+    };
+    assert_eq!(told().await, Vec::<String>::new());
+
+    add_member(&workspace_root);
+    let first = told().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("Not indexed yet: ") && first[0].contains("added"));
+    assert_eq!(told().await, Vec::<String>::new());
+
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    assert_eq!(told().await, Vec::<String>::new());
+}
+
 /// A crate that does not parse is reported, and does not hide edits in the crates after it.
 #[tokio::test]
 async fn a_broken_crate_does_not_stop_the_scan() {
@@ -357,15 +402,7 @@ async fn embedding_again_loads_no_new_member() {
     index_workspace(&state, &event_bus, target(), true).await;
     let loaded = state.system.loaded_workspace_member_roots_for_test().await;
 
-    std::fs::create_dir_all(workspace_root.join("added/src")).expect("folder of the new member");
-    let package = "[package]\nname = \"added\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-    std::fs::write(workspace_root.join("added/Cargo.toml"), package).expect("new manifest");
-    std::fs::write(workspace_root.join("added/src/lib.rs"), "").expect("new library");
-    let manifest = workspace_root.join("Cargo.toml");
-    let text = std::fs::read_to_string(&manifest).expect("workspace manifest");
-    let with_member = text.replacen("members = [", "members = [\"added\", ", 1);
-    assert_ne!(text, with_member);
-    std::fs::write(&manifest, with_member).expect("add the member");
+    add_member(&workspace_root);
 
     index_workspace(&state, &event_bus, target(), false).await;
     let still_loaded = state.system.loaded_workspace_member_roots_for_test().await;
@@ -608,6 +645,37 @@ async fn a_member_added_to_a_workspace_of_one_is_shown() {
         "{status}"
     );
     assert!(refused.is_some_and(|error| error.contains("added: 1")));
+}
+
+/// A second checkout of the open workspace has crates of the same names, so it is refused. The first one stays as it was.
+#[tokio::test]
+async fn a_workspace_that_cannot_be_stored_leaves_the_open_one() {
+    let _config_lock = crate::workspace_registry_env_lock().lock().await;
+    let config = tempfile::tempdir().expect("temp config");
+    let _guard = XdgConfigHomeGuard::set_to(config.path());
+    let (_dir, root) = private_workspace();
+    let (state, bus) = indexed(&root).await;
+    let (_other_dir, other_root) = private_workspace();
+    // Stored before the member that is refused.
+    set_members(&other_root, &["a_lamp", KEPT, OTHER]);
+
+    let target = Some(IndexTargetDir::new(other_root.clone()));
+    index_workspace(&state, &bus, target, true).await;
+
+    let failure = state
+        .with_system_read(|sys| sys.last_parse_failure().cloned())
+        .await;
+    let failure = failure.expect("a refusal").message;
+    assert!(failure.contains("already loaded from"), "{failure}");
+    let workspaces = "?[root_path] := *workspace_metadata { root_path @ 'NOW' }";
+    let workspaces = state.db.raw_query(workspaces).expect("workspaces").rows;
+    assert_eq!(workspaces, [[DataValue::from(root.display().to_string())]]);
+    let crates = state.db.list_crate_context_rows().expect("crates");
+    assert_eq!(crates.len(), 2, "{crates:?}");
+    let other = root.join(OTHER).display().to_string();
+    workspace_remove_for_test(&state, &bus, other)
+        .await
+        .expect("the open workspace can be worked with");
 }
 
 /// `/workspace rm` leaves one member of two loaded, then a third is added.

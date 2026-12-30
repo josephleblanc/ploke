@@ -254,11 +254,11 @@ fn on_items_line(gaps: &ItemGaps) -> String {
     ];
     let counts = counts.iter().filter(|(count, _)| *count > 0);
     let counts: Vec<_> = counts
-        .map(|(count, what)| format!("{count} {what}"))
+        .map(|(count, what)| format!("{what}: {count}"))
         .collect();
     format!(
-        "Not expanded at the items in this module: {}. Most frequent reason: {}. `code_item_edges` of an item has the details.",
-        counts.join(" and "),
+        "The items in this module have macros that are not expanded ({}). Most frequent reason: {}. `code_item_edges` of an item has the details.",
+        counts.join(", "),
         cut(&gaps.cause.to_string())
     )
 }
