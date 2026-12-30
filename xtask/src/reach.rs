@@ -5,6 +5,7 @@
 
 mod against;
 mod binary;
+mod builds;
 mod facts;
 mod limits;
 mod lists;
@@ -14,6 +15,7 @@ mod report;
 mod source;
 mod spread;
 mod stored;
+mod tree;
 mod unread_features;
 
 use std::path::{Path, PathBuf};
@@ -25,6 +27,7 @@ use serde_json::json;
 use self::facts::Facts;
 use self::lists::{Forbidden, Guard};
 use self::report::Run;
+use self::stored::Trees;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
@@ -102,9 +105,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 fn check(asked: &Args) -> Result<(), XtaskError> {
     let forbidden = Forbidden::read(&asked.forbidden)?;
     let start = Instant::now();
-    let db = index(&asked.dir)?;
+    let (db, trees) = index(&asked.dir)?;
     let indexed = start.elapsed();
-    let facts = stored::facts(&db)?;
+    let facts = stored::facts(&db, &trees)?;
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
@@ -143,7 +146,8 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         );
     }
     println!(
-        "\nTime: index {:.1} s, facts {:.1} s, both answers and reports {:.1} s",
+        "\nAll packages are read from their files in each run, and none from a stored graph.\n\
+         Time: index {:.1} s, facts {:.1} s, both answers and reports {:.1} s",
         indexed.as_secs_f64(),
         (read - indexed).as_secs_f64(),
         (start.elapsed() - read).as_secs_f64()
@@ -168,16 +172,19 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     Ok(())
 }
 
-/// Reads a package or workspace into a new database.
-fn index(dir: &Path) -> Result<Database, XtaskError> {
+/// Reads all packages of a package or workspace, each time, into a new database. Of code that was stored before, there would be
+/// no tree.
+fn index(dir: &Path) -> Result<(Database, Trees), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let parsed = syn_parser::parse_workspace(&root, None).map_err(|e| failed(dir.display(), e))?;
+    let trees = stored::trees(&parsed)?;
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
     db.store_workspace(parsed)
         .map_err(|e| failed(dir.display(), e))?;
-    Ok(db)
+    Ok((db, trees))
 }
 
 fn facts_of(dir: &Path) -> Result<Facts, XtaskError> {
-    stored::facts(&index(dir)?)
+    let (db, trees) = index(dir)?;
+    stored::facts(&db, &trees)
 }

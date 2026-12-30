@@ -1,6 +1,7 @@
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use crate::parser::types::{GenericParamNode, WherePredicate};
 use derive_test_helpers::ExpectedData;
+use ploke_mbe::STANDARD_RELEASE;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -9,6 +10,46 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 // --- Impl Node ---
 
 // Removed the macro invocation for ImplNodeInfo
+
+/// Whose code a `#[derive(..)]` puts into its impls.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum DerivedBy {
+    /// One of `std`: rustc makes the same for every type.
+    Compiler(DerivedCode),
+    /// A procedural macro. The headers of its impls are known from its rules, and what its methods run is not.
+    Package,
+}
+
+/// Whether it is known what the methods of a derive of `std` run.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum DerivedCode {
+    /// Their code is read like all other code.
+    Known,
+    /// The last build was not with the release of rustc whose derives `ploke_mbe` knows, or there was none.
+    OtherCompiler,
+    /// `Clone` is another one beside `Copy`, and `PartialOrd` beside `Ord`. Some derive of the item is not known, and can be
+    /// that one.
+    OtherDerive,
+    /// `fmt` hands the fields over as `&dyn Debug`, and nothing says yet what then runs. The code alone would look as if it
+    /// named all.
+    HandsOver,
+}
+
+impl DerivedCode {
+    /// The text of the gap. `None` if there is none.
+    pub fn why_unknown(self) -> Option<String> {
+        Some(match self {
+            Self::Known => return None,
+            // The release that it has to be, and not the one of the last build: a build with a third one changes nothing
+            // else, so the package is not parsed again, and that text would be wrong.
+            Self::OtherCompiler => {
+                format!("the last build was not with rustc {STANDARD_RELEASE}")
+            }
+            Self::OtherDerive => "another derive on the item is not known".to_string(),
+            Self::HandsOver => "it hands the fields over as `&dyn Debug`".to_string(),
+        })
+    }
+}
 
 // Represents an implementation block
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, ExpectedData)]
@@ -26,6 +67,9 @@ pub struct ImplNode {
     pub is_negative: bool,
     /// `unsafe impl Tr for X`.
     pub is_unsafe: bool,
+    /// `None` for an impl that is written, or that a `macro_rules!` macro made.
+    #[expected(skip = "checked in `the_derives_of_serde_and_thiserror_are_made_by_their_rules`")]
+    pub derived_by: Option<DerivedBy>,
     #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
     #[expected(assoc_consts: Vec<String> = expected::const_names)]

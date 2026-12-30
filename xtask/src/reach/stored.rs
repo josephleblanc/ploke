@@ -1,21 +1,26 @@
-//! Fills [`Facts`] from the database and the source text. The tree of each body will replace this file.
+//! Fills [`Facts`] from the database and the tree of each body.
 //!
-//! The database says what a name leads to, the text what is written. What only the text has is a gap: see `source.rs`.
+//! The database says what a name leads to, the tree what is written. What only the tree has is a gap: see `tree.rs`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
 use cozo::DataValue;
+use itertools::Itertools;
 use ploke_core::Answer;
 use ploke_db::code_uses::{Cause, Target as Named, uses_of_all};
 use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, to_uuid};
 use ploke_transform::schema::body_uses::{GapCause, Meant, TARGET_TABLES};
+use syn_parser::ParsedWorkspace;
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::nodes::AnyNodeId;
+use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
+use super::tree::{self, Tree};
 use super::unread_features;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -259,9 +264,36 @@ struct Draft {
     can_panic: bool,
 }
 
-pub fn facts(db: &Database) -> Result<Facts, XtaskError> {
+/// The code of each owner by its ID.
+pub type Trees = HashMap<Id, Tree>;
+
+/// Reads the code of all packages again, before they are stored: then it is gone.
+pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
+    let mut trees = HashMap::new();
+    for one in &parsed.crates {
+        let name = &one.crate_context.name;
+        let output = &one.parser_output;
+        let graph = output.merged_graph.as_ref();
+        let graph = graph.ok_or_else(|| failed(name, "it has no graph"))?;
+        let (_, report) =
+            resolve_types_and_bodies(graph, &output.module_trees).map_err(|e| failed(name, e))?;
+        for (body, code) in report.bodies.iter().zip(&graph.graph.codes) {
+            if !std::ptr::eq(body.code, &**code) {
+                return Err(failed(
+                    name,
+                    "the bodies are not in the order of their code",
+                ));
+            }
+            let tree = Tree::new(code.clone(), body).map_err(|e| failed(name, e))?;
+            trees.insert(*AnyNodeId::from(body.owner).uuid().as_bytes(), tree);
+        }
+    }
+    Ok(trees)
+}
+
+pub fn facts(db: &Database, trees: &Trees) -> Result<Facts, XtaskError> {
     let graph = Graph::read(&Rows(db))?;
-    let known = graph.known(&Rows(db))?;
+    let known = graph.known(&Rows(db), trees)?;
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
     let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
@@ -270,7 +302,7 @@ pub fn facts(db: &Database) -> Result<Facts, XtaskError> {
             scope.spawn(move || {
                 owners
                     .iter()
-                    .map(|owner| graph.draft(owner, known))
+                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id)))
                     .collect::<Vec<_>>()
             })
         });
@@ -450,7 +482,7 @@ impl Graph {
         }
     }
 
-    fn known(&self, rows: &Rows) -> Result<Items, XtaskError> {
+    fn known(&self, rows: &Rows, trees: &Trees) -> Result<Items, XtaskError> {
         let mut names = Names::default();
         for row in rows.of("?[name, id] := *type_alias{id, name @ 'NOW'}")? {
             names.aliases.insert(text(&row[0]));
@@ -480,6 +512,9 @@ impl Graph {
         for row in rows.of(script)? {
             names.features.insert(text(&row[0]));
         }
+        for tree in trees.values() {
+            tree.add_names(&mut names);
+        }
         let mut signatures = HashMap::new();
         for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
             let home = self.home(owner.id);
@@ -487,9 +522,7 @@ impl Graph {
                 .text_of(owner.id, &owner.span, &home)
                 .and_then(|(text, _)| parse(owner, text).ok());
             if let Some(code) = code {
-                names.taken.extend(source::taken_names(&code));
-                names.aliases.extend(source::alias_names(&code));
-                if let Code::Value(ty, _) = &code {
+                if let Code::Value(ty) = &code {
                     let result = Some(source::known_type(ty, &names));
                     signatures.insert(
                         owner.id,
@@ -500,6 +533,7 @@ impl Graph {
                     );
                 }
                 if let Some(signature) = code.signature() {
+                    names.taken.extend(source::param_names(signature));
                     signatures.insert(owner.id, Signature::read(signature, &names));
                 }
             }
@@ -597,7 +631,7 @@ impl Graph {
     }
 
     /// The owner, then its closures.
-    fn draft(&self, owner: &Owner, known: &Items) -> Vec<Draft> {
+    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>) -> Vec<Draft> {
         let mut draft = Draft::default();
         if !self.is_read(owner) {
             let reason = if self.is_derived(owner) {
@@ -630,8 +664,8 @@ impl Graph {
         let code = self
             .text_of(owner.id, &owner.span, &home)
             .map(|(text, _)| parse(owner, text));
-        let written = match code {
-            Some(Ok(code)) => {
+        let written = match (code, tree) {
+            (Some(Ok(code)), Some(tree)) => {
                 let is_main = owner.name == "main" && home.module.len() == 1;
                 if is_main && code.signature().is_some_and(source::has_result) {
                     draft
@@ -643,7 +677,9 @@ impl Graph {
                     known,
                     header: known.headers.get(&owner.parent),
                 };
-                source::read(&code, &known.names, &around)
+                let signature = code.signature();
+                let signature = signature.map(|own| source::Inside::read(own, &known.names));
+                tree::read(tree, signature.as_ref(), &known.names, &around)
             }
             _ => {
                 draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
@@ -1094,11 +1130,11 @@ impl Around for Seer<'_> {
             params: vec![true; count],
             result: None,
         };
-        let mut outside = self.body.outside.iter();
-        if let Some(outside) = outside.find(|one| one.bytes.start == start) {
+        let outside = self.body.outside.iter();
+        let mut outside = outside.filter(|one| one.bytes.start == start).peekable();
+        if outside.peek().is_some() {
             return outside
-                .ends
-                .iter()
+                .flat_map(|one| &one.ends)
                 .any(|end| is_constructor(&end.path))
                 .then(|| any(64));
         }
@@ -1133,11 +1169,16 @@ impl Around for Seer<'_> {
     }
 
     fn value(&self, start: usize) -> Option<source::Value> {
-        let link = self
+        let mut links = self
             .body
             .links
             .iter()
-            .find(|link| link.bytes.start == start)?;
+            .filter(|link| link.bytes.start == start);
+        let link = links.next()?;
+        if links.next().is_some() {
+            // Of a macro call. Which name is meant is not said.
+            return None;
+        }
         let is_static = link.target_kind == "Static";
         let is_value = is_static || matches!(link.target_kind, "Const" | "AssocConst");
         let signature = self.known.signatures.get(&link.target);
@@ -1145,12 +1186,6 @@ impl Around for Seer<'_> {
             .and_then(|signature| signature.result)
             .unwrap_or(Known::Other);
         is_value.then_some(source::Value { known, is_static })
-    }
-
-    fn has_place(&self, bytes: &Range<usize>) -> bool {
-        let is_in = |own: &Range<usize>| bytes.start <= own.start && own.end <= bytes.end;
-        self.body.links.iter().any(|link| is_in(&link.bytes))
-            || self.body.outside.iter().any(|one| is_in(&one.bytes))
     }
 
     fn field_of_self(&self, name: &str) -> Option<Known> {
@@ -1166,6 +1201,7 @@ impl Around for Seer<'_> {
             .filter(|link| link.bytes.start == start);
         let own = links
             .next()
+            .filter(|_| links.next().is_none())
             .and_then(|link| self.known.fields.get(&link.target));
         own.and_then(|fields| fields.get(field))
             .is_none_or(|(may_change, _)| *may_change)
@@ -1413,14 +1449,16 @@ impl Joining<'_> {
             if !used_links.contains(&number)
                 && !matches!(link.kind, UseKind::Pattern | UseKind::Literal)
             {
-                let draft = self.closure_at(&link.bytes);
-                self.link(link, "", draft);
+                for draft in self.closures_at(&link.bytes) {
+                    self.link(link, "", draft);
+                }
             }
         }
         for (number, one) in self.body.outside.iter().enumerate() {
             if !used_outside.contains(&number) {
-                let draft = self.closure_at(&one.bytes);
-                self.outside(one, draft);
+                for draft in self.closures_at(&one.bytes) {
+                    self.outside(one, draft);
+                }
             }
         }
         for (number, one) in self.body.missing.iter().enumerate() {
@@ -1434,8 +1472,9 @@ impl Joining<'_> {
                 _ => used_missing.contains(&number),
             };
             if !is_told {
-                let draft = self.closure_at(&one.bytes);
-                self.missing(one, draft);
+                for draft in self.closures_at(&one.bytes) {
+                    self.missing(one, draft);
+                }
             }
         }
         if self.home.roots.len() > 1 && names_items {
@@ -1446,13 +1485,16 @@ impl Joining<'_> {
         self.drafts
     }
 
-    fn closure_at(&self, bytes: &Range<usize>) -> usize {
+    /// The innermost ones, which are several if a macro has made them.
+    fn closures_at(&self, bytes: &Range<usize>) -> Vec<usize> {
         let closures = self.written.closures.iter().enumerate();
         let around = closures
             .filter(|(_, one)| one.bytes.start <= bytes.start && bytes.end <= one.bytes.end);
-        around
-            .min_by_key(|(_, one)| one.bytes.len())
-            .map_or(0, |(number, _)| number + 1)
+        let inner = around.min_set_by_key(|(_, one)| one.bytes.len());
+        match inner.is_empty() {
+            true => vec![0],
+            false => inner.iter().map(|(number, _)| number + 1).collect(),
+        }
     }
 
     fn link(&mut self, link: &Link, name: &str, draft: usize) {
@@ -1588,7 +1630,7 @@ impl Joining<'_> {
             GapCause::InBody => Reason::InBody,
             GapCause::MaybeMade | GapCause::Name => Reason::NameUnknown,
             GapCause::Foreign => Reason::Foreign,
-            GapCause::Derived => Reason::Derived,
+            GapCause::Derived | GapCause::PackageDerive => Reason::Derived,
             GapCause::Unread | GapCause::UnreadPart => Reason::Unread,
             GapCause::Attribute => Reason::AttributeMacro,
         };
@@ -1621,7 +1663,7 @@ mod tests {
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db).expect("each script fits the schema");
+        let found = facts(&db, &Trees::new()).expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }
 }

@@ -78,8 +78,8 @@ mod text;
 mod ty;
 mod written;
 
-pub use known::{StdItem, StdRecord, Unfit};
 pub use given::StdCall;
+pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
@@ -945,6 +945,13 @@ impl<'a> Impls<'a> {
             key: TraitKey::Std(id),
             args: self.links.known.trait_args(id, args, subject),
         })
+    }
+
+    /// The path that a trait of `std` has in all answers, if `path` leads to one: `std::clone::Clone` for
+    /// `core::prelude::v1::Clone`.
+    pub fn std_trait_at(&self, path: &[String]) -> Option<Vec<String>> {
+        let id = self.links.known.trait_at(path)?;
+        Some(methods::path_in_std(&self.links.known.trait_of(id).path))
     }
 
     /// What the parameters of an item can be relied on to have, with all supertraits. `None` if the item is unknown.

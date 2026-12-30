@@ -443,7 +443,7 @@ fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
 }
 
 /// `path` as in `std_items.rs`.
-fn path_in_std(path: &str) -> Vec<String> {
+pub(super) fn path_in_std(path: &str) -> Vec<String> {
     let names = std::iter::once("std").chain(path.split("::"));
     names.map(str::to_string).collect()
 }
@@ -606,7 +606,13 @@ impl<'a> Impls<'a> {
         for path in globs {
             match known.traits_in(path) {
                 Some(traits) => site.traits.extend(traits),
-                None => site.unread.push(Doubt::Names(path.clone())),
+                // Any trait in there: `other::*::name`.
+                None => {
+                    let is_std = matches!(&path[0][..], "std" | "core" | "alloc");
+                    let any = (!is_std).then(|| "*".to_string());
+                    let path = path.iter().cloned().chain(any).collect();
+                    site.unread.push(Doubt::Names(path));
+                }
             }
         }
         let mut seen = std::collections::HashSet::new();

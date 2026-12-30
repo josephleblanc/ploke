@@ -17,7 +17,7 @@ use super::super::super::impls::{
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
 use crate::parser::code::{
-    BlockId, Expr, Import, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
+    BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
 
@@ -27,7 +27,7 @@ const MAX_IMPORTS: usize = 32;
 /// A scope in the code.
 #[derive(Clone, Copy)]
 pub(super) enum Rib<'g> {
-    Local(Name),
+    Local(LocalId),
     /// Its items and imports hold in all of it.
     Block(BlockId),
     /// From here outwards, what this macro has made means what holds here.
@@ -42,10 +42,18 @@ pub(super) enum Rib<'g> {
     Module,
 }
 
+/// What a path means for the code that has it.
+pub(super) enum Meaning {
+    Leads(Leads),
+    Local(LocalId),
+    /// A generic parameter, or a type of the language.
+    NoItem,
+}
+
 /// Where a path ends.
 #[derive(Clone)]
 pub(super) enum End<'g> {
-    Local,
+    Local(LocalId),
     Own(Importable),
     /// `Self` in an impl or trait of the graph.
     OwnSelf,
@@ -92,6 +100,12 @@ impl End<'_> {
 pub(super) struct Leads {
     pub(super) found: Vec<Lead>,
     pub(super) gaps: Vec<BodyCause>,
+}
+
+impl From<Option<Leads>> for Meaning {
+    fn from(leads: Option<Leads>) -> Self {
+        leads.map_or(Self::NoItem, Self::Leads)
+    }
 }
 
 impl Leads {
@@ -382,10 +396,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     }
                     continue;
                 }
-                Rib::Local(name) => {
+                Rib::Local(id) => {
                     let is_value = rest.is_empty() && namespace == Namespace::Value;
-                    if !is_behind && is_value && local == Some(*name) {
-                        return Ok(Some(End::Local));
+                    if !is_behind && is_value && local == Some(self.code[*id].name) {
+                        return Ok(Some(End::Local(*id)));
                     }
                     continue;
                 }
@@ -403,7 +417,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
                 Rib::Block(id) => *id,
             };
-            if word == "Self" {
+            if matches!(word.as_str(), "Self" | "self") {
                 continue;
             }
             let own = &self.code[block];
@@ -539,13 +553,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(param) = self.param_named(&path[0], of.is_empty(), namespace) {
             return Ok(after(End::Param(param), &path[1..]));
         }
-        let is_built_in = |name: &str| BUILTIN_TYPES.contains(&name);
-        if path.len() == 1
-            && namespace == Namespace::Type
-            && is_built_in(name)
-            && user.lookup(name, namespace, user, None)?.is_empty()
+        let can_be_built_in = !of.is_empty() || namespace == Namespace::Type;
+        if can_be_built_in
+            && BUILTIN_TYPES.contains(&&path[0][..])
+            && user
+                .lookup(&path[0], Namespace::Type, user, None)?
+                .is_empty()
         {
-            return Ok(End::Builtin(name.clone()));
+            // What `use other::*` brings in comes before the built-in type.
+            let names = &self.names.names.names;
+            let paths = names.all_outside(user, path, &[namespace])?;
+            return Ok(match paths.is_empty() {
+                true => built_in(path),
+                false => End::Either(vec![End::Outside(paths), built_in(path)]),
+            });
         }
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
@@ -738,7 +759,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 Ty::Open(_) => open,
                 subject => self.assoc_type(subject, None, name)?,
             },
-            End::Local
+            End::Local(_)
             | End::Own(Importable::Variant(_))
             | End::Param(impls::Arg::Const(_))
             | End::Code(_)
@@ -1012,36 +1033,38 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
     }
 
-    /// `None` for a local name or a parameter, which are no items.
-    pub(super) fn leads(
+    pub(super) fn meaning(
         &self,
         path: PathId,
         kind: UseKind,
         namespace: Namespace,
-    ) -> Known<Option<Leads>> {
+    ) -> Known<Meaning> {
         let path = &self.code[path];
         let args = self.args_of(path);
         let names = match path.start {
             PathStart::Names | PathStart::Colons => {
-                return self.leads_of_end(self.end_of(path, namespace)?, kind, args);
+                return match self.end_of(path, namespace)? {
+                    End::Local(id) => Ok(Meaning::Local(id)),
+                    end => self.leads_of_end(end, kind, args).map(Meaning::from),
+                };
             }
             PathStart::Type(_) => &path.names[..],
             PathStart::Trait { names, .. } => &path.names[names as usize..],
         };
         let Some((name, inside)) = names.split_last() else {
-            return Ok(Some(Leads::gap(BodyCause::NeedsTypes)));
+            return Ok(Meaning::Leads(Leads::gap(BodyCause::NeedsTypes)));
         };
         if namespace == Namespace::Type {
             // `<Lamp as Shape>::Out { .. }`
-            return Ok(Some(Leads::gap(BodyCause::NeedsTypes)));
+            return Ok(Meaning::Leads(Leads::gap(BodyCause::NeedsTypes)));
         }
         let name = self.text(*name);
         if !inside.is_empty() {
             return self
                 .item(&self.type_in(path, 1)?, None, name, args.own)
-                .map(Some);
+                .map(Meaning::Leads);
         }
-        Ok(Some(match path.start {
+        Ok(Meaning::Leads(match path.start {
             PathStart::Type(of) => {
                 // `<Lamp>::new`
                 if let TypeRef::Path(inner) = &self.code[of]
@@ -1062,7 +1085,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         }
                         end => End::Member(end.into(), name.to_string()),
                     };
-                    return self.leads_of_end(end, kind, args);
+                    return self.leads_of_end(end, kind, args).map(Meaning::from);
                 }
                 self.item(&self.type_of(of)?, None, name, args.own)?
             }
@@ -1095,7 +1118,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             ),
             End::Gap(_) => true,
             // A foreign function, or a parameter: rustc refuses it.
-            End::Local
+            End::Local(_)
             | End::OwnSelf
             | End::Param(_)
             | End::Builtin(_)
@@ -1118,7 +1141,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     ) -> Known<Option<Leads>> {
         let is_type = matches!(kind, UseKind::Type | UseKind::Impl);
         Ok(Some(match end {
-            End::Local | End::Param(_) | End::Builtin(_) => return Ok(None),
+            End::Local(_) | End::Param(_) | End::Builtin(_) => return Ok(None),
             End::CodeParam => return Ok(None),
             End::Own(Importable::Variant(id)) => {
                 Leads::one(LeadTo::Item(BodyTargetId::Variant(id)))
@@ -1169,10 +1192,15 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let mut leads = Leads::default();
                 let mut has_other = false;
                 for end in all {
+                    // Whoever finds that no other package has the name needs to know what is left.
+                    if let End::Builtin(name) = end {
+                        let path = ["std", "primitive", &name].map(str::to_string);
+                        leads = leads.or(Leads::one(LeadTo::Outside(path.to_vec())));
+                        continue;
+                    }
                     match self.leads_of_end(end, kind, args)? {
                         Some(more) => leads = leads.or(more),
                         None if kind == UseKind::Call => leads.gaps.push(BodyCause::OfValue),
-                        // A built-in type needs no link, but the others are not sure then.
                         None => has_other = true,
                     }
                 }
@@ -1384,6 +1412,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
     fn leads_outside(&self, paths: Vec<OutsidePath>, args: PathArgs<'g>) -> Known<Leads> {
+        // `Clone::clone(x)` runs what the type of `x` has.
+        if let [path] = &paths[..]
+            && let Some((name, of)) = path.split_last()
+            && let Some(mut path) = self.names.impls.std_trait_at(of)
+        {
+            path.push(name.clone());
+            return Ok(Leads {
+                found: vec![Lead {
+                    how: How::AnyImpl,
+                    to: LeadTo::Outside(path),
+                }],
+                gaps: Vec::new(),
+            });
+        }
         let own = match &paths[..] {
             [path] => match path.split_last() {
                 Some((name, of))

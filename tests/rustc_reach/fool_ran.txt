@@ -36,3 +36,20 @@ feature_hides_method	door	main; start
 feature_impl_by_dyn	door	main; start
 feature_impl_by_parameter	door	light::<ext::Lamp>; main; start
 feature_on_elsewhere	door	main; start
+made_format_argument	door	<L as std::fmt::Display>::fmt; door; get; main; start
+made_format_shows	door	<L as std::fmt::Display>::fmt; door; main; start
+made_format_captures	door	<L as std::fmt::Debug>::fmt; door; main; start
+made_by_own_rule	door	door; main; start
+made_operator	door	<L as std::ops::Add>::add; door; main; start
+made_closure	door	door; main; start; start::{closure#0}
+made_two_closures	door	door; main; start; start::{closure#1}
+made_value_with_drop	door	<G as std::ops::Drop>::drop; door; main; start
+made_item_shadows	door	door; main; start; start::go
+made_equal_operands	door	<&L as std::fmt::Debug>::fmt; <L as std::cmp::PartialEq>::eq; <L as std::fmt::Debug>::fmt; door; main; start
+left_out_no_assertions	door	door; main; start
+left_out_arm	door	door; main; start
+left_out_other_side	door	door; main; start
+left_out_field_value	door	door; get; main; start
+module_named_str	door	main; start
+struct_named_u16	door	main; start
+trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start

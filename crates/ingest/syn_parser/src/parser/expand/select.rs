@@ -28,6 +28,8 @@ pub(super) struct Selected {
     pub(super) tokens: Tokens,
     /// The names in the conditions that only the build script could decide.
     pub(super) undecided: Vec<String>,
+    /// The conditions of each arm that is not taken. All of one have to hold for it to be.
+    pub(super) left_out: Vec<Vec<String>>,
 }
 
 /// `argument`: what stands in the brackets. `builds`: those that have the call. `path`: of the macro, as written.
@@ -65,6 +67,20 @@ pub(super) fn select(
         true => taken_by(true)?,
         false => None,
     };
+    let is_taken = |arm: &Arm| {
+        [normal, test]
+            .iter()
+            .flatten()
+            .any(|one| one.body == arm.body)
+    };
+    let left_out = (0..arms.len()).filter(|at| !is_taken(&arms[*at]));
+    let left_out = left_out.map(|at| {
+        let before = arms[..at].iter();
+        let before =
+            before.map(|arm| format!("not({})", arm.condition.as_deref().unwrap_or("all()")));
+        before.chain(arms[at].condition.clone()).collect()
+    });
+    let left_out = left_out.collect();
     let part = |arm: &Arm| argument.part(arm.body.clone());
     let tokens = match (normal, test) {
         (Some(normal), Some(test)) if normal.body != test.body => {
@@ -84,7 +100,11 @@ pub(super) fn select(
             return Err(CallGap::Call("no condition of it holds".to_string()));
         }
     };
-    Ok(Selected { tokens, undecided })
+    Ok(Selected {
+        tokens,
+        undecided,
+        left_out,
+    })
 }
 
 fn arms(input: ParseStream) -> syn::Result<Vec<Arm>> {

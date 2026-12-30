@@ -25,13 +25,18 @@ cargo run --release -p xtask -- read-packages --out ~/packages/after --against ~
 The first run can be kept for all changes that start from the same commit. It takes 2.5 to 4 minutes on a build machine with 4 threads (939 packages, 610 MB in the folder), and a comparison alone (`--compare <before> <after>`) up to half a minute.
 The release build takes 8 minutes the first time, and 3 to 4 after a change in the parser. For a single package: `read-packages <name-version>`.
 
+**Check that the two programs differ:** `cmp ~/xtask-before ~/xtask-after` has to print a difference. If the two states are in two folders, give each its own `target/`. With one `CARGO_TARGET_DIR` for both, or the second folder built into the
+first one's `target/`, Cargo can take the program of the other folder as fresh: the packages of a workspace get the same hash there, and only the file times decide. On 2026-12-30 such a run compared a program with itself and said "rows are the
+same in 938 of 938". A release build that ends after a second is the sign.
+
 **Passed** means all of these:
 
 1. No package is worse than before: none that was stored is refused, crashed, not finished or too large. The command fails otherwise.
 2. A package that is refused, and was before, has the same error, or the change is about that error.
 3. Every table with differences is one that the change is meant to touch, in the columns that it is meant to touch. "`function`: 0 gone, 0 new, 12 changed (cfg 12)" for a change of macros is a question to answer, not noise: two runs of one program
    have the same rows in all packages. The rows are in `<after>/differences/<table>.txt`; look at some of each kind.
-4. Rows that are gone are explained one by one, or by one rule that was checked for all of them. If IDs changed, every table differs, and this comparison says little: compare names, or leave the change of IDs to a merge of its own.
+4. Rows that are gone are explained one by one, or by one rule that was checked for all of them. The files of differences have at most as many lines as `LISTED` in `compare.rs` says, so read the number in the summary, and check the rule with a
+   script that sees all rows. If IDs changed, every table differs, and this comparison says little: compare names, or leave the change of IDs to a merge of its own.
 5. No package is listed as slower or larger without a reason in the report. "Slower" is relative to the middle package, so read the sum as well: it shows a change that slows all of them. The machine itself makes up to 40% between two runs.
 
 The report of the lane has the last lines of the output. It does not say that what was stored is *right*: that is for `compare-rustc` and the suites.

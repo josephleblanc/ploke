@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ploke_core::Answer;
-use syn_parser::parser::bodies::{BodyOwnerId, UseKind};
+use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 
-use syn_parser::parser::code::Root;
+use syn_parser::parser::code::{Pat, Root};
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
 
 use syn_parser::resolve::type_resolution_v2::bodies::{
@@ -38,7 +38,7 @@ pub(super) fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
 }
 
 /// The byte at which each item starts.
-fn starts_of(output: &ParserOutput) -> HashMap<AnyNodeId, usize> {
+pub(super) fn starts_of(output: &ParserOutput) -> HashMap<AnyNodeId, usize> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let mut starts: Vec<(AnyNodeId, usize)> = Vec::new();
     let mut add = |id: AnyNodeId, span: syn_parser::parser::nodes::ItemSpan| {
@@ -96,41 +96,51 @@ pub(super) fn uses_of_parsed(
     is_asked: impl Fn(UseKind) -> bool,
 ) -> Vec<String> {
     let starts = starts_of(output);
-    let line = |start: &usize| text[..*start].matches('\n').count() + 1;
     let mut all = Vec::new();
     for report in reports(output) {
         assert_ne!(report.code.root, Root::Unread);
         let start = starts[&AnyNodeId::from(report.owner)];
         for one in report.uses.iter().filter(|one| is_asked(one.kind)) {
-            let (found, gaps) = parts(one);
-            let mut leads: Vec<String> = Vec::new();
-            for lead in found {
-                let to = match &lead.to {
-                    LeadTo::Item(id) => {
-                        let place = starts.get(&AnyNodeId::from(*id));
-                        let line = place.map(|start| format!("@{}", line(start)));
-                        format!("{}{}", id.kind_str(), line.unwrap_or_default())
-                    }
-                    LeadTo::Outside(path) => path.join("::"),
-                    LeadTo::Std(path) => path.to_string(),
-                    LeadTo::InCode => "in the code".to_string(),
-                    LeadTo::Foreign(name) => format!("extern {name}"),
-                };
-                leads.push(match lead.how {
-                    How::One => to,
-                    How::OneOf => format!("or {to}"),
-                    How::AnyImpl => format!("any {to}"),
-                });
-            }
-            leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));
             let from = start + one.place.start as usize;
             let written = &text[from..start + one.place.end as usize];
             let kind = one.kind.as_str();
-            all.push((from, format!("{written} {kind} {}", leads.join(", "))));
+            let leads = leads_of(one, &starts, text);
+            all.push((from, format!("{written} {kind} {leads}")));
         }
     }
     all.sort();
     all.into_iter().map(|(_, line)| line).collect()
+}
+
+/// `text` is that of the file, for the lines at which items start.
+pub(super) fn leads_of(
+    one: &CodeUse<'_>,
+    starts: &HashMap<AnyNodeId, usize>,
+    text: &str,
+) -> String {
+    let line = |start: &usize| text[..*start].matches('\n').count() + 1;
+    let (found, gaps) = parts(one);
+    let mut leads: Vec<String> = Vec::new();
+    for lead in found {
+        let to = match &lead.to {
+            LeadTo::Item(id) => {
+                let place = starts.get(&AnyNodeId::from(*id));
+                let line = place.map(|start| format!("@{}", line(start)));
+                format!("{}{}", id.kind_str(), line.unwrap_or_default())
+            }
+            LeadTo::Outside(path) => path.join("::"),
+            LeadTo::Std(path) => path.to_string(),
+            LeadTo::InCode => "in the code".to_string(),
+            LeadTo::Foreign(name) => format!("extern {name}"),
+        };
+        leads.push(match lead.how {
+            How::One => to,
+            How::OneOf => format!("or {to}"),
+            How::AnyImpl => format!("any {to}"),
+        });
+    }
+    leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));
+    leads.join(", ")
 }
 
 fn uses_in(edition: &str, text: &str) -> Vec<String> {
@@ -738,23 +748,27 @@ fn go() {
     assert_eq!(found, wanted);
 }
 
-/// The code of the others is not in the tree, and nothing else says so.
+/// The tree has none of the code that a derive makes here, and nothing else says so. `Copy` and `Eq` make none.
 #[test]
-fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
+fn a_derive_in_code_says_who_made_what_is_missing() {
     let code = "\
 use derive_more::Debug;
 fn go() {
-    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
-    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+    #[derive(Clone, Copy, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[::core::prelude::v1::derive(Debug, core::cmp::PartialEq, Eq)] enum Two {} }
 }
 ";
     let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
         kind == UseKind::MacroCall
     });
     let wanted = [
+        "Clone MacroCall ? derived",
         "serde::Serialize MacroCall ? macro call",
         "Debug MacroCall ? macro call",
         "Parser MacroCall ? macro call",
+        "std::hash::Hash MacroCall ? derived",
+        "Debug MacroCall ? derived",
+        "core::cmp::PartialEq MacroCall ? derived",
     ];
     assert_eq!(found, wanted);
 }
@@ -817,10 +831,37 @@ fn a_module_with_the_name_of_a_built_in_type() {
     let text = "use serde::str; fn go(b: &[u8]) { let a: &str = b; str::from_utf8(b); }";
     let found = uses_of("2021", text, |_| true);
     let either = [
-        "str Type or serde::str",
+        "str Type or serde::str, or std::primitive::str",
         "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8",
     ];
     assert_eq!(found, either);
+
+    // The same if `*` can bring it in. Which one it is is known when the packages are linked.
+    let calls = "str::from_utf8(&[]); let a = usize::MAX; let b: u8 = 1;";
+    let of_globs = [
+        "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8, or serde::*::from_utf8",
+        "usize::MAX Value or serde::usize::MAX, or std::primitive::usize::MAX, or serde::*::MAX",
+        "u8 Type or serde::u8, or std::primitive::u8",
+    ];
+    for text in [
+        format!("use serde::*; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use serde::*; {calls} }}"),
+        format!("use inner::*; mod inner {{ pub use serde::*; }} fn go(b: &[u8]) {{ {calls} }}"),
+    ] {
+        assert_eq!(uses_of("2021", &text, |_| true), of_globs, "{text}");
+    }
+    let calls = "str::from_utf8(&[]); let a = usize::MAX; f32::is_nan(1.0); let b: u8 = 1;";
+    let of_std = [
+        "str::from_utf8 Call std::str::from_utf8",
+        "usize::MAX Value std::usize::MAX",
+        "f32::is_nan Call std::primitive::f32::is_nan",
+    ];
+    for text in [
+        format!("use std::*; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use std::*; {calls} }}"),
+    ] {
+        assert_eq!(uses_of("2021", &text, |_| true), of_std, "{text}");
+    }
 
     // Open: what a macro call that is not expanded makes in the module could be `MAX`.
     let text =
@@ -870,4 +911,93 @@ fn go() {
     let text = format!("fn helper() {{}}\nmod below {{\n{ITEMS}{code}}}\n");
     let below = wanted.map(|one| one.replace("@18", "@20").replace("@1", "@3"));
     assert_eq!(calls(uses(&text)), below);
+}
+
+/// `Clone` is no type, so nothing of the package that is called `clone` is in question.
+#[test]
+fn a_path_through_a_trait_of_std_can_mean_each_impl() {
+    let text = "\
+use std::fmt::Display as Shown;
+pub struct Lamp;
+impl Lamp { fn clone(&self) {} fn default() {} }
+impl Clone for Lamp { fn clone(&self) -> Self { Lamp } }
+fn go(lamp: &Lamp) { Clone::clone(lamp); <Lamp as Clone>::clone(lamp); core::default::Default::default() }
+fn made() -> String { String::from(\"\"); From::from(\"\") }
+fn show(f: &mut std::fmt::Formatter) { Shown::fmt(&1, f); std::iter::Iterator::next(&mut (0..1)); }";
+    let wanted = [
+        "Lamp Value Struct@2",
+        "Clone::clone Call any std::clone::Clone::clone",
+        "<Lamp as Clone>::clone Call Method@4",
+        "core::default::Default::default Call any std::default::Default::default",
+        "String::from Call std::prelude::v1::String::from",
+        "From::from Call any std::convert::From::from",
+        "Shown::fmt Call any std::fmt::Display::fmt",
+        "std::iter::Iterator::next Call any std::iter::Iterator::next",
+    ];
+    assert_eq!(uses_in("2021", text), wanted);
+}
+
+/// Nothing in a block can have the name `self`, so neither `use serde::*` nor a macro call makes it doubtful.
+#[test]
+fn self_is_never_an_item_of_the_block() {
+    let code = "impl Lamp { fn lit(&self) -> bool { use serde::*; made!(self); self.on } }";
+    let found = uses(&format!("{ITEMS}{code}\n"));
+    assert_eq!(found[1..], ["made!(self) MacroCall ? macro call"]);
+}
+
+/// Each local name leads to the pattern that makes it, also where another one or a macro has the same name.
+#[test]
+fn a_local_name_has_its_pattern() {
+    let code = "\
+fn go(a: u8) {
+    let b = a;
+    { let a = b; a; Lamp { on: a } };
+    macro_rules! m { ($x:expr) => { let a = 1; $x } } m!(a);
+    match b { Mode::On(c) if c > b => c, Mode::Off => TOP, _ => { fn a() {} a } };
+    let run = |a| a; run(1)
+}
+";
+    let text = format!("{ITEMS}{code}");
+    let output = parse_in("2021", &text);
+    let start = text.find("fn go").expect("the function");
+    let reports = reports(&output);
+    let go = reports.iter().find(|one| one.uses.len() > 3);
+    let go = go.expect("the report of `go`");
+    let at = |place: BodyPlace| {
+        let before = &text[start..start + place.start as usize];
+        let line = before.matches('\n').count();
+        (
+            line,
+            place.start as usize - before.rfind('\n').map_or(0, |at| at + 1),
+        )
+    };
+    let made = go.code.pats.iter().filter_map(|(id, pat)| match pat {
+        Pat::Bind { local, .. } => Some((*local, at(go.code.place_of(id)))),
+        _ => None,
+    });
+    let made: HashMap<_, _> = made.collect();
+    let mut found: Vec<_> = go
+        .locals
+        .iter()
+        .map(|(path, local)| {
+            let name = go.code[*local].name;
+            (at(go.code.place_of(*path)), go.code.text(name), made[local])
+        })
+        .collect();
+    found.sort();
+    // The `a` after `fn a() {}` is that function.
+    let wanted = [
+        ((1, 12), "a", (0, 6)),
+        ((2, 14), "b", (1, 8)),
+        ((2, 17), "a", (2, 10)),
+        ((2, 31), "a", (2, 10)),
+        ((3, 57), "a", (0, 6)),
+        ((4, 10), "b", (1, 8)),
+        ((4, 29), "c", (4, 23)),
+        ((4, 33), "b", (1, 8)),
+        ((4, 38), "c", (4, 23)),
+        ((5, 18), "a", (5, 15)),
+        ((5, 21), "run", (5, 8)),
+    ];
+    assert_eq!(found, wanted);
 }
